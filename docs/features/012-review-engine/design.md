@@ -1917,6 +1917,20 @@ the host serves it (intake cannot pin an older head, so the reviewed base and he
 standing instruction is checked only on the PR it was given on (no synthetic case is generated, and no other historical PR is
 searched for a fitting one); the A/B runs one repeat; a proposal's table is a PR comment, not an edit of the body's A/B section.
 
+**Safe enablement (GitHub #204, first cut built).** `Review:Learn:TargetLayer` (`narrowest`, the default; `team`; `org`) and
+`Review:Learn:TargetBundle` (`{ layer, repo, path, branch }`), per repo with `RepoTargets`, write a proposal into a wider layer's bundle
+(a dedicated config repository) than its signals' layer (`targetLayer`); the scope is recorded in the file's front matter
+(`scope: { repos, teams, paths }`) and a run reads a scoped prompt patch or check file only when its repo (team) is in it, so a
+repo's correction in a shared bundle applies to that repo alone; a severity change (one `checks.patch.yaml` per layer) cannot be
+scoped and fails there. A named bundle must be the one runs read for its layer. `Eval:AutoMerge` is off by default; a passing
+proposal then waits at a `LearnProposal` gate, and even with it on a proposal that touches a locked or `requiresHuman` check, directly
+or indirectly (a prompt every check reads while such a check exists, or a merge that changes how such a check reads), is never merged
+without a person (`autoMergeBlock`). The A/B no longer needs a pull request: a `proposed` proposal is evaluated in place (the
+candidate variant's `files`), its table kept on the proposal (`evalTable`), and with `Eval:BeforePullRequest` the pull request opens
+only after a passing A/B or an approval. `POST /api/review-learn/backfill` classifies replies recorded before #190 that have no signal.
+Not built yet: a client view of learn proposals and their tables (the API and the gate's reasons carry them); a severity change
+scoped to some repos of a shared layer.
+
 The learn loop (#189) now runs end to end: reply, signal, proposal and its pull request, case, A/B, merge or gate, provenance
 (`ReviewEndToEndApiTests.A_wrong_direction_reply_becomes_a_case_whose_ab_merges_its_proposal_and_a_patch_that_drops_a_golden_must_find_is_gated`).
 

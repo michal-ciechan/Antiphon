@@ -276,8 +276,10 @@ public static partial class ReviewPromptPatchFile
             return Invalid(ReviewPromptTargets.Unknown, "the front matter names exactly one of 'patches: <prompt>' or 'extends: <prompt>'.");
         if (ReviewPromptTargets.Normalize(patches ?? extends, out var targetProblem) is not { } target)
             return Invalid(ReviewPromptTargets.Unknown, targetProblem!);
-        // GitHub #191: a learn proposal's patch records its provenance (threads, classifier answers, model, prompt version) in the front matter.
-        var unknown = front!.Children.Keys.OfType<YamlScalarNode>().Select(k => k.Value ?? "").Where(k => k is not ("patches" or "extends" or "provenance")).ToList();
+        // GitHub #191: a learn proposal's patch records its provenance (threads, classifier answers, model, prompt version) in the front matter;
+        // GitHub #204: and, in a shared bundle, its scope (ReviewFileScope: the runs that read it).
+        var unknown = front!.Children.Keys.OfType<YamlScalarNode>().Select(k => k.Value ?? "")
+            .Where(k => k is not ("patches" or "extends" or "provenance" or ReviewFileScope.Key)).ToList();
         if (unknown.Count > 0)
             return Invalid(target, $"unknown front matter key(s) {string.Join(", ", unknown.Select(k => $"'{k}'"))}.");
 

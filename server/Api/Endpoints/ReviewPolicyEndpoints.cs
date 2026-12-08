@@ -101,8 +101,16 @@ public static class ReviewPolicyEndpoints
         learn.MapGet("/proposals", async (string? repo, string? status, Guid? learnRunId, ReviewLearnService service, CancellationToken ct) =>
             Results.Ok(await service.ListAsync(repo, status, learnRunId, ct)));
 
+        // GitHub #204: one proposal with its A/B table (a proposal evaluated in place has no pull request to carry it).
+        learn.MapGet("/proposals/{id:guid}", async (Guid id, ReviewLearnService service, CancellationToken ct) =>
+            Results.Ok(await service.GetAsync(id, ct)));
+
         // GitHub #192: the A/B eval gate on one proposal: start its A/B, or score and decide it (merge or gate) once its runs are done.
         learn.MapPost("/proposals/{id:guid}/eval", async (Guid id, ReviewLearnEvalService service, CancellationToken ct) =>
             Results.Ok(await service.EvalAsync(id, ct)));
+
+        // GitHub #204: classify the replies on Antiphon's findings that have no learn signal yet (recorded before #190); idempotent, admin only.
+        learn.MapPost("/backfill", async (ReviewLearnBackfillRequest? request, ReviewLearnBackfillService service, CancellationToken ct) =>
+            Results.Ok(await service.BackfillAsync(request ?? new ReviewLearnBackfillRequest(), ct)));
     }
 }

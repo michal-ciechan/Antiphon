@@ -93,6 +93,11 @@ public static class ByoaRouteScopes
         // GitHub #191: a learn pass runs the learn agent, records proposals and opens pull requests, so it is a write; the list only reads.
         new("POST", "/api/review-learn/runs", ByoaScopes.ReviewsWrite),
         new("GET", "/api/review-learn/proposals", ByoaScopes.ReviewsRead),
+        // GitHub #204: one proposal with its A/B table only reads; the backfill classifies replies (a decision call) and records learn signals,
+        // so it is a write (and the handler needs a review policy administrator).
+        new("GET", "/api/review-learn/proposals/{id}", ByoaScopes.ReviewsRead),
+        new("POST", "/api/review-learn/backfill", ByoaScopes.ReviewsWrite,
+            Note: "Classifies replies without a learn signal and records signals; needs a review policy administrator."),
         // GitHub #192: the A/B eval gate starts eval runs and may merge the proposal's pull request or open a gate, so it is a write.
         new("POST", "/api/review-learn/proposals/{id}/eval", ByoaScopes.ReviewsWrite,
             Note: "Starts two eval runs of the A/B suite and may merge the proposal's pull request; needs instance-wide review access."),

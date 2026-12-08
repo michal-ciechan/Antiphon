@@ -1593,6 +1593,8 @@ internal static class AntiphonComposition
         // GitHub #192: the A/B eval gate on learn proposals (Review:Learn:Eval, off by default) and the learn cases it replays.
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnCaseStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnEvalService>();
+        // GitHub #204: the learn signal backfill of replies recorded before #190 (POST /api/review-learn/backfill).
+        builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnBackfillService>();
         // GitHub #174: layered configuration bundles (Review:Layers): the resolver each new run stamps its bundles with, the facet
         // selection (GitHub #175: a facet applies when the PR's production files match its selectors; with no facet configured
         // there is nothing to select) and the agent that re-merges a layer when its upstream moves.

@@ -81,7 +81,8 @@ public partial class ReviewEndToEndApiTests
         {
             factory.Host.Capabilities = capabilities with { CanReadFiles = true, CanOpenPullRequests = true };
             settings.Layers = new ReviewLayerSettings { RepoBundle = true };
-            settings.Learn = new ReviewLearnSettings { Chain = "completions-cheap", Eval = new ReviewLearnEvalSettings { Enabled = true } };
+            // GitHub #204: auto-merge is an explicit opt-in.
+            settings.Learn = new ReviewLearnSettings { Chain = "completions-cheap", Eval = new ReviewLearnEvalSettings { Enabled = true, AutoMerge = true } };
 
             // 1. Reply -> signal: dana's reply on Antiphon's F1 thread, read by the decisions chain as a wrong direction with a repo instruction.
             var learnRun = await LiveRunAsync(client, learnPr);

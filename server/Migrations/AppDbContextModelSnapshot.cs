@@ -9090,6 +9090,10 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("AutoMergeBlock")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
                     b.Property<string>("Branch")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -9269,6 +9273,10 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("Target")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<string>("TargetLayer")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<string>("Team")
                         .HasMaxLength(200)

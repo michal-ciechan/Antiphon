@@ -8,7 +8,8 @@ namespace Antiphon.Server.Domain.Entities;
 /// anchored prompt patch, #176; a <c>checks.patch.yaml</c> change, #174; or a new candidate check), with its provenance.
 /// <see cref="Status"/>:
 /// <list type="bullet">
-/// <item><c>proposed</c>: written and checked against the layers as if merged; not in a pull request yet.</item>
+/// <item><c>proposed</c>: written and checked against the layers as if merged; not in a pull request yet (GitHub #204: the A/B may run in
+/// place from here, and the pull request opens after it passes or a person approves).</item>
 /// <item><c>awaiting-eval</c>: in an open pull request (one per layer), waiting for the A/B eval gate (#192) to fill <see cref="EvalResult"/>.</item>
 /// <item><c>refused</c>: it would weaken a locked check, a <c>requiresHuman</c> check or a locked node (#179), or a guard refused the patch; the
 /// signal went to a <c>LearnProposal</c> gate (<see cref="GateId"/>) instead.</item>
@@ -55,6 +56,18 @@ public sealed class ReviewLearnProposal
 
     /// <summary><c>repo</c>, <c>team</c> or <c>org</c> (the instance overlay).</summary>
     public string LayerKind { get; set; } = "";
+
+    /// <summary>
+    /// GitHub #204: the layer the file was written to when <c>Review:Learn:TargetLayer</c> or <c>TargetBundle</c> sends it above
+    /// <see cref="LayerKind"/> (the signals' scope, recorded in the file's front matter); null: <see cref="LayerKind"/> (today's behaviour).
+    /// </summary>
+    public string? TargetLayer { get; set; }
+
+    /// <summary>
+    /// GitHub #204: why auto-merge never applies to this proposal (it touches a locked or <c>requiresHuman</c> check, directly or
+    /// indirectly); null when it touches none. A person may still approve it at its gate.
+    /// </summary>
+    public string? AutoMergeBlock { get; set; }
 
     /// <summary>The layer's bundle label (<c>team acme/payments@sha12</c>, <c>repo@sha12</c>).</summary>
     public string? Layer { get; set; }

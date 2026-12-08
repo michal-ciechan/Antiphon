@@ -3079,12 +3079,16 @@ lists them. Like change requests, learn proposals need `Review:Layers` configure
 | `PromoteRepos` / `PromoteTeams` | `2` / `2` | Repos of a team (teams) with the same change before it is proposed one layer up |
 | `MaxGroups` | `20` | Signal groups sent to the model per pass |
 | `OpenPullRequests` | `true` | Open one pull request per layer for the new proposals |
+| `TargetLayer` | `narrowest` | GitHub #204: `team` or `org` writes every proposal into that layer's bundle (a config repo), its scope in the file |
+| `TargetBundle` | none | GitHub #204: `{ Layer, Repo, Path, Branch }`: the named bundle proposals go to (the one runs read for `Layer`) and the branch their pull requests target |
+| `RepoTargets` | `[]` | GitHub #204: `{ Repos, TargetLayer, TargetBundle }` per repo (`owner/name`, `owner/*`, `*`; most specific wins) |
 | `Eval:Enabled` | `false` | GitHub #192: the A/B eval gate (below); off, proposals stay `awaiting-eval` |
 | `Eval:CaseSuite` / `Eval:GoldenSuite` | `learn` / `golden` | Suite folders under `Review:EvalSuitesPath`: the learn cases, and the golden set every A/B replays |
 | `Eval:MaxProposalUsd` / `Eval:MaxDailyUsd` | `5` / `25` | Cost caps; an A/B estimated above either is refused and the proposal gated |
 | `Eval:CaseRunUsd` | `0.5` | The estimate for a case run with no earlier cost |
 | `Eval:MinConfidence` | `0.7` | A signal read below this (or by a regex) gates the proposal whatever the A/B says |
-| `Eval:AutoMerge` / `Eval:MergeMethod` | `true` / `squash` | Merge a passing proposal's pull request without a person |
+| `Eval:AutoMerge` / `Eval:MergeMethod` | `false` / `squash` | Merge a passing proposal's pull request without a person (GitHub #204: off by default; never for a proposal that touches a locked or `requiresHuman` check) |
+| `Eval:BeforePullRequest` | `false` | GitHub #204: A/B test proposals in place first; open the pull request only after a passing A/B or a person's approval |
 
 #### The A/B eval gate (GitHub #192)
 
@@ -3094,6 +3098,39 @@ in an open pull request is A/B tested (`POST /api/review-learn/proposals/{id}/ev
 cases, without and with the patch (a named variant `learn-<id8>` whose runs read the patch in its layer). The table is posted on the
 pull request; when nothing regresses and the new case passes, the pull request is merged without a person, otherwise the proposal
 waits at a **Learn proposal** gate that a review policy administrator approves (merge) or closes (reject).
+
+#### Minimum safe setup for the learn loop (GitHub #204)
+
+To try the learn loop on a shared instance without opening pull requests in product repositories or merging review config without a
+person:
+
+1. **Layers.** Configure the bundle the proposals go to: a dedicated config repository read as the org or team layer, for example
+   `Review:Layers:Org = { Repo: acme/review-config, Path: org, Ref: main }` (or `Teams:default` with `Path: teams/{team}`).
+2. **Target.** `Review:Learn:TargetLayer: org` (or `team`), or `Review:Learn:TargetBundle = { Layer: org, Repo: acme/review-config,
+   Path: org, Branch: main }` to also name the branch pull requests target. The bundle must be the one runs read for that layer, or the
+   proposal fails naming both. A proposal from one repo's replies is written there with `scope: { repos: [acme/widgets], paths: [...] }`
+   in its front matter, so only runs of that repo read it; a severity change (one `checks.patch.yaml` per layer) cannot be scoped and
+   fails, naming why. `RepoTargets` keeps some repos on their own `.antiphon/review` (`TargetLayer: narrowest`).
+3. **No merge without a person.** Leave `Review:Learn:Eval:AutoMerge` at `false` (the default since GitHub #204): a passing proposal
+   waits at a **Learn proposal** gate, and only an approval merges it. Even with it on, a proposal that touches a locked or
+   `requiresHuman` check, directly or indirectly (a reviewer-brief change while such a check exists, or a merge that changes how one
+   reads), is never merged without a person (`autoMergeBlock`).
+4. **A/B before any pull request.** `Review:Learn:Eval:Enabled: true` with `Review:Learn:Eval:BeforePullRequest: true`: new proposals stay
+   `proposed`, the A/B evaluates the candidate layer in place (an eval variant with the proposal's file), the table is kept on the
+   proposal (`GET /api/review-learn/proposals/{id}`, `evalTable`), and the pull request is opened on the config repository only after a
+   passing A/B or a person's approval. `Review:Learn:OpenPullRequests: false` never opens one: the A/B still runs in place and the
+   result stays in Antiphon.
+5. **Eval suites.** `Review:EvalSuitesPath` points at a folder the server can write: the learn cases go to
+   `<path>/<Eval:CaseSuite>` (default `learn`), one per PR, and every A/B replays the golden set in `<path>/<Eval:GoldenSuite>` (default
+   `golden`). The golden set is yours: import finished runs as cases (`POST /api/review-evals/imports`, GitHub #94) or write them by
+   hand; a missing golden folder replays only the proposal's own cases, which shows the change helps but not that it breaks nothing.
+   Keep `Eval:MaxProposalUsd` and `Eval:MaxDailyUsd` low while trying it.
+6. **Credentials.** The code-host token (the GitHub App installation or PAT the host uses for the config repository) needs write access
+   to the target bundle's repository (contents and pull requests) to open proposal pull requests, and merge rights there only if you
+   turn auto-merge on. It needs no write access to product repositories: with a target bundle nothing is written to them.
+7. **Old replies.** `POST /api/review-learn/backfill { repo?, since? }` (a review policy administrator) classifies replies recorded
+   before GitHub #190 that have no learn signal yet, at most 200 per call (call again while `remaining` is above 0); it is idempotent.
+   Then run a pass (`POST /api/review-learn/runs`) or set `Review:Learn:IntervalMinutes`.
 
 #### Guards for every kind and layer (GitHub #179)
 

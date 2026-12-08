@@ -693,6 +693,8 @@ public sealed class ReviewSettings
 
         // GitHub #174: the layer bundle sources.
         problems.AddRange(Layers?.Problems() ?? []);
+        // GitHub #204: the learn targets.
+        problems.AddRange(Learn?.Problems() ?? []);
         return problems;
     }
 

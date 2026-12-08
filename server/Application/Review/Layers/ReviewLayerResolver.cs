@@ -119,7 +119,7 @@ public sealed record ReviewLayerFileOverride
             var written = new SortedDictionary<string, string>(b.Files.ToDictionary(), StringComparer.Ordinal) { [file.Path!.Trim()] = file.Text! };
             list[index] = new ReviewBundle(b.Kind, b.Name, b.Host, b.Repo, b.Root, b.Sha, b.Pinned, b.Ref, written, b.FacetNames)
             {
-                Candidate = true, Selected = b.Selected, FacetLayers = b.FacetLayers,
+                Candidate = true, Selected = b.Selected, FacetLayers = b.FacetLayers, ScopeRepo = b.ScopeRepo, ScopeTeam = b.ScopeTeam,
             };
         }
 
@@ -311,7 +311,9 @@ public sealed class ReviewLayerResolver(
 
         if (problems.Count > 0)
             logger?.LogInformation("Review layers for {Repo}: {Problems}", context.Repo, string.Join("; ", problems));
-        return new ReviewResolvedLayers(bundles, ReviewConfigBundleStamp.Of(bundles, team, decisions, problems, teamReason));
+        // GitHub #204: read for this repo and team, so a scoped file of a shared bundle (a learn proposal's) applies only to its scope.
+        return new ReviewResolvedLayers(bundles.Select(b => b.For(context.Repo, team)).ToList(),
+            ReviewConfigBundleStamp.Of(bundles, team, decisions, problems, teamReason));
 
         void Hold(FacetHolder holder)
         {
@@ -481,7 +483,8 @@ public sealed class ReviewLayerResolver(
             }
         }
 
-        return bundles;
+        // GitHub #204: read for the run's repo and team (a scoped file of a shared bundle applies only to its scope).
+        return bundles.Select(b => b.For(run.Target.Repo, stamp.Team)).ToList();
     }
 
     /// <summary>The team's own <c>Review:Layers:Teams</c> entry (by <c>org/team</c> or slug), else the <c>default</c> template entry.</summary>

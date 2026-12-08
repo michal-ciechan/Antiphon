@@ -58,6 +58,15 @@ public sealed record ReviewLearnProposalDto(Guid Id, Guid LearnRunId, string Tri
     public DateTime? EvalCompletedAt { get; init; }
     public JsonElement? Eval { get; init; }
 
+    /// <summary>
+    /// GitHub #204: the layer the file was written to when the target sends it above <see cref="LayerKind"/> (its scope is in the file), why
+    /// auto-merge never applies to it, and the A/B table as Markdown, kept on the proposal (a proposal evaluated in place has no pull request).
+    /// </summary>
+    public string? TargetLayer { get; init; }
+
+    public string? AutoMergeBlock { get; init; }
+    public string? EvalTable { get; init; }
+
     public IReadOnlyList<Guid> PromotedFrom { get; init; } = [];
     public Guid? PromotedToId { get; init; }
     public int? PullRequestNumber { get; init; }
@@ -78,9 +87,26 @@ public sealed record ReviewLearnProposalDto(Guid Id, Guid LearnRunId, string Tri
         EvalSuite = p.EvalSuite, EvalCases = p.EvalCases, EvalBaselineId = p.EvalBaselineId, EvalCandidateId = p.EvalCandidateId, EvalVariant = p.EvalVariant,
         EvalEstimateUsd = p.EvalEstimateUsd, EvalCostUsd = p.EvalCostUsd, EvalStartedAt = p.EvalStartedAt, EvalCompletedAt = p.EvalCompletedAt,
         Eval = p.EvalJson is { } eval ? JsonDocument.Parse(eval).RootElement.Clone() : null,
+        TargetLayer = p.TargetLayer, AutoMergeBlock = p.AutoMergeBlock, EvalTable = Table(p),
         PullRequestNumber = p.PullRequestNumber, PullRequestUrl = p.PullRequestUrl, Branch = p.Branch, RequestedBy = p.RequestedBy, CreatedAt = p.CreatedAt,
         UpdatedAt = p.UpdatedAt,
     };
+
+    /// <summary>GitHub #204: the A/B table of a scored proposal, as posted on a pull request; null before it is scored.</summary>
+    private static string? Table(ReviewLearnProposal p)
+    {
+        if (p.EvalJson is null)
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<ReviewLearnEvalOutcome>(p.EvalJson, Execution.ReviewWalk.Json) is { Variants.Count: >= 2 } outcome
+                ? ReviewLearnEvals.Table(p, outcome) : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 }
 
 /// <summary>GitHub #191: one layer's pull request of a learn pass (or why it was not opened).</summary>
@@ -163,6 +189,18 @@ public sealed class ReviewLearnService(
         if (learnRunId is { } runId)
             query = query.Where(p => p.LearnRunId == runId);
         return (await query.OrderByDescending(p => p.CreatedAt).Take(100).ToListAsync(ct)).Select(ReviewLearnProposalDto.From).ToList();
+    }
+
+    /// <summary>
+    /// GitHub #204: <c>GET /api/review-learn/proposals/{id}</c>: one proposal with its A/B table (<c>evalTable</c>), for read access to its repo
+    /// (or instance-wide access).
+    /// </summary>
+    public async Task<ReviewLearnProposalDto> GetAsync(Guid id, CancellationToken ct)
+    {
+        var proposal = await db.ReviewLearnProposals.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, ct) ?? throw reads.NotFound("Review learn proposal", id);
+        if (!reads.HasInstanceScope(viewer) && await reads.GrantedRepositoryKeyAsync(viewer, ReviewHost.GitHub, proposal.Repo, ct) is null)
+            throw reads.NotFound("Review learn proposal", id);
+        return ReviewLearnProposalDto.From(proposal);
     }
 
     /// <summary>One learn pass: the signals not yet proposed for (of one finding or repo, or all), grouped, proposed, promoted and opened.</summary>
@@ -256,8 +294,11 @@ public sealed class ReviewLearnService(
             }
         }
 
-        var pullRequests = learn.OpenPullRequests
-            ? await OpenPullRequestsAsync(created.Where(p => p.Status == ReviewLearnStatuses.Proposed).ToList(), learnRunId, ct)
+        // GitHub #204: with Review:Learn:Eval:BeforePullRequest the A/B runs first, in place; the pull request opens after it passes.
+        var run8 = learnRunId.ToString("N")[..8];
+        var pullRequests = learn.OpenPullRequests && learn.Eval is not { Enabled: true, BeforePullRequest: true }
+            ? await ReviewLearnPullRequests.OpenAsync(router, learn, created.Where(p => p.Status == ReviewLearnStatuses.Proposed).ToList(),
+                $"antiphon/learn-{run8}", $"learn run {run8}", ReviewLearnStatuses.AwaitingEval, time.GetUtcNow().UtcDateTime, ct)
             : [];
         await db.SaveChangesAsync(ct);
         return new ReviewLearnRunDto(learnRunId, trigger, effective.Count, groups.Count, created.Select(ReviewLearnProposalDto.From).ToList(), pullRequests,
@@ -333,11 +374,36 @@ public sealed class ReviewLearnService(
         }
 
         // The narrowest layer that covers the scope: the repo's own bundle (added when the repo has none yet), the team's, or the org's.
-        var bundle = context.Inputs.Bundles.LastOrDefault(b => b.Kind == proposal.LayerKind);
-        if (bundle is null && proposal.LayerKind != ReviewLayerKinds.Repo)
+        // GitHub #204: or the target layer (Review:Learn:TargetLayer, TargetBundle, RepoTargets) when it is wider, with the signals' scope
+        // recorded in the file so only runs of that scope read it.
+        var target = (settings.Value.Learn ?? new ReviewLearnSettings()).TargetFor(proposal.Repo);
+        var written = !target.IsNarrowest && ReviewLearnProposals.Breadth(target.Layer) > ReviewLearnProposals.Breadth(proposal.LayerKind)
+            ? target.Layer : proposal.LayerKind;
+        proposal.TargetLayer = written == proposal.LayerKind ? null : written;
+        var scope = ReviewLearnProposals.ScopeOf(proposal, written);
+        var bundle = context.Inputs.Bundles.LastOrDefault(b => b.Kind == written);
+        if (bundle is null && written != ReviewLayerKinds.Repo)
         {
-            proposal.Problem = $"No {proposal.LayerKind} bundle applies to {context.Preview.Repo} (Review:Layers:{(proposal.LayerKind == ReviewLayerKinds.Team ? "Teams" : "Org")}); "
-                + "the change has no layer to be written to.";
+            proposal.Problem = $"No {written} bundle applies to {context.Preview.Repo} (Review:Layers:{(written == ReviewLayerKinds.Team ? "Teams" : "Org")}); "
+                + "the change has no layer to be written to" + (proposal.TargetLayer is null ? "." : " (Review:Learn:TargetLayer or TargetBundle sends it there).");
+            return;
+        }
+
+        if (target.Bundle is { } named && bundle is not null && written == target.Layer)
+        {
+            var namedRoot = ReviewLayerResolver.Template(named.Path, team: bundle.Kind == ReviewLayerKinds.Team ? bundle.Name : null);
+            if (!string.Equals(bundle.Repo, named.Repo.Trim(), StringComparison.OrdinalIgnoreCase) || bundle.Root != namedRoot)
+            {
+                proposal.Problem = $"Review:Learn:TargetBundle names {named.Repo.Trim()}:{(namedRoot.Length == 0 ? "." : namedRoot)}, but runs of {context.Preview.Repo} "
+                    + $"read the {written} layer from {bundle.Repo}:{(bundle.Root.Length == 0 ? "." : bundle.Root)}; a file there would not apply once merged.";
+                return;
+            }
+        }
+
+        if (change.Kind == ReviewLearnKinds.Severity && !scope.IsEmpty)
+        {
+            proposal.Problem = $"A severity change is an entry of the {written} layer's {ReviewBundleLayout.ChecksPatchFile}, which every run of that layer "
+                + $"reads; it cannot be scoped to {scope.Describe()}. Keep the repo on the narrowest layer (Review:Learn:RepoTargets) to propose it there.";
             return;
         }
 
@@ -387,12 +453,12 @@ public sealed class ReviewLearnService(
 
                 relative = $"{ReviewLearnProposals.NewCheckFolder}{change.NewCheckId}.md";
                 text = ReviewLearnProposals.NewCheckText(change.NewCheckId!, string.IsNullOrWhiteSpace(change.NewCheckTitle) ? change.NewCheckId! : change.NewCheckTitle!,
-                    severity ?? ReviewSeverity.Minor, change.Text, proposal.PathGlob, proposal.Why ?? "", provenance);
+                    severity ?? ReviewSeverity.Minor, change.Text, proposal.PathGlob, proposal.Why ?? "", provenance, scope);
                 (proposal.Target, proposal.Anchor) = (ReviewPromptTargets.Check(change.NewCheckId!), null);
                 proposal.Summary ??= change.NewCheckTitle;
                 break;
             default:
-                var (target, anchor, added) = ReviewLearnProposals.PromptChange(change.Kind, check?.Id, ReviewLearnProposals.CheckAnchors(check?.Text),
+                var (prompt, anchor, added) = ReviewLearnProposals.PromptChange(change.Kind, check?.Id, ReviewLearnProposals.CheckAnchors(check?.Text),
                     proposal.PathGlob, change.Text);
                 if (change.Text.Trim().Length == 0)
                 {
@@ -401,8 +467,8 @@ public sealed class ReviewLearnService(
                 }
 
                 relative = $"{ReviewBundleLayout.PromptsFolder}{ReviewLearnProposals.PatchPrefix}{id8}{ReviewPromptPatchFile.Suffix}";
-                text = ReviewLearnProposals.PatchText(target, anchor, added, provenance);
-                (proposal.Target, proposal.Anchor) = (target, anchor);
+                text = ReviewLearnProposals.PatchText(prompt, anchor, added, provenance, scope);
+                (proposal.Target, proposal.Anchor) = (prompt, anchor);
                 break;
         }
 
@@ -490,6 +556,9 @@ public sealed class ReviewLearnService(
                 break;
         }
 
+        // GitHub #204: a change that touches a locked or requiresHuman check, even indirectly, is never merged without a person.
+        proposal.AutoMergeBlock = ReviewLearnProposals.AutoMergeBlock(context.Inputs.Guards, context.Inputs.Checks, after.PromptInputs?.Checks, proposal.CheckId,
+            proposal.Target) is { } block ? Cap($"Auto-merge never applies: {block}", 1000) : null;
         proposal.Status = ReviewLearnStatuses.Proposed;
         proposal.Problem = null;
     }
@@ -563,48 +632,5 @@ public sealed class ReviewLearnService(
         return proposal;
     }
 
-    /// <summary>
-    /// One pull request per layer (GitHub #181's path: <c>ICodeHost.OpenPullRequestAsync</c> on the repo that owns the layer) with every new
-    /// proposal's file, the evidence threads and the A/B result; its proposals then wait for the eval gate (<c>awaiting-eval</c>, #192).
-    /// </summary>
-    private async Task<IReadOnlyList<ReviewLearnPullRequestDto>> OpenPullRequestsAsync(IReadOnlyList<ReviewLearnProposal> proposals, Guid learnRunId,
-        CancellationToken ct)
-    {
-        var result = new List<ReviewLearnPullRequestDto>();
-        var index = 0;
-        foreach (var layer in proposals.Where(p => p.LayerRepo is not null && p.FilePath is not null)
-                     .GroupBy(p => (p.Host, p.LayerKind, Repo: p.LayerRepo!, p.Layer)))
-        {
-            index++;
-            var list = layer.OrderBy(p => p.CreatedAt).ToList();
-            var ids = list.Select(p => p.Id).ToList();
-            var branch = $"antiphon/learn-{learnRunId.ToString("N")[..8]}-{layer.Key.LayerKind}-{index}";
-            var title = Short($"Review learn: {list.Count} proposal{(list.Count == 1 ? "" : "s")} for the {layer.Key.LayerKind} layer"
-                + (list.Count == 1 && list[0].Summary is { Length: > 0 } summary ? $" ({summary})" : ""), 120);
-            var draft = new CodeHostPullRequestDraft(branch, null, title, ReviewLearnProposals.PullRequestBody(layer.Key.LayerKind, layer.Key.Layer, list),
-                ReviewLearnProposals.PullRequestFiles(list), $"review learn: {list.Count} proposal(s) for {layer.Key.Layer} (learn run {learnRunId.ToString("N")[..8]})");
-            try
-            {
-                var binding = ReviewPromptChangeService.PullRequestHost(router, layer.Key.Host, layer.Key.Repo);
-                var opened = await binding.Host.OpenPullRequestAsync(binding.Target, draft, ct);
-                var now = time.GetUtcNow().UtcDateTime;
-                foreach (var p in list)
-                    (p.Status, p.PullRequestNumber, p.PullRequestUrl, p.Branch, p.UpdatedAt) = (ReviewLearnStatuses.AwaitingEval, opened.Number, opened.Url, opened.Branch, now);
-                result.Add(new ReviewLearnPullRequestDto(layer.Key.LayerKind, layer.Key.Layer, layer.Key.Repo, ids, opened.Number, opened.Url, opened.Branch, null));
-            }
-            catch (Exception ex) when (ex is BadRequestException or CodeHostException)
-            {
-                var problem = Cap($"The pull request was not opened: {ex.Message}", 2000);
-                foreach (var p in list)
-                    p.Problem = problem;
-                result.Add(new ReviewLearnPullRequestDto(layer.Key.LayerKind, layer.Key.Layer, layer.Key.Repo, ids, null, null, null, problem));
-            }
-        }
-
-        return result;
-    }
-
     private static string? Cap(string? text, int max) => text is null ? null : text.Length <= max ? text : text[..max];
-
-    private static string Short(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
 }

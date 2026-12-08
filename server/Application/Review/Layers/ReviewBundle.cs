@@ -224,15 +224,35 @@ public sealed record ReviewBundle(
 
     public string? File(string relative) => Files.TryGetValue(relative, out var text) && !string.IsNullOrWhiteSpace(text) ? text : null;
 
-    /// <summary>The bundle's check files (<c>checks/**/*.md</c>), by path inside <c>checks/</c>.</summary>
+    /// <summary>
+    /// GitHub #204: the run this bundle was read for (its repo and team): a check or prompt patch file whose front matter records a
+    /// <see cref="ReviewFileScope"/> is read only by runs in that scope. Null (a bundle read outside a run): every file.
+    /// </summary>
+    public string? ScopeRepo { get; init; }
+
+    public string? ScopeTeam { get; init; }
+
+    /// <summary>GitHub #204: this bundle as read for a run of <paramref name="repo"/> and <paramref name="team"/>.</summary>
+    public ReviewBundle For(string? repo, string? team) =>
+        string.Equals(ScopeRepo, repo, StringComparison.Ordinal) && string.Equals(ScopeTeam, team, StringComparison.Ordinal) ? this
+            : this with { ScopeRepo = repo, ScopeTeam = team };
+
+    private bool InScope(string text) => ScopeRepo is null || ReviewFileScope.Read(text).Applies(ScopeRepo, ScopeTeam);
+
+    /// <summary>The bundle's check files (<c>checks/**/*.md</c>), by path inside <c>checks/</c>; GitHub #204: those in the run's scope.</summary>
     public IEnumerable<(string Relative, string Text)> CheckFiles => Files
         .Where(f => f.Key.StartsWith(ReviewBundleLayout.ChecksFolder, StringComparison.Ordinal) && f.Key.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        .Where(f => InScope(f.Value))
         .OrderBy(f => f.Key, StringComparer.Ordinal)
         .Select(f => (f.Key[ReviewBundleLayout.ChecksFolder.Length..], f.Value));
 
-    /// <summary>GitHub #176: the bundle's anchored prompt patches (<c>prompts/**/*.patch.md</c>), by path inside the bundle, in path order.</summary>
+    /// <summary>
+    /// GitHub #176: the bundle's anchored prompt patches (<c>prompts/**/*.patch.md</c>), by path inside the bundle, in path order; GitHub
+    /// #204: those in the run's scope.
+    /// </summary>
     public IEnumerable<(string Relative, string Text)> PatchFiles => Files
         .Where(f => ReviewPromptPatchFile.IsPatch(f.Key))
+        .Where(f => InScope(f.Value))
         .OrderBy(f => f.Key, StringComparer.Ordinal)
         .Select(f => (f.Key, f.Value));
 

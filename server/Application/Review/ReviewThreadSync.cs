@@ -195,6 +195,22 @@ public static class ReviewThreadSync
 
     public static string Marker(string commentId) => $"(code host comment {commentId})";
 
+    private const string MarkerPrefix = "(code host comment ";
+
+    /// <summary>GitHub #204: the code-host comment id in an imported reply's <see cref="Marker"/> (the event text's end); null for any other event.</summary>
+    public static string? CommentIdOf(string? text)
+    {
+        var at = text?.LastIndexOf(MarkerPrefix, StringComparison.Ordinal) ?? -1;
+        return at < 0 || !text!.EndsWith(')') || text.Length - 1 <= at + MarkerPrefix.Length ? null : text[(at + MarkerPrefix.Length)..^1];
+    }
+
+    /// <summary>GitHub #204: an imported reply's body: its event text without the trailing <see cref="Marker"/>.</summary>
+    public static string ReplyBody(string text, string commentId)
+    {
+        var marker = Marker(commentId);
+        return (text.EndsWith(marker, StringComparison.Ordinal) ? text[..^marker.Length] : text).Trim();
+    }
+
     /// <summary>
     /// CARD-2219: whether <paramref name="login"/> is Antiphon's posting identity (<paramref name="postingLogin"/>, else
     /// <see cref="ReviewWalk.BotLogin"/>). GitHub's GraphQL names an app's bot by its slug and REST by <c>&lt;slug&gt;[bot]</c>,

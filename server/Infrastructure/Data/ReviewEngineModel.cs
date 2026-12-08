@@ -74,6 +74,8 @@ public partial class AppDbContext
             e.Property(p => p.CheckId).HasMaxLength(100);
             e.Property(p => p.PathGlob).HasMaxLength(1000);
             e.Property(p => p.LayerKind).HasMaxLength(16);
+            e.Property(p => p.TargetLayer).HasMaxLength(16);
+            e.Property(p => p.AutoMergeBlock).HasMaxLength(1000);
             e.Property(p => p.Layer).HasMaxLength(300);
             e.Property(p => p.LayerRepo).HasMaxLength(256);
             e.Property(p => p.FilePath).HasMaxLength(500);

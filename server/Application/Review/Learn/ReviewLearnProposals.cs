@@ -209,9 +209,75 @@ public static class ReviewLearnProposals
         return text.ToString();
     }
 
-    /// <summary>The anchored patch (GitHub #176) that appends <paramref name="text"/> to <paramref name="anchor"/> of <paramref name="target"/>, with its provenance in the front matter.</summary>
-    public static string PatchText(string target, string anchor, string text, Dictionary<string, object?> provenance) =>
-        $"---\npatches: {target}\nprovenance:\n{ProvenanceYaml(provenance, "  ")}---\n@append {anchor}\n{text.ReplaceLineEndings("\n").Trim('\n')}\n";
+    /// <summary>
+    /// The anchored patch (GitHub #176) that appends <paramref name="text"/> to <paramref name="anchor"/> of <paramref name="target"/>, with its
+    /// provenance in the front matter; GitHub #204: and its <paramref name="scope"/> when it is written into a layer wider than its signals.
+    /// </summary>
+    public static string PatchText(string target, string anchor, string text, Dictionary<string, object?> provenance, ReviewFileScope? scope = null) =>
+        $"---\npatches: {target}\n{scope?.Yaml()}provenance:\n{ProvenanceYaml(provenance, "  ")}---\n@append {anchor}\n{text.ReplaceLineEndings("\n").Trim('\n')}\n";
+
+    /// <summary>GitHub #204: the layers by breadth: a proposal is written on the wider of its signals' layer and the target layer.</summary>
+    public static int Breadth(string layer) => layer switch
+    {
+        ReviewLayerKinds.Org => 3,
+        ReviewLayerKinds.Team => 2,
+        _ => 1,
+    };
+
+    /// <summary>
+    /// GitHub #204: the scope recorded in a file written above its signals' layer: the repos (a repo-scoped group) or the team (a team-scoped
+    /// one), and the path glob of a path-scoped group. <see cref="ReviewFileScope.None"/> when the file is written on its own layer.
+    /// </summary>
+    public static ReviewFileScope ScopeOf(ReviewLearnProposal proposal, string writtenLayer)
+    {
+        if (writtenLayer == proposal.LayerKind)
+            return ReviewFileScope.None;
+        IReadOnlyList<string> repos = proposal.LayerKind == ReviewLayerKinds.Repo ? proposal.Repos.Distinct(StringComparer.OrdinalIgnoreCase).ToList() : [];
+        IReadOnlyList<string> teams = proposal.LayerKind == ReviewLayerKinds.Team && proposal.Team is { } team ? [team] : [];
+        IReadOnlyList<string> paths = proposal.PathGlob is { Length: > 0 } glob ? [glob] : [];
+        return new ReviewFileScope(repos, teams, paths);
+    }
+
+    /// <summary>
+    /// GitHub #204: why auto-merge never applies to a proposal: it touches a check that a guard locks (<c>lockChecks</c>) or that gates on a
+    /// person (<c>requiresHuman</c>, or a <c>requiresHumanRaiseOnly</c> guard), directly (it changes that check, even raising its severity) or
+    /// indirectly (it changes a prompt every check reads, such as the reviewer brief, while such a check exists; or, once merged, such a check
+    /// reads differently). Null when it touches none. <paramref name="after"/> are the checks with the change merged (null: not known).
+    /// </summary>
+    public static string? AutoMergeBlock(ReviewGuardSet? guards, IReadOnlyList<ReviewCheck> before, IReadOnlyList<ReviewCheck>? after, string? checkId,
+        string? target)
+    {
+        string? Why(ReviewCheck c) => guards?.LockedCheck(c.Id, ReviewGuardSet.RunIndex) is { } locked ? $"locked ({locked.Describe()})"
+            : c.RequiresHuman ? "requiresHuman"
+            : guards?.HumanRaiseOnly(c.Id, ReviewGuardSet.RunIndex) is { } raise ? $"human-gated ({raise.Describe()})"
+            : null;
+        var guarded = before.Select(c => (Check: c, Why: Why(c))).Where(g => g.Why is not null).ToList();
+        var targetCheck = target is not null && target.StartsWith(ReviewPromptTargets.CheckPrefix, StringComparison.Ordinal)
+            ? target[ReviewPromptTargets.CheckPrefix.Length..] : null;
+        foreach (var id in new[] { checkId, targetCheck }.OfType<string>())
+        {
+            if (guarded.FirstOrDefault(g => string.Equals(g.Check.Id, id, StringComparison.OrdinalIgnoreCase)) is { Check: not null } direct)
+                return $"it changes check {direct.Check.Id}, which is {direct.Why}.";
+        }
+
+        if (guarded.Count == 0)
+            return null;
+        if (target is not null && (target == ReviewPromptTargets.ReviewerBrief || target == ReviewPromptTargets.Reviewer
+                || target.StartsWith(ReviewPromptTargets.TemplatePrefix, StringComparison.Ordinal)))
+            return $"it changes {target}, which every check reads, including {string.Join(", ", guarded.Take(3).Select(g => $"{g.Check.Id} ({g.Why})"))}"
+                + (guarded.Count > 3 ? $" and {guarded.Count - 3} more" : "") + ".";
+        if (after is null)
+            return null;
+        foreach (var (check, why) in guarded)
+        {
+            var merged = after.FirstOrDefault(c => string.Equals(c.Id, check.Id, StringComparison.OrdinalIgnoreCase));
+            if (merged is null || merged.Severity != check.Severity || merged.RequiresHuman != check.RequiresHuman || merged.Status != check.Status
+                || merged.PromptHash != check.PromptHash || !string.Equals(merged.Text, check.Text, StringComparison.Ordinal))
+                return $"once merged, check {check.Id} ({why}) reads differently.";
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// The layer's <c>checks.patch.yaml</c> (GitHub #174) with <paramref name="checkId"/>'s severity set, keeping what the file already
@@ -266,11 +332,11 @@ public static class ReviewLearnProposals
 
     /// <summary>A new candidate check (design 9) from a missed issue or a standing instruction: <c>shadow</c> (evaluated, never posted) once merged.</summary>
     public static string NewCheckText(string id, string title, ReviewSeverity severity, string prompt, string? pathGlob, string why,
-        Dictionary<string, object?> provenance)
+        Dictionary<string, object?> provenance, ReviewFileScope? scope = null)
     {
         var triggers = pathGlob is null ? "{}" : $"{{ globs: [{JsonSerializer.Serialize(pathGlob, Json)}] }}";
         return $"---\nid: {id}\ntitle: {JsonSerializer.Serialize(title, Json)}\nseverity: {severity.ToString().ToLowerInvariant()}\nflags: []\n"
-            + $"status: shadow\nrequiresHuman: false\ntriggers: {triggers}\nprovenance:\n{ProvenanceYaml(provenance, "  ")}---\n"
+            + $"status: shadow\nrequiresHuman: false\ntriggers: {triggers}\n{scope?.Yaml()}provenance:\n{ProvenanceYaml(provenance, "  ")}---\n"
             + $"# @model: Prompt\n{prompt.ReplaceLineEndings("\n").Trim('\n')}\n# @humans: Why this check exists\n{why.ReplaceLineEndings("\n").Trim('\n')}\n"
             + "# @maintainers: Rationale\nProposed by the learn workflow (GitHub #191) from the threads in its provenance.\n";
     }
@@ -374,6 +440,11 @@ public static class ReviewLearnProposals
             body.AppendLine($"### {n}. {p.Summary ?? p.Kind}").AppendLine()
                 .AppendLine($"- **Change:** {p.Kind} on `{p.Target}`{(p.Anchor is { } anchor ? $" (section `{anchor}`)" : "")}, file `{p.FilePath}`")
                 .AppendLine($"- **Why:** {p.Why}");
+            // GitHub #204: a proposal written above its signals' layer says which runs read it.
+            if (p.TargetLayer is not null && ReviewFileScope.Read(p.PatchText) is { IsEmpty: false } scope)
+                body.AppendLine($"- **Scope:** written on the {p.TargetLayer} layer for {scope.Describe()} only (the file's `scope:`)");
+            if (p.AutoMergeBlock is { } block)
+                body.AppendLine($"- **Merge:** {block}");
             if (p.Repos.Count > 1)
                 body.AppendLine($"- **Promoted:** the same change was proposed in {string.Join(", ", p.Repos.Select(r => $"`{r}`"))}");
             body.AppendLine("- **Evidence threads:**");
