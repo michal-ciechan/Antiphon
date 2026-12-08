@@ -137,6 +137,62 @@ public sealed class C2368CheckpointSlotLayoutTests
         FolderValue(explicitFolder).ShouldBe("custom-refs", "an explicit row value keeps its own name");
     }
 
+    // G-1b (Review 85f3c8b8). A global property wins over a project assignment, so a project that selects its own reference
+    // folder (in the project file, a Directory.Build.props above it, or a file it imports) must not receive the Linux
+    // default: the checkpoint command line (and so the build stamp, which records the same list) omits it, and real SDK
+    // evaluation of that command line keeps the project's folder. A plain project still gets the default (control).
+    [Test]
+    [Explicit]
+    [Timeout(120_000)]
+    [Arguments("project-file")]
+    [Arguments("directory-build-props")]
+    [Arguments("imported-props")]
+    [Arguments("plain")]
+    public async Task C2368_ProjectDeclaredReferenceFolderIsKept(string variant, CancellationToken ct)
+    {
+        const string Declared = "project-references";
+        var declaration = $"<PropertyGroup><{Folder}>{Declared}</{Folder}></PropertyGroup>";
+        var root = Path.Combine(Path.GetTempPath(), "c2368-declared-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var projectDirectory = Path.Combine(root, "src", "App");
+            Directory.CreateDirectory(Path.Combine(projectDirectory, "build"));
+            var body = variant switch
+            {
+                "project-file" => declaration,
+                "imported-props" => "<Import Project=\"$(MSBuildThisFileDirectory)build/folder.props\" />",
+                _ => "",
+            };
+            await File.WriteAllTextAsync(Path.Combine(projectDirectory, "App.csproj"),
+                "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework>" +
+                "<PreserveCompilationContext>true</PreserveCompilationContext></PropertyGroup>" + body + "</Project>", ct);
+            if (variant == "directory-build-props")
+                await File.WriteAllTextAsync(Path.Combine(root, "Directory.Build.props"), "<Project>" + declaration + "</Project>", ct);
+            if (variant == "imported-props")
+                await File.WriteAllTextAsync(Path.Combine(projectDirectory, "build", "folder.props"), "<Project>" + declaration + "</Project>", ct);
+
+            var properties = BuildStep.PropertyArguments([], isWindows: false, workingDirectory: root, project: "src/App");
+            var command = BuildStep.BuildArguments("src/App", "bin-x/", properties, 0);
+            var declared = variant != "plain";
+            var expectedCommand = declared || !OperatingSystem.IsLinux() ? "absent" : CopyLeaf;
+            FolderValue(command).ShouldBe(expectedCommand,
+                $"{variant}: the checkpoint build command line (and the stamp, which records the same list)");
+
+            var global = properties
+                .Where(item => item.StartsWith("--property:", StringComparison.Ordinal))
+                .Select(item => item["--property:".Length..]);
+            var evaluated = await EvaluateAsync(Path.Combine(projectDirectory, "App.csproj"), global,
+                [Folder, "PreserveCompilationReferences"], ct);
+            var expectedFolder = declared ? Declared : OperatingSystem.IsLinux() ? CopyLeaf : "refs";
+            evaluated[Folder].ShouldBe(expectedFolder, $"{variant}: the SDK evaluates the checkpoint command line");
+            evaluated["PreserveCompilationReferences"].ShouldBe("true", $"{variant}: the reference copy stays enabled");
+        }
+        finally
+        {
+            DeleteFixture(root);
+        }
+    }
+
     // G-2 / PC-2. Real SDK evaluation of the restored Antiphon.Tests project. Review cbbb803b: the evaluations bind
     // the producer's stamped layout properties, so they read the MVC targets restored in the producer's intermediate
     // partition (scheduled cache or artifacts fallback), not the default obj; only the global folder property varies.
