@@ -11667,9 +11667,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 119,
+      "classes": 118,
       "reason": "cap",
-      "owed": 94,
+      "owed": 93,
       "first": [
         "ReviewTranscriptTraceApiTests",
         "ReviewTraceCostTests",
@@ -11756,7 +11756,6 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
-        "ReviewRunOpenIdentityMigrationTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSizeTests",
@@ -12311,9 +12310,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 876,
+      "classes": 875,
       "reason": "cap",
-      "owed": 851,
+      "owed": 850,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13034,7 +13033,6 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
-        "ReviewRunOpenIdentityMigrationTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinEventMergeSchemaTests",
@@ -13217,9 +13215,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 875,
+      "classes": 874,
       "reason": "cap",
-      "owed": 850,
+      "owed": 849,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13939,7 +13937,6 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
-        "ReviewRunOpenIdentityMigrationTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinEventMergeSchemaTests",
@@ -14502,9 +14499,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 875,
+      "classes": 874,
       "reason": "cap",
-      "owed": 850,
+      "owed": 849,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15224,7 +15221,6 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
-        "ReviewRunOpenIdentityMigrationTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinEventMergeSchemaTests",
@@ -15415,9 +15411,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 876,
+      "classes": 875,
       "reason": "cap",
-      "owed": 851,
+      "owed": 850,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16138,7 +16134,6 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
-        "ReviewRunOpenIdentityMigrationTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinEventMergeSchemaTests",
@@ -16284,9 +16279,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 875,
+      "classes": 874,
       "reason": "cap",
-      "owed": 850,
+      "owed": 849,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -17006,7 +17001,6 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
-        "ReviewRunOpenIdentityMigrationTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinEventMergeSchemaTests",
@@ -51093,7 +51087,6 @@
         "ImpactedClassesSelectorTests",
         "LegacyMigrationChainTests",
         "MigrationWindowGuardTests",
-        "ReviewRunOpenIdentityMigrationTests",
         "WholeMigrationHistoryTests"
       ]
     },
