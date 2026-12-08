@@ -98,11 +98,62 @@ internal static class ParityComparator
 
     public static ParityComparison Evaluate(ParityLeg seed, ParityLeg candidate, ParityLeg reference, string binding)
     {
-        // RED baseline (CARD-2378 V-1): metadata only. A verified B binding stamp is trusted as the current
-        // producer trusts it, so the A-as-B stale observation is accepted. The green commit replaces this body.
         var mismatches = new List<ParityMismatch>();
+        // G-1: the exact B source, clean and stable around every build and host boundary of both legs.
         if (binding != "verified")
             mismatches.Add(new(C2378Guard.SourceBinding, "binding=" + binding));
+        SourceGuard(candidate, mismatches);
+        SourceGuard(reference, mismatches);
+        if (candidate.ExpectedCommit != reference.ExpectedCommit)
+            mismatches.Add(new(C2378Guard.SourceBinding, "candidate commit " + candidate.ExpectedCommit + " != reference " + reference.ExpectedCommit));
+        if (candidate.BuildStart.Fingerprint != reference.BuildStart.Fingerprint)
+            mismatches.Add(new(C2378Guard.SourceBinding, "candidate fingerprint " + candidate.BuildStart.Fingerprint + " != reference " + reference.BuildStart.Fingerprint));
+
+        // G-2: the reference is an independent fresh graph; the candidate is the seed's own root, continued.
+        LineageGuard(seed, candidate, reference, mismatches);
+
+        // G-3: exactly one well-formed record of the one expected case on each side.
+        RosterGuard(candidate, mismatches);
+        RosterGuard(reference, mismatches);
+
+        // G-4: the executed result (outcome, observed value, process exit) equals the fresh oracle's.
+        var c = candidate.Cases.FirstOrDefault();
+        var r = reference.Cases.FirstOrDefault();
+        if (c is not null && r is not null)
+        {
+            if (c.Id != r.Id || c.Outcome != r.Outcome || c.Value != r.Value)
+                mismatches.Add(new(C2378Guard.CaseOutcome, $"candidate {c.Id}/{c.Outcome}/{c.Value} != reference {r.Id}/{r.Outcome}/{r.Value}"));
+        }
+        if (candidate.ProbeExit != reference.ProbeExit)
+            mismatches.Add(new(C2378Guard.CaseOutcome, $"candidate exit {candidate.ProbeExit} != reference exit {reference.ProbeExit}"));
+
+        // G-10: each host loaded its assemblies from its own observed runtime directory.
+        OriginGuard(candidate, mismatches);
+        OriginGuard(reference, mismatches);
+
+        // G-6: complete runtime path set equality, with no duplicate or case-aliased paths.
+        PathGuard(candidate, mismatches);
+        PathGuard(reference, mismatches);
+        var candidatePaths = candidate.Runtime.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+        var referencePaths = reference.Runtime.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+        foreach (var extra in candidatePaths.Except(referencePaths).Order(StringComparer.Ordinal))
+            mismatches.Add(new(C2378Guard.RuntimePaths, "extra candidate path " + extra));
+        foreach (var missing in referencePaths.Except(candidatePaths).Order(StringComparer.Ordinal))
+            mismatches.Add(new(C2378Guard.RuntimePaths, "missing candidate path " + missing));
+
+        // G-5: raw bytes of every common runtime path.
+        foreach (var path in candidatePaths.Intersect(referencePaths).Order(StringComparer.Ordinal))
+        {
+            var cd = candidate.Digest(path);
+            var rd = reference.Digest(path);
+            if (cd != rd)
+                mismatches.Add(new(C2378Guard.RuntimeBytes, $"{path} candidate {cd} != reference {rd}"));
+        }
+
+        // G-7: the host only read its graph: the post-host inventory equals the as-built one.
+        OwnershipGuard(candidate, mismatches);
+        OwnershipGuard(reference, mismatches);
+
         return new ParityComparison(mismatches, Classify(mismatches));
     }
 
