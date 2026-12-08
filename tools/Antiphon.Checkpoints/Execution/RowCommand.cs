@@ -278,7 +278,8 @@ internal static class RowCommand
         {
             try
             {
-                properties ??= BuildStep.PropertyArguments(input.Properties, platform.IsWindows, input.Repeat, input.CanonicalProject);
+                properties ??= BuildStep.PropertyArguments(input.Properties, platform.IsWindows, input.Repeat, input.CanonicalProject,
+                    repo, project);
                 observed.RecordProperties(properties);
             }
             catch (ManifestValidationException)
@@ -390,7 +391,8 @@ internal static class RowCommand
     private static Replay ResolveReplay(Inputs input, string repo, string project, string outputPath,
         SourceObservation source, IPlatform platform, CheckpointCleanupContext outputContext, CancellationToken cancellationToken)
     {
-        var original = BuildStep.PropertyArguments(input.Properties, platform.IsWindows, input.Repeat, input.CanonicalProject);
+        var original = BuildStep.PropertyArguments(input.Properties, platform.IsWindows, input.Repeat, input.CanonicalProject,
+            repo, project);
         var cold = original.ToList();
         BuildStep.AppendSharedLayout(cold, repo, project, outputPath);
         var coldCheck = CheckpointBuildBinding.Expected(repo, project, outputPath, cold, source).Check(outputContext);
@@ -402,7 +404,7 @@ internal static class RowCommand
         // Strip the generated properties for key derivation only after the supplied values match the receipt.
         var warmInputs = explicitWarmRoot && coldCheck == "verified"
             ? BuildStep.PropertyArguments(input.Properties.Where(pair => !GeneratedLayoutProperties.Contains(pair.Key)),
-                platform.IsWindows, input.Repeat, input.CanonicalProject)
+                platform.IsWindows, input.Repeat, input.CanonicalProject, repo, project)
             : original;
         if (source.DirtyFiles == 0 && !CheckpointIntermediateCache.OverridesLayout(warmInputs))
         {

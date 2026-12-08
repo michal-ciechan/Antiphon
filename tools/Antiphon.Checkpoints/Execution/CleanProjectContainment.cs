@@ -53,7 +53,7 @@ internal static class CleanProjectContainment
             var entry = Path.GetFullPath(Directory.Exists(resolved) ? Path.Combine(selection, Path.GetFileName(selected!)) : selection);
             paths.Resolve(entry);
             var canonicalProject = repeat > 1 ? RepeatRequest.CanonicalProject(root, project) : null;
-            var properties = BuildStep.PropertyArguments(requestedProperties, windows, repeat, canonicalProject).ToList();
+            var properties = BuildStep.PropertyArguments(requestedProperties, windows, repeat, canonicalProject, root, project).ToList();
             var layout = BuildStep.AppendSharedLayout(properties, root, project, outputPath);
             var sdk = new CleanSdkEnvironment(root, layout.Owned);
             sdk.AddProperties(properties);

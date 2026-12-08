@@ -39,9 +39,14 @@ public static class BuildStep
         // CARD-2368: a native Linux checkpoint build names the SDK's copied reference assemblies on its command line, a
         // global property no tracked definition sets or reads, so fresh output holds no direct `refs` child, which the
         // runner's Linux slot reset protects as Git metadata. An explicit row value keeps its own name. Build, replay and
-        // the stamp share this list, so every producer binds the same value.
-        if (!isWindows && OperatingSystem.IsLinux() && !copy.ContainsKey(ReferenceFolderProperty))
+        // the stamp share this list, so every producer binds the same value. Review 85f3c8b8: a global property wins over
+        // a project assignment, so a project that selects its own folder (or a scan that cannot tell) gets no default.
+        if (!isWindows && OperatingSystem.IsLinux() && !copy.ContainsKey(ReferenceFolderProperty)
+            && !(workingDirectory is not null && project is not null
+                 && ReferenceFolderSelection.ProjectSelects(workingDirectory, project)))
+        {
             copy[ReferenceFolderProperty] = LinuxReferenceFolder;
+        }
 
         if (repeat > 1)
         {
