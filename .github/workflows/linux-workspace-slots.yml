@@ -1,0 +1,63 @@
+name: Linux workspace slot reset
+
+on:
+  push:
+    branches:
+      - "rc/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-workspace-slot-reset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Record candidate SHA
+        shell: bash
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(id -u)" -ne 0
+          sha="$(git rev-parse HEAD)"
+          test "$sha" = "$GITHUB_SHA"
+          RESULTS_DIR="$RUNNER_TEMP/linux-workspace-slot-reset"
+          mkdir -m 700 "$RESULTS_DIR"
+          printf '%s\n' "$sha" > "$RESULTS_DIR/source-sha.txt"
+          printf 'RESULTS_DIR=%s\n' "$RESULTS_DIR" >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: "9.0.x"
+      - name: Build session runner tests
+        run: dotnet build tests/Antiphon.SessionRunner.Tests --nologo
+      - name: Run the native Linux slot reset class
+        shell: bash
+        run: |
+          dotnet run --no-build --project tests/Antiphon.SessionRunner.Tests -- \
+            --treenode-filter '/*/*/C0824WorkspaceSlotResetTests/*' \
+            --report-trx --report-trx-filename reset.trx --results-directory "$RESULTS_DIR"
+      - name: Verify exact-SHA slot reset evidence
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $source = Get-Content -LiteralPath (Join-Path $env:RESULTS_DIR source-sha.txt)
+          if ($source -cne $env:GITHUB_SHA -or (git rev-parse HEAD) -cne $source) {
+              throw "Slot reset source SHA does not match the candidate"
+          }
+          [xml] $report = Get-Content -Raw -LiteralPath (Join-Path $env:RESULTS_DIR reset.trx)
+          $counts = $report.TestRun.ResultSummary.Counters
+          if ($counts.total -ne '20' -or $counts.executed -ne '20' -or $counts.passed -ne '20' -or
+              $counts.failed -ne '0' -or $counts.notExecuted -ne '0') {
+              throw "Expected 20 executed and passed with zero failed or skipped. Actual counters: $($counts.OuterXml)"
+          }
+          Write-Output "Verified Linux slot reset SHA $source (20 executed, 20 passed, 0 skipped)"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: linux-workspace-slot-reset-${{ github.sha }}
+          path: ${{ runner.temp }}/linux-workspace-slot-reset
