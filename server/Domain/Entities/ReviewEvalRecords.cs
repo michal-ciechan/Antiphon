@@ -51,6 +51,12 @@ public sealed class ReviewEvalImport
 
     public string BundleJson { get; set; } = "{}";
 
+    /// <summary>
+    /// GitHub #206: the suite's case files the import was graded against, by case (jsonb: <c>{ "case": { "hash", "text" } }</c>), so a
+    /// later edit to a case does not change the import's score; null for imports before GitHub #206 (they score the current files).
+    /// </summary>
+    public string? CaseSnapshotsJson { get; set; }
+
     public int Cases { get; set; }
 
     public decimal CostUsd { get; set; }

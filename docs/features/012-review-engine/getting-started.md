@@ -3721,6 +3721,16 @@ expect:
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
   going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the
   baseline, fail now) and those that improved.
+- Every eval run is a dry run, and a Local commit pair's host takes no reviews, so nothing is actually posted. "Posted"
+  (GitHub #206) is scored from publish's placement decision instead: inline or summary would post, below the bar would not.
+  That holds for `mustFind` with the default `posted: true`, `mustNotPost`, `mustNotSuggest`, `maxPosted` and noise, so a Local
+  case can calibrate posting. Each case's `postedBasis` says which was used (`placement`, or `posted` for a run whose findings
+  recorded no placement).
+- Each case run keeps its case file's text and hash as the eval started (GitHub #206), and the eval is scored against that
+  snapshot, so correcting a case later never changes a past eval or a baseline comparison. A case whose file changed (or was
+  removed) since shows `caseChanged`, and the eval counts them in `casesChanged`; `?expectations=current` re-scores against the
+  files now (the web page's "Re-score against the current files" switch). Evals started before GitHub #206 kept no snapshot
+  and score the current files as before.
 - A `mustFind` with `placement` (GitHub #155) matches the finding whether or not it was posted, and adds a
   `place <expectation> <placement>` check on publish's placement decision. The check's detail names the score that decided it
   and both scores (`F1 below-bar by reviewer (facts 0.86, reviewer 0.40)`). Each case's `placement` and the eval's `placement`

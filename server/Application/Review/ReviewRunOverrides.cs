@@ -146,5 +146,9 @@ public sealed record ReviewRunOverrides
     }
 }
 
-/// <summary>GitHub #165: the eval labels (and the variant's run overrides) a case run is created with.</summary>
-public sealed record ReviewRunEvalLabel(string EvalId, string Suite, string Case, string? Variant, int Repeat, ReviewRunOverrides? Overrides = null);
+/// <summary>
+/// GitHub #165: the eval labels (and the variant's run overrides) a case run is created with. GitHub #206: and the case file's text and
+/// content hash as the eval started, which the eval is scored against.
+/// </summary>
+public sealed record ReviewRunEvalLabel(string EvalId, string Suite, string Case, string? Variant, int Repeat, ReviewRunOverrides? Overrides = null,
+    string? CaseSnapshot = null, string? CaseHash = null);

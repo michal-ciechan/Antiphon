@@ -159,6 +159,8 @@ public partial class AppDbContext
             e.Property(i => i.Source).HasMaxLength(200);
             e.Property(i => i.SourceEvalId).HasMaxLength(64);
             e.Property(i => i.BundleJson).HasColumnType("jsonb");
+            // GitHub #206: the case files the import was graded against.
+            e.Property(i => i.CaseSnapshotsJson).HasColumnType("jsonb");
             e.Property(i => i.CostUsd).HasPrecision(18, 6);
             e.Property(i => i.ImportedBy).HasMaxLength(200);
             e.HasIndex(i => i.EvalId).IsUnique();
@@ -334,6 +336,9 @@ public partial class AppDbContext
             e.Property(r => r.EvalCase).HasMaxLength(64);
             e.Property(r => r.EvalVariant).HasMaxLength(64);
             e.Property(r => r.RunOverrides).HasColumnType("jsonb");
+            // GitHub #206: the eval case's text as the eval started, and its hash.
+            e.Property(r => r.EvalCaseSnapshot).HasColumnType("text");
+            e.Property(r => r.EvalCaseHash).HasMaxLength(64);
             // GitHub #174: the layer bundles the run read.
             e.Property(r => r.ConfigBundles).HasColumnType("jsonb");
             e.HasIndex(r => r.EvalId);

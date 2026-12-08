@@ -366,6 +366,8 @@ public sealed class ReviewService(
             EvalCase = evalLabel?.Case,
             EvalVariant = evalLabel?.Variant,
             EvalRepeat = evalLabel?.Repeat,
+            EvalCaseSnapshot = evalLabel?.CaseSnapshot,
+            EvalCaseHash = evalLabel?.CaseHash,
             RunOverrides = (evalLabel?.Overrides ?? runOverrides) is { IsEmpty: false } overrides ? overrides.ToJson() : null,
             ConfigBundles = stamped?.ToJson(),
         };

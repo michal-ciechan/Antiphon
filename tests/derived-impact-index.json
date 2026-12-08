@@ -3197,9 +3197,9 @@
     },
     {
       "path": "server/Application/Exceptions/ValidationException.cs",
-      "classes": 123,
+      "classes": 124,
       "reason": "cap",
-      "owed": 98,
+      "owed": 99,
       "first": [
         "ModelAvailabilityManualTests",
         "RoutingPinServiceTests",
@@ -3278,6 +3278,7 @@
         "RemotePoolFollowUpAdmissionTests",
         "RepairSourceDispatchTests",
         "ReviewCredentialProfileTests",
+        "ReviewEvalCaseSnapshotTests",
         "ReviewIntakeResolutionServiceUnitTests",
         "ReviewStoredCredentialTests",
         "ReviewTraceExportTests",
@@ -9125,9 +9126,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 81,
+      "classes": 82,
       "reason": "cap",
-      "owed": 56,
+      "owed": 57,
       "first": [
         "ReviewIntakeResolverTests",
         "ReviewLayerBundleTests",
@@ -9155,6 +9156,7 @@
         "ReviewContextPlanTests",
         "ReviewCostSummaryTests",
         "ReviewDelegationRunnerApiTests",
+        "ReviewEvalCaseSnapshotTests",
         "ReviewEvalServiceUnitTests",
         "ReviewEvalsTests",
         "ReviewFinalPromptCacheHitTests",
@@ -11667,9 +11669,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 118,
+      "classes": 120,
       "reason": "cap",
-      "owed": 93,
+      "owed": 95,
       "first": [
         "ReviewTranscriptTraceApiTests",
         "ReviewTraceCostTests",
@@ -11717,6 +11719,8 @@
         "ReviewCredentialProfileSchemaTests",
         "ReviewCrossCheckDedupeTests",
         "ReviewDryRunStatusParseTests",
+        "ReviewEvalCaseSnapshotSchemaTests",
+        "ReviewEvalCaseSnapshotTests",
         "ReviewEvalVariantSchemaTests",
         "ReviewEvalVariantTests",
         "ReviewExecutionArtifactApiTests",
@@ -12310,9 +12314,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 875,
+      "classes": 876,
       "reason": "cap",
-      "owed": 850,
+      "owed": 851,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13003,6 +13007,7 @@
         "ReviewCredentialProfileSchemaTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
+        "ReviewEvalCaseSnapshotSchemaTests",
         "ReviewEvalVariantSchemaTests",
         "ReviewEvalVariantTests",
         "ReviewEvidenceRebindingTests",
@@ -13215,9 +13220,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 874,
+      "classes": 875,
       "reason": "cap",
-      "owed": 849,
+      "owed": 850,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13907,6 +13912,7 @@
         "ReviewCredentialProfileSchemaTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
+        "ReviewEvalCaseSnapshotSchemaTests",
         "ReviewEvalVariantSchemaTests",
         "ReviewEvalVariantTests",
         "ReviewEvidenceRebindingTests",
@@ -14499,9 +14505,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 874,
+      "classes": 875,
       "reason": "cap",
-      "owed": 849,
+      "owed": 850,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15191,6 +15197,7 @@
         "ReviewCredentialProfileSchemaTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
+        "ReviewEvalCaseSnapshotSchemaTests",
         "ReviewEvalVariantSchemaTests",
         "ReviewEvalVariantTests",
         "ReviewEvidenceRebindingTests",
@@ -15411,9 +15418,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 875,
+      "classes": 876,
       "reason": "cap",
-      "owed": 850,
+      "owed": 851,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16104,6 +16111,7 @@
         "ReviewCredentialProfileSchemaTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
+        "ReviewEvalCaseSnapshotSchemaTests",
         "ReviewEvalVariantSchemaTests",
         "ReviewEvalVariantTests",
         "ReviewEvidenceRebindingTests",
@@ -16279,9 +16287,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 874,
+      "classes": 875,
       "reason": "cap",
-      "owed": 849,
+      "owed": 850,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16971,6 +16979,7 @@
         "ReviewCredentialProfileSchemaTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
+        "ReviewEvalCaseSnapshotSchemaTests",
         "ReviewEvalVariantSchemaTests",
         "ReviewEvalVariantTests",
         "ReviewEvidenceRebindingTests",
@@ -20616,9 +20625,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 749,
+      "classes": 750,
       "reason": "cap",
-      "owed": 724,
+      "owed": 725,
       "first": [
         "PtyHostAdoptionTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -21151,6 +21160,7 @@
         "ReviewCostSummaryTests",
         "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests",
+        "ReviewEvalCaseSnapshotTests",
         "ReviewEvalServiceUnitTests",
         "ReviewEvalsTests",
         "ReviewExtensionTests",
@@ -22092,9 +22102,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 772,
+      "classes": 773,
       "reason": "cap",
-      "owed": 747,
+      "owed": 748,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -22710,6 +22720,7 @@
         "ReviewContextReadSchemaTests",
         "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialProfileSchemaTests",
+        "ReviewEvalCaseSnapshotSchemaTests",
         "ReviewEvalVariantSchemaTests",
         "ReviewEvidenceRebindingTests",
         "ReviewEvidenceResettlementTests",
@@ -28305,6 +28316,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IReviewEvalStore.cs",
+      "classes": [
+        "ReviewEvalCaseSnapshotTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IReviewEventMessagePack.cs",
       "classes": [
         "ReviewEventWireTests"
@@ -29694,6 +29711,7 @@
       "path": "server/Application/Review/ReviewEvalArtifactReplay.cs",
       "classes": [
         "C2272HistoricalLocalEvalTests",
+        "ReviewEvalCaseSnapshotTests",
         "ReviewEvalsTests",
         "ReviewPackComparisonTests",
         "ReviewVerifyUnitsTests"
@@ -29719,6 +29737,7 @@
       "classes": [
         "C2272HistoricalLocalEvalTests",
         "ReviewCallCapWorkflowTests",
+        "ReviewEvalCaseSnapshotTests",
         "ReviewEvalServiceUnitTests",
         "ReviewEvalsTests",
         "ReviewPackComparisonTests"
@@ -29729,6 +29748,7 @@
       "classes": [
         "ApiReviewAgentRunnerTests",
         "ReviewContextPlanTests",
+        "ReviewEvalCaseSnapshotTests",
         "ReviewEvalVariantTests",
         "ReviewLayerBundleTests",
         "ReviewLayerSelectionTests"
@@ -29744,6 +29764,7 @@
         "ReviewCategoriseSamplingTests",
         "ReviewCliProfileTests",
         "ReviewContextPlanTests",
+        "ReviewEvalCaseSnapshotTests",
         "ReviewEvalImportTests",
         "ReviewEvalVariantTests",
         "ReviewEvalsTests",
@@ -30104,6 +30125,7 @@
         "DelegateWatchDeliveryTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCredentialHotReloadTests",
+        "ReviewEvalCaseSnapshotTests",
         "ReviewEvalServiceUnitTests",
         "ReviewEvalsTests",
         "ReviewFinalPromptCacheHitTests",
@@ -30149,6 +30171,7 @@
       "classes": [
         "ReviewApprovalBarTests",
         "ReviewCarryForwardTests",
+        "ReviewEvalCaseSnapshotTests",
         "ReviewFactsBlockTests",
         "ReviewFindingPlacementViewTests",
         "ReviewFixVerifierTests",
@@ -39975,6 +39998,8 @@
     {
       "path": "server/Domain/Entities/ReviewEvalRecords.cs",
       "classes": [
+        "ReviewEvalCaseSnapshotSchemaTests",
+        "ReviewEvalCaseSnapshotTests",
         "ReviewEvalVariantSchemaTests",
         "ReviewEvalVariantTests"
       ]
@@ -43150,6 +43175,7 @@
       "path": "server/Infrastructure/Data/ReviewEvalStore.cs",
       "classes": [
         "ReviewCallCapWorkflowTests",
+        "ReviewEvalCaseSnapshotSchemaTests",
         "ReviewEvalVariantSchemaTests"
       ]
     },

@@ -140,8 +140,9 @@ public static class ReviewRunEndpoints
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(await service.ListAsync(suite, variant, limit, ct));
         }).AllowRepositoryReview();
-        evals.MapGet("/runs/{evalId}", async (string evalId, string? baseline, ReviewEvalService service, CancellationToken ct) =>
-            Results.Ok(await service.ScoreAsync(evalId, baseline, ct))).AllowRepositoryReview();
+        // GitHub #206: scored against each case as the eval started; expectations=current re-scores against the suite's files now.
+        evals.MapGet("/runs/{evalId}", async (string evalId, string? baseline, string? expectations, ReviewEvalService service, CancellationToken ct) =>
+            Results.Ok(await service.ScoreAsync(evalId, baseline, expectations, ct))).AllowRepositoryReview();
         // GitHub #165: N evals of one suite, variants by case, and their traces aligned node by node.
         evals.MapGet("/compare", async (string? evals, HttpContext http, ReviewEvalService service, CancellationToken ct) =>
         {

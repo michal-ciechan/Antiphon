@@ -179,7 +179,14 @@ public sealed record ReviewEvalSummaryDto(
     int? Passed,
     int? Failed,
     double? Recall,
-    int? Noise);
+    int? Noise)
+{
+    /// <summary>
+    /// GitHub #206: cases whose file changed (or was removed) since the eval ran; the headline is scored against the cases as it started.
+    /// Null when the eval could not be scored.
+    /// </summary>
+    public int? CasesChanged { get; init; }
+}
 
 /// <summary>
 /// GitHub #165: <c>POST /api/review-evals/imports</c>: a run made elsewhere, as the eval artifact bundle its engine exported

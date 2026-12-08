@@ -34,7 +34,15 @@ internal static class ReviewEvalArtifactReplay
                 // GitHub #192: the suggestion, for mustNotSuggest and a must-find's direction.
                 Suggestion = f.Suggestion,
             }).ToList(),
-            run.CostUsd, saved) { VerifyDecisions = decisions.ToList(), PackMode = packMode?.ToString() };
+            run.CostUsd, saved)
+        {
+            VerifyDecisions = decisions.ToList(), PackMode = packMode?.ToString(),
+            // GitHub #206: a dry run, or a host that takes no reviews (a Local commit pair), posts nothing: score its placement decisions.
+            PostedFromPlacement = CouldNotPost(run),
+        };
+
+    /// <summary>GitHub #206: whether the run could not post its findings: a dry run, or a code host that takes no reviews (Local).</summary>
+    internal static bool CouldNotPost(ReviewRun run) => run.DryRun || run.Subject?.Host == ReviewHost.Local;
 
     internal static ReviewPackContextMode? PackMode(IEnumerable<ReviewNodeExecution> executions) =>
         ReviewWalk.Output<PacksOutput>(executions.Where(n => n.ItemKey == null
@@ -128,10 +136,16 @@ internal static class ReviewEvalArtifactReplay
         }
     }
 
-    internal static ReviewEvalScore Grade(ReviewEvalArtifactBundle bundle, IReadOnlyList<ReviewEvalCase> cases)
+    /// <summary>A bundle must be version 1 with one artifact per case.</summary>
+    internal static void Check(ReviewEvalArtifactBundle bundle)
     {
         if (bundle.Version != Version || bundle.Cases.Select(c => c.Case).Distinct(StringComparer.Ordinal).Count() != bundle.Cases.Count)
             throw new ValidationException("artifacts", "The replay bundle must be version 1 with one artifact per case.");
+    }
+
+    internal static ReviewEvalScore Grade(ReviewEvalArtifactBundle bundle, IReadOnlyList<ReviewEvalCase> cases)
+    {
+        Check(bundle);
         var states = bundle.Cases.ToDictionary(entry => entry.Case, entry => entry.State, StringComparer.Ordinal);
         return ReviewEvals.Summarise(bundle.EvalId, bundle.Suite,
             cases.Select(c => ReviewEvals.Score(c, states.GetValueOrDefault(c.Name))).ToList());

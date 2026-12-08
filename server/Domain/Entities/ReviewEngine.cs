@@ -154,6 +154,15 @@ public sealed class ReviewRun
     public int? EvalRepeat { get; set; }
 
     /// <summary>
+    /// GitHub #206: the case file's text as the eval started (its expectations), so the eval is scored against what was asked then, not
+    /// against a case edited later; null for a run no eval started and for eval runs before GitHub #206 (they score the current file).
+    /// </summary>
+    public string? EvalCaseSnapshot { get; set; }
+
+    /// <summary>GitHub #206: the content hash of <see cref="EvalCaseSnapshot"/> (SHA-256, hex), for "case changed since this eval ran".</summary>
+    public string? EvalCaseHash { get; set; }
+
+    /// <summary>
     /// GitHub #165: this run's own layers outside <c>Review:Policy</c> (jsonb): a check set (an instance checks folder or check ids),
     /// a decision and completion chain for every step, and reviewer routing over <c>Review:Reviewers</c>. Set by an eval variant;
     /// null (every other run) reads the instance configuration exactly as before.

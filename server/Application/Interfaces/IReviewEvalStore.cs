@@ -3,7 +3,10 @@ using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Interfaces;
 
-/// <summary>GitHub #165: one case run of an eval, as the run's eval labels name it.</summary>
+/// <summary>
+/// GitHub #165: one case run of an eval, as the run's eval labels name it. GitHub #206: with the case file's text and hash as the eval
+/// started (null for runs before it).
+/// </summary>
 public sealed record ReviewEvalRunRow(
     string EvalId,
     string Suite,
@@ -14,7 +17,9 @@ public sealed record ReviewEvalRunRow(
     ReviewRunStatus Status,
     decimal CostUsd,
     DateTime StartedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    string? CaseSnapshot = null,
+    string? CaseHash = null);
 
 /// <summary>
 /// GitHub #165: named eval variants (a simple versioned row each), the runs of evals by their labels, and runs imported into

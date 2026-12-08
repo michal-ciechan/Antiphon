@@ -31,6 +31,16 @@ public sealed class ReviewEvalCase
     public string? CliProfile { get; set; }
 
     public ReviewEvalExpectations Expect { get; set; } = new();
+
+    /// <summary>
+    /// GitHub #206: the case file's text as it was read (null for a case built in code), which an eval start snapshots on each case run,
+    /// and its <see cref="ReviewEvals.CaseHash"/>; never read from the YAML.
+    /// </summary>
+    [YamlIgnore]
+    public string? SourceText { get; set; }
+
+    [YamlIgnore]
+    public string? SourceHash { get; set; }
 }
 
 public sealed class ReviewEvalExpectations
@@ -162,7 +172,60 @@ public sealed record ReviewEvalRunState(
 
     /// <summary>GitHub #156: the sampled decision answers whose samples disagreed (<c>categorise reversal_after_months: 3, 4 → 4 (max)</c>).</summary>
     public IReadOnlyList<string> ScoreFlips { get; init; } = [];
+
+    /// <summary>
+    /// GitHub #206: the run could not post (a dry run, or a code host that takes no reviews, such as a Local commit pair), so "posted"
+    /// is scored from publish's placement decision: inline or summary would post, below the bar would not. False (an older bundle)
+    /// scores what was posted.
+    /// </summary>
+    public bool PostedFromPlacement { get; init; }
 }
+
+/// <summary>GitHub #206: what a case's "posted" was scored from: what publish posted, or its placement decision (would it post).</summary>
+public static class ReviewEvalPostedBasis
+{
+    public const string Posted = "posted";
+    public const string Placement = "placement";
+
+    /// <summary>
+    /// <see cref="Placement"/> for a run that could not post and recorded its placement decisions (or raised nothing); a run placed
+    /// before GitHub #155 recorded placements scores what was posted.
+    /// </summary>
+    public static string Of(ReviewEvalRunState run) =>
+        run.PostedFromPlacement && (run.Findings.Count == 0 || run.Findings.Any(f => f.Placement is not null)) ? Placement : Posted;
+
+    /// <summary>Whether the finding counts as posted on <paramref name="basis"/>: posted, or (on placement) placed inline or in the summary.</summary>
+    public static bool IsPosted(ReviewEvalFinding finding, string basis) =>
+        finding.Posted || (basis == Placement && finding.Placement is ReviewPlacementNames.Inline or ReviewPlacementNames.Summary);
+}
+
+/// <summary>
+/// GitHub #206: which expectations an eval is scored against: the case files as each case run snapshotted them when the eval started
+/// (the default), or the suite's current files (a re-score after a case was edited).
+/// </summary>
+public static class ReviewEvalCaseSources
+{
+    public const string Snapshot = "snapshot";
+    public const string Current = "current";
+
+    /// <summary>True for <see cref="Current"/>; null or blank is <see cref="Snapshot"/>; anything else is refused.</summary>
+    public static bool UseCurrent(string? expectations) => (expectations ?? "").Trim().ToLowerInvariant() switch
+    {
+        "" or Snapshot => false,
+        Current => true,
+        var other => throw new ArgumentException($"expectations '{other}' is not {Snapshot} or {Current}."),
+    };
+}
+
+/// <summary>GitHub #206: a case file's text as an eval started, and its content hash.</summary>
+public sealed record ReviewEvalCaseSnapshot(string Hash, string Text);
+
+/// <summary>
+/// GitHub #206: a case as an eval scores it: its expectations, where they came from (<see cref="ReviewEvalCaseSources"/>), the hash
+/// of the text they were read from, and whether the suite's file differs from the eval's snapshot (null when there is no snapshot, or
+/// the suite could not be read).
+/// </summary>
+public sealed record ReviewEvalScoredCase(ReviewEvalCase Case, string Source, string? Hash, bool? Changed);
 
 public sealed record ReviewEvalCheck(string Expectation, bool Passed, string Detail)
 {
@@ -235,6 +298,27 @@ public sealed record ReviewEvalCaseScore(
 
     /// <summary>GitHub #152 follow-up: <see cref="Pricing"/> as one line (<c>3 price table (gateway), 1 CLI (claude-code 2.1.261)</c>).</summary>
     public string? PricedBy => Pricing is null ? null : ReviewModelPricing.Describe(Pricing, ReviewEvals.CallCount);
+
+    /// <summary>
+    /// GitHub #206: what "posted" was scored from (<see cref="ReviewEvalPostedBasis"/>): <c>posted</c> (what publish posted) or
+    /// <c>placement</c> (a dry run or a host that takes no reviews: publish's placement decision); null when the run was not scored.
+    /// </summary>
+    public string? PostedBasis { get; init; }
+
+    /// <summary>
+    /// GitHub #206: the expectations scored (<see cref="ReviewEvalCaseSources"/>): <c>snapshot</c> (the case file as the eval started) or
+    /// <c>current</c> (the suite's file now); null for a score built outside an eval.
+    /// </summary>
+    public string? Expectations { get; init; }
+
+    /// <summary>GitHub #206: the content hash of the case text the expectations were read from.</summary>
+    public string? CaseHash { get; init; }
+
+    /// <summary>
+    /// GitHub #206: the case file changed (or was removed) since this eval ran; null when the eval kept no snapshot of it or the suite
+    /// could not be read.
+    /// </summary>
+    public bool? CaseChanged { get; init; }
 }
 
 /// <summary>
@@ -358,6 +442,15 @@ public sealed record ReviewEvalScore(
 
     /// <summary>GitHub #152 follow-up: <see cref="Pricing"/> as one line (<c>40 price table (gateway), 2 CLI (claude-code 2.1.261)</c>).</summary>
     public string? PricedBy => Pricing is null ? null : ReviewModelPricing.Describe(Pricing, ReviewEvals.CallCount);
+
+    /// <summary>
+    /// GitHub #206: what the cases were scored against: <c>snapshot</c> (each case as the eval started; a case the eval kept no snapshot
+    /// of reads its current file) or <c>current</c> (the suite's files now); null for a score built outside an eval.
+    /// </summary>
+    public string? Expectations { get; init; }
+
+    /// <summary>GitHub #206: cases whose file changed (or was removed) since the eval ran.</summary>
+    public int CasesChanged { get; init; }
 }
 
 /// <summary>GitHub #94: loads suites and scores a run against its case. Pure apart from reading the suite folder.</summary>
@@ -392,8 +485,11 @@ public static partial class ReviewEvals
         foreach (var file in Directory.GetFiles(folder).Where(f => f.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
                      .Order(StringComparer.Ordinal))
         {
-            var parsed = Parse(File.ReadAllText(file));
+            var text = File.ReadAllText(file);
+            var parsed = Parse(text);
             parsed.Name = Path.GetFileNameWithoutExtension(file);
+            // GitHub #206: the text an eval start snapshots, and its hash for "case changed since this eval ran".
+            (parsed.SourceText, parsed.SourceHash) = (text, CaseHash(text));
             cases.Add(parsed);
         }
 
@@ -496,6 +592,66 @@ public static partial class ReviewEvals
         return Yaml.Deserialize<ReviewEvalCase>(yaml) ?? new ReviewEvalCase();
     }
 
+    /// <summary>GitHub #206: a case file's content hash: SHA-256 (lower-case hex) of its text with line endings as <c>\n</c>.</summary>
+    public static string CaseHash(string text) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n"))));
+
+    /// <summary>
+    /// GitHub #206: the cases an eval is scored against. On a snapshot (the default) each of <paramref name="evalCases"/> (the cases the
+    /// eval ran) reads its snapshot, and its current file only when the eval kept none (an eval started before GitHub #206); a case added
+    /// to the suite later is not part of an eval that kept snapshots. With <paramref name="useCurrent"/> (or an eval that kept no snapshot
+    /// at all) every case of the current suite is scored, as before GitHub #206. <see cref="ReviewEvalScoredCase.Changed"/> compares the
+    /// snapshot's hash with the current file's (a removed file has changed); <paramref name="current"/> is null when the suite could not
+    /// be read, and is then needed only for a case without a snapshot.
+    /// </summary>
+    public static IReadOnlyList<ReviewEvalScoredCase> CasesToScore(IReadOnlyList<ReviewEvalCase>? current,
+        IReadOnlyDictionary<string, ReviewEvalCaseSnapshot> snapshots, IReadOnlyCollection<string> evalCases, bool useCurrent)
+    {
+        var byName = current?.ToDictionary(c => c.Name, StringComparer.Ordinal);
+        bool? Changed(string name) => !snapshots.TryGetValue(name, out var snap) || byName is null
+            ? null
+            : !byName.TryGetValue(name, out var now) || now.SourceHash != snap.Hash;
+
+        if (useCurrent || snapshots.Count == 0)
+        {
+            if (current is null)
+                throw new InvalidOperationException("The suite's current case files are needed and could not be read.");
+            return current.Select(c => new ReviewEvalScoredCase(c, ReviewEvalCaseSources.Current, c.SourceHash, Changed(c.Name))).ToList();
+        }
+
+        var cases = new List<ReviewEvalScoredCase>();
+        foreach (var name in evalCases.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            if (snapshots.TryGetValue(name, out var snap) && TryParseSnapshot(name, snap) is { } kept)
+                cases.Add(new(kept, ReviewEvalCaseSources.Snapshot, snap.Hash, Changed(name)));
+            else if (byName is null)
+                throw new InvalidOperationException($"Case '{name}' kept no snapshot and the suite's current case files could not be read.");
+            else if (byName.TryGetValue(name, out var now))
+                cases.Add(new(now, ReviewEvalCaseSources.Current, now.SourceHash, null));
+        }
+
+        return cases;
+    }
+
+    private static ReviewEvalCase? TryParseSnapshot(string name, ReviewEvalCaseSnapshot snapshot)
+    {
+        try
+        {
+            var parsed = Parse(snapshot.Text);
+            (parsed.Name, parsed.SourceText, parsed.SourceHash) = (name, snapshot.Text, snapshot.Hash);
+            return parsed;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or YamlDotNet.Core.YamlException)
+        {
+            // A snapshot that no longer reads (a stricter parser) falls back to the current file.
+            return null;
+        }
+    }
+
+    /// <summary>GitHub #206: a case's score labelled with the expectations it was scored against.</summary>
+    public static ReviewEvalCaseScore Labelled(ReviewEvalCaseScore score, ReviewEvalScoredCase scored) =>
+        score with { Expectations = scored.Source, CaseHash = scored.Hash, CaseChanged = scored.Changed };
+
     private static readonly ISerializer YamlOut = new SerializerBuilder()
         .WithNamingConvention(CamelCaseNamingConvention.Instance)
         .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitEmptyCollections | DefaultValuesHandling.OmitNull)
@@ -563,12 +719,19 @@ public static partial class ReviewEvals
         if (run.Status == ReviewRunStatus.Failed)
             checks.Add(new("run completes", false, "the run failed"));
 
+        // GitHub #206: a run that could not post (a dry run, a host that takes no reviews) scores "posted" from publish's placement.
+        var basis = ReviewEvalPostedBasis.Of(run);
+        bool IsPosted(ReviewEvalFinding f) => ReviewEvalPostedBasis.IsPosted(f, basis);
+        string PostedAt(ReviewEvalFinding f) => basis == ReviewEvalPostedBasis.Placement && !f.Posted
+            ? $"{f.Key} placed {f.Placement} at {f.File}:{f.Line}"
+            : $"{f.Key} posted at {f.File}:{f.Line}";
+
         var matched = new HashSet<string>(StringComparer.Ordinal);
         var found = 0;
         var (placementExpected, placementCorrect, placementByFacts) = (0, 0, 0);
         foreach (var expected in @case.Expect.MustFind)
         {
-            var hit = FindExpected(expected, run);
+            var hit = FindExpected(expected, run, basis);
             if (hit is not null)
             {
                 matched.Add(hit.Key);
@@ -576,7 +739,7 @@ public static partial class ReviewEvals
             }
 
             checks.Add(new($"must find {expected}", hit is not null,
-                hit is null ? Near(expected, run.Findings) : $"{hit.Key} {hit.Severity.ToString().ToLowerInvariant()} at {hit.File}:{hit.Line}") { FindingKey = hit?.Key });
+                hit is null ? Near(expected, run.Findings, basis) : $"{hit.Key} {hit.Severity.ToString().ToLowerInvariant()} at {hit.File}:{hit.Line}") { FindingKey = hit?.Key });
             // GitHub #192: the direction the finding's suggestion should take.
             if (expected.Direction is { Length: > 0 } direction)
             {
@@ -598,15 +761,15 @@ public static partial class ReviewEvals
 
         foreach (var forbidden in @case.Expect.MustNotPost)
         {
-            var hit = run.Findings.FirstOrDefault(f => f.Posted && Matches(forbidden, f));
-            checks.Add(new($"must not post {forbidden}", hit is null, hit is null ? "not posted" : $"{hit.Key} posted at {hit.File}:{hit.Line}") { FindingKey = hit?.Key });
+            var hit = run.Findings.FirstOrDefault(f => IsPosted(f) && Matches(forbidden, f));
+            checks.Add(new($"must not post {forbidden}", hit is null, hit is null ? "not posted" : PostedAt(hit)) { FindingKey = hit?.Key });
         }
 
         // GitHub #192: suggestions a person rejected must not be made again.
         foreach (var forbidden in @case.Expect.MustNotSuggest)
         {
             var wanted = forbidden.Text is { Length: > 0 } text ? text : $"/{forbidden.Pattern}/";
-            var hit = run.Findings.FirstOrDefault(f => f.Posted && InWindow(forbidden.File, forbidden.Lines, f) && Carries(SuggestionText(f), wanted, byWords: false));
+            var hit = run.Findings.FirstOrDefault(f => IsPosted(f) && InWindow(forbidden.File, forbidden.Lines, f) && Carries(SuggestionText(f), wanted, byWords: false));
             checks.Add(new($"must not suggest {forbidden}", hit is null, hit is null ? "not suggested" : $"{hit.Key} suggests it at {hit.File}:{hit.Line}")
                 { FindingKey = hit?.Key });
         }
@@ -630,9 +793,10 @@ public static partial class ReviewEvals
                 outcomes.Count == 0 ? "no matching verifier decision" : string.Join(", ", outcomes)));
         }
 
-        var posted = run.Findings.Where(f => f.Posted).ToList();
+        var posted = run.Findings.Where(IsPosted).ToList();
         if (@case.Expect.MaxPosted is { } maxPosted)
-            checks.Add(new($"at most {maxPosted} posted", posted.Count <= maxPosted, $"{posted.Count} posted"));
+            checks.Add(new($"at most {maxPosted} posted", posted.Count <= maxPosted,
+                basis == ReviewEvalPostedBasis.Placement ? $"{posted.Count} posted (by placement)" : $"{posted.Count} posted"));
         if (@case.Expect.MaxCostUsd is { } maxCost)
             checks.Add(new($"cost at most ${maxCost}", run.CostUsd <= maxCost, $"${run.CostUsd:0.####}"));
 
@@ -643,6 +807,7 @@ public static partial class ReviewEvals
             SavedUsd = run.SavedUsd, PackMode = run.PackMode, Findings = run.Findings.Count,
             Placement = placementExpected == 0 ? null : new(placementExpected, placementCorrect, placementByFacts),
             Flips = run.ScoreFlips.Count == 0 ? null : run.ScoreFlips,
+            PostedBasis = basis,
         };
     }
 
@@ -677,6 +842,7 @@ public static partial class ReviewEvals
             CappedCalls = cases.Sum(c => c.Capped?.Count ?? 0),
             Context = ReviewEvalContextUse.Sum(cases.Select(c => c.Context)),
             Pricing = SumPricing(cases.Select(c => c.Pricing)),
+            CasesChanged = cases.Count(c => c.CaseChanged == true),
         };
     }
 
@@ -715,7 +881,12 @@ public static partial class ReviewEvals
 
     /// <summary>The finding an expectation finds; with a <c>placement</c> (GitHub #155) a finding left below the bar counts, and the placement check scores it.</summary>
     internal static ReviewEvalFinding? FindExpected(ReviewEvalFindingExpectation expected, ReviewEvalRunState run) =>
-        run.Findings.FirstOrDefault(f => Matches(expected, f) && (!expected.Posted || expected.Placement is not null || f.Posted));
+        FindExpected(expected, run, ReviewEvalPostedBasis.Of(run));
+
+    /// <summary>GitHub #206: "posted" on <paramref name="basis"/> (placement for a run that could not post).</summary>
+    private static ReviewEvalFinding? FindExpected(ReviewEvalFindingExpectation expected, ReviewEvalRunState run, string basis) =>
+        run.Findings.FirstOrDefault(f => Matches(expected, f)
+            && (!expected.Posted || expected.Placement is not null || ReviewEvalPostedBasis.IsPosted(f, basis)));
 
     private static bool InWindow(string file, List<int> lines, ReviewEvalFinding finding) =>
         (file.Length == 0 || finding.File.Replace('\\', '/').EndsWith(file.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase))
@@ -737,12 +908,15 @@ public static partial class ReviewEvals
         return expected.Phrases.All(p => text.Contains(p, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static string Near(ReviewEvalFindingExpectation expected, IReadOnlyList<ReviewEvalFinding> findings)
+    private static string Near(ReviewEvalFindingExpectation expected, IReadOnlyList<ReviewEvalFinding> findings, string basis)
     {
         var sameFile = findings.Where(f => expected.File.Length == 0
             || f.File.Replace('\\', '/').EndsWith(expected.File.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase)).ToList();
+        // GitHub #206: on the placement basis a finding that would not post says where publish placed it.
+        string NotPosted(ReviewEvalFinding f) => ReviewEvalPostedBasis.IsPosted(f, basis) ? ""
+            : basis == ReviewEvalPostedBasis.Placement ? $" (not posted: {f.Placement ?? "not placed"})" : " (not posted)";
         return sameFile.Count == 0
             ? "no finding in that file"
-            : "in that file: " + string.Join("; ", sameFile.Take(3).Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()} :{f.Line} {f.Title}{(f.Posted ? "" : " (not posted)")}"));
+            : "in that file: " + string.Join("; ", sameFile.Take(3).Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()} :{f.Line} {f.Title}{NotPosted(f)}"));
     }
 }

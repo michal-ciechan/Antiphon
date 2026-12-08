@@ -8545,6 +8545,9 @@ namespace Antiphon.Server.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb");
 
+                    b.Property<string>("CaseSnapshotsJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<int>("Cases")
                         .HasColumnType("integer");
 
@@ -10002,6 +10005,13 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("EvalCase")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<string>("EvalCaseHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("EvalCaseSnapshot")
+                        .HasColumnType("text");
 
                     b.Property<string>("EvalId")
                         .HasMaxLength(32)

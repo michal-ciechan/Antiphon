@@ -57,6 +57,17 @@ export interface ReviewEvalCaseScoreDto {
   pricing?: ReviewPricedCallsDto[] | null
   /** GitHub #152 follow-up: pricing as one line ("3 price table (gateway 2026-12), 1 CLI (claude-code 2.1.261)") */
   pricedBy?: string | null
+  /**
+   * GitHub #206: what "posted" was scored from: `posted` (what publish posted) or `placement` (a dry run or a host that takes no
+   * reviews: inline or summary would post, below the bar would not); absent when the run was not scored
+   */
+  postedBasis?: string | null
+  /** GitHub #206: `snapshot` (the case as the eval started) or `current` (the suite's file now) */
+  expectations?: string | null
+  /** GitHub #206: the content hash of the case text scored against */
+  caseHash?: string | null
+  /** GitHub #206: the case file changed (or was removed) since this eval ran; absent when the eval kept no snapshot */
+  caseChanged?: boolean | null
 }
 
 /**
@@ -146,6 +157,10 @@ export interface ReviewEvalScoreDto {
   pricing?: ReviewPricedCallsDto[] | null
   /** GitHub #152 follow-up: pricing as one line */
   pricedBy?: string | null
+  /** GitHub #206: `snapshot` (each case as the eval started) or `current` (the suite's files now) */
+  expectations?: string | null
+  /** GitHub #206: cases whose file changed (or was removed) since the eval ran */
+  casesChanged?: number
 }
 
 /** GitHub #153: `split` (default), `absorb` or `merge` (Review:Policy:RoutedGrouping). */
@@ -303,6 +318,8 @@ export interface ReviewEvalSummaryDto {
   failed: number | null
   recall: number | null
   noise: number | null
+  /** GitHub #206: cases whose file changed since the eval ran (the headline is scored as it started); null when not scored */
+  casesChanged?: number | null
 }
 
 /** A model route over Review:Reviewers (GitHub #143, #153): exactly one of tier, chain or profile. */
@@ -500,7 +517,8 @@ export interface ReviewEvalTraceMultiDiffDto {
 const enc = encodeURIComponent
 
 export const reviewEvalKeys = {
-  score: (evalId: string, baseline: string | null) => ['review-eval-score', evalId, baseline ?? ''] as const,
+  score: (evalId: string, baseline: string | null, expectations: string | null = null) =>
+    ['review-eval-score', evalId, baseline ?? '', expectations ?? ''] as const,
   traceDiff: (evalId: string, baseline: string) => ['review-eval-trace-diff', evalId, baseline] as const,
   list: (suite: string | null, variant: string | null) => ['review-eval-list', suite ?? '', variant ?? ''] as const,
   variants: ['review-eval-variants'] as const,
@@ -533,8 +551,9 @@ export function getReviewEvalTraceDiffMany(evals: string[]): Promise<ReviewEvalT
   return apiGet(`/review-evals/compare/trace-diff${evalQuery({ evals: evals.join(',') })}`)
 }
 
-export function getReviewEvalScore(evalId: string, baseline: string | null): Promise<ReviewEvalScoreDto> {
-  return apiGet(`/review-evals/runs/${enc(evalId)}${baseline ? `?baseline=${enc(baseline)}` : ''}`)
+/** GitHub #206: `expectations: 'current'` re-scores against the suite's files now instead of the cases as the eval started. */
+export function getReviewEvalScore(evalId: string, baseline: string | null, expectations: string | null = null): Promise<ReviewEvalScoreDto> {
+  return apiGet(`/review-evals/runs/${enc(evalId)}${evalQuery({ baseline, expectations })}`)
 }
 
 export function getReviewEvalTraceDiff(evalId: string, baseline: string): Promise<ReviewEvalTraceDiffDto> {

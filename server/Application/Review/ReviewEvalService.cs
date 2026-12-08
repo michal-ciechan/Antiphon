@@ -176,7 +176,8 @@ public sealed class ReviewEvalService(
                         CliProfile: CliProfileOf(c), ModelCache: modelCache, CredentialProfile: credentialProfile,
                         PolicyOverrides: policyOverrides?.DeepClone().AsObject()),
                     ReviewEvals.Trigger(evalId, suite, c.Name), null, repositoryKey: null, ct, candidate,
-                    evalLabel: new ReviewRunEvalLabel(evalId, suite, c.Name, variant?.Name, repeat, runOverrides));
+                    // GitHub #206: the case as it is now, so the eval is scored against what was asked, not a later edit.
+                    evalLabel: new ReviewRunEvalLabel(evalId, suite, c.Name, variant?.Name, repeat, runOverrides, c.SourceText, c.SourceHash));
                 started.Add(new(c.Name, run.Id, repeat));
             }
         }
@@ -417,18 +418,19 @@ public sealed class ReviewEvalService(
         foreach (var eval in rows.GroupBy(r => r.EvalId))
         {
             var runs = eval.ToList();
+            // GitHub #206: scored against the cases as the eval started, saying how many have changed since.
             var score = await TryScoreAsync(() => ScoreRowsAsync(eval.Key, runs[0].Suite, runs, ct));
             var done = runs.Count(r => r.Status is not (ReviewRunStatus.Queued or ReviewRunStatus.Running));
             list.Add(new ReviewEvalSummaryDto(eval.Key, runs[0].Suite, runs[0].Variant, false, null, runs.Min(r => r.StartedAt),
                 done == runs.Count ? "done" : "running", runs.Count, done, runs.Max(r => r.Repeat), runs.Sum(r => r.CostUsd),
-                score?.Passed, score?.Failed, score?.Recall, score?.Noise));
+                score?.Passed, score?.Failed, score?.Recall, score?.Noise) { CasesChanged = score?.CasesChanged });
         }
 
         foreach (var import in imports)
         {
-            var score = await TryScoreAsync(() => Task.FromResult(GradeImport(import)));
+            var score = await TryScoreAsync(() => Task.FromResult(GradeImport(import, useCurrent: false)));
             list.Add(new ReviewEvalSummaryDto(import.EvalId, import.Suite, import.Variant, true, import.Source, import.ImportedAt, "imported",
-                import.Cases, import.Cases, 1, import.CostUsd, score?.Passed, score?.Failed, score?.Recall, score?.Noise));
+                import.Cases, import.Cases, 1, import.CostUsd, score?.Passed, score?.Failed, score?.Recall, score?.Noise) { CasesChanged = score?.CasesChanged });
         }
 
         return list.OrderByDescending(e => e.StartedAt).Take(take).ToList();
@@ -457,33 +459,39 @@ public sealed class ReviewEvalService(
         RequireInstanceScope();
         var ids = ComparedIds(evals);
         string? suite = null;
-        IReadOnlyList<ReviewEvalCase> cases = [];
+        // GitHub #206: each eval is scored against its own cases as it started; the rows are every case any of them scored.
+        var caseNames = new SortedSet<string>(StringComparer.Ordinal);
         var inputs = new List<ReviewEvalComparisonInput>();
         foreach (var id in ids)
         {
             if (evalStore is not null && await evalStore.FindImportAsync(id, ct) is { } import)
             {
                 SameSuite(ref suite, import.Suite, id);
-                cases = LoadSuite(import.Suite);
-                var states = ReadBundle(import).Cases.ToDictionary(c => c.Case, c => c.State, StringComparer.Ordinal);
+                var bundle = ReadBundle(import);
+                var states = bundle.Cases.ToDictionary(c => c.Case, c => c.State, StringComparer.Ordinal);
+                var importCases = ImportCases(import, bundle, useCurrent: false);
+                caseNames.UnionWith(importCases.Select(c => c.Case.Name));
                 inputs.Add(new ReviewEvalComparisonInput(id, import.Variant, true, import.Source,
-                    cases.Select(c => new ReviewEvalScoredRun(c.Name, 1, ReviewEvals.Score(c, states.GetValueOrDefault(c.Name)))).ToList()));
+                    importCases.Select(c => new ReviewEvalScoredRun(c.Case.Name, 1,
+                        ReviewEvals.Labelled(ReviewEvals.Score(c.Case, states.GetValueOrDefault(c.Case.Name)), c))).ToList()));
                 continue;
             }
 
             var (evalSuite, tagged) = await EvalRunsAsync(id, ct);
             SameSuite(ref suite, evalSuite, id);
-            cases = LoadSuite(evalSuite);
-            var byName = cases.ToDictionary(c => c.Name, StringComparer.Ordinal);
-            var pairs = tagged.Where(t => byName.ContainsKey(t.Case)).Select(t => (t.RunId, Case: byName[t.Case])).ToList();
+            var cases = CasesToScore(evalSuite, Snapshots(tagged), tagged.Select(t => t.Case).ToList(), useCurrent: false);
+            caseNames.UnionWith(cases.Select(c => c.Case.Name));
+            var byName = cases.ToDictionary(c => c.Case.Name, StringComparer.Ordinal);
+            var pairs = tagged.Where(t => byName.ContainsKey(t.Case)).Select(t => (t.RunId, Case: byName[t.Case].Case)).ToList();
             var scores = await ScoreRunsAsync(pairs, ct);
             var runs = tagged.Where(t => byName.ContainsKey(t.Case))
-                .Select(t => new ReviewEvalScoredRun(t.Case, t.Repeat, scores[t.RunId])).ToList();
-            runs.AddRange(cases.Where(c => runs.All(r => r.Case != c.Name)).Select(c => new ReviewEvalScoredRun(c.Name, 1, ReviewEvals.Score(c, null))));
+                .Select(t => new ReviewEvalScoredRun(t.Case, t.Repeat, ReviewEvals.Labelled(scores[t.RunId], byName[t.Case]))).ToList();
+            runs.AddRange(cases.Where(c => runs.All(r => r.Case != c.Case.Name))
+                .Select(c => new ReviewEvalScoredRun(c.Case.Name, 1, ReviewEvals.Labelled(ReviewEvals.Score(c.Case, null), c))));
             inputs.Add(new ReviewEvalComparisonInput(id, tagged.Select(t => t.Variant).FirstOrDefault(v => v is not null), false, null, runs));
         }
 
-        return ReviewEvalComparisons.Build(suite!, cases.Select(c => c.Name).ToList(), inputs);
+        return ReviewEvalComparisons.Build(suite!, caseNames.ToList(), inputs);
     }
 
     /// <summary>
@@ -563,22 +571,97 @@ public sealed class ReviewEvalService(
         var evalId = NewEvalId();
         var score = ReviewEvalArtifactReplay.Grade(bundled with { EvalId = evalId }, cases);
         var sourceEvalId = string.IsNullOrWhiteSpace(bundle.EvalId) ? null : bundle.EvalId.Trim();
-        await Evals.AddImportAsync(new Domain.Entities.ReviewEvalImport
+        // GitHub #206: the cases the import was graded against (the whole suite, as the grade above), so a later edit does not change its score.
+        var snapshots = cases.Where(c => c.SourceText is not null)
+            .ToDictionary(c => c.Name, c => new ReviewEvalCaseSnapshot(c.SourceHash ?? ReviewEvals.CaseHash(c.SourceText!), c.SourceText!), StringComparer.Ordinal);
+        var import = new Domain.Entities.ReviewEvalImport
         {
             Id = Guid.NewGuid(), EvalId = evalId, Suite = suite, Variant = variant, Source = source,
             SourceEvalId = sourceEvalId is { Length: > 64 } ? sourceEvalId[..64] : sourceEvalId,
             BundleJson = System.Text.Json.JsonSerializer.Serialize(bundled, ReviewWalk.Json), Cases = bundle.Cases.Count,
+            CaseSnapshotsJson = snapshots.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(snapshots, ReviewWalk.Json),
             CostUsd = bundle.Cases.Sum(c => c.State.CostUsd), ImportedBy = viewer.Login, ImportedAt = Now(),
-        }, ct);
-        return new ReviewEvalImportedEval(evalId, suite, variant, source, bundle.Cases.Count, score);
+        };
+        await Evals.AddImportAsync(import, ct);
+        return new ReviewEvalImportedEval(evalId, suite, variant, source, bundle.Cases.Count,
+            snapshots.Count == 0 ? score : GradeImport(import, useCurrent: false));
     }
 
     private static ReviewEvalArtifactBundle ReadBundle(Domain.Entities.ReviewEvalImport import) =>
         System.Text.Json.JsonSerializer.Deserialize<ReviewEvalArtifactBundle>(import.BundleJson, ReviewWalk.Json)
         ?? throw new ValidationException("bundle", $"Import {import.EvalId} no longer reads.");
 
-    private ReviewEvalScore GradeImport(Domain.Entities.ReviewEvalImport import) =>
-        ReviewEvalArtifactReplay.Grade(ReadBundle(import) with { EvalId = import.EvalId }, LoadSuite(import.Suite));
+    /// <summary>GitHub #206: an import's cases as it was graded at import (or the current files: before GitHub #206, or on request).</summary>
+    private IReadOnlyList<ReviewEvalScoredCase> ImportCases(Domain.Entities.ReviewEvalImport import, ReviewEvalArtifactBundle bundle, bool useCurrent)
+    {
+        var snapshots = import.CaseSnapshotsJson is { } json
+            ? System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, ReviewEvalCaseSnapshot>>(json, ReviewWalk.Json)
+              ?? new Dictionary<string, ReviewEvalCaseSnapshot>()
+            : new Dictionary<string, ReviewEvalCaseSnapshot>();
+        // The import was graded against the whole suite it snapshotted (a case without a bundled run scores as missing).
+        return CasesToScore(import.Suite, snapshots, snapshots.Count > 0 ? snapshots.Keys.ToList() : bundle.Cases.Select(c => c.Case).ToList(), useCurrent);
+    }
+
+    private ReviewEvalScore GradeImport(Domain.Entities.ReviewEvalImport import, bool useCurrent)
+    {
+        var bundle = ReadBundle(import) with { EvalId = import.EvalId };
+        ReviewEvalArtifactReplay.Check(bundle);
+        var cases = ImportCases(import, bundle, useCurrent);
+        var states = bundle.Cases.ToDictionary(entry => entry.Case, entry => entry.State, StringComparer.Ordinal);
+        return ReviewEvals.Summarise(import.EvalId, bundle.Suite,
+                cases.Select(c => ReviewEvals.Labelled(ReviewEvals.Score(c.Case, states.GetValueOrDefault(c.Case.Name)), c)).ToList())
+            with { Expectations = SourceOf(cases, useCurrent) };
+    }
+
+    /// <summary>GitHub #206: the eval's expectations: <c>current</c> on request or when no case kept a snapshot, else <c>snapshot</c>.</summary>
+    private static string SourceOf(IReadOnlyList<ReviewEvalScoredCase> cases, bool useCurrent) =>
+        !useCurrent && cases.Any(c => c.Source == ReviewEvalCaseSources.Snapshot) ? ReviewEvalCaseSources.Snapshot : ReviewEvalCaseSources.Current;
+
+    /// <summary>GitHub #206: each case's snapshot as its lowest repeat with one kept it.</summary>
+    private static Dictionary<string, ReviewEvalCaseSnapshot> Snapshots(IEnumerable<EvalRun> tagged)
+    {
+        var map = new Dictionary<string, ReviewEvalCaseSnapshot>(StringComparer.Ordinal);
+        foreach (var run in tagged.OrderBy(t => t.Repeat))
+        {
+            if (run.CaseSnapshot is { } text)
+                map.TryAdd(run.Case, new ReviewEvalCaseSnapshot(run.CaseHash ?? ReviewEvals.CaseHash(text), text));
+        }
+
+        return map;
+    }
+
+    /// <summary>
+    /// GitHub #206: the cases to score (<see cref="ReviewEvals.CasesToScore"/>). The suite's current files are read for "case changed";
+    /// when they cannot be read the eval is still scored from its snapshots, and only a case that needs its current file fails as before.
+    /// </summary>
+    private IReadOnlyList<ReviewEvalScoredCase> CasesToScore(string suite, IReadOnlyDictionary<string, ReviewEvalCaseSnapshot> snapshots,
+        IReadOnlyCollection<string> evalCases, bool useCurrent)
+    {
+        var needsCurrent = useCurrent || snapshots.Count == 0 || evalCases.Any(c => !snapshots.ContainsKey(c));
+        IReadOnlyList<ReviewEvalCase>? current;
+        if (needsCurrent)
+            current = LoadSuite(suite);
+        else
+        {
+            try
+            {
+                current = LoadSuite(suite);
+            }
+            catch (Exception ex) when (ex is NotFoundException or ValidationException)
+            {
+                current = null;
+            }
+        }
+
+        try
+        {
+            return ReviewEvals.CasesToScore(current, snapshots, evalCases, useCurrent);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new ValidationException("suite", ex.Message);
+        }
+    }
 
     /// <summary>
     /// GitHub #94 item 5: writes a case file from a past run's labelled outcomes (<see cref="ReviewEvals.FromRun"/>) into the
@@ -608,13 +691,30 @@ public sealed class ReviewEvalService(
         return new ReviewEvalImported(suite, name, c.Expect.MustFind.Count, c.Expect.MustNotPost.Count);
     }
 
-    public async Task<ReviewEvalScore> ScoreAsync(string evalId, string? baselineEvalId, CancellationToken ct)
+    public Task<ReviewEvalScore> ScoreAsync(string evalId, string? baselineEvalId, CancellationToken ct) =>
+        ScoreAsync(evalId, baselineEvalId, null, ct);
+
+    /// <summary>
+    /// The eval's score, optionally against a baseline eval. GitHub #206: each eval is scored against its cases as it started
+    /// (<paramref name="expectations"/> <c>snapshot</c>, the default), or with <c>current</c> both against the suite's files now.
+    /// </summary>
+    public async Task<ReviewEvalScore> ScoreAsync(string evalId, string? baselineEvalId, string? expectations, CancellationToken ct)
     {
         RequireInstanceScope();
-        var score = await ScoreOneAsync(evalId, ct);
+        bool useCurrent;
+        try
+        {
+            useCurrent = ReviewEvalCaseSources.UseCurrent(expectations);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ValidationException("expectations", ex.Message);
+        }
+
+        var score = await ScoreOneAsync(evalId, useCurrent, ct);
         if (string.IsNullOrWhiteSpace(baselineEvalId))
             return score;
-        var baseline = await ScoreOneAsync(baselineEvalId.Trim(), ct);
+        var baseline = await ScoreOneAsync(baselineEvalId.Trim(), useCurrent, ct);
         return score with { BaselineEvalId = baseline.EvalId, Diff = ReviewEvals.Diff(score, baseline) };
     }
 
@@ -706,8 +806,11 @@ public sealed class ReviewEvalService(
         return map;
     }
 
-    /// <summary>GitHub #165: one case run of an eval: its case, repeat and variant label.</summary>
-    private readonly record struct EvalRun(Guid RunId, string Case, int Repeat, string? Variant);
+    /// <summary>
+    /// GitHub #165: one case run of an eval: its case, repeat and variant label. GitHub #206: and the case's text and hash as the eval
+    /// started (null for runs before it, and on a host without the eval store).
+    /// </summary>
+    private readonly record struct EvalRun(Guid RunId, string Case, int Repeat, string? Variant, string? CaseSnapshot = null, string? CaseHash = null);
 
     /// <summary>
     /// The eval's suite and its case runs, read from the runs' eval labels (GitHub #165; the migration labelled older eval runs from
@@ -720,7 +823,7 @@ public sealed class ReviewEvalService(
             var rows = await evalStore.EvalRunsAsync(evalId, ct);
             if (rows.Count == 0)
                 throw new NotFoundException("Review eval", evalId, $"No runs belong to eval {evalId}.");
-            return (rows[0].Suite, rows.Select(r => new EvalRun(r.RunId, r.Case, r.Repeat, r.Variant)).ToList());
+            return (rows[0].Suite, rows.Select(Tagged).ToList());
         }
 
         var prefix = ReviewEvals.TriggerPrefix + evalId + ":";
@@ -732,9 +835,11 @@ public sealed class ReviewEvalService(
         return (tagged[0].Tag!.Value.Suite, tagged.Select(t => new EvalRun(t.RunId, t.Tag!.Value.Case, 1, null)).ToList());
     }
 
+    private static EvalRun Tagged(ReviewEvalRunRow r) => new(r.RunId, r.Case, r.Repeat, r.Variant, r.CaseSnapshot, r.CaseHash);
+
     internal async Task<bool> ApprovesTemplateAsync(string evalId, string name, string hash, CancellationToken ct)
     {
-        var score = await ScoreOneAsync(evalId, ct);
+        var score = await ScoreOneAsync(evalId, useCurrent: false, ct);
         if (score.Cases.Count == 0 || score.Cases.Any(item => !item.Passed || item.RunId is null))
             return false;
         var runIds = score.Cases.Select(item => item.RunId!.Value).ToArray();
@@ -750,25 +855,29 @@ public sealed class ReviewEvalService(
         return nodes.Any(node => node.Warnings!.Any(warning => warning.StartsWith(marker, StringComparison.Ordinal)));
     }
 
-    private async Task<ReviewEvalScore> ScoreOneAsync(string evalId, CancellationToken ct)
+    private async Task<ReviewEvalScore> ScoreOneAsync(string evalId, bool useCurrent, CancellationToken ct)
     {
         // GitHub #165: an imported eval is graded from its bundle.
         if (evalStore is not null && await evalStore.FindImportAsync(evalId, ct) is { } import)
-            return GradeImport(import);
+            return GradeImport(import, useCurrent);
         var (suite, tagged) = await EvalRunsAsync(evalId, ct);
-        return await ScoreTaggedAsync(evalId, suite, tagged, ct);
+        return await ScoreTaggedAsync(evalId, suite, tagged, useCurrent, ct);
     }
 
     private Task<ReviewEvalScore> ScoreRowsAsync(string evalId, string suite, IReadOnlyList<ReviewEvalRunRow> rows, CancellationToken ct) =>
-        ScoreTaggedAsync(evalId, suite, rows.Select(r => new EvalRun(r.RunId, r.Case, r.Repeat, r.Variant)).ToList(), ct);
+        ScoreTaggedAsync(evalId, suite, rows.Select(Tagged).ToList(), useCurrent: false, ct);
 
-    /// <summary>The eval's score over each case's first run (repeat 1); the N-way comparison scores every repeat.</summary>
-    private async Task<ReviewEvalScore> ScoreTaggedAsync(string evalId, string suite, IReadOnlyList<EvalRun> tagged, CancellationToken ct)
+    /// <summary>
+    /// The eval's score over each case's first run (repeat 1); the N-way comparison scores every repeat. GitHub #206: against each case
+    /// as the eval started (its runs' snapshot), or with <paramref name="useCurrent"/> against the suite's files now.
+    /// </summary>
+    private async Task<ReviewEvalScore> ScoreTaggedAsync(string evalId, string suite, IReadOnlyList<EvalRun> tagged, bool useCurrent, CancellationToken ct)
     {
-        var cases = LoadSuite(suite);
         var first = CaseRuns(tagged);
-        var scored = await ScoreRunsAsync(cases.Where(c => first.ContainsKey(c.Name)).Select(c => (first[c.Name], c)).ToList(), ct);
-        var scores = cases.Select(c => first.TryGetValue(c.Name, out var runId) ? scored[runId] : ReviewEvals.Score(c, null)).ToList();
+        var cases = CasesToScore(suite, Snapshots(tagged), first.Keys.ToList(), useCurrent);
+        var scored = await ScoreRunsAsync(cases.Where(c => first.ContainsKey(c.Case.Name)).Select(c => (first[c.Case.Name], c.Case)).ToList(), ct);
+        var scores = cases.Select(c => ReviewEvals.Labelled(first.TryGetValue(c.Case.Name, out var runId) ? scored[runId] : ReviewEvals.Score(c.Case, null), c))
+            .ToList();
 
         // GitHub #136: the eval's cache misses by reason (what each miss kept when its step ran).
         var grouped = scores.Where(s => s.Groups is not null).ToList();
@@ -776,6 +885,7 @@ public sealed class ReviewEvalService(
         {
             CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(scoring.CacheReads, tagged.Select(t => t.RunId).ToList(), ct),
             ReviewersPerCase = grouped.Count == 0 ? null : grouped.Average(s => s.Groups!.Count),
+            Expectations = SourceOf(cases, useCurrent),
         };
     }
 
