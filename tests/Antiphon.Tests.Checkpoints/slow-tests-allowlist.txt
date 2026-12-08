@@ -22,3 +22,5 @@ Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests
 Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests
 # CARD-1734: cold native builds execute the shipped child-build target through both checkpoint entry points.
 Antiphon.Tests.Checkpoints.CheckpointColdBuildTests
+# CARD-2378: three real SDK builds/restores and three portable probe launches.
+Antiphon.Tests.Checkpoints.CheckpointCrossShaParityTests
