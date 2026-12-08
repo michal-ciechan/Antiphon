@@ -318,6 +318,35 @@ Linux because their fixture requires Windows ConPTY/native FakeGrok. These count
 describe the required roster, not an execution receipt. Linux results do not discharge
 any Windows obligation; there is no cross-host receipt merger or new profile.
 
+**Linux workspace slot layout and custody (CARD-2368)** is an owner-run companion to Windows
+Full, required from the first rc carrying CARD-2368. Windows Full excludes the native classes it
+needs, so a Windows skip earns no credit. For each candidate tip the rc owner dispatches the Linux
+worktree task lane with `--platform Linux --start-ref <full rc SHA>` (no `--runner`; re-read runner
+defaults and availability first), requires the started HEAD to equal that SHA and a clean worktree
+before and after, and records the receipts before accepting, tagging, promoting or rolling out the
+tip. The rows, each from fresh TRX with strict source proof, zero failed, skipped or missing cases
+and the image-installed holder observer at `/usr/local/lib/antiphon-workspace-holder-probe`:
+
+- One Antiphon.Tests checkpoint build: `/*/*/C2368CheckpointSlotLayoutTests/C2368_CheckpointOutputReleasesAndReusesSlot`,
+  `/*/*/C2368CheckpointSlotLayoutTests/C2368_FallbackProjectPathReleasesAndReusesSlot`, one TRX each for
+  `C2368_CheckpointMarkerIsLinuxOwned`, `C2368_ReferenceFolderFollowsCheckpointMarker` and
+  `C2368_WarmProjectPathIsSafe`, and the guarded MVC smoke `/*/*/HealthEndpointTests/C495_VersionAdvertisesLandV2`
+  on the same build (`--no-build`).
+- The leased fallback evaluation on the candidate Git project: `scripts/antiphon build-slot --label c2368-rc-layout --
+  dotnet msbuild src/Antiphon.Server.GitOperations/Antiphon.Server.GitOperations.csproj -nologo
+  -p:UseArtifactsOutput=true -p:ArtifactsPath=<fresh owned output>/artifacts
+  -getProperty:BaseIntermediateOutputPath,ArtifactsProjectName,AssemblyName,RootNamespace,PackageId`, expecting
+  `artifacts/obj/Antiphon.Server.GitOperations/` and `Antiphon.Server.Git` for the other three.
+- One SessionRunner.Tests build: `/*/*/(C0824WorkspaceSlotResetTests*)|(C0824WorkspaceSlotRehomeTests*)/*`
+  (54 results on the first candidate: 22 Reset, 32 Rehome), then one TRX each for
+  `C0824WorkspaceSlotCustodyTests/C0824_UnpushedTipQuarantines`,
+  `C0824WorkspaceSlotCustodyTests/C0824_UnpushedReflogOnlyCommitQuarantines` and
+  `C0824WorkspaceSlotProcessScanTests/C0824_CwdHolderDefersThenQuarantines`.
+
+The first complete companion is 63 executed and passed. A receipt on an older or rebased SHA, a
+skipped platform row or a missing roster entry has no credit. Rosters, oracles and costs:
+[the CARD-2368 plan](superpowers/plans/2026-12-08-card-2368-checkpoint-output-layout-plan.md#native-linux-rc-companion-and-rollout).
+
 The three Linux-native SessionRunner classes `UnixPtyArgvAdmissionTests` (15 cases,
 CARD-0863), `AgentPinPublicationTests` (6) and `AgentPinWorkspaceStoreTests` (3,
 both CARD-0262) have Windows-only RC exclusions. All 24 cases remain required on

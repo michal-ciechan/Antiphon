@@ -13,6 +13,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Antiphon.Server.Git</AssemblyName>
+    <!-- CARD-2368: the folder and manifest are Antiphon.Server.GitOperations so no build output path below this
+         project (the SDK artifacts fallback, the checkpoint intermediate cache) ends in ".Git", a name the runner's
+         Linux slot reset protects as a Git store. The assembly, root namespace and package identity are unchanged. -->
+    <RootNamespace>Antiphon.Server.Git</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>

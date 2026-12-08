@@ -135,7 +135,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.CliLauncher", "scr
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Postgres", "src\Antiphon.Postgres\Antiphon.Postgres.csproj", "{DB6D6EED-3CEA-4347-9347-8619091D3F02}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.Git", "src\Antiphon.Server.Git\Antiphon.Server.Git.csproj", "{E18EDCBC-1887-454C-A4E2-119FEB8DF7FC}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.Git", "src\Antiphon.Server.GitOperations\Antiphon.Server.GitOperations.csproj", "{E18EDCBC-1887-454C-A4E2-119FEB8DF7FC}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.Git.Tests", "tests\Antiphon.Server.Git.Tests\Antiphon.Server.Git.Tests.csproj", "{4EC1651C-23F4-4981-ACA1-9722265A5ECA}"
 EndProject

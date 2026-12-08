@@ -117,7 +117,7 @@
     "src/Antiphon.Server.Core/Antiphon.Server.Core.csproj": [
       "server"
     ],
-    "src/Antiphon.Server.Git/Antiphon.Server.Git.csproj": [
+    "src/Antiphon.Server.GitOperations/Antiphon.Server.GitOperations.csproj": [
       "git-operations"
     ],
     "src/Antiphon.Server.Herdr/Antiphon.Server.Herdr.csproj": [

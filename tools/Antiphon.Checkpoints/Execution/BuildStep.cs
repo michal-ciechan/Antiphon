@@ -2,6 +2,9 @@ namespace Antiphon.Checkpoints;
 
 public static class BuildStep
 {
+    /// <summary>CARD-2368: the tool-owned marker of a native Linux checkpoint build (read by Directory.Build.targets).</summary>
+    public const string LinuxCheckpointProperty = "AntiphonCheckpointBuild";
+
     public static IReadOnlyList<string> PropertyArguments(
         IEnumerable<KeyValuePair<string, string>> properties,
         bool isWindows,
@@ -27,6 +30,12 @@ public static class BuildStep
 
         if (!isWindows && !copy.ContainsKey("UseAppHost"))
             copy["UseAppHost"] = "false";
+
+        // CARD-2368: a native Linux checkpoint build marks itself, and Directory.Build.targets names the SDK's copied
+        // reference assemblies so fresh output holds no direct `refs` child, which the runner's Linux slot reset
+        // protects as Git metadata. Build, replay and the stamp share this list, so every producer binds the same value.
+        if (!isWindows && OperatingSystem.IsLinux())
+            copy[LinuxCheckpointProperty] = "true";
 
         if (repeat > 1)
         {

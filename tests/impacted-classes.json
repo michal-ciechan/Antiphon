@@ -268,7 +268,7 @@
         "server/Infrastructure/Git/OrchestratorWorkspaceFactGatherer.cs",
         "server/Application/Services/AgentTaskReplyService.cs",
         "server/Infrastructure/ExternalChanges/ChangeDetectionService.cs",
-        "src/Antiphon.Server.Git/**"
+        "src/Antiphon.Server.GitOperations/**"
       ],
       "classes": [
         "ServerGitProcessTests",

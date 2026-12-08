@@ -491,4 +491,114 @@ public sealed class C0824WorkspaceSlotResetTests
         File.ReadAllBytes(dll).ShouldBe(dllBytes);
         File.ReadAllBytes(Path.Combine(a.Path, "work.txt")).ShouldBe(workBytes);
     }
+
+    // CARD-2368 rc supplements (G-5..G-7). The producer fix renames fresh checkpoint output; these pin that the
+    // unchanged reset guard still protects real Git custody under the legacy names. Each asserts its own preserved
+    // bytes or Git resolution, and the exact refusal of the single ignored candidate.
+
+    [Test]
+    public async Task C2368_NestedGitFilePreservesOnlyCopy(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var admin = Path.Combine(scratch.Root, "nested-admin");
+        var nested = Path.Combine(lease.Path, "nested");
+        Git(lease.Path, "init", "-q", "--separate-git-dir", admin, nested);
+        Plant(nested, "unpublished.txt", "only copy");
+        Git(nested, "add", "unpublished.txt");
+        Git(nested, "-c", "user.name=c2368", "-c", "user.email=c2368@localhost", "commit", "-q", "-m", "only copy");
+        var nestedHead = Git(nested, "rev-parse", "HEAD").Trim();
+        var gitFile = Path.Combine(nested, ".git");
+        File.Exists(gitFile).ShouldBeTrue("the nested checkout's .git is a pointer file");
+        var gitFileBytes = File.ReadAllBytes(gitFile);
+        Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! nested/\0");
+
+        Plant(scratch.Origin, "nested", "published file");
+        Git(scratch.Origin, "add", "-f", "--", "nested");
+        Git(scratch.Origin, "commit", "-m", "add file at the ignored nested checkout path");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        File.Exists(gitFile).ShouldBeTrue("the nested gitfile is preserved");
+        File.ReadAllBytes(gitFile).ShouldBe(gitFileBytes);
+        File.ReadAllText(Path.Combine(nested, "unpublished.txt")).ShouldBe("only copy");
+        Git(nested, "rev-parse", "HEAD").Trim().ShouldBe(nestedHead);
+        outcome.Outcome.ShouldBe("quarantined");
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("protected_repository");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2368_LegacyArtifactsKeepExternalAlternate(bool linkedFanout, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        (await pool.ColdResetAsync(new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(), [lease.SlotId], false,
+            "c2368", "legacy artifacts alternate"), ct)).Slots.ShouldHaveSingleItem().Outcome.ShouldBe("pending");
+        var external = Path.Combine(scratch.Root, "external.git");
+        Git(scratch.Root, "init", "--bare", "-q", external);
+        const string content = "unpublished fixture object";
+        Plant(scratch.Root, "blob", content);
+        var objectId = Git(external, "hash-object", "-w", Path.Combine(scratch.Root, "blob")).Trim();
+        File.Delete(Path.Combine(scratch.Root, "blob"));
+        const string tag = "refs/tags/only-object";
+        Git(external, "update-ref", tag, objectId);
+        var project = Path.Combine(lease.Path, "bin-c2368", "artifacts", "obj", "Antiphon.Server.Git");
+        Directory.CreateDirectory(project);
+        var fanout = Path.Combine(project, objectId[..2]);
+        if (linkedFanout)
+        {
+            var store = Path.Combine(scratch.Root, "fanout-store", objectId[..2]);
+            Directory.CreateDirectory(Path.GetDirectoryName(store)!);
+            Directory.Move(Path.Combine(external, "objects", objectId[..2]), store);
+            File.CreateSymbolicLink(fanout, store);
+        }
+        else
+        {
+            Directory.Move(Path.Combine(external, "objects", objectId[..2]), fanout);
+        }
+
+        File.WriteAllText(Path.Combine(external, "objects", "info", "alternates"), project + "\n");
+        Git(external, "cat-file", "-p", tag).ShouldBe(content);
+        Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! bin-c2368/\0");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        var after = GitExit(external, "cat-file", "-p", tag);
+        after.Exit.ShouldBe(0, "the external tag must still resolve its only copy after slot release");
+        after.Stdout.ShouldBe(content);
+        if (linkedFanout)
+            new FileInfo(fanout).LinkTarget.ShouldNotBeNull("the two-hex fanout link is intact");
+        outcome.Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Class.ShouldBe("filesystem");
+        entry.Reason.ShouldBe("reset");
+        entry.Error.ShouldBe("clean: protected_repository: artifacts/obj/Antiphon.Server.Git");
+    }
+
+    [Test]
+    public async Task C2368_LegacyRefsStayProtected(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var reference = Path.Combine(lease.Path, "bin-c2368", "refs", "heads", "keep");
+        Plant(lease.Path, "bin-c2368/refs/heads/keep", scratch.ShaA + "\n");
+        var referenceBytes = File.ReadAllBytes(reference);
+        Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! bin-c2368/\0");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        File.Exists(reference).ShouldBeTrue("the original refs directory is preserved");
+        File.ReadAllBytes(reference).ShouldBe(referenceBytes);
+        outcome.Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Class.ShouldBe("filesystem");
+        entry.Reason.ShouldBe("reset");
+        entry.Error.ShouldBe("clean: protected_repository: .");
+        entry.Path.ShouldBe(lease.Path);
+    }
 }
