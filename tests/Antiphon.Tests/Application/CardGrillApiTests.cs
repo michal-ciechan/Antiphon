@@ -56,6 +56,7 @@ public sealed class CardGrillApiTests(CardGrillApiTests.GrillWebAppFactory facto
         var cardIds = await db.Cards.Where(c => boardIds.Contains(c.BoardId)).Select(c => c.Id).ToListAsync();
         await db.Set<InboxItem>().Where(i => i.CardId != null && cardIds.Contains(i.CardId.Value)).ExecuteDeleteAsync();
         await db.CardRevisions.Where(r => cardIds.Contains(r.CardId)).ExecuteDeleteAsync();
+        await db.CardComments.Where(c => cardIds.Contains(c.CardId)).ExecuteDeleteAsync();
         await db.Cards.Where(c => boardIds.Contains(c.BoardId)).ExecuteDeleteAsync();
         await db.BoardWorkflowDefinitions.Where(d => boardIds.Contains(d.BoardId)).ExecuteDeleteAsync();
         await db.BoardColumns.Where(c => boardIds.Contains(c.BoardId)).ExecuteDeleteAsync();
@@ -284,7 +285,135 @@ public sealed class CardGrillApiTests(CardGrillApiTests.GrillWebAppFactory facto
         using var client = Client("alice");
         var skill = await client.GetStringAsync("/api/card-grill/skill");
         skill.ShouldStartWith("# grill-with-ui on an Antiphon card (adapter notes)");
+        skill.ShouldContain("Review happens on the grill page.");
+        skill.ShouldContain("At Finish post the final proposal");
         skill.ShouldContain(Antiphon.Server.Application.Core.GrillUpstream.ReadText("SKILL.md"));
+    }
+
+    // ---- #182 follow-up: Finish applies the final proposal; review happens on the grill page ----
+
+    [Test]
+    public async Task The_decider_presses_Finish_and_the_final_proposal_is_accepted_automatically_as_a_card_revision()
+    {
+        var card = await SeedAsync();
+        using var agent = Client("agent-bot");
+        var started = await StartAsync(agent, card.Id.ToString(), new { topic = "Draft storage", decider = "carol", patch = JsonNode.Parse(RoundOne) });
+        var sessionId = (string)started["sessionId"]!;
+        var pageUrl = (string)started["pageUrl"]!;
+        using var carol = Client("carol");
+        await Send(carol, pageUrl, """{"actions":[{"type":"finish"}]}""");
+        var before = await RevisionCountAsync(card.Id);
+
+        var proposed = await agent.PostAsJsonAsync($"/api/cards/{card.Id}/proposals", new
+        {
+            sessionId, final = true, reason = "From the grill's decisions", description = "Body\n\n## Requirements\n- Drafts live in files.\n", designDoc = "# Design",
+        });
+        proposed.StatusCode.ShouldBe(HttpStatusCode.Created, await proposed.Content.ReadAsStringAsync());
+        var proposal = (await proposed.Content.ReadFromJsonAsync<JsonObject>())!;
+        ((string)proposal["status"]!).ShouldBe("accepted");
+        ((string)proposal["checkpoint"]!).ShouldBe("final");
+        ((string)proposal["resolvedBy"]!).ShouldBe("carol");
+        ((string)proposal["resolutionNote"]!).ShouldBe("accepted automatically at Finish by carol");
+        ((int)proposal["revisionNumber"]!).ShouldBe(before + 1);
+        ((string)(await carol.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}"))!["description"]!).ShouldContain("Drafts live in files");
+        (await carol.GetFromJsonAsync<JsonArray>($"/api/cards/{card.Id}/revisions"))!
+            .ShouldContain(r => (string?)r!["editedBy"] == "carol" && ((string?)r["description"] ?? "") == "Body", "the superseded text is kept");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var thread = await scope.ServiceProvider.GetRequiredService<CardCommentService>().ListAsync(card.Id, CancellationToken.None);
+            thread.ShouldContain(c => c.Body.Contains("accepted automatically at Finish by carol") && c.Body.Contains("+## Requirements"));
+        }
+
+        var told = (await agent.GetFromJsonAsync<JsonArray>($"/api/cards/{card.Id}/grill/{sessionId}/pending"))!;
+        told.SelectMany(e => e!["actions"]!.AsArray()).ShouldContain(a => (string)a!["type"]! == "proposal" && (string)a["status"]! == "accepted"
+            && a["atFinish"] != null && (bool)a["atFinish"]!);
+        var status = (await carol.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/grill/{sessionId}"))!;
+        Ids(status["state"]!).ShouldNotContain(id => id.StartsWith("review-"), "an applied proposal needs no review on the page");
+    }
+
+    [Test]
+    public async Task Finish_pressed_by_someone_else_or_with_the_setting_off_for_the_board_leaves_the_final_proposal_pending_on_the_page()
+    {
+        var card = await SeedAsync();
+        var revisions = await RevisionCountAsync(card.Id);
+        using var agent = Client("agent-bot");
+        using var alice = Client("alice");
+        using var carol = Client("carol");
+
+        // Alice is neither the owner (agent-bot started it) nor the decider.
+        var first = await StartAsync(agent, card.Id.ToString(), new { topic = "Draft storage", decider = "carol", patch = JsonNode.Parse(RoundOne) });
+        await Send(alice, (string)first["pageUrl"]!, """{"actions":[{"type":"finish"}]}""");
+        var byAlice = await ProposeAsync(agent, card.Id, (string)first["sessionId"]!, "final");
+        ((string)byAlice["status"]!).ShouldBe("proposed");
+        var page = JsonNode.Parse(await alice.GetStringAsync($"{(string)first["pageUrl"]!}/state"))!;
+        ((string)Question(page, "review-1")["kind"]!).ShouldBe("review", "it waits on the grill page instead");
+
+        // The decider finishes, but the board turned auto-accept off.
+        var settings = factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<CardGrillSettings>>().Value;
+        settings.Boards[card.BoardId.ToString("D")] = new CardGrillBoardSettings { AutoAcceptOnFinish = false };
+        try
+        {
+            var second = await StartAsync(agent, card.Id.ToString(), new { topic = "Draft storage, again", decider = "carol", patch = JsonNode.Parse(RoundOne) });
+            await Send(carol, (string)second["pageUrl"]!, """{"actions":[{"type":"finish"}]}""");
+            var off = await ProposeAsync(agent, card.Id, (string)second["sessionId"]!, "final");
+            ((string)off["status"]!).ShouldBe("proposed");
+        }
+        finally
+        {
+            settings.Boards.Remove(card.BoardId.ToString("D"));
+        }
+
+        (await RevisionCountAsync(card.Id)).ShouldBe(revisions, "nothing was applied");
+    }
+
+    [Test]
+    public async Task A_midway_proposal_appears_on_the_grill_page_and_the_deciders_Accept_there_applies_it()
+    {
+        var card = await SeedAsync();
+        using var agent = Client("agent-bot");
+        var started = await StartAsync(agent, card.Id.ToString(), new { topic = "Draft storage", people = new[] { "alice" }, decider = "carol", patch = JsonNode.Parse(RoundOne) });
+        var sessionId = (string)started["sessionId"]!;
+        var pageUrl = (string)started["pageUrl"]!;
+        var proposal = await ProposeAsync(agent, card.Id, sessionId, "midway");
+        ((string)proposal["status"]!).ShouldBe("proposed");
+
+        using var alice = Client("alice");
+        using var carol = Client("carol");
+        var review = Question(JsonNode.Parse(await alice.GetStringAsync($"{pageUrl}/state"))!, "review-1");
+        ((string)review["kind"]!).ShouldBe("review");
+        ((string)review["review"]!["proposal"]!).ShouldBe((string)proposal["id"]!);
+        ((string)review["body"]!).ShouldContain("+## Requirements");
+        review["options"]!.AsArray().Select(o => (string)o!["k"]!).ShouldBe(["A", "B"]);
+
+        // Alice's answer is an opinion: the proposal stays pending.
+        await Send(alice, pageUrl, """{"actions":[{"q":"review-1","type":"answer","kind":"option","option":"A"}]}""");
+        ((string)(await agent.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/proposals/{proposal["id"]}"))!["status"]!).ShouldBe("proposed");
+
+        // The decider accepts on the page, in the same Send flow: a card revision.
+        var before = await RevisionCountAsync(card.Id);
+        await Send(carol, pageUrl, """{"actions":[{"q":"review-1","type":"answer","kind":"accept"}]}""");
+        var decided = (await agent.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/proposals/{proposal["id"]}"))!;
+        ((string)decided["status"]!).ShouldBe("accepted");
+        ((string)decided["resolvedBy"]!).ShouldBe("carol");
+        (await RevisionCountAsync(card.Id)).ShouldBe(before + 1);
+        ((string)(await carol.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}"))!["description"]!).ShouldContain("Drafts live in files");
+        var status = (await carol.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/grill/{sessionId}"))!;
+        var settled = Question(status["state"]!, "review-1");
+        ((string)settled["status"]!).ShouldBe("answered");
+        ((string)settled["review"]!["status"]!).ShouldBe("accepted");
+        status["proposals"]!.AsArray().ShouldContain(p => (string)p!["id"]! == (string)proposal["id"]! && (string)p["status"]! == "accepted",
+            "the card's Grill tab keeps the history");
+    }
+
+    private static async Task<JsonObject> ProposeAsync(HttpClient agent, Guid cardId, string sessionId, string checkpoint)
+    {
+        var response = await agent.PostAsJsonAsync($"/api/cards/{cardId}/proposals", new
+        {
+            sessionId, checkpoint, reason = "From the grill's decisions", description = "Body\n\n## Requirements\n- Drafts live in files.\n",
+        });
+        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<JsonObject>())!;
     }
 
     /// <summary>

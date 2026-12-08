@@ -88,7 +88,9 @@ question for everyone. The agent adds and removes questions as answers arrive wi
 Single choice, multiple choice (`multi`), free text and "Other" with text are upstream's (`answer.kind: text`). Ranking is
 `kind: "ranking"`: an API or agent-page answer `{ranking:["B","A"]}` is stored in upstream's shape
 (`{kind:"text", text:"B > A", options:["B","A"], ranking:true}`). Per-option explanations are upstream's option text,
-`rec.why` and Explore deeper; a preview is `preview: {"code","lang"}` or `{"page": "<agent page>"}`.
+`rec.why` and Explore deeper; a preview is `preview: {"code","lang"}` or `{"page": "<agent page>"}`. `kind: "review"` is
+something to review before Finish (a pending card proposal, with `review: {proposal, target, status}`, or any item the agent
+puts up; see Card updates).
 
 ### Card updates
 
@@ -101,6 +103,24 @@ Single choice, multiple choice (`multi`), free text and "Other" with text are up
   `designDoc`. Antiphon stores the line diff against the description it read. The owner or decider accepts it (as is or
   edited: `{description}`), which is `CardService.UpdateContentAsync`, a **card revision** with the superseded text; or
   rejects it. The agent is told either way.
+- **Finish applies it** (#182 follow-up, owner request 2026-12-08). A proposal tied to a finished grill (a `finish` action
+  was sent, the state has `finished`, or the request says `checkpoint: "final"` / `final: true`) is **accepted
+  automatically** when the person who pressed Finish (the newest `finish` action's `by`) is the grill's owner or decider:
+  the same card revision as a manual accept (superseded text kept), `resolutionNote` "accepted automatically at Finish by
+  X", a comment on the card's thread with that line and the diff, an inbox item to the owner and decider, and the agent's
+  `proposal` action (`status: "accepted"`, `atFinish: true`). Setting `CardGrill:AutoAcceptOnFinish` (default `true`),
+  overridable per board with `CardGrill:Boards:<boardId>:AutoAcceptOnFinish`. When nobody pressed Finish, someone else did,
+  or the setting is off, the proposal stays pending (on the page, below).
+- **Review on the grill page.** A proposal that is not applied at once (midway, at a checkpoint, on request, or a final one
+  not auto-accepted) is added to the grill's state as a question of kind `review` (`review-1`, `review-2`, ...) with
+  `review: {proposal, target: "card-description", status}`: the diff in its body and in `preview: {code, lang: "diff"}`,
+  options A Accept / B Reject, "Other" text = accept with that text as the description, and a thread to discuss it. People
+  answer it in the page's usual Send flow. The owner's or decider's answer (or settlement) decides the proposal (accept as
+  is, accept edited, or reject) once the send is stored; anyone else's answer is recorded as an opinion and reaches the
+  agent like any answer, and does not settle the question. Whichever way it is decided (the page or the card's Grill tab,
+  which keeps the history and can still decide), the review question becomes `answered` with the outcome. Anything else
+  an agent wants reviewed before Finish (a design-doc section, a plan) it patches in as its own `kind: "review"` question;
+  the adapter notes say so.
 
 ### Agent UI surface
 
@@ -137,7 +157,9 @@ scripts/antiphon card grill patch  CARD-0042 --session <id> --file patch.json
 
 `GET /api/card-grill/skill` serves the adapter notes (`GrillAdapterNotes`: the command mapping, `by`/`recorded`, the
 Antiphon actions `draft`, `settle`, `question-added`, `option-added`, `info`, `propose`, `checkpoint`, `proposal`, branching
-fields, publishing the visual, proposals) followed by upstream's SKILL.md and visual brief, unmodified.
+fields, publishing the visual, proposals; and, since the #182 follow-up: put everything to review before Finish on the grill
+page as `kind: "review"` questions, and at Finish post the final proposal, which auto-applies when allowed) followed by
+upstream's SKILL.md and visual brief, unmodified.
 
 ## Stay in sync with upstream
 
@@ -189,6 +211,11 @@ The upstream skill stays usable as is for local, single-person grills; Antiphon 
 stay on one version.
 
 ## Left for later
+
+- A final proposal that was already pending when Finish is pressed is not auto-accepted; Finish only applies proposals
+  posted after it (the agent posts the final one in reply to `finish`).
+- A review answer of "Other" text is taken as the whole new description; there is no separate "request changes" option on
+  the page (the thread asks the agent to revise).
 
 - Messaging channels for the inbox items (needs #183's login-to-channel identity router).
 - The agent-drafted adapter change as a pull request (#174's re-merge flow is for layer bundles; for this source the watcher's

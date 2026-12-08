@@ -227,6 +227,11 @@ function ProposalRow({ cardId, proposal }: { cardId: string; proposal: CardPropo
           {proposal.status}{proposal.revisionNumber ? ` (revision ${proposal.revisionNumber})` : ''}
         </Badge>
       </Group>
+      {proposal.status !== 'proposed' && proposal.resolutionNote && (
+        <Text size="xs" c="dimmed" data-testid={`card-proposal-note-${proposal.id}`}>
+          {proposal.resolutionNote}{proposal.resolvedBy && !proposal.resolutionNote.includes(proposal.resolvedBy) ? ` (${proposal.resolvedBy})` : ''}
+        </Text>
+      )}
       {proposal.stale && <Text size="xs" c="orange">The card changed since this was proposed.</Text>}
       {editing ? (
         <Textarea autosize minRows={4} value={text} onChange={(e) => setText(e.currentTarget.value)} />

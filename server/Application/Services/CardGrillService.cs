@@ -37,7 +37,8 @@ public sealed class CardGrillService(
     IOptions<CardGrillSettings> settings,
     ILogger<CardGrillService> logger,
     IAskService? asks = null,
-    IOptions<AskSettings>? askSettings = null)
+    IOptions<AskSettings>? askSettings = null,
+    CardCommentService? comments = null)
 {
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Gates = new();
     private static readonly ConcurrentDictionary<string, string> Themes = new(StringComparer.OrdinalIgnoreCase);
@@ -404,12 +405,16 @@ public sealed class CardGrillService(
         CancellationToken ct, string? requireQuestion = null)
     {
         var card = await cards.GetByIdAsync(cardId, ct);
-        return await WithGateAsync(sessionId, async () =>
+        var reviews = new List<(Guid Proposal, JsonObject Answer)>();
+        var result = await WithGateAsync(sessionId, async () =>
         {
             var session = await LoadAsync(cardId, sessionId, ct);
             var state = State(session);
             if (requireQuestion is not null && !QuestionIds(state).Contains(requireQuestion))
                 throw new NotFoundException("Grill question", requireQuestion);
+            // Review questions (a proposal on the page): the owner's or decider's answer decides the proposal once the send is stored.
+            var reviewQuestions = (state["questions"] as JsonArray ?? []).OfType<JsonObject>()
+                .Where(x => ReviewProposalId(x) is not null).ToDictionary(x => GrillPatch.Str(x["id"])!, x => ReviewProposalId(x)!.Value, StringComparer.Ordinal);
             var now = time.GetUtcNow();
             var iso = GrillPatch.Now(now);
             var ids = QuestionIds(state);
@@ -437,7 +442,13 @@ public sealed class CardGrillService(
                         Id = rowId, SessionId = sessionId, QuestionId = q, By = viewer, Kind = CardGrillAnswer.AnswerKind,
                         AnswerJson = AnswerFromAction(action).ToJsonString(), Note = Trim(GrillPatch.Str(action["note"]), 4000), At = now.UtcDateTime,
                     }, ct);
-                    touched.Add(q);
+                    if (reviewQuestions.TryGetValue(q, out var proposalId))
+                    {
+                        if (CanSettle(session, viewer))
+                            reviews.Add((proposalId, (JsonObject)action.DeepClone()));
+                    }
+                    else
+                        touched.Add(q);
                     action["recorded"] = true;
                 }
                 else if (type == "settle" && q is not null && ids.Contains(q) && action["answer"] is JsonObject decided)
@@ -449,7 +460,14 @@ public sealed class CardGrillService(
                         Id = rowId, SessionId = sessionId, QuestionId = q, By = viewer, Kind = CardGrillAnswer.SettleKind,
                         AnswerJson = decided.ToJsonString(), Note = Trim(GrillPatch.Str(action["reason"]), 4000), At = now.UtcDateTime,
                     }, ct);
-                    touched.Add(q);
+                    if (reviewQuestions.TryGetValue(q, out var proposalId))
+                    {
+                        var decision = (JsonObject)decided.DeepClone();
+                        decision["note"] = GrillPatch.Str(action["reason"]);
+                        reviews.Add((proposalId, decision));
+                    }
+                    else
+                        touched.Add(q);
                     action["recorded"] = true;
                 }
                 else if (type == "thread" && q is not null && ids.Contains(q) && GrillPatch.Str(action["text"]) is { Length: > 0 } text)
@@ -515,6 +533,10 @@ public sealed class CardGrillService(
                 || (await store.ListEventsAsync(sessionId, ct)).All(e => e.DeliveredAt is not null);
             return new CardGrillSendResultDto(true, seq, delivered);
         });
+        // Outside the session gate: deciding a proposal tells the agent and updates the review question, which take the gate.
+        foreach (var (proposalId, answer) in reviews)
+            await DecideReviewAsync(cardId, proposalId, viewer, answer, ct);
+        return result;
     }
 
     // Checkpoints the agent set: when that many questions are settled, the agent is asked to propose card changes (once each).
@@ -745,13 +767,15 @@ public sealed class CardGrillService(
             throw new ValidationException(nameof(request.Description), "A proposal carries the card's whole new description.");
         if (request.Description.Length > CardService.MaxDescriptionLength)
             throw new ValidationException(nameof(request.Description), $"The description is longer than {CardService.MaxDescriptionLength} characters.");
-        var checkpoint = string.IsNullOrWhiteSpace(request.Checkpoint) ? "midway" : request.Checkpoint.Trim();
+        var checkpoint = string.IsNullOrWhiteSpace(request.Checkpoint) ? request.Final == true ? "final" : "midway" : request.Checkpoint.Trim();
         if (checkpoint is not ("midway" or "checkpoint" or "requested" or "final"))
             throw new ValidationException(nameof(request.Checkpoint), "checkpoint is midway, checkpoint, requested or final.");
         var card = await cards.GetByIdAsync(cardId, ct);
         CardGrillSession? session = null;
         if (request.SessionId is { } sessionId)
             session = await store.GetSessionAsync(cardId, sessionId, ct) ?? throw new NotFoundException("Grill session", sessionId);
+        else if (request.Final == true)
+            throw new ValidationException(nameof(request.SessionId), "A final proposal names the grill it finishes (sessionId).");
         var (diff, _, _) = CardTextDiff.Lines(card.Description, request.Description);
         var proposal = new CardChangeProposal
         {
@@ -762,9 +786,152 @@ public sealed class CardGrillService(
         };
         await store.AddProposalAsync(proposal, ct);
         List<string> owners = session is null ? [] : new[] { session.Owner, session.Decider }.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        // #182 follow-up: Finish applies it. A proposal tied to a finished grill (a Finish was pressed, the state is finished, or
+        // the agent marks it final) is accepted at once when the person who pressed Finish is the owner or decider.
+        if (session is not null)
+        {
+            var finisher = await FinisherAsync(session.Id, ct);
+            var final = request.Final == true || checkpoint == "final" || finisher is not null || State(session)["finished"] is JsonObject;
+            if (final && finisher is not null && CanSettle(session, finisher) && settings.Value.AutoAcceptOnFinishFor(card.BoardId))
+            {
+                var accepted = await AcceptCoreAsync(card, proposal, session, finisher, null, null, atFinish: true, ct);
+                await inbox.AddAsync(owners.Select(o => Item(o, "card-proposal", $"{card.Identifier}: the grill's proposal was accepted automatically at Finish by {finisher}",
+                    proposal.Reason, $"/api/cards/{cardId}/proposals/{proposal.Id}", cardId, proposal.Id)).ToList(), ct);
+                return accepted;
+            }
+
+            // Review on the grill page: the proposal is a question there, answered in the same Send flow.
+            await AddReviewQuestionAsync(card.Identifier, session, proposal, ct);
+        }
+
         await inbox.AddAsync(owners.Select(o => Item(o, "card-proposal", $"{card.Identifier}: proposed changes to the card ({checkpoint})",
-            proposal.Reason, $"/api/cards/{cardId}/proposals/{proposal.Id}", cardId, proposal.Id)).ToList(), ct);
+            proposal.Reason, session is null ? $"/api/cards/{cardId}/proposals/{proposal.Id}" : PageUrl(cardId, session.Id), cardId, proposal.Id)).ToList(), ct);
         return ProposalDto(proposal, card.Description);
+    }
+
+    /// <summary>Who pressed Finish on the grill (the newest <c>finish</c> action's author), or null when nobody has.</summary>
+    private async Task<string?> FinisherAsync(Guid sessionId, CancellationToken ct)
+    {
+        foreach (var e in (await store.ListEventsAsync(sessionId, ct)).OrderByDescending(e => e.Seq))
+        {
+            var finish = (JsonNode.Parse(e.LineJson)?["actions"] as JsonArray ?? []).OfType<JsonObject>()
+                .LastOrDefault(a => GrillPatch.Str(a["type"]) == "finish");
+            if (finish is not null)
+                return GrillPatch.Str(finish["by"]) ?? e.By;
+        }
+
+        return null;
+    }
+
+    public const string ReviewKind = "review";
+
+    /// <summary>
+    /// A pending proposal shown on the grill page as a question of kind <c>review</c>: the diff (and the design doc's size) in
+    /// the body, Accept / Reject options, "Other" text = accept with that text as the description, and a thread to discuss.
+    /// The owner's or decider's answer decides the proposal; anyone else's is an opinion the agent reads.
+    /// </summary>
+    private async Task AddReviewQuestionAsync(string identifier, CardGrillSession session, CardChangeProposal proposal, CancellationToken ct)
+    {
+        await WithGateAsync(session.Id, async () =>
+        {
+            await MutateAsync(session.CardId, session.Id, (s, state) =>
+            {
+                var questions = state["questions"] as JsonArray ?? [];
+                var n = questions.OfType<JsonObject>().Select(q => GrillPatch.Str(q["id"]) ?? "")
+                    .Select(id => id.StartsWith("review-", StringComparison.Ordinal) && int.TryParse(id[7..], out var i) ? i : 0).DefaultIfEmpty(0).Max() + 1;
+                var round = questions.OfType<JsonObject>().Select(q => q["round"] is JsonValue r && r.TryGetValue<double>(out var d) ? d : 0).DefaultIfEmpty(1).Max();
+                var diff = proposal.Diff.Length <= 12_000 ? proposal.Diff : proposal.Diff[..12_000] + "\n... (the rest is on the card's Grill tab)";
+                var body = new StringBuilder()
+                    .Append($"{proposal.ProposedBy} proposes the card's new description ({proposal.Checkpoint}).")
+                    .Append(proposal.Reason is null ? "" : $" Why: {proposal.Reason}")
+                    .Append(proposal.ProposedTitle is null ? "" : $"\nNew title: {proposal.ProposedTitle}")
+                    .Append(proposal.DesignDoc is null ? "" : $"\nThe design doc ({proposal.DesignDoc.Length} characters) rides along; read it on the card's Grill tab.")
+                    .Append("\n\nPick Accept to apply it as the card's next revision, Reject to keep the card as it is, or answer Other with the description you want (accepted as written). Ask in the thread to have the agent revise it.")
+                    .Append("\n\nChanges (+ added, - removed):\n").Append(diff);
+                var question = new JsonObject
+                {
+                    ["id"] = $"review-{n}",
+                    ["round"] = Math.Max(round, 1),
+                    ["title"] = $"Review: the proposed card description ({proposal.Checkpoint})",
+                    ["body"] = body.ToString(),
+                    ["kind"] = ReviewKind,
+                    ["options"] = new JsonArray(
+                        new JsonObject { ["k"] = "A", ["text"] = "Accept: apply it as the card's next revision" },
+                        new JsonObject { ["k"] = "B", ["text"] = "Reject: keep the card as it is" }),
+                    ["rec"] = new JsonObject { ["option"] = "A", ["why"] = "The agent drafted it from the grill's answers so far." },
+                    ["preview"] = new JsonObject { ["code"] = diff, ["lang"] = "diff" },
+                    ["review"] = new JsonObject { ["proposal"] = proposal.Id.ToString(), ["target"] = "card-description", ["status"] = CardChangeProposal.Proposed },
+                };
+                return Task.FromResult(PatchOrRefuse(state, new JsonObject { ["questions"] = new JsonArray(question) }, Iso()));
+            }, ct);
+            return 0;
+        });
+        logger.LogInformation("Grill {Session} on {Card}: proposal {Proposal} is on the grill page for review", session.Id, identifier, proposal.Id);
+    }
+
+    /// <summary>A review question on the page follows its proposal's decision, wherever it was made (the page or the card's Grill tab).</summary>
+    private async Task MarkReviewQuestionAsync(CardGrillSession session, CardChangeProposal proposal, CancellationToken ct)
+    {
+        await WithGateAsync(session.Id, async () =>
+        {
+            await MutateAsync(session.CardId, session.Id, (s, state) =>
+            {
+                var question = ReviewQuestion(state, proposal.Id);
+                if (question is null)
+                    return Task.FromResult(state);
+                var accepted = proposal.Status == CardChangeProposal.Accepted;
+                var review = (question["review"] as JsonObject)!.DeepClone().AsObject();
+                review["status"] = proposal.Status;
+                review["by"] = proposal.ResolvedBy;
+                review["note"] = proposal.ResolutionNote;
+                var answer = new JsonObject { ["kind"] = "option", ["option"] = accepted ? "A" : "B" };
+                if (proposal.ResolutionNote is { Length: > 0 } note)
+                    answer["text"] = note;
+                return Task.FromResult(PatchOrRefuse(state, new JsonObject
+                {
+                    ["questions"] = new JsonArray(new JsonObject
+                    {
+                        ["id"] = GrillPatch.Str(question["id"]), ["status"] = "answered", ["answer"] = answer, ["review"] = review, ["updated"] = false,
+                    }),
+                }, Iso()));
+            }, ct);
+            return 0;
+        });
+    }
+
+    private static JsonObject? ReviewQuestion(JsonObject state, Guid proposalId) =>
+        (state["questions"] as JsonArray ?? []).OfType<JsonObject>()
+            .FirstOrDefault(q => q["review"] is JsonObject r && GrillPatch.Str(r["proposal"]) is { } id && Guid.TryParse(id, out var g) && g == proposalId);
+
+    private static Guid? ReviewProposalId(JsonObject question) =>
+        question["review"] is JsonObject r && GrillPatch.Str(r["proposal"]) is { } id && Guid.TryParse(id, out var g) ? g : null;
+
+    /// <summary>The owner's or decider's answer to a review question on the page decides its proposal (after the send is stored).</summary>
+    private async Task DecideReviewAsync(Guid cardId, Guid proposalId, string viewer, JsonObject answer, CancellationToken ct)
+    {
+        try
+        {
+            var proposal = await store.GetProposalAsync(cardId, proposalId, ct);
+            if (proposal is null || proposal.Status != CardChangeProposal.Proposed)
+                return;
+            List<string> keys = GrillPatch.Str(answer["kind"]) == "accept"
+                ? ["A"]
+                : answer["options"] is JsonArray list
+                    ? list.Select(GrillPatch.Str).OfType<string>().ToList()
+                    : GrillPatch.Str(answer["option"]) is { } k ? [k] : [];
+            var note = GrillPatch.Str(answer["note"]);
+            if (GrillPatch.Str(answer["kind"]) == "text" && GrillPatch.Str(answer["text"]) is { Length: > 0 } edited)
+                await AcceptAsync(cardId, proposalId, viewer, new CardChangeProposalDecisionRequest(edited, note), ct);
+            else if (keys.Contains("A"))
+                await AcceptAsync(cardId, proposalId, viewer, new CardChangeProposalDecisionRequest(null, note), ct);
+            else if (keys.Contains("B"))
+                await RejectAsync(cardId, proposalId, viewer, new CardChangeProposalDecisionRequest(null, note ?? GrillPatch.Str(answer["text"])), ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "Could not apply {Viewer}'s review answer to proposal {Proposal} on card {Card}", viewer, proposalId, cardId);
+        }
     }
 
     public async Task<IReadOnlyList<CardChangeProposalDto>> ProposalsAsync(Guid cardId, CancellationToken ct)
@@ -785,23 +952,50 @@ public sealed class CardGrillService(
     {
         var (proposal, session) = await OpenProposalAsync(cardId, proposalId, viewer, ct);
         var card = await cards.GetByIdAsync(cardId, ct);
-        var description = string.IsNullOrWhiteSpace(request.Description) ? proposal.ProposedDescription : request.Description;
+        return await AcceptCoreAsync(card, proposal, session, viewer, request.Description, request.Reason, atFinish: false, ct);
+    }
+
+    // Accepting is a card revision (CardService.UpdateContentAsync keeps the superseded text); the agent is told, the page's
+    // review question follows, and an acceptance at Finish is recorded on the card's thread with the diff.
+    private async Task<CardChangeProposalDto> AcceptCoreAsync(CardDto card, CardChangeProposal proposal, CardGrillSession? session, string viewer,
+        string? editedDescription, string? requestReason, bool atFinish, CancellationToken ct)
+    {
+        var description = string.IsNullOrWhiteSpace(editedDescription) ? proposal.ProposedDescription : editedDescription;
         var edited = description != proposal.ProposedDescription;
-        var reason = Trim(string.IsNullOrWhiteSpace(request.Reason)
-            ? $"Accepted the grill's proposed change ({proposal.Checkpoint}{(edited ? ", edited" : "")}): {proposal.Reason ?? "requirements and plan from the answers"}"
-            : request.Reason.Trim(), CardService.MaxReasonLength)!;
-        var updated = await cards.UpdateContentAsync(cardId, new UpdateCardContentRequest(card.ConcurrencyToken, reason,
+        var reason = Trim(string.IsNullOrWhiteSpace(requestReason)
+            ? atFinish
+                ? $"Accepted automatically at Finish by {viewer} ({proposal.Checkpoint}): {proposal.Reason ?? "requirements and plan from the answers"}"
+                : $"Accepted the grill's proposed change ({proposal.Checkpoint}{(edited ? ", edited" : "")}): {proposal.Reason ?? "requirements and plan from the answers"}"
+            : requestReason.Trim(), CardService.MaxReasonLength)!;
+        var updated = await cards.UpdateContentAsync(card.Id, new UpdateCardContentRequest(card.ConcurrencyToken, reason,
             Title: proposal.ProposedTitle, Description: description, EditedBy: viewer), ct);
         proposal.Status = CardChangeProposal.Accepted;
         proposal.ResolvedBy = viewer;
         proposal.ResolvedAt = time.GetUtcNow().UtcDateTime;
-        proposal.ResolutionNote = edited ? "accepted with edits" : "accepted";
+        proposal.ResolutionNote = atFinish ? $"accepted automatically at Finish by {viewer}" : edited ? "accepted with edits" : "accepted";
         proposal.RevisionNumber = updated.RevisionCount;
         await store.SaveProposalAsync(proposal, ct);
-        await TellAgentAsync(cardId, session, viewer, new JsonObject
+        if (atFinish && comments is not null)
+        {
+            var diff = proposal.Diff.Length <= 12_000 ? proposal.Diff : proposal.Diff[..12_000] + "\n... (truncated; the whole proposal is on the card's Grill tab)";
+            await comments.CreateAsync(card.Id, new CreateCardDiscussionRequest(
+                $"Grill \"{session?.Topic}\": the final proposal was accepted automatically at Finish by {viewer} (revision {updated.RevisionCount}).\n\n```diff\n{diff}\n```",
+                "antiphon"), ct);
+        }
+
+        var told = new JsonObject
         {
             ["type"] = "proposal", ["proposal"] = proposal.Id.ToString(), ["status"] = "accepted", ["edited"] = edited, ["revision"] = updated.RevisionCount,
-        }, ct);
+        };
+        if (atFinish)
+        {
+            told["atFinish"] = true;
+            told["note"] = proposal.ResolutionNote;
+        }
+
+        await TellAgentAsync(card.Id, session, viewer, told, ct);
+        if (session is not null)
+            await MarkReviewQuestionAsync(session, proposal, ct);
         return ProposalDto(proposal, updated.Description);
     }
 
@@ -818,6 +1012,8 @@ public sealed class CardGrillService(
         {
             ["type"] = "proposal", ["proposal"] = proposal.Id.ToString(), ["status"] = "rejected", ["reason"] = proposal.ResolutionNote,
         }, ct);
+        if (session is not null)
+            await MarkReviewQuestionAsync(session, proposal, ct);
         return ProposalDto(proposal, card.Description);
     }
 

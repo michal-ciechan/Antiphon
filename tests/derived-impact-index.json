@@ -32745,7 +32745,8 @@
     {
       "path": "server/Application/Services/CardCommentService.cs",
       "classes": [
-        "CardCommentServiceUnitTests"
+        "CardCommentServiceUnitTests",
+        "CardGrillApiTests"
       ]
     },
     {

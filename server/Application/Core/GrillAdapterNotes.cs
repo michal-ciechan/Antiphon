@@ -57,7 +57,19 @@ public static class GrillAdapterNotes
 
         On `finish` (and at checkpoints, or on `propose`), write the design doc as SKILL.md says, then propose the card's new
         description (requirements and plan) as a whole text: `POST /api/cards/{card}/proposals`
-        `{sessionId, description, reason, checkpoint:"final"|"midway"|"checkpoint"|"requested", designDoc}`. The owner sees the
-        diff and accepts (a card revision), edits or rejects it; you are told which.
+        `{sessionId, description, reason, checkpoint:"final"|"midway"|"checkpoint"|"requested", designDoc, final?}`.
+
+        - **Review happens on the grill page.** Put everything you want reviewed before Finish on the page, not elsewhere. A
+          proposal you post before Finish (midway, at a checkpoint, on request) appears there by itself as a question of kind
+          `review` (`review-1`, `review-2`, ...: the diff in the body and `preview`, options A Accept / B Reject, "Other" =
+          the description the person wants, accepted as written, and a thread). The owner's or decider's answer decides it
+          (a card revision, or rejected); you get a `proposal` action either way, and other people's answers arrive as
+          ordinary answers for you to weigh. For anything else to review (a design-doc section, a plan, a visual), patch in a
+          question with `kind: "review"`, the thing to review in `body` (or `preview: {"code","lang"}` / `{"page"}`) and
+          options such as A Approve / B Change; its answers and thread reach you like any question.
+        - **At Finish post the final proposal** (`checkpoint: "final"` or `final: true`, with `designDoc`). When the person who
+          pressed Finish is the grill's owner or decider (and `CardGrill:AutoAcceptOnFinish` is on for the board, the
+          default), it is applied at once as the card's next revision: you get `proposal` with `status: "accepted"` and
+          `atFinish: true`. Otherwise it waits on the grill page as a review question like any other proposal.
         """;
 }

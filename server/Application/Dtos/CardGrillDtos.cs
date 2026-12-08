@@ -137,7 +137,8 @@ public sealed record CardChangeProposalRequest(
     string? Reason = null,
     string? Checkpoint = null,
     Guid? SessionId = null,
-    string? DesignDoc = null);
+    string? DesignDoc = null,
+    bool? Final = null);
 
 public sealed record CardChangeProposalDecisionRequest(string? Description = null, string? Reason = null);
 

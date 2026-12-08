@@ -82,6 +82,8 @@ export interface CardProposalDto {
   proposedBy: string
   createdAt: string
   resolvedBy: string | null
+  /** e.g. "accepted automatically at Finish by carol" (#182 follow-up), "accepted with edits", or the reject reason. */
+  resolutionNote?: string | null
   revisionNumber: number | null
 }
 
