@@ -278,8 +278,8 @@ namespace Antiphon.Nightly
         public static string CliAction(IFileSystem files, string root, string tail) =>
             EntryAction(Entry(files, root), " " + tail);
 
-        private static string EntryAction(string entry, string tail) =>
-            HiddenCommand + "\"& " + Quote(entry) + tail + "; if ($null -eq $LASTEXITCODE) { exit "
+        private static string EntryAction(string entry, string tail, string prefix = HiddenCommand) =>
+            prefix + "\"& " + Quote(entry) + tail + "; if ($null -eq $LASTEXITCODE) { exit "
             + EntryUnavailable.ToString(CultureInfo.InvariantCulture) + " }; exit $LASTEXITCODE\"";
 
         /// <summary>
@@ -399,7 +399,7 @@ namespace Antiphon.Nightly
             var user = User(machine);
             ScheduledTaskAction Action(string tail) => new ScheduledTaskAction(shell, CliAction(files, root, tail), root);
             ScheduledTaskAction AppHostAction(string script) =>
-                new ScheduledTaskAction(shell, EntryAction(files.Path.Combine(root, "scripts", script), ""), root);
+                new ScheduledTaskAction(shell, EntryAction(files.Path.Combine(root, "scripts", script), "", "-ExecutionPolicy Bypass " + HiddenCommand), root);
             void Register(ScheduledTaskDefinition definition)
             {
                 if (Replace(machine, definition))
