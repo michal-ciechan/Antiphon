@@ -19741,9 +19741,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
-      "classes": 63,
+      "classes": 64,
       "reason": "cap",
-      "owed": 38,
+      "owed": 39,
       "first": [
         "CheckpointTerminalReceiptTests",
         "BuildSlotClientTests",
@@ -19757,6 +19757,7 @@
       "owedClasses": [
         "AgentTaskPoolTests",
         "BuildSlotClientTests",
+        "C2368CheckpointSlotLayoutTests",
         "CheckpointAppTests",
         "CheckpointBoundedReaderTests",
         "CheckpointCallerBudgetTests",
@@ -47810,7 +47811,7 @@
       ]
     },
     {
-      "path": "src/Antiphon.Server.Git/GitIndexLock.cs",
+      "path": "src/Antiphon.Server.GitOperations/GitIndexLock.cs",
       "classes": [
         "AgentTaskLandCleanupSafetyTests",
         "AgentTaskLandIndexLockTests",
@@ -47820,26 +47821,26 @@
       ]
     },
     {
-      "path": "src/Antiphon.Server.Git/LinuxOwnedGitMembers.cs",
+      "path": "src/Antiphon.Server.GitOperations/LinuxOwnedGitMembers.cs",
       "classes": [
         "LinuxOwnedGitProcessTests"
       ]
     },
     {
-      "path": "src/Antiphon.Server.Git/LinuxOwnedGitProcess.cs",
+      "path": "src/Antiphon.Server.GitOperations/LinuxOwnedGitProcess.cs",
       "classes": [
         "LinuxOwnedGitProcessTests"
       ]
     },
     {
-      "path": "src/Antiphon.Server.Git/OwnedGitProcess.cs",
+      "path": "src/Antiphon.Server.GitOperations/OwnedGitProcess.cs",
       "classes": [
         "LinuxOwnedGitProcessTests",
         "OwnedGitProcessContractTests"
       ]
     },
     {
-      "path": "src/Antiphon.Server.Git/ServerGitProcess.cs",
+      "path": "src/Antiphon.Server.GitOperations/ServerGitProcess.cs",
       "classes": [
         "ImpactedClassesSelectorTests",
         "OwnedGitProcessContractTests",
@@ -47848,7 +47849,7 @@
       ]
     },
     {
-      "path": "src/Antiphon.Server.Git/WindowsOwnedGitLaunch.cs",
+      "path": "src/Antiphon.Server.GitOperations/WindowsOwnedGitLaunch.cs",
       "classes": [
         "OwnedGitProcessContractTests"
       ]
@@ -48875,6 +48876,7 @@
         "C0824WorkspaceSlotServerTests",
         "C1656RecordReleaseHardeningTests",
         "C1960QuarantineReleaseRouteTests",
+        "C2368CheckpointSlotLayoutTests",
         "PhoneHomeRollingRunnerTests"
       ]
     },
@@ -50002,7 +50004,8 @@
         "C0824WorkspaceSlotResetTests",
         "C0824WorkspaceSlotRoleGateTests",
         "C0824WorkspaceSlotServerTests",
-        "C1677RetentionEngineTests"
+        "C1677RetentionEngineTests",
+        "C2368CheckpointSlotLayoutTests"
       ]
     },
     {
@@ -50280,7 +50283,8 @@
         "C1677TempSweepServerTests",
         "C1677TempSweepTests",
         "C1896TempSweepPolicyTests",
-        "C2126EvidenceRetentionTests"
+        "C2126EvidenceRetentionTests",
+        "C2368CheckpointSlotLayoutTests"
       ]
     },
     {
@@ -55316,6 +55320,12 @@
       "path": "tests/Antiphon.Tests/Checkpoints/TempRootSweepAnchoredDeleteTests.cs",
       "classes": [
         "RcCoverageAdmissionTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Infrastructure/C2368CheckpointSlotLayoutTests.cs",
+      "classes": [
+        "ReleaseImpactEnvelopeTests"
       ]
     },
     {
