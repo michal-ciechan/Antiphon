@@ -136,6 +136,9 @@ public sealed class ReviewDryRunCodeHost(ICodeHost inner, ReviewRun run, Func<Da
         return Task.FromResult(new CodeHostMerge(false, null, "dry run: not merged"));
     }
 
+    public Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CodeHostMergeCommit? commit, CancellationToken ct) =>
+        MergeAsync(target, expectedHeadSha, method, ct);
+
     public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct)
     {
         Record(new(now(), "comment", null, "PR conversation comment", body));

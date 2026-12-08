@@ -362,6 +362,20 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
+    /// <summary>GitHub #68: a merge with its commit title and message, recorded on the pull request.</summary>
+    public async Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CodeHostMergeCommit? commit, CancellationToken ct)
+    {
+        var merge = await MergeAsync(target, expectedHeadSha, method, ct);
+        if (commit is not null)
+        {
+            var pr = Of(target);
+            lock (pr)
+                pr.MergeCommits.Add(commit);
+        }
+
+        return merge;
+    }
+
     public Func<CodeHostTarget, CancellationToken, Task>? BeforeListOpen { get; set; }
 
     public async Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct)
@@ -492,6 +506,9 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public List<string> Resolved { get; } = [];
     public List<string> BranchUpdates { get; } = [];
     public List<(string HeadSha, string Method)> Merges { get; } = [];
+
+    /// <summary>GitHub #68: the title and message of each merge commit Antiphon asked for.</summary>
+    public List<CodeHostMergeCommit> MergeCommits { get; } = [];
     public bool IsDraft { get; set; }
     public List<string> Labels { get; } = [];
     public List<string> ConversationReplies { get; } = [];

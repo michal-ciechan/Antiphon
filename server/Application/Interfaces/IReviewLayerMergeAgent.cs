@@ -58,6 +58,9 @@ public sealed record ReviewLayerMergeProposal(
     decimal CostUsd = 0m)
 {
     public IReadOnlyList<ReviewLayerMergeRationale> Items { get; init; } = [];
+
+    /// <summary>GitHub #68 (justification): the version of the merge prompt the agent used (null: no model was called).</summary>
+    public string? PromptVersion { get; init; }
 }
 
 /// <summary>GitHub #68: why the agent merged one item as it did, and how sure it is (null: the proposal's confidence).</summary>

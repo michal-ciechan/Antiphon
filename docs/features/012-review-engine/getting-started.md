@@ -2633,12 +2633,13 @@ reads, so the code host must be able to read files.
     "Org":    { "repo": "acme/review-config", "path": "company", "sha": "<pinned commit>" },
     "Teams": {
       "default":  { "repo": "acme/review-config", "path": "teams/{team}", "ref": "main" },
-      "payments": { "repo": "acme/payments-review", "path": ".", "sha": "<pinned commit>", "mergeChain": "completions-deep" }
+      "payments": { "repo": "acme/payments-review", "path": ".", "sha": "<pinned commit>", "mergeChain": "completions-deep",
+                    "mergeMinConfidence": 0.9, "mergeMaxDiffLines": 200 }
     },
     "Facets": { "repo": "acme/review-config", "path": "facets/{facet}", "ref": "main" },
     "MergeChain": "completions-deep",
     "MergeMinConfidence": 0.8,
-    "MergeMaxDiffLines": 40,
+    "MergeMaxDiffLines": 0,
     "MergeDelivery": "draft",
     "MergeLabels": [ "antiphon:layer-merge" ],
     "MergeReviewChecksFolder": null,
@@ -2650,7 +2651,8 @@ reads, so the code host must be able to read files.
 ```
 
 The `Merge*` keys drive the agent re-merge of a layer whose upstream moved (below): the chain (a bundle's own `mergeChain`
-wins for that layer), the gate's confidence bar and largest diff (0: no limit), how the proposal is delivered (`draft`, the
+wins for that layer), the gate's confidence bar and largest diff (0, the default: no limit; a bundle's own
+`mergeMinConfidence` / `mergeMaxDiffLines`, or its `layer.yaml` `merge:`, wins for that layer), how the proposal is delivered (`draft`, the
 default, or `pull-request`), the pull request's labels, and the check set Antiphon reviews a re-merge pull request with.
 `EvidenceSuite` (default `golden`, the golden set) is the suite a layer candidate is compared on against the current pin,
 and `MergeEvidence: true` attaches that comparison to every re-merge pull request (GitHub #165 follow-up, below).
@@ -2937,10 +2939,37 @@ reject it with `POST /api/review-sources/{name}/accept` or `reject`, or ask agai
 - **Output.** The changed override files (patches where possible: a proposed file that is a resolved copy of a parent
   file it did not copy before is a conflict), the new `sources.lock` (`merges` records the method, model, confidence and
   `approvedBy`), a rationale per item and a confidence.
-- **Gate.** Approved without a person when every item is current or drifted-clean, or when there is no conflict, the
-  confidence is at least `MergeMinConfidence`, the diff is at most `MergeMaxDiffLines` changed lines (default 40; 0 for no
-  limit) and no guarded part is touched (a locked anchor, a locked or raise-only check, a locked node, or `models.yaml` /
-  `policy.yaml` while a minimum model tier or policy guard holds). The draft lists the reasons otherwise.
+- **Gate.** Approved without a person when every item is current or drifted-clean (rule `lock-refresh`), or when there is
+  no conflict, the confidence is at least `MergeMinConfidence`, the diff is at most `MergeMaxDiffLines` changed lines and no
+  guarded part is touched (rule `confident-merge`; a guarded part is a locked anchor, a locked or raise-only check, a locked
+  node, or `models.yaml` / `policy.yaml` while a minimum model tier or policy guard holds). The draft lists the reasons
+  otherwise. The re-merge is self-learning by default (owner steer, 2026-12-08): `MergeMaxDiffLines` defaults to 0, no
+  limit, so a confident, guard-clean merge of any size goes through without a person; set a limit to hold bigger ones.
+- **Per-layer gate.** `MergeMinConfidence` and `MergeMaxDiffLines` can be set per layer; for a layer's re-merge the
+  narrowest layer that sets a value wins: `Review:Layers:*`, then (for a team under the org) `Review:Layers:Org:*` and the
+  org's `layer.yaml` `merge:` at the new upstream commit, then the layer's own bundle entry
+  (`Review:Layers:Teams:<team>:MergeMinConfidence` / `MergeMaxDiffLines`, or `Review:Layers:Org:*` for the org) and its own
+  `layer.yaml`:
+
+  ```yaml
+  # layer.yaml
+  merge:
+    minConfidence: 0.9   # 0..1
+    maxDiffLines: 50     # 0: no limit
+  ```
+
+  Bundle settings out of range are refused at startup; a `layer.yaml` value out of range is reported when the file is read
+  and left out (in a re-merge it is a conflict, so that re-merge goes to a person). The draft's `mergeGate` gives the
+  effective bar and limit and the key or `layer.yaml` that set each.
+- **Justification.** The draft (and so the pull request body and the audit row's draft), the pull request's commits and the
+  merge commit in the bundle repo carry the re-merge's justification, readable without Antiphon: a summary line first
+  (`Auto-approved (rule confident-merge): ...` or `Held for a person (...)`), then the upstream repo, ref and full from/to
+  commits, the layer and its commit, the approval and its rule, the method, chain, model and merge prompt version
+  (`layer-merge@<hash>`), the confidence and the bar, the changed lines and the limit (each with the layer that set it), the
+  guards checked and whether any was touched, the conflicts, the layer's old and new hash, each item's drift state and
+  rationale, and the upstream commit messages of the range. The merge commit adds the eval evidence (when gathered) and who
+  approved it (`antiphon:agent-remerge` and the rule, or the person who accepted it). The audit row's note repeats the rule,
+  bar, limit, model, prompt version and upstream range.
 - **Delivery.** With `MergeDelivery: pull-request`, the proposal is one pull request per bundle per upstream move on the
   bundle's repo (the team repo, or the shared repo with the files under the bundle's folder), labelled `MergeLabels`
   (default `antiphon:layer-merge`), with the proposal as its body. A second proposal for the same move (`POST .../draft`, a

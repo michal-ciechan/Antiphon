@@ -800,6 +800,40 @@ The same day the owner also moved code changes from Codex (local session runner)
 operator's own session ("Make the code changes in local opus rather than in codex").
 
 ---
+
+## 2026-12-08 - Layer re-merge: self-learning by default; justify in the PR and commit instead of gating on size
+
+**Context:** GitHub #68 follow-up. The agent re-merge of a layer bundle whose upstream moved had a gate: no conflict,
+confidence at least `Review:Layers:MergeMinConfidence`, at most `Review:Layers:MergeMaxDiffLines` changed lines (default
+40) and no guarded part touched; anything else waited for a person.
+
+**What the agent did:** It defaulted the diff-size limit to 40 lines, one instance-wide value, so a confident, guard-clean
+but larger merge waited for a person.
+
+**Why the agent picked it:** A size cap felt like a cheap safety net for an unattended merge of review configuration: a
+small diff is easy to trust, a big one "should" get a look.
+
+**What the owner preferred:** "I want the system to be self learning by default, without human intervention, just want
+the PR / commit reasoning to have enough info in it to justify in future. Default it to unlimited, but keep as setting,
+again overridable per layer."
+
+**What changed:** `MergeMaxDiffLines` defaults to 0 (no limit) and stays a setting. `MergeMaxDiffLines` and
+`MergeMinConfidence` are overridable per layer (a bundle entry's settings or its `layer.yaml` `merge:`; the narrowest
+layer that sets one wins, validated at startup and when `layer.yaml` is read). The re-merge draft, pull request body,
+pull request commits, the merge commit in the bundle repo and the audit row carry the full justification: upstream range
+and commit messages, per-item drift state and rationale, chain, model and prompt version, confidence and bar, changed
+lines and limit (and which layer set them), guards checked and touched, eval evidence, and the rule or person that
+approved it.
+
+**Principle (the agent's reading):** For self-maintaining configuration, prefer recording why over stopping to ask. A
+change that passes the real guards (no conflict, confidence, guards untouched) should go through, and its commit should
+carry enough reasoning that a later reader can judge it without the system. Size alone is not a reason to involve a person.
+
+**Candidate guidance:** "Agent-made changes default to autonomous when the substantive gates pass; put the full
+justification in the PR and commit. Keep extra brakes (size limits and the like) as settings that are off by default and
+overridable per layer."
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the

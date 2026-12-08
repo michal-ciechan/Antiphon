@@ -292,12 +292,22 @@ public class GitHubCodeHostTests
         {
             sent.RootElement.GetProperty("sha").GetString().ShouldBe(head);
             sent.RootElement.GetProperty("merge_method").GetString().ShouldBe("rebase");
+            sent.RootElement.TryGetProperty("commit_message", out _).ShouldBeFalse();
         }
 
         var refused = await Should.ThrowAsync<CodeHostException>(() => host.MergeAsync(Bound, new string('d', 40), "rebase", CancellationToken.None));
         refused.StatusCode.ShouldBe(409);
         refused.Message.ShouldContain("Head branch was modified");
         handler.Requests.Count.ShouldBe(2, "a 409 is not retried; only 405 (mergeability not computed yet) is");
+
+        // GitHub #68: a merge with its commit's title and message (the layer re-merge's justification).
+        (await ((ICodeHost)host).MergeAsync(Bound, head, "squash", new CodeHostMergeCommit("Title (#42)", "Why.\n\nDetails."), CancellationToken.None))
+            .Merged.ShouldBeTrue();
+        using (var sent = System.Text.Json.JsonDocument.Parse(body!))
+        {
+            (sent.RootElement.GetProperty("commit_title").GetString(), sent.RootElement.GetProperty("commit_message").GetString())
+                .ShouldBe(("Title (#42)", "Why.\n\nDetails."));
+        }
     }
 
     [Test]

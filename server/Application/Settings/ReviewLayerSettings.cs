@@ -64,15 +64,20 @@ public sealed class ReviewLayerSettings
     /// </summary>
     public string? MergeChain { get; set; }
 
-    /// <summary>A re-merge with no conflict and at least this confidence (0 to 1) is approved without a person.</summary>
+    /// <summary>
+    /// A re-merge with no conflict and at least this confidence (0 to 1) is approved without a person. GitHub #68 (owner steer 2026-12-08):
+    /// overridable per layer: a bundle's <see cref="ReviewBundleSourceSettings.MergeMinConfidence"/> or its <c>layer.yaml</c>
+    /// <c>merge: { minConfidence }</c>; the narrowest layer that sets it wins for that layer's re-merge.
+    /// </summary>
     public double MergeMinConfidence { get; set; } = 0.8;
 
     /// <summary>
     /// GitHub #68 (layer overrides): the most changed lines (added plus removed, over the layer's files, without <c>sources.lock</c>) a re-merge
-    /// may have and still be approved without a person; 0: no limit. A re-merge that only moves the lock (every override current or
-    /// drifted-clean) changes no file.
+    /// may have and still be approved without a person; 0 (the default since the owner steer of 2026-12-08: self-learning by default): no limit.
+    /// A re-merge that only moves the lock (every override current or drifted-clean) changes no file. Overridable per layer as
+    /// <see cref="MergeMinConfidence"/> is (<see cref="ReviewBundleSourceSettings.MergeMaxDiffLines"/>, <c>layer.yaml</c> <c>merge: { maxDiffLines }</c>).
     /// </summary>
-    public int MergeMaxDiffLines { get; set; } = 40;
+    public int MergeMaxDiffLines { get; set; }
 
     /// <summary>How a re-merge proposal is delivered: kept as the watched source's draft for its gate (today's behaviour).</summary>
     public const string DeliverDraft = "draft";
@@ -262,6 +267,10 @@ public sealed class ReviewLayerSettings
                 problems.Add($"{key} needs a Sha (a pin) or a Ref (floating).");
             if (template is not null && (source.Path ?? "").IndexOf(template, StringComparison.Ordinal) < 0)
                 problems.Add($"{key}:Path '{source.Path}' needs '{template}' to name each bundle's folder.");
+            if (source.MergeMinConfidence is < 0 or > 1)
+                problems.Add($"{key}:MergeMinConfidence is {source.MergeMinConfidence}; use a value from 0 to 1.");
+            if (source.MergeMaxDiffLines < 0)
+                problems.Add($"{key}:MergeMaxDiffLines is {source.MergeMaxDiffLines}; use 0 (no limit) or more.");
         }
     }
 
@@ -394,5 +403,15 @@ public sealed class ReviewBundleSourceSettings
     /// <summary>GitHub #68: the completion chain of this layer's agent re-merge, over <c>Review:Layers:MergeChain</c>; null: that one.</summary>
     public string? MergeChain { get; set; }
 
-    public ReviewBundleSourceSettings Clone() => new() { Host = Host, Repo = Repo, Path = Path, Sha = Sha, Ref = Ref, MergeChain = MergeChain };
+    /// <summary>GitHub #68 (owner steer 2026-12-08): this layer's re-merge confidence bar (0 to 1), over <c>Review:Layers:MergeMinConfidence</c>; null: that one.</summary>
+    public double? MergeMinConfidence { get; set; }
+
+    /// <summary>GitHub #68 (owner steer 2026-12-08): this layer's re-merge changed-line limit (0: no limit), over <c>Review:Layers:MergeMaxDiffLines</c>; null: that one.</summary>
+    public int? MergeMaxDiffLines { get; set; }
+
+    public ReviewBundleSourceSettings Clone() => new()
+    {
+        Host = Host, Repo = Repo, Path = Path, Sha = Sha, Ref = Ref, MergeChain = MergeChain, MergeMinConfidence = MergeMinConfidence,
+        MergeMaxDiffLines = MergeMaxDiffLines,
+    };
 }

@@ -1593,6 +1593,20 @@ repo wins:
   the pull request once scored, and an approved re-merge merges only then and only with no must-find or must-not-post
   regression (else it goes to a person). Deviations: the running evidence lives with the draft in memory (a restart leaves
   the pull request to a person); a pull request merged by hand on the code host records no decision row.
+- **As built (GitHub #68, owner steer 2026-12-08): self-learning by default, per-layer gate, full justification.**
+  "I want the system to be self learning by default, without human intervention, just want the PR / commit reasoning to
+  have enough info in it to justify in future." `MergeMaxDiffLines` defaults to 0 (no limit). `MergeMinConfidence` and
+  `MergeMaxDiffLines` are overridable per layer (a bundle entry's `MergeMinConfidence` / `MergeMaxDiffLines`, or its
+  `layer.yaml` `merge: { minConfidence, maxDiffLines }`); the narrowest layer that sets one wins (instance, then the org's
+  settings and `layer.yaml` for a team under the org, then the layer's own), validated at startup and when `layer.yaml` is
+  read. The draft records the effective gate and its source (`mergeGate`), the approval rule (`lock-refresh` or
+  `confident-merge`) and the merge prompt version. The justification (summary line, upstream range and commit messages,
+  items with drift state and rationale, chain, model, prompt version, confidence and bar, changed lines and limit, guards
+  checked and touched, conflicts, hashes) heads the draft, the pull request body and the pull request's commits; the merge
+  commit (GitHub `commit_title` / `commit_message`, `ICodeHost.MergeAsync` with a `CodeHostMergeCommit`) adds the eval
+  evidence and the approver. Deviations: no new `ReviewSourcePinEvents` columns; the justification lives in the row's
+  `Draft` (it comes first, so draft truncation cuts the proposed files, not it) and the bar, limit, rule, model, prompt
+  version and range in its `Note`.
 - **Repo changes needed.**
   - Add a `.gitignore` exception for `.antiphon/review/`.
   - Stop task footprints skipping `.antiphon/review/`.

@@ -122,6 +122,13 @@ public interface ICodeHost
     Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CancellationToken ct);
 
     /// <summary>
+    /// GitHub #68 (owner steer 2026-12-08): <see cref="MergeAsync(CodeHostTarget, string, string, CancellationToken)"/> with the merge (or squash)
+    /// commit's title and message, so the commit in the repo carries its own justification. A host that cannot set them merges without.
+    /// </summary>
+    Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CodeHostMergeCommit? commit, CancellationToken ct) =>
+        MergeAsync(target, expectedHeadSha, method, ct);
+
+    /// <summary>
     /// The repo's open pull requests, for polling (design 8.5); <see cref="CodeHostTarget.PrNumber"/> is
     /// ignored. Needs <see cref="CodeHostCapabilities.CanListPullRequests"/>.
     /// </summary>
@@ -396,6 +403,9 @@ public sealed record CodeHostBranchUpdate(bool Updated, string? NewHeadSha, stri
 
 /// <summary>A merge: whether the host merged, the commit it made on the base (the last one for a rebase), and its message.</summary>
 public sealed record CodeHostMerge(bool Merged, string? MergeSha, string? Message);
+
+/// <summary>GitHub #68: the title and message of the commit a merge writes (GitHub <c>commit_title</c>, <c>commit_message</c>).</summary>
+public sealed record CodeHostMergeCommit(string Title, string Message);
 
 /// <summary>What went wrong with a code host call; the caller maps it to an HTTP error or a failed node.</summary>
 public enum CodeHostFailureKind

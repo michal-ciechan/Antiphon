@@ -884,15 +884,22 @@ public sealed class GitHubCodeHost(
     /// moved since the approval. Just after a rebase GitHub may still be computing mergeability and
     /// answer 405; that is retried a few times. A 405 merged nothing, so the retry is safe for a write.
     /// </summary>
-    public async Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CancellationToken ct)
+    public Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CancellationToken ct) =>
+        MergeAsync(target, expectedHeadSha, method, null, ct);
+
+    /// <summary>GitHub #68: with <paramref name="commit"/>, the merge commit's <c>commit_title</c> and <c>commit_message</c>.</summary>
+    public async Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CodeHostMergeCommit? commit, CancellationToken ct)
     {
         RequireCapturedRepository(target);
         var path = $"{RepoPath(target)}/pulls/{RequirePr(target)}/merge";
+        object request = commit is null
+            ? new { sha = expectedHeadSha, merge_method = method }
+            : new { sha = expectedHeadSha, merge_method = method, commit_title = commit.Title, commit_message = commit.Message };
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                using var doc = Parse(await SendAsync(target, HttpMethod.Put, path, new { sha = expectedHeadSha, merge_method = method }, ct), "merge");
+                using var doc = Parse(await SendAsync(target, HttpMethod.Put, path, request, ct), "merge");
                 var merged = doc.RootElement.TryGetProperty("merged", out var flag) && flag.ValueKind == JsonValueKind.True;
                 return new CodeHostMerge(merged, Text(doc.RootElement, "sha"), Text(doc.RootElement, "message"));
             }
