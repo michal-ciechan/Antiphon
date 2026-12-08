@@ -29453,6 +29453,18 @@
       ]
     },
     {
+      "path": "server/Application/Review/Learn/ReviewLearnScheduler.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Learn/ReviewLearnService.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/NodeDecisionFields.cs",
       "classes": [
         "CompletionModelTests",

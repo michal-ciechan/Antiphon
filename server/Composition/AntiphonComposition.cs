@@ -1529,8 +1529,12 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewTraceExportService>();
         // GitHub #147: one execution's retained attempts and transcripts as a trace.
         builder.Services.AddScoped<ReviewExecutionTraceService>();
+        // GitHub #205: a background pass's scope (ReviewSystemViewer.CreateScope) acts as its system actor, never the HTTP user.
+        builder.Services.AddScoped<ReviewSystemViewer>();
         builder.Services.AddScoped(sp =>
         {
+            if (sp.GetRequiredService<ReviewSystemViewer>().Viewer is { } system)
+                return system;
             var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
             var reviewSettings = sp.GetRequiredService<IOptions<ReviewSettings>>().Value;
             // GitHub #96: the proxy's header names are configurable.
