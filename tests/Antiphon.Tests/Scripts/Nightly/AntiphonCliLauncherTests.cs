@@ -1423,8 +1423,7 @@ public sealed class AntiphonCliLauncherTests
         }
     }
 
-    // ---- unit 61 (N3): the actions the install-autostart and install-cleanup-task commands register run the CLI command with no
-    // repository .ps1: the hidden PowerShell host runs <checkout>\scripts\antiphon.cmd and exits with the command's exit code (9
+    // ---- The actions the install-autostart and install-cleanup-task commands register return the command's exit code (9
     // when the entry cannot start). They run here as the Task Scheduler starts them (one argument string, the registered working
     // directory or the system directory) against a checkout whose path holds a space, a single quote and parentheses and whose
     // published CLI is cli-echo; CreateNoWindow keeps -WindowStyle Hidden away from this console. Nothing is registered: the
@@ -1456,7 +1455,9 @@ public sealed class AntiphonCliLauncherTests
         using var fixture = NightlyFixture.Create("task-action");
         var root = fixture.PathOf("it's a checkout (1)");
         Directory.CreateDirectory(Path.Combine(root, "scripts"));
-        File.Copy(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "antiphon.cmd"), Path.Combine(root, "scripts", "antiphon.cmd"));
+        Directory.CreateDirectory(Path.Combine(root, "scripts", "lib"));
+        foreach (var script in new[] { "antiphon.cmd", "autostart-apphost.ps1", "watchdog-apphost.ps1", Path.Combine("lib", "antiphon-cli.ps1") })
+            File.Copy(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", script), Path.Combine(root, "scripts", script));
         File.WriteAllText(Path.Combine(root, "docker-compose.dev.yml"), "services: {}\n");
         const string published = "0123456789abcdef01234567";
         var folder = Path.Combine(root, "bin-launcher", "antiphon-scripts", published);
@@ -1497,14 +1498,14 @@ public sealed class AntiphonCliLauncherTests
             fired.Run.Exit.ShouldBe(exit, name + ": " + fired.Run.Stderr);
             var echo = fired.Run.Echo();
             Arguments(echo).ShouldBe(expected ?? ["--supervisor-pid", fired.Shell.ToString(System.Globalization.CultureInfo.InvariantCulture)], name);
-            echo.GetProperty("pid").GetInt32().ShouldNotBe(fired.Shell, name + ": the command runs under cmd.exe, a child of the host");
+            echo.GetProperty("pid").GetInt32().ShouldNotBe(fired.Shell, name + ": the CLI is a separate process");
             Folder(echo.GetProperty("environment").GetProperty("ANTIPHON_CLI_CHECK").GetString()).ShouldBe(Folder(root), StringCompareShould.IgnoreCase);
             Folder(echo.GetProperty("workingDirectory").GetString()).ShouldBe(Folder(task.Action.WorkingDirectory ?? Environment.SystemDirectory), StringCompareShould.IgnoreCase);
         }
         tasks.Registered["Antiphon Build Junk Cleanup"]!.Action.WorkingDirectory.ShouldBeNull("the cleanup task never had one");
 
         // The entry gone (a moved checkout): the host exits 9, never 0.
-        File.Delete(Path.Combine(root, "scripts", "antiphon.cmd"));
+        File.Delete(Path.Combine(root, "scripts", "watchdog-apphost.ps1"));
         var missing = await Fire(tasks.Registered["Antiphon AppHost Watchdog"]!, "watchdog-apphost", "0");
         missing.Run.Exit.ShouldBe(9, missing.Run.Stderr);
         missing.Run.Stdout.Trim().ShouldBeEmpty();

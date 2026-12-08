@@ -65,7 +65,7 @@ namespace Antiphon.Nightly
         public string HealthUrl { get; init; } = "http://localhost:17202/health";
 
         /// <summary>The client endpoint.</summary>
-        public string ClientUrl { get; init; } = "http://localhost:17203/";
+        public string ClientUrl { get; init; } = AppHost.ClientUrl;
 
         /// <summary>The checkout whose stack is watched.</summary>
         public string RepoRoot { get; init; } = "";
@@ -83,7 +83,7 @@ namespace Antiphon.Nightly
                 LockMaxAgeMinutes = flags.Int("--lock-max-age-minutes", AppHost.LockMaxAgeMinutes),
                 ProbeTimeoutSec = flags.Int("--probe-timeout-sec", 5),
                 HealthUrl = flags.Value("--health-url", "http://localhost:17202/health"),
-                ClientUrl = flags.Value("--client-url", "http://localhost:17203/"),
+                ClientUrl = flags.Value("--client-url", AppHost.ClientUrl),
                 RepoRoot = repoRoot ?? "",
             };
         }
@@ -101,7 +101,7 @@ namespace Antiphon.Nightly
         private static readonly string[] StateKeys = { "lastOkUtc", "restartsUtc", "deadLaunch", "downSinceUtc", "outageId", "outageAlerted", "pendingAlerts" };
 
         /// <summary>One probe round.</summary>
-        private sealed record Round(bool HealthOk, bool HealthDead, bool Ok, bool RestartWorthy, string Kind, string Summary);
+        private sealed record Round(bool HealthOk, bool HealthDead, bool Ok, bool RestartWorthy, bool IngressOnlyFailure, string Summary);
 
         /// <summary>The state file could not be read: the fire stops and the file is kept for repair.</summary>
         public sealed class StateUnreadableException : Exception
@@ -379,6 +379,11 @@ namespace Antiphon.Nightly
                         }
                         return 0;
                     }
+                    if (round.IngressOnlyFailure)
+                    {
+                        Log("WARN", "public ingress unavailable with local stack healthy (" + summary + ")");
+                        return 0;
+                    }
                     if (!round.RestartWorthy)
                     {
                         Log("WARN", "health slow, client up - not counting as down (" + summary + ")");
@@ -468,7 +473,11 @@ namespace Antiphon.Nightly
                 var health = Http(_options.HealthUrl, new[] { 200 });
                 var client = Http(_options.ClientUrl, ClientCodes);
                 var kind = AppHostProbes.Classify(health.Ok, health.Error, health.Code, client.Ok, client.Error, client.Code);
-                return new Round(health.Ok, !health.Ok && AppHostProbes.IsConnectionRefused(health.Error), kind.Kind == "Up", kind.RestartWorthy, kind.Kind, kind.Summary);
+                var ingress = Http(AppHost.PublicHealthUrl, new[] { 200 });
+                var localUp = kind.Kind == "Up";
+                var summary = kind.Summary + " ingress=" + (ingress.Code?.ToString(CultureInfo.InvariantCulture) ?? "FAIL " + ingress.Error);
+                return new Round(health.Ok, !health.Ok && AppHostProbes.IsConnectionRefused(health.Error),
+                    localUp && ingress.Ok, kind.RestartWorthy, localUp && !ingress.Ok, summary);
             }
 
             // Test-HttpOk: ok when the answer's status is one of the codes.

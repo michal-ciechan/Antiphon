@@ -20,8 +20,8 @@ First start, with nothing listening on 17202 and no launch already in flight:
 Start-ScheduledTask -TaskName 'Antiphon AppHost'
 ```
 
-The registered action runs `scripts\antiphon.cmd autostart-apphost` under the hidden PowerShell host, with no repository
-`.ps1` (unit 61; a task registered before then starts the launcher `scripts/autostart-apphost.ps1`). The command waits for Docker
+The registered action runs `scripts/autostart-apphost.ps1` under the hidden
+PowerShell host, preserving its inherited PATH. The command waits for Docker
 and Postgres, then runs `dev-aspire --no-browser` in its own process. Task Scheduler starts it
 outside the shell that requested the start. If the task is missing, register it
 with `scripts\antiphon.cmd install-autostart --apphost-only` under an account
@@ -32,16 +32,21 @@ For the usual case, where AppHost may already be running:
 Orchestrators may perform this restart without human confirmation under [the operational autonomy policy](orchestration-loop.md#orchestrator-operational-autonomy-restart-rollout).
 
 ```powershell
-scripts\antiphon.cmd restart-apphost
-scripts\antiphon.cmd restart-apphost --expected-server-sha <full-intended-head>
+scripts\restart-apphost.ps1
+scripts\restart-apphost.ps1 -ExpectedServerSha <full-intended-head>
 ```
 
 This is the canonical teardown: it stops the AppHost tree and its API, client,
-dashboard and other owned resources, then relaunches and waits for health
-**and** a matching `GET /api/version` SHA (CARD-0495). Default expected SHA is
+dashboard and other owned resources, then relaunches and waits for API health,
+a matching `GET /api/version` SHA (CARD-0495), and HTTP 200 from the client root.
+Default expected SHA is
 source-root HEAD, never the caller's cwd. `-NoBuild` does not skip the identity
 check. SHA equality is committed-build provenance, not dirty-file attestation.
 Postgres, the runner on 17204, and live detached pty-host / herdr sessions survive.
+The PowerShell entry preserves the caller's full PATH. On Windows, Aspire
+resolves an absolute `node.exe` from that PATH and starts
+`client/scripts/serve.mjs` with it. AppHost logs the inherited PATH length and
+reports a missing Node executable during startup (CARD-2379).
 Never run a second bare `dev-aspire`: the old process can keep the ports and
 the new code never goes live. Linked worktrees refuse by default (exit 3);
 return to the main checkout. `--allow-worktree` deliberately overrides that guard
@@ -326,13 +331,19 @@ rolled back.
   version-pinned MSIX paths disappear on PowerShell updates. Keep daemon and
   auto-start scripts ASCII-only for Windows PowerShell 5.1 fallback.
 - **Antiphon AppHost Watchdog** runs every two minutes, delayed 15 minutes after
-  logon. Each fire runs the `watchdog-apphost` command (`scripts\antiphon.cmd watchdog-apphost`, which runs `restart-apphost` in its own process; a task registered before unit 61 starts the launcher `scripts/watchdog-apphost.ps1`) from the checkout that
-  registered the task, whose cached CLI rebuilds when its sources changed. Code
-  changes take effect on the next fire; an AppHost restart does not reload the
-  watchdog, and task re-registration is unnecessary for those changes. It probes API `/health`
-  and the client root before recovery guards, normally skips recovery behind
-  fresh launch/restart locks (subject to the dead-launch exception below), and
-  does not count exit 3 as a restart.
+  logon. Each fire runs `scripts/watchdog-apphost.ps1` from the registering
+  checkout. That launcher starts the cached CLI, which rebuilds when its sources
+  change. The watchdog probes API `/health`, the client root and
+  `https://antiphon.desktop.codeperf.net/health`. A failure limited to public
+  ingress generates a warning and leaves the healthy AppHost running.
+  `verify-dev-stack` checks public ingress in Aspire mode. Recovery honours
+  the launch locks, the 15-minute cooldown and the flap cap. Exit 3 leaves the
+  restart budget unchanged.
+- Apply checkout changes before restarting AppHost to activate the new client
+  launch. AppHost logon and watchdog tasks pointing at their PowerShell
+  launchers pick up CLI changes the next time they run. If either task points
+  at `antiphon.cmd`, refresh the actions with `install-autostart --apphost-only`
+  while both tasks are idle.
 - To suppress recovery for deliberate downtime, run
   `scripts\antiphon.cmd set-apphost-maintenance` before stopping the stack.
   This records intent and disables the watchdog; it does not stop AppHost itself.

@@ -1,4 +1,5 @@
 using Antiphon.Nightly;
+using Antiphon.AppHost;
 using Shouldly;
 using TUnit.Core;
 
@@ -8,6 +9,20 @@ namespace Antiphon.Tests.Scripts;
 public sealed class DesktopAppHostIngressTests
 {
     private const string PublicHealth = "https://antiphon.desktop.codeperf.net/health";
+
+    [Test]
+    public void Client_resolves_absolute_node_past_the_cmd_path_limit()
+    {
+        using var world = new AppHostWorld();
+        var executable = world.PathOf("node.exe");
+        File.WriteAllText(executable, "");
+        var unqualified = string.Join(Path.PathSeparator, Enumerable.Repeat("missing-directory", 600));
+        var path = unqualified + Path.PathSeparator + "\"" + world.Root + "\"";
+        path.Length.ShouldBeGreaterThan(8191);
+
+        ClientNodeExecutable.Resolve(path).ShouldBe(executable);
+        Should.Throw<InvalidOperationException>(() => ClientNodeExecutable.Resolve(unqualified));
+    }
 
     [Test]
     public void Watchdog_reports_an_ingress_only_failure_without_restarting()

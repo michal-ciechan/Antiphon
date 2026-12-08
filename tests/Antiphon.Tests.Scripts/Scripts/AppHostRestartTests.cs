@@ -48,6 +48,18 @@ public sealed class AppHostRestartTests
     }
 
     [Test]
+    public void A_verified_backend_with_an_unavailable_client_is_a_failed_restart()
+    {
+        using var world = World(w => w.ClientStatus = 502);
+        var r = Run(world, "--timeout-sec", "8");
+
+        r.Exit.ShouldBe(1, r.Text);
+        r.Text.ShouldContain("the client on 17203 did not return HTTP 200");
+        world.Trace.ShouldContain("get http://localhost:17203/");
+        File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeTrue();
+    }
+
+    [Test]
     public void T2_a_server_that_never_exits_is_forced_after_the_graceful_timeout()
     {
         using var baseline = World(w => w.GracefulClass = "unreachable");

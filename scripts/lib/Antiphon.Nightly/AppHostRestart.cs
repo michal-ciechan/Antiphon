@@ -367,6 +367,7 @@ namespace Antiphon.Nightly
             string dashUrl = null;
             var backendOk = false;
             var verified = false;
+            var clientOk = false;
             string observed = null;
             var reason = "unavailable";
             string freshHead = null;
@@ -451,8 +452,11 @@ namespace Antiphon.Nightly
                     {
                         verified = true;
                         observed = identity.Sha;
-                        break;
+                        clientOk = platform.Get(AppHost.ClientUrl, 5).StatusCode == 200;
+                        if (clientOk) break;
+                        continue;
                     }
+                    verified = false;
                     if (moved) { reason = "checkout moved"; observed = freshHead; }
                     else if (identity.Ok) { reason = identity.Sha; observed = identity.Sha; }
                     else { reason = identity.Reason; observed = identity.Sha; }
@@ -460,7 +464,7 @@ namespace Antiphon.Nightly
             }
             finally
             {
-                timing.Stop(verified);
+                timing.Stop(verified && clientOk);
             }
 
             var waited = (int)(host.UtcNow - waitStarted).TotalSeconds;
@@ -480,6 +484,14 @@ namespace Antiphon.Nightly
             }
             if (dashUrl != null && backendOk && verified)
             {
+                if (!clientOk)
+                {
+                    Say("Backend healthy with server " + observed + ", but the client on 17203 did not return HTTP 200.");
+                    Say(summary);
+                    Say("  Check the client resource in the Aspire dashboard and " + paths.LogFile + ".");
+                    Say("  Leaving " + paths.RestartLock + " so a watchdog fire treats this as still in flight.");
+                    return 1;
+                }
                 state.KeepLock = false;
                 Say("AppHost restarted - dashboard " + dashUrl + ", backend healthy, server " + observed + ".");
                 return 0;
