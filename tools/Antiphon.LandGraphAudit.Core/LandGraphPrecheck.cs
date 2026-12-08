@@ -224,7 +224,7 @@ internal sealed class PrecheckAudit : IDisposable
         "_F5PtyHostNativeDir", "_FakeClaudeOutputDir", "_FakeGrokOutputDir", "_GitHeadSha", "_GitHeadShaTrimmed",
         "_GitRevParseExitCode", "_LandFakeGrokDir", "_PtyHostNativeDir", "_StagedHelperDest", "_StagedHelperDir",
         "_StagedHelperFramework", "_StagedHelperGlob", "_StagedHelperShared", "AntiphonCleanFileMaxBytes", "AntiphonMessagingVersion",
-        // CARD-2368: Directory.Build.targets names the SDK reference-assembly copy for a native Linux checkpoint build.
+        // CARD-2368: Directory.Build.targets names the SDK reference-assembly copy for a native Linux checkpoint build. Pinned below.
         "RefAssembliesFolderName",
         "AssemblyName", "Authors", "ConcurrentGarbageCollection", "DefaultItemExcludes", "Description", "EnableSourceLink",
         "EnableMicrosoftTestingPlatformRunner", "EnablePublicApiAnalyzers", "EnableTUnitSourceGeneration", "FakeBrowserOutputDir",
@@ -376,6 +376,9 @@ internal sealed class PrecheckAudit : IDisposable
         pinned["_StagedHelperFramework"] = new[] { "%(StagedHelper.HelperTargetFramework)", "$(TargetFramework)" };
         // CARD-0519: the SDK filters package satellite resources before staging the channel-outbound probe.
         pinned["SatelliteResourceLanguages"] = new[] { "en" };
+        // CARD-2368 (Review cbbb803b): the SDK writes copied reference assemblies to this folder under the build and
+        // publish directories, so a tracked value is held to the one reviewed leaf; a parent-relative value would leave them.
+        pinned["RefAssembliesFolderName"] = new[] { "compilation-references" };
         return pinned;
     }
 

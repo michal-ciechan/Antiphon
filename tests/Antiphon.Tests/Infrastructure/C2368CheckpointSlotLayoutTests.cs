@@ -132,17 +132,34 @@ public sealed class C2368CheckpointSlotLayoutTests
         MarkerValue(windows).ShouldBe("absent", "Windows-model checkpoint marker");
     }
 
-    // G-2 / PC-2. Real SDK evaluation of the restored Antiphon.Tests project.
+    // G-2 / PC-2. Real SDK evaluation of the restored Antiphon.Tests project. Review cbbb803b: the evaluations bind
+    // the producer's stamped layout properties, so they read the MVC targets restored in the producer's intermediate
+    // partition (scheduled cache or artifacts fallback), not the default obj; only the marker and the folder vary.
     [Test]
     [Explicit]
     [Timeout(240_000)]
     public async Task C2368_ReferenceFolderFollowsCheckpointMarker(CancellationToken ct)
     {
-        string[] names = ["RefAssembliesFolderName", "PreserveCompilationContext", "PreserveCompilationReferences"];
-        var project = Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Tests", "Antiphon.Tests.csproj");
-        var unmarked = await EvaluateAsync(project, [], names, ct);
-        var marked = await EvaluateAsync(project, [Marker + "=true"], names, ct);
-        var overridden = await EvaluateAsync(project, [Marker + "=true", "RefAssembliesFolderName=custom-refs"], names, ct);
+        const string Extensions = "MSBuildProjectExtensionsPath";
+        string[] names = ["RefAssembliesFolderName", "PreserveCompilationContext", "PreserveCompilationReferences", Extensions];
+        var build = ProducerBuild.Read();
+        var project = Path.Combine(build.Repository, "tests", "Antiphon.Tests", "Antiphon.Tests.csproj");
+        var layout = build.Properties
+            .Where(item => !item.StartsWith(Marker + "=", StringComparison.OrdinalIgnoreCase)
+                && !item.StartsWith("RefAssembliesFolderName=", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var unmarked = await EvaluateAsync(project, layout, names, ct);
+        var marked = await EvaluateAsync(project, [.. layout, Marker + "=true"], names, ct);
+        var overridden = await EvaluateAsync(project, [.. layout, Marker + "=true", "RefAssembliesFolderName=custom-refs"], names, ct);
+        foreach (var evaluation in new[] { unmarked, marked, overridden })
+        {
+            var restored = CheckpointBuildBinding.NormalizeDirectory(
+                Path.GetFullPath(evaluation[Extensions], Path.GetDirectoryName(project)!));
+            restored.ShouldStartWith(build.IntermediateRoot + "/", Case.Sensitive,
+                $"prerequisite: evaluated against the producer's restored intermediates ({build.Layout})");
+            File.Exists(Path.Combine(restored, "Antiphon.Tests.csproj.nuget.g.targets"))
+                .ShouldBeTrue("prerequisite: the producer's restore output at " + restored);
+        }
 
         unmarked["RefAssembliesFolderName"].ShouldBe("refs", "the unmarked SDK default stays");
         overridden["RefAssembliesFolderName"].ShouldBe("custom-refs", "an explicit folder override stays");
