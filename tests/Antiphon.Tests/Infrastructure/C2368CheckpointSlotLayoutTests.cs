@@ -186,7 +186,8 @@ public sealed class C2368CheckpointSlotLayoutTests
                 await File.WriteAllTextAsync(project, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>"
                     + "<TargetFramework>net10.0</TargetFramework></PropertyGroup>" + variant.Body + "</Project>", ct);
                 var arguments = BuildStep.PropertyArguments([], isWindows: false, repositoryRoot: root);
-                var evaluated = await EvaluateAsync(project, arguments.Select(item => item["--property:".Length..]), [Folder], ct);
+                var evaluated = await EvaluateAsync(project, arguments.Select(item => item["--property:".Length..]),
+                    [Folder, "TargetFramework"], ct);
                 observed.Add($"{variant.Name}: commandLine={FolderValue(arguments)} sdk={evaluated[Folder]}");
             }
             finally
@@ -213,10 +214,15 @@ public sealed class C2368CheckpointSlotLayoutTests
             const string project = "App";
             Directory.CreateDirectory(Path.Combine(root, project));
             var source = new SourceObservation(new string('a', 40), 0, "c2368-fingerprint", DateTimeOffset.UtcNow, "known");
-            CheckpointBuildBinding Binding() => CheckpointBuildBinding.Expected(root, project, "bin-x/",
-                BuildStep.PropertyArguments([new(Folder, CopyLeaf)], isWindows: false, repositoryRoot: root), source);
-            var produced = Binding();
-            Directory.CreateDirectory(produced.OutputPath);
+            CheckpointBuildBinding Binding(out BuildConfinement.OutputLayout layout)
+            {
+                var arguments = BuildStep.PropertyArguments([new(Folder, CopyLeaf)], isWindows: false, repositoryRoot: root).ToList();
+                layout = BuildStep.AppendSharedLayout(arguments, root, project, "bin-x/");
+                return CheckpointBuildBinding.Expected(root, project, "bin-x/", arguments, source);
+            }
+            CheckpointBuildBinding Binding() => Binding(out _);
+            var produced = Binding(out var owned);
+            SafeWrite.Require(SafeWrite.CreateFreshDirectory(owned.Owned, SafeWrite.Under(root)));
             produced.Write().ShouldBeNull("the producer stamp is written");
             string? Recorded() => (string?)System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(produced.PathName))!["refFolderDefault"];
             Recorded().ShouldBe("on", "the stamp records the Antiphon repository decision");
