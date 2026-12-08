@@ -82,9 +82,9 @@ public sealed class ReviewEvalCaseSnapshotTests
     public void A_dry_run_or_a_Local_run_could_not_post_and_a_live_GitHub_run_could()
     {
         ReviewRun RunOf(ReviewHost host, bool dryRun) => new() { Id = Guid.NewGuid(), DryRun = dryRun, Subject = new ReviewSubject { Host = host } };
-        ReviewEvalArtifactReplay.Project(RunOf(ReviewHost.Local, dryRun: false), [], [], [], 0m).PostedFromPlacement.ShouldBeTrue();
-        ReviewEvalArtifactReplay.Project(RunOf(ReviewHost.GitHub, dryRun: true), [], [], [], 0m).PostedFromPlacement.ShouldBeTrue();
-        ReviewEvalArtifactReplay.Project(RunOf(ReviewHost.GitHub, dryRun: false), [], [], [], 0m).PostedFromPlacement.ShouldBeFalse();
+        ReviewEvalArtifactReplay.Project(RunOf(ReviewHost.Local, dryRun: false), [], [], [], 0m, 0m).PostedFromPlacement.ShouldBeTrue();
+        ReviewEvalArtifactReplay.Project(RunOf(ReviewHost.GitHub, dryRun: true), [], [], [], 0m, 0m).PostedFromPlacement.ShouldBeTrue();
+        ReviewEvalArtifactReplay.Project(RunOf(ReviewHost.GitHub, dryRun: false), [], [], [], 0m, 0m).PostedFromPlacement.ShouldBeFalse();
     }
 
     [Test]

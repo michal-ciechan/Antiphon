@@ -947,8 +947,10 @@ public sealed class ReviewEvalService(
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.OrderBy(n => n.Iteration).ThenBy(n => n.Sequence)
                 .SelectMany(n => ReviewCategoriseSampling.Flips(n.NodeId, NodeDecisionFields.Read(n)?.Answers)).ToList());
 
-        // GitHub #118: what each run's cache hits saved (the spent cost is the run's own CostUsd).
+        // GitHub #118: what each run's cache hits saved. GitHub #214: the spent cost is summed over all the run's executions, the
+        // reviewer fan-out items included, as the run API, the cost footer and the pricing block count it.
         var saved = await scoring.SavedAsync(runIds, ct);
+        var spent = await scoring.RunCostsAsync(runIds, ct);
 
         // GitHub #153: each run's reviewer groups as its latest fan-out recorded them.
         var fanOutRows = (await scoring.FanOutsAsync(runIds, ct))
@@ -985,7 +987,7 @@ public sealed class ReviewEvalService(
             if (runs.TryGetValue(runId, out var run))
             {
                 state = ReviewEvalArtifactReplay.Project(run, findings[run.Id], selects.GetValueOrDefault(run.Id) ?? [],
-                    [], saved.GetValueOrDefault(run.Id));
+                    [], saved.GetValueOrDefault(run.Id), spent.GetValueOrDefault(run.Id));
                 var revision = run.WorkflowRevisionId ?? Guid.Empty;
                 if (!pinned.TryGetValue(revision, out var workflow))
                     pinned[revision] = workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);

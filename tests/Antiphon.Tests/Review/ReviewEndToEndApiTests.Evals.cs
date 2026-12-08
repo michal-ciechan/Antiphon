@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -62,6 +64,24 @@ public partial class ReviewEndToEndApiTests
             // GitHub #206: a dry run posts nothing, so "posted" is scored from publish's placement; the case is scored as the eval started.
             only.GetProperty("postedBasis").GetString().ShouldBe("placement");
             (only.GetProperty("expectations").GetString(), only.GetProperty("caseChanged").GetBoolean()).ShouldBe(("snapshot", false));
+
+            // GitHub #214: the case and eval cost are the run's full cost, the reviewer fan-out included: the run API's figure, the stored
+            // run row's, the pricing rows' sum and the eval list's all agree, and the reviewers' part is inside it.
+            var runCost = run.GetProperty("costUsd").GetDecimal();
+            var reviewerCost = only.GetProperty("reviewers").GetProperty("costUsd").GetDecimal();
+            reviewerCost.ShouldBeGreaterThan(0m, "the scripted reviewer reports a cost");
+            only.GetProperty("costUsd").GetDecimal().ShouldBe(runCost, only.ToString());
+            runCost.ShouldBeGreaterThanOrEqualTo(reviewerCost);
+            score.GetProperty("costUsd").GetDecimal().ShouldBe(runCost);
+            only.GetProperty("pricing").EnumerateArray().Sum(p => p.GetProperty("costUsd").GetDecimal()).ShouldBe(runCost, only.ToString());
+            (await client.GetFromJsonAsync<JsonElement>("/api/review-evals/runs?suite=core")).EnumerateArray()
+                .Single(e => e.GetProperty("evalId").GetString() == evalId).GetProperty("costUsd").GetDecimal().ShouldBe(runCost);
+            await using (var reader = factory.Services.CreateAsyncScope())
+            {
+                var db = reader.ServiceProvider.GetRequiredService<AppDbContext>();
+                var id = Guid.Parse(runId);
+                (await db.ReviewRuns.AsNoTracking().Where(r => r.Id == id).Select(r => r.CostUsd).SingleAsync()).ShouldBe(runCost);
+            }
 
             // Editing the case after the eval ran leaves its score alone (and says so); expectations=current re-scores against the edit.
             await File.WriteAllTextAsync(Path.Combine(root, "core", "lease-release.yaml"), (await File.ReadAllTextAsync(Path.Combine(root, "core", "lease-release.yaml")))

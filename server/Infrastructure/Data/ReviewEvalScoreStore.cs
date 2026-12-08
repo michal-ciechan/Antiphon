@@ -104,15 +104,22 @@ public sealed class ReviewEvalScoreStore(AppDbContext db) : IReviewEvalScoreStor
 
     public Task<List<ReviewEvalPricingRow>> PricingAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct) =>
         db.ReviewNodeExecutions.AsNoTracking()
-            .Where(n => runIds.Contains(n.RunId) && n.CostSource != null && n.CacheStatus != "hit")
-            .GroupBy(n => new { n.RunId, n.CostSource, n.CostTable })
+            .Where(n => runIds.Contains(n.RunId) && (n.CostSource != null || n.CostUsd != 0) && n.CacheStatus != "hit")
+            .GroupBy(n => new { n.RunId, Source = n.CostSource ?? ReviewEvalPricingRow.Unrecorded, n.CostTable })
             .Select(g => new ReviewEvalPricingRow
             {
                 RunId = g.Key.RunId,
-                Source = g.Key.CostSource!,
+                Source = g.Key.Source,
                 Table = g.Key.CostTable,
                 Calls = g.Count(),
                 CostUsd = g.Sum(n => n.CostUsd),
             })
             .ToListAsync(ct);
+
+    public Task<Dictionary<Guid, decimal>> RunCostsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct) =>
+        db.ReviewNodeExecutions.AsNoTracking()
+            .Where(n => runIds.Contains(n.RunId))
+            .GroupBy(n => n.RunId)
+            .Select(g => new ReviewEvalRunCostRow { RunId = g.Key, CostUsd = g.Sum(n => n.CostUsd) })
+            .ToDictionaryAsync(g => g.RunId, g => g.CostUsd, ct);
 }

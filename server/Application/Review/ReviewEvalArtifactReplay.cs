@@ -24,8 +24,12 @@ internal static class ReviewEvalArtifactReplay
             ? ReviewArtifactLocation.For(run, entry)
             : null;
 
+    /// <summary>
+    /// The run's scored state. GitHub #214: <paramref name="costUsd"/> is the run's cost over all its executions (reviewer fan-out
+    /// items included), not the stored run row's figure, which before #214 left the reviewers out.
+    /// </summary>
     internal static ReviewEvalRunState Project(ReviewRun run, IEnumerable<ReviewFinding> findings,
-        IReadOnlyList<string> selected, IEnumerable<VerifyDecision> decisions, decimal saved, ReviewPackContextMode? packMode = null) =>
+        IReadOnlyList<string> selected, IEnumerable<VerifyDecision> decisions, decimal saved, decimal costUsd, ReviewPackContextMode? packMode = null) =>
         new(run.Id, run.Status, run.Categories, selected,
             findings.Select(f => new ReviewEvalFinding(f.Key, f.FilePath, f.LineStart ?? 0, f.Severity, f.Title, f.Body ?? "", f.Posted)
             {
@@ -34,7 +38,7 @@ internal static class ReviewEvalArtifactReplay
                 // GitHub #192: the suggestion, for mustNotSuggest and a must-find's direction.
                 Suggestion = f.Suggestion,
             }).ToList(),
-            run.CostUsd, saved)
+            costUsd, saved)
         {
             VerifyDecisions = decisions.ToList(), PackMode = packMode?.ToString(),
             // GitHub #206: a dry run, or a host that takes no reviews (a Local commit pair), posts nothing: score its placement decisions.

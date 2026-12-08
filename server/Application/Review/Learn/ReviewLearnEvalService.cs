@@ -239,10 +239,11 @@ public sealed class ReviewLearnEvalService(
         }
 
         // The cost caps: the estimate (each case at its mean earlier run cost, two variants) against the proposal's and the day's cap.
+        // GitHub #214: each earlier run's cost over all its executions, the reviewer fan-out items included.
         var names = goldenCases.Concat(built).Distinct(StringComparer.Ordinal).ToList();
         var history = (await db.ReviewRuns.AsNoTracking()
                 .Where(r => r.EvalCase != null && names.Contains(r.EvalCase) && r.Status != ReviewRunStatus.Queued && r.Status != ReviewRunStatus.Running)
-                .Select(r => new { r.EvalCase, r.CostUsd }).ToListAsync(ct))
+                .Select(r => new { r.EvalCase, CostUsd = r.Nodes.Sum(n => n.CostUsd) }).ToListAsync(ct))
             .GroupBy(r => r.EvalCase!).ToDictionary(g => g.Key, g => g.Average(r => r.CostUsd), StringComparer.Ordinal);
         var estimate = ReviewLearnEvals.Estimate(names, history, eval.CaseRunUsd);
         proposal.EvalEstimateUsd = estimate;

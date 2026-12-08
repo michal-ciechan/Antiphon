@@ -1122,6 +1122,14 @@ carries `costSource` and `costTable`, and once any call recorded its source the 
 carries the same per case (`pricing`, `pricedBy`) and summed over the eval, and the eval page shows
 it. With no row configured, costs are recorded exactly as before.
 
+GitHub #214: a run's cost is every execution's, the reviewer fan-out items included. The stored
+`ReviewRuns.CostUsd` adds each reviewer call as it lands (before #214 it left them out), and the
+eval case and eval `costUsd`, the eval list, the learn A/B estimate and the KPI total are summed
+over the executions, so runs recorded before the fix read right too. They match the run API's
+`costUsd` and the ShowCost footer, and an eval case's `pricing` rows sum to its `costUsd`: an
+execution that cost something without recording a source (an API decision, say) is an
+`unrecorded` row ("no recorded source" in `pricedBy`).
+
 ### Credential profiles (GitHub #157)
 
 Every model call uses each provider's own configured key unless the run has a credential profile, so experiments, eval

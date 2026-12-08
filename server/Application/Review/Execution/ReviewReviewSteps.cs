@@ -369,7 +369,7 @@ public static class ReviewReviewSteps
                         if (trace.Answers.Count > 0)
                             answers = trace.Answers;
                     }
-                    Usage(child, result.Usage);
+                    Usage(walk, child, result.Usage);
                     activity = ReviewerActivity.Add(activity, result.Usage);
                     prefixCache = result.Usage?.PrefixCache ?? prefixCache;
                     toolLoop = result.ToolLoop ?? toolLoop;
@@ -1404,7 +1404,7 @@ public static class ReviewReviewSteps
             child.OutputJson = ReviewWalk.ToJson(output);
     }
 
-    private static void Usage(ReviewNodeExecution child, ReviewAgentUsage? usage)
+    private static void Usage(ReviewWalk walk, ReviewNodeExecution child, ReviewAgentUsage? usage)
     {
         if (usage is null)
             return;
@@ -1424,6 +1424,8 @@ public static class ReviewReviewSteps
         if (usage.UncachedInputTokens is { } uncached)
             child.UncachedInputTokens = (child.UncachedInputTokens ?? 0) + uncached;
         child.CostUsd += usage.CostUsd;
+        // GitHub #214: the run's stored cost is every execution's, the reviewer fan-out items included (the executor adds the rest).
+        walk.Run.CostUsd += usage.CostUsd;
         child.CostBasis = usage.CostBasis;
         // GitHub #152: cli, price-table, mixed or unpriced; a second attempt priced the other way makes it mixed.
         child.CostSource = ReviewModelPricing.Combine(child.CostSource, usage.CostSource);

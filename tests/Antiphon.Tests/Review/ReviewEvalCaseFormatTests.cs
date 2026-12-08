@@ -252,7 +252,7 @@ public sealed class ReviewEvalCaseFormatTests
             Node("needs-human-approval", 3, new ApprovalVerdict(true, ["blast radius: external contract 4 >= 4 (HumanRequiredExternalContractAtLeast)"], [])),
         };
 
-        var state = ReviewEvalArtifactReplay.WithOutcome(ReviewEvalArtifactReplay.Project(run, [], ["SEED-0001"], [], 0m), run, nodes,
+        var state = ReviewEvalArtifactReplay.WithOutcome(ReviewEvalArtifactReplay.Project(run, [], ["SEED-0001"], [], 0m, 0m), run, nodes,
             id => steps.GetValueOrDefault(id));
 
         (state.NeedsHuman, state.BotApproved, state.ChangeKind, state.Blast!.ExternalContract, state.Blast.Reach)

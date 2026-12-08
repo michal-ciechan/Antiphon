@@ -43453,6 +43453,7 @@
     {
       "path": "server/Infrastructure/Data/ReviewEvalStore.cs",
       "classes": [
+        "Phase9ReviewEvalScoreStoreTests",
         "ReviewCallCapWorkflowTests",
         "ReviewEvalCaseSnapshotSchemaTests",
         "ReviewEvalVariantSchemaTests"

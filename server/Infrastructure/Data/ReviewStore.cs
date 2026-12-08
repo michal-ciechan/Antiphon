@@ -177,7 +177,8 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
         var waitingOnHumans = await runs.CountAsync(r => r.Status == ReviewRunStatus.AtGate || r.WaitingOn == ReviewWaitingOn.Humans, ct);
         var averageRounds = await runs.AverageAsync(r => (double?)r.Round, ct) ?? 0;
         var costToday = await nodes.Where(n => (n.CompletedAt ?? n.StartedAt) >= since).SumAsync(n => n.CostUsd, ct);
-        var totalCost = await runs.SumAsync(r => r.CostUsd, ct);
+        // GitHub #214: over the executions, the reviewer fan-out items included (as the run API counts each run).
+        var totalCost = await nodes.SumAsync(n => n.CostUsd, ct);
         var acceptedCount = await db.ReviewFindings.CountAsync(f => runIds.Contains(f.RunId) && accepted.Contains(f.Status), ct);
         var usage = await nodes
             .Where(n => n.Model != null)

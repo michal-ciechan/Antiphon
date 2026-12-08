@@ -82,6 +82,7 @@ export interface ReviewEvalCaseScoreDto {
 /**
  * GitHub #152 follow-up: how many calls one cost source ('cli', 'price-table', 'mixed', 'unpriced') and table (a
  * Review:Providers table's name, or the CLI and version whose built-in table priced them) priced, and what they cost.
+ * GitHub #214: 'unrecorded' for calls that cost something without recording a source, so an eval case's rows sum to its costUsd.
  */
 export interface ReviewPricedCallsDto {
   source: string

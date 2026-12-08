@@ -137,6 +137,8 @@ public sealed class ReviewStoreTests
 
                 var kpis = await store.KpisAsync(scope, now.AddMinutes(-1), [ReviewRunStatus.Running], [ReviewFindingStatus.Accepted], ct);
                 (kpis.InReview, kpis.Accepted, kpis.CostToday, kpis.AverageRounds).ShouldBe((1, 1, 2m, 1d));
+                // GitHub #214: the total is over the executions, the reviewer item included, not the run row's stored figure (0 here).
+                kpis.TotalCost.ShouldBe(2m);
                 kpis.Usage.Single().ShouldBe(new ReviewModelUsage("m1", "p", null, 1, 2m));
 
                 (await store.ExecutionSummaryWindowAsync(scope, mineId, nodeId, 4, 3, ct)).ShouldBe(" \U0001F600 ");

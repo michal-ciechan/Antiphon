@@ -59,10 +59,11 @@ public sealed class ReviewEvalStore(AppDbContext db) : IReviewEvalStore
         return await Rows(db.ReviewRuns.AsNoTracking().Where(r => r.EvalId != null && ids.Contains(r.EvalId))).ToListAsync(ct);
     }
 
+    // GitHub #214: a run's cost is summed over all its executions, the reviewer fan-out items included (the stored run cost left them out).
     private static IQueryable<ReviewEvalRunRow> Rows(IQueryable<ReviewRun> runs) =>
         runs.OrderBy(r => r.EvalCase).ThenBy(r => r.EvalRepeat).ThenBy(r => r.StartedAt)
             .Select(r => new ReviewEvalRunRow(r.EvalId!, r.EvalSuite ?? "", r.EvalCase ?? "", r.EvalVariant, r.EvalRepeat ?? 1, r.Id,
-                r.Status, r.CostUsd, r.StartedAt, r.UpdatedAt, r.EvalCaseSnapshot, r.EvalCaseHash));
+                r.Status, r.Nodes.Sum(n => n.CostUsd), r.StartedAt, r.UpdatedAt, r.EvalCaseSnapshot, r.EvalCaseHash));
 
     public async Task AddImportAsync(ReviewEvalImport import, CancellationToken ct)
     {
