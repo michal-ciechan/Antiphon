@@ -56,6 +56,9 @@ export const ROLE_POLICY_FIXTURE: RolePolicyDto = {
  */
 export const handlers: HttpHandler[] = [
   http.get('/api/review-triggers/decisions', () => HttpResponse.json([])),
+  // The board search box also asks the server (debounced); no hits unless a test says otherwise.
+  http.get('/api/cards/search', () =>
+    HttpResponse.json({ cards: [], total: 0, truncated: false, nextPageToken: null })),
   // GitHub #113: the review run Timeline asks which BYOA requests touched the run (none by default).
   http.get('/api/byoa/activity', () => HttpResponse.json([])),
   // CARD-0212: useRemoteControlSupport always GETs runner-types, including on screens

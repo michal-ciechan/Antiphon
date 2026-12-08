@@ -335,6 +335,57 @@ public class CardSearchApiTests
         _fixture.Probe.Disarm();
     }
 
+    [Test] public async Task GitHub_issue_forms_match_externalIssue_ranked_and_paged()
+    {
+        var board = await _fixture.BoardAsync();
+        var cards = await _fixture.CardsAsync(board.Id, 4);
+        // CardsAsync makes cards[0] the newest; the issue card is the OLDEST so rank must beat recency.
+        var (described, titled, nearMiss, synced) = (cards[0], cards[1], cards[2], cards[3]);
+        const string url = "https://github.com/michal-ciechan/Antiphon/issues/183";
+        await using (var db = _fixture.Writer())
+        {
+            await db.Cards.Where(c => c.Id == titled.Id).ExecuteUpdateAsync(s => s.SetProperty(c => c.Title, "Fix 183 now"));
+            await db.Cards.Where(c => c.Id == described.Id).ExecuteUpdateAsync(s => s.SetProperty(c => c.Description, "see 183"));
+            db.ExternalIssueRefs.AddRange(
+                new ExternalIssueRef
+                {
+                    Id = Guid.NewGuid(), CardId = synced.Id, TrackerKind = TrackerKind.GitHubIssues,
+                    ExternalId = Guid.NewGuid().ToString("N"), ExternalKey = "#183", Url = url,
+                    Author = "issue-author", LastSyncedAt = DateTime.UtcNow,
+                },
+                new ExternalIssueRef
+                {
+                    Id = Guid.NewGuid(), CardId = nearMiss.Id, TrackerKind = TrackerKind.GitHubIssues,
+                    ExternalId = Guid.NewGuid().ToString("N"), ExternalKey = "#1830", Url = url + "0",
+                    LastSyncedAt = DateTime.UtcNow,
+                });
+            await db.SaveChangesAsync();
+        }
+
+        foreach (var form in new[] { "#183", "GH-183", "issue 183", url, "issue-author" })
+        {
+            var hit = await SearchAsync(form, board.Id);
+            hit.Total.ShouldBe(1, form);
+            hit.Cards.Single().Id.ShouldBe(synced.Id, form);
+            hit.Cards.Single().ExternalIssue!.Key.ShouldBe("#183", form);
+        }
+
+        // "183": the exact issue first, then the title hit, then the (newest) body hit.
+        var expected = new[] { synced.Id, titled.Id, described.Id };
+        (await SearchAsync("183", board.Id)).Cards.Select(c => c.Id).ShouldBe(expected);
+        var walked = new List<Guid>();
+        string? token = null;
+        for (var i = 0; i < 5; i++)
+        {
+            var page = await SearchAsync("183", board.Id, limit: 1, token: token);
+            page.Total.ShouldBe(3);
+            walked.AddRange(page.Cards.Select(c => c.Id));
+            if (!page.Truncated) break;
+            token = page.NextPageToken;
+        }
+        walked.ShouldBe(expected);
+    }
+
     [Test] public async Task Nondefault_page_limit_and_null_fields_work()
     {
         var board = await _fixture.BoardAsync();

@@ -11,7 +11,11 @@ public interface ICardStore
     void Add(Card card);
     Task<Dictionary<Guid, List<CardBlockerSummaryDto>>> LoadBlockersAsync(IReadOnlyCollection<Guid> cardIds, CancellationToken ct);
     IAsyncEnumerable<CardStamp> StreamStamps(CardReadFilter filter);
-    Task<List<Card>> ReadPageAsync(CardReadFilter filter, CardStamp? after, int limit, CancellationToken ct);
+    /// <summary>
+    /// One page of cards. Lists order newest first; searches (<see cref="CardReadFilter.QueryText"/>
+    /// set) order by relevance rank first (0 exact identifier/issue reference, 1 title, 2 other).
+    /// </summary>
+    Task<List<RankedCard>> ReadPageAsync(CardReadFilter filter, CardPageCursor? after, int limit, CancellationToken ct);
     Task<bool> CardExistsAsync(Guid cardId, CancellationToken ct);
     Task<CardScopeResult> ResolveIdentifierAsync(string canonical, CardScopeContext scope, CancellationToken ct);
     Task<List<Guid>> FindForeignIdentifierAsync(string raw, Guid? explicitBoardId, CancellationToken ct);
@@ -56,6 +60,12 @@ public interface ICardStore
 
 public sealed record CardReadFilter(string? QueryText, bool IncludeArchived, DateTime? UpdatedSince, CardStatus? Status, Guid? BoardId);
 public sealed record CardStamp(Guid Id, DateTime UpdatedAt);
+/// <summary>Keyset cursor: the last row of the previous page, with its search rank (0 for lists).</summary>
+public sealed record CardPageCursor(Guid Id, DateTime UpdatedAt, int Rank);
+public sealed record RankedCard(Card Card, int Rank)
+{
+    public Guid Id => Card.Id;
+}
 public sealed record CardRevisionPrivateNotes(string? PrivateNotes);
 public sealed record CardRelationshipState(CardStatus Status, DateTime? ArchivedAt);
 public sealed record CardBlockerEdge(Guid CardId, Guid RelatedCardId);

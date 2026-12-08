@@ -10918,9 +10918,9 @@
     },
     {
       "path": "server/Domain/Entities/Board.cs",
-      "classes": 161,
+      "classes": 162,
       "reason": "cap",
-      "owed": 136,
+      "owed": 137,
       "first": [
         "TrackerSyncNotifierTests",
         "AgentTaskCardBindingTests",
@@ -10971,6 +10971,7 @@
         "CardRelationshipSchemaTests",
         "CardReviewServiceIntegrationTests",
         "CardReviewServiceUnitTests",
+        "CardSearchStoreTests",
         "CardServiceTrackerPushTests",
         "CardServiceTrackerPushUnitTests",
         "CardThreadServiceTests",
@@ -11072,9 +11073,9 @@
     },
     {
       "path": "server/Domain/Entities/BoardColumn.cs",
-      "classes": 118,
+      "classes": 119,
       "reason": "cap",
-      "owed": 93,
+      "owed": 94,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskCheckInterpreterTests",
@@ -11112,6 +11113,7 @@
         "CardPlatformTests",
         "CardRelationshipApiTests",
         "CardRelationshipSchemaTests",
+        "CardSearchStoreTests",
         "CardServiceTrackerPushTests",
         "CardTaskFileServiceTests",
         "CardTaskSettlementTests",
@@ -11197,9 +11199,9 @@
     },
     {
       "path": "server/Domain/Entities/Card.cs",
-      "classes": 153,
+      "classes": 154,
       "reason": "cap",
-      "owed": 128,
+      "owed": 129,
       "first": [
         "HomeTaskServiceIntegrationTests",
         "OrchestratorServiceIntegrationTests",
@@ -11245,6 +11247,7 @@
         "CardRankingOrderTests",
         "CardRelationshipApiTests",
         "CardRelationshipSchemaTests",
+        "CardSearchStoreTests",
         "CardServiceTrackerPushTests",
         "CardSpawnModelArgumentTests",
         "CardTaskFileRendererTests",
@@ -11474,9 +11477,9 @@
     },
     {
       "path": "server/Domain/Entities/Project.cs",
-      "classes": 219,
+      "classes": 220,
       "reason": "cap",
-      "owed": 194,
+      "owed": 195,
       "first": [
         "AgentTaskLandAdoptionTests",
         "AgentTaskProjectScopeTests",
@@ -11548,6 +11551,7 @@
         "CardReorderIntegrationTests",
         "CardReviewServiceIntegrationTests",
         "CardReviewServiceUnitTests",
+        "CardSearchStoreTests",
         "CardServiceTrackerPushTests",
         "CardSpawnModelArgumentTests",
         "CardTaskSettlementTests",
@@ -12337,9 +12341,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 883,
+      "classes": 884,
       "reason": "cap",
-      "owed": 858,
+      "owed": 859,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12553,6 +12557,7 @@
         "CardReorderApiTests",
         "CardReorderIntegrationTests",
         "CardReviewServiceIntegrationTests",
+        "CardSearchStoreTests",
         "CardSpawnModelArgumentTests",
         "CardTaskFileServiceTests",
         "CardTaskSettlementTests",
@@ -13250,9 +13255,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 882,
+      "classes": 883,
       "reason": "cap",
-      "owed": 857,
+      "owed": 858,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13466,6 +13471,7 @@
         "CardReorderApiTests",
         "CardReorderIntegrationTests",
         "CardReviewServiceIntegrationTests",
+        "CardSearchStoreTests",
         "CardSpawnModelArgumentTests",
         "CardTaskFileServiceTests",
         "CardTaskSettlementTests",
@@ -14125,13 +14131,15 @@
     },
     {
       "path": "server/Infrastructure/Data/CardStore.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "ScheduleCardActionTests",
         "SessionHealthTests"
       ],
       "owedClasses": [
+        "ScheduleCardActionTests",
         "SessionHealthTests"
       ]
     },
@@ -14542,9 +14550,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 882,
+      "classes": 883,
       "reason": "cap",
-      "owed": 857,
+      "owed": 858,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14758,6 +14766,7 @@
         "CardReorderApiTests",
         "CardReorderIntegrationTests",
         "CardReviewServiceIntegrationTests",
+        "CardSearchStoreTests",
         "CardSpawnModelArgumentTests",
         "CardTaskFileServiceTests",
         "CardTaskSettlementTests",
@@ -15462,9 +15471,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 883,
+      "classes": 884,
       "reason": "cap",
-      "owed": 858,
+      "owed": 859,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15678,6 +15687,7 @@
         "CardReorderApiTests",
         "CardReorderIntegrationTests",
         "CardReviewServiceIntegrationTests",
+        "CardSearchStoreTests",
         "CardSpawnModelArgumentTests",
         "CardTaskFileServiceTests",
         "CardTaskSettlementTests",
@@ -16338,9 +16348,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 882,
+      "classes": 883,
       "reason": "cap",
-      "owed": 857,
+      "owed": 858,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16554,6 +16564,7 @@
         "CardReorderApiTests",
         "CardReorderIntegrationTests",
         "CardReviewServiceIntegrationTests",
+        "CardSearchStoreTests",
         "CardSpawnModelArgumentTests",
         "CardTaskFileServiceTests",
         "CardTaskSettlementTests",
@@ -22205,9 +22216,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 779,
+      "classes": 780,
       "reason": "cap",
-      "owed": 754,
+      "owed": 755,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -22382,6 +22393,7 @@
         "CardRelationshipApiTests",
         "CardRelationshipSchemaTests",
         "CardReviewServiceIntegrationTests",
+        "CardSearchStoreTests",
         "CardSpawnModelArgumentTests",
         "CardTaskFileServiceTests",
         "CardTaskSettlementTests",
@@ -27893,6 +27905,7 @@
     {
       "path": "server/Application/Interfaces/ICardStore.cs",
       "classes": [
+        "CardSearchStoreTests",
         "Phase9CardStoreTests"
       ]
     },
@@ -39932,6 +39945,8 @@
         "BoardServiceNeedsHumanReviewTests",
         "CardFilePrivacyBoundaryAcceptanceTests",
         "CardFilePrivacySyncTests",
+        "CardSearchApiTests",
+        "CardSearchStoreTests",
         "CardServiceTrackerPushTests",
         "CardServiceTrackerPushUnitTests",
         "CardTaskFileRendererTests",
@@ -42178,6 +42193,7 @@
         "CardPlatformTests",
         "CardPrivateNotesBoundaryTests",
         "CardReviewServiceIntegrationTests",
+        "CardSearchStoreTests",
         "CardTaskSettlementTests",
         "CardVerificationPolicyTests",
         "CardWorkTransitionServiceTests",
@@ -42186,8 +42202,7 @@
         "Phase9CardStoreTests",
         "PipelineSpeedIntegrationTests",
         "PublishedCardCompletionTests",
-        "RemoteExecutableLaunchTests",
-        "ScheduleCardActionTests"
+        "RemoteExecutableLaunchTests"
       ]
     },
     {

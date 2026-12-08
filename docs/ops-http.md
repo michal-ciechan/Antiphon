@@ -554,7 +554,10 @@ validation and policy inspection are read-only. See the [review engine API contr
   is `{cards,truncated,nextPageToken}` in `updatedAt DESC, id ASC` order. Follow each token until
   `truncated=false` and the token is null. `GET /api/cards/search` requires a nonblank literal
   `q` and returns `{cards,total,truncated,nextPageToken}`; it searches identifier, alias, title,
-  full description, decoded labels and full terminal reason. Both endpoints default to live cards;
+  full description, decoded labels, full terminal reason and the linked tracker issue (key, URL,
+  author). `183`, `#183`, `GH-183`, `issue 183`, `CARD-0183` or a pasted issue URL match the card or
+  GitHub issue exactly and rank first, then title hits, then the rest (see docs/antiphon-api.md).
+  Both endpoints default to live cards;
   `includeArchived=true` includes archived cards. `limit` is a page size capped at 500, never a
   total cap. A continuation with changed matching rows is 409 `card_page_changed`; restart from
   page one. `scripts/antiphon card list` and `search` buffer all pages or fail. A lack of matches in a capped
