@@ -994,8 +994,10 @@ public sealed class ReviewEvalService(
                 var verifyIds = workflow.Nodes.Where(n => hasVerify && n.Run == "VerifyFindings").Select(n => n.Id).ToList();
                 // GitHub #207: the human-approval question and bot approval (code nodes) for the gate and outcome expectations.
                 var outcomeIds = workflow.Nodes.Where(n => ReviewEvalArtifactReplay.OutcomeSteps.Contains(n.Run)).Select(n => n.Id).ToList();
-                var evidenceIds = packIds.Concat(verifyIds).Concat(outcomeIds).Distinct().ToList();
+                // GitHub #212: and the intake, whose output records a pinned range and the PR's own head beside it.
+                var evidenceIds = packIds.Concat(verifyIds).Concat(outcomeIds).Append(ReviewIntake.NodeId).Distinct().ToList();
                 var rows = await scoring.EvidenceAsync(runId, evidenceIds, ct);
+                state = ReviewEvalArtifactReplay.WithPin(state, rows);
                 state = state with
                 {
                     VerifyDecisions = ReviewEvalArtifactReplay.Decisions(rows.Where(n => verifyIds.Contains(n.NodeId))),

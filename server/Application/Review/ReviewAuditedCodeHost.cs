@@ -91,6 +91,10 @@ internal sealed class ReviewAuditedCodeHost(
         WriteAsync(target, "merged", expectedHeadSha, _ => inner.MergeAsync(target, expectedHeadSha, method, ct),
             merge => new { method, merge.Merged, merge.MergeSha }, ct, merge => merge.Merged);
 
+    public Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CodeHostMergeCommit? commit, CancellationToken ct) =>
+        WriteAsync(target, "merged", expectedHeadSha, _ => inner.MergeAsync(target, expectedHeadSha, method, commit, ct),
+            merge => new { method, merge.Merged, merge.MergeSha }, ct, merge => merge.Merged);
+
     public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct) =>
         WriteAsync(target, "comment_posted", headSha ?? target.HeadRef, intent => inner.PostConversationCommentAsync(target, intent.MarkBody(body), ct),
             comment => new { comment.CommentId, comment.Url }, ct);
@@ -101,6 +105,9 @@ internal sealed class ReviewAuditedCodeHost(
 
     public Task<CodeHostWriteEvidence?> FindWriteAsync(CodeHostTarget target, CodeHostWriteIntent intent, CancellationToken ct) =>
         inner.FindWriteAsync(target, intent, ct);
+
+    public Task<CodeHostExistingApproval?> FindApprovalAsync(CodeHostTarget target, string headSha, CancellationToken ct) =>
+        inner.FindApprovalAsync(target, headSha, ct);
 
     private Task WriteAsync(CodeHostTarget target, string operation, string? sha, Func<CodeHostWriteIntent, Task> write,
         CancellationToken ct, object? details = null, string? resourceId = null, string? matchValue = null) =>

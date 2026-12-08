@@ -22,10 +22,10 @@ public enum ScheduleTriggerEvent
     /// <summary>A review run opened a gate. Subject: the run.</summary>
     ReviewGateOpened = 4,
 
-    /// <summary>An ask (GitHub #183) was answered. Subject: the ask. Fires once #183 raises ask events.</summary>
+    /// <summary>An ask (GitHub #183) was answered. Subject: the ask.</summary>
     AskAnswered = 5,
 
-    /// <summary>An ask (GitHub #183) expired unanswered. Subject: the ask. Fires once #183 raises ask events.</summary>
+    /// <summary>An ask (GitHub #183) expired unanswered. Subject: the ask.</summary>
     AskExpired = 6,
 
     /// <summary>A pull request got a new push (the code host's synchronize event). Subject: <c>owner/repo#N</c> or <c>owner/repo</c>.</summary>

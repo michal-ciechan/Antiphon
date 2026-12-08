@@ -42,6 +42,9 @@ const AgentsPage = lazy(() =>
 const SchedulesPage = lazy(() =>
   import('./features/schedules/SchedulesPage').then((m) => ({ default: m.SchedulesPage })),
 )
+const AsksPage = lazy(() =>
+  import('./features/asks/AsksPage').then((m) => ({ default: m.AsksPage })),
+)
 const HostsPage = lazy(() =>
   import('./features/hosts/HostsPage').then((m) => ({ default: m.HostsPage })),
 )
@@ -200,6 +203,16 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Agents error">
                       <SuspenseBoundary variant="page">
                         <AgentsPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="inbox"
+                  element={
+                    <ErrorBoundary fallbackTitle="Inbox error">
+                      <SuspenseBoundary variant="page">
+                        <AsksPage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }

@@ -166,8 +166,20 @@ public sealed partial class ChannelBridgeService : BackgroundService
 
     private async Task<Guid?> AcceptInboundAsync(ChannelMessage message, CancellationToken ct)
     {
-        if (message.Author.IsSelf)
+        // GitHub #183 phase 4: a gateway's delivery receipt comes from itself; the asks take it below, nothing else does.
+        if (message.Author.IsSelf && message.Receipt is null)
             return null;
+        // GitHub #183 phase 2: ask traffic (a button press, /link, a command on an ask's message) is handled by the asks, never
+        // routed to an agent. Anything else returns false here and is routed as before.
+        await using (var askScope = _scopeFactory.CreateAsyncScope())
+        {
+            if (askScope.ServiceProvider.GetService<AskChatService>() is { } askChat && await askChat.HandleInboundAsync(message, ct))
+                return null;
+        }
+
+        if (message.Receipt is not null)
+            return null;
+
         await using var scope = _scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
         await using var tx = await store.Work.BeginAsync(ct);

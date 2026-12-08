@@ -99,8 +99,9 @@ public partial class ReviewEndToEndApiTests
 
     private static async Task<JsonElement> DryRunAsync(HttpClient client, int number, string? modelCache)
     {
+        // GitHub #209: the replays are repeated dry runs on the same head, so each one asks for a new run explicitly.
         using var created = await client.PostAsJsonAsync("/api/review-runs",
-            new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true, modelCache });
+            new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true, modelCache, newRun = true });
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
         return await WaitForAsync(client, id, "Closed");

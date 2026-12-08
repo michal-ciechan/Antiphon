@@ -163,3 +163,8 @@ static Antiphon.Messaging.Gateway.ConsumerLag.Assess(Antiphon.Messaging.Gateway.
 Antiphon.Messaging.Gateway.ConsumerGroupObservation.ConsumerGroupObservation(string! GroupId, string! Topic, Antiphon.Messaging.Gateway.ConsumerGroupStatus GroupStatus, string? ReasonCode, int? MemberCount, System.Collections.Generic.IReadOnlyList<Antiphon.Messaging.Gateway.PartitionOffsetObservation!>! Partitions, System.DateTimeOffset ObservedAt) -> void
 Antiphon.Messaging.Gateway.InboundUnconsumedMonitorSnapshot.InboundUnconsumedMonitorSnapshot(Antiphon.Messaging.Gateway.MonitorState State, string? ReasonCode, string? ExpectedGroup, string! WatchedGroup, string! Topic, System.DateTimeOffset? ObservedAt, double? AgeSeconds, System.Collections.Generic.IReadOnlyList<Antiphon.Messaging.Gateway.PartitionOffsetObservation!>! Partitions) -> void
 Antiphon.Messaging.Gateway.PartitionOffsetObservation.PartitionOffsetObservation(int Partition, Antiphon.Messaging.Gateway.PartitionOffsetStatus Status, long? CommittedNextOffset, string? ReasonCode) -> void
+Antiphon.Messaging.Gateway.AntiphonGatewayOptions.GatewayId.get -> string?
+Antiphon.Messaging.Gateway.AntiphonGatewayOptions.GatewayId.set -> void
+Antiphon.Messaging.Gateway.AntiphonGatewayOptions.SigningSecret.get -> string?
+Antiphon.Messaging.Gateway.AntiphonGatewayOptions.SigningSecret.set -> void
+Antiphon.Messaging.Gateway.GatewayOutboundService.GatewayOutboundService(System.Collections.Generic.IEnumerable<Antiphon.Messaging.IChannelAdapter!>! adapters, Microsoft.Extensions.Options.IOptions<Antiphon.Messaging.Gateway.AntiphonGatewayOptions!>! options, Microsoft.Extensions.Logging.ILogger<Antiphon.Messaging.Gateway.GatewayOutboundService!>! logger, Confluent.Kafka.IProducer<string!, string!>? receiptProducer) -> void

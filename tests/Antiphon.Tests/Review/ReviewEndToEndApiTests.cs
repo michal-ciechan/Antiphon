@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.Messaging.Client;
+using Antiphon.Messaging.Client.Testing;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -468,13 +470,20 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         internal VerifyCommitCut VerifyCut { get; } = new();
         public ScriptedRepoAccess RepoAccess { get; } = new();
 
+        /// <summary>GitHub #183 phase 2: the messaging bus as the server sees it (no Kafka); the tests read what it sent.</summary>
+        public FakeAntiphonMessagingClient Messaging { get; } = new();
+
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
+            services.RemoveAll<IAntiphonMessagingProducer>();
+            services.AddSingleton<IAntiphonMessagingProducer>(Messaging);
             services.AddDbContext<AppDbContext>(options => options.AddInterceptors(VerifyCut));
             services.RemoveAll<IReviewRepoAccess>();
             services.AddSingleton<IReviewRepoAccess>(RepoAccess);
             services.RemoveAll<ICodeHost>();
             services.AddSingleton<ICodeHost>(Host);
+            // Source-pin tests supply their own sources and comparisons.
+            services.RemoveAll<IReviewWatchedSourceProvider>();
             services.RemoveAll<IDecisionModel>();
             services.AddSingleton<IDecisionModel>(Decisions);
             services.RemoveAll<IReviewAgentRunner>();
@@ -493,6 +502,14 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
                 s.Chains["completions-cheap"] = [new ReviewDecisionChainEntry { Provider = "scripted-verifier" }];
             });
             services.PostConfigure<ReviewExecutorSettings>(s => s.PollSeconds = 1);
+            // GitHub #183: asks on; the tests run the sweep themselves (ReviewEndToEndApiTests.Asks).
+            services.PostConfigure<AskSettings>(s =>
+            {
+                s.Enabled = true;
+                s.SweepSeconds = 3600;
+                // Phase 2: the one trusted gateway of these tests, with its (test-only) signing secret.
+                s.Chat.Gateways[ChatGateway] = new AskChatGatewaySettings { Secret = ChatSecret };
+            });
             services.PostConfigure<ReviewPolicySettings>(s =>
             {
                 s.GatesOff.Clear();

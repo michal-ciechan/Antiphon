@@ -44,7 +44,7 @@ public class ApiReviewAgentRunnerTests
         var artifacts = new MemoryArtifacts();
         var root = NewRoot();
         await using var runner = Runner([new ReviewApiHttpModel(() => http)], Settings(), root, artifacts,
-            new ReviewReviewerSettings { PrefixWarmup = "off", CacheAffinity = "pack" });
+            new ReviewReviewerSettings { PrefixWarmup = "off" }); // CacheAffinity at its default, pack
         try
         {
             var location = new ReviewArtifactLocation(RunId, Guid.NewGuid(), 2, DateTime.UtcNow);
@@ -75,9 +75,9 @@ public class ApiReviewAgentRunnerTests
             blocks[0][0]!["text"]!.GetValue<string>().ShouldBe("## Checks\n### SEED-0001\nLook for security problems.\n");
             blocks[1][0]!["text"]!.GetValue<string>().ShouldContain("### SEED-0002");
             blocks[0][1]!["text"]!.GetValue<string>().ShouldContain("You are reviewer group security");
-            // GitHub #162 follow-up: the same cache affinity key (a hash of the shared prefix) on every reviewer call of the iteration.
+            // GitHub #162 follow-up: by default, the same cache affinity key (a hash of the shared prefix) on every reviewer call of the iteration.
             var affinity = handler.Sent.Select(s => s.Headers[ReviewReviewerSettings.DefaultCacheAffinityHeader]).ToList();
-            affinity[0].ShouldStartWith("pack-");
+            affinity[0].ShouldBe("pack-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(shared)))[..16]);
             affinity[1].ShouldBe(affinity[0]);
             security.PrefixCache.ShouldNotBeNull().PrefixHitTokens.ShouldBe(0, "the first turn wrote the whole prompt");
             security.PrefixCache!.FirstTurnCacheWrite.ShouldBe(9_000);

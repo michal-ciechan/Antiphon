@@ -407,6 +407,7 @@ try
     app.MapCardFileSyncEndpoints();
     app.MapCardEndpoints();
     app.MapCardGrillEndpoints();
+    app.MapAskEndpoints();
     app.MapDiagnosisEndpoints();
     app.MapDistillationEndpoints();
     app.MapAgentEndpoints();

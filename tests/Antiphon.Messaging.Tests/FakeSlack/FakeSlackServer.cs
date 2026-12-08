@@ -29,6 +29,7 @@ public sealed class FakeSlackServer : IAsyncDisposable
     private readonly Queue<Frame> _pending = new();          // frames waiting for a live socket
     private readonly List<string> _acks = [];
     private readonly List<SlackSentMessage> _sent = [];
+    private readonly List<SlackUpdatedMessage> _updated = [];
     private readonly List<SlackUploadedFile> _uploaded = [];
     private readonly Dictionary<string, StoredFile> _files = [];
     private readonly Dictionary<string, JsonObject> _users = [];
@@ -73,6 +74,12 @@ public sealed class FakeSlackServer : IAsyncDisposable
     public IReadOnlyList<SlackSentMessage> SentMessages
     {
         get { lock (_gate) return _sent.ToList(); }
+    }
+
+    /// <summary>Recorded <c>chat.update</c> calls (contract v1.1 ask edits), in order.</summary>
+    public IReadOnlyList<SlackUpdatedMessage> UpdatedMessages
+    {
+        get { lock (_gate) return _updated.ToList(); }
     }
 
     public IReadOnlyList<SlackUploadedFile> UploadedFiles
@@ -203,6 +210,43 @@ public sealed class FakeSlackServer : IAsyncDisposable
                 ["api_app_id"] = "A0TESTAPP",
                 ["event_id"] = "Ev" + envelopeId[..8],
                 ["event"] = slackEvent,
+            },
+        });
+        return envelopeId;
+    }
+
+    /// <summary>
+    /// Queue a button press as Socket Mode delivers it: an <c>interactive</c> envelope wrapping a <c>block_actions</c> payload
+    /// (contract v1.1 ask buttons). Returns the envelope id.
+    /// </summary>
+    public string EnqueueBlockAction(string channelId, string userId, string messageTs, string actionId, string value, string? threadTs = null)
+    {
+        var envelopeId = Guid.NewGuid().ToString("n");
+        var container = new JsonObject
+        {
+            ["type"] = "message", ["message_ts"] = messageTs, ["channel_id"] = channelId, ["is_ephemeral"] = false,
+        };
+        if (threadTs is not null) container["thread_ts"] = threadTs;
+        EnqueueEnvelope(new JsonObject
+        {
+            ["envelope_id"] = envelopeId,
+            ["type"] = "interactive",
+            ["accepts_response_payload"] = false,
+            ["payload"] = new JsonObject
+            {
+                ["type"] = "block_actions",
+                ["user"] = new JsonObject { ["id"] = userId, ["username"] = userId.ToLowerInvariant(), ["team_id"] = "T0TESTTEAM" },
+                ["api_app_id"] = "A0TESTAPP",
+                ["team"] = new JsonObject { ["id"] = "T0TESTTEAM", ["domain"] = "test" },
+                ["container"] = container,
+                ["channel"] = new JsonObject { ["id"] = channelId, ["name"] = "eng" },
+                ["trigger_id"] = "trig." + envelopeId[..8],
+                ["actions"] = new JsonArray(new JsonObject
+                {
+                    ["action_id"] = actionId, ["block_id"] = "b1", ["type"] = "button", ["value"] = value,
+                    ["text"] = new JsonObject { ["type"] = "plain_text", ["text"] = "Accept" },
+                    ["action_ts"] = NextTs(),
+                }),
             },
         });
         return envelopeId;
@@ -351,7 +395,7 @@ public sealed class FakeSlackServer : IAsyncDisposable
             var threadTs = body?["thread_ts"]?.GetValue<string>();
             var ts = NextTs();
             lock (_gate)
-                _sent.Add(new SlackSentMessage(channel, text, threadTs, body?.DeepClone() as JsonObject));
+                _sent.Add(new SlackSentMessage(channel, text, threadTs, body?.DeepClone() as JsonObject) { Ts = ts });
 
             return Ok(new JsonObject
             {
@@ -366,6 +410,25 @@ public sealed class FakeSlackServer : IAsyncDisposable
                     ["ts"] = ts,
                 },
             });
+        });
+
+        app.MapPost("/api/chat.update", async (HttpContext ctx) =>
+        {
+            if (!Authorized(ctx, BotToken)) return InvalidAuth();
+            var body = await ReadJsonAsync(ctx);
+            var channel = body?["channel"]?.GetValue<string>();
+            var ts = body?["ts"]?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(channel) || string.IsNullOrWhiteSpace(ts))
+                return SlackError("invalid_arguments");
+            var text = body?["text"]?.GetValue<string>();
+            lock (_gate)
+            {
+                // Real Slack refuses to update a message it never posted.
+                if (!_sent.Any(s => s.Channel == channel && s.Ts == ts))
+                    return SlackError("message_not_found");
+                _updated.Add(new SlackUpdatedMessage(channel, ts, text, body?.DeepClone() as JsonObject));
+            }
+            return Ok(new JsonObject { ["channel"] = channel, ["ts"] = ts, ["text"] = text });
         });
 
         app.MapPost("/api/users.info", async (HttpContext ctx) =>
@@ -651,7 +714,14 @@ public sealed class FakeSlackServer : IAsyncDisposable
 }
 
 /// <summary>A recorded outbound <c>chat.postMessage</c> call.</summary>
-public sealed record SlackSentMessage(string Channel, string? Text, string? ThreadTs, JsonObject? RawBody);
+public sealed record SlackSentMessage(string Channel, string? Text, string? ThreadTs, JsonObject? RawBody)
+{
+    /// <summary>The ts the fake assigned the posted message.</summary>
+    public string? Ts { get; init; }
+}
+
+/// <summary>A recorded outbound <c>chat.update</c> call.</summary>
+public sealed record SlackUpdatedMessage(string Channel, string Ts, string? Text, JsonObject? RawBody);
 
 /// <summary>A recorded completed external upload — the bytes plus where they were shared.</summary>
 public sealed record SlackUploadedFile(

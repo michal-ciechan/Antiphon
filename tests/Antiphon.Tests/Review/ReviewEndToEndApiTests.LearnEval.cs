@@ -82,7 +82,13 @@ public partial class ReviewEndToEndApiTests
             factory.Host.Capabilities = capabilities with { CanReadFiles = true, CanOpenPullRequests = true };
             settings.Layers = new ReviewLayerSettings { RepoBundle = true };
             // GitHub #204: auto-merge is an explicit opt-in.
-            settings.Learn = new ReviewLearnSettings { Chain = "completions-cheap", Eval = new ReviewLearnEvalSettings { Enabled = true, AutoMerge = true } };
+            // The A/B on the opened pull request (GitHub #192): BeforePullRequest off (it is on by default since GitHub #204); no scheduled pass here.
+            settings.Learn = new ReviewLearnSettings
+            {
+                Chain = "completions-cheap",
+                IntervalMinutes = 0,
+                Eval = new ReviewLearnEvalSettings { Enabled = true, AutoMerge = true, BeforePullRequest = false },
+            };
 
             // 1. Reply -> signal: dana's reply on Antiphon's F1 thread, read by the decisions chain as a wrong direction with a repo instruction.
             var learnRun = await LiveRunAsync(client, learnPr);

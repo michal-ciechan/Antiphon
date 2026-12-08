@@ -59,6 +59,18 @@ public sealed class AntiphonGatewayOptions
     /// <summary>Detection-only monitor. Never restarts AppHost.</summary>
     public bool InboundUnconsumedMonitorEnabled { get; set; } = true;
 
+    /// <summary>
+    /// Contract v1.1 (GitHub #183): this gateway's id, stamped on every inbound message as <c>sender.gatewayId</c>. Antiphon accepts
+    /// ask actions and <c>/link</c> only from gateway ids it trusts (<c>Asks:Chat:Gateways</c>). Null leaves messages as v1.
+    /// </summary>
+    public string? GatewayId { get; set; }
+
+    /// <summary>
+    /// Contract v1.1: optional secret shared with Antiphon; when set, each inbound message is signed
+    /// (<see cref="ChannelSignature"/>, <c>sender.signature</c>). Never commit it: supply it via env or user-secrets.
+    /// </summary>
+    public string? SigningSecret { get; set; }
+
     public string ResolveInboundTopic() => Resolve(InboundTopic);
 
     public string ResolveOutboundTopic() => Resolve(OutboundTopic);

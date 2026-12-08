@@ -634,7 +634,7 @@ public sealed class ReviewSettings
     /// </summary>
     public ReviewLayerSettings Layers { get; set; } = new();
 
-    /// <summary>GitHub #191: the learn workflow (learn signals to check and prompt change proposals); runs only on request by default.</summary>
+    /// <summary>GitHub #191: the learn workflow (learn signals to check and prompt change proposals); GitHub #204: self-learning by default (scheduled, A/B, auto-merge).</summary>
     public ReviewLearnSettings Learn { get; set; } = new();
 
     /// <summary>

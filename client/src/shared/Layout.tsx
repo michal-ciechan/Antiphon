@@ -72,6 +72,7 @@ function ConnectionIndicator() {
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', end: true },
+  { to: '/inbox', label: 'Inbox' },
   { to: '/workflows', label: 'Workflows' },
   { to: '/boards', label: 'Boards' },
   { to: '/agents', label: 'Agents' },

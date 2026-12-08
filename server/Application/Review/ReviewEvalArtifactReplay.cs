@@ -39,7 +39,14 @@ internal static class ReviewEvalArtifactReplay
             VerifyDecisions = decisions.ToList(), PackMode = packMode?.ToString(),
             // GitHub #206: a dry run, or a host that takes no reviews (a Local commit pair), posts nothing: score its placement decisions.
             PostedFromPlacement = CouldNotPost(run),
+            // GitHub #212: the head the run reviewed, and the PR's own head when its intake was pinned to the case's headSha.
+            ReviewedHeadSha = run.Subject?.HeadSha is { Length: > 0 } head ? head : null,
+            PullRequestHeadSha = ReviewIntake.Pin(run.Nodes)?.PullRequestHeadSha,
         };
+
+    /// <summary>GitHub #212: <paramref name="state"/> with the PR's own head from the run's pinned intake among <paramref name="executions"/>.</summary>
+    internal static ReviewEvalRunState WithPin(ReviewEvalRunState state, IEnumerable<ReviewNodeExecution> executions) =>
+        ReviewIntake.Pin(executions) is { } pin ? state with { PullRequestHeadSha = pin.PullRequestHeadSha } : state;
 
     /// <summary>GitHub #206: whether the run could not post its findings: a dry run, or a code host that takes no reviews (Local).</summary>
     internal static bool CouldNotPost(ReviewRun run) => run.DryRun || run.Subject?.Host == ReviewHost.Local;

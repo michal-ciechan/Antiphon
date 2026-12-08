@@ -88,6 +88,8 @@ public partial class ReviewEndToEndApiTests
         {
             settings.Layers = new ReviewLayerSettings();
             factory.Host.Capabilities = capabilities;
+            // The class shares one database: leave no variant behind for the other tests' variant lists.
+            using var _ = await client.DeleteAsync("/api/review-evals/variants/layer-org-165216521652");
         }
     }
 }

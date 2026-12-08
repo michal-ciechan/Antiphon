@@ -31,6 +31,13 @@ public partial class ReviewEndToEndApiTests
                   minSeverity: major
             """);
 
+        // The class shares one database, so another test's variant (the layer-candidate test's) may already be listed: this test checks
+        // what it adds to the list, whatever order the class's tests ran in.
+        async Task<List<string?>> VariantNamesAsync() => (await client.GetFromJsonAsync<JsonElement>("/api/review-evals/variants")).EnumerateArray()
+            .Select(v => v.GetProperty("name").GetString()).ToList();
+        var earlier = await VariantNamesAsync();
+        earlier.ShouldNotContain("no-seed-0001");
+
         // A variant whose check set leaves SEED-0001 out: its runs cannot find the lease bug; the baseline's can.
         using (var created = await client.PostAsJsonAsync("/api/review-evals/variants",
                    new { name = "no-seed-0001", description = "without the lease check", checkIds = new[] { "SEED-0002", "SEED-0004", "SEED-0006" }, modelCache = "bypass" }))
@@ -43,8 +50,7 @@ public partial class ReviewEndToEndApiTests
             stale.StatusCode.ShouldBe(HttpStatusCode.Conflict, "a write over another revision is refused");
         using (var badChain = await client.PostAsJsonAsync("/api/review-evals/variants", new { name = "bad", decisionChain = "no-such-chain" }))
             badChain.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await client.GetFromJsonAsync<JsonElement>("/api/review-evals/variants")).EnumerateArray()
-            .Select(v => v.GetProperty("name").GetString()).ShouldBe(["no-seed-0001"]);
+        (await VariantNamesAsync()).Except(earlier).ShouldBe(["no-seed-0001"]); // only the variant created here is new; the refused ones are not stored
         (await client.PostAsJsonAsync("/api/review-evals/runs", new { suite = "variants", variant = "nosuch" })).StatusCode
             .ShouldBe(HttpStatusCode.NotFound);
 

@@ -222,7 +222,9 @@ public sealed class ReviewSourcePinService(
             var pr = await binding.Host.GetPullRequestAsync(target, ct);
             if (pr.State != CodeHostPullRequestState.Open)
                 return $"(Pull request #{number} is {pr.State.ToString().ToLowerInvariant()}.)";
-            var merge = await binding.Host.MergeAsync(target, pr.HeadSha, "squash", ct);
+            // GitHub #68 (owner steer 2026-12-08): the merge commit carries the justification and the person who accepted it.
+            var merge = await binding.Host.MergeAsync(target, pr.HeadSha, "squash",
+                Layers.ReviewLayerMergePullRequests.MergeCommit(layer, proposed, viewer.Login), ct);
             return merge.Merged ? $"(Merged pull request #{number}.)" : $"(Pull request #{number} was not merged: {merge.Message})";
         }
         catch (CodeHostException ex)

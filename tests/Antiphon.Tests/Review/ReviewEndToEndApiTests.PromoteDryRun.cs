@@ -123,7 +123,8 @@ public partial class ReviewEndToEndApiTests
         {
             var liveId = await StartAsync(client, "acme/widgets", number);
             await WaitForAsync(client, liveId, "AwaitingFixes");
-            var dryId = await StartDryRunAsync(client, "acme/widgets", number);
+            // GitHub #209: the live run is open on this head, so the dry run beside it is an explicit choice.
+            var dryId = await StartDryRunAsync(client, "acme/widgets", number, newRun: true);
             await WaitForAsync(client, dryId, "Closed");
 
             using var refused = await client.PostAsync($"/api/review-runs/{dryId}/promote-dry-run", null);

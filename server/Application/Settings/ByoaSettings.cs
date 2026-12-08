@@ -35,6 +35,15 @@ public sealed class ByoaSettings
         var mode = (Gateway.Mode ?? ByoaAuth.Modes.Auto).Trim().ToLowerInvariant();
         if (mode is not (ByoaAuth.Modes.Auto or ByoaAuth.Modes.Direct or ByoaAuth.Modes.HeaderIdentity or ByoaAuth.Modes.SignIn))
             problems.Add($"{SectionName}:Gateway:Mode '{Gateway.Mode}' is not auto, direct, header-identity or sign-in.");
+        if (Gateway.TokenCommandTimeoutSeconds is < 1 or > 300)
+            problems.Add($"{SectionName}:Gateway:TokenCommandTimeoutSeconds must be between 1 and 300.");
+        var exchange = Gateway.TokenExchange;
+        if (exchange.IsConfigured
+            && (!Uri.TryCreate(exchange.Endpoint, UriKind.Absolute, out var endpoint)
+                || (endpoint.Scheme != Uri.UriSchemeHttps && endpoint.Scheme != Uri.UriSchemeHttp)))
+            problems.Add($"{SectionName}:Gateway:TokenExchange:Endpoint must be an absolute http(s) URL.");
+        if (exchange.IsConfigured && string.IsNullOrWhiteSpace(exchange.ClientId))
+            problems.Add($"{SectionName}:Gateway:TokenExchange:ClientId is required with {SectionName}:Gateway:TokenExchange:Endpoint.");
         return problems;
     }
 }
@@ -80,4 +89,53 @@ public sealed class ByoaGatewaySettings
 
     /// <summary>The header the gateway reads the bearer token from. Default <c>Authorization</c> (as <c>Bearer &lt;token&gt;</c>).</summary>
     public string TokenHeader { get; set; } = "Authorization";
+
+    /// <summary>
+    /// GitHub #208, set-up C: a command the server runs to mint a short-lived token for the drawer's opt-in credential
+    /// (a token-exchange hook). It gets the browser's forwarded access token, if any, on standard input and
+    /// <c>ANTIPHON_BYOA_LOGIN</c>, <c>ANTIPHON_BYOA_ACCESS</c> (<c>read</c> or <c>change</c>) in its environment, and prints
+    /// either the token alone or a JSON token response (<c>access_token</c>, <c>expires_in</c>, <c>scope</c>). Unset: no
+    /// command. Wins over <see cref="TokenExchange"/>.
+    /// </summary>
+    public string? TokenCommand { get; set; }
+
+    /// <summary>How long <see cref="TokenCommand"/> may run (1-300 seconds, default 30).</summary>
+    public int TokenCommandTimeoutSeconds { get; set; } = 30;
+
+    /// <summary>GitHub #208, set-up C: an OAuth 2.0 token exchange (RFC 8693) of the forwarded access token.</summary>
+    public ByoaTokenExchangeSettings TokenExchange { get; set; } = new();
+
+    /// <summary>
+    /// GitHub #208: when no token command or exchange is configured, let the drawer put the browser's forwarded access
+    /// token itself in an opt-in copy, with its remaining lifetime. Off by default: that token is the person's whole
+    /// sign-in, not a narrower credential.
+    /// </summary>
+    public bool AllowForwardedToken { get; set; }
+}
+
+/// <summary>
+/// GitHub #208: <c>Byoa:Gateway:TokenExchange</c>. The server posts the forwarded access token to <see cref="Endpoint"/>
+/// as an RFC 8693 token exchange and asks for a narrower, shorter-lived token for <see cref="Audience"/>.
+/// </summary>
+public sealed class ByoaTokenExchangeSettings
+{
+    /// <summary>The identity provider's token endpoint (absolute http(s)). Unset: no exchange.</summary>
+    public string? Endpoint { get; set; }
+
+    /// <summary>The confidential client the server exchanges as (HTTP Basic client authentication).</summary>
+    public string? ClientId { get; set; }
+
+    /// <summary>The client's secret. Put it in an environment variable or a secret store, never in a committed file.</summary>
+    public string? ClientSecret { get; set; }
+
+    /// <summary>The <c>audience</c> asked for: the instance audience the gateway's JWT provider accepts.</summary>
+    public string? Audience { get; set; }
+
+    /// <summary>The <c>scope</c> asked for a read-only copy. Unset: no scope parameter.</summary>
+    public string? ReadScope { get; set; }
+
+    /// <summary>The <c>scope</c> asked for a "may change things" copy. Unset: <see cref="ReadScope"/>.</summary>
+    public string? ChangeScope { get; set; }
+
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(Endpoint);
 }

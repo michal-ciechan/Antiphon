@@ -168,6 +168,9 @@ public sealed class ReviewService(
     /// <param name="evalLabel">GitHub #165: an eval case run's labels and its variant's run overrides (check set, chains, reviewer routing).</param>
     /// <param name="runOverrides">GitHub #68: run overrides for a run that is not an eval case (the check set a layer re-merge pull request is
     /// reviewed with); an eval label's overrides win.</param>
+    /// <summary>GitHub #210: the most check ids one run's <c>enableChecks</c> names.</summary>
+    public const int MaxEnableChecks = 50;
+
     internal async Task<ReviewRunDetailDto> CreateRunAsync(
         CreateReviewRunRequest request, string trigger, string? steerPrompt, string? repositoryKey, CancellationToken ct, ReviewTemplateSnapshot? templateCandidate = null,
         CodeHostPullRequest? fresh = null, string? triggerSource = null, ReviewRunEvalLabel? evalLabel = null, ReviewRunOverrides? runOverrides = null)
@@ -241,8 +244,24 @@ public sealed class ReviewService(
                 throw new ForbiddenException("A run's own workflow overlay needs policy admin rights.", "review_workflow_overlay_forbidden");
         }
 
+        // GitHub #210: enableChecks force-enables named checks for this one run, and only on a dry run (nothing it finds is sent).
+        var enableChecks = request.EnableChecks?.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (enableChecks is { Count: > 0 })
+        {
+            if (!request.DryRun)
+                throw new ValidationException("enableChecks", "enableChecks needs dryRun: true; a live run reviews only the checks its layers enable.");
+            if (enableChecks.Count > MaxEnableChecks)
+                throw new ValidationException("enableChecks", $"A run enables at most {MaxEnableChecks} checks.");
+        }
+
+        // GitHub #212: an eval case on a GitHub pull request that pins headSha (and optionally baseSha) reviews that range, not the PR's
+        // current head, so the case keeps its meaning after the author pushes; the intake records the PR's own head beside it.
+        var pin = evalLabel is not null && request.Host == ReviewHost.GitHub && request.PrNumber is not null && !string.IsNullOrWhiteSpace(request.HeadSha)
+            ? new CodeHostRange(request.BaseSha?.Trim() ?? "", request.HeadSha.Trim())
+            : null;
         var snapshot = await ReadIntakeAsync(
-            () => intake.ReadAsync(request.Host, repo, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), grantedKey, ct, fresh));
+            () => intake.ReadAsync(request.Host, repo, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), grantedKey, ct, fresh, pin));
         var pr = snapshot.PullRequest;
 
         // One open run per pull request (GH-56 D-2): after the grant check and the intake read, an
@@ -254,6 +273,29 @@ public sealed class ReviewService(
         var openNumber = openKey is null ? null : request.PrNumber;
         if (openKey is not null && await FindOpenRunAsync(openKey, openNumber!.Value, ct) is { } open)
             return await GetRunDetailAsync(open, ct, existing: true);
+
+        // GitHub #209: a run of the same repo, PR and head that is open or finished with a posted outcome (a published dry run counts; for a
+        // dry run, any earlier dry run) blocks a second one unless the request says newRun. A trigger (polling, Kafka, a schedule, a layer
+        // re-merge) gets that run back with existing: true; a person or a comment command gets 409 naming it. Eval case runs repeat by design.
+        if (request.PrNumber is { } prNumber && !request.NewRun && evalLabel is null && pr.HeadSha.Length > 0
+            && ReviewHeadRunRule.Blocking(await ReviewHeadRunQueries.RunsAtHeadAsync(db, request.Host, repo, pr.Repository?.Key, prNumber, pr.HeadSha, ct),
+                dryRun) is { } earlier)
+        {
+            if (triggerSource is "polling" or "kafka" or "schedule" || trigger == Layers.ReviewLayerMergeReviewer.Trigger)
+                return await GetRunDetailAsync(earlier.Id, ct, existing: true);
+            var outcome = ReviewHeadRunRule.Outcome(earlier);
+            throw new ConflictException(
+                $"Review run {earlier.Id:D} already ran on {repo} #{prNumber} at head {ReviewIntake.Short(pr.HeadSha)} ({outcome}). "
+                + "Start a new run anyway with newRun: true.", ReviewHeadRunRule.ErrorCode,
+                new Dictionary<string, object?>
+                {
+                    ["existingRunId"] = earlier.Id,
+                    ["existingStatus"] = earlier.Status.ToString(),
+                    ["existingDryRun"] = earlier.DryRun,
+                    ["existingOutcome"] = outcome,
+                    ["headSha"] = pr.HeadSha,
+                });
+        }
 
         var now = Now();
         var local = request.Host == ReviewHost.Local;
@@ -368,7 +410,8 @@ public sealed class ReviewService(
             EvalRepeat = evalLabel?.Repeat,
             EvalCaseSnapshot = evalLabel?.CaseSnapshot,
             EvalCaseHash = evalLabel?.CaseHash,
-            RunOverrides = (evalLabel?.Overrides ?? runOverrides) is { IsEmpty: false } overrides ? overrides.ToJson() : null,
+            RunOverrides = (enableChecks is { Count: > 0 } ? (evalLabel?.Overrides ?? runOverrides ?? new()) with { EnableChecks = enableChecks }
+                : evalLabel?.Overrides ?? runOverrides) is { IsEmpty: false } overrides ? overrides.ToJson() : null,
             ConfigBundles = stamped?.ToJson(),
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
@@ -388,7 +431,8 @@ public sealed class ReviewService(
         if (stamped?.SkippedLine() is { Length: > 0 } skippedLine)
             intakeNode.Summary = $"{intakeNode.Summary}\n{skippedLine}";
         run.BaseTipSha = pr.BaseSha;
-        if (ReviewIntake.EndedStatus(pr) is { } ended && request.PrNumber is not null)
+        // GitHub #212: a pinned range is reviewed whether or not the PR has since merged or closed.
+        if (ReviewIntake.EndedStatus(pr) is { } ended && request.PrNumber is not null && pin is null)
         {
             intakeNode.Outcome = ended == ReviewRunStatus.Merged ? "merged" : "closed";
             intakeNode.Summary = $"PR is {intakeNode.Outcome}.";
@@ -578,7 +622,7 @@ public sealed class ReviewService(
         }
 
         var snapshot = updateOnly && fresh is not null
-            ? null : await ReadIntakeAsync(() => intake.ReadAsync(run.Subject, ct, fresh));
+            ? null : await ReadIntakeAsync(() => intake.ReadAsync(run.Subject, ct, fresh, ReviewIntake.PinnedRange(run.Nodes)));
         var pr = snapshot?.PullRequest ?? fresh!;
         var now = Now();
         if (run.Subject.Host == ReviewHost.GitHub && pr.Title.Length > 0)
@@ -860,7 +904,8 @@ public sealed class ReviewService(
 
         // Approved, awaiting merge or failed: a new iteration, as Refresh starts one for a recheck.
         var approved = run.Status is ReviewRunStatus.Approved or ReviewRunStatus.AwaitingMerge;
-        var snapshot = await ReadIntakeAsync(() => intake.ReadAsync(run.Subject, ct, fresh));
+        // GitHub #212: an eval run pinned to a range keeps it.
+        var snapshot = await ReadIntakeAsync(() => intake.ReadAsync(run.Subject, ct, fresh, ReviewIntake.PinnedRange(run.Nodes)));
         var pr = snapshot.PullRequest;
         if (pr.State is not CodeHostPullRequestState.Open)
             throw new ConflictException($"The PR is {pr.State} on the code host; Refresh finishes the run.", "review_run_finished");
@@ -1099,12 +1144,25 @@ public sealed class ReviewService(
             }
 
             var recorded = publishable.Approval!;
-            await WriteCodeHostAsync(async () =>
+            // GitHub #209: a head the bot already approved (a live run, another published dry run) is not approved twice; the dry run
+            // records which run approved it instead, and counts its approval as published.
+            var existing = await ReadIntakeAsync(() => binding.Host.FindApprovalAsync(binding.Target, sha, ct));
+            if (existing is not null)
             {
-                await binding.Host.ApproveAsync(binding.Target, sha, recorded.Body ?? "", ct);
-                return true;
-            });
-            RecordPublished(run, DryRunPublishedApproval, sha, "published the approval", null);
+                var byRun = await ReviewHeadRunQueries.ApprovedAtHeadAsync(db, run.Subject.Host, run.Subject.Repo, run.Subject.ProviderRepositoryKey,
+                    run.Subject.PrNumber!.Value, sha, run.Id, ct);
+                RecordPublished(run, DryRunPublishedApproval, sha, ReviewDecideSteps.AlreadyApproved(sha, byRun, existing) + "; no second approval posted",
+                    existing.Url);
+            }
+            else
+            {
+                await WriteCodeHostAsync(async () =>
+                {
+                    await binding.Host.ApproveAsync(binding.Target, sha, recorded.Body ?? "", ct);
+                    return true;
+                });
+                RecordPublished(run, DryRunPublishedApproval, sha, "published the approval", null);
+            }
             await db.SaveChangesAsync(CancellationToken.None);
             await transaction.CommitAsync(CancellationToken.None);
         }
@@ -2211,6 +2269,50 @@ public sealed class ReviewService(
         return ToDto(finding);
     }
 
+    /// <summary>
+    /// GitHub #183 phase 3: the PR author's answer to a finding's ask (<c>/fixed</c>, <c>/wontfix</c>, <c>/dispute</c>). It is the same
+    /// response as <c>POST /api/review-findings/{id}/responses</c>, and, like a reply on the PR thread (#190), it is stamped with its
+    /// intent and gives a learn signal (classifier <see cref="AskClassifier"/>: the person said it, no model read it).
+    /// </summary>
+    public async Task<ReviewFindingDto> RespondFromAskAsync(Guid findingId, FindingResponseRequest request, ReviewReplyIntent intent, string? askLink,
+        CancellationToken ct)
+    {
+        var finding = await store.FindFindingAsync(Scope, findingId, ct)
+            ?? throw reads.NotFound("Review finding", findingId);
+        var run = await store.FindRunAsync(Scope, finding.RunId, ReviewRunGraph.Run, tracked: true, ct)
+            ?? throw reads.NotFound("Review finding", findingId);
+        EnsureRespondable(run);
+        var evt = Apply(finding, request);
+        var classification = new ReviewReplyClassification(intent, false, null, null, null, null, AskClassifier);
+        ReviewReplyIntents.Stamp(evt, classification);
+        db.ReviewLearnSignals.Add(new ReviewLearnSignal
+        {
+            Id = Guid.NewGuid(),
+            Kind = ReviewReplyIntents.SignalKind,
+            RunId = run.Id,
+            FindingId = finding.Id,
+            FindingEventId = evt.Id,
+            FindingKey = finding.Key,
+            Repo = run.Subject?.Repo ?? "",
+            PrNumber = run.Subject?.PrNumber,
+            CheckId = finding.CheckId,
+            Outcome = intent,
+            SourceUrl = askLink ?? finding.ExternalThreadUrl,
+            ActorLogin = viewer.Login,
+            Classifier = AskClassifier,
+            CreatedAt = Now(),
+        });
+        run.BotOnlyRounds = 0;
+        run.UpdatedAt = Now();
+        await db.SaveChangesAsync(ct);
+        await PublishAsync(run.Id, ct);
+        executor.Wake();
+        return ToDto(finding);
+    }
+
+    /// <summary>GitHub #183 phase 3: the learn signal classifier of an answer given through an ask.</summary>
+    public const string AskClassifier = "ask";
+
     /// <summary>One submitted review: every response applies, or none does.</summary>
     public async Task<ReviewItemsDto<ReviewFindingDto>> RespondBatchAsync(Guid runId, BatchFindingResponsesRequest request, CancellationToken ct)
     {
@@ -2240,7 +2342,7 @@ public sealed class ReviewService(
         return new ReviewItemsDto<ReviewFindingDto>(ids.Select(id => ToDto(findings[id])).ToList());
     }
 
-    private void Apply(ReviewFinding finding, FindingResponseRequest request)
+    private ReviewFindingEvent Apply(ReviewFinding finding, FindingResponseRequest request)
     {
         var blocking = finding.Severity == ReviewSeverity.Blocker && OpenStatuses.Contains(finding.Status);
         switch (request.Action)
@@ -2307,6 +2409,7 @@ public sealed class ReviewService(
         db.Add(evt);
         finding.SyncState = ReviewSyncState.Pending;
         finding.UpdatedAt = now;
+        return evt;
     }
 
     private static void EnsureRespondable(ReviewRun run)
@@ -2606,7 +2709,7 @@ public sealed class ReviewService(
         (tracked.Status, tracked.Decision, tracked.DecidedAt, tracked.DecidedBy, tracked.DecidedViaByoaKeyId) =
             (ReviewQueueItemStatus.Done, request.Decision, now, viewer.Login, viewer.ByoaKeyId);
         tracked.SteerPrompt = string.IsNullOrWhiteSpace(request.SteerPrompt) ? null : request.SteerPrompt.Trim();
-        await Learn.ReviewLearnMerges.DecideAsync(db, router, settings.Value.Learn ?? new ReviewLearnSettings(), tracked, request.Decision,
+        await Learn.ReviewLearnMerges.DecideAsync(db, router, settings.Value, tracked, request.Decision,
             viewer.Login, now, ct);
         await db.SaveChangesAsync(ct);
         await PublishAsync(gate.RunId, ct);
@@ -2901,6 +3004,7 @@ public sealed class ReviewService(
     {
         var models = run.Nodes.Where(n => n.Model != null).Select(n => n.Model!).Distinct().Order(StringComparer.Ordinal).ToList();
         var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates, workflow), ActiveExecutions(live.Values));
+        var shadow = Execution.ReviewShadowReview.Of(run);
         return new ReviewRunDetailDto
         {
             Id = summary.Id,
@@ -2950,6 +3054,9 @@ public sealed class ReviewService(
                 Execution.ReviewCostDisplay.TurnsWarnAtOf(PolicyFor(run).ForRepo(run.Subject.Repo).Policy), run.Id),
             // GitHub #172 follow-up: the context metrics each iteration's collate recorded, so API-started runs carry them too.
             ContextMetrics = Execution.ReviewContextMetrics.Of(run),
+            // GitHub #210: the shadow review, kept apart from the run's findings.
+            ShadowFindings = shadow.Findings,
+            ShadowChecks = shadow.Checks,
         };
     }
 

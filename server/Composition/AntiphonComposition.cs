@@ -193,6 +193,10 @@ internal static class AntiphonComposition
             .ValidateOnStart();
         builder.Services.AddScoped<IByoaKeyStore, ByoaKeyStore>();
         builder.Services.AddScoped<ByoaKeyService>();
+        // GitHub #208: the drawer's opt-in short-lived credential behind a gateway (token command, RFC 8693 exchange).
+        builder.Services.AddSingleton<Antiphon.Server.Application.Interfaces.IByoaTokenCommandRunner, ByoaTokenCommandRunner>();
+        builder.Services.AddHttpClient(ByoaGatewayCredentialService.ExchangeClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
+        builder.Services.AddScoped<ByoaGatewayCredentialService>();
         builder.Services.AddSingleton<ByoaKeyRateLimiter>();
         builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<ByoaKeyRateLimiter>());
         builder.Services.AddSingleton<ReviewSignInProtection>();
@@ -971,6 +975,16 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CardAgentPageService>();
         builder.Services.AddScoped<CardGrillUpstreamService>();
         builder.Services.AddScoped<IReviewWatchedSourceProvider, CardGrillUpstreamSource>();
+        // GitHub #183: asks (actionable updates): the store, the one producer port, the subject agents and the sweep.
+        builder.Services.Configure<AskSettings>(builder.Configuration.GetSection(AskSettings.Section));
+        builder.Services.AddScoped<IAskStore, AskStore>();
+        builder.Services.AddScoped<AskService>();
+        builder.Services.AddScoped<IAskService>(services => services.GetRequiredService<AskService>());
+        builder.Services.AddScoped<IAskAgent, AskSubjectAgent>();
+        // GitHub #183 phase 2: asks over chat (identity links, the router, inbound actions from trusted gateways).
+        builder.Services.AddScoped<IAskChatStore, AskChatStore>();
+        builder.Services.AddScoped<AskChatService>();
+        builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Orchestration.AskSweepHostedService>();
         // One card's work gathered from the four places it is recorded, correlated by the identifier
         // everything already cites. Read-only; scoped because it is one query burst per request.
         builder.Services.AddScoped<ICardThreadStore, CardThreadStore>();
@@ -1590,11 +1604,11 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewPromptChangeStore, ReviewPromptChangeStore>();
         builder.Services.AddScoped<IReviewPromptChangeAgent, Antiphon.Server.Application.Review.Layers.CompletionReviewPromptChangeAgent>();
         // GitHub #191: the learn workflow: learn signals to check and prompt change proposals on the narrowest layer, one pull request per
-        // layer; scheduled every Review:Learn:IntervalMinutes (0, the default: only on request).
+        // layer; scheduled every Review:Learn:IntervalMinutes (GitHub #204: 60 by default; a missing prerequisite skips it, logged once).
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnService>();
         builder.Services.AddScoped<IReviewLearnAgent, Antiphon.Server.Application.Review.Learn.CompletionReviewLearnAgent>();
         builder.Services.AddHostedService<Antiphon.Server.Application.Review.Learn.ReviewLearnScheduler>();
-        // GitHub #192: the A/B eval gate on learn proposals (Review:Learn:Eval, off by default) and the learn cases it replays.
+        // GitHub #192: the A/B eval gate on learn proposals (Review:Learn:Eval, on by default since GitHub #204) and the learn cases it replays.
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnCaseStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnEvalService>();
         // GitHub #204: the learn signal backfill of replies recorded before #190 (POST /api/review-learn/backfill).

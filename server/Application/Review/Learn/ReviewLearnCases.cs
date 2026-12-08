@@ -67,8 +67,11 @@ public static class ReviewLearnCases
         problem = null;
         var c = existing ?? new ReviewEvalCase();
         (c.Host, c.Repo, c.PrNumber) = (input.Host, input.Repo, input.PrNumber);
-        // A PR case replays the PR as the code host serves it; a local review is pinned at its reviewed base and head.
-        (c.BaseSha, c.HeadSha) = input.PrNumber is null ? (input.BaseSha, input.HeadSha) : (null, null);
+        // A local review is pinned at its reviewed base and head. GitHub #212: a PR case is pinned too, at the base and head its first
+        // signal's finding was raised at, so it keeps its meaning after the author pushes; later signals (raised at a later head, or
+        // read after a fix landed) leave an existing pin alone.
+        if (input.PrNumber is null || string.IsNullOrWhiteSpace(c.HeadSha))
+            (c.BaseSha, c.HeadSha) = (Blank(input.BaseSha), Blank(input.HeadSha));
         var source = Source(input.RunId, input.FindingKey);
         c.Expect.MustFind.RemoveAll(e => e.Source == source);
         c.Expect.MustNotPost.RemoveAll(e => e.Source == source);
@@ -116,6 +119,8 @@ public static class ReviewLearnCases
     public static string Header(ReviewLearnCaseInput input) =>
         $"# Learn case (GitHub #192) for {input.Repo}{(input.PrNumber is { } n ? $"#{n}" : "")}, reviewed at base {Short(input.BaseSha)} head {Short(input.HeadSha)}.\n"
         + "# Created and updated from learn signals (classified replies); each expectation's source names the run and finding.\n";
+
+    private static string? Blank(string? sha) => string.IsNullOrWhiteSpace(sha) ? null : sha.Trim();
 
     private static string Short(string? sha) => string.IsNullOrWhiteSpace(sha) ? "?" : sha.Length > 12 ? sha[..12] : sha;
 }

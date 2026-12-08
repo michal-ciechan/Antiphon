@@ -43,7 +43,7 @@ public sealed class ReviewEvalScoreStore(AppDbContext db) : IReviewEvalScoreStor
             .Select(node => new ReviewEvalWarningRow { RunId = node.RunId, Warnings = node.Warnings }).ToListAsync(ct);
 
     public Task<Dictionary<Guid, ReviewRun>> RunsAsync(List<Guid> runIds, CancellationToken ct) =>
-        db.ReviewRuns.AsNoTracking().Where(r => runIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        db.ReviewRuns.AsNoTracking().Include(r => r.Subject).Where(r => runIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
 
     public Task<List<ReviewFinding>> FindingsAsync(List<Guid> runIds, CancellationToken ct) =>
         db.ReviewFindings.AsNoTracking().Where(f => runIds.Contains(f.RunId)).ToListAsync(ct);

@@ -35,7 +35,9 @@ public sealed class CardGrillService(
     CardService cards,
     TimeProvider time,
     IOptions<CardGrillSettings> settings,
-    ILogger<CardGrillService> logger)
+    ILogger<CardGrillService> logger,
+    IAskService? asks = null,
+    IOptions<AskSettings>? askSettings = null)
 {
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Gates = new();
     private static readonly ConcurrentDictionary<string, string> Themes = new(StringComparer.OrdinalIgnoreCase);
@@ -95,6 +97,7 @@ public sealed class CardGrillService(
         var pageUrl = PageUrl(cardId, session.Id);
         await inbox.AddAsync(people.Where(p => !Same(p, viewer)).Select(p => Item(p, "grill-asked",
             $"{card.Identifier}: you are asked about \"{session.Topic}\"", request.Intent, pageUrl, cardId, session.Id)).ToList(), ct);
+        await OpenQuestionAsksAsync(card.Identifier, session, state, QuestionIds(state), people.Where(p => !Same(p, viewer)).ToList(), viewer, ct);
 
         // Started by a person (no round 1 given): the card's agent drafts round 1 from the card. It is send #1, so it queues
         // like any send while no agent is attached.
@@ -184,6 +187,7 @@ public sealed class CardGrillService(
                 await inbox.AddAsync(people.Select(p => Item(p, "grill-questions",
                     $"{card.Identifier}: {added.Count} new question{(added.Count == 1 ? "" : "s")} on \"{saved.Topic}\"", string.Join(", ", added),
                     PageUrl(cardId, sessionId), cardId, sessionId)).ToList(), ct);
+                await OpenQuestionAsksAsync(card.Identifier, saved, next, added.ToHashSet(StringComparer.Ordinal), people, viewer, ct);
             }
 
             // A patch is a sign of life: anything queued for the agent goes now.
@@ -852,6 +856,58 @@ public sealed class CardGrillService(
         return new CardChangeProposalDto(p.Id, p.CardId, p.SessionId, p.Status, p.Checkpoint, p.ProposedTitle, p.BaseDescription, p.ProposedDescription,
             p.Diff, added, removed, p.Status == CardChangeProposal.Proposed && p.BaseDescription != currentDescription, p.Reason, p.DesignDoc, p.ProposedBy,
             p.CreatedAt, p.ResolvedBy, p.ResolvedAt, p.ResolutionNote, p.RevisionNumber);
+    }
+
+    // ---- asks (GitHub #183) ----
+
+    /// <summary>
+    /// GitHub #183: one ask per newly added round of questions for each named person, through the ask port: each option is an
+    /// action, and answering it records that person's answer here. A failure is logged; the grill goes on without the ask.
+    /// </summary>
+    private async Task OpenQuestionAsksAsync(string cardIdentifier, CardGrillSession session, JsonObject state, IReadOnlySet<string> ids,
+        IReadOnlyList<string> people, string viewer, CancellationToken ct)
+    {
+        if (asks is null || askSettings?.Value.Enabled != true || ids.Count == 0 || people.Count == 0)
+            return;
+        var questions = (state["questions"] as JsonArray ?? []).OfType<JsonObject>()
+            .Where(q => GrillPatch.Str(q["id"]) is { } id && ids.Contains(id))
+            .Select(q => new AskQuestion(GrillPatch.Str(q["id"])!, GrillPatch.Str(q["title"]) ?? "",
+                (q["options"] as JsonArray ?? []).OfType<JsonObject>()
+                    .Select(o => new AskQuestionOption(GrillPatch.Str(o["k"]) ?? "", GrillPatch.Str(o["text"]) ?? ""))
+                    .Where(o => o.Key.Length > 0).ToList()))
+            .ToList();
+        if (questions.Count == 0)
+            return;
+        var body = new StringBuilder();
+        foreach (var q in questions)
+        {
+            body.Append("- **").Append(q.Id).Append("** ").Append(q.Title).Append('\n');
+            foreach (var o in q.Options)
+                body.Append("  - ").Append(o.Key).Append(": ").Append(o.Text).Append('\n');
+        }
+
+        body.Append("\n[Open the grill](").Append(PageUrl(session.CardId, session.Id)).Append(')');
+        var round = string.Join(",", questions.Select(q => q.Id));
+        var roundKey = round.Length <= 200 ? round : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(round)))[..32];
+        foreach (var person in people)
+        {
+            try
+            {
+                await asks.OpenAsync(new OpenAskRequest(
+                    AskKinds.CardQuestion, "card-grill", session.Id.ToString("D"), PageUrl(session.CardId, session.Id),
+                    $"{cardIdentifier}: {questions.Count} question{(questions.Count == 1 ? "" : "s")} on \"{session.Topic}\"", body.ToString(),
+                    AskActions.CardQuestions(questions), [new AskRecipientDto(person, "named on the grill")],
+                    $"card-question:{session.Id:D}:{roundKey}:{person.ToLowerInvariant()}", viewer, AllowsPrompt: true,
+                    new Dictionary<string, string?>
+                    {
+                        ["cardId"] = session.CardId.ToString("D"), ["sessionId"] = session.Id.ToString("D"), ["questions"] = round,
+                    }), ct);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                logger.LogWarning(e, "Could not open the ask for {Person} on grill {Session}", person, session.Id);
+            }
+        }
     }
 
     // ---- inbox ----

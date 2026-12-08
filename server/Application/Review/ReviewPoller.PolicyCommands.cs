@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 
@@ -107,8 +108,17 @@ public sealed partial class ReviewPoller
         }
         if (outcome.Result == ReviewTriggerResult.StartRun)
         {
-            var run = await WithClaimedServiceAsync(pollingStore, comment.AuthorLogin, service => service.CreateRunAsync(
-                new CreateReviewRunRequest(repo.Host, repo.Repo, pr.Number), "opened", null, id, ct, fresh: fresh, triggerSource: "comment"), ct);
+            ReviewRunDetailDto run;
+            try
+            {
+                run = await WithClaimedServiceAsync(pollingStore, comment.AuthorLogin, service => service.CreateRunAsync(
+                    new CreateReviewRunRequest(repo.Host, repo.Repo, pr.Number), "opened", null, id, ct, fresh: fresh, triggerSource: "comment"), ct);
+            }
+            catch (ConflictException ex) when (ex.Code == ReviewHeadRunRule.ErrorCode)
+            {
+                // GitHub #209: this head already has a run with a posted outcome; a second one is started from Antiphon with newRun.
+                return ($"{reply} No review started: {ex.Message}", null);
+            }
             await RecordDecisionAsync(decisions, repo, id, pr, evaluate, outcome, ct);
             return (reply + " Review started.", run.Id);
         }

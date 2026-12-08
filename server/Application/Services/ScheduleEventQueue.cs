@@ -4,8 +4,8 @@ using Antiphon.Server.Application.Interfaces;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
-/// GitHub #185: the hand-off between event sources (card and task saves, review runs and gates, pull request pushes, and
-/// asks once #183 raises them) and the schedule sweep, which drains it each tick and arms the event schedules that match.
+/// GitHub #185: the hand-off between event sources (card and task saves, review runs and gates, pull request pushes, asks
+/// answered or expired (GitHub #183)) and the schedule sweep, which drains it each tick and arms the event schedules that match.
 /// Bounded and dropping the oldest: a burst of events nobody waits for must not grow without limit, and arming only needs
 /// the latest event per schedule.
 /// </summary>

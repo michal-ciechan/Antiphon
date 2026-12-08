@@ -72,19 +72,20 @@ public sealed class ReviewReviewerSettings
     /// GitHub #162 follow-up: the routing key sent with every reviewer call so a load-balancing gateway can keep the reviewers that share
     /// a prompt prefix on one backend deployment (each deployment has its own prompt cache, so a call routed elsewhere writes the
     /// prefix again). <c>pack</c>: <c>pack-</c> and the first 16 hex characters of the SHA-256 of the shared prefix, so reviewers (and
-    /// later runs) with the same prefix share a key; <c>run</c>: <c>run-</c> and the run id; <c>off</c> (the default, since the key only
-    /// helps once the gateway routes on it): no header, as before. The key goes in <see cref="CacheAffinityHeader"/>: a request header on
-    /// the <c>api</c> transport, and through <c>ANTHROPIC_CUSTOM_HEADERS</c> (added to any value already set) for the <c>claude-code</c> CLI
-    /// profile. The gateway must be set up to route on it (sticky sessions / session affinity); without that the header is ignored.
+    /// later runs) with the same prefix share a key (the default since 2026-12-08); <c>run</c>: <c>run-</c> and the run id; <c>off</c>:
+    /// no header. So by default every reviewer call sends <c>x-session-affinity: pack-&lt;hash of the shared prefix&gt;</c>. The key goes
+    /// in <see cref="CacheAffinityHeader"/>: a request header on the <c>api</c> transport, and through <c>ANTHROPIC_CUSTOM_HEADERS</c>
+    /// (added to any value already set) for the <c>claude-code</c> CLI profile. The gateway must be set up to route on it (sticky
+    /// sessions / session affinity); a gateway that ignores the header is unaffected. Set <c>off</c> to send nothing.
     /// </summary>
-    public string CacheAffinity { get; set; } = CacheAffinityOff;
+    public string CacheAffinity { get; set; } = CacheAffinityPack;
 
     /// <summary>GitHub #162 follow-up: the header that carries <see cref="CacheAffinity"/>'s key (<c>x-session-affinity</c>).</summary>
     public string CacheAffinityHeader { get; set; } = DefaultCacheAffinityHeader;
 
-    /// <summary>GitHub #162 follow-up: <c>off</c>, <c>run</c> or <c>pack</c> (no value is <c>off</c>); null for an unknown value.</summary>
+    /// <summary>GitHub #162 follow-up: <c>off</c>, <c>run</c> or <c>pack</c> (no value is the default, <c>pack</c>); null for an unknown value.</summary>
     public static string? ParseCacheAffinity(string? value) => string.IsNullOrWhiteSpace(value)
-        ? CacheAffinityOff
+        ? CacheAffinityPack
         : value.Trim().ToLowerInvariant() switch
         {
             CacheAffinityOff => CacheAffinityOff,
@@ -258,7 +259,7 @@ public sealed class ReviewReviewerSettingsValidator(IOptions<ReviewAgentSettings
         var affinity = ReviewReviewerSettings.ParseCacheAffinity(options.CacheAffinity);
         if (affinity is null)
             problems.Add($"{ReviewReviewerSettings.SectionName}:CacheAffinity '{options.CacheAffinity!.Trim()}' is not known; use " +
-                $"'{ReviewReviewerSettings.CacheAffinityOff}' (the default), '{ReviewReviewerSettings.CacheAffinityPack}' or '{ReviewReviewerSettings.CacheAffinityRun}'.");
+                $"'{ReviewReviewerSettings.CacheAffinityPack}' (the default), '{ReviewReviewerSettings.CacheAffinityOff}' or '{ReviewReviewerSettings.CacheAffinityRun}'.");
         else if (affinity != ReviewReviewerSettings.CacheAffinityOff && !ReviewReviewerSettings.IsHeaderName(options.CacheAffinityHeader))
             problems.Add($"{ReviewReviewerSettings.SectionName}:CacheAffinityHeader '{options.CacheAffinityHeader?.Trim()}' is not a valid header name " +
                 $"(for example '{ReviewReviewerSettings.DefaultCacheAffinityHeader}').");

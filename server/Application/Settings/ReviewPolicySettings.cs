@@ -106,6 +106,15 @@ public sealed class ReviewPolicySettings
     public string RoutedGrouping { get; set; } = "split";
 
     /// <summary>
+    /// GitHub #210: whether checks with <c>status: shadow</c> run. On (the default, so new and learned checks are measured on live
+    /// traffic): a shadow check is selected like an active one, reviewed by reviewers of its own (its own groups, keyed
+    /// <c>shadow-&lt;group&gt;</c>, so the real review's packs, prompts and answers are unchanged), and its findings are recorded on
+    /// the run and in the trace only: never verified, stored, posted, or counted toward approval, blocking or a gate. Off: shadow
+    /// checks are not selected, as before. Settable per repo under <c>Repos</c> and by any policy layer (<c>shadowChecks</c>).
+    /// </summary>
+    public bool ShadowChecks { get; set; } = true;
+
+    /// <summary>
     /// GitHub #163: what a round reviews after the base moved (the author merged the base in, or rebased). <c>interdiff</c> (the
     /// default): only the files whose PR diff changed against the previous round's PR diff (compared by patch id, so hunk
     /// offsets and base context do not count) and files new to the PR; the whole change only when the previous round's diff
@@ -388,6 +397,7 @@ public sealed class ReviewPolicySettings
         policy.CostLayout = entry.CostLayout ?? CostLayout;
         policy.CostTurnsWarnAt = entry.CostTurnsWarnAt ?? CostTurnsWarnAt;
         policy.RoutedGrouping = entry.RoutedGrouping ?? RoutedGrouping;
+        policy.ShadowChecks = entry.ShadowChecks ?? ShadowChecks;
         policy.BaseMovedScope = entry.BaseMovedScope ?? BaseMovedScope;
         policy.CredentialProfile = entry.CredentialProfile ?? CredentialProfile;
         policy.RiskTiers = entry.RiskTiers ?? RiskTiers;
@@ -512,6 +522,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #153: <c>split</c>, <c>absorb</c> or <c>merge</c> for this repo (see the instance <c>RoutedGrouping</c>).</summary>
     public string? RoutedGrouping { get; set; }
+
+    /// <summary>GitHub #210: whether this repo's runs review shadow checks (see the instance <c>ShadowChecks</c>).</summary>
+    public bool? ShadowChecks { get; set; }
 
     /// <summary>GitHub #163: <c>interdiff</c> or <c>full</c> for this repo (see the instance <c>BaseMovedScope</c>).</summary>
     public string? BaseMovedScope { get; set; }
