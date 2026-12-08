@@ -1471,6 +1471,12 @@ what was not started. Reviews, `/health`, `/api/version`, the run list and dry r
 older image without review-only mode stays quiet too. `AntiphonMessaging__Enabled` works on any
 deployment; it defaults to `true`.
 
+**Metrics and logs.** Prometheus can scrape `GET /metrics` (the server's meters in Prometheus text;
+`Observability__Metrics__Prometheus__Enabled=false` turns it off). The OpenTelemetry console span
+exporter is off (`Observability__ConsoleExporter__Enabled`, default `false`), so stdout carries no
+span dumps. A request to an unknown server route is one information line with its method and path
+(GitHub #203).
+
 **The image on its own.** `docker build -t antiphon-server .` builds the server without the CLI; add
 `--build-arg INSTALL_CLAUDE_CODE=true` to include it. `docker-compose.yml` is the full Antiphon stack
 with a session runner, and it has no review settings.

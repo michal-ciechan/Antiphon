@@ -390,6 +390,8 @@ try
 
     // Health check endpoint (replaces simple /api/health from Story 1.1)
     app.MapHealthChecks("/health");
+    // GitHub #203: the Prometheus scrape endpoint for the server's meters (Observability:Metrics:Prometheus:Enabled, default on).
+    app.MapAntiphonMetrics();
     // CARD-0179 R3: git SHA identity. Kept off /health because SmokeTests pins that body as
     // the literal "Healthy".
     app.MapVersionEndpoints();
@@ -483,14 +485,15 @@ try
 
     // GitHub #180: an unmatched request under a prefix the server owns (/api, /hubs, ...) is a JSON 404 with code
     // route_not_found; only other paths fall back to the client. A wrong method on a mapped route has routing's 405
-    // endpoint, so it never gets here.
+    // endpoint, so it never gets here. /metrics is owned only while the Prometheus endpoint is on (#203).
+    var serverRoutePrefixes = app.Services.GetRequiredService<ServerRoutePrefixes>();
     app.Use(next => context =>
     {
         if (context.GetEndpoint() is not null)
             return next(context);
 
         var path = context.Request.Path;
-        if (ServerRoutePrefixes.Owns(path))
+        if (serverRoutePrefixes.Owns(path))
         {
             context.Response.Headers.CacheControl = "no-store";
             throw new RouteNotFoundException(context.Request.Method, path.Value ?? "/");

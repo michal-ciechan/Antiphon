@@ -764,7 +764,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 410,
+      "classes": 411,
       "reason": "allowlist"
     },
     {
@@ -3136,20 +3136,21 @@
     },
     {
       "path": "server/Application/Exceptions/NotFoundException.cs",
-      "classes": 45,
+      "classes": 46,
       "reason": "cap",
-      "owed": 20,
+      "owed": 21,
       "first": [
+        "DelegationCapabilityServiceUnitTests",
         "ExpectationStatusTests",
         "ExpectationWatchdogStatusUnitTests",
         "HostBudgetServiceTests",
         "MultiRunnerDirectoryTests",
         "PendingNoteWithholdTests",
         "Phase9LlmProviderStoreTests",
-        "Phase9WorkflowTemplateStoreTests",
-        "PhoneHomePendingInventoryTests"
+        "Phase9WorkflowTemplateStoreTests"
       ],
       "owedClasses": [
+        "DelegationCapabilityServiceUnitTests",
         "ExpectationStatusTests",
         "ExpectationWatchdogStatusUnitTests",
         "HostBudgetServiceTests",
@@ -19339,9 +19340,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Application/DelegateScriptRunner.cs",
-      "classes": 134,
+      "classes": 135,
       "reason": "cap",
-      "owed": 109,
+      "owed": 110,
       "first": [
         "NightlyVerificationContractTests",
         "QualificationSupervisorTests",
@@ -19413,6 +19414,7 @@
         "NightlyRunParityTests",
         "NightlySummaryWitnessTests",
         "NightlyVerificationContractTests",
+        "ObservabilityCompositionTests",
         "OrchestrationWatcherTests",
         "OrchestratorBundleOwnershipTests",
         "PgQpsTests",
@@ -23409,6 +23411,12 @@
       ]
     },
     {
+      "path": "docker-compose.review.yml",
+      "classes": [
+        "ObservabilityCompositionTests"
+      ]
+    },
+    {
       "path": "docker-compose.runner-grok.yml",
       "classes": [
         "CustodyNamespaceBootstrapTests",
@@ -25310,8 +25318,15 @@
         "ProjectCascadeForeignKeyTests",
         "RolePolicyInvalidValuesCreateTests",
         "RolePolicyToolBundleDispatchTests",
+        "RouteNotFoundLoggingTests",
         "StandingSpecialistRoutingHttpTests",
         "WorkspaceAdmissionContentionTests"
+      ]
+    },
+    {
+      "path": "server/Api/Middleware/ServerRoutePrefixes.cs",
+      "classes": [
+        "ObservabilityCompositionTests"
       ]
     },
     {
@@ -27312,7 +27327,6 @@
         "CardIdentifierResolutionTests",
         "CardReviewServiceUnitTests",
         "CascadeServiceUnitTests",
-        "DelegationCapabilityServiceUnitTests",
         "LlmProviderServiceUnitTests",
         "PhoneHomeImmediateSendTests",
         "PipelineResolutionUnitTests",
@@ -27320,6 +27334,7 @@
         "ProjectDeletionTests",
         "ReviewEvalServiceUnitTests",
         "ReviewPromptChangeServiceUnitTests",
+        "RouteNotFoundLoggingTests",
         "RunnerStateServiceUnitTests"
       ]
     },
@@ -27348,6 +27363,12 @@
         "RestartFailureClassificationTests",
         "SpecialistStartIntentTests",
         "StandingRestartEscalationTests"
+      ]
+    },
+    {
+      "path": "server/Application/Exceptions/RouteNotFoundException.cs",
+      "classes": [
+        "RouteNotFoundLoggingTests"
       ]
     },
     {
@@ -29438,6 +29459,7 @@
     {
       "path": "server/Application/Review/ReviewArtifactPruner.cs",
       "classes": [
+        "ObservabilityCompositionTests",
         "ReviewArtifactPrunerTests"
       ]
     },
@@ -38333,6 +38355,12 @@
       "path": "server/Composition/ExpectationWatchdogFactory.cs",
       "classes": [
         "ExpectationWatchdogJobTests"
+      ]
+    },
+    {
+      "path": "server/Composition/ObservabilityComposition.cs",
+      "classes": [
+        "ObservabilityCompositionTests"
       ]
     },
     {

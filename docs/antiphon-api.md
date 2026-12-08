@@ -49,8 +49,9 @@ every request reaches Kestrel as loopback (CARD-0653, CARD-0658).
 | Property casing | camelCase |
 | Enums | **names, not integers.** `JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false)` — `"High"`, not `2`. A numeric token is a 400, not a silent parse. |
 | Errors | RFC 9457 `application/problem+json` |
-| Unknown routes | 404 `route_not_found` under `/api`, `/hubs`, `/hangfire`, `/metrics` and `/health`; the client's `index.html` only for other paths ([below](#unknown-routes)) |
+| Unknown routes | 404 `route_not_found` under `/api`, `/hubs`, `/hangfire`, `/metrics` (while the Prometheus endpoint is on) and `/health`; the client's `index.html` only for other paths ([below](#unknown-routes)) |
 | Health | `GET /health` (includes a PostgreSQL check) |
+| Metrics | `GET /metrics`: Prometheus scrape of the server's meters (GitHub #203). `Observability:Metrics:Prometheus:Enabled` (default true) turns it off, and `/metrics` is then not a server prefix |
 | Real-time | SignalR at `/hubs/antiphon` |
 
 ### Error shape
@@ -87,6 +88,9 @@ found, **409** conflict (concurrency, or a refusal carrying a `code`), **422** v
 
 A request under a prefix the server owns (`/api`, `/hubs`, `/hangfire`, `/metrics`, `/health`) that
 matches no route is **404** `application/problem+json` with `Cache-Control: no-store` (GitHub #180).
+The server logs it as one information line, `No route {Method} {Path}: 404 route_not_found`, with no
+stack trace (GitHub #203). `/metrics` is owned only while the Prometheus endpoint is on
+(`Observability:Metrics:Prometheus:Enabled`, default true); with it off, `/metrics` paths fall back to the client.
 It used to be the client's `index.html` with 200, so a script that guessed a route had to sniff the
 body to learn it failed:
 
@@ -1605,6 +1609,7 @@ GET    /api/settings/templates/{id}/stages
 POST   /api/settings/providers/{id}/test
 GET/POST /api/settings/providers/{id}/model-routing   PUT|DELETE /api/settings/model-routing/{routingId}
 GET    /health                               liveness + PostgreSQL
+GET    /metrics                              Prometheus scrape of the server's meters (GitHub #203; Observability:Metrics:Prometheus:Enabled, default true)
 GET    /api/diagnostics/startup              bounded live startup timings, run identity and build SHA (CARD-1564)
 GET    /api/version                          build-time git SHA (CARD-0179) plus `capabilities` (CARD-0495 `land-v2`); /health stays the literal Healthy body
 POST   /api/diagnostics/bundle               Report-bug zip (application/zip); best-effort members + errors.txt

@@ -1810,19 +1810,8 @@ internal static class AntiphonComposition
             options.MimeTypes = ["application/json", "application/problem+json"];
         });
 
-        // OpenTelemetry tracing (NFR20)
-        builder.Services.AddOpenTelemetry()
-            .ConfigureResource(resource => resource.AddService("Antiphon"))
-            .WithTracing(tracing => tracing
-                .AddAspNetCoreInstrumentation()
-                .AddHttpClientInstrumentation()
-                // Existing request tracing is unchanged; live phase export is explicitly enabled.
-                .AddSource(builder.Configuration.GetValue<bool>("Observability:ExportEnabled") ? LiveTiming.SourceName : "Antiphon.Live.Disabled")
-                .AddConsoleExporter())
-            .WithMetrics(metrics => metrics.AddAntiphonResilienceMetrics())
-            .WithMetrics(metrics => metrics.AddMeter(DecisionChain.MeterName, ReviewKafkaEventPublisher.MeterName))
-            .WithMetrics(metrics => metrics.AddMeter(ReviewArtifactPruner.MeterName))
-            .WithMetrics(metrics => metrics.AddMeter(ReviewTraceOtlpExporter.MeterName));
+        // OpenTelemetry tracing and metrics (NFR20); the Prometheus scrape endpoint and the opt-in console span exporter (GitHub #203).
+        builder.AddAntiphonOpenTelemetry();
 
         return hangfirePostgres;
     }
