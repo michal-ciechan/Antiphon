@@ -25,8 +25,9 @@ public partial class ReviewEndToEndApiTests
     /// <c>Review:Learn:TargetBundle</c> naming the team bundle in a config repo, the proposal from that signal is written there with its scope
     /// (the repo) in the patch, and with <c>Review:Learn:Eval:BeforePullRequest</c> no pull request is opened yet. The A/B evaluates the
     /// candidate layer in place (the case's runs read the patch from the team bundle), keeps the table on the proposal, and only after it passes
-    /// opens the pull request on the config repo against the bundle's branch. Auto-merge is off by default, so a gate waits for a person, whose
-    /// approval merges it.
+    /// opens the pull request on the config repo against the bundle's branch. Auto-merge is on by default (owner steer 2026-12-08), but the
+    /// team layer turns it off (<c>Review:Layers:Teams:acme/platform:LearnAutoMerge false</c>), so a gate waits for a person, whose approval
+    /// merges it with a merge commit that says who approved it and why a person was needed.
     /// </summary>
     [Test]
     public async Task A_backfilled_reply_becomes_a_scoped_proposal_in_the_config_bundle_ab_tested_in_place_before_its_pull_request()
@@ -59,15 +60,17 @@ public partial class ReviewEndToEndApiTests
                 RepoBundle = true,
                 Teams = new(StringComparer.OrdinalIgnoreCase)
                 {
-                    ["acme/platform"] = new ReviewBundleSourceSettings { Repo = "acme/learn-config", Path = ".", Sha = LearnConfigSha },
+                    // GitHub #204: the team layer turns auto-merge off for the proposals written on it.
+                    ["acme/platform"] = new ReviewBundleSourceSettings { Repo = "acme/learn-config", Path = ".", Sha = LearnConfigSha, LearnAutoMerge = false },
                 },
                 RepoTeams = [new ReviewLayerRepoTeamSettings { Repos = ["acme/widgets"], Team = "acme/platform" }],
             };
+            // The defaults: the A/B gate on, before the pull request, auto-merge on (GitHub #204); no scheduled pass in this test.
             settings.Learn = new ReviewLearnSettings
             {
                 Chain = "completions-cheap",
+                IntervalMinutes = 0,
                 TargetBundle = new ReviewLearnTargetBundleSettings { Layer = "team", Repo = "acme/learn-config", Path = ".", Branch = "learn" },
-                Eval = new ReviewLearnEvalSettings { Enabled = true, BeforePullRequest = true },
             };
 
             // 1. A reply recorded before #190: a finding event on Antiphon's own thread with no classification and no learn signal.
@@ -123,13 +126,21 @@ public partial class ReviewEndToEndApiTests
             (target.Repo, draft.BaseRef).ShouldBe(("acme/learn-config", "learn"));
             draft.Files.Keys.ShouldBe([Field(proposal, "filePath")!]);
             draft.Body.ShouldContain("- **Scope:** written on the team layer for repos acme/widgets only");
+            draft.Body.ShouldContain("a person decides: auto-merge is off (Review:Layers:Teams:acme/platform:LearnAutoMerge)");
+            draft.Body.ShouldContain($"  - F1 by dana (wrong_direction) on ");
+            draft.Body.ShouldContain($"    > {LearnReply}");
             var opened = factory.Host.Opened(decided.GetProperty("pullRequestNumber").GetInt32());
-            opened.Read(p => p.Merges.Count).ShouldBe(0, "auto-merge is an explicit opt-in");
+            opened.Read(p => p.Merges.Count).ShouldBe(0, "the team layer turns auto-merge off");
             var gateId = Guid.Parse(Field(decided, "gateId")!);
             using var approved = await client.PostAsJsonAsync($"/api/review-gates/{gateId}/decision", new { decision = "Approve" });
             approved.StatusCode.ShouldBe(HttpStatusCode.OK, await approved.Content.ReadAsStringAsync());
             Field(await client.GetFromJsonAsync<JsonElement>($"/api/review-learn/proposals/{Field(proposal, "id")}"), "status").ShouldBe("merged");
             opened.Read(p => p.Merges.Count).ShouldBe(1);
+            var commit = opened.Read(p => p.MergeCommits.ShouldHaveSingleItem());
+            commit.Title.ShouldEndWith("; merged after ops approved its gate.");
+            commit.Message.ShouldStartWith("Decision: merged after ops approved the `LearnProposal` gate of learn proposal");
+            commit.Message.ShouldContain("(a person was needed: auto-merge is off (Review:Layers:Teams:acme/platform:LearnAutoMerge))");
+            commit.Message.ShouldContain("| Variant | Eval | Cases passed |");
         }
         finally
         {

@@ -13,7 +13,7 @@ namespace Antiphon.Tests.Review;
 /// <summary>
 /// GitHub #204: the pure parts of safe learn-loop enablement. A repo's target layer and bundle come from <c>Review:Learn:TargetLayer</c>,
 /// <c>TargetBundle</c> and the most specific <c>RepoTargets</c> entry; a proposal written above its signals' layer records their scope in
-/// its file, and a run reads a scoped file only in that scope; auto-merge is off by default and never applies to a proposal that touches a
+/// its file, and a run reads a scoped file only in that scope; auto-merge (on by default since 2026-12-08) never applies to a proposal that touches a
 /// locked or <c>requiresHuman</c> check, directly or indirectly; a proposal not yet in a pull request can be A/B tested in place; and the
 /// backfill reads an imported reply's comment id and body back from its event text.
 /// </summary>
@@ -38,8 +38,9 @@ public class ReviewLearnSafeEnablementTests
     public void The_target_layer_and_bundle_default_to_narrowest_and_a_repo_entry_overrides_them()
     {
         new ReviewLearnSettings().TargetFor("acme/widgets").ShouldBe(new ReviewLearnTarget("narrowest", null));
-        new ReviewLearnSettings().Eval.AutoMerge.ShouldBeFalse("auto-merge is an explicit opt-in");
-        new ReviewLearnSettings().Eval.BeforePullRequest.ShouldBeFalse();
+        // GitHub #204 (owner steer 2026-12-08): self-learning by default, which reverses this issue's first "auto-merge off by default".
+        new ReviewLearnSettings().Eval.AutoMerge.ShouldBeTrue("auto-merge is on by default since the owner steer of 2026-12-08");
+        new ReviewLearnSettings().Eval.BeforePullRequest.ShouldBeTrue();
 
         var bundle = new ReviewLearnTargetBundleSettings { Repo = "acme/review-config", Path = "teams/{team}", Branch = "learn" };
         var learn = new ReviewLearnSettings
@@ -139,9 +140,11 @@ public class ReviewLearnSafeEnablementTests
         ReviewLearnProposals.AutoMergeBlock(guards, before, after, "DEPLOY-1", "check:DEPLOY-1").ShouldBe("once merged, check DEPLOY-2 (requiresHuman) reads differently.");
 
         var proposal = new ReviewLearnProposal { AutoMergeBlock = "Auto-merge never applies: it changes check DEPLOY-2, which is requiresHuman." };
-        ReviewLearnMerges.AutoMergeRefusal(new ReviewLearnEvalSettings(), new ReviewLearnProposal())!.ShouldContain("AutoMerge is off");
-        ReviewLearnMerges.AutoMergeRefusal(new ReviewLearnEvalSettings { AutoMerge = true }, proposal).ShouldBe(proposal.AutoMergeBlock);
-        ReviewLearnMerges.AutoMergeRefusal(new ReviewLearnEvalSettings { AutoMerge = true }, new ReviewLearnProposal()).ShouldBeNull();
+        var off = new ReviewLearnSettings { Eval = new ReviewLearnEvalSettings { AutoMerge = false } }.For("acme/widgets", "repo", null, null);
+        var on = new ReviewLearnSettings().For("acme/widgets", "repo", null, null);
+        ReviewLearnMerges.AutoMergeRefusal(off, new ReviewLearnProposal())!.ShouldContain("auto-merge is off (Review:Learn:Eval:AutoMerge)");
+        ReviewLearnMerges.AutoMergeRefusal(on, proposal).ShouldBe(proposal.AutoMergeBlock);
+        ReviewLearnMerges.AutoMergeRefusal(on, new ReviewLearnProposal()).ShouldBeNull();
     }
 
     [Test]

@@ -199,6 +199,25 @@ public sealed class ReviewLayerSettings
             ?? Teams.FirstOrDefault(t => string.Equals(t.Key, DefaultTeam, StringComparison.OrdinalIgnoreCase)).Value;
     }
 
+    /// <summary>
+    /// GitHub #204 (owner steer 2026-12-08): a team's bundle entry and its key: the entry named by the team (<c>org/team</c>), by its slug, or
+    /// <see cref="DefaultTeam"/>; null when none.
+    /// </summary>
+    public (string Key, ReviewBundleSourceSettings Source)? TeamEntry(string? team)
+    {
+        if (string.IsNullOrWhiteSpace(team))
+            return null;
+        var slug = team.Contains('/') ? team[(team.IndexOf('/') + 1)..] : team;
+        foreach (var name in new[] { team, slug, DefaultTeam })
+        {
+            var entry = Teams.FirstOrDefault(t => string.Equals(t.Key, name, StringComparison.OrdinalIgnoreCase));
+            if (entry.Value is not null)
+                return (entry.Key, entry.Value);
+        }
+
+        return null;
+    }
+
     public bool IsConfigured => Org is not null || Teams.Count > 0 || Facets is not null || RepoBundle;
 
     public string EffectiveMergeChain => string.IsNullOrWhiteSpace(MergeChain) ? DefaultMergeChain : MergeChain.Trim();
@@ -409,9 +428,25 @@ public sealed class ReviewBundleSourceSettings
     /// <summary>GitHub #68 (owner steer 2026-12-08): this layer's re-merge changed-line limit (0: no limit), over <c>Review:Layers:MergeMaxDiffLines</c>; null: that one.</summary>
     public int? MergeMaxDiffLines { get; set; }
 
+    /// <summary>
+    /// GitHub #204 (owner steer 2026-12-08): the learn A/B gate (<c>Review:Learn:Eval:Enabled</c>) for proposals written on this layer; null:
+    /// the wider layer's or the instance's value.
+    /// </summary>
+    public bool? LearnEval { get; set; }
+
+    /// <summary>GitHub #204 (owner steer 2026-12-08): <c>Review:Learn:Eval:AutoMerge</c> for proposals written on this layer; null: the wider value.</summary>
+    public bool? LearnAutoMerge { get; set; }
+
+    /// <summary>GitHub #204 (owner steer 2026-12-08): <c>Review:Learn:Eval:BeforePullRequest</c> for proposals written on this layer; null: the wider value.</summary>
+    public bool? LearnBeforePullRequest { get; set; }
+
+    /// <summary>GitHub #204 (owner steer 2026-12-08): <c>Review:Learn:OpenPullRequests</c> for proposals written on this layer; null: the wider value.</summary>
+    public bool? LearnOpenPullRequests { get; set; }
+
     public ReviewBundleSourceSettings Clone() => new()
     {
         Host = Host, Repo = Repo, Path = Path, Sha = Sha, Ref = Ref, MergeChain = MergeChain, MergeMinConfidence = MergeMinConfidence,
-        MergeMaxDiffLines = MergeMaxDiffLines,
+        MergeMaxDiffLines = MergeMaxDiffLines, LearnEval = LearnEval, LearnAutoMerge = LearnAutoMerge, LearnBeforePullRequest = LearnBeforePullRequest,
+        LearnOpenPullRequests = LearnOpenPullRequests,
     };
 }

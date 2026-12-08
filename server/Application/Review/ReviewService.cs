@@ -2606,7 +2606,7 @@ public sealed class ReviewService(
         (tracked.Status, tracked.Decision, tracked.DecidedAt, tracked.DecidedBy, tracked.DecidedViaByoaKeyId) =
             (ReviewQueueItemStatus.Done, request.Decision, now, viewer.Login, viewer.ByoaKeyId);
         tracked.SteerPrompt = string.IsNullOrWhiteSpace(request.SteerPrompt) ? null : request.SteerPrompt.Trim();
-        await Learn.ReviewLearnMerges.DecideAsync(db, router, settings.Value.Learn ?? new ReviewLearnSettings(), tracked, request.Decision,
+        await Learn.ReviewLearnMerges.DecideAsync(db, router, settings.Value, tracked, request.Decision,
             viewer.Login, now, ct);
         await db.SaveChangesAsync(ct);
         await PublishAsync(gate.RunId, ct);

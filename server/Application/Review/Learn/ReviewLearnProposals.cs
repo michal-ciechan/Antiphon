@@ -4,6 +4,7 @@ using System.Text.Json;
 using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using YamlDotNet.Core;
@@ -417,6 +418,7 @@ public static class ReviewLearnProposals
                 && Enum.TryParse<ReviewSeverity>(p.Change, true, out var severity))
             {
                 var provenance = JsonSerializer.Deserialize<Dictionary<string, object?>>(p.ProvenanceJson ?? "{}") ?? [];
+                provenance.Remove(ReviewLearnJustification.RepliesKey);
                 provenance["learnProposal"] = p.Id.ToString();
                 files[p.FilePath!] = ChecksPatchText(merged, id, severity, provenance, out _);
             }
@@ -427,10 +429,18 @@ public static class ReviewLearnProposals
         return files;
     }
 
-    /// <summary>The pull request's body: per proposal the change and why, the evidence threads, the classifier's answers, the model and prompt version, the file; then the A/B result.</summary>
-    public static string PullRequestBody(string layerKind, string? layer, IReadOnlyList<ReviewLearnProposal> proposals)
+    /// <summary>
+    /// The pull request's body. GitHub #204 (owner steer 2026-12-08): enough to justify the change later without Antiphon: a summary line
+    /// first, then per proposal the change and its rationale, the layer and scope it is written to, the evidence threads with the quoted
+    /// replies, the classifier's answers (outcome, confidence, model), the model and prompt version, the cost, how it is merged (the
+    /// auto-merge rule and the switch that allows it, or why a person decides) and the patch; then the A/B table (baseline against candidate,
+    /// regressions and improvements per case). <paramref name="merge"/> says how each proposal is merged (null: the A/B decides).
+    /// </summary>
+    public static string PullRequestBody(string layerKind, string? layer, IReadOnlyList<ReviewLearnProposal> proposals,
+        Func<ReviewLearnProposal, string?>? merge = null, ReviewLearnEvalSettings? eval = null)
     {
         var body = new StringBuilder()
+            .AppendLine(ReviewLearnJustification.SummaryLine(layerKind, layer, proposals, null)).AppendLine()
             .AppendLine($"Review learn proposals for the {layerKind} layer (`{layer}`), made by Antiphon's learn workflow (GitHub #191) from what people "
                 + "said on its findings (learn signals, GitHub #190).").AppendLine();
         var n = 0;
@@ -439,12 +449,14 @@ public static class ReviewLearnProposals
             n++;
             body.AppendLine($"### {n}. {p.Summary ?? p.Kind}").AppendLine()
                 .AppendLine($"- **Change:** {p.Kind} on `{p.Target}`{(p.Anchor is { } anchor ? $" (section `{anchor}`)" : "")}, file `{p.FilePath}`")
-                .AppendLine($"- **Why:** {p.Why}");
+                .AppendLine($"- **Why:** {p.Why}")
+                .AppendLine($"- **Layer:** {ReviewLearnJustification.LayerText(p)}");
             // GitHub #204: a proposal written above its signals' layer says which runs read it.
             if (p.TargetLayer is not null && ReviewFileScope.Read(p.PatchText) is { IsEmpty: false } scope)
                 body.AppendLine($"- **Scope:** written on the {p.TargetLayer} layer for {scope.Describe()} only (the file's `scope:`)");
-            if (p.AutoMergeBlock is { } block)
-                body.AppendLine($"- **Merge:** {block}");
+            else
+                body.AppendLine($"- **Scope:** every run that reads this layer{(p.PathGlob is { } glob ? $", in `{glob}`" : "")}");
+            body.AppendLine($"- **Merge:** {merge?.Invoke(p) ?? p.AutoMergeBlock ?? "decided by the A/B (see below)"}");
             if (p.Repos.Count > 1)
                 body.AppendLine($"- **Promoted:** the same change was proposed in {string.Join(", ", p.Repos.Select(r => $"`{r}`"))}");
             body.AppendLine("- **Evidence threads:**");
@@ -452,8 +464,16 @@ public static class ReviewLearnProposals
                 body.AppendLine($"  - {thread}");
             if (p.SourceThreads.Count == 0)
                 body.AppendLine("  - (no thread link was recorded)");
-            if (p.ProvenanceJson is { } json && JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json) is { } provenance
-                && provenance.TryGetValue("classifier", out var answers) && answers.ValueKind == JsonValueKind.Array)
+            var provenance = p.ProvenanceJson is { } json ? JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json) : null;
+            if (provenance is not null && provenance.TryGetValue(ReviewLearnJustification.RepliesKey, out var replies) && replies.ValueKind == JsonValueKind.Array
+                && replies.GetArrayLength() > 0)
+            {
+                body.AppendLine("- **Replies (quoted):**");
+                foreach (var reply in replies.EnumerateArray())
+                    body.Append(ReviewLearnJustification.QuoteText(reply, "  "));
+            }
+
+            if (provenance is not null && provenance.TryGetValue("classifier", out var answers) && answers.ValueKind == JsonValueKind.Array)
             {
                 body.AppendLine("- **Classifier answers:**");
                 foreach (var answer in answers.EnumerateArray())
@@ -461,6 +481,7 @@ public static class ReviewLearnProposals
             }
 
             body.AppendLine($"- **Proposed by:** {p.Model ?? "(no model)"} via `{p.Chain}`, prompt `{p.PromptVersion}`; learn proposal `{p.Id}`")
+                .AppendLine($"- **Cost:** {ReviewLearnJustification.CostText(p, eval)}")
                 .AppendLine().AppendLine("```" + (p.FilePath?.EndsWith(".yaml", StringComparison.Ordinal) == true ? "yaml" : "markdown"))
                 .AppendLine((p.PatchText ?? "").TrimEnd()).AppendLine("```").AppendLine();
         }
@@ -468,6 +489,8 @@ public static class ReviewLearnProposals
         body.AppendLine("### A/B result").AppendLine();
         var results = proposals.Where(p => p.EvalResult is not null).Select(p => $"- `{p.Id.ToString("N")[..8]}`: {p.EvalResult}").ToList();
         body.AppendLine(results.Count == 0 ? AwaitingEvalText : string.Join("\n", results));
+        foreach (var table in proposals.Select(ReviewLearnEvals.TableOf).OfType<string>())
+            body.AppendLine().Append(table);
         return body.ToString().ReplaceLineEndings("\n");
     }
 }

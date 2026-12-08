@@ -834,6 +834,44 @@ justification in the PR and commit. Keep extra brakes (size limits and the like)
 overridable per layer."
 
 ---
+
+## 2026-12-08 - Learn loop: self-learning by default (scheduled pass, A/B and auto-merge on), justified in the PR and commit
+
+**Context:** GitHub #204 follow-up. The learn loop (#190 signals, #191 proposals, #192 A/B gate, #204 safe enablement) shipped
+with everything off: `Review:Learn:IntervalMinutes` 0, `Eval:Enabled` false, `Eval:BeforePullRequest` false and, as #204's "safe
+enablement", `Eval:AutoMerge` false "as an explicit opt-in", so a passing A/B still waited for a person.
+
+**What the agent did:** It made every step of the loop opt-in and documented a "Minimum safe setup" whose third step was "No merge
+without a person: leave `AutoMerge` at `false`".
+
+**Why the agent picked it:** Review configuration changed by a model without a person felt like the riskiest step, so it defaulted
+the brake on and asked operators to opt out of it; the A/B and its guards were treated as evidence for a person rather than as the
+decision itself.
+
+**What the owner preferred:** "I want the system to be self learning by default, without human intervention, just want the PR /
+commit reasoning to have enough info in it to justify in future." Asked whether the learn-loop defaults should change too, the owner
+chose: fully on by default (scheduled pass on, A/B on, auto-merge when the A/B shows no regression); guarded and `requiresHuman`
+checks still go to a person; full reasoning in the PRs; everything still switchable per instance, layer and repo. This reverses
+#204's "AutoMerge off by default" on purpose.
+
+**What changed:** Defaults: `IntervalMinutes` 60, `Eval:Enabled`, `Eval:BeforePullRequest` and `Eval:AutoMerge` true. The guards stay
+(locked and `requiresHuman` checks, regressions, low classifier confidence, the per-proposal and per-day cost caps). Every switch is
+overridable per layer (`Review:Layers:Org` / `Teams:<team>`: `LearnEval`, `LearnAutoMerge`, `LearnBeforePullRequest`,
+`LearnOpenPullRequests`) and per repo (`Review:Learn:RepoTargets`: `EvalEnabled`, `AutoMerge`, `BeforePullRequest`,
+`OpenPullRequests`). A missing prerequisite (no `Review:Layers`, no eval suites or golden suite, no code host that opens pull
+requests) skips the scheduled pass with one log line instead of failing. The learn pull request body and the merge commit start
+with a summary line and carry the source threads with the quoted replies, the classifier's answers, the kind and rationale, the
+layer and scope, the patch, the A/B table, the cost, and the rule that auto-merged it (`learn-ab-pass`) or why a person was needed.
+getting-started's "Minimum safe setup" became "Defaults and how to turn it off".
+
+**Principle (the agent's reading):** The same as the #68 re-merge steer the same day: a self-maintaining loop should act on its own
+evidence when its real guards pass, and record why, rather than stop for a person by default. Brakes are settings, not defaults.
+
+**Candidate guidance:** "When a feature can change its own configuration from evidence (A/B, guards, confidence), ship it on by
+default with the substantive guards on, every switch overridable per instance, layer and repo, a missing prerequisite as a logged
+skip rather than a failure, and the full justification in the PR body and merge commit."
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the

@@ -93,20 +93,7 @@ public sealed record ReviewLearnProposalDto(Guid Id, Guid LearnRunId, string Tri
     };
 
     /// <summary>GitHub #204: the A/B table of a scored proposal, as posted on a pull request; null before it is scored.</summary>
-    private static string? Table(ReviewLearnProposal p)
-    {
-        if (p.EvalJson is null)
-            return null;
-        try
-        {
-            return JsonSerializer.Deserialize<ReviewLearnEvalOutcome>(p.EvalJson, Execution.ReviewWalk.Json) is { Variants.Count: >= 2 } outcome
-                ? ReviewLearnEvals.Table(p, outcome) : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
+    private static string? Table(ReviewLearnProposal p) => ReviewLearnEvals.TableOf(p);
 }
 
 /// <summary>GitHub #191: one layer's pull request of a learn pass (or why it was not opened).</summary>
@@ -221,8 +208,10 @@ public sealed class ReviewLearnService(
         var effective = ReviewLearnProposals.Effective(signals).Where(s => !consumed.Contains(s.Id)).ToList();
         var groups = ReviewLearnProposals.Group(effective, learn.MinDismissals).Take(Math.Max(1, learn.MaxGroups)).ToList();
 
-        // GitHub #192: each classified signal read here creates or updates the eval case of its PR (the A/B gate replays it).
-        if (learn.Eval is { Enabled: true } && cases is not null)
+        // GitHub #192: each classified signal read here creates or updates the eval case of its PR (the A/B gate replays it). GitHub #204: the
+        // gate is on by default (per layer and repo too); without Review:EvalSuitesPath it is skipped, as if off.
+        var evalReady = ReviewLearnPrerequisites.EvalReady(settings.Value);
+        if (evalReady && learn.EvalEnabledAnywhere(settings.Value.Layers) && cases is not null)
         {
             try
             {
@@ -294,11 +283,14 @@ public sealed class ReviewLearnService(
             }
         }
 
-        // GitHub #204: with Review:Learn:Eval:BeforePullRequest the A/B runs first, in place; the pull request opens after it passes.
+        // GitHub #204: with Review:Learn:Eval:BeforePullRequest (the default since the owner steer of 2026-12-08) the A/B runs first, in
+        // place; the pull request opens after it passes. Each proposal reads its own switches (per layer and repo).
         var run8 = learnRunId.ToString("N")[..8];
-        var pullRequests = learn.OpenPullRequests && learn.Eval is not { Enabled: true, BeforePullRequest: true }
-            ? await ReviewLearnPullRequests.OpenAsync(router, learn, created.Where(p => p.Status == ReviewLearnStatuses.Proposed).ToList(),
-                $"antiphon/learn-{run8}", $"learn run {run8}", ReviewLearnStatuses.AwaitingEval, time.GetUtcNow().UtcDateTime, ct)
+        var atOnce = created.Where(p => p.Status == ReviewLearnStatuses.Proposed
+            && learn.For(p.Repo, ReviewLearnPullRequests.WrittenLayer(p), p.Team, settings.Value.Layers).OpensAtOnce(evalReady)).ToList();
+        var pullRequests = atOnce.Count > 0
+            ? await ReviewLearnPullRequests.OpenAsync(router, settings.Value, atOnce, $"antiphon/learn-{run8}", $"learn run {run8}", ReviewLearnStatuses.AwaitingEval,
+                time.GetUtcNow().UtcDateTime, ct)
             : [];
         await db.SaveChangesAsync(ct);
         return new ReviewLearnRunDto(learnRunId, trigger, effective.Count, groups.Count, created.Select(ReviewLearnProposalDto.From).ToList(), pullRequests,
@@ -474,6 +466,11 @@ public sealed class ReviewLearnService(
 
         proposal.FilePath = root.Length == 0 ? relative : $"{root}/{relative}";
         proposal.PatchText = text;
+        // GitHub #204 (owner steer 2026-12-08): the quoted replies, for the pull request and merge commit only (not the file's provenance).
+        var eventIds = signals.Select(s => s.FindingEventId).OfType<Guid>().Distinct().ToList();
+        var texts = eventIds.Count == 0 ? new Dictionary<Guid, string?>()
+            : await db.ReviewFindingEvents.AsNoTracking().Where(e => eventIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, e => e.Text, ct);
+        provenance[ReviewLearnJustification.RepliesKey] = ReviewLearnJustification.Replies(signals, texts);
         proposal.ProvenanceJson = ReviewLearnProposals.ProvenanceJson(provenance);
 
         // The layers as if the change were merged: the file in its layer's bundle (a repo bundle of its own when the repo has none yet).

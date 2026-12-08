@@ -135,6 +135,25 @@ public static class ReviewLearnEvals
         return text.ToString().ReplaceLineEndings("\n");
     }
 
+    /// <summary>GitHub #204: the stored A/B outcome of a scored proposal (<see cref="ReviewLearnProposal.EvalJson"/>); null before it is scored.</summary>
+    public static ReviewLearnEvalOutcome? OutcomeOf(ReviewLearnProposal p)
+    {
+        if (p.EvalJson is null)
+            return null;
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<ReviewLearnEvalOutcome>(p.EvalJson, Execution.ReviewWalk.Json) is { Variants.Count: >= 2 } outcome
+                ? outcome : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>GitHub #204: the A/B table of a scored proposal, as posted on its pull request; null before it is scored.</summary>
+    public static string? TableOf(ReviewLearnProposal p) => OutcomeOf(p) is { } outcome ? Table(p, outcome) : null;
+
     private static string State(string state, bool passed) => state == "scored" ? passed ? "passes" : "fails" : state;
 
     private static string Cell(string text) => text.Replace("|", "\\|", StringComparison.Ordinal).ReplaceLineEndings(" ");

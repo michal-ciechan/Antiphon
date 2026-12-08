@@ -1945,6 +1945,25 @@ only after a passing A/B or an approval. `POST /api/review-learn/backfill` class
 Not built yet: a client view of learn proposals and their tables (the API and the gate's reasons carry them); a severity change
 scoped to some repos of a shared layer.
 
+**Self-learning by default (GitHub #204 follow-up, owner steer 2026-12-08, built).** "I want the system to be self learning by default,
+without human intervention, just want the PR / commit reasoning to have enough info in it to justify in future." This reverses the
+first cut's "`AutoMerge` off by default". Defaults: `IntervalMinutes` 60, `Eval:Enabled`, `Eval:BeforePullRequest` and `Eval:AutoMerge`
+true. The guards stay: a locked or `requiresHuman` check (`autoMergeBlock`), a regression or a low classifier confidence, and the cost
+caps still send a proposal to a `LearnProposal` gate. Every switch resolves per proposal (`ReviewLearnSettings.For`): the instance,
+then the bundle entry of the layer it is written on (`Review:Layers:Org`, then `Teams:<team>`: `LearnEval`, `LearnAutoMerge`,
+`LearnBeforePullRequest`, `LearnOpenPullRequests`), then the repo's `RepoTargets` entries (`EvalEnabled`, `AutoMerge`,
+`BeforePullRequest`, `OpenPullRequests`, broadest first); each switch carries the key that decided it. Prerequisites
+(`ReviewLearnPrerequisites`): the scheduled pass needs `Review:Layers`; with the A/B on, `Review:EvalSuitesPath` and the golden suite
+folder; with pull requests on, a configured code host that can open them (`CodeHostRouter.PullRequestProblem`). A missing one skips
+the pass and is logged once (at startup, and when the set changes); it never fails. On request, without `EvalSuitesPath` the A/B is
+skipped as if off. Justification (`ReviewLearnJustification`, the summary-first format of the #68 re-merge): the pull request body
+and the merge commit (`ICodeHost.MergeAsync` with a `CodeHostMergeCommit`) start with a summary line, then per proposal the kind and
+rationale, the layer and scope, the merge plan (rule `learn-ab-pass` by `antiphon:learn-ab` and the switch that allowed it, or why a
+person decides), the evidence threads with the quoted replies (kept in the proposal's provenance under `replies`, not in the file it
+writes), the classifier's answers, the model and prompt version, the cost and caps, the patch and the full A/B table; the commit adds
+the decision (rule, or who approved and why a person was needed), also stored in the provenance as `merge`. Not built: per-layer
+switches in a bundle's `layer.yaml` (only the instance's bundle entries); facet layers (learn proposals are never written there).
+
 The learn loop (#189) now runs end to end: reply, signal, proposal and its pull request, case, A/B, merge or gate, provenance
 (`ReviewEndToEndApiTests.A_wrong_direction_reply_becomes_a_case_whose_ab_merges_its_proposal_and_a_patch_that_drops_a_golden_must_find_is_gated`).
 
