@@ -49,9 +49,9 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
-    [Arguments("nested")]
-    [Arguments("tests/X/bin-row/artifacts/obj/Antiphon.Server.Git")]
-    public async Task C2126_Release_preserves_split_bare_repository(string relativePath, CancellationToken ct)
+    [Arguments("nested", false)]
+    [Arguments("tests/X/bin-row/artifacts/obj/Antiphon.Server.Git", true)]
+    public async Task C2126_Release_preserves_split_bare_repository(string relativePath, bool cold, CancellationToken ct)
     {
         using var scratch = Create();
         var trackedHead = relativePath + "/HEAD";
@@ -77,6 +77,13 @@ public sealed class C0824WorkspaceSlotResetTests
         Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").Split('\0')
             .ShouldContain(entry => entry.StartsWith("!! ", StringComparison.Ordinal) &&
                 entry.EndsWith('/') && objects.StartsWith(entry.Substring(3), StringComparison.Ordinal));
+        if (cold)
+        {
+            // The tracked HEAD splits status below obj/. A pending cold reset selects the ignored object store.
+            var reset = await pool.ColdResetAsync(new PhoneHomeWorkspaceSlotColdResetRequest(
+                Guid.NewGuid(), [lease.SlotId], false, "c2368", "exercise custody below obj"), ct);
+            reset.Slots.ShouldHaveSingleItem().Outcome.ShouldBe("pending");
+        }
 
         var outcome = await Release(pool, lease, TaskA);
 
