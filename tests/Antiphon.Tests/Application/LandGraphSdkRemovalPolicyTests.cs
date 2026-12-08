@@ -29,6 +29,36 @@ public sealed partial class LandGraphEvaluationTests
         }
     }
 
+    // CARD-2368 (Review cbbb803b blocker 2): the SDK writes the reference copy to $(RefAssembliesFolderName) under the
+    // build and publish directories, so a tracked assignment is pinned to the one reviewed leaf. A parent-relative or
+    // other value refuses.
+    [Test]
+    [Arguments("compilation-references", 0)]
+    [Arguments(@"..\x", 1)]
+    [Arguments("../x", 1)]
+    [Arguments("refs", 1)]
+    [Arguments("$(Configuration)", 1)]
+    public async Task C2368_RefAssembliesFolderNameAdmitsOnlyTheReviewedLeaf(string folder, int expectedExit)
+    {
+        const string targets = "Directory.Build.targets";
+        await using var repo = await AuditRepo.CreateAsync(new()
+        {
+            ["App/App.csproj"] = SdkProject(""),
+            [targets] = $"<Project><PropertyGroup Condition=\"'$(AntiphonCheckpointBuild)' == 'true'\"><RefAssembliesFolderName>{folder}</RefAssembliesFolderName></PropertyGroup></Project>",
+        });
+        var manifest = repo.Full("precheck-manifest.txt");
+
+        var run = await RunPrecheckAsync(repo.Root, "-Update", manifest);
+
+        run.ExitCode.ShouldBe(expectedExit, run.Text);
+        File.Exists(manifest).ShouldBe(expectedExit == 0, run.Text);
+        if (expectedExit != 0)
+        {
+            run.Text.ShouldContain("definition file sets a pinned property to a value the audit does not allow");
+            run.Text.ShouldContain($"{targets} RefAssembliesFolderName");
+        }
+    }
+
     [Test]
     [Arguments("_SourceItemsToCopyToOutputDirectory")]
     [Arguments("_SourceItemsToCopyToOutputDirectoryAlways")]
