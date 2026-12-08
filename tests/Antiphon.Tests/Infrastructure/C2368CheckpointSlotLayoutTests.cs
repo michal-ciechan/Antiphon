@@ -214,14 +214,14 @@ public sealed class C2368CheckpointSlotLayoutTests
             const string project = "App";
             Directory.CreateDirectory(Path.Combine(root, project));
             var source = new SourceObservation(new string('a', 40), 0, "c2368-fingerprint", DateTimeOffset.UtcNow, "known");
-            CheckpointBuildBinding Binding(out BuildConfinement.OutputLayout layout)
+            CheckpointBuildBinding Produce(out BuildConfinement.OutputLayout layout)
             {
                 var arguments = BuildStep.PropertyArguments([new(Folder, CopyLeaf)], isWindows: false, repositoryRoot: root).ToList();
                 layout = BuildStep.AppendSharedLayout(arguments, root, project, "bin-x/");
                 return CheckpointBuildBinding.Expected(root, project, "bin-x/", arguments, source);
             }
-            CheckpointBuildBinding Binding() => Binding(out _);
-            var produced = Binding(out var owned);
+            CheckpointBuildBinding Binding() => Produce(out _);
+            var produced = Produce(out var owned);
             SafeWrite.Require(SafeWrite.CreateFreshDirectory(owned.Owned, SafeWrite.Under(root)));
             produced.Write().ShouldBeNull("the producer stamp is written");
             string? Recorded() => (string?)System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(produced.PathName))!["refFolderDefault"];
