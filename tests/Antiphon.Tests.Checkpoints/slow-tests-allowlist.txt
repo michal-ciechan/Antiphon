@@ -22,3 +22,5 @@ Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests
 Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests
 # CARD-1734: cold native builds execute the shipped child-build target through both checkpoint entry points.
 Antiphon.Tests.Checkpoints.CheckpointColdBuildTests
+# CARD-2378: three serial real SDK builds (A, warm B, fresh B) and three probe launches; Linux prototype ~35 s of builds. Provisional 120 s Linux / 180 s Windows inner deadline.
+Antiphon.Tests.Checkpoints.CheckpointCrossShaParityTests

@@ -1,0 +1,238 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Antiphon.Checkpoints;
+using Antiphon.Tests.TestHelpers;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Checkpoints;
+
+// CARD-2378 CP-1 (V-1, V-2, R-1, R-2): does a warm build at B, in the one stable root that already holds A's output,
+// earn the same verdict as an independent fresh build of B? A matching B binding stamp alone must never certify it.
+// The decisive assertions are named after the guards in C2378Guard; SourceLanding Mutation binds PC-1..PC-10 to them.
+// Portable: the same case runs on native Linux (CP-1, Linux rc companion) and in the Windows Full checkpoints suite.
+[Category("Integration")]
+[Category("Slow")]
+[ParallelLimiter<CheckpointToolSpawnLimit>]
+public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
+{
+    private static readonly string[] InvalidWitnessGuards =
+    [
+        C2378Guard.SourceBinding, C2378Guard.IndependentOracle, C2378Guard.CaseRoster,
+        C2378Guard.LoadedAssemblyOrigin, C2378Guard.OutputOwnership,
+    ];
+
+    [Test]
+    [Timeout(240_000)]
+    public async Task C2378_Warm_candidate_agrees_with_the_fresh_oracle(CancellationToken cancellationToken)
+    {
+        var watch = Stopwatch.StartNew();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(OperatingSystem.IsWindows() ? 180 : 120));
+        var fixture = new CheckpointCrossShaParityFixture(TempDir());
+        var record = fixture.Record;
+        record["protocol"] = "c2378-parity/1";
+        record["attempt"] = Guid.NewGuid().ToString("N");
+        record["test"] = nameof(CheckpointCrossShaParityTests) + "." + nameof(C2378_Warm_candidate_agrees_with_the_fresh_oracle);
+        record["os"] = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : "other";
+        record["runtime"] = System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
+        record["completed"] = false;
+        try
+        {
+            await Task.Run(() => Witness(fixture, deadline.Token), deadline.Token);
+            record["completed"] = true;
+        }
+        finally
+        {
+            record["elapsedMs"] = watch.ElapsedMilliseconds;
+            record["children"] = fixture.Children;
+            record["phases"] = fixture.Phases;
+            record["disk"] = fixture.Disk;
+            // Exactly one structured record per witness execution, joined to this TRX case by attempt id.
+            Console.WriteLine("C2378_PARITY " + JsonSerializer.Serialize(record));
+        }
+    }
+
+    private static void Witness(CheckpointCrossShaParityFixture fixture, CancellationToken token)
+    {
+        var record = fixture.Record;
+        fixture.CreateRepository();
+        record["fixture"] = new Dictionary<string, object?>
+        {
+            ["commitA"] = fixture.ObservedCommitA, ["treeA"] = fixture.ObservedTreeA,
+            ["commitB"] = fixture.ObservedCommitB, ["treeB"] = fixture.ObservedTreeB,
+            ["entryKey"] = fixture.EntryKey, ["recipeKey"] = fixture.RecipeKey,
+        };
+        new[] { fixture.ObservedCommitA, fixture.ObservedTreeA, fixture.ObservedCommitB, fixture.ObservedTreeB }.ShouldBe(
+            new[] { CheckpointCrossShaParityFixture.CommitA, CheckpointCrossShaParityFixture.TreeA,
+             CheckpointCrossShaParityFixture.CommitB, CheckpointCrossShaParityFixture.TreeB },
+            "fixture-ids: the committed fixture literals no longer produce the pinned object IDs");
+        fixture.IgnoresCandidateRoot().ShouldBeTrue("fixture-ignore: Git must report the stable root under its ignored bin/ candidate");
+        fixture.ResolveSdk(token);
+        record["sdk"] = fixture.SdkVersion;
+        record["dotnet"] = fixture.Dotnet;
+        fixture.PlantSentinels();
+        fixture.MeasureDisk("before-seed");
+
+        // Seed: A, cold, in the reserved stable root.
+        var seedIdentity = CheckpointCrossShaParityFixture.ReserveRoot(fixture.CandidateRoot);
+        var seedA = Leg(fixture, "seed-A", CheckpointCrossShaParityFixture.CommitA, "seed", fixture.CandidateRoot, seedIdentity,
+            emptyBefore: true, seedObserved: false, token);
+        fixture.MeasureDisk("after-A");
+
+        // Same physical checkout moves to B. The warm root must still hold A's graph before B builds into it.
+        fixture.CheckoutB();
+        var runtime = CheckpointCrossShaParityFixture.RuntimeDirectoryOf(fixture.CandidateRoot);
+        var continuity = new Dictionary<string, bool>
+        {
+            ["identity"] = CheckpointCrossShaParityFixture.RootIdentity(fixture.CandidateRoot) == seedIdentity,
+            ["seed-lib"] = CheckpointCrossShaParityFixture.RuntimeInventory(runtime).FirstOrDefault(f => f.Path == ParityComparator.LibFile)?.Sha256
+                == seedA.Digest(ParityComparator.LibFile),
+            ["seed-legacy"] = File.Exists(Path.Combine(runtime, ParityComparator.LegacyFile)),
+            ["app-assets"] = File.Exists(Path.Combine(fixture.CandidateRoot, "obj", "Parity.App", "project.assets.json")),
+            ["lib-assets"] = File.Exists(Path.Combine(fixture.CandidateRoot, "obj", "Parity.Lib", "project.assets.json")),
+        };
+        record["continuity"] = continuity;
+        continuity.Where(p => !p.Value).Select(p => p.Key).ShouldBeEmpty("candidate-continuity: the warm root lost A's graph before B");
+        fixture.MeasureDisk("before-warm-B");
+        var warmB = Leg(fixture, "warm-B", CheckpointCrossShaParityFixture.CommitB, "continuation", fixture.CandidateRoot, seedIdentity,
+            emptyBefore: false, seedObserved: true, token);
+        fixture.MeasureDisk("after-warm-B");
+
+        // Independent reference: B, fresh, in a never-used isolated root.
+        var oracleParent = Path.GetDirectoryName(fixture.OracleRoot)!;
+        var oracleUnused = !Directory.Exists(oracleParent);
+        var oracleIdentity = CheckpointCrossShaParityFixture.ReserveRoot(fixture.OracleRoot);
+        var freshB = Leg(fixture, "fresh-B", CheckpointCrossShaParityFixture.CommitB, "fresh", fixture.OracleRoot, oracleIdentity,
+            emptyBefore: oracleUnused, seedObserved: false, token);
+        fixture.MeasureDisk("after-fresh-B");
+        record["legs"] = new[] { seedA, warmB, freshB }.Select(Describe).ToArray();
+
+        // Reachable controls and custody, observed directly from the real legs.
+        new[] { seedA.BuildExit, warmB.BuildExit, freshB.BuildExit }.ShouldBe(new[] { 0, 0, 0 }, "build-exit");
+        fixture.ChangedSentinels().ShouldBeEmpty("native-sentinels: a build or host wrote a project-local bin/obj or the neighbour");
+        foreach (var native in new[] { "App/bin", "App/obj", "Lib/bin", "Lib/obj", "bin/c2378-neighbor" })
+            Directory.EnumerateFileSystemEntries(Path.Combine(fixture.Repo, native.Replace('/', Path.DirectorySeparatorChar)))
+                .Select(p => Path.GetFileName(p)!).ToArray().ShouldBe(new[] { "c2378-sentinel.txt" }, "unowned-writes: " + native);
+        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(fixture.CandidateRoot)!).Select(p => Path.GetFileName(p)!).ToArray()
+            .ShouldBe(new[] { fixture.RecipeKey }, "single-recipe-root: no SHA-keyed sibling of the stable root");
+
+        // Matching B binding metadata in a fixture-local evidence directory: the existing exact-source check.
+        var binding = CheckpointBuildBinding.Expected(fixture.Repo, CheckpointCrossShaParityFixture.EntryProject,
+            "../bin/c2378-evidence/", fixture.BuildProperties(fixture.CandidateRoot), warmB.BuildStart);
+        Directory.CreateDirectory(binding.OutputPath);
+        File.WriteAllText(binding.PathName, JsonSerializer.Serialize(binding, CheckpointApp.Json));
+        var verdict = binding.Check();
+        record["binding"] = verdict;
+        verdict.ShouldBe("verified", "binding-check: the B stamp must match for the stale control to mean anything");
+
+        // R-1 / V-1: exact B binding metadata paired with A's actual runtime result and bytes.
+        var aAsB = seedA with
+        {
+            Role = "A-as-B", ExpectedCommit = warmB.ExpectedCommit, Lineage = "continuation", SeedObservedBeforeBuild = true,
+            BuildStart = warmB.BuildStart, BuildEnd = warmB.BuildEnd, ProbeStart = warmB.ProbeStart, ProbeEnd = warmB.ProbeEnd,
+        };
+        var stale = ParityComparator.Evaluate(seedA, aAsB, freshB, verdict);
+        record["staleControl"] = stale.Describe();
+        stale.Guards.ToArray().ShouldBe(new[] { C2378Guard.CaseOutcome, C2378Guard.RuntimeBytes, C2378Guard.RuntimePaths },
+            "stale-binding: a verified B stamp over A's executed result and bytes must be rejected: " + stale.Describe());
+        stale.Status.ShouldBe(C2378Status.Held, "parity-status: a rejected comparison must hold adoption: " + stale.Describe());
+
+        // G-9 calibration: A and fresh B are different executables at all.
+        var calibration = ParityComparator.Calibrate(seedA, freshB);
+        calibration.ShouldBeEmpty("calibration: " + string.Join("; ", calibration));
+        var aLibAsB = seedA with { Runtime = Replace(seedA.Runtime, ParityComparator.LibFile, freshB.Digest(ParityComparator.LibFile)!) };
+        ParityComparator.Calibrate(aLibAsB, freshB).Select(m => m.Guard).Distinct().ToArray().ShouldBe(new[] { C2378Guard.DistinctFixtureBytes },
+            "distinct-fixture-bytes: equal Lib digests must fail calibration");
+
+        // Known-good comparator control: the reference against itself (facts only), then a valid independent pair.
+        ParityComparator.CompareArtifacts(freshB, freshB).Status.ShouldBe(C2378Status.Equal, "known-good: reference facts against themselves");
+        var warmCase = warmB.Cases.Single();
+        var knownGood = warmB with
+        {
+            Cases = [.. freshB.Cases.Select(c => c with { AppPath = warmCase.AppPath, LibPath = warmCase.LibPath })],
+            ProbeExit = freshB.ProbeExit, MalformedCaseLines = [], Runtime = freshB.Runtime,
+        };
+        var good = ParityComparator.Evaluate(seedA, knownGood, freshB, verdict);
+        good.Mismatches.ShouldBeEmpty("known-good: a valid independent B pair must be accepted: " + good.Describe());
+        good.Status.ShouldBe(C2378Status.Equal, "known-good");
+
+        // R-2: isolated one-field controls, each from the valid pair, each rejected by exactly its own guard.
+        var good0 = knownGood.Cases.Single();
+        Control(C2378Guard.SourceBinding, knownGood with
+        {
+            BuildStart = seedA.BuildStart, BuildEnd = seedA.BuildEnd, ProbeStart = seedA.ProbeStart, ProbeEnd = seedA.ProbeEnd,
+        });
+        Control(C2378Guard.SourceBinding, knownGood with { BuildEnd = knownGood.BuildEnd with { Fingerprint = new string('0', 64) } });
+        Control(C2378Guard.IndependentOracle, knownGood, freshB with { RootIdentity = knownGood.RootIdentity });
+        Control(C2378Guard.CaseRoster, knownGood with { Cases = [good0, good0] });
+        Control(C2378Guard.CaseOutcome, knownGood with { Cases = [good0 with { Outcome = "failed", Value = 1 }], ProbeExit = 23 });
+        Control(C2378Guard.RuntimeBytes, knownGood with
+        {
+            Runtime = Replace(knownGood.Runtime, ParityComparator.LibFile, seedA.Digest(ParityComparator.LibFile)!),
+        });
+        Control(C2378Guard.RuntimePaths, knownGood with
+        {
+            Runtime = [.. knownGood.Runtime, seedA.Runtime.Single(f => f.Path == ParityComparator.LegacyFile)],
+        });
+        var owned = knownGood.PostHost.Keys.Order(StringComparer.Ordinal).First(k => k.EndsWith(ParityComparator.LibFile, StringComparison.Ordinal));
+        Control(C2378Guard.OutputOwnership, knownGood with
+        {
+            PostHost = knownGood.PostHost.ToDictionary(p => p.Key, p => p.Key == owned ? new string('f', 64) : p.Value, StringComparer.Ordinal),
+        });
+        Control(C2378Guard.LoadedAssemblyOrigin, knownGood with { Cases = [good0 with { LibPath = freshB.Cases.Single().LibPath }] });
+
+        // V-2: the real warm pair, through the same verdict. Invalid observations fail the witness; a real
+        // byte or result difference is reported as held with its diff.
+        var real = ParityComparator.Evaluate(seedA, warmB, freshB, verdict);
+        record["parity"] = real.Status;
+        record["mismatches"] = real.Mismatches.Select(m => m.ToString()).ToArray();
+        record["restoreAudit"] = fixture.RestoreAudit();
+        real.Guards.Intersect(InvalidWitnessGuards).ShouldBeEmpty("witness-validity: " + real.Describe());
+        real.Status.ShouldBeOneOf(new[] { C2378Status.Equal, C2378Status.Held }, "parity-status");
+        Console.WriteLine("C2378 real warm pair: " + real.Describe());
+
+        void Control(string guard, ParityLeg candidate, ParityLeg? reference = null)
+        {
+            var comparison = ParityComparator.Evaluate(seedA, candidate, reference ?? freshB, verdict);
+            comparison.Guards.ToArray().ShouldBe(new[] { guard }, guard + ": the isolated control must be rejected by exactly this guard: " + comparison.Describe());
+        }
+    }
+
+    private static ParityLeg Leg(CheckpointCrossShaParityFixture fixture, string role, string commit, string lineage, string root,
+        string identity, bool emptyBefore, bool seedObserved, CancellationToken token)
+    {
+        var buildStart = fixture.CaptureSource();
+        var build = fixture.Build("build-" + role, root, token);
+        var buildEnd = fixture.CaptureSource();
+        if (build.Exit != 0)
+            Console.WriteLine("C2378 build " + role + " exit " + build.Exit + "\n" + build.Stdout + build.Stderr);
+        var runtimeDirectory = CheckpointCrossShaParityFixture.RuntimeDirectoryOf(root);
+        var asBuilt = CheckpointCrossShaParityFixture.Snapshot(root);
+        var runtime = CheckpointCrossShaParityFixture.RuntimeInventory(runtimeDirectory);
+        var probeStart = fixture.CaptureSource();
+        var (probe, cases, malformed) = fixture.Probe("probe-" + role, root, token);
+        var probeEnd = fixture.CaptureSource();
+        var postHost = CheckpointCrossShaParityFixture.Snapshot(root);
+        return new ParityLeg
+        {
+            Role = role, ExpectedCommit = commit, Lineage = lineage, RootPath = root, RootIdentity = identity,
+            RootEmptyBeforeBuild = emptyBefore, SeedObservedBeforeBuild = seedObserved,
+            BuildStart = buildStart, BuildEnd = buildEnd, ProbeStart = probeStart, ProbeEnd = probeEnd,
+            BuildExit = build.Exit, ProbeExit = probe.Exit, RuntimeDirectory = runtimeDirectory,
+            Cases = cases, MalformedCaseLines = malformed, Runtime = runtime, AsBuilt = asBuilt, PostHost = postHost,
+        };
+    }
+
+    private static IReadOnlyList<ParityFile> Replace(IReadOnlyList<ParityFile> files, string path, string digest) =>
+        [.. files.Select(f => f.Path == path ? f with { Sha256 = digest } : f)];
+
+    private static Dictionary<string, object?> Describe(ParityLeg leg) => new()
+    {
+        ["role"] = leg.Role, ["commit"] = leg.BuildStart.Commit, ["fingerprint"] = leg.BuildStart.Fingerprint,
+        ["fingerprintEnd"] = leg.ProbeEnd.Fingerprint, ["buildExit"] = leg.BuildExit, ["probeExit"] = leg.ProbeExit,
+        ["root"] = leg.RootPath, ["cases"] = leg.Cases, ["malformed"] = leg.MalformedCaseLines,
+        ["runtime"] = leg.Runtime.ToDictionary(f => f.Path, f => f.Sha256),
+        ["rootFiles"] = leg.AsBuilt.Count,
+    };
+}
