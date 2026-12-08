@@ -1,6 +1,6 @@
 import { notifications } from '@mantine/notifications'
 import { ApiError, getApiErrorMessage } from '../../api/client'
-import type { ReviewCodeHostErrorCode } from '../../api/reviewEngine'
+import type { ReviewCodeHostErrorCode, ReviewRunExistsForHeadProblem } from '../../api/reviewEngine'
 import { ReviewProblemText } from './components/ReviewProblem'
 
 /** A review API failure as the UI shows it: the Problem Details `detail`, its `code` and the status. */
@@ -27,6 +27,20 @@ export function reviewProblem(error: unknown, fallback: string): ReviewProblem {
     code,
     status: error instanceof ApiError ? error.status : null,
     hint: code && code in CODE_HOST_HINTS ? CODE_HOST_HINTS[code as ReviewCodeHostErrorCode] : null,
+  }
+}
+
+/** GitHub #209: the earlier run a 409 `review_run_exists_for_head` names, or null for any other failure. */
+export function runExistsForHead(error: unknown): ReviewRunExistsForHeadProblem | null {
+  if (!(error instanceof ApiError) || error.status !== 409 || !error.body || typeof error.body !== 'object') return null
+  const body = error.body as Record<string, unknown>
+  if (body.code !== 'review_run_exists_for_head' || typeof body.existingRunId !== 'string') return null
+  return {
+    existingRunId: body.existingRunId,
+    existingStatus: body.existingStatus as ReviewRunExistsForHeadProblem['existingStatus'],
+    existingDryRun: body.existingDryRun === true,
+    existingOutcome: typeof body.existingOutcome === 'string' ? body.existingOutcome : '',
+    headSha: typeof body.headSha === 'string' ? body.headSha : '',
   }
 }
 

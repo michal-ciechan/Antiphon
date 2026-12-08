@@ -255,6 +255,29 @@ public sealed class ReviewService(
         if (openKey is not null && await FindOpenRunAsync(openKey, openNumber!.Value, ct) is { } open)
             return await GetRunDetailAsync(open, ct, existing: true);
 
+        // GitHub #209: a run of the same repo, PR and head that is open or finished with a posted outcome (a published dry run counts; for a
+        // dry run, any earlier dry run) blocks a second one unless the request says newRun. A trigger (polling, Kafka, a schedule, a layer
+        // re-merge) gets that run back with existing: true; a person or a comment command gets 409 naming it. Eval case runs repeat by design.
+        if (request.PrNumber is { } prNumber && !request.NewRun && evalLabel is null && pr.HeadSha.Length > 0
+            && ReviewHeadRunRule.Blocking(await ReviewHeadRunQueries.RunsAtHeadAsync(db, request.Host, repo, pr.Repository?.Key, prNumber, pr.HeadSha, ct),
+                dryRun) is { } earlier)
+        {
+            if (triggerSource is "polling" or "kafka" or "schedule" || trigger == Layers.ReviewLayerMergeReviewer.Trigger)
+                return await GetRunDetailAsync(earlier.Id, ct, existing: true);
+            var outcome = ReviewHeadRunRule.Outcome(earlier);
+            throw new ConflictException(
+                $"Review run {earlier.Id:D} already ran on {repo} #{prNumber} at head {ReviewIntake.Short(pr.HeadSha)} ({outcome}). "
+                + "Start a new run anyway with newRun: true.", ReviewHeadRunRule.ErrorCode,
+                new Dictionary<string, object?>
+                {
+                    ["existingRunId"] = earlier.Id,
+                    ["existingStatus"] = earlier.Status.ToString(),
+                    ["existingDryRun"] = earlier.DryRun,
+                    ["existingOutcome"] = outcome,
+                    ["headSha"] = pr.HeadSha,
+                });
+        }
+
         var now = Now();
         var local = request.Host == ReviewHost.Local;
         // GitHub #174: the layer bundles (org, team, facets, the repo's at the base SHA, an eval variant's candidates), resolved now
@@ -1099,12 +1122,25 @@ public sealed class ReviewService(
             }
 
             var recorded = publishable.Approval!;
-            await WriteCodeHostAsync(async () =>
+            // GitHub #209: a head the bot already approved (a live run, another published dry run) is not approved twice; the dry run
+            // records which run approved it instead, and counts its approval as published.
+            var existing = await ReadIntakeAsync(() => binding.Host.FindApprovalAsync(binding.Target, sha, ct));
+            if (existing is not null)
             {
-                await binding.Host.ApproveAsync(binding.Target, sha, recorded.Body ?? "", ct);
-                return true;
-            });
-            RecordPublished(run, DryRunPublishedApproval, sha, "published the approval", null);
+                var byRun = await ReviewHeadRunQueries.ApprovedAtHeadAsync(db, run.Subject.Host, run.Subject.Repo, run.Subject.ProviderRepositoryKey,
+                    run.Subject.PrNumber!.Value, sha, run.Id, ct);
+                RecordPublished(run, DryRunPublishedApproval, sha, ReviewDecideSteps.AlreadyApproved(sha, byRun, existing) + "; no second approval posted",
+                    existing.Url);
+            }
+            else
+            {
+                await WriteCodeHostAsync(async () =>
+                {
+                    await binding.Host.ApproveAsync(binding.Target, sha, recorded.Body ?? "", ct);
+                    return true;
+                });
+                RecordPublished(run, DryRunPublishedApproval, sha, "published the approval", null);
+            }
             await db.SaveChangesAsync(CancellationToken.None);
             await transaction.CommitAsync(CancellationToken.None);
         }

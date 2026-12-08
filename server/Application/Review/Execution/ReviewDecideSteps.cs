@@ -283,7 +283,14 @@ public static class ReviewDecideSteps
         var verdict = ReviewWalk.Output<ApprovalVerdict>(walk.LatestOf("NeedsHumanApproval")) is { Required: false } noHuman ? noHuman : null;
         var rationale = verdict?.Rationale;
         var approved = false;
-        if (walk.Host.Capabilities.CanApprove && run.Subject.PrNumber is not null)
+        string? already = null;
+        // GitHub #209: a head the bot already approved on the code host (another run, or a published dry run) is not approved again.
+        if (walk.Host.Capabilities.CanApprove && run.Subject.PrNumber is not null && !run.DryRun
+            && await walk.Host.FindApprovalAsync(walk.Binding.Target, walk.HeadSha, ct) is { } existing)
+        {
+            already = AlreadyApproved(walk.HeadSha, await walk.Store.ApprovedAtHeadAsync(run, walk.HeadSha, ct), existing);
+        }
+        else if (walk.Host.Capabilities.CanApprove && run.Subject.PrNumber is not null)
         {
             // GitHub #114: with ShowCost footer the approval carries the cost line; a clean run posts no summary, so this is where it shows.
             // GitHub #135: the node's summaryTemplate places the #117 rationale ({{approval.rationale}}); an authored body gets no footer.
@@ -308,11 +315,20 @@ public static class ReviewDecideSteps
         await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success, "Approved by Antiphon", ct);
         run.Status = ReviewRunStatus.Approved;
         return NodeResult.Ok(null,
-            $"Approved {ReviewIntake.Short(walk.HeadSha)}{(approved ? "" : " (the code host takes no approvals)")}; not checked: {string.Join(", ", notChecked)}"
+            (already is not null ? $"Approved: {already}; no second approval posted" : $"Approved {ReviewIntake.Short(walk.HeadSha)}{(approved ? "" : " (the code host takes no approvals)")}")
+            + $"; not checked: {string.Join(", ", notChecked)}"
             + (advice.Count > 0 ? $"; approved over advice: {string.Join(", ", advice.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"
                 + (adviceWhy.GetValueOrDefault(f.Key) is { } why ? $" ({why})" : "")))}" : ""),
             new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, ReviewWalk.BotLogin, notChecked) { Rationale = rationale });
     }
+
+    /// <summary>
+    /// GitHub #209: the note recorded instead of a second approval: <c>already approved at &lt;sha&gt; by run &lt;id&gt;</c>, or by the code host
+    /// review's author when no run of this PR recorded that approval (one posted outside Antiphon's records).
+    /// </summary>
+    public static string AlreadyApproved(string sha, Guid? byRun, CodeHostExistingApproval approval) =>
+        byRun is { } run ? $"already approved at {sha} by run {run:D}"
+            : $"already approved at {sha} by {approval.Login ?? "the bot"}" + (approval.ReviewId is { Length: > 0 } id ? $" (review {id})" : "");
 
     private static async Task<(bool Blocked, List<string> Reasons)> ApprovalExtensionsAsync(
         ReviewWalk walk, IReadOnlyList<string> calls, CancellationToken ct)

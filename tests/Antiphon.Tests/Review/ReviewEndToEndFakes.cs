@@ -335,6 +335,18 @@ public sealed class ScriptedCodeHost : ICodeHost
         return Task.CompletedTask;
     }
 
+    /// <summary>GitHub #209: every approval on the scripted PR is the bot's.</summary>
+    public Task<CodeHostExistingApproval?> FindApprovalAsync(CodeHostTarget target, string headSha, CancellationToken ct)
+    {
+        var pr = Of(target);
+        lock (pr)
+        {
+            var index = pr.Approvals.FindIndex(sha => string.Equals(sha, headSha, StringComparison.OrdinalIgnoreCase));
+            return Task.FromResult(index < 0 ? null
+                : new CodeHostExistingApproval($"approval{index + 1}", PostingLogin?.Invoke(target) ?? "antiphon-bot", null));
+        }
+    }
+
     /// <summary>Merges the base in at once: a new head whose merge base is the base tip.</summary>
     public Task<CodeHostBranchUpdate> UpdateBranchAsync(CodeHostTarget target, string expectedHeadSha, CancellationToken ct)
     {

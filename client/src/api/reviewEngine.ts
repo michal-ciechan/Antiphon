@@ -1149,6 +1149,20 @@ export interface CreateReviewRunRequest {
   modelCache?: ModelCacheDirective
   /** GitHub #157: a Review:Credentials:Profiles name allowed for the repo; its key pays for the run's model calls */
   credentialProfile?: string
+  /**
+   * GitHub #209: start a run although a run of the same repo, PR and head is open or finished with a posted outcome (or, for a dry
+   * run, an earlier dry run on that head exists). Without it the server answers 409 `review_run_exists_for_head` naming that run.
+   */
+  newRun?: boolean
+}
+
+/** GitHub #209: the 409 `review_run_exists_for_head` problem's extensions: the earlier run on the same head and how it ended. */
+export interface ReviewRunExistsForHeadProblem {
+  existingRunId: string
+  existingStatus: ReviewRunStatus
+  existingDryRun: boolean
+  existingOutcome: string
+  headSha: string
 }
 
 // ---------------------------------------------------------------- intake from text

@@ -746,6 +746,30 @@ public sealed class GitHubCodeHost(
         await SendAsync(RequireCapturedRepository(target), HttpMethod.Post, $"{RepoPath(target)}/pulls/{RequirePr(target)}/reviews",
             new { commit_id = headSha, body, @event = "APPROVE" }, ct);
 
+    /// <summary>
+    /// GitHub #209: the posting identity's <c>APPROVED</c> review at <paramref name="headSha"/> (<c>GET pulls/{n}/reviews</c>, paged), or null.
+    /// </summary>
+    public async Task<CodeHostExistingApproval?> FindApprovalAsync(CodeHostTarget target, string headSha, CancellationToken ct)
+    {
+        RequireCapturedRepository(target);
+        var login = await GetPostingLoginAsync(target, ct);
+        var path = $"{RepoPath(target)}/pulls/{RequirePr(target)}/reviews";
+        for (var page = 1; page <= MaxListingPages; page++)
+        {
+            using var entries = ParseArray(await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct), "reviews");
+            foreach (var entry in entries.RootElement.EnumerateArray())
+            {
+                var by = entry.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object ? Text(user, "login") : null;
+                if (string.Equals(Text(entry, "state"), "APPROVED", StringComparison.OrdinalIgnoreCase) && Same(Text(entry, "commit_id"), headSha)
+                    && string.Equals(by, login, StringComparison.OrdinalIgnoreCase))
+                    return new(entry.TryGetProperty("id", out var id) ? id.ToString() : null, by, Text(entry, "html_url"));
+            }
+            if (entries.RootElement.GetArrayLength() < PageSize)
+                break;
+        }
+        return null;
+    }
+
     /// <summary>How long a rebase is waited for, and how often the head is re-read meanwhile.</summary>
     private static readonly TimeSpan RebaseSettleBudget = TimeSpan.FromSeconds(20);
 

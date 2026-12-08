@@ -171,6 +171,10 @@ public static class ByoaGuides
             Publishing it posts to the code host, so it is under "Change things". More: "Dry runs (review without posting)"
             in docs/features/012-review-engine/getting-started.md in the repository.
 
+            A PR head that already has a run (open, finished with a posted outcome, or for a dry run any earlier dry run)
+            answers 409 `review_run_exists_for_head` naming it (`existingRunId`, `existingOutcome`). Read that run first; send
+            `"newRun": true` only when a second run on the same head is really wanted.
+
             ## Change things
 
             | Action | Request | Scope |

@@ -49,7 +49,7 @@ import type {
   ReviewIntakeTitleSource,
 } from '../../../api/reviewEngine'
 import { ReviewProblemText } from '../components/ReviewProblem'
-import { reviewProblem } from '../reviewErrors'
+import { reviewProblem, runExistsForHead } from '../reviewErrors'
 import { fmtCost, fmtCostExact } from '../reviewFormat'
 import { useCreateReviewRun, useResolveReviewIntake } from '../useReview'
 
@@ -372,6 +372,43 @@ function IntakeResult({
   )
 }
 
+/**
+ * GitHub #209: the server refused a second run on a head that already has one (409 `review_run_exists_for_head`). Shows that run and how
+ * it ended, with "Open the run" and the explicit "Start a new run anyway" (the same request with `newRun: true`).
+ */
+function ExistingRunOnHead({
+  error,
+  pending,
+  onOpenRun,
+  onStartAnyway,
+}: {
+  error: unknown
+  pending: boolean
+  onOpenRun: (runId: string) => void
+  onStartAnyway: () => void
+}) {
+  const existing = runExistsForHead(error)
+  if (!existing) return null
+  return (
+    <Alert color="warning" variant="light" py="xs" icon={<TbHistory size={16} />} data-testid="review-intake-head-run">
+      <Stack gap={6}>
+        <Text size="sm">
+          Head <Mono>{existing.headSha.slice(0, 7)}</Mono> already has review run <Mono>{existing.existingRunId.slice(0, 8)}</Mono> ({existing.existingOutcome}). A new run
+          reviews the same commit again and spends again.
+        </Text>
+        <Group gap="xs">
+          <Button size="compact-xs" variant="light" color="active" onClick={() => onOpenRun(existing.existingRunId)} data-testid="review-intake-head-run-open">
+            Open the run
+          </Button>
+          <Button size="compact-xs" color="warning" loading={pending} onClick={onStartAnyway} data-testid="review-intake-new-run">
+            Start a new run anyway
+          </Button>
+        </Group>
+      </Stack>
+    </Alert>
+  )
+}
+
 /** What the box takes, shown until the first check. */
 function AcceptedForms() {
   const rows: [string, string][] = [
@@ -460,18 +497,22 @@ function FieldsForm({ initial, onDone, onBack }: { initial: FieldsInitial; onDon
     ...(dryRun ? { dryRun } : {}),
   }
 
+  function submit(sent: CreateReviewRunRequest) {
+    create.mutate(sent, {
+      onSuccess: (run) => {
+        onDone()
+        navigate(`/reviews/${run.id}`)
+      },
+    })
+  }
+
   return (
     <form
       data-testid="review-intake-form"
       onSubmit={(e) => {
         e.preventDefault()
         if (!ready) return
-        create.mutate(request, {
-          onSuccess: (run) => {
-            onDone()
-            navigate(`/reviews/${run.id}`)
-          },
-        })
+        submit(request)
       }}
     >
       <Stack gap="sm">
@@ -543,6 +584,15 @@ function FieldsForm({ initial, onDone, onBack }: { initial: FieldsInitial; onDon
         <Text size="xs" c="dimmed">
           Antiphon reads the change through the code host, then runs the default workflow. Refresh on the run picks up new pushes.
         </Text>
+        <ExistingRunOnHead
+          error={create.error}
+          pending={create.isPending}
+          onOpenRun={(runId) => {
+            onDone()
+            navigate(`/reviews/${runId}`)
+          }}
+          onStartAnyway={() => create.variables && submit({ ...create.variables, newRun: true })}
+        />
         <Group justify="space-between" gap="xs">
           <Anchor component="button" type="button" size="xs" onClick={onBack} data-testid="review-intake-back">
             <Group gap={4} wrap="nowrap">
@@ -624,6 +674,10 @@ function Intake({ onDone }: { onDone: () => void }) {
     // the request already carries an AI or head-commit title; a pull request's own title is the server's default
     const keepDefault = result.titleSource === 'PullRequest' && typed === (result.title ?? '')
     const request: CreateReviewRunRequest = { ...result.request, title: typed && !keepDefault ? typed : undefined, ...(dryRun ? { dryRun } : {}) }
+    submit(request)
+  }
+
+  function submit(request: CreateReviewRunRequest) {
     create.mutate(request, {
       onSuccess: (run) => {
         onDone()
@@ -711,6 +765,15 @@ function Intake({ onDone }: { onDone: () => void }) {
             ) : (
               !resolve.isPending && !resolve.isError && <AcceptedForms />
             )}
+            <ExistingRunOnHead
+              error={create.error}
+              pending={create.isPending}
+              onOpenRun={(runId) => {
+                onDone()
+                navigate(`/reviews/${runId}`)
+              }}
+              onStartAnyway={() => create.variables && submit({ ...create.variables, newRun: true })}
+            />
           </Stack>
         </Box>
 

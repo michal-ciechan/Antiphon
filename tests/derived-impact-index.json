@@ -29945,6 +29945,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewHeadRunRule.cs",
+      "classes": [
+        "ReviewHeadRunRuleTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewIdentityMapper.cs",
       "classes": [
         "ReviewIdentityMapperTests",
@@ -43266,6 +43272,12 @@
         "Phase9ReviewFindingSyncStoreTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ReviewHeadRunQueries.cs",
+      "classes": [
+        "ReviewHeadRunRuleTests"
       ]
     },
     {

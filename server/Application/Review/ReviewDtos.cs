@@ -593,6 +593,9 @@ public sealed record ReviewKpisDto(
 /// <param name="WorkflowOverlay">GitHub #81 follow-up: the run layer's <c>workflow.yaml</c> overlay (YAML text, <c>extends: pr-review</c> plus
 /// operations), the last layer of the overlay stack, after the org, team, facet and repo bundles, under every layer's guards. Needs policy
 /// admin rights; not with <c>workflowRevisionId</c>; an overlay that does not apply is 422 naming its conflicts.</param>
+/// <param name="NewRun">GitHub #209: start a run even though a run of the same repo, PR and head SHA is open or finished with a posted outcome
+/// (or, for a dry run, an earlier dry run on that head exists); without it that is 409 <c>review_run_exists_for_head</c> naming the run.
+/// It never opens a second live run beside the PR's open run (that one is returned with <c>existing: true</c>).</param>
 public sealed record CreateReviewRunRequest(
     ReviewHost Host,
     string Repo,
@@ -607,7 +610,8 @@ public sealed record CreateReviewRunRequest(
     string? CredentialProfile = null,
     System.Text.Json.Nodes.JsonObject? PolicyOverrides = null,
     Layers.ReviewLayerSelection? LayerSelection = null,
-    string? WorkflowOverlay = null);
+    string? WorkflowOverlay = null,
+    bool NewRun = false);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);

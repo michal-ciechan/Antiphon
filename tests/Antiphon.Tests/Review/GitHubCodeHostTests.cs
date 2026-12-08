@@ -459,6 +459,31 @@ public class GitHubCodeHostTests
     }
 
     [Test]
+    public async Task The_bots_approval_at_the_head_is_found_and_others_are_not()
+    {
+        // GitHub #209: bot-approve and publish-dry-run skip a second approval of the same head.
+        const string head = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/user" => Json(HttpStatusCode.OK, """{ "login": "review-machine" }"""),
+            "/api/v3/repositories/501/pulls/42/reviews?per_page=100&page=1" => Json(HttpStatusCode.OK, $$"""
+                [ { "id": 1, "state": "APPROVED", "commit_id": "{{head}}", "user": { "login": "dana" } },
+                  { "id": 2, "state": "COMMENTED", "commit_id": "{{head}}", "user": { "login": "review-machine" } },
+                  { "id": 3, "state": "APPROVED", "commit_id": "cccccccccccccccccccccccccccccccccccccccc", "user": { "login": "review-machine" } },
+                  { "id": 4, "state": "APPROVED", "commit_id": "{{head}}", "user": { "login": "Review-Machine" },
+                    "html_url": "https://ghe.example/acme/widgets/pull/42#pullrequestreview-4" } ]
+                """),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+        var host = Host(handler);
+
+        var found = await host.FindApprovalAsync(Bound, head, CancellationToken.None);
+        found.ShouldNotBeNull();
+        (found.ReviewId, found.Url).ShouldBe(("4", "https://ghe.example/acme/widgets/pull/42#pullrequestreview-4"));
+        (await host.FindApprovalAsync(Bound, new string('e', 40), CancellationToken.None)).ShouldBeNull();
+    }
+
+    [Test]
     public async Task A_source_range_with_slashed_refs_is_compared_and_diffed_at_the_same_path()
     {
         // GitHub #95: RefTemplate release/{version} gives refs with a slash; the compare and the diff must name them alike.

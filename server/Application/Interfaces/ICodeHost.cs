@@ -108,6 +108,13 @@ public interface ICodeHost
     Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct);
 
     /// <summary>
+    /// GitHub #209: the approval the posting identity (<see cref="GetPostingLoginAsync"/>) already left on the PR at
+    /// <paramref name="headSha"/>, so a second run never approves the same head again; null when there is none or the host cannot tell.
+    /// </summary>
+    Task<CodeHostExistingApproval?> FindApprovalAsync(CodeHostTarget target, string headSha, CancellationToken ct) =>
+        Task.FromResult<CodeHostExistingApproval?>(null);
+
+    /// <summary>
     /// Brings the PR branch up to date with its base. <see cref="CodeHostBranchUpdate.NewHeadSha"/> is the
     /// new head when the host reports it at once, or null when the update is asynchronous (GitHub).
     /// </summary>
@@ -397,6 +404,9 @@ public enum CodeHostStatusState
 
 /// <summary>A commit status: <c>antiphon/review</c> or <c>antiphon/approval</c> (design 4.11).</summary>
 public sealed record CodeHostCommitStatus(string Context, CodeHostStatusState State, string Description, string? TargetUrl);
+
+/// <summary>GitHub #209: an approval already on the PR at a head: the host's review id, who left it and its link.</summary>
+public sealed record CodeHostExistingApproval(string? ReviewId, string? Login, string? Url);
 
 /// <summary>A branch update: whether it was made, the new head when known at once, and the host's message.</summary>
 public sealed record CodeHostBranchUpdate(bool Updated, string? NewHeadSha, string? Message);

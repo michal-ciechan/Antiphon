@@ -106,6 +106,9 @@ internal sealed class ReviewAuditedCodeHost(
     public Task<CodeHostWriteEvidence?> FindWriteAsync(CodeHostTarget target, CodeHostWriteIntent intent, CancellationToken ct) =>
         inner.FindWriteAsync(target, intent, ct);
 
+    public Task<CodeHostExistingApproval?> FindApprovalAsync(CodeHostTarget target, string headSha, CancellationToken ct) =>
+        inner.FindApprovalAsync(target, headSha, ct);
+
     private Task WriteAsync(CodeHostTarget target, string operation, string? sha, Func<CodeHostWriteIntent, Task> write,
         CancellationToken ct, object? details = null, string? resourceId = null, string? matchValue = null) =>
         WriteAsync(target, operation, sha, async intent =>

@@ -27,8 +27,9 @@ public partial class ReviewEndToEndApiTests
         using var first = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true });
         var firstRun = await first.Content.ReadFromJsonAsync<JsonElement>();
         var revision = firstRun.GetProperty("workflowRevisionId").GetString()!;
+        // GitHub #209: a second dry run on the same head is an explicit choice.
         using var second = await client.PostAsJsonAsync("/api/review-runs",
-            new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true, workflowRevisionId = revision });
+            new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true, workflowRevisionId = revision, newRun = true });
         second.StatusCode.ShouldBe(HttpStatusCode.Created, await second.Content.ReadAsStringAsync());
         var secondRun = await second.Content.ReadFromJsonAsync<JsonElement>();
         secondRun.GetProperty("workflowRevisionId").GetString().ShouldBe(revision);
