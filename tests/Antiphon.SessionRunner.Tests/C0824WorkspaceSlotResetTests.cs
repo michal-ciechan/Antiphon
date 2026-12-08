@@ -63,7 +63,7 @@ public sealed class C0824WorkspaceSlotResetTests
         Git(scratch.Origin, "cherry-pick", published);
         var tip = Git(scratch.Origin, "rev-parse", "HEAD").Trim();
         Git(scratch.Origin, "checkout", "main");
-        var pool = scratch.Pool();
+        RunnerWorkspaceSlotPool pool = scratch.Pool();
         var lease = await pool.LeaseAsync(Request(TaskA, BranchA, tip), ct);
         var bare = Path.Combine(lease.Path, relativePath);
         Git(bare, "init", "--bare", "-q", "--initial-branch=main");
@@ -76,7 +76,7 @@ public sealed class C0824WorkspaceSlotResetTests
         var objects = relativePath + "/objects/";
         Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").Split('\0')
             .ShouldContain(entry => entry.StartsWith("!! ", StringComparison.Ordinal) &&
-                entry.EndsWith('/') && objects.StartsWith(entry[3..], StringComparison.Ordinal));
+                entry.EndsWith('/') && objects.StartsWith(entry.Substring(3), StringComparison.Ordinal));
 
         var outcome = await Release(pool, lease, TaskA);
 
@@ -93,24 +93,43 @@ public sealed class C0824WorkspaceSlotResetTests
     [Test]
     public async Task C2126_Published_checkout_preserves_an_ignored_nested_repository(CancellationToken ct)
     {
-        using var scratch = Create();
-        var pool = scratch.Pool();
-        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
-        var nested = Directory.CreateDirectory(Path.Combine(lease.Path, "nested")).FullName;
-        Git(nested, "init", "-q");
-        Plant(nested, "unpublished.txt", "only copy");
-        Git(lease.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
+        foreach (var separateGitDir in new[] { false, true })
+        {
+            using var scratch = Create();
+            var pool = scratch.Pool();
+            var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+            var nested = Directory.CreateDirectory(Path.Combine(lease.Path, "nested")).FullName;
+            if (separateGitDir)
+                Git(nested, "init", "-q", "--separate-git-dir", Path.Combine(scratch.Root, "nested-admin"));
+            else
+                Git(nested, "init", "-q");
 
-        Plant(scratch.Origin, "nested", "published file");
-        Git(scratch.Origin, "add", "-f", "--", "nested");
-        Git(scratch.Origin, "commit", "-m", "add file at ignored path");
+            var gitEntry = Path.Combine(nested, ".git");
+            File.Exists(gitEntry).ShouldBe(separateGitDir);
+            Directory.Exists(gitEntry).ShouldBe(!separateGitDir);
+            var originalPointer = separateGitDir ? File.ReadAllText(gitEntry) : null;
+            Plant(nested, "unpublished.txt", "only copy");
+            var commit = ScratchGit.CommitPath(nested, "unpublished.txt", "local-only nested work", "c0824");
+            Git(lease.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
+            Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! nested/\0");
 
-        var outcome = await Release(pool, lease, TaskA);
+            Plant(scratch.Origin, "nested", "published file");
+            Git(scratch.Origin, "add", "-f", "--", "nested");
+            Git(scratch.Origin, "commit", "-m", "add file at ignored path");
 
-        File.Exists(Path.Combine(nested, "unpublished.txt")).ShouldBeTrue("the only copy survives checkout");
-        File.ReadAllText(Path.Combine(nested, "unpublished.txt")).ShouldBe("only copy");
-        Directory.Exists(Path.Combine(nested, ".git")).ShouldBeTrue();
-        outcome.Outcome.ShouldBe("quarantined");
+            var outcome = await Release(pool, lease, TaskA);
+
+            File.ReadAllText(Path.Combine(nested, "unpublished.txt")).ShouldBe("only copy");
+            ScratchGit.Head(nested).ShouldBe(commit);
+            if (separateGitDir)
+                File.ReadAllText(gitEntry).ShouldBe(originalPointer);
+            else
+                Directory.Exists(gitEntry).ShouldBeTrue();
+            outcome.Outcome.ShouldBe("quarantined");
+            var quarantine = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+            quarantine.Path.ShouldBe(lease.Path);
+            quarantine.Error.ShouldContain("protected_repository");
+        }
     }
 
     [Test]
@@ -130,7 +149,7 @@ public sealed class C0824WorkspaceSlotResetTests
         var lease = await pool.LeaseAsync(Request(TaskA, BranchA, taskTip), ct);
         File.AppendAllText(Path.Combine(scratch.Clone, ".git", "info", "exclude"), "\nresidue-*\n");
 
-        await RawFileAsync(lease.Path, """printf 'raw fixture' > "$(printf 'residue-\377')" """, ct);
+        await RawFileAsync(lease.Path, "printf 'raw fixture' > \"$(printf 'residue-\\377')\" ", ct);
         try
         {
             Git(lease.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
@@ -143,7 +162,7 @@ public sealed class C0824WorkspaceSlotResetTests
         }
         finally
         {
-            await RawFileAsync(lease.Path, """unlink "$(printf 'residue-\377')" """, CancellationToken.None);
+            await RawFileAsync(lease.Path, "unlink \"$(printf 'residue-\\377')\" ", CancellationToken.None);
         }
     }
 
@@ -446,7 +465,7 @@ public sealed class C0824WorkspaceSlotResetTests
         // W-B1. A warm release deletes an ignored parent whose only survivor was a nested keep-list name,
         // and leaves native obj/bin byte- and mtime-identical. The keep-list itself is unchanged.
         using var scratch = Create();
-        var pool = scratch.Pool();
+        RunnerWorkspaceSlotPool pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         const string output = "tests/X/bin-row";
         const string intermediate = output + "/artifacts/obj";
