@@ -9135,14 +9135,14 @@
       "reason": "cap",
       "owed": 59,
       "first": [
+        "DataProtectionKeyRingStatusTests",
         "ReviewIntakeResolverTests",
         "ReviewLayerBundleTests",
         "ReviewLayerDriftTests",
         "ReviewLiveGitHubTests",
         "ReviewPolicyBundleEditTests",
         "ReviewPollingApiTests",
-        "ReviewRunCloseApiTests",
-        "ReviewCallCapTests"
+        "ReviewRunCloseApiTests"
       ],
       "owedClasses": [
         "AgentTaskAssignmentEndpointTests",
@@ -9152,6 +9152,7 @@
         "CardGrillApiTests",
         "CardGrillUpstreamWatchTests",
         "ClaudeCliLiveTests",
+        "DataProtectionKeyRingStatusTests",
         "DelegateWatchDeliveryTests",
         "ReviewArtifactPrunerTests",
         "ReviewCallCapTests",
@@ -9195,7 +9196,6 @@
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewSignInServiceUnitTests",
-        "ReviewSourceWatcherTests",
         "ReviewTraceOtlpExporterTests",
         "ReviewTraceSessionSpansTests",
         "ReviewTriggerPolicyApiTests",
@@ -19813,18 +19813,19 @@
       "reason": "cap",
       "owed": 12,
       "first": [
+        "ReviewDryRunStatusParseTests",
         "ReviewFileConventionsTests",
         "ReviewFinalPromptTests",
         "ReviewLearnSelfLearningTests",
         "ReviewPackComparisonTests",
         "ReviewPromptNodeTests",
-        "ReviewSourceWatcherTests",
         "ReviewBaseMovedScopeTests",
         "ReviewContextPlanTests"
       ],
       "owedClasses": [
         "ReviewBaseMovedScopeTests",
         "ReviewContextPlanTests",
+        "ReviewDryRunStatusParseTests",
         "ReviewFileConventionsTests",
         "ReviewFinalPromptTests",
         "ReviewIntakeResolverTests",
@@ -19833,7 +19834,6 @@
         "ReviewPromptNodeTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
-        "ReviewSourceWatcherTests",
         "ReviewWorkflowScopedSaveApiTests"
       ]
     },
@@ -37922,7 +37922,6 @@
         "ClaudeCliFailureTests",
         "ClaudeCliTransportTests",
         "CompletionModelTests",
-        "DataProtectionKeyRingStatusTests",
         "DecisionChainTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCategoriseSamplingTests",
@@ -37939,6 +37938,7 @@
         "ReviewPromptNodeTests",
         "ReviewRunsListApiTests",
         "ReviewSourceConversionTests",
+        "ReviewSourceWatcherTests",
         "ReviewStoredCredentialTests",
         "ReviewTraceExportTests",
         "ReviewTrustedProxyViewerTests",
@@ -55307,7 +55307,6 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewDelegationRunnerApiTests",
-        "ReviewDryRunStatusParseTests",
         "ReviewEndToEndApiTests",
         "ReviewFixVerifierTests",
         "ReviewGuardTests",
@@ -55323,6 +55322,7 @@
         "ReviewRunCloseApiTests",
         "ReviewShippedChangesTests",
         "ReviewSourceConversionTests",
+        "ReviewSourceWatcherTests",
         "ReviewVerifyUnitsTests",
         "ScriptedCodeHostTests"
       ]
