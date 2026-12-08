@@ -82,6 +82,9 @@
              Link="TestHelpers\LocalHttpRunner.cs" />
     <Compile Include="..\Antiphon.SessionRunner.Tests\HerdrPaneDisposalFixture.cs"
              Link="TestHelpers\HerdrPaneDisposalFixture.cs" />
+    <!-- CARD-2368: the native slot-layout witness reuses the runner tests' scratch origin, clone and pool. -->
+    <Compile Include="..\Antiphon.SessionRunner.Tests\C0824SlotScratch.cs" Link="TestHelpers\C0824SlotScratch.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\ScratchGit.cs" Link="TestHelpers\ScratchGit.cs" />
   </ItemGroup>
 
   <ItemGroup>

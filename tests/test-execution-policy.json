@@ -887,6 +887,13 @@
         },
         {
           "suite": "checkpoints",
+          "class": "C2368CheckpointSlotLayoutTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the Linux workspace slot reset guard and the /proc holder observer judge real checkpoint output. The case remains required on Linux.",
+          "owner": "CARD-2368"
+        },
+        {
+          "suite": "checkpoints",
           "class": "CheckpointSourceGitBoundsTests",
           "platform": "windows",
           "reason": "Linux-only by construction: Linux inherited-pipe custody proof. The case remains required on Linux.",
