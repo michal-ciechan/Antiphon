@@ -142,7 +142,8 @@ public sealed class RowRunner
         var clean = request.CleanProject;
         var properties = (request.ResolvedBuildProperties ?? BuildStep.PropertyArguments(
             request.Properties, _platform.IsWindows, request.Repeat,
-            request.Repeat > 1 ? RepeatRequest.CanonicalProject(request.WorkingDirectory, request.Project!) : null)).ToList();
+            request.Repeat > 1 ? RepeatRequest.CanonicalProject(request.WorkingDirectory, request.Project!) : null,
+            repositoryRoot: request.WorkingDirectory)).ToList();
         var runOutput = request.OutputPath ?? "";
         if (!string.IsNullOrWhiteSpace(request.Project) && !string.IsNullOrWhiteSpace(request.OutputPath))
             runOutput = BuildStep.AppendSharedLayout(properties, request.WorkingDirectory, request.Project, request.OutputPath).Owned;

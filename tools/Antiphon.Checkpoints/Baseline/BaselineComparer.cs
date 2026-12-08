@@ -96,7 +96,7 @@ public sealed class BaselineComparer
                 if (!added)
                     continue;
 
-                var properties = BuildStep.PropertyArguments([], !OperatingSystem.IsWindows() ? false : OperatingSystem.IsWindows());
+                var properties = BuildStep.PropertyArguments([], !OperatingSystem.IsWindows() ? false : OperatingSystem.IsWindows(), repositoryRoot: checkout);
                 if (ProjectWriteRoots.Preflight(checkout, build.Project, build.OutputPath) is not null)
                     continue;
                 var buildArgs = BuildStep.BuildArguments(build.Project, build.OutputPath, properties, 4);

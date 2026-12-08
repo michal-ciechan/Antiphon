@@ -121,7 +121,7 @@ public sealed class C2368CheckpointSlotLayoutTests
         violations.ShouldBeEmpty("fallback projection contract\n" + JsonSerializer.Serialize(new { evaluated, records }, Indented));
     }
 
-    // G-1 / PC-1. The checkpoint step carries the reference folder as a command-line global property only on native Linux
+    // G-1 / PC-1, R-6. The checkpoint step carries the reference folder as a command-line global property only on native Linux
     // inside the Antiphon repository (both marker files at the repository root); another repository, a project directory,
     // a call without a root and a Windows-model call carry none, and an explicit row value stays.
     [Test]
@@ -153,7 +153,7 @@ public sealed class C2368CheckpointSlotLayoutTests
         }
     }
 
-    // G-5 (round 3, Review 85f3c8b8 blocker). A repository that is not Antiphon declares its own reference folder
+    // G-13 / PC-13, R-6 (round 3, Review 85f3c8b8 blocker). A repository that is not Antiphon declares its own reference folder
     // directly, in Directory.Build.props, through a wildcard import and through an imported props file: the checkpoint
     // command line carries no folder default, so the real SDK evaluates the project's own value.
     [Test]
@@ -200,7 +200,7 @@ public sealed class C2368CheckpointSlotLayoutTests
             "a foreign repository's own reference folder survives the checkpoint command line");
     }
 
-    // G-6 (round 3, Review 7ddc862e replay blocker). The build stamp records the repository decision; the replay derives
+    // G-14 / PC-14, R-6 (round 3, Review 7ddc862e replay blocker). The build stamp records the repository decision; the replay derives
     // it from the same root and refuses a stamp whose decision differs, even when the argument lists are identical
     // (an explicit row value names the folder either way).
     [Test]

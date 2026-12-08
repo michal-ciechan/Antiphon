@@ -445,7 +445,8 @@ public sealed class RunScheduler
         Publish(request);
         var repeat = request.Rows.First(row => row.Build == build.Id).Repeat;
         var originalProperties = BuildStep.PropertyArguments(request.Manifest.Build.Properties, _platform.IsWindows, repeat,
-            repeat > 1 ? RepeatRequest.CanonicalProject(request.WorkingDirectory, build.Project) : null);
+            repeat > 1 ? RepeatRequest.CanonicalProject(request.WorkingDirectory, build.Project) : null,
+            repositoryRoot: request.WorkingDirectory);
         observation?.RecordProperties(originalProperties);
         var candidate = request.IntermediateCache?.Prepare(build.Project, originalProperties, activePartitions,
             cancellationToken: cancellationToken);

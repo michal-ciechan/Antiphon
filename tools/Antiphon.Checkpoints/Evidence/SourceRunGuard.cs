@@ -67,6 +67,8 @@ public sealed class CheckpointBuildBinding
     public string? Commit { get; set; }
     public string? Fingerprint { get; set; }
     public string SourceState { get; set; } = "unknown";
+    // CARD-2368: BuildStep.ReferenceFolderDefault of RepositoryRoot when the build ran; a replay recomputes and compares it.
+    public string? RefFolderDefault { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CleanExternalInputs? ExternalInputs { get; set; }
 
@@ -83,6 +85,7 @@ public sealed class CheckpointBuildBinding
         Commit = source.Commit,
         Fingerprint = source.Fingerprint,
         SourceState = source.DirtyFiles == 0 ? "clean" : source.CaptureStatus == "known" ? "dirty" : "unknown",
+        RefFolderDefault = BuildStep.ReferenceFolderDefault(root),
     };
     }
 
@@ -111,6 +114,7 @@ public sealed class CheckpointBuildBinding
                 !string.Equals(NormalizeDirectory(actual.Project), NormalizeDirectory(Project), rootComparison) ||
                 !string.Equals(NormalizeDirectory(actual.OutputPath), NormalizeDirectory(OutputPath), rootComparison) ||
                 actual.Commit != Commit || actual.Fingerprint != Fingerprint || actual.SourceState != SourceState ||
+                actual.RefFolderDefault != RefFolderDefault ||
                 !actual.Properties.SequenceEqual(Properties, StringComparer.Ordinal) ||
                 actual.ExternalInputs?.Digest != ExternalInputs?.Digest) return "mismatch";
             return "verified";

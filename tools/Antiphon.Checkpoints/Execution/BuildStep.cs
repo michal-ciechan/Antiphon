@@ -8,6 +8,21 @@ public static class BuildStep
     /// <summary>CARD-2368: the folder a native Linux checkpoint build names instead of the SDK default <c>refs</c>.</summary>
     public const string LinuxReferenceFolder = "compilation-references";
 
+    /// <summary>
+    /// CARD-2368: the one repository decision for the reference-folder default, recorded in the build stamp as
+    /// <c>refFolderDefault</c> and recomputed by every replay. It is "on" only at the root of the Antiphon repository:
+    /// <c>Antiphon.sln</c> and this tool's own project file both exist directly under the repository root the build
+    /// uses (the tool's resolved repo root, never a project directory). Neither project contents nor imports are read.
+    /// Any other repository is "off" and keeps its own layout, because a global property would override a folder its
+    /// projects declare. In Antiphon the land-graph precheck refuses every tracked RefAssembliesFolderName assignment.
+    /// </summary>
+    public static string ReferenceFolderDefault(string? repositoryRoot) =>
+        !string.IsNullOrWhiteSpace(repositoryRoot)
+        && File.Exists(Path.Combine(repositoryRoot, "Antiphon.sln"))
+        && File.Exists(Path.Combine(repositoryRoot, "tools", "Antiphon.Checkpoints", "Antiphon.Checkpoints.csproj"))
+            ? "on"
+            : "off";
+
     public static IReadOnlyList<string> PropertyArguments(
         IEnumerable<KeyValuePair<string, string>> properties,
         bool isWindows,
@@ -35,11 +50,12 @@ public static class BuildStep
         if (!isWindows && !copy.ContainsKey("UseAppHost"))
             copy["UseAppHost"] = "false";
 
-        // CARD-2368: a native Linux checkpoint build names the SDK's copied reference assemblies on its command line, a
-        // global property no tracked definition sets or reads, so fresh output holds no direct `refs` child, which the
-        // runner's Linux slot reset protects as Git metadata. An explicit row value keeps its own name. Build, replay and
-        // the stamp share this list, so every producer binds the same value.
-        if (!isWindows && OperatingSystem.IsLinux() && !copy.ContainsKey(ReferenceFolderProperty))
+        // CARD-2368: a native Linux checkpoint build of the Antiphon repository names the SDK's copied reference
+        // assemblies on its command line, a global property no tracked definition sets or reads, so fresh output holds
+        // no direct `refs` child, which the runner's Linux slot reset protects as Git metadata. Another repository (or no
+        // root) gets no default. An explicit row value keeps its own name. Build, replay and the stamp share this list.
+        if (!isWindows && OperatingSystem.IsLinux() && ReferenceFolderDefault(repositoryRoot) == "on"
+            && !copy.ContainsKey(ReferenceFolderProperty))
             copy[ReferenceFolderProperty] = LinuxReferenceFolder;
 
         if (repeat > 1)
