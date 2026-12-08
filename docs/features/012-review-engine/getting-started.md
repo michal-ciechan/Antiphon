@@ -1723,6 +1723,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `FactsDropBelow` | Falls back to `VerifyDropBelow` (0.5 by default) | A facts score strictly below this threshold drops a finding, except in a bypass category |
 | `WorthSummaryBelow` | 0.5 | A worth score strictly below this threshold routes a factually supported minor or nit to the summary if it clears the posting bar and has no bypass category |
 | `WorthDemotedInline` | false | GitHub #193. When true, a finding whose line is in the diff and that `WorthSummaryBelow` would list in the summary only is posted inline instead, as advice: its comment opens with "_Advice: the verifier rated it worth 0.40, below 0.50._" and the publish node summary counts these. Findings outside the diff that the worth rule demoted stay in the summary (no proxy thread). Blocking is unchanged: placement does not decide whether a finding blocks. A repo can set its own value under `Repos`. |
+| `ShadowChecks` | true | GitHub #210. Whether checks with `status: shadow` run. A shadow check is selected and reviewed by reviewers of its own; its findings are recorded on the run (the run page's "Shadow checks" panel, `shadowFindings` on `GET /api/review-runs/{id}`) and in the trace, and are never verified, posted, or counted toward approval, blocking or a gate. `false` skips them, as before #210. Set it per repo under `Repos` or in any policy layer (`shadowChecks: false`). See [Shadow checks](#shadow-checks-github-210). |
 | `GroupTokenBudget`, `PackDiffTokenBudget` | 6000, 24000 | The size of each reviewer's group of checks, and of the diff in its context. A diff over the pack budget is ranked by file class like `DiffWindowChars` (production, then tests, then config and docs; within a class by relevance to the selected checks' triggers), snapshots, fixtures and generated files become a count, and a production file that does not fit is shown as its hunk headers (GitHub #161). The packs node summary says what each class got, for example "Diff: 3 of 3 production files, 1 of 1 test file, 0 of 218 snapshot/fixture files (summarised)". |
 | `PackWholeFileMaxChars` | 0 | GitHub #71. Changed files up to this many characters are added whole to every reviewer pack, read at the head, within the diff budget and each recorded in the pack ledger. This is for reviewers without a checkout. 0 adds none. Every pack, and select's input, also carries the PR description, cut at 4000 characters and recorded in the ledger. |
 | `DiffWindowChars` | 24000 | The diff that categorise, select and verify see, in characters. Files are classified (`Review:Files`, section 4.3) and ranked: production code first, then tests, then config and docs, then snapshots, fixtures and generated files; within a class, larger changes (more added and removed lines) come first, not path order. Each file gets a share. When the diff does not fit, snapshots, fixtures and generated files are shown as a count only (GitHub #138). Verify sees only the files its findings are in, whatever their class, plus each finding's hunk. The categorise and select summaries say which classes were seen, for example "Saw all 3 production files; 218 snapshot/fixture files summarised", and name the files left out. |
@@ -2511,7 +2512,7 @@ its bypass group.
 id: ACME-0001
 title: Untrusted input reaches a query, command, path or secret
 severity: blocker            # nit | minor | major | blocker
-status: active               # candidate | shadow | active | retired; only active checks run
+status: active               # candidate | shadow | active | retired; active runs, shadow runs but never posts (GitHub #210)
 requiresHuman: false         # true: a PR this check applies to needs a person to approve
 flags: [security]            # a flag in BypassCategories: own reviewer, posted every round
 triggers: { tags: [external-contract, auth, security], globs: ["**/*.cs", "**/*.ts"] }
@@ -3503,7 +3504,9 @@ becomes one check, and the rules that apply to all of them become the reviewer i
    can go to the instance-wide file, to an instance per-repo entry (`Review:RepoReviewerInstructions`)
    or to the repo's own file. See "Reviewer instructions: layers and precedence".
 5. **Start in shadow.** Give new checks `status: shadow`. Run a few PRs, or a regression eval suite
-   (see "Regression evals" below), then set `status: active`.
+   (see "Regression evals" below), then set `status: active`. A shadow check runs on every PR it
+   applies to but never posts (see "Shadow checks" below); to try one on a single PR, start a dry run
+   with `"enableChecks": ["<id>"]`.
 6. **Mind the seeds.** The seven built-in seed checks stay on as a base layer while
    `Review:IncludeSeeds` is true (the default). If you set it to `false`, the seeds run **only** when
    there are no instance and no repo checks, so your first imported check turns them all off. Import
@@ -3511,6 +3514,36 @@ becomes one check, and the rules that apply to all of them become the reviewer i
 
 Put instance checks under `Review:InstanceChecksPath/<category>/<id>.md`, or a repo's under
 `.antiphon/review/checks/`. A run's select step summary then shows each check with its layer.
+
+#### Shadow checks (GitHub #210)
+
+A check with `status: shadow` runs on live traffic without anyone seeing it on the PR. Learned
+checks (`checks/learn/<id>.md`) start in shadow, so the learn loop measures them by default.
+
+- **Selection.** A shadow check is a candidate like an active one (the same round bar and
+  triggers), but its `applies` questions go in a call of their own, so the real selection request
+  and its answers do not change. The select summary lists shadow checks on a `Shadow:` line. They
+  are never in the run's selected checks, so they never make a PR need a person
+  (`requiresHuman`), never appear in the approval rationale and never affect the real packs.
+- **Grouping and cost.** Shadow checks are grouped among themselves by the same rules (routes,
+  bypass categories, `GroupTokenBudget`, `RoutedGrouping`, per-check packs), never mixed into a
+  real group, and each group is keyed `shadow-<group>`. A run whose PR one or more shadow checks
+  apply to therefore costs one extra `applies` call and usually one extra reviewer call per
+  shadow model tier. There is no verifier call: shadow findings are not verified. A run that
+  selects no shadow check costs nothing extra. A failed shadow reviewer is a warning, never a
+  failed review.
+- **Results.** Collate keeps the shadow reviewers' findings and check rows apart (`shadow` and
+  `shadowChecks` on the collate output, which is the trace). They are never findings of the run.
+  They are not posted, verified, carried forward, counted by `Approval`, the facts block or any
+  gate, and their `outstanding` rows never confirm a fix. The run page shows them in a "Shadow
+  checks" panel under the findings, and `GET /api/review-runs/{id}` returns them as
+  `shadowFindings` and `shadowChecks`. Reviewer spans in the trace carry `antiphon.review.shadow`.
+- **Switch.** `Review:Policy:ShadowChecks` (default `true`) turns this off for the instance, a
+  repo (`Repos`) or any policy layer (`shadowChecks: false`).
+- **One PR.** `POST /api/review-runs` with `"dryRun": true, "enableChecks": ["<id>"]` makes the
+  named checks `active` for that dry run only, whatever their status, without editing any layer.
+  This replaces the facet workaround (`checks.patch.yaml` `change: { <id>: { status: active } }`).
+  The checks are reviewed with the real review and their findings are the run's own.
 
 **Worked example.** This is an illustrative review skill of the kind teams publish for coding agents.
 It is not a specific project's text:

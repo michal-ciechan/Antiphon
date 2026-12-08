@@ -9208,18 +9208,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 44,
+      "classes": 45,
       "reason": "cap",
-      "owed": 19,
+      "owed": 20,
       "first": [
         "ReviewContextPlanTests",
         "ReviewPackDiffTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewReplyIntentsTests",
         "ReviewSarifTests",
+        "ReviewShadowCheckTests",
         "ReviewCallCapTests",
-        "ReviewCallCapWorkflowTests",
-        "ReviewCliFailureWorkflowTests"
+        "ReviewCallCapWorkflowTests"
       ],
       "owedClasses": [
         "ReviewCallCapTests",
@@ -9236,6 +9236,7 @@
         "ReviewPromptPrefixCacheTests",
         "ReviewReplyIntentsTests",
         "ReviewSarifTests",
+        "ReviewShadowCheckTests",
         "ReviewShippedChangesTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
@@ -28932,6 +28933,7 @@
         "ReviewPromptPatchTests",
         "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
+        "ReviewShadowCheckTests",
         "ReviewSourceConversionTests"
       ]
     },
@@ -28948,6 +28950,7 @@
         "ReviewLayerDriftTests",
         "ReviewLayerSelectionTests",
         "ReviewPromptPatchTests",
+        "ReviewShadowCheckTests",
         "ReviewSourceConversionTests",
         "ReviewVerifyUnitsTests"
       ]
@@ -29298,6 +29301,7 @@
         "ReviewPackDiffTests",
         "ReviewPromptInputTests",
         "ReviewPublishSummaryTests",
+        "ReviewShadowCheckTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests"
       ]
@@ -29968,12 +29972,14 @@
         "ReviewCallCapWorkflowTests",
         "ReviewCheckLayersTests",
         "ReviewContextPlanTests",
+        "ReviewEndToEndApiTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptTests",
         "ReviewModelRoutingTests",
         "ReviewPackDiffTests",
         "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
+        "ReviewShadowCheckTests",
         "ReviewWorkflowApiTests"
       ]
     },
@@ -30274,7 +30280,8 @@
         "ReviewEvalVariantTests",
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
-        "ReviewLayerSelectionTests"
+        "ReviewLayerSelectionTests",
+        "ReviewShadowCheckTests"
       ]
     },
     {

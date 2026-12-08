@@ -701,6 +701,40 @@ export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
    * for every run whoever started it. Empty or absent when no collate recorded them.
    */
   contextMetrics?: ReviewContextMetricsDto[]
+  /**
+   * GitHub #210: what the shadow checks' reviewers found, per iteration, apart from the run's findings: never posted and never
+   * counted toward approval, blocking or a gate. Empty or absent when no shadow check was reviewed.
+   */
+  shadowFindings?: ReviewShadowFindingDto[]
+  /** GitHub #210: each shadow check's status row from its reviewer (`pass`, `finding`, `n/a`, `unverified`), per iteration. */
+  shadowChecks?: ReviewShadowCheckDto[]
+}
+
+/** GitHub #210: one finding of a shadow check, as its reviewer reported it; never posted or counted. */
+export interface ReviewShadowFindingDto {
+  iteration: number
+  group: string
+  checkId: string
+  severity: string
+  confidence: number
+  filePath: string
+  /** the anchor's line at the reviewed head; null when the anchor was not found (see note) */
+  line: number | null
+  inDiff: boolean
+  anchor: string
+  title: string
+  body: string
+  suggestion: string | null
+  note: string | null
+}
+
+/** GitHub #210: a shadow check's status row from its reviewer in one iteration. */
+export interface ReviewShadowCheckDto {
+  iteration: number
+  group: string
+  checkId: string
+  status: 'pass' | 'finding' | 'n/a' | 'unverified' | (string & {})
+  detail: string | null
 }
 
 /** GitHub #172 follow-up: one iteration's context metrics; token counts at four characters a token. */

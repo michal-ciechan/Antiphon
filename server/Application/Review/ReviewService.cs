@@ -168,6 +168,9 @@ public sealed class ReviewService(
     /// <param name="evalLabel">GitHub #165: an eval case run's labels and its variant's run overrides (check set, chains, reviewer routing).</param>
     /// <param name="runOverrides">GitHub #68: run overrides for a run that is not an eval case (the check set a layer re-merge pull request is
     /// reviewed with); an eval label's overrides win.</param>
+    /// <summary>GitHub #210: the most check ids one run's <c>enableChecks</c> names.</summary>
+    public const int MaxEnableChecks = 50;
+
     internal async Task<ReviewRunDetailDto> CreateRunAsync(
         CreateReviewRunRequest request, string trigger, string? steerPrompt, string? repositoryKey, CancellationToken ct, ReviewTemplateSnapshot? templateCandidate = null,
         CodeHostPullRequest? fresh = null, string? triggerSource = null, ReviewRunEvalLabel? evalLabel = null, ReviewRunOverrides? runOverrides = null)
@@ -239,6 +242,17 @@ public sealed class ReviewService(
                 throw new ValidationException("workflowOverlay", "A run's workflow overlay applies to the effective default graph; leave out workflowRevisionId.");
             if (!ReviewPolicyService.IsPolicyAdmin(reads, viewer))
                 throw new ForbiddenException("A run's own workflow overlay needs policy admin rights.", "review_workflow_overlay_forbidden");
+        }
+
+        // GitHub #210: enableChecks force-enables named checks for this one run, and only on a dry run (nothing it finds is sent).
+        var enableChecks = request.EnableChecks?.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (enableChecks is { Count: > 0 })
+        {
+            if (!request.DryRun)
+                throw new ValidationException("enableChecks", "enableChecks needs dryRun: true; a live run reviews only the checks its layers enable.");
+            if (enableChecks.Count > MaxEnableChecks)
+                throw new ValidationException("enableChecks", $"A run enables at most {MaxEnableChecks} checks.");
         }
 
         var snapshot = await ReadIntakeAsync(
@@ -391,7 +405,8 @@ public sealed class ReviewService(
             EvalRepeat = evalLabel?.Repeat,
             EvalCaseSnapshot = evalLabel?.CaseSnapshot,
             EvalCaseHash = evalLabel?.CaseHash,
-            RunOverrides = (evalLabel?.Overrides ?? runOverrides) is { IsEmpty: false } overrides ? overrides.ToJson() : null,
+            RunOverrides = (enableChecks is { Count: > 0 } ? (evalLabel?.Overrides ?? runOverrides ?? new()) with { EnableChecks = enableChecks }
+                : evalLabel?.Overrides ?? runOverrides) is { IsEmpty: false } overrides ? overrides.ToJson() : null,
             ConfigBundles = stamped?.ToJson(),
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
@@ -2937,6 +2952,7 @@ public sealed class ReviewService(
     {
         var models = run.Nodes.Where(n => n.Model != null).Select(n => n.Model!).Distinct().Order(StringComparer.Ordinal).ToList();
         var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates, workflow), ActiveExecutions(live.Values));
+        var shadow = Execution.ReviewShadowReview.Of(run);
         return new ReviewRunDetailDto
         {
             Id = summary.Id,
@@ -2986,6 +3002,9 @@ public sealed class ReviewService(
                 Execution.ReviewCostDisplay.TurnsWarnAtOf(PolicyFor(run).ForRepo(run.Subject.Repo).Policy), run.Id),
             // GitHub #172 follow-up: the context metrics each iteration's collate recorded, so API-started runs carry them too.
             ContextMetrics = Execution.ReviewContextMetrics.Of(run),
+            // GitHub #210: the shadow review, kept apart from the run's findings.
+            ShadowFindings = shadow.Findings,
+            ShadowChecks = shadow.Checks,
         };
     }
 

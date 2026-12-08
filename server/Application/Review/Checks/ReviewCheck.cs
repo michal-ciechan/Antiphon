@@ -90,6 +90,9 @@ public sealed record ReviewCheck(
     public string? HumansWhy => Sections.FirstOrDefault(s => s.Audience == HumansAudience)?.Body;
 
     public bool IsActive => string.Equals(Status, "active", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>GitHub #210: <c>status: shadow</c>: selected and reviewed apart from the real review, never posted or counted.</summary>
+    public bool IsShadow => string.Equals(Status, "shadow", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>

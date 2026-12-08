@@ -226,7 +226,26 @@ public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, I
     /// null when the iteration had no reviewer group and in outputs stored before it.
     /// </summary>
     public ReviewContextMetrics? ContextMetrics { get; init; }
+
+    /// <summary>
+    /// GitHub #210: what the shadow reviewers found, kept apart from <see cref="Candidates"/>: never verified, stored as a finding,
+    /// posted, or counted toward approval, blocking or a gate. Null when no shadow check was reviewed.
+    /// </summary>
+    public IReadOnlyList<ShadowFinding>? Shadow { get; init; }
+
+    /// <summary>GitHub #210: each shadow check's row from its reviewer (pass, finding, n/a or unverified); null with none.</summary>
+    public IReadOnlyList<ShadowCheckResult>? ShadowChecks { get; init; }
 }
+
+/// <summary>
+/// GitHub #210: one finding of a shadow check, as its reviewer reported it, with its line at the reviewed head when the anchor was
+/// found (<see cref="Note"/> says why not). Never posted or counted.
+/// </summary>
+public sealed record ShadowFinding(string Group, string Check, string Severity, double Confidence, string File, int? Line, bool InDiff,
+    string Anchor, string Title, string Body, string? Suggestion, string? Note = null);
+
+/// <summary>GitHub #210: a shadow check's status row from its reviewer (<c>pass</c>, <c>finding</c>, <c>n/a</c>, <c>unverified</c>).</summary>
+public sealed record ShadowCheckResult(string Group, string Check, string Status, string? Detail);
 
 public sealed record VerifyOutput(IReadOnlyList<string> Kept, IReadOnlyList<DroppedFinding> Dropped, bool Verified)
 {
@@ -475,7 +494,10 @@ public static class ReviewReviewSteps
         // GitHub #164: every capped reviewer is a run warning on the fan-out (each pass rebuilds the step's warnings).
         foreach (var (group, child) in children.Where(c => c.Child.Outcome == ReviewNodeExecution.CappedOutcome))
             walk.Warnings.Add(child.Warnings?.FirstOrDefault() ?? $"Reviewer {group.Key} was capped");
-        if (children.FirstOrDefault(c => c.Child.Status == ReviewNodeStatus.Failed) is { Child: not null } failed)
+        // GitHub #210: a failed shadow reviewer is a warning, never a failed review.
+        foreach (var (group, child) in children.Where(c => c.Group.Shadow && c.Child.Status == ReviewNodeStatus.Failed))
+            walk.Warnings.Add($"Shadow reviewer {group.Key} failed (its checks are not reported): {child.Summary}");
+        if (children.FirstOrDefault(c => !c.Group.Shadow && c.Child.Status == ReviewNodeStatus.Failed) is { Child: not null } failed)
             return NodeResult.Fail($"Reviewer {failed.Group.Key} failed: {failed.Child.Summary}", output: record);
         if (children.Any(c => c.Child.Status == ReviewNodeStatus.Waiting))
             return NodeResult.Poll($"{children.Count(c => c.Child.Status == ReviewNodeStatus.Succeeded)}/{children.Count} reviewers done");
@@ -530,6 +552,12 @@ public static class ReviewReviewSteps
             .Select(n => (Group: n.ItemKey!, Output: ReviewWalk.Output<ReviewerOutput>(n)))
             .Where(o => o.Output is not null)
             .ToList();
+        // GitHub #210: the shadow reviewers' outputs are kept apart: none of their findings, check rows or outstanding rows reach the
+        // candidates, the unverified checks or the fix check, so nothing a shadow check says is verified, posted or counted.
+        var shadowKeys = ReviewWalk.Output<GroupOutput>(walk.LatestOf(ReviewWorkflowSteps.GroupChecks))?.ShadowKeys()
+            ?? new HashSet<string>(StringComparer.Ordinal);
+        var shadowOutputs = outputs.Where(o => shadowKeys.Contains(o.Group)).ToList();
+        outputs.RemoveAll(o => shadowKeys.Contains(o.Group));
         // GitHub #80: static-analysis findings from this iteration's AnalyseSarif step join as one more group.
         if (ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewSarif.Step)) is { Findings.Count: > 0 } analysis)
             outputs.Add((ReviewSarif.Group, analysis));
@@ -701,8 +729,10 @@ public static class ReviewReviewSteps
         var candidates = merged.Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
         // GitHub #115: the reviewers' word on earlier findings (outstanding rows) confirms or challenges the fix check.
         var outstanding = await ReviewFixVerifySteps.ApplyReviewerRowsAsync(walk, outputs, ct);
+        var (shadow, shadowChecks) = await ShadowFindingsAsync(walk, shadowOutputs, diff, files, ct);
         var summary = $"{candidates.Count} findings from {outputs.Count} reviewers"
             + (dropped.Count > 0 ? $"; {dropped.Count} dropped ({string.Join(", ", dropped.GroupBy(d => d.Reason.Split(' ')[0]).Select(g => $"{g.Count()} {g.Key}"))})" : "")
+            + (shadowOutputs.Count > 0 ? $"\nShadow: {shadow.Count} findings from {shadowOutputs.Count} shadow reviewers (recorded only, never posted or counted)" : "")
             + (outstanding.Count > 0 ? $"\nOutstanding findings: {string.Join("; ", outstanding)}" : "")
             + (contextMetrics.Groups > 0 ? $"\nContext: {contextMetrics.Text()}" : "");
         return NodeResult.Ok(null, summary, new CollateOutput(candidates, dropped, unverified.Order(StringComparer.Ordinal).ToList())
@@ -710,7 +740,55 @@ public static class ReviewReviewSteps
             Outstanding = outstanding.Count > 0 ? outstanding : null,
             ReviewerReads = groupReads,
             ContextMetrics = contextMetrics.Groups > 0 ? contextMetrics : null,
+            Shadow = shadowOutputs.Count > 0 ? shadow : null,
+            ShadowChecks = shadowOutputs.Count > 0 ? shadowChecks : null,
         });
+    }
+
+    /// <summary>
+    /// GitHub #210: the shadow reviewers' findings, each located at the reviewed head (the diff, then the file) like a real one, and
+    /// their check rows. A finding whose anchor is not found is kept with a note: the point is to measure what the check reports.
+    /// </summary>
+    private static async Task<(List<ShadowFinding> Findings, List<ShadowCheckResult> Checks)> ShadowFindingsAsync(ReviewWalk walk,
+        IReadOnlyList<(string Group, ReviewerOutput? Output)> outputs, string? diff, Dictionary<string, string?> files, CancellationToken ct)
+    {
+        var findings = new List<ShadowFinding>();
+        var checks = new List<ShadowCheckResult>();
+        foreach (var (group, output) in outputs)
+        {
+            checks.AddRange(output!.Checks.Select(c => new ShadowCheckResult(group, c.CheckId, c.Status, c.Detail)));
+            foreach (var finding in output.Findings)
+            {
+                var location = ReviewDiffAnchors.Locate(diff, finding.File, finding.Anchor);
+                if (location is null && walk.Host.Capabilities.CanReadFiles)
+                {
+                    if (!files.TryGetValue(finding.File, out var text))
+                    {
+                        try
+                        {
+                            text = await walk.Host.ReadFileAsync(walk.Binding.Target, walk.Iteration.HeadSha ?? walk.HeadSha, finding.File, ct);
+                        }
+                        catch (CodeHostException)
+                        {
+                            text = null;
+                        }
+
+                        files[finding.File] = text;
+                    }
+
+                    location = ReviewDiffAnchors.Locate(null, finding.File, finding.Anchor, text);
+                }
+
+                var body = string.IsNullOrWhiteSpace(finding.Recommendation)
+                    ? finding.Body
+                    : finding.Body.TrimEnd() + "\n\n**Recommendation:** " + finding.Recommendation.Trim();
+                findings.Add(new ShadowFinding(group, finding.Check, finding.Severity.ToLowerInvariant(), finding.Confidence, finding.File,
+                    location?.Line, location?.InDiff ?? false, finding.Anchor.Trim(), finding.Title is { Length: > 0 } title ? title : FirstLine(finding.Body),
+                    body, finding.Suggestion, location is null ? "anchor not found at the reviewed head" : null));
+            }
+        }
+
+        return (findings, checks);
     }
 
     /// <summary>

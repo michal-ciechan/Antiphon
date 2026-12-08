@@ -16,17 +16,34 @@ namespace Antiphon.Server.Application.Review.Execution;
 /// <summary>One candidate check as select recorded it (design 4.4 step 4: selected and rejected are both stored).</summary>
 /// <summary>A candidate check and the selection's verdict; <see cref="Layer"/> is seed, instance or repo (GitHub #73).</summary>
 public sealed record CheckSelection(string Id, string Title, string Category, ReviewSeverity Severity, double? Probability, bool Selected, string Reason,
-    string? Layer = null, string? DerivedFrom = null);
+    string? Layer = null, string? DerivedFrom = null)
+{
+    /// <summary>
+    /// GitHub #210: the check has <c>status: shadow</c>. A shadow check is never <see cref="Selected"/> (so nothing that reads the
+    /// selection, from grouping the real review to the approval rationale, sees it); <see cref="ShadowSelected"/> says whether it
+    /// is reviewed in shadow.
+    /// </summary>
+    public bool Shadow { get; init; }
+
+    /// <summary>GitHub #210: a shadow check selected for a shadow review: its findings are recorded, never posted or counted.</summary>
+    public bool ShadowSelected { get; init; }
+}
 
 public sealed record SelectOutput(string Sources, IReadOnlyList<string> Problems, IReadOnlyList<CheckSelection> Candidates)
 {
     public IReadOnlyList<string> Selected => Candidates.Where(c => c.Selected).Select(c => c.Id).ToList();
+
+    /// <summary>GitHub #210: the shadow checks selected for a shadow review.</summary>
+    public IReadOnlyList<string> ShadowSelected => Candidates.Where(c => c.ShadowSelected).Select(c => c.Id).ToList();
 }
 
 public sealed record GroupOutput(IReadOnlyList<ReviewGroup> Groups)
 {
     public ReviewPackContextMode PackMode { get; init; }
     public int? PackBudgetTokens { get; init; }
+
+    /// <summary>GitHub #210: the keys of the groups that review shadow checks only (their findings are never posted or counted).</summary>
+    public IReadOnlySet<string> ShadowKeys() => Groups.Where(g => g.Shadow).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
 }
 
 public sealed record PackRef(string Group, string Hash, int Tokens)
@@ -102,7 +119,11 @@ public static class ReviewSelectionSteps
 
         var records = new List<CheckSelection>();
         var candidates = new List<ReviewCheck>();
-        foreach (var check in set.Checks.Where(c => c.IsActive))
+        // GitHub #210: shadow checks (on by default, Review:Policy:ShadowChecks) are candidates of their own: the same bar and
+        // triggers, asked in a separate applies call, so the real review's selection request and its answers are unchanged.
+        var shadowOn = policy.ForRepo(walk.Run.Subject.Repo).Policy.ShadowChecks;
+        var shadowCandidates = new List<ReviewCheck>();
+        foreach (var check in set.Checks.Where(c => c.IsActive || (shadowOn && c.IsShadow)))
         {
             var bypass = ReviewRoundsPolicy.IsBypass(check.Flags, policy);
             if (!bypass && check.Severity < minimum)
@@ -117,14 +138,14 @@ public static class ReviewSelectionSteps
                 continue;
             }
 
-            candidates.Add(check);
+            (check.IsShadow ? shadowCandidates : candidates).Add(check);
             records.Add(Record(check, null, false, why));
         }
 
         NodeUsage? usage = null;
         string? degraded = null;
         DiffWindow? window = null;
-        if (candidates.Count > 0)
+        if (candidates.Count + shadowCandidates.Count > 0)
         {
             try
             {
@@ -136,24 +157,43 @@ public static class ReviewSelectionSteps
                     scope.Description, scope.Files, window, null) + $"\nCategories: {string.Join(", ", walk.Run.Categories)}\n";
             }, ct);
             var decisions = walk.Services.GetRequiredService<DecisionChain>();
-            foreach (var chunk in candidates.Chunk(MaxQuestionsPerCall))
+            async Task DecideAsync(IReadOnlyList<ReviewCheck> asked)
             {
-                var questions = chunk.Select(c => DecisionQuestion.Noul(AppliesName(c.Id), c.Selector)).ToList();
-                var decided = await decisions.DecideAsync(chain, new DecisionRequest(state, questions), ct);
-                usage = NodeUsage.Add(usage, NodeUsage.From(decided));
-                foreach (var check in chunk)
+                foreach (var chunk in asked.Chunk(MaxQuestionsPerCall))
+                {
+                    var questions = chunk.Select(c => DecisionQuestion.Noul(AppliesName(c.Id), c.Selector)).ToList();
+                    var decided = await decisions.DecideAsync(chain, new DecisionRequest(state, questions), ct);
+                    usage = NodeUsage.Add(usage, NodeUsage.From(decided));
+                    foreach (var check in chunk)
+                    {
+                        var index = records.FindIndex(r => r.Id == check.Id);
+                        var trigger = records[index].Reason;
+                        if (!decided.Answers.TryGetValue(AppliesName(check.Id), out var answer) || answer.Refused)
+                        {
+                            records[index] = Record(check, null, true, $"{trigger}; refused by every entry, included");
+                            continue;
+                        }
+
+                        var p = ReviewIntakeSteps.YesProbability(answer);
+                        var selected = p >= policy.SelectThreshold;
+                        records[index] = Record(check, p, selected, $"{trigger}; applies p={p:0.00}");
+                    }
+                }
+            }
+
+            await DecideAsync(candidates);
+            // GitHub #210: a shadow selection that fails leaves the shadow checks out; it never fails or degrades the real selection.
+            try
+            {
+                await DecideAsync(shadowCandidates);
+            }
+            catch (DecisionChainException ex)
+            {
+                foreach (var check in shadowCandidates)
                 {
                     var index = records.FindIndex(r => r.Id == check.Id);
-                    var trigger = records[index].Reason;
-                    if (!decided.Answers.TryGetValue(AppliesName(check.Id), out var answer) || answer.Refused)
-                    {
-                        records[index] = Record(check, null, true, $"{trigger}; refused by every entry, included");
-                        continue;
-                    }
-
-                    var p = ReviewIntakeSteps.YesProbability(answer);
-                    var selected = p >= policy.SelectThreshold;
-                    records[index] = Record(check, p, selected, $"{trigger}; applies p={p:0.00}");
+                    if (records[index].Probability is null)
+                        records[index] = Record(check, null, false, $"{records[index].Reason}; shadow selection unavailable ({ex.Message}), not reviewed");
                 }
             }
             }
@@ -161,7 +201,7 @@ public static class ReviewSelectionSteps
             {
                 // Selection is a filter: without a decision model every check whose trigger matched is reviewed.
                 degraded = $"no decision model answered ({ex.Message}); every triggered candidate is included";
-                foreach (var check in candidates)
+                foreach (var check in candidates.Concat(shadowCandidates))
                 {
                     var index = records.FindIndex(r => r.Id == check.Id);
                     if (records[index].Probability is null)
@@ -172,10 +212,14 @@ public static class ReviewSelectionSteps
 
         var output = new SelectOutput(set.Sources, set.Problems, records);
         var picked = output.Selected;
+        var shadowPicked = output.ShadowSelected;
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending, $"{picked.Count} checks selected", ct);
         var summary = $"{set.Checks.Count} checks ({set.Sources}): {candidates.Count} candidates, {picked.Count} selected"
             + (picked.Count > 0 ? $": {string.Join(", ", records.Where(r => r.Selected).Select(r => r.Layer is null ? r.Id
                 : r.DerivedFrom is null ? $"{r.Id} ({r.Layer})" : $"{r.Id} ({r.Layer}, from {r.DerivedFrom})"))}" : "")
+            // GitHub #210: the shadow checks, apart from the real selection (reviewed, never posted or counted).
+            + (shadowCandidates.Count > 0 ? $"\nShadow: {shadowCandidates.Count} candidates, {shadowPicked.Count} selected"
+                + (shadowPicked.Count > 0 ? $": {string.Join(", ", shadowPicked)} (reviewed in shadow, never posted)" : "") : "")
             + (set.Problems.Count > 0 ? $"\n{set.Problems.Count} check files skipped: {string.Join("; ", set.Problems.Take(5))}" : "")
             // GitHub #179: each change to a check a guard refused (the run keeps the check as the layers above set it).
             + (set.Guards.Count > 0 ? $"\nGuards: {string.Join(" | ", set.Guards.Select(g => g.Describe()))}" : "")
@@ -218,18 +262,66 @@ public static class ReviewSelectionSteps
         var packSettings = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Packs ?? new();
         if (packSettings.Mode == ReviewPackContextMode.UnitsPerCheck)
             groups = ReviewGrouping.PerCheck(groups, selected, routes);
+        // GitHub #210: the shadow checks select picked, grouped by the same rules among themselves (never mixed into a real group, so
+        // the real review's packs and answers are unchanged), each group keyed shadow-<key>.
+        var shadow = ShadowGroups(walk, await ShadowSelectedChecksAsync(walk, ct), reviewerSettings, agents, packSettings.Mode, out var shadowNote);
+        if (shadow.Count > 0)
+            groups = [.. groups, .. shadow];
         var summary = groups.Count == 0
             ? "No checks selected: no reviewer groups"
             : $"{groups.Count} groups: " + string.Join(", ", groups.Select(g => $"{g.Key} ({g.CheckIds.Count}{(g.Bypass ? ", bypass" : "")}"
                 + (g.Route is { IsSeverity: false } route ? $", {route.Describe()}" : "")
                 + (g.RoutedFrom is { Count: > 0 } moved ? $", routed from {string.Join('+', moved)}" : "") + ")"))
             + (routes.Count > 0 && routedGrouping != ReviewRoutedGrouping.Split ? $"; routed grouping {routedGrouping}" : "")
-            + (guardDecisions.Count > 0 ? $"\nGuards: {string.Join(" | ", guardDecisions.Select(d => d.Describe()))}" : "");
+            + (guardDecisions.Count > 0 ? $"\nGuards: {string.Join(" | ", guardDecisions.Select(d => d.Describe()))}" : "")
+            + (shadow.Count > 0 ? $"\nShadow: {shadow.Count} groups of shadow checks, reviewed apart and never posted" : "")
+            + (shadowNote is null ? "" : $"\n{shadowNote}");
         return NodeResult.Ok(null, summary, new GroupOutput(groups)
         {
             PackMode = packSettings.Mode,
             PackBudgetTokens = packSettings.Mode == ReviewPackContextMode.UnitsPerCheck ? packSettings.BudgetTokens : null,
         });
+    }
+
+    /// <summary>
+    /// GitHub #210: the shadow checks' own groups: the same grouping rules (routes, bypass categories, token budget, routed grouping,
+    /// per-check packs) applied to the shadow checks alone, each key prefixed <see cref="ReviewGroup.ShadowPrefix"/>. A route the
+    /// instance cannot serve leaves the shadow checks out with a note (<paramref name="note"/>); it never fails the real review.
+    /// Guards' minimum tiers are not applied: nothing a shadow check finds is posted or counted.
+    /// </summary>
+    private static IReadOnlyList<ReviewGroup> ShadowGroups(ReviewWalk walk, IReadOnlyList<ReviewCheck> shadow, ReviewReviewerSettings reviewerSettings,
+        ReviewAgentSettings agents, ReviewPackContextMode mode, out string? note)
+    {
+        note = null;
+        if (shadow.Count == 0)
+            return [];
+        var routes = ReviewModelRouting.ResolveAll(shadow, reviewerSettings);
+        if (routes.Count > 0)
+        {
+            var chains = walk.Services.GetService<CompletionChain>();
+            var problems = ReviewModelRouting.Problems(routes, shadow, agents, chains is null ? null : new Func<string, bool>(chains.IsConfigured));
+            if (problems.Count > 0)
+            {
+                note = "Shadow checks not reviewed: reviewer model configuration error: " + string.Join("; ", problems);
+                walk.Warnings.Add(note);
+                return [];
+            }
+        }
+
+        var (groups, _) = Grouped(walk, shadow, routes, agents);
+        if (mode == ReviewPackContextMode.UnitsPerCheck)
+            groups = ReviewGrouping.PerCheck(groups, shadow, routes);
+        return groups.Select(g => g with { Key = ReviewGroup.ShadowPrefix + g.Key, Shadow = true }).ToList();
+    }
+
+    /// <summary>GitHub #210: the shadow checks select picked for a shadow review in this iteration, from the catalogue.</summary>
+    public static async Task<IReadOnlyList<ReviewCheck>> ShadowSelectedChecksAsync(ReviewWalk walk, CancellationToken ct)
+    {
+        var ids = ReviewWalk.Output<SelectOutput>(walk.LatestOf(ReviewWorkflowSteps.SelectChecks))?.ShadowSelected ?? [];
+        if (ids.Count == 0)
+            return [];
+        var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
+        return ids.Select(id => checks.GetValueOrDefault(id)).OfType<ReviewCheck>().ToList();
     }
 
     /// <summary>The groups of <paramref name="selected"/> under <paramref name="routes"/>, and the repo's routed grouping.</summary>
@@ -292,7 +384,8 @@ public static class ReviewSelectionSteps
             var description = await walk.PullRequestDescriptionAsync(ct);
             IReadOnlyList<(string Path, string Text)> wholeFiles = perCheck ? [] : await WholeFilesAsync(walk, scope, ct);
             // GitHub #161: the shared prefix ranks by relevance to every group's checks, so it stays byte-identical across groups.
-            var selected = groups.SelectMany(g => g.CheckIds).Distinct(StringComparer.OrdinalIgnoreCase)
+            // GitHub #210: shadow groups do not count, so a shadow check never changes the real review's prefix.
+            var selected = groups.Where(g => !g.Shadow).SelectMany(g => g.CheckIds).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Select(id => checks.GetValueOrDefault(id)).OfType<ReviewCheck>().ToList();
             (prefix, ledger, packDiff) = Prefix(walk, scope, diff, open, description, wholeFiles, spans, includeDiff: !perCheck, selected);
         }
@@ -306,7 +399,8 @@ public static class ReviewSelectionSteps
         ReviewContextPlanPack? planPack = null;
         if (!perCheck && ReviewContextPlanSteps.PlanOf(walk) is { } plan)
         {
-            planPack = await ReviewContextPlanPack.BuildAsync(walk, plan, groups, ct);
+            // GitHub #210: the shared section is planned over the real groups only; a shadow group gets no tail of its own.
+            planPack = await ReviewContextPlanPack.BuildAsync(walk, plan, groups.Where(g => !g.Shadow).ToList(), ct);
             spans.Add(new("context-plan", prefix.Length, planPack.Shared.Length));
             prefix += planPack.Shared;
             ledger.AddRange(PlanLedger(walk, plan, planPack));
@@ -691,8 +785,10 @@ public static class ReviewSelectionSteps
             .Select(f => f.File).Take(MaxLeftOutForGroup).ToList();
     }
 
-    private static CheckSelection Record(ReviewCheck check, double? p, bool selected, string reason) =>
-        new(check.Id, check.Title, check.Category, check.Severity, p, selected, reason, check.Layer, check.DerivedFrom);
+    /// <summary>GitHub #210: a shadow check's record is never <c>Selected</c>; whether it is reviewed in shadow is <c>ShadowSelected</c>.</summary>
+    private static CheckSelection Record(ReviewCheck check, double? p, bool selected, string reason) => check.IsShadow
+        ? new(check.Id, check.Title, check.Category, check.Severity, p, false, reason, check.Layer, check.DerivedFrom) { Shadow = true, ShadowSelected = selected }
+        : new(check.Id, check.Title, check.Category, check.Severity, p, selected, reason, check.Layer, check.DerivedFrom);
 
     /// <summary>
     /// The shared pack prefix and its ledger. GitHub #161: the <c>## Diff</c> section is <see cref="ReviewPackDiff"/>: ranked by
