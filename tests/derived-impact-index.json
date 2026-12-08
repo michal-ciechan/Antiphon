@@ -38002,7 +38002,8 @@
         "ReviewLayerBundleTests",
         "ReviewModelRoutingTests",
         "ReviewPromptPrefixCacheTests",
-        "ReviewRoutedGroupingTests"
+        "ReviewRoutedGroupingTests",
+        "ReviewTracePropagationTests"
       ]
     },
     {

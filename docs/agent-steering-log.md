@@ -872,6 +872,22 @@ default with the substantive guards on, every switch overridable per instance, l
 skip rather than a failure, and the full justification in the PR body and merge commit."
 
 ---
+
+## 2026-12-08 - Reviewer cache affinity defaults to `pack`
+
+**Context:** GitHub #162 follow-up. `Review:Reviewers:CacheAffinity` shipped with `off` as the default, on the reasoning that the
+key only helps once a gateway is set up to route on it.
+
+**What the owner preferred:** "Yeah change default to pack, if it causes issues will change in future."
+
+**What changed:** The default is `pack`: every reviewer call sends `x-session-affinity: pack-<first 16 hex of the SHA-256 of the
+shared prefix>` (a request header on the `api` transport, an `ANTHROPIC_CUSTOM_HEADERS` line for the `claude-code` CLI profile). A
+blank value also means `pack`. A gateway that ignores the header is unaffected; `off` sends nothing. The setting's doc comment, the
+validator message and getting-started were updated, and the tests now prove the default sends the pack hash on both transports.
+
+**Principle (the agent's reading):** A header that is harmless when ignored and useful when routed on should be on by default.
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the
