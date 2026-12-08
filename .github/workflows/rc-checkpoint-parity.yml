@@ -1,0 +1,141 @@
+# CARD-2378 S2: the Linux rc companion for the cross-SHA warm output parity witness.
+# It runs CP-1 (CheckpointCrossShaParityTests) and the seven existing Linux custody cases
+# (RC-C2378-CUSTODY) against the exact rc candidate commit, each through the standalone
+# checkpoint row with strict source proof. The durable receipt is the uploaded artifact for
+# the candidate SHA, run id and attempt; a queued, started or green job alone earns no credit.
+# Windows Full keeps CP-1 in its unattended `checkpoints` suite. Owner: docs/release-gates.md
+# (Cross-SHA warm parity companion, CARD-2378).
+name: rc checkpoint parity
+
+on:
+  push:
+    branches:
+      - "rc/**"
+      - "release/rc-*"
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: "Full 40-hex rc candidate SHA; must equal the selected ref's HEAD"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  linux-checkpoint-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      CP1_FILTER: "/*/Antiphon.Tests.Checkpoints/CheckpointCrossShaParityTests/C2378_Warm_candidate_agrees_with_the_fresh_oracle"
+      CP1_EXPECT: "CheckpointCrossShaParityTests.C2378_Warm_candidate_agrees_with_the_fresh_oracle"
+      CUSTODY_FILTER: "/*/*/C0824WorkspaceSlotResetTests/(C0824_WarmResetKeepsNativeOutputByteAndMtime*)|(C1961_WarmReleaseClearsNestedKeepNamesUnderRejectedIgnoredParents*)|(C1961_UntrackedFileBesideResidueStillQuarantinesUntouched*)|(C2126_Published_checkout_preserves_an_ignored_nested_repository*)|(C2126_Ignored_bare_repository_is_preserved*)|(C2126_Release_preserves_split_bare_repository*)|(C2126_Release_preserves_standalone_git_alternate_used_by_an_external_tag*)"
+      CUSTODY_EXPECT: "C0824WorkspaceSlotResetTests.C0824_WarmResetKeepsNativeOutputByteAndMtime,C0824WorkspaceSlotResetTests.C1961_WarmReleaseClearsNestedKeepNamesUnderRejectedIgnoredParents,C0824WorkspaceSlotResetTests.C1961_UntrackedFileBesideResidueStillQuarantinesUntouched,C0824WorkspaceSlotResetTests.C2126_Published_checkout_preserves_an_ignored_nested_repository,C0824WorkspaceSlotResetTests.C2126_Ignored_bare_repository_is_preserved,C0824WorkspaceSlotResetTests.C2126_Release_preserves_split_bare_repository,C0824WorkspaceSlotResetTests.C2126_Release_preserves_standalone_git_alternate_used_by_an_external_tag"
+      EVIDENCE: .antiphon/rc-checkpoint-parity
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Bind the candidate SHA to checkout HEAD
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SHA: ${{ github.sha }}
+          DISPATCH_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then candidate="$DISPATCH_SHA"; else candidate="$EVENT_SHA"; fi
+          if ! printf '%s' "$candidate" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "candidate SHA must be a full lowercase 40-hex commit: '$candidate'" >&2; exit 1
+          fi
+          if [ "$candidate" != "$head" ]; then
+            echo "candidate $candidate != checkout HEAD $head: no credit for a different commit" >&2; exit 1
+          fi
+          mkdir -p "$EVIDENCE"
+          {
+            echo "candidate=$candidate"
+            echo "ref=$GITHUB_REF"
+            echo "event=$EVENT_NAME"
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "run_attempt=$GITHUB_RUN_ATTEMPT"
+            echo "runner_os=$RUNNER_OS"
+          } > "$EVIDENCE/candidate.txt"
+          echo "CANDIDATE=$candidate" >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+          global-json-file: global.json
+      - name: Record SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          { echo "sdk=$(dotnet --version)"; dotnet --list-sdks; dotnet --list-runtimes; } >> "$EVIDENCE/candidate.txt"
+      - name: CP-1 cross-SHA warm parity (strict source)
+        shell: bash
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          set +e
+          ./scripts/antiphon checkpoints row --name CP-1 --project tests/Antiphon.Tests.Checkpoints \
+            --output-path bin-c2378-parity/ --filter "$CP1_FILTER" --min-executed 1 --expect "$CP1_EXPECT" \
+            --results-root "$EVIDENCE/cp-1" --strict-source --expected-source-sha "$CANDIDATE" \
+            --slot-wait-minutes 5 --row-timeout 10m 2>&1 | tee "$EVIDENCE/cp-1.console.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "cp-1 exit=$code wall=$(( $(date +%s) - start ))s" >> "$EVIDENCE/timings.txt"
+          exit "$code"
+      - name: RC-C2378-CUSTODY seven Linux custody cases (strict source)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          set +e
+          ./scripts/antiphon checkpoints row --name RC-C2378-CUSTODY --project tests/Antiphon.SessionRunner.Tests \
+            --output-path bin-c2378-custody/ --filter "$CUSTODY_FILTER" --min-executed 7 --expect "$CUSTODY_EXPECT" \
+            --results-root "$EVIDENCE/custody" --strict-source --expected-source-sha "$CANDIDATE" \
+            --slot-wait-minutes 5 --row-timeout 12m 2>&1 | tee "$EVIDENCE/custody.console.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "custody exit=$code wall=$(( $(date +%s) - start ))s" >> "$EVIDENCE/timings.txt"
+          exit "$code"
+      - name: Verify fresh TRX rosters, counts and the parity record
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          verify() { # <results-root> <expected passed> <expected Class.Method roster, comma separated>
+            local root="$1" want="$2" roster="$3" trx counters actual expected
+            trx="$(find "$root" -name run.trx -type f)"
+            [ "$(printf '%s\n' "$trx" | grep -c .)" = "1" ] || { echo "$root: expected exactly one fresh run.trx" >&2; return 1; }
+            counters="$(grep -o '<Counters [^>]*>' "$trx")"
+            for pair in "total=\"$want\"" "executed=\"$want\"" "passed=\"$want\"" 'failed="0"' 'error="0"' 'timeout="0"' 'aborted="0"' 'notExecuted="0"'; do
+              printf '%s' "$counters" | grep -q " $pair" || { echo "$root: counters lack $pair: $counters" >&2; return 1; }
+            done
+            actual="$(grep -o '<TestMethod [^>]*>' "$trx" | sed -E 's/.*className="([^"]*)".* name="([^"]*)".*/\1.\2/' | sed -E 's/^.*\.([^.]*\.[^.]*)$/\1/' | sort)"
+            expected="$(printf '%s\n' "$roster" | tr ',' '\n' | sort)"
+            [ "$actual" = "$expected" ] || { echo "$root: executed roster differs"; diff <(echo "$expected") <(echo "$actual"); return 1; } >&2
+            echo "$trx"
+          }
+          cp1="$(verify "$EVIDENCE/cp-1" 1 "$CP1_EXPECT")"
+          verify "$EVIDENCE/custody" 7 "$CUSTODY_EXPECT" > /dev/null
+          # Exactly one structured parity record for this attempt, complete, with the candidate's outcome.
+          records="$(grep -o 'C2378_PARITY {[^<]*' "$cp1" | head -n 1)"
+          [ "$(grep -c 'C2378_PARITY {' "$cp1")" = "1" ] || { echo "expected exactly one C2378_PARITY record in $cp1" >&2; exit 1; }
+          printf '%s' "$records" | grep -q '"completed":true' || { echo "parity record incomplete" >&2; exit 1; }
+          status="$(printf '%s' "$records" | grep -o '"parity":"[a-z]*"' | cut -d'"' -f4)"
+          echo "parity=$status" >> "$EVIDENCE/candidate.txt"
+          echo "C2378 Linux parity at $CANDIDATE: $status (equal is required on both native lanes before warm adoption)"
+      - name: Upload candidate evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: c2378-parity-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .antiphon/rc-checkpoint-parity/**
+          if-no-files-found: warn
+          retention-days: 30
