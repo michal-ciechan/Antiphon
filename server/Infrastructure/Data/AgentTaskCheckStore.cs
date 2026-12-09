@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -88,7 +89,7 @@ public sealed class AgentTaskCheckStore(AppDbContext db) : IAgentTaskCheckStore
 
     public Task<Guid?> FindCheckOwnerAsync(CancellationToken ct) =>
         db.Agents.AsNoTracking()
-            .Where(a => a.StandingSpecialistOwnerId == a.Id && a.StandingSpecialistRole == AgentTaskRole.Check)
+            .Where(StandingSpecialistSeats.Owner)
             .Select(a => (Guid?)a.Id)
             .FirstOrDefaultAsync(ct);
 
@@ -101,7 +102,7 @@ public sealed class AgentTaskCheckStore(AppDbContext db) : IAgentTaskCheckStore
 
     public Task<List<AgentTask>> ListBlockedInterpretationsAsync(CancellationToken ct) =>
         db.AgentTasks
-            .Where(t => t.Role == AgentTaskRole.Check
+            .Where(t => t.Role == StandingSpecialistSeats.Role
                 && t.Status == AgentTaskStatus.Blocked
                 && t.Result != null
                 && t.Result != "")
