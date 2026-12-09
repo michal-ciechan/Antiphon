@@ -75,6 +75,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
                 {
                     Id = sessionId, DefinitionName = "seat-occupant", Cwd = f.Repo.Path,
                     Status = SessionStatus.Running, RunnerId = SeatRunnerId,
+                    RunnerStoreId = Guid.NewGuid(), RunnerCwd = f.Repo.Path,
                     StartedAt = DateTime.UtcNow, CreatedAt = DateTime.UtcNow, LastSeenAt = DateTime.UtcNow,
                 });
                 await db.SaveChangesAsync();
