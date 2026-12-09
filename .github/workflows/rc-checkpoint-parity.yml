@@ -55,7 +55,10 @@ jobs:
           if [ "$candidate" != "$head" ]; then
             echo "candidate $candidate != checkout HEAD $head: no credit for a different commit" >&2; exit 1
           fi
+          # The evidence root must be new in this attempt; its start time is the floor for every TRX credited.
+          [ ! -e "$EVIDENCE" ] || { echo "$EVIDENCE already exists: no credit for evidence from before this attempt" >&2; exit 1; }
           mkdir -p "$EVIDENCE"
+          not_before="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           {
             echo "candidate=$candidate"
             echo "ref=$GITHUB_REF"
@@ -63,8 +66,10 @@ jobs:
             echo "run_id=$GITHUB_RUN_ID"
             echo "run_attempt=$GITHUB_RUN_ATTEMPT"
             echo "runner_os=$RUNNER_OS"
+            echo "not_before=$not_before"
           } > "$EVIDENCE/candidate.txt"
           echo "CANDIDATE=$candidate" >> "$GITHUB_ENV"
+          echo "NOT_BEFORE=$not_before" >> "$GITHUB_ENV"
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "9.0.x"
@@ -108,28 +113,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          verify() { # <results-root> <expected passed> <expected Class.Method roster, comma separated>
-            local root="$1" want="$2" roster="$3" trx counters actual expected
-            trx="$(find "$root" -name run.trx -type f)"
-            [ "$(printf '%s\n' "$trx" | grep -c .)" = "1" ] || { echo "$root: expected exactly one fresh run.trx" >&2; return 1; }
-            counters="$(grep -o '<Counters [^>]*>' "$trx")"
-            for pair in "total=\"$want\"" "executed=\"$want\"" "passed=\"$want\"" 'failed="0"' 'error="0"' 'timeout="0"' 'aborted="0"' 'notExecuted="0"'; do
-              printf '%s' "$counters" | grep -q " $pair" || { echo "$root: counters lack $pair: $counters" >&2; return 1; }
-            done
-            actual="$(grep -o '<TestMethod [^>]*>' "$trx" | sed -E 's/.*className="([^"]*)".* name="([^"]*)".*/\1.\2/' | sed -E 's/^.*\.([^.]*\.[^.]*)$/\1/' | sort)"
-            expected="$(printf '%s\n' "$roster" | tr ',' '\n' | sort)"
-            [ "$actual" = "$expected" ] || { echo "$root: executed roster differs"; diff <(echo "$expected") <(echo "$actual"); return 1; } >&2
-            echo "$trx"
+          # scripts/c2378-parity-verify.ps1 parses each TRX as XML: executed results joined to their
+          # definitions by id, every one passed; for CP-1 exactly one complete JSON record in that result's
+          # stdout with completed=true; each bound to its row's CHECKPOINT line (candidate commit and
+          # source, strict mode, this TRX) and to this attempt's start. CP-1 first refuses controls derived
+          # from its own TRX (truncated, duplicated, trailing, incomplete, failed, definition-only).
+          one_trx() {
+            local found
+            found="$(find "$1" -name run.trx -type f)"
+            [ "$(printf '%s\n' "$found" | grep -c .)" = "1" ] || { echo "$1: expected exactly one fresh run.trx" >&2; return 1; }
+            printf '%s' "$found"
           }
-          cp1="$(verify "$EVIDENCE/cp-1" 1 "$CP1_EXPECT")"
-          verify "$EVIDENCE/custody" 7 "$CUSTODY_EXPECT" > /dev/null
-          # Exactly one structured parity record for this attempt, complete, with the candidate's outcome.
-          records="$(grep -o 'C2378_PARITY {[^<]*' "$cp1" | head -n 1)"
-          [ "$(grep -c 'C2378_PARITY {' "$cp1")" = "1" ] || { echo "expected exactly one C2378_PARITY record in $cp1" >&2; exit 1; }
-          printf '%s' "$records" | grep -q '"completed":true' || { echo "parity record incomplete" >&2; exit 1; }
-          status="$(printf '%s' "$records" | grep -o '"parity":"[a-z]*"' | cut -d'"' -f4)"
+          bind=(-Candidate "$CANDIDATE" -RunId "$GITHUB_RUN_ID" -RunAttempt "$GITHUB_RUN_ATTEMPT" -NotBefore "$NOT_BEFORE" -RequireStrictSource)
+          custody="$(one_trx "$EVIDENCE/custody")"
+          pwsh -NoProfile -File scripts/c2378-parity-verify.ps1 -Trx "$custody" -Count 7 -Expect "$CUSTODY_EXPECT" \
+            -CheckpointLog "$EVIDENCE/custody.console.log" -CheckpointName RC-C2378-CUSTODY "${bind[@]}" -Out "$EVIDENCE/custody.binding.json"
+          cp1="$(one_trx "$EVIDENCE/cp-1")"
+          pwsh -NoProfile -File scripts/c2378-parity-verify.ps1 -Trx "$cp1" -Count 1 -Expect "$CP1_EXPECT" -ParityTest "$CP1_EXPECT" -SelfTest \
+            -CheckpointLog "$EVIDENCE/cp-1.console.log" -CheckpointName CP-1 "${bind[@]}" -Out "$EVIDENCE/cp-1.binding.json"
+          # Publish only what the binding names for this candidate and this attempt.
+          jq -e --arg c "$CANDIDATE" --arg r "$GITHUB_RUN_ID" --arg a "$GITHUB_RUN_ATTEMPT" \
+            '.candidate == $c and .runId == $r and .runAttempt == $a and .completed == true and (.parity == "equal" or .parity == "held")' \
+            "$EVIDENCE/cp-1.binding.json" > /dev/null || { echo "cp-1 binding does not name this candidate and attempt" >&2; exit 1; }
+          status="$(jq -r '.parity' "$EVIDENCE/cp-1.binding.json")"
           echo "parity=$status" >> "$EVIDENCE/candidate.txt"
-          echo "C2378 Linux parity at $CANDIDATE: $status (equal is required on both native lanes before warm adoption)"
+          echo "C2378 Linux parity at $CANDIDATE (run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT): $status (equal is required on both native lanes before warm adoption)"
       - name: Upload candidate evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

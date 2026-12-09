@@ -865,11 +865,19 @@ client (on a hosted runner its documented unreachable-broker grace applies):
 | CP-1 | `tests/Antiphon.Tests.Checkpoints`, `/*/Antiphon.Tests.Checkpoints/CheckpointCrossShaParityTests/C2378_Warm_candidate_agrees_with_the_fresh_oracle`, `--row-timeout 10m` | 1 executed and passed, 0 failed/skipped |
 | RC-C2378-CUSTODY | `tests/Antiphon.SessionRunner.Tests`, the seven-case `C0824WorkspaceSlotResetTests` filter in [the plan](superpowers/plans/2026-12-08-card-2378-head-mode-warm-output-plan.md#native-placement-and-rc-coverage), `--row-timeout 12m` | 7 executed and passed, 0 failed/skipped |
 
-The job then checks each fresh TRX for exact counters and the exact executed `Class.Method`
-roster, and requires exactly one complete `C2378_PARITY` record in the CP-1 TRX. The durable
+The job then verifies each fresh TRX with `scripts/c2378-parity-verify.ps1`, which parses it as
+XML: exact counters; the roster from the executed results, each joined to exactly one definition by
+id and passed; for CP-1, the one executed result of the case resolved by id, passed, whose stdout
+holds exactly one `C2378_PARITY` line with exactly one complete JSON record (`completed` true, a
+parity status). Each TRX is bound to its row's own `CHECKPOINT` line (candidate commit and source,
+`sourceMode=strict`, the same TRX path) and to this attempt's start time, recorded before the rows
+run in an evidence root that must not already exist. Before crediting CP-1 the verifier refuses
+controls derived from that TRX (truncated, duplicated or trailing record, incomplete record, failed
+outcome, definition without a result). The status is published only from the resulting
+`cp-1.binding.json` naming the candidate, run id and attempt. The durable
 receipt is the uploaded artifact `c2378-parity-<sha>-<run id>-<attempt>`, which holds both row
-receipts, TRX, console logs, timings, `candidate.txt` (candidate, ref, event, run id, attempt,
-SDK) and the parity status. A queued, started or green job and an upload acknowledgement alone
+receipts, TRX, console logs, timings, both binding files, `candidate.txt` (candidate, ref, event,
+run id, attempt, attempt start, SDK) and the parity status. A queued, started or green job and an upload acknowledgement alone
 earn no credit. The qualification operator downloads the artifact and checks it against the
 candidate. An interrupted job, a failed upload or a missing artifact holds parity credit until
 an Actions rerun or same-SHA dispatch produces one. A branch update needs a new run for the new
