@@ -203,6 +203,46 @@ public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
         });
         Control(C2378Guard.LoadedAssemblyOrigin, knownGood with { Cases = [good0 with { LibPath = freshB.Cases.Single().LibPath }] });
 
+        // Lineage is observed after the build and probe, never taken from the caller: a "build" that recreates the warm
+        // root at the same path (B's output, no seed marker) must hold, even though the caller reserved that root.
+        var recreatedRoot = Path.Combine(fixture.Scratch, "c2378-recreated", "root");
+        var recreatedIdentity = CheckpointCrossShaParityFixture.ReserveRoot(recreatedRoot);
+        var recreated = Leg(fixture, "recreated-B", CheckpointCrossShaParityFixture.CommitB, "continuation", recreatedRoot, recreatedIdentity,
+            emptyBefore: false, seedObserved: true, token, build: root =>
+            {
+                Directory.Move(root, root + "-displaced");
+                CopyTree(fixture.CandidateRoot, root, skip: ".c2378-root-id");
+                return new CheckpointFixtureProcess.Output(0, "", "");
+            });
+        var lost = ParityComparator.Evaluate(seedA with { RootPath = recreatedRoot, RootIdentity = recreatedIdentity }, recreated, freshB, verdict);
+        record["recreatedRootControl"] = lost.Describe();
+        lost.Guards.ShouldContain(C2378Guard.IndependentOracle,
+            "root-identity: a warm root recreated by its build must not pass as the seed's root: " + lost.Describe());
+        lost.Status.ShouldBe(C2378Status.Held, "root-identity: " + lost.Describe());
+
+        if (!OperatingSystem.IsWindows())
+        {
+            // On Linux "obj/Parity.App/x" and "obj/Parity.App\x" are distinct paths: moving a file between them with
+            // unchanged bytes is a real ownership change and must stay visible in both inventories.
+            var moveRoot = Path.Combine(fixture.Scratch, "c2378-separator");
+            var nested = Path.Combine(moveRoot, "obj", "Parity.App", "c2378-moved.txt");
+            Directory.CreateDirectory(Path.GetDirectoryName(nested)!);
+            File.WriteAllText(nested, "c2378 unchanged bytes\n");
+            var beforeMove = CheckpointCrossShaParityFixture.Snapshot(moveRoot);
+            var runtimeBefore = string.Join("|", CheckpointCrossShaParityFixture.RuntimeInventory(moveRoot).Select(f => f.Path));
+            File.Move(nested, Path.Combine(moveRoot, "obj", "Parity.App\\c2378-moved.txt"));
+            var afterMove = CheckpointCrossShaParityFixture.Snapshot(moveRoot);
+            string.Join("|", CheckpointCrossShaParityFixture.RuntimeInventory(moveRoot).Select(f => f.Path)).ShouldNotBe(runtimeBefore,
+                "inventory-separator: a literal backslash must survive the runtime inventory");
+            var moved = knownGood with
+            {
+                AsBuilt = knownGood.AsBuilt.Concat(beforeMove).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
+                PostHost = knownGood.PostHost.Concat(afterMove).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
+            };
+            Control(C2378Guard.OutputOwnership, moved);
+            ParityComparator.Evaluate(seedA, moved, freshB, verdict).Status.ShouldBe(C2378Status.Held, "inventory-separator");
+        }
+
         // R-1 aggregate, after every isolated control has reached its own assertion.
         stale.Guards.ToArray().ShouldBe(new[] { C2378Guard.CaseOutcome, C2378Guard.RuntimeBytes, C2378Guard.RuntimePaths },
             "stale-binding-guards: the stale pair must be rejected by exactly the result and byte guards: " + stale.Describe());
@@ -256,13 +296,14 @@ public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
     }
 
     private static ParityLeg Leg(CheckpointCrossShaParityFixture fixture, string role, string commit, string lineage, string root,
-        string identity, bool emptyBefore, bool seedObserved, CancellationToken token)
+        string identity, bool emptyBefore, bool seedObserved, CancellationToken token,
+        Func<string, CheckpointFixtureProcess.Output>? build = null)
     {
         var buildStart = fixture.CaptureSource();
-        var build = fixture.Build("build-" + role, root, token);
+        var built = build is null ? fixture.Build("build-" + role, root, token) : build(root);
         var buildEnd = fixture.CaptureSource();
-        if (build.Exit != 0)
-            Console.WriteLine("C2378 build " + role + " exit " + build.Exit + "\n" + build.Stdout + build.Stderr);
+        if (built.Exit != 0)
+            Console.WriteLine("C2378 build " + role + " exit " + built.Exit + "\n" + built.Stdout + built.Stderr);
         var runtimeDirectory = CheckpointCrossShaParityFixture.RuntimeDirectoryOf(root);
         var asBuilt = CheckpointCrossShaParityFixture.Snapshot(root);
         var runtime = CheckpointCrossShaParityFixture.RuntimeInventory(runtimeDirectory);
@@ -275,9 +316,23 @@ public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
             Role = role, ExpectedCommit = commit, Lineage = lineage, RootPath = root, RootIdentity = identity,
             RootEmptyBeforeBuild = emptyBefore, SeedObservedBeforeBuild = seedObserved,
             BuildStart = buildStart, BuildEnd = buildEnd, ProbeStart = probeStart, ProbeEnd = probeEnd,
-            BuildExit = build.Exit, ProbeExit = probe.Exit, RuntimeDirectory = runtimeDirectory,
+            BuildExit = built.Exit, ProbeExit = probe.Exit, RuntimeDirectory = runtimeDirectory,
             Cases = cases, MalformedCaseLines = malformed, Runtime = runtime, AsBuilt = asBuilt, PostHost = postHost,
         };
+    }
+
+    // The recreated-root control's stand-in for output written into a new directory: copies only, never deletes.
+    private static void CopyTree(string from, string to, string skip)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(from, file);
+            if (relative == skip) continue;
+            var target = Path.Combine(to, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
     }
 
     private static Dictionary<string, SourceObservation> Captures(ParityLeg leg) => new(StringComparer.Ordinal)
