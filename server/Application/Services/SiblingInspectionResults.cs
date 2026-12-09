@@ -119,6 +119,22 @@ public sealed class SiblingInspectionResults(TimeProvider clock)
         }
     }
 
+    /// <summary>
+    /// CARD-2121: a completed, uncancelled, unexpired result is present. The read does not evict,
+    /// cancel, or compare intent. <see cref="Peek"/> remains the only consumer that does.
+    /// </summary>
+    public bool HasRetainedResult(Guid taskId)
+    {
+        lock (_sync)
+        {
+            if (!_entries.TryGetValue(taskId, out var entry)) return false;
+            return entry.IsCompleted
+                && !entry.Cancel.IsCancellationRequested
+                && entry.Result is not null
+                && clock.GetElapsedTime(entry.CompletedAt) < RetainedResultMaxAge;
+        }
+    }
+
     /// <summary>The task's entry is no longer valid: cancelled if in flight, removed if complete.</summary>
     public void Invalidate(Guid taskId)
     {

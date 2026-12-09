@@ -719,8 +719,9 @@ public sealed partial class AgentTaskDispatcher
         var waiterKeys = new Dictionary<string, string>(StringComparer.Ordinal);
         var desktopMemoryPass = new DesktopLaunchMemoryAdmission.Pass();
 
+        // CARD-2121: demote only an inspection-gate row with no retained result; every other row stays on CreatedAt then Id.
         foreach (var task in ready is null
-                     ? queued.OrderBy(t => _siblingInspections?.Attempted(t.Id) == true)
+                     ? queued.OrderBy(DemoteResultlessInspection).ThenBy(t => t.CreatedAt).ThenBy(t => t.Id)
                      : queued.AsEnumerable())
         {
             ct.ThrowIfCancellationRequested();
@@ -1532,6 +1533,19 @@ public sealed partial class AgentTaskDispatcher
             return false;
         }
     }
+
+    /// <summary>
+    /// CARD-2121. True only for an inspection-gate row with no retained result, so that row sorts
+    /// last. A cached result, and every row that is not the gate, stays on CreatedAt then Id.
+    /// </summary>
+    private bool DemoteResultlessInspection(AgentTask task) =>
+        _siblingInspections is not null
+        && task.Workspace == WorkspaceMode.Worktree
+        && task.CardId is not null
+        && task.WorktreePath is null
+        && task.RepairSourceTaskId is null
+        && task.SourceLandingOperationId is null
+        && !_siblingInspections.HasRetainedResult(task.Id);
 
     /// <summary>
     /// CARD-0633 D-5 gates (a)-(c) for a runner-bound task, in that order. Null means claim as
