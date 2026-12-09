@@ -28,6 +28,12 @@ public partial class AppDbContext
 
     public DbSet<ReviewArtifactBlob> ReviewArtifactBlobs => Set<ReviewArtifactBlob>();
 
+    /// <summary>GitHub #217: PR explainer decks, run artifacts keyed by repo, PR and head SHA.</summary>
+    public DbSet<ReviewDeck> ReviewDecks => Set<ReviewDeck>();
+
+    /// <summary>GitHub #218: each review viewer's own preferences (deck generation).</summary>
+    public DbSet<ReviewUserPreference> ReviewUserPreferences => Set<ReviewUserPreference>();
+
     public DbSet<ReviewOutboxEvent> ReviewOutboxEvents => Set<ReviewOutboxEvent>();
 
     public DbSet<ReviewConfigObservation> ReviewConfigObservations => Set<ReviewConfigObservation>();
@@ -250,6 +256,37 @@ public partial class AppDbContext
             e.Property(row => row.Part).HasMaxLength(64);
             e.Property(row => row.Body).HasColumnType("bytea");
             e.HasIndex(row => row.LastWrittenAt);
+        });
+
+        model.Entity<ReviewDeck>(e =>
+        {
+            e.ToTable("ReviewDecks");
+            e.HasKey(d => d.Id);
+            e.Property(d => d.Repo).HasMaxLength(256);
+            e.Property(d => d.HeadSha).HasMaxLength(64);
+            e.Property(d => d.BaseSha).HasMaxLength(64);
+            e.Property(d => d.Kind).HasMaxLength(32);
+            e.Property(d => d.Title).HasMaxLength(512);
+            e.Property(d => d.FocusFile).HasMaxLength(1000);
+            e.Property(d => d.Source).HasMaxLength(16);
+            e.Property(d => d.CreatedBy).HasMaxLength(200);
+            e.Property(d => d.Model).HasMaxLength(200);
+            e.Property(d => d.CostUsd).HasPrecision(18, 6);
+            // GitHub #218: the cache key's prompt version, the call's tokens, the regenerations' cost and the slide versions.
+            e.Property(d => d.PromptVersion).HasMaxLength(64);
+            e.Property(d => d.RegenerationCostUsd).HasPrecision(18, 6);
+            e.Property(d => d.SlideVersionsJson).HasDefaultValue("[]");
+            e.HasOne<ReviewRun>().WithMany().HasForeignKey(d => d.RunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(d => new { d.Repo, d.PrNumber, d.HeadSha });
+            e.HasIndex(d => d.RunId);
+        });
+
+        model.Entity<ReviewUserPreference>(e =>
+        {
+            e.ToTable("ReviewUserPreferences");
+            e.HasKey(p => p.Login);
+            e.Property(p => p.Login).HasMaxLength(200);
+            e.Property(p => p.DeckGeneration).HasMaxLength(16);
         });
 
         model.Entity<ReviewOutboxEvent>(e =>

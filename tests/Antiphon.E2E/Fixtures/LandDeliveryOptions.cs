@@ -299,7 +299,7 @@ internal sealed record LandDeliveryOptions(
             }
             if (options.Cut == "enqueue-errors" && boundary == "before-enqueue")
             {
-                // enqueue-errors-task.txt keeps the two throws on that task. Absent, the first two
+                // enqueue-errors-task.txt keeps the throws on that task. Absent, the first two
                 // before-enqueue reaches in the process still throw (C467_V31).
                 var namedPath = Path.Combine(options.Root, "enqueue-errors-task.txt");
                 var counts = !File.Exists(namedPath);
@@ -308,7 +308,7 @@ internal sealed record LandDeliveryOptions(
                     var text = (await File.ReadAllTextAsync(namedPath, ct)).Trim();
                     counts = Guid.TryParse(text, out var named) && named == taskId;
                 }
-                if (counts && Interlocked.Increment(ref _enqueueCalls) <= 2)
+                if (counts && await InjectEnqueueFailureAsync(namedPath, identity, ct))
                 {
                     await File.WriteAllTextAsync(Path.Combine(options.Root, $"enqueue-failure-{Guid.NewGuid():N}.json"),
                         JsonSerializer.Serialize(new { taskId, identity }), ct);
@@ -342,6 +342,35 @@ internal sealed record LandDeliveryOptions(
             while (!File.Exists(Path.Combine(options.Root, boundary + ".release"))
                 && !(boundary == "before-execution" && File.Exists(Path.Combine(options.Root, "execute.release"))))
                 await Task.Delay(50, ct);
+        }
+
+        // A named task throws until that note has two persisted attempts. Settlement and the 5 s
+        // scan can both pass the due check and throw before either save lands; the loser's save
+        // hits the concurrency token, so a process counter of two leaves the row at one attempt
+        // and the next reach commits the queue id together with attempt 2.
+        private async Task<bool> InjectEnqueueFailureAsync(string namedPath, Guid noteId, CancellationToken ct)
+        {
+            if (!File.Exists(namedPath))
+                return Interlocked.Increment(ref _enqueueCalls) <= 2;
+            var persisted = await ReadNamedEnqueueAttemptsAsync(noteId, ct);
+            return persisted is int attempts ? attempts < 2 : Interlocked.Increment(ref _enqueueCalls) <= 2;
+        }
+
+        private async Task<int?> ReadNamedEnqueueAttemptsAsync(Guid noteId, CancellationToken ct)
+        {
+            var overlay = Path.Combine(options.Root, "enqueue-errors-attempts-" + noteId.ToString("N") + ".txt");
+            if (File.Exists(overlay))
+            {
+                var text = (await File.ReadAllTextAsync(overlay, ct)).Trim();
+                return int.TryParse(text, out var attempts) ? attempts : null;
+            }
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetService<AppDbContext>();
+            if (db is null) return null;
+            return await db.AgentTaskLandNotifications.AsNoTracking()
+                .Where(n => n.Id == noteId)
+                .Select(n => (int?)n.EnqueueAttempts)
+                .SingleOrDefaultAsync(ct);
         }
     }
 

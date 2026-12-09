@@ -507,6 +507,42 @@ public class LandDeliveryFixtureProbeTests
     }
 
     /// <summary>
+    /// rc25 e2e-ordinary-all-split-7: the named review and the 5 s scan can both pass the due
+    /// check and throw before either save lands. The loser's save hits the concurrency token, so
+    /// the row stays at one attempt. The next reach does not throw and commits the queue id in
+    /// the same save as attempt 2, and the wait for attempt 2 with no queue id never succeeds.
+    /// While <c>enqueue-errors-attempts-{noteId}.txt</c> says the row is still below two, every
+    /// reach of that note throws, including the third.
+    /// </summary>
+    [Test]
+    public async Task Enqueue_errors_keep_throwing_until_two_persisted_attempts()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "c488-enqueue-persisted-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var services = new ServiceCollection();
+        services.AddSingleton<VerifierCalls>();
+        services.AddSingleton<ILandingVerifier, RecordingVerifier>();
+        new LandDeliveryOptions(root, "enqueue-errors").ConfigureServices(services);
+        await using var provider = services.BuildServiceProvider();
+        try
+        {
+            var owned = Guid.NewGuid();
+            var note = Guid.NewGuid();
+            await File.WriteAllTextAsync(Path.Combine(root, "enqueue-errors-task.txt"), owned.ToString("N"));
+            var attempts = Path.Combine(root, "enqueue-errors-attempts-" + note.ToString("N") + ".txt");
+            await File.WriteAllTextAsync(attempts, "0");
+            var boundary = provider.GetRequiredService<LandDeliveryBoundary>();
+            await Should.ThrowAsync<IOException>(() => boundary.ReachedAsync("before-enqueue", owned, note, CancellationToken.None));
+            await Should.ThrowAsync<IOException>(() => boundary.ReachedAsync("before-enqueue", owned, note, CancellationToken.None));
+            await Should.ThrowAsync<IOException>(() => boundary.ReachedAsync("before-enqueue", owned, note, CancellationToken.None));
+            await File.WriteAllTextAsync(attempts, "2");
+            await Should.NotThrowAsync(() => boundary.ReachedAsync("before-enqueue", owned, note, CancellationToken.None));
+            Directory.GetFiles(root, "enqueue-failure-*.json").Length.ShouldBe(3);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    /// <summary>
     /// CARD-1703 A-2: on a coarse file clock the last records of one verification share a write
     /// time. The diagnostic names the last record written, whichever order the directory lists them.
     /// </summary>

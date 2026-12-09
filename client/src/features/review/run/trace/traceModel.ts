@@ -1,4 +1,6 @@
 import type { ReviewTraceSpanLine, TraceAttributeValue } from '../../../../api/reviewTrace'
+import { axisPlacement, type AxisSpan, type TraceAxis, type WaitMarker } from '../../../trace-viewer/traceAxis'
+import { costBasisNote, uncostedLabel, type CostLayout } from '../../../trace-viewer/traceCost'
 
 /** GitHub #124: one reviewer task attempt behind an `invoke_agent` span (its `antiphon.agent_task` event). */
 export interface TraceTaskRef {
@@ -54,6 +56,12 @@ export interface TraceRow {
   tasks: TraceTaskRef[]
   /** GitHub #169: "from → to" for a fallback span the node took. */
   fallback: string | null
+  /** GitHub #215: a gate or wait collapsed out of the axis (waits hidden): drawn as a marker, not a bar. */
+  waitMarker: WaitMarker | null
+  /** GitHub #216 (cost layout): a span with no cost, drawn as a marker with "no cost" or "no price". */
+  uncosted: { text: string; title: string } | null
+  /** GitHub #216 (cost layout): "≈ by tokens" for a span sized by its tokens. */
+  costNote: { text: string; title: string } | null
 }
 
 /** Rows drawn at first, and added by each "Show more"; a sessions trace can hold thousands of spans. */
@@ -130,14 +138,27 @@ export function taskRefs(span: ReviewTraceSpanLine): TraceTaskRef[] {
   return refs.sort((a, b) => a.attempt - b.attempt)
 }
 
-function row(tree: TraceTree, node: TraceNode, depth: number): TraceRow {
+function row(tree: TraceTree, node: TraceNode, depth: number, axis?: TraceAxis, cost?: CostLayout): TraceRow {
   const { span } = node
   const a = span.attributes
   const code = span.status?.code
+  // GitHub #216: in cost mode, bars follow the cost layout; a span without cost is an uncosted marker
+  const cell = cost?.cells.get(span.spanId)
+  const isUncosted = !!cost && (!cell || cell.uncosted !== null)
+  const uncosted = isUncosted ? uncostedLabel(cell?.uncosted ?? 'no-cost', a) : null
+  const costNote = cost && cell && !isUncosted ? costBasisNote(cell, cost) : null
+  // GitHub #215: with waits hidden (time mode), bars sit on the re-based axis and a gate or wait leaves only its marker
+  const waitMarker = !cost && axis?.hideWaits ? (axis.waitOf(span.spanId) ?? null) : null
+  const placed = cost ? { offsetPct: cell?.offsetPct ?? 0, widthPct: cell?.widthPct ?? 0 } : axis?.hideWaits ? axisPlacement(axis, node) : null
+  const marker = !!waitMarker || isUncosted
   // an instant span at the very end still gets the minimum width, drawn just before the end
   // multiply first: whole milliseconds then divide exactly where they can (20 000 ms of 100 000 is 20, not 20.000000000000004)
-  const offsetPct = Math.min(((node.start - tree.start) * 100) / tree.totalMs, 100 - MIN_BAR_PCT)
-  const widthPct = Math.min(100 - offsetPct, Math.max(MIN_BAR_PCT, ((node.end - node.start) * 100) / tree.totalMs))
+  const offsetPct = placed
+    ? Math.min(placed.offsetPct, marker ? 100 : 100 - MIN_BAR_PCT)
+    : Math.min(((node.start - tree.start) * 100) / tree.totalMs, 100 - MIN_BAR_PCT)
+  const widthPct = marker
+    ? 0
+    : Math.min(100 - offsetPct, Math.max(MIN_BAR_PCT, placed ? placed.widthPct : ((node.end - node.start) * 100) / tree.totalMs))
   return {
     span,
     depth,
@@ -163,23 +184,47 @@ function row(tree: TraceTree, node: TraceNode, depth: number): TraceRow {
     inProgress: a['antiphon.in_progress'] === true || a['antiphon.run.open'] === true,
     tasks: taskRefs(span),
     fallback: fallbackOf(span),
+    waitMarker,
+    uncosted,
+    costNote,
   }
 }
 
-/** Depth-first rows, skipping the descendants of collapsed spans. A span reached twice (a parent cycle) is drawn once. */
-export function visibleRows(tree: TraceTree, collapsed: ReadonlySet<string>): TraceRow[] {
+/**
+ * Depth-first rows, skipping the descendants of collapsed spans. A span reached twice (a parent cycle) is drawn once.
+ * GitHub #215: with an `axis` whose waits are hidden, bars are placed on the re-based axis. GitHub #216: with a `cost`
+ * layout, bars follow it and siblings are ordered costliest first.
+ */
+export function visibleRows(tree: TraceTree, collapsed: ReadonlySet<string>, axis?: TraceAxis, cost?: CostLayout): TraceRow[] {
   const rows: TraceRow[] = []
   const seen = new Set<string>()
-  const stack: { node: TraceNode; depth: number }[] = tree.roots.map((node) => ({ node, depth: 0 })).reverse()
+  const order = (nodes: TraceNode[]) => (cost ? [...nodes].sort((x, y) => cost.compare(x.span.spanId, y.span.spanId)) : nodes)
+  const stack: { node: TraceNode; depth: number }[] = order(tree.roots).map((node) => ({ node, depth: 0 })).reverse()
   while (stack.length) {
     const { node, depth } = stack.pop()!
     if (seen.has(node.span.spanId)) continue
     seen.add(node.span.spanId)
-    rows.push(row(tree, node, depth))
+    rows.push(row(tree, node, depth, axis, cost))
     if (collapsed.has(node.span.spanId)) continue
-    for (let i = node.children.length - 1; i >= 0; i--) stack.push({ node: node.children[i], depth: depth + 1 })
+    const children = order(node.children)
+    for (let i = children.length - 1; i >= 0; i--) stack.push({ node: children[i], depth: depth + 1 })
   }
   return rows
+}
+
+/** GitHub #215 / #216: the JSONL spans in the axis and cost layouts' form. */
+export function jsonlAxisSpans(spans: readonly ReviewTraceSpanLine[]): AxisSpan[] {
+  return spans.map((span) => {
+    const start = time(span.startTime)
+    return {
+      id: span.spanId,
+      parentId: span.parentSpanId && span.parentSpanId !== span.spanId ? span.parentSpanId : null,
+      name: span.name,
+      start,
+      end: Math.max(start, time(span.endTime)),
+      attributes: span.attributes,
+    }
+  })
 }
 
 /** Every span id with children, for "Collapse all". */

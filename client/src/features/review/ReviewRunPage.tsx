@@ -1,7 +1,7 @@
 import { Anchor, Badge, Button, Group, Paper, Skeleton, Stack, Tabs, Text } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
-import { TbAdjustments, TbArrowLeft, TbGitPullRequest, TbHierarchy3, TbListTree, TbTimeline } from 'react-icons/tb'
+import { TbAdjustments, TbArrowLeft, TbGitPullRequest, TbHierarchy3, TbListTree, TbPresentation, TbTimeline } from 'react-icons/tb'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ApiError, getApiErrorMessage } from '../../api/client'
 import { useByoaPageContext } from '../byoa/byoaContext'
@@ -18,6 +18,7 @@ import { RunTriggerDetails } from './triggers/RunTriggerDetails'
 import { RunHeader } from './run/RunHeader'
 import { RunActivity } from './components/RunActivity'
 import { ConfigTab } from './run/ConfigTab'
+import { DeckTab } from './deck/DeckTab'
 import { TimelineTab } from './run/TimelineTab'
 import { TraceTab } from './run/trace/TraceTab'
 import { WorkflowTab } from './run/workflow/WorkflowTab'
@@ -25,7 +26,7 @@ import { useNow } from './useNow'
 import { personLabel } from './reviewFormat'
 import { useRefreshReviewRun, useReviewFindings, useReviewMe, useReviewRun } from './useReview'
 
-const TABS = ['findings', 'workflow', 'timeline', 'trace', 'config'] as const
+const TABS = ['findings', 'workflow', 'timeline', 'trace', 'deck', 'config'] as const
 type Tab = (typeof TABS)[number]
 
 const PULSE_CSS = '@keyframes reviewPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(59,123,245,0.55); } 50% { box-shadow: 0 0 0 5px rgba(59,123,245,0); } }'
@@ -63,7 +64,7 @@ function RunSkeleton() {
 }
 
 /**
- * /reviews/:runId — one run: header, gate, and the Findings / Workflow / Timeline / Trace / Effective config tabs (?tab=; GitHub #178:
+ * /reviews/:runId — one run: header, gate, and the Findings / Workflow / Timeline / Trace / Deck (GitHub #217) / Effective config tabs (?tab=; GitHub #178:
  * ?tab=policy opens the Effective config tab on its Policy section). `?finding=<key>`
  * opens the Findings tab on that finding (the link in each inline comment and thread reply, GH-59). The
  * viewer is `GET /api/review-me`; what they may decide comes from each gate's `viewerCanDecide`.
@@ -173,6 +174,9 @@ export function ReviewRunPage() {
           <Tabs.Tab value="trace" leftSection={<TbListTree size={14} />}>
             Trace
           </Tabs.Tab>
+          <Tabs.Tab value="deck" leftSection={<TbPresentation size={14} />}>
+            Deck
+          </Tabs.Tab>
           <Tabs.Tab value="config" leftSection={<TbAdjustments size={14} />}>
             Effective config
           </Tabs.Tab>
@@ -210,6 +214,9 @@ export function ReviewRunPage() {
         <Tabs.Panel value="trace" pt="sm">
           {/* GitHub #124: fetched only while visible; a sessions trace can be large */}
           {tab === 'trace' && <TraceTab run={r} />}
+        </Tabs.Panel>
+        <Tabs.Panel value="deck" pt="sm">
+          {tab === 'deck' && <DeckTab runId={r.id} />}
         </Tabs.Panel>
         <Tabs.Panel value="config" pt="sm">
           {/* GitHub #178: the effective configuration of every kind, each value with the layer that set it (#160's policy is one section) */}

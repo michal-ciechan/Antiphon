@@ -2,7 +2,7 @@ import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { server } from '../../../../test/mocks/server'
 import { renderWithProviders, screen, settleQueries, userEvent, within } from '../../../../test/utils'
-import { otlpDocument, type FixtureSpan } from '../../../trace-viewer/traceFixtures'
+import { fixtureAxisSpans, otlpDocument, threeRoundRunSpans, type FixtureSpan } from '../../../trace-viewer/traceFixtures'
 import { createSeed } from '../../fake/seed'
 import { forceReviewApiMode } from '../../reviewApi'
 import { TraceTab } from './TraceTab'
@@ -28,6 +28,7 @@ describe("the Trace tab opens a span's transcript in a new tab (GitHub #199)", (
   afterEach(() => forceReviewApiMode(null))
 
   test('a span inside an execution links that execution at its attempt; the run span links nothing', async () => {
+    window.history.replaceState(null, '', '/')
     const { queryClient } = renderWithProviders(<TraceTab run={run} />)
     await settleQueries(queryClient)
 
@@ -42,5 +43,111 @@ describe("the Trace tab opens a span's transcript in a new tab (GitHub #199)", (
 
     await userEvent.click(within(tree).getByRole('treeitem', { name: 'review octo/repo#7' }))
     expect(within(screen.getByTestId('trace-details')).queryByRole('link', { name: 'Open transcript in a new tab' })).not.toBeInTheDocument()
+  })
+})
+
+/** The fixture as the JSONL export (the Waterfall's form). */
+function jsonlText(fixture: FixtureSpan[]): string {
+  const lines = fixtureAxisSpans(fixture).map((s) =>
+    JSON.stringify({
+      type: 'span',
+      traceId: 't',
+      spanId: s.id,
+      parentSpanId: s.parentId,
+      name: s.name,
+      kind: 'internal',
+      startTime: new Date(s.start).toISOString(),
+      endTime: new Date(s.end).toISOString(),
+      durationMs: s.end - s.start,
+      status: { code: 'unset' },
+      attributes: s.attributes,
+      events: [],
+    }),
+  )
+  return [JSON.stringify({ type: 'trace', schema: 'antiphon.review-trace/1', traceId: 't', runId: run.id, exportedAt: '2026-12-09T00:00:00Z', spanCount: lines.length }), ...lines].join('\n')
+}
+
+describe('the Trace tab hides gate and wait time (GitHub #215)', () => {
+  const fixture = threeRoundRunSpans()
+  beforeEach(() => {
+    forceReviewApiMode('http')
+    server.use(
+      http.get('/api/review-me', () => HttpResponse.json({ login: 'asmith', displayName: 'A Smith', teams: [] })),
+      http.get('/api/review-runs/:id/trace', ({ request }) =>
+        new URL(request.url).searchParams.get('format') === 'jsonl'
+          ? HttpResponse.text(jsonlText(fixture))
+          : HttpResponse.json(otlpDocument(fixture)),
+      ),
+    )
+  })
+  afterEach(() => {
+    forceReviewApiMode(null)
+    window.history.replaceState(null, '', '/')
+  })
+
+  test('a link with waits=hide opens collapsed in both views, with wall, active and waiting totals; turning it off clears the URL', async () => {
+    window.history.replaceState(null, '', '/reviews/x?tab=trace&waits=hide')
+    const { queryClient } = renderWithProviders(<TraceTab run={run} />)
+    await settleQueries(queryClient)
+
+    expect(screen.getByRole('switch', { name: /Hide waits/ })).toBeChecked()
+    expect(screen.getByTestId('trace-axis-totals')).toHaveTextContent('139.0 h wall · 5.9 min active · 138.9 h waiting')
+    expect(within(screen.getByTestId('trace-wait-strip')).getAllByTestId('trace-wait-marker')).toHaveLength(3)
+    const treeTotal = screen.getByTestId('trace-axis-totals').getAttribute('data-active-ms')
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Waterfall' }))
+    await settleQueries(queryClient)
+    const waterfall = screen.getByTestId('trace-waterfall')
+    expect(within(waterfall).getByTestId('trace-axis-totals')).toHaveTextContent('139.0 h wall · 5.9 min active · 138.9 h waiting')
+    // the views agree on the active total
+    expect(within(waterfall).getByTestId('trace-axis-totals').getAttribute('data-active-ms')).toBe(treeTotal)
+    expect(within(waterfall).getAllByTestId('trace-wait-label').map((label) => label.textContent)).toEqual([
+      'await-fixes · waited 6.3 min',
+      'human-approve · waited 103.4 h',
+      'human-approve · still waiting, 35.4 h so far',
+    ])
+    expect(window.location.search).toContain('waits=hide')
+
+    await userEvent.click(screen.getByRole('switch', { name: /Hide waits/ }))
+    expect(window.location.search).not.toContain('waits=')
+    expect(window.location.search).toContain('tab=trace')
+    expect(within(waterfall).queryByTestId('trace-axis-totals')).not.toBeInTheDocument()
+    expect(within(waterfall).getByText(/end to end/)).toBeInTheDocument()
+  })
+
+  test('layout=cost opens the cost layout with the roll-up; it keeps waits=hide and returns to it in the time layout (GitHub #216)', async () => {
+    window.history.replaceState(null, '', '/reviews/x?tab=trace&layout=cost&waits=hide')
+    const { queryClient } = renderWithProviders(<TraceTab run={run} />)
+    await settleQueries(queryClient)
+
+    expect(screen.getByRole('radio', { name: 'Cost' })).toBeChecked()
+    expect(screen.getByTestId('trace-cost-scale')).toHaveTextContent("Cost layout: bar width is the span's share of the run's $3.05")
+    const rollUp = screen.getByTestId('trace-cost-rollup')
+    const nodes = within(within(rollUp).getByTestId('trace-rollup-nodes')).getAllByTestId('trace-rollup-row')
+    expect(nodes.slice(0, 4).map((row) => row.getAttribute('data-name'))).toEqual(['review', 'categorise', 'verify', 'select'])
+    expect(within(nodes[0]).getByText('$2.66')).toBeInTheDocument()
+    expect(within(nodes[0]).getByText('87%')).toBeInTheDocument()
+    const reviewers = within(within(rollUp).getByTestId('trace-rollup-reviewers')).getAllByTestId('trace-rollup-row')
+    expect(reviewers.map((row) => row.getAttribute('data-name'))).toEqual(['general', 'data-loss', 'security'])
+    // the per-round split
+    await userEvent.click(within(rollUp).getByRole('radio', { name: 'Round 2' }))
+    expect(within(rollUp).getByTestId('trace-rollup-total')).toHaveTextContent('$0.440 in round 2')
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Waterfall' }))
+    await settleQueries(queryClient)
+    const waterfall = screen.getByTestId('trace-waterfall')
+    expect(within(waterfall).getByTestId('trace-cost-scale')).toBeInTheDocument()
+    // the costliest round comes first; gates and waits are uncosted markers, not bars
+    const rows = within(waterfall).getAllByTestId('trace-row')
+    expect(rows[1]).toHaveTextContent('iteration 1')
+    expect(within(waterfall).getAllByTestId('trace-uncosted-label').length).toBeGreaterThanOrEqual(3)
+    expect(within(waterfall).queryByTestId('trace-wait-label')).not.toBeInTheDocument()
+    expect(within(screen.getByTestId('trace-cost-rollup')).getAllByTestId('trace-rollup-row').length).toBeGreaterThan(0)
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Time' }))
+    expect(window.location.search).not.toContain('layout=')
+    expect(window.location.search).toContain('waits=hide')
+    expect(screen.queryByTestId('trace-cost-rollup')).not.toBeInTheDocument()
+    expect(within(screen.getByTestId('trace-waterfall')).getByTestId('trace-axis-totals')).toBeInTheDocument()
   })
 })

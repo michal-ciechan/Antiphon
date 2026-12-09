@@ -1,0 +1,104 @@
+import { HttpResponse, http } from 'msw'
+import { describe, expect, test, vi } from 'vitest'
+import { server } from '../../../test/mocks/server'
+import { renderWithProviders, screen, settleQueries, userEvent, waitFor } from '../../../test/utils'
+import { DeckTab } from './DeckTab'
+import { storyAtVersions, type DeckDetail } from './deckApi'
+
+vi.mock('@xyflow/react', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@xyflow/react')>()
+  return { ...original, ReactFlow: () => null, Handle: () => null }
+})
+
+const runId = '11111111-1111-1111-1111-111111111111'
+const deckId = '22222222-2222-2222-2222-222222222222'
+const summary = {
+  id: deckId, runId, repo: 'acme/widgets', prNumber: 7, headSha: 'b'.repeat(40), iteration: 1, kind: 'reviewer', title: 'acme/widgets#7',
+  source: 'lazy', slides: 2, model: 'm1', costUsd: 0.002, inputTokens: 900, outputTokens: 300, regenerationCostUsd: 0, totalCostUsd: 0.002,
+  createdAt: '2026-12-09T12:00:00Z', currentRun: true, stale: false, standalonePath: `/reviews/${runId}/decks/${deckId}`,
+  downloadPath: `/api/review-runs/${runId}/decks/${deckId}/download`,
+}
+const card = (kicker: string, title: string) => ({ kicker, title, layout: 'single', columns: [[{ type: 'card', title, body: { text: title, label: 'inferred' } }]] })
+const detail = {
+  deck: summary, problems: [], hunks: { version: 1, headSha: 'b'.repeat(40), files: [], hunks: [] },
+  story: { version: 1, pr: { host: 'GitHub', repo: 'acme/widgets', number: 7, title: 'T', baseSha: 'a', headSha: 'b', chips: [] },
+    slides: [card('The change', 'First take'), card('Test plan', 'Tests')] },
+  slideVersions: [],
+}
+const generation = { mode: 'lazy', source: 'default', set: false, policyMode: 'lazy', policySource: 'default', userPreference: null }
+
+describe('the Deck tab (GitHub #218)', () => {
+  test('the first open generates the deck once, shows its cost, and a regenerated slide keeps both versions', async () => {
+    let opens = 0
+    let regenerated = false
+    server.use(
+      http.get('/api/review-preferences', () => HttpResponse.json({ login: 'dana', deckGeneration: null })),
+      http.get('/api/review-runs/:id/decks', () =>
+        HttpResponse.json(opens === 0
+          ? { runId, deckNode: null, decks: [], generation, state: 'none', estimatedCostUsd: 0.002 }
+          : { runId, deckNode: null, decks: [summary], generation, state: 'ready', currentDeckId: deckId }),
+      ),
+      http.post('/api/review-runs/:id/decks/open', () => {
+        opens++
+        return HttpResponse.json({ deck: summary, cached: false, modelCalls: 1 })
+      }),
+      http.get('/api/review-runs/:id/decks/:deckId', () => HttpResponse.json(detail)),
+      http.post('/api/review-runs/:id/decks/:deckId/slides/:slide/regenerate', () => {
+        regenerated = true
+        const v1 = { slide: 0, version: 1, kicker: 'The change', title: 'First take', content: card('The change', 'First take'), source: 'deck',
+          model: 'm1', inputTokens: 0, outputTokens: 0, costUsd: 0, createdAt: '2026-12-09T12:00:00Z', problems: [] }
+        const v2 = { ...v1, version: 2, title: 'Second take', content: card('The change', 'Second take'), source: 'regenerate', inputTokens: 400,
+          outputTokens: 100, costUsd: 0.0005 }
+        return HttpResponse.json({
+          deck: { ...detail, deck: { ...summary, regenerationCostUsd: 0.0005, totalCostUsd: 0.0025 },
+            story: { ...detail.story, slides: [card('The change', 'Second take'), card('Test plan', 'Tests')] }, slideVersions: [v1, v2] },
+          version: v2,
+        })
+      }),
+    )
+    window.history.replaceState(null, '', `/reviews/${runId}?tab=deck`)
+    const { queryClient } = renderWithProviders(<DeckTab runId={runId} />)
+    await settleQueries(queryClient)
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'First take' })).toBeInTheDocument())
+    expect(opens).toBe(1)
+    expect(screen.getByTestId('deck-cost')).toHaveTextContent('1,200 tokens')
+    expect(screen.getByTestId('deck-cost')).toHaveTextContent('$0.0020')
+
+    await userEvent.click(screen.getByTestId('deck-regenerate-slide'))
+    await waitFor(() => expect(regenerated).toBe(true))
+    await settleQueries(queryClient)
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Second take' })).toBeInTheDocument())
+    expect(screen.getByTestId('deck-slide-cost')).toHaveTextContent('$0.0005')
+    await userEvent.click(screen.getByRole('radio', { name: 'v1' }))
+    expect(screen.getByRole('heading', { name: 'First take' })).toBeInTheDocument()
+    expect(opens).toBe(1)
+  })
+
+  test('never offers no generation, open or download', async () => {
+    let opens = 0
+    server.use(
+      http.get('/api/review-preferences', () => HttpResponse.json({ login: 'dana', deckGeneration: null })),
+      http.get('/api/review-runs/:id/decks', () =>
+        HttpResponse.json({ runId, deckNode: null, decks: [], state: 'disabled',
+          generation: { ...generation, mode: 'never', source: 'repo', set: true, policyMode: 'never', policySource: 'repo' } }),
+      ),
+      http.post('/api/review-runs/:id/decks/open', () => {
+        opens++
+        return HttpResponse.json({}, { status: 409 })
+      }),
+    )
+    const { queryClient } = renderWithProviders(<DeckTab runId={runId} />)
+    await settleQueries(queryClient)
+    expect(screen.getByTestId('deck-disabled')).toHaveTextContent('set by the repo layer')
+    expect(screen.queryByTestId('deck-generate')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('deck-download')).not.toBeInTheDocument()
+    expect(opens).toBe(0)
+  })
+
+  test('a picked version replaces only its slide', () => {
+    const d = { ...detail, slideVersions: [{ slide: 0, version: 1, content: card('The change', 'Old') }] } as unknown as DeckDetail
+    const story = storyAtVersions(d, { 0: 1 })
+    expect(story.slides.map((s) => s.title)).toEqual(['Old', 'Tests'])
+    expect(storyAtVersions(d, {}).slides.map((s) => s.title)).toEqual(['First take', 'Tests'])
+  })
+})

@@ -348,6 +348,36 @@ public sealed class GitHubCodeHost(
     }
 
     /// <summary>
+    /// GitHub #217: <c>commits/{sha}/check-runs</c> and <c>pulls/{n}/reviews</c> (first page each), for the explainer deck's chips;
+    /// null when either is not found or not permitted.
+    /// </summary>
+    public async Task<CodeHostPullRequestSignals?> GetPullRequestSignalsAsync(CodeHostTarget target, string sha, CancellationToken ct)
+    {
+        try
+        {
+            var repo = RepoPath(target);
+            using var checks = Parse(await GetAsync(target, $"{repo}/commits/{Uri.EscapeDataString(sha)}/check-runs?per_page={PageSize}",
+                JsonMediaType, ct), "check runs");
+            using var reviews = ParseArray(await GetAsync(target, $"{repo}/pulls/{RequirePr(target)}/reviews?per_page={PageSize}", JsonMediaType, ct),
+                "reviews");
+            var runs = checks.RootElement.TryGetProperty("check_runs", out var list) && list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().Select(item => new CodeHostCheckRun(Text(item, "name") ?? "", Text(item, "status") ?? "", Text(item, "conclusion")))
+                    .ToList()
+                : [];
+            var states = reviews.RootElement.EnumerateArray()
+                .Select(item => new CodeHostReviewState(
+                    item.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object ? Text(user, "login") ?? "" : "",
+                    Text(item, "state") ?? ""))
+                .Where(r => r.Login.Length > 0 && r.State.Length > 0).ToList();
+            return new CodeHostPullRequestSignals(runs, states);
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Rejected)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// <c>POST pulls/{n}/reviews</c> with event <c>COMMENT</c>, then <c>GET pulls/{n}/reviews/{id}/comments</c>
     /// for the comment ids (the create response does not carry them), matched by path and line in order.
     /// </summary>

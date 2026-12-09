@@ -26,6 +26,13 @@ public sealed class ReviewPolicySettings
     /// <summary>GitHub #200: the carry-forward rule in force: <see cref="ReviewRoundsSettings.CarryForward"/>, else <c>raisedRound</c>.</summary>
     public string EffectiveCarryForward => ReviewCarryForward.Parse(Rounds?.CarryForward) ?? ReviewCarryForward.RaisedRound;
 
+    /// <summary>
+    /// GitHub #218: <c>Review:Policy:Deck</c> (<c>deck</c> in a policy layer), when the PR explainer deck is generated: <c>lazy</c> (on first
+    /// open, the default), <c>auto</c> (when the run publishes) or <c>never</c>. Left out of the policy tree while unset, so no policy hash moves.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewDeckPolicySettings? Deck { get; set; }
+
     /// <summary><c>rounds.bypassCategories</c> (D-35): posted in any round, in their own reviewer group.</summary>
     public List<string>? BypassCategories { get; set; }
 
@@ -402,6 +409,7 @@ public sealed class ReviewPolicySettings
         policy.CredentialProfile = entry.CredentialProfile ?? CredentialProfile;
         policy.RiskTiers = entry.RiskTiers ?? RiskTiers;
         policy.Rounds = entry.Rounds ?? Rounds;
+        policy.Deck = entry.Deck ?? Deck;
         policy.FixVerify = (FixVerify ?? new()).With(entry.FixVerify);
         return new(policy, $"{SectionName}:Repos:{key}");
     }
@@ -541,6 +549,9 @@ public sealed class ReviewRepoPolicySettings
     /// <summary>GitHub #200: this repo's <c>Rounds</c> (replaces the instance <c>Rounds</c> whole).</summary>
     public ReviewRoundsSettings? Rounds { get; set; }
 
+    /// <summary>GitHub #218: this repo's <c>Deck</c> (replaces the instance <c>Deck</c> whole).</summary>
+    public ReviewDeckPolicySettings? Deck { get; set; }
+
     /// <summary>GitHub #66: this repo's fix-check reply settings; each member set replaces the instance member.</summary>
     public ReviewRepoFixVerifySettings? FixVerify { get; set; }
 }
@@ -556,6 +567,41 @@ public sealed class ReviewRoundsSettings
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? CarryForward { get; set; }
+}
+
+/// <summary>
+/// GitHub #218: <c>Review:Policy:Deck</c> (<c>deck</c> in a policy layer or <c>.antiphon/review/policy.yaml</c>): when the PR explainer
+/// deck is generated. <see cref="Kinds"/> sets one deck kind (GitHub #219), over <see cref="Generation"/>.
+/// </summary>
+public sealed class ReviewDeckPolicySettings
+{
+    /// <summary><c>lazy</c>, <c>auto</c> or <c>never</c> (<see cref="ReviewDeckGenerationMode"/>); null keeps the layer below.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Generation { get; set; }
+
+    /// <summary>Per deck kind (<c>reviewer</c> today): the same values, over <see cref="Generation"/> for that kind.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? Kinds { get; set; }
+}
+
+/// <summary>
+/// GitHub #218: the values of <see cref="ReviewDeckPolicySettings.Generation"/>, lowest first: <c>never</c> (no deck, no generation),
+/// <c>lazy</c> (one call on first open, the default), <c>auto</c> (one call when the run publishes). A guard's raiseOnly/lowerOnly
+/// compares by this order.
+/// </summary>
+public static class ReviewDeckGenerationMode
+{
+    public const string Never = "never";
+    public const string Lazy = "lazy";
+    public const string Auto = "auto";
+
+    public static readonly IReadOnlyList<string> All = [Never, Lazy, Auto];
+
+    /// <summary>The canonical value, matched exactly; null for an unknown one.</summary>
+    public static string? Parse(string? value) => All.FirstOrDefault(v => string.Equals(v, value, StringComparison.Ordinal));
+
+    /// <summary>The order of <paramref name="value"/> (never 0, lazy 1, auto 2); -1 for an unknown value.</summary>
+    public static int Rank(string? value) => Parse(value) is { } known ? All.ToList().IndexOf(known) : -1;
 }
 
 /// <summary>GitHub #200: the values of <see cref="ReviewRoundsSettings.CarryForward"/>.</summary>

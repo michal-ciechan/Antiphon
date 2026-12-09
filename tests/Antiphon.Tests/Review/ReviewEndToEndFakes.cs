@@ -105,7 +105,7 @@ public sealed class ScriptedCodeHost : ICodeHost
         var pr = Of(target);
         lock (pr)
         {
-            return new CodeHostPullRequest(pr.Number, pr.Title, "Keeps the lease until the save completes.", pr.Author, null,
+            return new CodeHostPullRequest(pr.Number, pr.Title, pr.Description, pr.Author, null,
                 "main", pr.BaseSha, $"fix/pr-{pr.Number}", pr.HeadSha, $"https://github.example/acme/widgets/pull/{pr.Number}", pr.State, false,
                 RepositoryIdentity?.Invoke(target));
         }
@@ -257,6 +257,9 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     /// <summary>A failure to throw for a read of the given path instead of answering it (null: none).</summary>
     public Func<string, CodeHostException?>? ReadFailure { get; set; }
+
+    public Task<CodeHostPullRequestSignals?> GetPullRequestSignalsAsync(CodeHostTarget target, string sha, CancellationToken ct) =>
+        Task.FromResult(Of(target).Signals);
 
     public Task<string?> ReadFileAsync(CodeHostTarget target, string sha, string path, CancellationToken ct) =>
         ReadFailure?.Invoke(path) is { } failure
@@ -459,6 +462,12 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public int Number { get; } = number;
     public string Title { get; } = title;
     public string Author { get; } = author;
+
+    /// <summary>GitHub #217: the PR body the host returns.</summary>
+    public string Description { get; set; } = "Keeps the lease until the save completes.";
+
+    /// <summary>GitHub #217: the check runs and review states the host returns for the deck's chips; null reads as none.</summary>
+    public CodeHostPullRequestSignals? Signals { get; set; }
     public string BaseSha { get; set; } = baseSha;
     public string BaseTip { get; set; } = baseSha;
     public string MergeBase { get; set; } = baseSha;

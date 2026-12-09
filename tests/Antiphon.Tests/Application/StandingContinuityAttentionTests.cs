@@ -47,7 +47,9 @@ public class StandingContinuityAttentionTests
             row.SessionId.ShouldBe(f.B.Id); row.Actions.ShouldContain(AttentionAction.OpenAgent);
             row.Actions.ShouldContain(AttentionAction.OpenDrawer);
             row.Severity.ShouldBe(AlertSeverity.Error);
-            row.Headline.ShouldContain(reason.ToString());
+            // #188 (docs/herdr-sessions.md): a NativeSessionMissing hold reads in plain words; the others name the reason.
+            row.Headline.ShouldContain(reason == StandingContinuityReason.NativeSessionMissing
+                ? "Native conversation history missing: held, not retried" : reason.ToString());
             (await db.Alerts.CountAsync(a => a.AgentId == f.Agent.Id)).ShouldBe(1);
             (await db.Alerts.FindAsync(alertId))!.Detail.ShouldBe("Synthetic metadata");
             var state = (await db.AgentSupervisionStates.FindAsync(f.Agent.Id))!;

@@ -198,6 +198,137 @@ export function oneShotReviewerSpans(content = false, executionLabel = 'executio
   ]
 }
 
+/**
+ * GitHub #215 / #216: a run trace shaped like the issues' live three-round run (times in seconds, scaled to ms): 139.0 h
+ * wall, of which `await-fixes` (Wait, 380 s) in round 1, `human-approve` (Gate, 103.4 h, Skipped) in round 2 and an open
+ * `human-approve` (Gate, in progress, 35.4 h so far) in round 3; about 352 s of work, the third round's reviewer fan-out
+ * 91 s. Costs as in #216: $3.05 in all, `review` $2.66 (general $1.18, data-loss $0.78, security $0.70), `categorise`
+ * $0.30, `verify` $0.089, `select` $0.001; by round $2.10, $0.44, $0.51. Leaves carry `gen_ai.usage.cost`; the nodes,
+ * iterations and root carry the `antiphon.cost_usd` roll-up, as the server exports them.
+ */
+export function threeRoundRunSpans(): FixtureSpan[] {
+  const s = (seconds: number) => seconds * 1000
+  const spans: FixtureSpan[] = []
+  const node = (id: string, parent: string, name: string, kind: string, round: number, from: number, to: number, attrs: Record<string, FixtureAttr> = {}) =>
+    spans.push({
+      id,
+      parent,
+      name,
+      start: s(from),
+      end: s(to),
+      attrs: { 'antiphon.node.id': name.split(' ')[0], 'antiphon.node.kind': kind, 'antiphon.iteration': round, ...attrs },
+    })
+  const call = (id: string, parent: string, from: number, to: number, cost: number, input: number, output: number) =>
+    spans.push({
+      id,
+      parent,
+      name: 'chat claude-sonnet',
+      start: s(from),
+      end: s(to),
+      kind: 3,
+      attrs: {
+        'gen_ai.operation.name': 'chat',
+        'gen_ai.request.model': 'claude-sonnet',
+        'gen_ai.usage.input_tokens': input,
+        'gen_ai.usage.output_tokens': output,
+        'gen_ai.usage.cost': cost,
+        'antiphon.cost_usd': cost,
+        'antiphon.cost_basis': 'actual',
+      },
+    })
+  const reviewer = (id: string, parent: string, round: number, name: string, from: number, to: number, cost: number, input: number, output: number) =>
+    node(id, parent, `review ${name}`, 'Agent', round, from, to, {
+      'antiphon.node.id': 'review',
+      'antiphon.node.item': name,
+      'gen_ai.operation.name': 'invoke_agent',
+      'gen_ai.agent.name': name,
+      'gen_ai.request.model': 'claude-opus',
+      'gen_ai.usage.input_tokens': input,
+      'gen_ai.usage.output_tokens': output,
+      'gen_ai.usage.cost': cost,
+      'antiphon.cost_usd': cost,
+      'antiphon.cost_basis': 'actual',
+    })
+  const round = (n: number, from: number, costs: { categorise: number; select: number | null; verify: number | null; general: number; dataLoss: number; security: number }, fanOut: number) => {
+    const it = `it${n}`
+    let t = from
+    node(`${it}/categorise`, it, 'categorise', 'Decision', n, t, t + 20, { 'antiphon.cost_usd': costs.categorise })
+    call(`${it}/categorise/call`, `${it}/categorise`, t + 1, t + 19, costs.categorise, 60_000, 800)
+    t += 20
+    node(`${it}/select`, it, 'select', 'Decision', n, t, t + 5, costs.select === null ? {} : { 'antiphon.cost_usd': costs.select })
+    if (costs.select !== null) call(`${it}/select/call`, `${it}/select`, t + 1, t + 4, costs.select, 500, 50)
+    t += 5
+    const review = costs.general + costs.dataLoss + costs.security
+    node(`${it}/review`, it, 'review', 'FanOut', n, t, t + fanOut, { 'antiphon.cost_usd': review })
+    reviewer(`${it}/r-general`, `${it}/review`, n, 'general', t, t + fanOut, costs.general, 400_000, 4000)
+    reviewer(`${it}/r-data-loss`, `${it}/review`, n, 'data-loss', t + 1, t + fanOut - 5, costs.dataLoss, 250_000, 2500)
+    reviewer(`${it}/r-security`, `${it}/review`, n, 'security', t + 2, t + fanOut - 10, costs.security, 200_000, 2000)
+    t += fanOut
+    node(`${it}/join`, it, 'join', 'Join', n, t, t + 1)
+    t += 1
+    node(`${it}/verify`, it, 'verify', 'Decision', n, t, t + (costs.verify === null ? 0 : 10), costs.verify === null ? {} : { 'antiphon.cost_usd': costs.verify })
+    if (costs.verify !== null) call(`${it}/verify/call`, `${it}/verify`, t + 1, t + 9, costs.verify, 20_000, 600)
+    t += costs.verify === null ? 0 : 10
+    node(`${it}/needs-human-approval`, it, 'needs-human-approval', 'Code', n, t, t + 1)
+    t += 1
+    return { t, cost: costs.categorise + (costs.select ?? 0) + review + (costs.verify ?? 0) }
+  }
+
+  // round 1: 151 s of work, then await-fixes (Wait) 380 s
+  const r1 = round(1, 0, { categorise: 0.2, select: 0.001, verify: 0.069, general: 0.8, dataLoss: 0.5, security: 0.53 }, 93)
+  node('it1/await-fixes', 'it1', 'await-fixes', 'Wait', 1, r1.t + 22, r1.t + 22 + 380)
+  const end1 = r1.t + 22 + 380
+  // round 2: 73 s of work, then human-approve (Gate, Skipped) 103.4 h
+  const r2 = round(2, end1, { categorise: 0.05, select: null, verify: 0.02, general: 0.17, dataLoss: 0.12, security: 0.08 }, 36)
+  node('it2/human-approve', 'it2', 'human-approve', 'Gate', 2, r2.t, r2.t + 372_240, { 'antiphon.node.status': 'Skipped' })
+  const end2 = r2.t + 372_240
+  // round 3: 127 s of work with a 91 s reviewer fan-out, then human-approve (Gate, still Waiting): 35.4 h so far
+  const r3 = round(3, end2, { categorise: 0.05, select: null, verify: null, general: 0.21, dataLoss: 0.16, security: 0.09 }, 91)
+  const end3 = end2 + 127
+  node('it3/human-approve', 'it3', 'human-approve', 'Gate', 3, end3, end3 + 127_305, { 'antiphon.node.status': 'Waiting', 'antiphon.in_progress': true })
+  const end = end3 + 127_305
+
+  const iteration = (n: number, from: number, to: number, cost: number) => ({
+    id: `it${n}`,
+    parent: 'run',
+    name: `iteration ${n} (${n === 1 ? 'opened' : 'push'})`,
+    start: s(from),
+    end: s(to),
+    attrs: { 'antiphon.iteration': n, 'antiphon.round': n, 'antiphon.iteration.trigger': n === 1 ? 'opened' : 'push', 'antiphon.cost_usd': cost },
+  })
+  const total = r1.cost + r2.cost + r3.cost
+  return [
+    {
+      id: 'run',
+      name: 'review octo/repo#7',
+      start: 0,
+      end: s(end),
+      attrs: {
+        'antiphon.run.open': true,
+        'antiphon.cost_usd': total,
+        'antiphon.usage.input_tokens': 2_400_000,
+        'antiphon.usage.output_tokens': 24_300,
+      },
+    },
+    iteration(1, 0, end1, r1.cost),
+    iteration(2, end1, end2, r2.cost),
+    iteration(3, end2, end, r3.cost),
+    ...spans,
+  ]
+}
+
+/** GitHub #215 / #216: fixture spans in the axis and cost layouts' form (ids are the fixture labels). */
+export function fixtureAxisSpans(spans: FixtureSpan[]): { id: string; parentId: string | null; name: string; start: number; end: number; attributes: Record<string, FixtureAttr> }[] {
+  return spans.map((span) => ({
+    id: span.id,
+    parentId: span.parent ?? null,
+    name: span.name,
+    start: BASE_MS + (span.start ?? 0),
+    end: BASE_MS + (span.end ?? (span.start ?? 0) + 100),
+    attributes: span.attrs ?? {},
+  }))
+}
+
 /** A trace of `count` chat spans under one agent root, for the virtualisation test. */
 export function wideTraceSpans(count: number): FixtureSpan[] {
   const spans: FixtureSpan[] = [{ id: 'root', name: 'invoke_agent wide', start: 0, end: count * 10, attrs: { 'gen_ai.operation.name': 'invoke_agent' } }]

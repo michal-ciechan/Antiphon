@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.Options;
@@ -449,6 +450,45 @@ public static class ReviewRunEndpoints
             return TraceDocument(http, document);
         }).AllowRepositoryReview();
 
+        // GitHub #217: PR explainer decks. The run's decks and every readable deck of its PR; one deck's story and hunks JSON; the
+        // single-file HTML download; on-demand generation; and the published story schema. A viewer who cannot read the run gets 403.
+        runs.MapGet("/{id:guid}/decks", async (Guid id, HttpContext http, ReviewDeckService decks, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await decks.ListAsync(id, ct));
+        }).AllowRepositoryReview();
+
+        runs.MapPost("/{id:guid}/decks", async (Guid id, ReviewDeckGenerateRequest? request, ReviewDeckService decks, CancellationToken ct) =>
+        {
+            var deck = await decks.GenerateAsync(id, request, ct);
+            return Results.Created($"/api/review-runs/{id:D}/decks/{deck.Id:D}", deck);
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024)).AllowRepositoryReview();
+
+        // GitHub #218: the first open of the deck (lazy): the cached deck at the run's head and prompt version, else one generation call.
+        runs.MapPost("/{id:guid}/decks/open", async (Guid id, ReviewDeckService decks, CancellationToken ct) =>
+            Results.Ok(await decks.OpenAsync(id, ct))).AllowRepositoryReview();
+
+        // GitHub #218: regenerate one slide (1-based) with one call; the other slides stay, the slide's earlier versions are kept.
+        runs.MapPost("/{id:guid}/decks/{deckId:guid}/slides/{slide:int}/regenerate", async (Guid id, Guid deckId, int slide, ReviewDeckService decks,
+            CancellationToken ct) => Results.Ok(await decks.RegenerateSlideAsync(id, deckId, slide, ct))).AllowRepositoryReview();
+
+        runs.MapGet("/{id:guid}/decks/{deckId:guid}", async (Guid id, Guid deckId, HttpContext http, ReviewDeckService decks, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await decks.GetAsync(id, deckId, ct));
+        }).AllowRepositoryReview();
+
+        runs.MapGet("/{id:guid}/decks/{deckId:guid}/download", async (Guid id, Guid deckId, HttpContext http, ReviewDeckService decks,
+            CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var (html, name) = await decks.DownloadAsync(id, deckId, ct);
+            return Results.File(System.Text.Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8", name);
+        }).AllowRepositoryReview();
+
+        review.MapGet("/api/review-decks/schema", () => Results.Content(ReviewDeckSchema.Json, "application/schema+json"))
+            .AllowRepositoryReview();
+
         runs.MapGet("/{id:guid}/findings", async (Guid id, string? status, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.ListFindingsAsync(id, ParseEnum<ReviewFindingStatus>("status", status), ct)))
             .AllowRepositoryReview();
@@ -560,6 +600,16 @@ public static class ReviewRunEndpoints
 
         review.MapGet("/api/review-me", (ReviewService service) => Results.Ok(service.GetViewer()))
             .AllowRepositoryReview();
+
+        // GitHub #218: the viewer's own preferences (deck generation never or lazy; it only lowers the policy's setting).
+        review.MapGet("/api/review-preferences", async (HttpContext http, ReviewPreferenceService preferences, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await preferences.GetAsync(ct));
+        }).AllowRepositoryReview();
+        review.MapPut("/api/review-preferences", async (ReviewPreferencesUpdate update, ReviewPreferenceService preferences, CancellationToken ct) =>
+            Results.Ok(await preferences.SetAsync(update, ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4 * 1024)).AllowRepositoryReview();
 
         var workflows = review.MapGroup("/api/review-workflows");
         workflows.MapGet("/default", (ReviewWorkflowService service) => Results.Ok(service.GetDefault()))
