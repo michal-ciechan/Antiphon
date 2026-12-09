@@ -5,10 +5,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -29,7 +26,13 @@ public sealed class AgentControlService : ICompactionContinuationResume
     private static readonly SessionStatus[] LiveSessionStatuses =
         [SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping];
 
-    private readonly AppDbContext _db;
+    private readonly IAgentControlStore _store;
+    private readonly IUnitOfWork _work;
+    private readonly IStandingSpecialistSeatPolicyStore _seats;
+    private readonly IStandingSessionOwnershipStore _ownership;
+    private readonly IStandingContinuityStore _continuity;
+    private readonly ICapacityRecoveryStore _capacityStore;
+    private readonly ISetBasedWriter _sets;
     private readonly AgentService _agentService;
     private readonly CardService _cardService;
     private readonly AgentSessionService _agentSessionService;
@@ -75,7 +78,16 @@ public sealed class AgentControlService : ICompactionContinuationResume
     internal int LostCommitRereadTimeoutSeconds { get; set; } = 120;
 
     public AgentControlService(
-        AppDbContext db,
+        IAgentControlStore store,
+        IUnitOfWork work,
+        IStandingSpecialistSeatPolicyStore seats,
+        IStandingSessionOwnershipStore ownership,
+        IStandingContinuityStore continuity,
+        ICapacityRecoveryStore capacityStore,
+        IHerdrLaneStore herdrStore,
+        IHerdrSupervisionStateStore herdrSupervisionStore,
+        IRowLocks rowLocks,
+        ISetBasedWriter sets,
         AgentService agentService,
         CardService cardService,
         AgentSessionService agentSessionService,
@@ -112,7 +124,13 @@ public sealed class AgentControlService : ICompactionContinuationResume
         _capacityRecovery = capacityRecovery;
         _landBoundary = landBoundary;
         _workspaceUse = workspaceUse;
-        _db = db;
+        _store = store;
+        _work = work;
+        _seats = seats;
+        _ownership = ownership;
+        _continuity = continuity;
+        _capacityStore = capacityStore;
+        _sets = sets;
         _agentService = agentService;
         _cardService = cardService;
         _agentSessionService = agentSessionService;
@@ -133,8 +151,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         _policyRefresh = policyRefresh;
         _workspaceWarning = workspaceWarning;
         _grokRulesSettings = grokRulesSettings?.Value ?? new();
-        _herdr = herdrLane ?? HerdrLane.Create(new HerdrLaneStore(db), new HerdrSupervisionStateStore(db), new EfUnitOfWork(db),
-            new EfRowLocks(db),
+        _herdr = herdrLane ?? HerdrLane.Create(herdrStore, herdrSupervisionStore, work, rowLocks,
             supervision ?? Options.Create(new SupervisionSettings()), timeProvider, launchQueue, eventBus);
         _phoneHome = phoneHome;
         _runnerDirectory = runnerDirectory;
@@ -152,7 +169,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         if (_policyRefresh is null)
             throw new InvalidOperationException("PolicyRefreshService is not registered.");
 
-        var exists = await _db.Agents.AsNoTracking().AnyAsync(a => a.Id == agentId, ct);
+        var exists = await _store.AgentExistsAsync(agentId, ct);
         if (!exists)
             throw new NotFoundException(nameof(Agent), agentId);
 
@@ -209,14 +226,14 @@ public sealed class AgentControlService : ICompactionContinuationResume
             || agent.StandingSpecialistRole is not null || StandingSpecialistSeatPolicy.IsCheck(agent, _delegationSettings)))
             throw new ConflictException("This agent is not eligible for automatic fresh recovery.", "standing_automatic_fresh_ineligible");
 
-        if (await StandingSpecialistSeatPolicy.StartRefusalAsync(new StandingSpecialistSeatPolicyStore(_db), agent, _delegationSettings, automatic || request.CapacityRecovery, ct) is { } specialistRefusal)
+        if (await StandingSpecialistSeatPolicy.StartRefusalAsync(_seats, agent, _delegationSettings, automatic || request.CapacityRecovery, ct) is { } specialistRefusal)
             throw new ConflictException(specialistRefusal, "specialist_start_refused");
         if (StandingSpecialistSeatPolicy.IsCheck(agent, _delegationSettings)
             && (request.RemoteControl == true || !string.IsNullOrWhiteSpace(request.Prompt)))
             throw new ConflictException("The Check seat accepts correlated specialist tasks only.", "specialist_start_prompt_refused");
 
         var herdrState = await _herdr.ObserveSupervisionAsync(agentId, request.ResetHerdrFailureHold, false, ct);
-        await _db.Entry(agent).ReloadAsync(ct);
+        await _store.ReloadAsync(agent, ct);
         var alreadyLive = await HasLiveSessionAsync(agent, ct);
         if (herdrState.ContinuityHeldAt is not null && !request.Fresh && request.ResumeSessionId is null && !request.RetryContinuity)
             throw new ConflictException(herdrState.ContinuityEvidence ?? "Conversation recovery needs a decision.", StandingContinuityState.HeldCode);
@@ -288,11 +305,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         IReadOnlyList<(string Provider, string Title)> boundChannels = [];
         if (_workspace is not null)
         {
-            var rows = await _db.ChatChannels.AsNoTracking()
-                .Where(c => c.AgentId == agent.Id)
-                .OrderBy(c => c.Provider).ThenBy(c => c.Title)
-                .Select(c => new { c.Provider, Title = c.Title ?? c.ExternalId })
-                .ToListAsync(ct);
+            var rows = await _store.ListBoundChannelsAsync(agent.Id, ct);
             boundChannels = rows.Select(c => (c.Provider, c.Title)).ToList();
         }
         _workspace?.Provision(agent, boundChannels);
@@ -353,7 +366,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             agent.Status = AgentStatus.Running;
             agent.UpdatedAt = UtcNow();
             if (!automatic && !request.CapacityRecovery) await ClearSupervisionLatchAsync(agent, ct);
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
             if (capacityAdmission is { } cardAdmission)
                 await ConsumeCardAdmissionAsync(agent, sessionId, cardAdmission, ct);
         }
@@ -366,8 +379,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
     public async Task<CompactionResumeResult> ResumeAsync(Guid episodeId, CancellationToken ct)
     {
-        var episode = await _db.CheckCompactionRecoveries.AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == episodeId, ct);
+        var episode = await _store.FindCompactionUntrackedAsync(episodeId, ct);
         if (episode is null)
             return new CompactionResumeResult(false, null, null, "missing");
         if (episode.State == CheckCompactionRecoveryState.ResumeReserved && episode.ResumeAcceptedStartedAt is not null)
@@ -389,7 +401,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             return new CompactionResumeResult(false, null, null, ex.Code ?? "conflict");
         }
 
-        var reserved = await _db.CheckCompactionRecoveries.AsNoTracking().FirstAsync(r => r.Id == episodeId, ct);
+        var reserved = await _store.RequireCompactionUntrackedAsync(episodeId, ct);
         return new CompactionResumeResult(
             reserved.State == CheckCompactionRecoveryState.ResumeReserved,
             reserved.ResumeSessionId,
@@ -400,7 +412,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
     private async Task ReserveCompactionResumeAsync(
         Agent agent, AgentSession session, Guid episodeId, DateTime priorGeneration, CancellationToken ct)
     {
-        var episode = await _db.CheckCompactionRecoveries.FirstOrDefaultAsync(r => r.Id == episodeId, ct)
+        var episode = await _store.FindCompactionAsync(episodeId, ct)
             ?? throw new ConflictException("Compaction recovery is gone.", "compaction_recovery_missing");
         if (episode.PhysicalAgentId != agent.Id || episode.SessionId != session.Id)
             throw new ConflictException("Compaction recovery does not match this seat.", "compaction_recovery_mismatch");
@@ -575,14 +587,13 @@ public sealed class AgentControlService : ICompactionContinuationResume
         try
         {
             foreach (var queueLock in queueLocks) { await queueLock.WaitAsync(ct); acquired++; }
-            await using var reservation = await _db.Database.BeginTransactionAsync(ct);
+            await using var reservation = await _work.BeginAsync(ct, joinExisting: false);
             // Sessions before the agent. Launch-failure cleanup of one of these conversations
             // already holds that order; the agent lock first deadlocks it (40P01, CARD-1190).
             foreach (var id in involved)
-                await _db.AgentSessions.FromSqlInterpolated($"SELECT * FROM \"AgentSessions\" WHERE \"Id\" = {id} FOR UPDATE")
-                    .AsNoTracking().SingleOrDefaultAsync(ct);
+                await _store.LockSessionAsync(id, ct);
             await LockAgentAsync(agent.Id, ct);
-            await _db.Entry(agent).ReloadAsync(ct);
+            await _store.ReloadAsync(agent, ct);
             if (agent.PersistentSessionId != expectedPointer)
                 throw new ConflictException("The current conversation changed; refresh and retry.", "standing_resume_current_changed");
             if (supervisedFresh is not null && sourceId != supervisedFresh.SessionId)
@@ -612,7 +623,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                     ProviderEndpoint.Parse(agent.ProviderEndpointJson));
             }
             var intent = await GetOrCreateSupervisionStateAsync(agent.Id, ct);
-            if (_db.Entry(intent).State != EntityState.Added) await _db.Entry(intent).ReloadAsync(ct);
+            if (!_store.IsAdded(intent)) await _store.ReloadAsync(intent, ct);
             if (automatic && (intent.Suspended || intent.LivenessLatchedAt is not null))
                 throw new ConflictException("Start was superseded by operator intent.", "standing_start_intent_revoked");
             if (intent.HerdrFailureHeldAt is not null)
@@ -623,22 +634,19 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 throw new ConflictException("Card work became pending.", "standing_resume_card_work_pending");
             if (supervisedFresh is not null)
             {
-                var captured = await _db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == supervisedFresh.SessionId, ct);
+                var captured = await _store.FindSessionUntrackedAsync(supervisedFresh.SessionId, ct);
                 if (captured is null || captured.StartedAt != supervisedFresh.StartedAt)
                     throw new ConflictException("The supervised generation changed.", "standing_resume_current_changed");
                 if (!_restartEscalation.CanReserve(agent, intent, captured, spec.Kind)
-                    || await CheckCompactionAdmission.BlocksAutomaticRestartAsync(_db, agent.Id, ct))
+                    || await _store.BlocksAutomaticRestartAsync(agent.Id, ct))
                     throw new ConflictException("Automatic fresh recovery is no longer eligible.", "standing_automatic_fresh_ineligible");
-                var ownership = new StandingSessionOwnership(new StandingSessionOwnershipStore(_db));
+                var ownership = new StandingSessionOwnership(_ownership);
                 await ownership.RequireAsync(agent, captured, ct);
                 if (ownership.Refusal(agent, captured, spec.Kind, cwd) is { } sourceRefusal)
                     throw new ConflictException("The supervised conversation is incompatible.", sourceRefusal);
                 if (_landBoundary is not null)
                     await _landBoundary.ReachedAsync("capacity-start-before-precheck", agent.Id, supervisedFresh.SessionId, ct);
-                var wait = await _db.CapacityRecoveryWaits.AsNoTracking().FirstOrDefaultAsync(w =>
-                    (w.AgentId == agent.Id || w.ConsumerKey == $"agent:{agent.Id:N}")
-                    && w.State != CapacityRecoveryWaitState.Progressed && w.State != CapacityRecoveryWaitState.Canceled
-                    && w.State != CapacityRecoveryWaitState.Superseded && w.State != CapacityRecoveryWaitState.Exhausted, ct);
+                var wait = await _store.FindOpenCapacityWaitAsync(agent.Id, ct);
                 var freshAdmission = supervisedFresh.Admission;
                 if (wait is not null || freshAdmission is not null)
                 {
@@ -651,8 +659,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                         throw new ConflictException(
                             "The capacity grant moved before the start.",
                             "capacity_consume_refused");
-                    var grant = await _db.Set<CapacityRecoveryProviderState>().AsNoTracking()
-                        .FirstOrDefaultAsync(s => s.Kind == wait.ExecutionKind, ct);
+                    var grant = await _store.FindProviderUntrackedAsync(wait.ExecutionKind, ct);
                     if (grant is null || grant.GrantedWaitId != wait.Id || grant.GrantedActionKey != wait.ActionKey)
                         throw new ConflictException(
                             "The capacity grant moved before the start.",
@@ -661,29 +668,24 @@ public sealed class AgentControlService : ICompactionContinuationResume
             }
             if (previous is not null)
             {
-                await _db.Entry(previous).ReloadAsync(ct);
+                await _store.ReloadAsync(previous, ct);
                 if (previous.StartedAt != expectedGeneration)
                     throw new ConflictException("The target generation changed.", "standing_resume_target_active");
-                await new StandingSessionOwnership(new StandingSessionOwnershipStore(_db)).RequireAsync(agent, previous, ct);
-                if (new StandingSessionOwnership(new StandingSessionOwnershipStore(_db)).Refusal(agent, previous, spec.Kind, cwd) is { } refusal)
+                await new StandingSessionOwnership(_ownership).RequireAsync(agent, previous, ct);
+                if (new StandingSessionOwnership(_ownership).Refusal(agent, previous, spec.Kind, cwd) is { } refusal)
                     throw new ConflictException("The selected conversation cannot be resumed.", refusal);
             }
             var switching = sourceId is not null && sourceId != chosenSessionId;
             var pending = new List<SessionQueuedMessage>();
-            if ((resumeSessionId is not null || supervisedFresh is not null) && await _db.AgentTasks.AnyAsync(t =>
-                (t.AgentSessionId != null && involved.Contains(t.AgentSessionId.Value)
-                    || supervisedFresh != null && t.AgentId == agent.Id)
-                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked), ct))
+            if ((resumeSessionId is not null || supervisedFresh is not null) && await _store.HasInFlightWorkAsync(
+                agent.Id, involved, supervisedFresh is not null, ct))
                 throw new ConflictException("Settle execution assignments before selecting history.", "standing_resume_work_in_flight");
             if (switching)
             {
-                pending = await _db.SessionQueuedMessages.Where(m => m.AgentSessionId == sourceId
-                    && m.Status == QueuedMessageStatus.Pending && m.RulesRefreshKey == null).OrderBy(m => m.Sequence).ThenBy(m => m.Id).ToListAsync(ct);
+                pending = await _store.ListPendingSwitchMessagesAsync(sourceId!.Value, ct);
                 // A lost Input reply leaves a charged attempt Sent without a verdict.
                 // Keep it on the source conversation until recovery resolves it.
-                var unresolvedSentIds = await _db.SessionQueuedMessages.Where(m => m.AgentSessionId == sourceId
-                        && m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null
-                        && m.DeliveryAttempts > 0).OrderBy(m => m.Sequence).ThenBy(m => m.Id).Select(m => m.Id).ToListAsync(ct);
+                var unresolvedSentIds = await _store.ListUnresolvedSentIdsAsync(sourceId.Value, ct);
                 if (pending.Any(m => !StandingQueueSwitchPolicy.NeverAttempted(m)) || unresolvedSentIds.Count > 0)
                     throw new ConflictException(
                         "Resolve attempted pending input and any unconfirmed Sent input before switching. "
@@ -697,8 +699,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
                     throw new ConflictException($"Resolve producer-bound pending input in GET /api/sessions/{sourceId}/messages before automatic recovery.", "standing_resume_delivery_pending");
                 if (pending.Count > 0)
                 {
-                    var sourceSession = await _db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sourceId, ct);
-                    await new StandingSessionOwnership(new StandingSessionOwnershipStore(_db)).RequireAsync(agent, sourceSession, ct);
+                    var sourceSession = await _store.RequireSessionUntrackedAsync(sourceId!.Value, ct);
+                    await new StandingSessionOwnership(_ownership).RequireAsync(agent, sourceSession, ct);
                 }
             }
 
@@ -741,7 +743,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                     previous.CapacityRecoveryActionKey = resumeAdmission.ActionKey;
                 if (compactionRecoveryId is Guid recoveryId)
                     await ReserveCompactionResumeAsync(agent, previous, recoveryId, priorGeneration, ct);
-                await _db.SaveChangesAsync(ct);
+                await _work.SaveAsync(ct);
 
                 await AcceptAsync(previous);
                 var acceptedGeneration = previous.StartedAt;
@@ -797,8 +799,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 RunnerCwd = _phoneHome?.BoundRunnerId(agent) is { } boundWorkspace
                     ? _phoneHome.RunnerWorkspaceFor(boundWorkspace) : null,
             };
-            _db.AgentSessions.Add(session);
-            await _db.SaveChangesAsync(ct);
+            _store.AddSession(session);
+            await _work.SaveAsync(ct);
 
             // A NEW session id strands any messages still queued on the previous conversation's session
             // (explicit Fresh, or an unsupported native-resume kind). Carry the
@@ -810,11 +812,11 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 // AgentSessionId of the session that just ended the turn. Leaving Dispatched/Working
                 // rows on the previous id is how CARD-0079's check interpreter answered on the new
                 // session and never settled (the occupancy lock then blocked every later check).
-                var remapped = !StandingSpecialistSeatPolicy.IsCheck(agent, _delegationSettings) ? 0 : await _db.AgentTasks
-                    .Where(t => t.AgentId == agent.Id
+                var remapped = !StandingSpecialistSeatPolicy.IsCheck(agent, _delegationSettings) ? 0 : await _sets.UpdateAsync<AgentTask>(
+                    t => t.AgentId == agent.Id
                         && t.AgentSessionId == previousSessionId
-                        && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working))
-                    .ExecuteUpdateAsync(s => s.SetProperty(t => t.AgentSessionId, session.Id), ct);
+                        && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working),
+                    [ColumnValue<AgentTask>.Of(t => t.AgentSessionId, (Guid?)session.Id)], ct);
                 if (remapped > 0)
                     _logger.LogInformation(
                         "Agent {AgentName}: re-pointed {Count} in-flight task(s) from session {Previous} to new session {New}",
@@ -857,7 +859,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                     throw new InvalidOperationException("Capacity start has no recovery service.");
                 // The provider update inside this call is the last command before COMMIT.
                 var consumed = await _capacityRecovery.RedeemOnAsync(
-                    new CapacityRecoveryStore(_db), spend.WaitId, spend.ActionKey, spend.Kind, CapacityRedemptionPath.Start, ct,
+                    _capacityStore, spend.WaitId, spend.ActionKey, spend.Kind, CapacityRedemptionPath.Start, ct,
                     consume: true,
                     receipt: CapacityConsumeReceipt.Admitted,
                     stampSessionId: accepted.Id,
@@ -899,7 +901,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                         accepted.Id);
                 }
 
-                _db.ChangeTracker.Clear();
+                _work.Discard();
                 if (_scopeFactory is null)
                 {
                     _logger.LogWarning(commitEx,
@@ -942,8 +944,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                     intent.CapacityRecoveryActionKey = acceptedAdmission.ActionKey;
                 if (pending.Count > 0)
                 {
-                    var sequence = await _db.SessionQueuedMessages.Where(m => m.AgentSessionId == accepted.Id)
-                        .MaxAsync(m => (long?)m.Sequence, ct) ?? 0;
+                    var sequence = await _store.MaxMessageSequenceAsync(accepted.Id, ct);
                     foreach (var message in pending)
                     {
                         message.AgentSessionId = accepted.Id;
@@ -967,7 +968,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                     var queues = pending.Count == 0
                         ? "none"
                         : string.Join(",", pending.Select(message => message.Id.ToString("D")));
-                    _db.AgentIncidents.Add(new AgentIncident
+                    _store.AddIncident(new AgentIncident
                     {
                         Id = Guid.NewGuid(),
                         AgentId = agent.Id,
@@ -998,7 +999,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 }
                 if (compactionRecoveryId is null
                     && (fresh || resumeSessionId is not null || retryContinuity || spec.Kind is not (AgentKind.ClaudeCode or AgentKind.Grok)))
-                    _db.AgentIncidents.Add(new AgentIncident
+                    _store.AddIncident(new AgentIncident
                     {
                         Id = Guid.NewGuid(),
                         AgentId = agent.Id,
@@ -1009,7 +1010,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                         CreatedAt = UtcNow(),
                         Message = $"Accepted {(supervisedFresh is not null ? "bounded automatic fresh conversation; prior conversation retained" : fresh ? "explicit fresh conversation" : retryContinuity ? "repaired-target retry" : resumeSessionId is not null ? "resume selection" : "new session (native resume unsupported)")}: {expectedPointer ?? "none"} -> {accepted.Id:D}; launch queued.",
                     });
-                await _db.SaveChangesAsync(ct);
+                await _work.SaveAsync(ct);
             }
         }
         finally { for (var i = acquired - 1; i >= 0; i--) queueLocks[i].Release(); }
@@ -1026,10 +1027,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             return;
         }
 
-        var startedAt = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => (DateTime?)s.StartedAt)
-            .SingleOrDefaultAsync(ct);
+        var startedAt = await _store.ReadSessionStartedAtAsync(sessionId, ct);
         try
         {
             if (_landBoundary is not null)
@@ -1057,64 +1055,40 @@ public sealed class AgentControlService : ICompactionContinuationResume
         Guid agentId, Guid sessionId, DateTime acceptedGeneration, CancellationToken ct)
     {
         await using var scope = _scopeFactory!.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        // A composed FromSql ends up as a subquery, and PostgreSQL will not take the
-        // row lock from FOR UPDATE in that position. The in-doubt reread has to wait
-        // on the agent row itself, the same statement the stand-in holds.
-        var connection = db.Database.GetDbConnection();
-        await using var hold = connection.CreateCommand();
-        hold.Transaction = db.Database.CurrentTransaction!.GetDbTransaction();
-        // A commit that never finishes must not stall the serial supervisor loop. 120s is the
-        // grant reconcile bound. A timeout is a reread failure: the caller rethrows the original
-        // commit exception, and the S-3 charge refuses not-action-pending if the commit landed.
-        hold.CommandTimeout = LostCommitRereadTimeoutSeconds < 1 ? 120 : LostCommitRereadTimeoutSeconds;
-        hold.CommandText = """SELECT "Id" FROM "Agents" WHERE "Id" = @id FOR UPDATE""";
-        var id = hold.CreateParameter();
-        id.ParameterName = "id";
-        id.Value = agentId;
-        hold.Parameters.Add(id);
-        if (await hold.ExecuteScalarAsync(ct) is null)
+        var store = scope.ServiceProvider.GetRequiredService<IAgentControlStore>();
+        var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        await using var tx = await work.BeginAsync(ct, joinExisting: false);
+        var observed = await store.ObserveLostCommitAsync(agentId, sessionId, LostCommitRereadTimeoutSeconds, ct);
+        if (observed is null)
             throw new InvalidOperationException("The agent row is gone.");
-        var pointer = await db.Agents.AsNoTracking()
-            .Where(a => a.Id == agentId)
-            .Select(a => a.PersistentSessionId)
-            .SingleAsync(ct);
-        var startedAt = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => (DateTime?)s.StartedAt)
-            .SingleOrDefaultAsync(ct);
-        var committed = pointer == sessionId.ToString("D")
-            && SessionGeneration.Equal(startedAt, acceptedGeneration);
+        var committed = observed.Value.PersistentSessionId == sessionId.ToString("D")
+            && SessionGeneration.Equal(observed.Value.StartedAt, acceptedGeneration);
         await tx.CommitAsync(ct);
         return committed;
     }
 
     public async Task<StandingSessionHistoryDto> GetSessionsAsync(Guid agentId, int take, Guid? before, CancellationToken ct)
     {
-        var agent = await _db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == agentId, ct)
+        var agent = await _store.FindAgentUntrackedAsync(agentId, ct)
             ?? throw new NotFoundException(nameof(Agent), agentId);
         if (agent.IsPoolDelegate) return new([], null);
-        var ownership = new StandingSessionOwnership(new StandingSessionOwnershipStore(_db));
+        var ownership = new StandingSessionOwnership(_ownership);
         var kind = await _launchComposer.PeekProfileKindAsync(agent, ct) ?? agent.Kind;
-        var candidates = _db.AgentSessions.AsNoTracking().Where(s => s.CardId == null && s.WorktreeId == null
-            && (s.StandingAgentId == agentId || s.StandingAgentId == null
-                && (agent.PersistentSessionId == s.Id.ToString()
-                    || _db.AgentTasks.Any(t => t.AgentId == agentId && t.AgentSessionId == s.Id)
-                    || _db.AgentIncidents.Any(i => i.AgentId == agentId && i.SessionId == s.Id
-                        && (i.Kind == AgentIncidentKind.Crash || i.Kind == AgentIncidentKind.RestartScheduled || i.Kind == AgentIncidentKind.Recovered)))));
-        if (before is { } cursor)
-        {
-            var boundary = await candidates.SingleOrDefaultAsync(s => s.Id == cursor, ct)
-                ?? throw new ValidationException("before", "Unknown history cursor.");
-            candidates = candidates.Where(s => s.CreatedAt < boundary.CreatedAt
-                || s.CreatedAt == boundary.CreatedAt && s.Id.CompareTo(boundary.Id) < 0);
-        }
         var page = new List<StandingSessionHistoryItemDto>();
         var limit = Math.Clamp(take, 1, 100);
         Guid? next = null;
+        DateTime? beforeCreatedAt = null;
+        Guid? beforeId = null;
+        if (before is { } cursor)
+        {
+            var boundary = await _store.FindHistoryCursorAsync(agentId, agent.PersistentSessionId, cursor, ct)
+                ?? throw new ValidationException("before", "Unknown history cursor.");
+            beforeCreatedAt = boundary.CreatedAt;
+            beforeId = boundary.Id;
+        }
         // Scan bounded batches: contradictory legacy evidence must never leak another owner's history.
-        var rows = await candidates.OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id).Take(limit * 4 + 1).ToListAsync(ct);
+        var rows = await _store.ListHistoryAsync(
+            agentId, agent.PersistentSessionId, beforeCreatedAt, beforeId, limit * 4 + 1, ct);
         foreach (var session in rows)
         {
             var proof = await ownership.ResolveAsync(session, ct);
@@ -1147,29 +1121,22 @@ public sealed class AgentControlService : ICompactionContinuationResume
     private async Task<AgentSession?> FindResumableSessionAsync(
         Agent agent, AgentKind kind, string cwd, Guid? selected, CancellationToken ct)
     {
-        var ownedHistory = _db.AgentSessions.Where(s => s.CardId == null && s.WorktreeId == null
-            && (s.StandingAgentId == agent.Id || s.StandingAgentId == null
-                && (_db.AgentTasks.Any(t => t.AgentId == agent.Id && t.AgentSessionId == s.Id)
-                    || _db.AgentIncidents.Any(i => i.AgentId == agent.Id && i.SessionId == s.Id
-                        && (i.Kind == AgentIncidentKind.Crash || i.Kind == AgentIncidentKind.RestartScheduled || i.Kind == AgentIncidentKind.Recovered)))));
         var supportsNativeResume = kind is AgentKind.ClaudeCode or AgentKind.Grok;
         if (selected is null && string.IsNullOrWhiteSpace(agent.PersistentSessionId))
         {
-            if (!agent.IsPoolDelegate && await ownedHistory.AnyAsync(s => supportsNativeResume
-                || s.AgentKind == AgentKind.ClaudeCode || s.AgentKind == AgentKind.Grok, ct))
+            if (!agent.IsPoolDelegate && await _store.AnyResumableOwnedHistoryAsync(agent.Id, supportsNativeResume, ct))
             {
-                await new StandingContinuityState(new StandingContinuityStore(_db), new EfUnitOfWork(_db), _timeProvider).HoldAsync(agent.Id, null,
+                await new StandingContinuityState(_continuity, _work, _timeProvider).HoldAsync(agent.Id, null,
                     StandingContinuityReason.TargetMissing, ct);
                 throw new ConflictException("The current pointer is missing but owned history remains. Select history explicitly.", StandingContinuityState.HeldCode);
             }
             return null;
         }
         var previousId = selected ?? (Guid.TryParse(agent.PersistentSessionId, out var parsed) ? parsed : Guid.Empty);
-        var previous = await _db.AgentSessions.FirstOrDefaultAsync(s => s.Id == previousId, ct);
+        var previous = await _store.FindSessionAsync(previousId, ct);
         if (selected is null && !supportsNativeResume
             && previous?.AgentKind is not (AgentKind.ClaudeCode or AgentKind.Grok)
-            && (previous is not null || !await ownedHistory.AnyAsync(s =>
-                s.AgentKind == AgentKind.ClaudeCode || s.AgentKind == AgentKind.Grok, ct))) return null;
+            && (previous is not null || !await _store.AnyClaudeOrGrokOwnedHistoryAsync(agent.Id, ct))) return null;
         if (previous is null)
         {
             if (selected is not null) throw new NotFoundException(nameof(AgentSession), previousId);
@@ -1177,8 +1144,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
         }
         try
         {
-            await new StandingSessionOwnership(new StandingSessionOwnershipStore(_db)).RequireAsync(agent, previous!, ct);
-            if (new StandingSessionOwnership(new StandingSessionOwnershipStore(_db)).Refusal(agent, previous!, kind, cwd) is { } refusal)
+            await new StandingSessionOwnership(_ownership).RequireAsync(agent, previous!, ct);
+            if (new StandingSessionOwnership(_ownership).Refusal(agent, previous!, kind, cwd) is { } refusal)
                 throw new ConflictException("The selected conversation is incompatible or active.", refusal);
         }
         catch (ConflictException ex) when (selected is null)
@@ -1190,7 +1157,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
         async Task HoldAsync(StandingContinuityReason reason)
         {
-            await new StandingContinuityState(new StandingContinuityStore(_db), new EfUnitOfWork(_db), _timeProvider).HoldAsync(agent.Id,
+            await new StandingContinuityState(_continuity, _work, _timeProvider).HoldAsync(agent.Id,
                 previousId == Guid.Empty ? null : previousId, reason, ct);
             throw new ConflictException("Inspect the existing conversation before retrying or starting fresh.", StandingContinuityState.HeldCode);
         }
@@ -1226,10 +1193,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
         var pane = await _herdr.InspectPaneAsync(_sessionRunner, agent.Kind, request.PaneId, ct);
 
-        if (await _db.AgentTasks.AsNoTracking().AnyAsync(t => t.AgentId == agent.Id
-                && t.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly
-                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working
-                    || t.Status == AgentTaskStatus.Blocked), ct))
+        if (await _store.HasRefOnlyWorkAsync(agent.Id, ct))
             throw new ConflictException("A ref-only task cannot adopt a desktop pane.",
                 "ref_only_control_requires_remote_binding");
 
@@ -1242,18 +1206,14 @@ public sealed class AgentControlService : ICompactionContinuationResume
         {
             var branch = "";
             var repo = string.IsNullOrWhiteSpace(agent.WorkingDirectory) ? cwd : agent.WorkingDirectory;
-            var owned = await _db.AgentTasks.AsNoTracking()
-                .Where(t => t.AgentId == agent.Id && t.WorktreePath != null)
-                .OrderByDescending(t => t.CreatedAt)
-                .Select(t => new { t.WorktreePath, t.WorktreeBranch, t.RepoPath })
-                .FirstOrDefaultAsync(ct);
-            if (owned is not null)
+            var owned = await _store.LatestOwnedWorktreeAsync(agent.Id, ct);
+            if (owned is { } hint)
             {
-                if (!string.IsNullOrWhiteSpace(owned.WorktreeBranch)) branch = owned.WorktreeBranch;
-                if (!string.IsNullOrWhiteSpace(owned.RepoPath)) repo = owned.RepoPath;
-                if (!string.IsNullOrWhiteSpace(owned.WorktreePath)
-                    && WorkspaceReservationKey.PathsEqual(owned.WorktreePath, cwd))
-                    cwd = owned.WorktreePath;
+                if (!string.IsNullOrWhiteSpace(hint.WorktreeBranch)) branch = hint.WorktreeBranch;
+                if (!string.IsNullOrWhiteSpace(hint.RepoPath)) repo = hint.RepoPath;
+                if (!string.IsNullOrWhiteSpace(hint.WorktreePath)
+                    && WorkspaceReservationKey.PathsEqual(hint.WorktreePath, cwd))
+                    cwd = hint.WorktreePath;
             }
 
             // CARD-0664 A8: the adopted session owns the row, so its exit, kill or failed attach ends it.
@@ -1265,11 +1225,10 @@ public sealed class AgentControlService : ICompactionContinuationResume
         var workspaceKey = "none";
         try
         {
-            var existing = await _db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+            var existing = await _store.FindSessionAsync(sessionId, ct);
             if (existing is not null)
             {
-                var owner = await _db.Agents.FirstOrDefaultAsync(
-                    a => a.PersistentSessionId == sessionId.ToString("D"), ct);
+                var owner = await _store.FindAgentByPersistentSessionAsync(sessionId.ToString("D"), ct);
                 var ours = (existing.StandingAgentId is null || existing.StandingAgentId == agent.Id)
                     && owner is not null
                     && owner.Id == agent.Id
@@ -1280,7 +1239,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                         Path.GetFullPath(existing.Cwd), cwd,
                         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
                 if (ours && !agent.IsPoolDelegate)
-                    ours = (await new StandingSessionOwnership(new StandingSessionOwnershipStore(_db)).ResolveAsync(existing, ct)).Owner == agent.Id;
+                    ours = (await new StandingSessionOwnership(_ownership).ResolveAsync(existing, ct)).Owner == agent.Id;
                 if (!ours)
                 {
                     var ownerName = existing.CardId is not null
@@ -1339,7 +1298,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                     InstructionFileStamp = null,
                     OrchestratorInstructionsVersion = null,
                 };
-                _db.AgentSessions.Add(session);
+                _store.AddSession(session);
             }
 
             // CARD-0167 S3 repair 2 (Review 6c08cd4b R1): an adopted pane's process was launched
@@ -1351,7 +1310,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 agent.PoolClaudeEffort = null;
             }
 
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
 
             // "none" unless the lane holds the launch-context resolver (production does not).
             workspaceKey = await _herdr.ResolveAttachWorkspaceKeyAsync(session, agent, ct);
@@ -1376,7 +1335,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             session.EndedAt = UtcNow();
             session.LastSeenAt = session.EndedAt.Value;
             SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
-            await _db.SaveChangesAsync(CancellationToken.None);
+            await _work.SaveAsync(CancellationToken.None);
             // CARD-0664 D-6: the adopted session failed; its rows end with it (after the save).
             if (_workspaceUse is not null)
                 await _workspaceUse.ReleaseSessionConsumersAsync(sessionId, CancellationToken.None);
@@ -1388,7 +1347,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         agent.PersistentSessionId = sessionId.ToString("D");
         agent.Status = AgentStatus.Running;
         agent.UpdatedAt = UtcNow();
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
 
         await ClearSupervisionLatchAsync(agent, ct);
         await _eventBus.PublishToGroupAsync(
@@ -1419,24 +1378,18 @@ public sealed class AgentControlService : ICompactionContinuationResume
             const int maxAttempts = 3;
             for (var attempt = 1; ; attempt++)
             {
-                await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-                var pointer = await _db.Agents.AsNoTracking()
-                    .Where(a => a.Id == agent.Id)
-                    .Select(a => a.PersistentSessionId)
-                    .SingleAsync(ct);
+                await using var transaction = await _work.BeginAsync(ct, joinExisting: false);
+                var pointer = await _store.ReadPersistentSessionIdAsync(agent.Id, ct);
                 Guid? lockedSession = null;
                 if (Guid.TryParse(pointer, out var sessionToLock))
                 {
-                    await _db.AgentSessions.FromSqlInterpolated(
-                        $"""SELECT * FROM "AgentSessions" WHERE "Id" = {sessionToLock} FOR UPDATE""")
-                        .AsNoTracking().SingleOrDefaultAsync(ct);
+                    await _store.LockSessionAsync(sessionToLock, ct);
                     lockedSession = sessionToLock;
                 }
 
                 var ownerId = agent.StandingSpecialistOwnerId ?? agent.Id;
-                await _db.Agents.FromSqlInterpolated($"SELECT * FROM \"Agents\" WHERE \"Id\" = {ownerId} FOR UPDATE")
-                    .AsNoTracking().SingleOrDefaultAsync(ct);
-                await _db.Entry(agent).ReloadAsync(ct);
+                await _store.LockAgentUntrackedAsync(ownerId, ct);
+                await _store.ReloadAsync(agent, ct);
                 if (Guid.TryParse(agent.PersistentSessionId, out var reloadedSession) && reloadedSession != lockedSession)
                 {
                     if (attempt == maxAttempts)
@@ -1448,7 +1401,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
                 var intent = await GetOrCreateSupervisionStateAsync(agent.Id, ct);
                 if (!intent.Suspended)
-                    _db.AgentIncidents.Add(new AgentIncident
+                    _store.AddIncident(new AgentIncident
                     {
                         Id = Guid.NewGuid(),
                         AgentId = agent.Id,
@@ -1463,16 +1416,18 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 agent.Status = AgentStatus.Stopped;
                 agent.UpdatedAt = UtcNow();
                 if (lockedSession is Guid stoppingId)
-                    await _db.AgentSessions.Where(s => s.Id == stoppingId)
-                        .ExecuteUpdateAsync(s => s.SetProperty(x => x.TerminationSource, SessionTerminationSource.OperatorRequest), ct);
-                await _db.SaveChangesAsync(ct);
+                    await _sets.UpdateAsync<AgentSession>(
+                        s => s.Id == stoppingId,
+                        [ColumnValue<AgentSession>.Of(x => x.TerminationSource, SessionTerminationSource.OperatorRequest)],
+                        ct);
+                await _work.SaveAsync(ct);
                 await transaction.CommitAsync(ct);
                 break;
             }
         }
 
         if (Guid.TryParse(agent.PersistentSessionId, out var sessionId)
-            && await _db.AgentSessions.AnyAsync(s => s.Id == sessionId && LiveSessionStatuses.Contains(s.Status), ct))
+            && await _store.HasLiveSessionAsync(sessionId, LiveSessionStatuses, ct))
         {
             await _agentSessionService.KillAsync(sessionId, SessionTerminationSource.OperatorRequest, ct);
         }
@@ -1493,7 +1448,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 state.Suspended = true;
                 state.NextRestartAt = null;
                 state.UpdatedAt = UtcNow();
-                _db.AgentIncidents.Add(new AgentIncident
+                _store.AddIncident(new AgentIncident
                 {
                     Id = Guid.NewGuid(),
                     AgentId = agent.Id,
@@ -1505,7 +1460,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             }
         }
 
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
         await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
 
         return await _agentService.GetByIdAsync(agent.Id, ct);
@@ -1513,7 +1468,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
     private void RecordQuotaOverrideIncident(Agent agent, SubscriptionQuotaVerdict verdict)
     {
-        _db.AgentIncidents.Add(new AgentIncident
+        _store.AddIncident(new AgentIncident
         {
             Id = Guid.NewGuid(),
             AgentId = agent.Id,
@@ -1526,7 +1481,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
     private async Task ClearSupervisionLatchAsync(Agent agent, CancellationToken ct)
     {
-        var state = await _db.AgentSupervisionStates.FirstOrDefaultAsync(s => s.AgentId == agent.Id, ct);
+        var state = await _store.FindSupervisionStateAsync(agent.Id, ct);
         if (state is null
             || (!state.Suspended && state.NextRestartAt is null && state.LivenessLatchedAt is null))
             return;
@@ -1538,7 +1493,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         state.UpdatedAt = UtcNow();
         if (wasSuspended)
         {
-            _db.AgentIncidents.Add(new AgentIncident
+            _store.AddIncident(new AgentIncident
             {
                 Id = Guid.NewGuid(),
                 AgentId = agent.Id,
@@ -1549,16 +1504,16 @@ public sealed class AgentControlService : ICompactionContinuationResume
             });
         }
 
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
     }
 
     private async Task<AgentSupervisionState> GetOrCreateSupervisionStateAsync(Guid agentId, CancellationToken ct)
     {
-        var state = await _db.AgentSupervisionStates.FirstOrDefaultAsync(s => s.AgentId == agentId, ct);
+        var state = await _store.FindSupervisionStateAsync(agentId, ct);
         if (state is null)
         {
             state = new AgentSupervisionState { AgentId = agentId, UpdatedAt = UtcNow() };
-            _db.AgentSupervisionStates.Add(state);
+            _store.AddSupervisionState(state);
         }
 
         return state;
@@ -1569,9 +1524,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         if (!Guid.TryParse(agent.PersistentSessionId, out var sessionId))
             return false;
 
-        return await _db.AgentSessions.AnyAsync(
-            s => s.Id == sessionId && LiveSessionStatuses.Contains(s.Status),
-            ct);
+        return await _store.HasLiveSessionAsync(sessionId, LiveSessionStatuses, ct);
     }
 
     // Prefer the agent's current card while it's still runnable, otherwise the head of its queue.
@@ -1583,9 +1536,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
     {
         if (agent.CurrentCardId is Guid currentId)
         {
-            var current = await _db.Cards
-                .Include(c => c.BoardColumn)
-                .FirstOrDefaultAsync(c => c.Id == currentId, ct);
+            var current = await _store.FindCardAsync(currentId, ct);
             if (current is not null && !current.BoardColumn.IsTerminal)
             {
                 if (IsSpawnable(current))
@@ -1602,12 +1553,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             }
         }
 
-        var queued = await _db.Cards
-            .Include(c => c.BoardColumn)
-            .Where(c => c.AssignedAgentId == agent.Id && c.AgentQueuePosition != null)
-            .OrderBy(c => c.AgentQueuePosition)
-            .ThenBy(c => c.CreatedAt)
-            .ToListAsync(ct);
+        var queued = await _store.ListQueuedCardsAsync(agent.Id, ct);
         foreach (var candidate in queued)
         {
             if (IsSpawnable(candidate))
@@ -1635,9 +1581,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         && card.ArchivedAt is null;
 
     private async Task<Agent> LockAgentAsync(Guid agentId, CancellationToken ct) =>
-        await _db.Agents
-            .FromSqlInterpolated($"""SELECT * FROM "Agents" WHERE "Id" = {agentId} FOR UPDATE""")
-            .FirstOrDefaultAsync(ct)
+        await _store.LockAgentAsync(agentId, ct)
         ?? throw new NotFoundException(nameof(Agent), agentId);
 
     private Task<Guid> ResolvePhoneHomeStoreIdAsync(string? runnerId, CancellationToken ct)

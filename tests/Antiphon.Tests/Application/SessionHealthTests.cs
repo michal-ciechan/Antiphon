@@ -401,6 +401,17 @@ public class SessionHealthTests
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IAlertService, AlertService>();
         services.AddScoped<IAlertRouter, NullAlertRouter>();
+        // CARD-1729 Phase 9: AgentControlService reads and writes through its store on the caller's context.
+        services.TryAddScoped<IAgentControlStore, AgentControlStore>();
+        services.TryAddScoped<IStandingSpecialistSeatPolicyStore, StandingSpecialistSeatPolicyStore>();
+        services.TryAddScoped<IStandingSessionOwnershipStore, StandingSessionOwnershipStore>();
+        services.TryAddScoped<IStandingContinuityStore, StandingContinuityStore>();
+        services.TryAddScoped<ICapacityRecoveryStore, CapacityRecoveryStore>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
+        services.TryAddScoped<IHerdrSupervisionStateStore, HerdrSupervisionStateStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
+        services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddScoped<AgentControlService>();
         services.AddScoped<AgentService>();
         services.AddScoped<AgentSessionService>();
