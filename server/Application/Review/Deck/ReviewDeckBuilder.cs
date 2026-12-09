@@ -52,6 +52,161 @@ public static class ReviewDeckBuilder
 
     private static readonly JsonSerializerOptions AnswerJson = new(JsonSerializerDefaults.Web);
 
+    private const string AnswerShape = """
+        {"summary":{"headline":"","why":"","whyLabel":"documented","points":[{"text":"","label":"inferred"}],"risk":{"level":"low|medium|high","reason":""}},
+         "flows":[{"title":"","nodes":[{"id":"n1","label":"","state":"changed","symbol":"","hunks":["h1"],"path":"","line":1}],"edges":[{"from":"n1","to":"n2","state":"same"}]}],
+         "asks":[{"id":"q1","ask":""}],
+         "questions":[{"level":"minor","body":"","ask":"","label":"inferred","refs":[{"path":"","line":1}]}],
+         "rollout":[{"text":"","label":"inferred"}],
+         "contracts":[{"text":"","refs":[{"path":"","line":1}]}]}
+        """;
+
+    private const string Rules = """
+        Label every prose claim: "verified" only when the diff shows it, "documented" when only the PR body claims it, "inferred" for
+        your own reading, "missing" when there is no evidence. Flow nodes name real identifiers from the diff in "symbol" and the hunk
+        ids (h1, h2, ...) they come from; a node's state is added (after only), removed (before only), changed or same. Every path and
+        line you give must be a changed file and a line of the diff at the head, or of the file at the head.
+        """;
+
+    private static readonly string Instructions = $"""
+        You write the model half of a {RequestMarker}: a short slide deck a reviewer reads before the diff. Code already wrote the PR
+        block, the file list, the hunks and the test rows; you write the summary, up to two flow diagrams of the request or call path
+        (before and after), the wording of the seeded questions, any extra questions, the rollout plan, and contracts other repos or
+        callers may rely on that a person should check.
+        {Rules}
+        Answer with exactly one JSON object and nothing else:
+        {AnswerShape}
+        """;
+
+    /// <summary>
+    /// GitHub #218: marks a single-slide regeneration request (it does not contain <see cref="RequestMarker"/>, so a whole-deck call and a
+    /// slide call can be told apart).
+    /// </summary>
+    public const string SlideRequestMarker = "Rewrite one deck slide";
+
+    private static readonly string SlideInstructions = $"""
+        {SlideRequestMarker}: a reviewer asked to regenerate one slide of an explainer deck for a pull request. The deck so far is in
+        deck.story; deck.slide names the slide. Write only the fields that slide is made from, listed in deck.slide, better than the
+        current version; leave every other field out.
+        {Rules}
+        Answer with exactly one JSON object and nothing else, with only the slide's fields of this shape:
+        {AnswerShape}
+        """;
+
+    /// <summary>
+    /// GitHub #218: the deck prompt's version, part of a deck's cache key (with repo, PR, head SHA and kind): the story schema version and
+    /// a hash of the deck instructions, so a prompt change marks every stored deck stale.
+    /// </summary>
+    public static readonly string PromptVersion =
+        $"v{ReviewDeckSchema.Version}-{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(Instructions)))[..12]}";
+
+    /// <summary>GitHub #218: the model-written part a slide is made from, by its kicker; null for a slide code writes alone.</summary>
+    public static string? SectionOf(DeckSlide slide) => slide.Kicker switch
+    {
+        "The change" => "summary",
+        "Call path" => "flows",
+        "Questions" => "questions",
+        "Rollout" => "rollout",
+        _ => null,
+    };
+
+    private static string Seeded(IReadOnlyList<ReviewDeckSeed> seeds) => string.Join("\n", seeds.Select(s => $"{s.Id} [{s.Level}, {s.Source}] {s.Body}"
+        + (s.Refs.Count > 0 ? $" at {string.Join(", ", s.Refs.Select(r => $"{r.Path}:{r.Line}"))}" : "")));
+
+    /// <summary>
+    /// GitHub #218: the request for one slide: the deck so far as context, the slide and the fields it is made from, the files, the
+    /// seeded questions and a shorter diff. It costs less than the whole deck and never resends the PR body.
+    /// </summary>
+    public static CompletionRequest SlideRequest(ReviewDeckDraft draft, string storyJson, int index, DeckSlide slide, string section)
+    {
+        var fields = section switch
+        {
+            "summary" => "summary",
+            "flows" => "flows (exactly one flow)",
+            "questions" => "asks and questions",
+            _ => "rollout and contracts",
+        };
+        var files = string.Join("\n", draft.Hunks.Files.Select(f =>
+            $"{f.Path} [{f.Kind}, {f.Status}] hunks: {string.Join(",", draft.Hunks.Hunks.Where(h => h.Path == f.Path).Select(h => h.Id))}"));
+        return new CompletionRequest(SlideInstructions,
+        [
+            new("deck.slide", $"slide {index + 1}: {slide.Kicker} - {slide.Title}\nwrite: {fields}"),
+            new("deck.story", ReviewPromptContext.CapLines(storyJson, 12_000)),
+            new("deck.files", files.Length == 0 ? ReviewPromptInputs.Unavailable : files),
+            new("deck.seeded-questions", draft.Seeds.Count == 0 ? "none" : Seeded(draft.Seeds)),
+            new("deck.diff", draft.Inputs.Diff is null ? ReviewPromptInputs.Unavailable : ReviewPromptContext.CapLines(draft.Inputs.Diff, 8_000)),
+        ], "text");
+    }
+
+    /// <summary>GitHub #218: null when <paramref name="text"/> holds the fields <paramref name="section"/> is made from; otherwise why not.</summary>
+    public static Func<string, string?> RejectSlideAnswer(string section) => text => TryParseSlide(text, section, out _, out var reason) ? null : reason;
+
+    internal static bool TryParseSlide(string text, string section, out DeckAnswer answer, out string reason)
+    {
+        answer = null!;
+        var start = text.IndexOf('{');
+        var end = text.LastIndexOf('}');
+        if (start < 0 || end <= start)
+        {
+            reason = "The answer holds no JSON object.";
+            return false;
+        }
+
+        try
+        {
+            answer = JsonSerializer.Deserialize<DeckAnswer>(text[start..(end + 1)], AnswerJson)!;
+        }
+        catch (JsonException ex)
+        {
+            reason = $"The answer is not the deck's JSON: {ex.Message}";
+            return false;
+        }
+
+        reason = section switch
+        {
+            "summary" when answer?.Summary is not { Headline.Length: > 0, Why: not null, Risk.Level: { } level } || !ReviewDeckSchema.RiskLevels.Contains(level)
+                => "summary needs headline, why and risk.level low, medium or high.",
+            "flows" when answer?.Flows is not { Count: > 0 } flows || (flows[0].Nodes?.Count ?? 0) == 0 => "flows needs one flow with nodes.",
+            "questions" when answer?.Asks is null && answer?.Questions is null => "asks or questions are required.",
+            "rollout" when answer?.Rollout is null => "rollout is required.",
+            _ => "",
+        };
+        return reason.Length == 0;
+    }
+
+    /// <summary>
+    /// GitHub #218: assembles one regenerated slide from the model's answer for <paramref name="section"/>, checked against the diff like a
+    /// whole deck (the same assembly; the other sections are placeholders and are thrown away). <paramref name="flowIndex"/> is which
+    /// flow of the deck a <c>Call path</c> slide is. Null when the answer makes no slide.
+    /// </summary>
+    public static async Task<(DeckSlide? Slide, IReadOnlyList<string> Problems)> AssembleSlideAsync(ReviewDeckDraft draft, string answerText,
+        string section, int flowIndex, Func<string, CancellationToken, Task<string?>> readFile, CancellationToken ct)
+    {
+        if (!TryParseSlide(answerText, section, out var answer, out var reason))
+            throw new FormatException(reason);
+        var filled = answer with
+        {
+            Summary = section == "summary" ? answer.Summary : new AnswerSummary("-", "", null, [], new AnswerRisk("low", "")),
+            Flows = section == "flows" ? answer.Flows!.Take(1).ToList() : [],
+            Asks = section == "questions" ? answer.Asks : [],
+            Questions = section == "questions" ? answer.Questions ?? [] : [],
+            Rollout = section == "rollout" ? answer.Rollout : [],
+            Contracts = section == "rollout" ? answer.Contracts : [],
+        };
+        var result = await AssembleAsync(draft, filled, readFile, ct);
+        var slide = section switch
+        {
+            "summary" => result.Story.Slides.FirstOrDefault(s => s.Kicker == "The change"),
+            "flows" => result.Story.Slides.FirstOrDefault(s => s.Kicker == "Call path") is { } call
+                && call.Columns.SelectMany(c => c).OfType<DeckFlowBlock>().FirstOrDefault() is { } flow
+                ? call with { Columns = [[flow with { Id = $"flow{flowIndex + 1}" }]] }
+                : null,
+            "questions" => result.Story.Slides.FirstOrDefault(s => s.Kicker == "Questions"),
+            _ => result.Story.Slides.FirstOrDefault(s => s.Kicker == "Rollout"),
+        };
+        return (slide, result.Problems);
+    }
+
     public static ReviewDeckDraft Prepare(ReviewDeckInputs inputs, ReviewFileClassifier classifier)
     {
         var hunks = ReviewDeckHunksBuilder.Build(inputs.Diff, inputs.Files, classifier, inputs.HeadSha);
@@ -130,32 +285,14 @@ public static class ReviewDeckBuilder
             files.Append($"{file.Path} [{file.Kind}, {file.Status}, +{file.Additions}/-{file.Deletions}] hunks: {ids}\n");
         }
 
-        var instructions = $$$"""
-            You write the model half of a {{{RequestMarker}}}: a short slide deck a reviewer reads before the diff. Code already wrote the PR
-            block, the file list, the hunks and the test rows; you write the summary, up to two flow diagrams of the request or call path
-            (before and after), the wording of the seeded questions, any extra questions, the rollout plan, and contracts other repos or
-            callers may rely on that a person should check.
-            Label every prose claim: "verified" only when the diff shows it, "documented" when only the PR body claims it, "inferred" for
-            your own reading, "missing" when there is no evidence. Flow nodes name real identifiers from the diff in "symbol" and the hunk
-            ids (h1, h2, ...) they come from; a node's state is added (after only), removed (before only), changed or same. Every path and
-            line you give must be a changed file and a line of the diff at the head, or of the file at the head.
-            Answer with exactly one JSON object and nothing else:
-            {"summary":{"headline":"","why":"","whyLabel":"documented","points":[{"text":"","label":"inferred"}],"risk":{"level":"low|medium|high","reason":""}},
-             "flows":[{"title":"","nodes":[{"id":"n1","label":"","state":"changed","symbol":"","hunks":["h1"],"path":"","line":1}],"edges":[{"from":"n1","to":"n2","state":"same"}]}],
-             "asks":[{"id":"q1","ask":""}],
-             "questions":[{"level":"minor","body":"","ask":"","label":"inferred","refs":[{"path":"","line":1}]}],
-             "rollout":[{"text":"","label":"inferred"}],
-             "contracts":[{"text":"","refs":[{"path":"","line":1}]}]}
-            """;
-        var seeded = string.Join("\n", seeds.Select(s => $"{s.Id} [{s.Level}, {s.Source}] {s.Body}"
-            + (s.Refs.Count > 0 ? $" at {string.Join(", ", s.Refs.Select(r => $"{r.Path}:{r.Line}"))}" : "")));
+        var seeded = Seeded(seeds);
         var categorise = inputs.Categorisation is { } c
             ? $"change kind {c.ChangeKind}; reach {c.Reach}, external contract {c.ExternalContract}, data {c.Data}, rollback {c.RollbackAtRelease}, "
               + $"reversal {c.ReversalAfterMonths}, exposure {c.Exposure}; categories {string.Join(", ", c.Categories)}"
             : ReviewPromptInputs.Unavailable;
         var selected = string.Join("\n", (inputs.Selection?.Candidates ?? []).Where(x => x.Selected).Select(x => $"{x.Id} [{x.Severity}] {x.Title}"));
         var testRows = string.Join("\n", tests.Select(t => $"{t.Layer} {t.Status}: {t.Name}"));
-        return new CompletionRequest(instructions,
+        return new CompletionRequest(Instructions,
         [
             new("deck.pr", $"{inputs.Repo}#{inputs.Number} {inputs.Title}\nauthor {inputs.Author}\nbase {inputs.BaseSha} head {inputs.HeadSha}\nfocus {focus}"),
             new("deck.body", string.IsNullOrWhiteSpace(inputs.Body) ? ReviewPromptInputs.Unavailable : ReviewPromptContext.CapLines(inputs.Body, 6_000)),
@@ -217,7 +354,12 @@ public static class ReviewDeckBuilder
     {
         if (!TryParse(answerText, out var answer, out var reason))
             throw new FormatException(reason);
+        return await AssembleAsync(draft, answer, readFile, ct);
+    }
 
+    private static async Task<ReviewDeckResult> AssembleAsync(ReviewDeckDraft draft, DeckAnswer answer,
+        Func<string, CancellationToken, Task<string?>> readFile, CancellationToken ct)
+    {
         var problems = new List<string>();
         var inputs = draft.Inputs;
         var hunks = draft.Hunks;

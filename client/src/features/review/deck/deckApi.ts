@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiGet, apiPost } from '../../../api/client'
+import { apiGet, apiPost, apiPut } from '../../../api/client'
 
 /** GitHub #217: a prose field and where its claim comes from. */
 export type DeckLabel = 'verified' | 'documented' | 'inferred' | 'missing'
@@ -118,7 +118,7 @@ export interface DeckSummary {
   kind: string
   title: string
   focusFile?: string | null
-  source: 'node' | 'on-demand'
+  source: 'node' | 'on-demand' | 'lazy' | 'auto'
   createdBy?: string | null
   slides: number
   model?: string | null
@@ -127,17 +127,73 @@ export interface DeckSummary {
   currentRun: boolean
   standalonePath: string
   downloadPath: string
+  /** GitHub #218: the prompt version, the call's tokens, the regenerations' cost, the total, and whether it describes an older head or prompt. */
+  promptVersion?: string
+  inputTokens?: number
+  outputTokens?: number
+  regenerationCostUsd?: number
+  totalCostUsd?: number
+  stale?: boolean
+  staleReason?: string | null
 }
+/** GitHub #218: when decks are generated (`lazy`, `auto` or `never`), who set it, and the policy's value before the viewer's own preference. */
+export type DeckGenerationMode = 'never' | 'lazy' | 'auto'
+export interface DeckGeneration {
+  mode: DeckGenerationMode
+  source: string
+  set: boolean
+  policyMode: DeckGenerationMode
+  policySource: string
+  userPreference?: DeckGenerationMode | null
+}
+export type DeckState = 'ready' | 'stale' | 'none' | 'disabled'
 export interface DeckList {
   runId: string
   deckNode?: string | null
   decks: DeckSummary[]
+  generation?: DeckGeneration | null
+  headSha?: string | null
+  promptVersion?: string | null
+  state?: DeckState
+  currentDeckId?: string | null
+  estimatedCostUsd?: number | null
+}
+/** GitHub #218: one version of a regenerated slide (version 1 is the deck's own). */
+export interface DeckSlideVersion {
+  slide: number
+  version: number
+  kicker: string
+  title: string
+  content: DeckSlide
+  source: 'deck' | 'regenerate'
+  model?: string | null
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  createdBy?: string | null
+  createdAt: string
+  problems: string[]
 }
 export interface DeckDetail {
   deck: DeckSummary
   story: DeckStory
   hunks: DeckHunks
   problems: string[]
+  slideVersions?: DeckSlideVersion[] | null
+}
+export interface DeckOpen {
+  deck: DeckSummary
+  cached: boolean
+  modelCalls: number
+}
+export interface DeckSlideRegenerated {
+  deck: DeckDetail
+  version: DeckSlideVersion
+}
+export interface ReviewPreferences {
+  login: string
+  deckGeneration?: 'never' | 'lazy' | null
+  updatedAt?: string | null
 }
 
 const enc = encodeURIComponent
@@ -151,6 +207,69 @@ export const deckApi = {
   list: (runId: string) => apiGet<DeckList>(`/review-runs/${enc(runId)}/decks`),
   get: (runId: string, deckId: string) => apiGet<DeckDetail>(`/review-runs/${enc(runId)}/decks/${enc(deckId)}`),
   generate: (runId: string, focus?: string) => apiPost<DeckSummary>(`/review-runs/${enc(runId)}/decks`, { focus: focus ?? null }),
+  open: (runId: string) => apiPost<DeckOpen>(`/review-runs/${enc(runId)}/decks/open`, {}),
+  regenerateSlide: (runId: string, deckId: string, slide: number) =>
+    apiPost<DeckSlideRegenerated>(`/review-runs/${enc(runId)}/decks/${enc(deckId)}/slides/${slide}/regenerate`, {}),
+  preferences: () => apiGet<ReviewPreferences>('/review-preferences'),
+  setPreferences: (deckGeneration: 'never' | 'lazy' | null) => apiPut<ReviewPreferences>('/review-preferences', { deckGeneration }),
+}
+
+/** GitHub #218: opens the deck lazily: the cached deck at the run's head and prompt version, else the one generation call. */
+export function useOpenDeck(runId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => deckApi.open(runId),
+    onSuccess: () => void client.invalidateQueries({ queryKey: deckKeys.list(runId) }),
+  })
+}
+
+/** GitHub #218: regenerates one slide (1-based); the deck's other slides stay and the earlier versions are kept. */
+export function useRegenerateSlide(runId: string, deckId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (slide: number) => deckApi.regenerateSlide(runId, deckId, slide),
+    onSuccess: (result) => {
+      client.setQueryData(deckKeys.deck(runId, deckId), result.deck)
+      void client.invalidateQueries({ queryKey: deckKeys.list(runId), exact: true })
+    },
+  })
+}
+
+export function useReviewPreferences() {
+  return useQuery({ queryKey: ['reviewPreferences'], queryFn: deckApi.preferences })
+}
+
+export function useSetReviewPreferences() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (deckGeneration: 'never' | 'lazy' | null) => deckApi.setPreferences(deckGeneration),
+    onSuccess: (prefs) => {
+      client.setQueryData(['reviewPreferences'], prefs)
+      void client.invalidateQueries({ queryKey: ['reviewDecks'] })
+    },
+  })
+}
+
+/** GitHub #218: a deck's cost line: model, tokens and USD (the regenerations' cost and the total when a slide was regenerated). */
+export function deckCostLabel(deck: DeckSummary): string {
+  const tokens = (deck.inputTokens ?? 0) + (deck.outputTokens ?? 0)
+  const regen = deck.regenerationCostUsd ?? 0
+  const total = deck.totalCostUsd ?? deck.costUsd + regen
+  const base = `${deck.model ?? 'model'} · ${tokens.toLocaleString()} tokens · $${deck.costUsd.toFixed(4)}`
+  return regen > 0 ? `${base} + $${regen.toFixed(4)} regenerations = $${total.toFixed(4)}` : base
+}
+
+/** GitHub #218: the story with each slide shown at the version the viewer picked (slide index to version number). */
+export function storyAtVersions(detail: DeckDetail, picked: Record<number, number>): DeckStory {
+  const versions = detail.slideVersions ?? []
+  return {
+    ...detail.story,
+    slides: detail.story.slides.map((slide, i) => {
+      const want = picked[i]
+      const found = want === undefined ? undefined : versions.find((v) => v.slide === i && v.version === want)
+      return found ? found.content : slide
+    }),
+  }
 }
 
 export function useDeckList(runId: string) {

@@ -213,7 +213,7 @@ public sealed class ReviewDeckTests
     }
 
     private static ReviewDeckService Service(InMemoryReviewStore store, IReviewDeckStore decks, ReviewReadScope reads, ReviewViewer viewer) =>
-        new(store, decks, reads, viewer, null!, null!, null!, null!, TimeProvider.System);
+        new(store, decks, reads, viewer, null!, null!, null!, null!, TimeProvider.System, Options.Create(new ReviewPolicySettings()), new NoPreferences());
 
     private static ReviewDeckInputs Inputs() => new("GitHub", "acme/widgets", 7, "Retry overrides", new string('a', 40), Head, "dana",
         "https://github.example/acme/widgets/pull/7", "Adds optional overrides. Tested manually against staging.", Diff, Files,
@@ -259,5 +259,21 @@ public sealed class ReviewDeckTests
         public Task<IReadOnlyList<ReviewDeckHeader>> ListAsync(Guid runId, string repo, int? prNumber, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<ReviewDeckHeader>>(_decks.Select(d => new ReviewDeckHeader(d.Id, d.RunId, d.Repo, d.PrNumber, d.HeadSha,
                 d.Iteration, d.Kind, d.Title, d.FocusFile, d.Source, d.CreatedBy, d.Slides, d.Model, d.CostUsd, d.CreatedAt)).ToList());
+
+        public Task<IReadOnlyList<ReviewDeckHeader>> FindCachedAsync(Guid runId, string repo, int? prNumber, string headSha, string kind,
+            string promptVersion, CancellationToken ct) => Task.FromResult<IReadOnlyList<ReviewDeckHeader>>([]);
+
+        public Task UpdateSlidesAsync(Guid id, string storyJson, string slideVersionsJson, decimal regenerationCostUsd, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task<decimal?> RecentCostAsync(string repo, CancellationToken ct) => Task.FromResult<decimal?>(null);
+    }
+
+    private sealed class NoPreferences : IReviewUserPreferenceStore
+    {
+        public Task<ReviewUserPreference?> FindAsync(string login, CancellationToken ct) => Task.FromResult<ReviewUserPreference?>(null);
+
+        public Task<ReviewUserPreference> SetDeckGenerationAsync(string login, string? deckGeneration, DateTime now, CancellationToken ct) =>
+            Task.FromResult(new ReviewUserPreference { Login = login, DeckGeneration = deckGeneration, UpdatedAt = now });
     }
 }

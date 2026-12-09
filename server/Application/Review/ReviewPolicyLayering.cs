@@ -736,6 +736,13 @@ public static class ReviewPolicyLayering
                     else if (SeverityRank(before) is >= 0 and var was && (guard.RaiseOnly && rank < was || guard.LowerOnly && rank > was))
                         message = $"{label}: {path} may only be {(guard.RaiseOnly ? "raised" : "lowered")} from {at} value {Show(before)} ({key}); {Show(value)} is refused.";
                 }
+                else if (DeckRank(path, value) is >= 0 and var deckRank)
+                {
+                    // GitHub #218: deck generation is ordered never < lazy < auto; an unset value below reads as lazy, the default.
+                    var was = before is null ? ReviewDeckGenerationMode.Rank(ReviewDeckGenerationMode.Lazy) : DeckRank(path, before);
+                    if (was >= 0 && (guard.RaiseOnly && deckRank < was || guard.LowerOnly && deckRank > was))
+                        message = $"{label}: {path} may only be {(guard.RaiseOnly ? "raised" : "lowered")} from {at} value {Show(before)} ({key}); {Show(value)} is refused.";
+                }
                 else if (Flag(value) is { } flag && Flag(before) is { } wasSet
                          && (guard.RaiseOnly && wasSet && !flag || guard.LowerOnly && !wasSet && flag))
                 {
@@ -804,6 +811,12 @@ public static class ReviewPolicyLayering
         }
         return lowered;
     }
+
+    /// <summary>GitHub #218: the order of a <c>deck.generation</c> or <c>deck.kinds.*</c> value; -1 for any other path or value.</summary>
+    private static int DeckRank(string path, JsonNode? node) =>
+        path.StartsWith("deck.", StringComparison.Ordinal) && node is JsonValue value && value.GetValueKind() == JsonValueKind.String
+            ? ReviewDeckGenerationMode.Rank(value.GetValue<string>())
+            : -1;
 
     private static int SeverityRank(JsonNode? node) =>
         node is JsonValue value && value.GetValueKind() == JsonValueKind.String ? Array.IndexOf(Severities, value.GetValue<string>()) : -1;

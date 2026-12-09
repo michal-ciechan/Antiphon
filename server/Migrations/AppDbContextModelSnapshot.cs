@@ -9035,6 +9035,9 @@ namespace Antiphon.Server.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("Iteration")
                         .HasColumnType("integer");
 
@@ -9047,12 +9050,24 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint");
+
                     b.Property<int?>("PrNumber")
                         .HasColumnType("integer");
 
                     b.Property<string>("ProblemsJson")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("PromptVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<decimal>("RegenerationCostUsd")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)");
 
                     b.Property<string>("Repo")
                         .IsRequired()
@@ -9061,6 +9076,12 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<Guid>("RunId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("SlideVersionsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("[]");
 
                     b.Property<int>("Slides")
                         .HasColumnType("integer");
@@ -11096,6 +11117,24 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("Kind", "EventType", "Action");
 
                     b.ToTable("review_trigger_coverage_note", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewUserPreference", b =>
+                {
+                    b.Property<string>("Login")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("DeckGeneration")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Login");
+
+                    b.ToTable("ReviewUserPreferences", (string)null);
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewWorkflowRevision", b =>

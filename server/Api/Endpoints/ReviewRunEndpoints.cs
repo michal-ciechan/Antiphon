@@ -464,6 +464,14 @@ public static class ReviewRunEndpoints
             return Results.Created($"/api/review-runs/{id:D}/decks/{deck.Id:D}", deck);
         }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024)).AllowRepositoryReview();
 
+        // GitHub #218: the first open of the deck (lazy): the cached deck at the run's head and prompt version, else one generation call.
+        runs.MapPost("/{id:guid}/decks/open", async (Guid id, ReviewDeckService decks, CancellationToken ct) =>
+            Results.Ok(await decks.OpenAsync(id, ct))).AllowRepositoryReview();
+
+        // GitHub #218: regenerate one slide (1-based) with one call; the other slides stay, the slide's earlier versions are kept.
+        runs.MapPost("/{id:guid}/decks/{deckId:guid}/slides/{slide:int}/regenerate", async (Guid id, Guid deckId, int slide, ReviewDeckService decks,
+            CancellationToken ct) => Results.Ok(await decks.RegenerateSlideAsync(id, deckId, slide, ct))).AllowRepositoryReview();
+
         runs.MapGet("/{id:guid}/decks/{deckId:guid}", async (Guid id, Guid deckId, HttpContext http, ReviewDeckService decks, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
@@ -592,6 +600,16 @@ public static class ReviewRunEndpoints
 
         review.MapGet("/api/review-me", (ReviewService service) => Results.Ok(service.GetViewer()))
             .AllowRepositoryReview();
+
+        // GitHub #218: the viewer's own preferences (deck generation never or lazy; it only lowers the policy's setting).
+        review.MapGet("/api/review-preferences", async (HttpContext http, ReviewPreferenceService preferences, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await preferences.GetAsync(ct));
+        }).AllowRepositoryReview();
+        review.MapPut("/api/review-preferences", async (ReviewPreferencesUpdate update, ReviewPreferenceService preferences, CancellationToken ct) =>
+            Results.Ok(await preferences.SetAsync(update, ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4 * 1024)).AllowRepositoryReview();
 
         var workflows = review.MapGroup("/api/review-workflows");
         workflows.MapGet("/default", (ReviewWorkflowService service) => Results.Ok(service.GetDefault()))

@@ -1,5 +1,5 @@
 import { ActionIcon, Badge, Box, Drawer, Group, Kbd, Modal, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { TbChevronLeft, TbChevronRight, TbHelp } from 'react-icons/tb'
 import { useLocation, useNavigate } from 'react-router'
 import {
@@ -116,7 +116,16 @@ export function DeckSlideView({ slide, ctx, after, setAfter, open }: { slide: De
  * Deck tab and on the standalone page. The URL keeps the slide (`#/3`); keys: arrows, PgUp/PgDn, Space, Home/End, 1 to 9, `?`
  * for help, B for Before/After, Esc to close the drawer. A flow node (click or Enter) opens the drawer with its hunks.
  */
-export function DeckShell({ detail, minHeight }: { detail: DeckDetail; minHeight?: number | string }) {
+export function DeckShell({
+  detail,
+  minHeight,
+  slideToolbar,
+}: {
+  detail: DeckDetail
+  minHeight?: number | string
+  /** GitHub #218: per-slide actions (regenerate, version picker) for the slide at this 0-based index. */
+  slideToolbar?: (index: number) => ReactNode
+}) {
   const { story, hunks } = detail
   const count = story.slides.length
   const location = useLocation()
@@ -202,6 +211,7 @@ export function DeckShell({ detail, minHeight }: { detail: DeckDetail; minHeight
           </ActionIcon>
         </Group>
       </Group>
+      {slideToolbar && slide && <Group justify="flex-end">{slideToolbar(Math.max(0, current))}</Group>}
       {slide && <DeckSlideView slide={slide} ctx={ctx} after={after} setAfter={setAfter} open={open} />}
       <Group gap={4} justify="center">
         {story.slides.map((s, i) => (

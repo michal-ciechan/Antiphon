@@ -42,6 +42,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         }
         Size(problems, root, options.LargeSizes, options.SizeExclude);
         CarryForward(problems, root, options.Rounds);
+        DeckGeneration(problems, root, options.Deck);
         // GitHub #142: an unknown FileConventions severity or rule name stops startup with its key.
         problems.AddRange(options.FileConventions?.Problems($"{root}:FileConventions") ?? []);
         // GitHub #160: each guard names a path and sets a usable bound.
@@ -80,6 +81,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             BaseMovedScope(problems, $"{root}:Repos:{repo}", entry.BaseMovedScope);
             Size(problems, $"{root}:Repos:{repo}", entry.LargeSizes, entry.SizeExclude);
             CarryForward(problems, $"{root}:Repos:{repo}", entry.Rounds);
+            DeckGeneration(problems, $"{root}:Repos:{repo}", entry.Deck);
             ReplyMinConfidence(problems, $"{root}:Repos:{repo}", entry.FixVerify?.ReplyMinConfidence);
             problems.AddRange(entry.FileConventions?.Problems($"{root}:Repos:{repo}:FileConventions") ?? []);
         }
@@ -146,6 +148,16 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
     {
         if (rounds?.CarryForward is { } value && ReviewCarryForward.Parse(value) is null)
             problems.Add($"{prefix}:Rounds:CarryForward '{value}' is not {string.Join(", ", ReviewCarryForward.All)}.");
+    }
+
+    /// <summary>GitHub #218: Deck:Generation and each Deck:Kinds value are never, lazy or auto; null (unset) passes.</summary>
+    private static void DeckGeneration(List<string> problems, string prefix, ReviewDeckPolicySettings? deck)
+    {
+        if (deck?.Generation is { } value && ReviewDeckGenerationMode.Parse(value) is null)
+            problems.Add($"{prefix}:Deck:Generation '{value}' is not {string.Join(", ", ReviewDeckGenerationMode.All)}.");
+        foreach (var (kind, mode) in deck?.Kinds ?? [])
+            if (ReviewDeckGenerationMode.Parse(mode) is null)
+                problems.Add($"{prefix}:Deck:Kinds:{kind} '{mode}' is not {string.Join(", ", ReviewDeckGenerationMode.All)}.");
     }
 
     /// <summary>

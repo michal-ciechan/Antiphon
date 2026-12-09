@@ -263,7 +263,11 @@ public sealed class ReviewPolicyService(
             throw new NotFoundException("Review policy layer", $"{scope}/{key}");
     }
 
-    public Task<ReviewResolvedPolicy> PreviewAsync(ReviewPolicyPreviewRequest request, CancellationToken ct)
+    public async Task<ReviewResolvedPolicy> PreviewAsync(ReviewPolicyPreviewRequest request, CancellationToken ct) =>
+        // GitHub #218: the preview always shows the effective deck generation and the layer that set it.
+        Deck.ReviewDeckGeneration.WithDefault(await ResolvePreviewAsync(request, ct));
+
+    private Task<ReviewResolvedPolicy> ResolvePreviewAsync(ReviewPolicyPreviewRequest request, CancellationToken ct)
     {
         if (request.Repo?.Trim().Split('/') is not [{ Length: > 0 }, { Length: > 0 }])
             throw new BadRequestException("Repo must be owner/name.");

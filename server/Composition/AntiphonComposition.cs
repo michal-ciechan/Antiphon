@@ -1508,6 +1508,9 @@ internal static class AntiphonComposition
         // GitHub #217: PR explainer decks (stored decks, on-demand generation, the single-file download).
         builder.Services.AddScoped<IReviewDeckStore, ReviewDeckStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Deck.ReviewDeckService>();
+        // GitHub #218: each review viewer's own preferences (deck generation).
+        builder.Services.AddScoped<IReviewUserPreferenceStore, ReviewUserPreferenceStore>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Review.Deck.ReviewPreferenceService>();
         // GitHub #136: why an execution hit or missed the model-call cache.
         builder.Services.AddScoped<IReviewModelCacheReadStore, ReviewModelCacheReadStore>();
         builder.Services.AddScoped<ReviewModelCacheReadService>();

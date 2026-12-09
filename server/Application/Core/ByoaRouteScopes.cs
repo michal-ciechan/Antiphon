@@ -112,6 +112,11 @@ public static class ByoaRouteScopes
         // GET /api/review-runs/**, and the published story schema only reads.
         new("POST", "/api/review-runs/{id}/decks", ByoaScopes.ReviewsWrite, Note: "Makes one deck model call and stores the deck."),
         new("GET", "/api/review-decks/schema", ByoaScopes.ReviewsRead),
+        // GitHub #218: opening a deck may make its one generation call, and regenerating a slide makes one, so both are writes.
+        new("POST", "/api/review-runs/{id}/decks/open", ByoaScopes.ReviewsWrite, Note: "Serves the cached deck, else makes one deck model call."),
+        new("POST", "/api/review-runs/{id}/decks/{deckId}/slides/{slide}/regenerate", ByoaScopes.ReviewsWrite, Note: "Makes one slide model call."),
+        new("GET", "/api/review-preferences", ByoaScopes.ReviewsRead),
+        new("PUT", "/api/review-preferences", ByoaScopes.ReviewsWrite),
         // GitHub #145: promotion posts the recorded review and makes the run live.
         new("POST", "/api/review-runs/{id}/promote-dry-run", ByoaScopes.ReviewsWrite, Note: "The handler also needs reviews.approve when approve=true."),
         new("POST", "/api/review-runs/{id}/reconcile", ByoaScopes.ReviewsWrite),

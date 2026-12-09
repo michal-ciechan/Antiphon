@@ -2,9 +2,13 @@ using Antiphon.Server.Domain.Entities;
 
 namespace Antiphon.Server.Application.Interfaces;
 
-/// <summary>GitHub #217: a deck's listing row, without its story and hunks JSON.</summary>
+/// <summary>
+/// GitHub #217: a deck's listing row, without its story and hunks JSON. GitHub #218: with its prompt version (part of the cache key),
+/// the generation call's tokens and what its single-slide regenerations cost.
+/// </summary>
 public sealed record ReviewDeckHeader(Guid Id, Guid RunId, string Repo, int? PrNumber, string HeadSha, int Iteration, string Kind, string Title,
-    string? FocusFile, string Source, string? CreatedBy, int Slides, string? Model, decimal CostUsd, DateTime CreatedAt);
+    string? FocusFile, string Source, string? CreatedBy, int Slides, string? Model, decimal CostUsd, DateTime CreatedAt,
+    string PromptVersion = "", long InputTokens = 0, long OutputTokens = 0, decimal RegenerationCostUsd = 0);
 
 /// <summary>GitHub #217: the stored PR explainer decks (run artifacts keyed by repo, PR and head SHA).</summary>
 public interface IReviewDeckStore
@@ -18,4 +22,25 @@ public interface IReviewDeckStore
     /// the other runs' decks by the viewer's read scope.
     /// </summary>
     Task<IReadOnlyList<ReviewDeckHeader>> ListAsync(Guid runId, string repo, int? prNumber, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #218: the decks stored under the cache key (repo, PR, head SHA, kind and prompt version), newest first: of run
+    /// <paramref name="runId"/>, plus any run of the same PR; the caller filters them by the viewer's read scope.
+    /// </summary>
+    Task<IReadOnlyList<ReviewDeckHeader>> FindCachedAsync(Guid runId, string repo, int? prNumber, string headSha, string kind, string promptVersion,
+        CancellationToken ct);
+
+    /// <summary>GitHub #218: stores a regenerated slide: the deck's story, its slide versions and the regenerations' total cost.</summary>
+    Task UpdateSlidesAsync(Guid id, string storyJson, string slideVersionsJson, decimal regenerationCostUsd, CancellationToken ct);
+
+    /// <summary>GitHub #218: the mean cost of the repo's last few generated decks, for the "Generate deck" estimate; null for none.</summary>
+    Task<decimal?> RecentCostAsync(string repo, CancellationToken ct);
+}
+
+/// <summary>GitHub #218: each review viewer's own preferences.</summary>
+public interface IReviewUserPreferenceStore
+{
+    Task<ReviewUserPreference?> FindAsync(string login, CancellationToken ct);
+
+    Task<ReviewUserPreference> SetDeckGenerationAsync(string login, string? deckGeneration, DateTime now, CancellationToken ct);
 }

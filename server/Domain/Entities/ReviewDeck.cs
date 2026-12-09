@@ -38,6 +38,29 @@ public sealed class ReviewDeck
     public string ProblemsJson { get; set; } = "[]";
 
     public string? Model { get; set; }
+
+    /// <summary>The cost of the deck's one generation call (regenerated slides are in <see cref="RegenerationCostUsd"/>).</summary>
     public decimal CostUsd { get; set; }
+
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>
+    /// GitHub #218: the deck prompt's version (<c>ReviewDeckBuilder.PromptVersion</c>); with repo, PR, head SHA and kind it is the cache
+    /// key. A deck of another head or prompt version is stale; it stays readable. Empty for a deck stored before #218.
+    /// </summary>
+    public string PromptVersion { get; set; } = "";
+
+    /// <summary>GitHub #218: the generation call's input and output tokens.</summary>
+    public long InputTokens { get; set; }
+
+    public long OutputTokens { get; set; }
+
+    /// <summary>GitHub #218: what the deck's single-slide regenerations cost so far.</summary>
+    public decimal RegenerationCostUsd { get; set; }
+
+    /// <summary>
+    /// GitHub #218: every version of each regenerated slide (the first version is the deck's own), as a JSON array of
+    /// <c>ReviewDeckSlideVersion</c>; the story holds the latest version of each slide.
+    /// </summary>
+    public string SlideVersionsJson { get; set; } = "[]";
 }

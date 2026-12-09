@@ -339,7 +339,11 @@ public sealed class ReviewWorkflowExecutor(
                 walk.Services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true ? RecordModelCallAsync : null))
             using (Cache.ReviewModelCacheScope.Enter(cacheContext))
             using (ReviewCredentialScope.Enter(credentialScope))
+            {
                 result = await RunNodeAsync(walk, node, execution, ct);
+                // GitHub #218: deck.generation auto writes the deck when the run publishes (a graph without the deck node).
+                result = await Deck.ReviewDeckSteps.AfterPublishAsync(walk, node, execution, result, ct);
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
