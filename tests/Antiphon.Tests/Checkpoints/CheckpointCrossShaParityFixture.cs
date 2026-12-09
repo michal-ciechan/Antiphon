@@ -99,9 +99,11 @@ internal static class ParityComparator
     public static ParityComparison Evaluate(ParityLeg seed, ParityLeg candidate, ParityLeg reference, string binding)
     {
         var mismatches = new List<ParityMismatch>();
-        // G-1: the exact B source, clean and stable around every build and host boundary of both legs.
+        // G-1: the exact B source, clean and stable around every build and host boundary of both legs, and the
+        // seed's own A captures, so a dirty or changed A build or probe never seeds a comparison.
         if (binding != "verified")
             mismatches.Add(new(C2378Guard.SourceBinding, "binding=" + binding));
+        SourceGuard(seed, mismatches);
         SourceGuard(candidate, mismatches);
         SourceGuard(reference, mismatches);
         if (candidate.ExpectedCommit != reference.ExpectedCommit)
@@ -189,6 +191,17 @@ internal static class ParityComparator
             if (!ok) mismatches.Add(new(C2378Guard.DistinctFixtureBytes, detail));
         }
         Require(seedA.ExpectedCommit != freshB.ExpectedCommit, "A and B name the same commit");
+        // The captured sources, not only the declared commits: each leg built and ran its own clean, stable commit.
+        foreach (var leg in new[] { seedA, freshB })
+        {
+            var sourceMismatches = new List<ParityMismatch>();
+            SourceGuard(leg, sourceMismatches);
+            foreach (var mismatch in sourceMismatches)
+                Require(false, "captured source: " + mismatch.Detail);
+        }
+        Require(seedA.BuildStart.Commit is not null && seedA.BuildStart.Commit != freshB.BuildStart.Commit
+                && seedA.BuildStart.Fingerprint != freshB.BuildStart.Fingerprint,
+            $"captured A {seedA.BuildStart.Commit} and B {freshB.BuildStart.Commit} sources are not distinct");
         Require(seedA.Cases is [{ Outcome: "failed", Value: 1 }] && seedA.ProbeExit == 23,
             "A did not fail with value 1 and exit 23: exit " + seedA.ProbeExit);
         Require(freshB.Cases is [{ Outcome: "passed", Value: 2 }] && freshB.ProbeExit == 0,
@@ -210,6 +223,7 @@ internal static class ParityComparator
         var mismatches = new List<ParityMismatch>();
         if (seed.Lineage != "seed" || seed.ExpectedCommit != pinnedCommit)
             mismatches.Add(new(C2378Guard.SourceBinding, $"{seed.Role} lineage={seed.Lineage} expected={seed.ExpectedCommit} pinned={pinnedCommit}"));
+        SourceGuard(seed with { ExpectedCommit = pinnedCommit }, mismatches);
         return mismatches;
     }
 
@@ -678,39 +692,37 @@ internal sealed class CheckpointCrossShaParityFixture
             .Where(k => !JsonNode.DeepEquals(w[k], f[k])).ToArray();
         return keys.Length == 0 ? "equal" : "differs: " + string.Join(",", keys);
 
+        // The whole document is kept. Only a string or property name that starts with an owned prefix (this leg's
+        // root, then the fixture repository, then the scratch) has that prefix replaced by a token.
         JsonNode? Normalise(string text, string root)
         {
-            var node = JsonNode.Parse(text)!;
-            var restore = node["project"]?["restore"];
-            if (restore is JsonObject obj)
+            var prefixes = new[] { (root, "<root>"), (Repo, "<repo>"), (Scratch, "<scratch>") };
+            return Walk(JsonNode.Parse(text));
+
+            JsonNode? Walk(JsonNode? node) => node switch
             {
-                foreach (var key in new[] { "projectUniqueName", "projectPath", "outputPath", "packagesPath", "projectName" })
-                    if (obj[key] is JsonValue v && v.TryGetValue<string>(out var s))
-                        obj[key] = s.Replace(root, "<root>").Replace(Repo, "<repo>").Replace(Scratch, "<scratch>");
-                obj.Remove("configFilePaths");
-                obj.Remove("frameworks");
-            }
-            var folders = node["packageFolders"] as JsonObject;
-            if (folders is not null)
-            {
-                var keys = folders.Select(p => p.Key).ToArray();
-                foreach (var key in keys) { folders.Remove(key); folders[key.Replace(Scratch, "<scratch>")] = new JsonObject(); }
-            }
-            if (node["libraries"] is JsonObject libs)
-                foreach (var (_, lib) in libs)
-                    if (lib?["path"] is JsonValue p && p.TryGetValue<string>(out var s))
-                        lib["path"] = s.Replace('\\', '/');
-            return new JsonObject
-            {
-                ["version"] = node["version"]?.DeepClone(),
-                ["targets"] = node["targets"]?.DeepClone(),
-                ["libraries"] = node["libraries"]?.DeepClone(),
-                ["projectFileDependencyGroups"] = node["projectFileDependencyGroups"]?.DeepClone(),
-                ["frameworks"] = new JsonArray((node["project"]?["frameworks"] as JsonObject)?.Select(p => (JsonNode?)JsonValue.Create(p.Key)).ToArray() ?? []),
-                ["restore"] = restore?.DeepClone(),
+                JsonObject o => new JsonObject(o.Select(p => KeyValuePair.Create(Owned(p.Key), Walk(p.Value)))),
+                JsonArray a => new JsonArray(a.Select(Walk).ToArray()),
+                JsonValue v when v.TryGetValue<string>(out var s) => JsonValue.Create(Owned(s)),
+                _ => node?.DeepClone(),
             };
+
+            string Owned(string value)
+            {
+                foreach (var (prefix, token) in prefixes)
+                {
+                    var bare = Path.TrimEndingDirectorySeparator(prefix);
+                    if (value.Length >= bare.Length && value.StartsWith(bare, ParityPathComparison)
+                        && (value.Length == bare.Length || value[bare.Length] is '/' or '\\'))
+                        return token + value[bare.Length..];
+                }
+                return value;
+            }
         }
     }
+
+    private static StringComparison ParityPathComparison =>
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 }
 
 /// <summary>The restore audit: per-project verdicts and every missing input (relative to the scratch).</summary>
