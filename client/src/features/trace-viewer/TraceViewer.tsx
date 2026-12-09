@@ -13,13 +13,16 @@ import { Alert, Badge, Box, Button, Group, Skeleton, Stack, Switch, Text, TextIn
 import { useMemo, useState, type ReactNode } from 'react'
 import { TbAlertTriangle, TbFold, TbScissors, TbSearch } from 'react-icons/tb'
 import { ApiError, getApiErrorMessage } from '../../api/client'
+import { AxisTotals, WaitMarkersStrip } from './TraceAxisParts'
+import { axisPlacement, traceAxis, waitLabel, waitTitle } from './traceAxis'
 import { TraceDetailsView } from './TraceDetailsView'
-import { formatCost, formatDuration, formatTokens, TRACE_TREE_HEIGHT } from './traceFormat'
+import { formatCost, formatDuration, formatTokens, TRACE_TREE_HEIGHT, type TimelineMark } from './traceFormat'
 import {
   buildTranscriptTrace,
   expandableIds,
   filterErrorSpans,
   filterTranscriptSpans,
+  transcriptAxisSpans,
   visibleRows,
   type OpenTelemetryDocument,
   type TraceSummary,
@@ -107,11 +110,13 @@ function LoadedTrace({
   content,
   treeHeight,
   spanExtras,
+  hideWaits,
 }: {
   document: OpenTelemetryDocument
   content: boolean
   treeHeight: number
   spanExtras?: SpanExtras
+  hideWaits: boolean
 }) {
   const trace = useMemo(() => buildTranscriptTrace(document), [document])
   // GitHub #199: each span's parent, so a caller's extras can read the attributes of the spans above the selected one.
@@ -143,15 +148,15 @@ function LoadedTrace({
     const expanded = new Set(allExpandable.filter((id) => !collapsed.has(id)))
     return visibleRows(filtered, expanded)
   }, [filtered, allExpandable, collapsed])
-  const range = useMemo(() => {
-    let minStart = Infinity
-    let maxEnd = -Infinity
-    for (const span of trace.spans) {
-      minStart = Math.min(minStart, +span.startTime)
-      maxEnd = Math.max(maxEnd, +span.endTime)
-    }
-    return Number.isFinite(minStart) ? { minStart, maxEnd } : { minStart: 0, maxEnd: 1 }
-  }, [trace])
+  // GitHub #215: the time axis, with gate and wait time collapsed when `hideWaits` is on
+  const axis = useMemo(() => traceAxis(transcriptAxisSpans(trace.spans), hideWaits), [trace, hideWaits])
+  const place = (span: TranscriptSpan): TimelineMark => {
+    const { offsetPct, widthPct } = axisPlacement(axis, { start: +span.startTime, end: +span.endTime })
+    const start = Math.min(100, Math.max(0, offsetPct))
+    const wait = axis.hideWaits ? axis.waitOf(span.id) : undefined
+    if (wait) return { start, width: 0, marker: { label: waitLabel(wait), title: waitTitle(wait), open: wait.open } }
+    return { start, width: Math.max(0.5, Math.min(100 - start, widthPct)) }
+  }
 
   const selected: TranscriptSpan | undefined = (selectedId ? trace.byId.get(selectedId) : undefined) ?? trace.roots[0]
   const toggle = (span: TranscriptSpan) =>
@@ -172,6 +177,12 @@ function LoadedTrace({
   return (
     <Stack gap="xs" miw={0}>
       <SummaryBar summary={trace.summary} />
+      {hideWaits && (
+        <>
+          <AxisTotals axis={axis} />
+          <WaitMarkersStrip axis={axis} />
+        </>
+      )}
       <Group gap="xs" wrap="wrap">
         <TextInput
           size="xs"
@@ -200,8 +211,7 @@ function LoadedTrace({
             <TraceTreeView
               rows={rows}
               selectedId={selected?.id ?? null}
-              minStart={range.minStart}
-              maxEnd={range.maxEnd}
+              place={place}
               onSelect={(span) => setSelectedId(span.id)}
               onToggle={toggle}
               height={treeHeight}
@@ -241,6 +251,7 @@ export function TraceViewer({
   treeHeight = TRACE_TREE_HEIGHT,
   emptyText = 'No trace.',
   spanExtras,
+  hideWaits = false,
 }: {
   document: OpenTelemetryDocument | undefined
   loading: boolean
@@ -252,6 +263,8 @@ export function TraceViewer({
   treeHeight?: number
   emptyText?: string
   spanExtras?: SpanExtras
+  /** GitHub #215: collapse gate and wait time out of the timeline (the run trace's "Hide waits"). */
+  hideWaits?: boolean
 }) {
   return (
     <Stack gap="xs" data-testid="trace-viewer" miw={0}>
@@ -290,7 +303,7 @@ export function TraceViewer({
           </Alert>
         )
       ) : document ? (
-        <LoadedTrace document={document} content={content} treeHeight={treeHeight} spanExtras={spanExtras} />
+        <LoadedTrace document={document} content={content} treeHeight={treeHeight} spanExtras={spanExtras} hideWaits={hideWaits} />
       ) : (
         <Text size="sm" c="dimmed">
           {emptyText}

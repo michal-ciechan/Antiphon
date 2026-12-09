@@ -6,9 +6,11 @@ import { useAgentTask } from '../../../../api/agentTasks'
 import { getApiErrorMessage } from '../../../../api/client'
 import { traceViewerHref, type ReviewTraceDocument } from '../../../../api/reviewTrace'
 import { SessionTranscriptPanel } from '../../../agents/SessionTranscriptPanel'
+import { AxisTotals, WaitMarkerMark, WaitMarkersStrip } from '../../../trace-viewer/TraceAxisParts'
+import { traceAxis, waitLabel, waitTitle, type TraceAxis } from '../../../trace-viewer/traceAxis'
 import { formatInputTokens } from '../../../trace-viewer/traceFormat'
 import { fmtCost, fmtCostExact, fmtTokens } from '../../reviewFormat'
-import { buildTraceTree, fmtLatency, parentSpanIds, TRACE_ROW_PAGE, visibleRows, type TraceRow, type TraceTaskRef } from './traceModel'
+import { buildTraceTree, fmtLatency, jsonlAxisSpans, parentSpanIds, TRACE_ROW_PAGE, visibleRows, type TraceRow, type TraceTaskRef } from './traceModel'
 
 const LABEL_W = 300
 const METRICS_W = 320
@@ -101,11 +103,13 @@ function TraceRowView({
   collapsed,
   onToggle,
   onOpenSession,
+  axis,
 }: {
   row: TraceRow
   collapsed: boolean
   onToggle: (spanId: string) => void
   onOpenSession: (task: TraceTaskRef, label: string) => void
+  axis?: TraceAxis
 }) {
   const latest = row.tasks.at(-1)
   return (
@@ -164,19 +168,39 @@ function TraceRowView({
         )}
       </Group>
       <Box style={{ position: 'relative', flex: 1, minWidth: 120, height: 14 }}>
-        <Box
-          data-testid="trace-bar"
-          title={barTitle(row)}
-          style={{
-            position: 'absolute',
-            top: 2,
-            bottom: 2,
-            left: `${row.offsetPct}%`,
-            width: `${row.widthPct}%`,
-            borderRadius: 2,
-            background: barColor(row),
-          }}
-        />
+        {row.waitMarker && axis ? (
+          <>
+            <WaitMarkerMark wait={row.waitMarker} axis={axis} />
+            <Text
+              size="xs"
+              c={row.waitMarker.open ? 'warning.6' : 'dimmed'}
+              lh="14px"
+              data-testid="trace-wait-label"
+              title={waitTitle(row.waitMarker)}
+              style={{
+                position: 'absolute',
+                whiteSpace: 'nowrap',
+                ...(row.offsetPct > 60 ? { right: `calc(${100 - row.offsetPct}% + 6px)` } : { left: `calc(${row.offsetPct}% + 6px)` }),
+              }}
+            >
+              {waitLabel(row.waitMarker)}
+            </Text>
+          </>
+        ) : (
+          <Box
+            data-testid="trace-bar"
+            title={barTitle(row)}
+            style={{
+              position: 'absolute',
+              top: 2,
+              bottom: 2,
+              left: `${row.offsetPct}%`,
+              width: `${row.widthPct}%`,
+              borderRadius: 2,
+              background: barColor(row),
+            }}
+          />
+        )}
       </Box>
       <Metrics row={row} />
     </Group>
@@ -215,12 +239,22 @@ function ReviewerTaskSession({ taskId }: { taskId: string }) {
  * the bar colour. A reviewer (`invoke_agent`) row opens its task's session transcript. `viewerUrlTemplate` is
  * `Review:Trace:ViewerUrl`; without one, no external viewer link is shown.
  */
-export function TraceWaterfall({ trace, viewerUrlTemplate }: { trace: ReviewTraceDocument; viewerUrlTemplate?: string | null }) {
+export function TraceWaterfall({
+  trace,
+  viewerUrlTemplate,
+  hideWaits = false,
+}: {
+  trace: ReviewTraceDocument
+  viewerUrlTemplate?: string | null
+  /** GitHub #215: collapse gate and wait time out of the axis. */
+  hideWaits?: boolean
+}) {
   const tree = useMemo(() => buildTraceTree(trace.spans), [trace.spans])
+  const axis = useMemo(() => traceAxis(jsonlAxisSpans(trace.spans), hideWaits), [trace.spans, hideWaits])
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   const [limit, setLimit] = useState(TRACE_ROW_PAGE)
   const [session, setSession] = useState<{ task: TraceTaskRef; label: string } | null>(null)
-  const rows = useMemo(() => visibleRows(tree, collapsed), [tree, collapsed])
+  const rows = useMemo(() => visibleRows(tree, collapsed, axis), [tree, collapsed, axis])
   const traceId = trace.header?.traceId ?? trace.spans[0]?.traceId ?? null
   const viewerHref = traceId ? traceViewerHref(viewerUrlTemplate, traceId) : null
 
@@ -241,9 +275,13 @@ export function TraceWaterfall({ trace, viewerUrlTemplate }: { trace: ReviewTrac
           <Badge size="sm" variant="light" color="gray">
             {tree.spanCount} spans
           </Badge>
-          <Text size="xs" c="dimmed">
-            {fmtLatency(tree.totalMs)} end to end
-          </Text>
+          {hideWaits ? (
+            <AxisTotals axis={axis} />
+          ) : (
+            <Text size="xs" c="dimmed">
+              {fmtLatency(tree.totalMs)} end to end
+            </Text>
+          )}
           {traceId && (
             <Text size="xs" c="dimmed" ff="monospace" title="trace id">
               {traceId}
@@ -281,6 +319,17 @@ export function TraceWaterfall({ trace, viewerUrlTemplate }: { trace: ReviewTrac
       ) : (
         <Box style={{ overflowX: 'auto' }}>
           <Box style={{ minWidth: LABEL_W + METRICS_W + 200 }}>
+            {hideWaits && axis.waits.length > 0 && (
+              <Group gap={6} wrap="nowrap" py={2}>
+                <Text size="xs" c="dimmed" w={LABEL_W} style={{ flexShrink: 0 }}>
+                  Collapsed waits
+                </Text>
+                <Box style={{ flex: 1, minWidth: 120 }}>
+                  <WaitMarkersStrip axis={axis} />
+                </Box>
+                <Box w={METRICS_W} style={{ flexShrink: 0 }} />
+              </Group>
+            )}
             {shown.map((row) => (
               <TraceRowView
                 key={row.span.spanId}
@@ -288,6 +337,7 @@ export function TraceWaterfall({ trace, viewerUrlTemplate }: { trace: ReviewTrac
                 collapsed={collapsed.has(row.span.spanId)}
                 onToggle={toggle}
                 onOpenSession={(task, label) => setSession({ task, label })}
+                axis={axis}
               />
             ))}
           </Box>

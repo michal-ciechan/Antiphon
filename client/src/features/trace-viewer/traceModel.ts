@@ -20,6 +20,7 @@ import type {
   TraceReasoning,
   TraceSpan,
 } from '@evilmartians/agent-prism-types'
+import type { AxisSpan } from './traceAxis'
 
 export type { OpenTelemetryDocument } from '@evilmartians/agent-prism-types'
 
@@ -422,6 +423,34 @@ function summarize(roots: TranscriptSpan[], spans: TranscriptSpan[]): TraceSumma
   summary.transcriptTruncated = spans.some((span) => span.metadata.transcriptTruncated)
   summary.inProgress = root.metadata.inProgress
   return summary
+}
+
+// ------------------------------------------------------------------ axis spans (GitHub #215 / #216)
+
+/** The viewer's spans in the axis and cost layouts' form, each with its parent's id. */
+export function transcriptAxisSpans(spans: readonly TranscriptSpan[]): AxisSpan[] {
+  const parents = new Map<string, string>()
+  for (const span of spans) for (const child of span.children) parents.set(child.id, span.id)
+  return spans.map((span) => ({
+    id: span.id,
+    parentId: parents.get(span.id) ?? null,
+    name: span.metadata.name,
+    start: +span.startTime,
+    end: +span.endTime,
+    attributes: span.metadata.attributes,
+  }))
+}
+
+/** An OTLP/JSON export's spans in the axis and cost layouts' form, without building the span tree. */
+export function otlpAxisSpans(document: OpenTelemetryDocument | null | undefined): AxisSpan[] {
+  return (document ? collectSpans(document) : []).map((span) => ({
+    id: span.spanId,
+    parentId: span.parentSpanId && span.parentSpanId !== span.spanId ? span.parentSpanId : null,
+    name: span.name ?? '',
+    start: nanosToMs(span.startTimeUnixNano),
+    end: nanosToMs(span.endTimeUnixNano),
+    attributes: flatAttributes(span.attributes),
+  }))
 }
 
 // ------------------------------------------------------------------ rows, search

@@ -96,6 +96,16 @@ export function timelinePlacement(span: Pick<TranscriptSpan, 'startTime' | 'endT
 }
 
 /**
+ * Where a tree row's timeline bar sits, in percent. GitHub #215: a gate or wait collapsed out of the axis is drawn as a
+ * hatched `marker` (with its label) instead of a bar.
+ */
+export type TimelineMark = {
+  start: number
+  width: number
+  marker?: { label: string; title: string; open?: boolean }
+}
+
+/**
  * GitHub #169: what a failed span's error callout reads: a model call's outcome, its HTTP status and its enumerated
  * reason ("rejected · HTTP 400 · max_tokens_exceeded"); otherwise the error type and the status message. Repeated parts
  * are shown once, so an older span reads "rejected", not "rejected · rejected".

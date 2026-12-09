@@ -20,11 +20,12 @@ import {
   SPAN_KIND_META,
   spanCostLabel,
   spanDurationMs,
-  timelinePlacement,
   TRACE_INDENT,
   TRACE_ROW_HEIGHT,
   TRACE_TREE_HEIGHT,
+  type TimelineMark,
 } from './traceFormat'
+import { HATCH } from './TraceAxisParts'
 import type { TraceRow, TranscriptSpan } from './traceModel'
 
 function SpanBadges({ span }: { span: TranscriptSpan }) {
@@ -107,8 +108,8 @@ function SpanBadges({ span }: { span: TranscriptSpan }) {
   )
 }
 
-function Timeline({ span, minStart, maxEnd }: { span: TranscriptSpan; minStart: number; maxEnd: number }) {
-  const { start, width } = timelinePlacement(span, minStart, maxEnd)
+function Timeline({ span, mark }: { span: TranscriptSpan; mark: TimelineMark }) {
+  const { start, width, marker } = mark
   return (
     <Box
       aria-hidden
@@ -121,19 +122,34 @@ function Timeline({ span, minStart, maxEnd }: { span: TranscriptSpan; minStart: 
         background: 'var(--mantine-color-default-hover)',
       }}
     >
-      <Box
-        style={{
-          position: 'absolute',
-          top: 2,
-          bottom: 2,
-          left: `${start}%`,
-          width: `${width}%`,
-          borderRadius: 2,
-          background: span.metadata.isError
-            ? 'var(--mantine-color-danger-5)'
-            : `var(--mantine-color-${SPAN_KIND_META[span.metadata.kind].color}-5)`,
-        }}
-      />
+      {marker ? (
+        <Box
+          style={{
+            position: 'absolute',
+            top: 0,
+            bottom: 0,
+            left: `calc(${Math.min(100, start)}% - 2px)`,
+            width: 4,
+            borderRadius: 1,
+            backgroundImage: HATCH,
+            backgroundColor: marker.open ? 'var(--mantine-color-warning-3)' : 'var(--mantine-color-gray-2)',
+          }}
+        />
+      ) : (
+        <Box
+          style={{
+            position: 'absolute',
+            top: 2,
+            bottom: 2,
+            left: `${start}%`,
+            width: `${width}%`,
+            borderRadius: 2,
+            background: span.metadata.isError
+              ? 'var(--mantine-color-danger-5)'
+              : `var(--mantine-color-${SPAN_KIND_META[span.metadata.kind].color}-5)`,
+          }}
+        />
+      )}
     </Box>
   )
 }
@@ -141,19 +157,18 @@ function Timeline({ span, minStart, maxEnd }: { span: TranscriptSpan; minStart: 
 function TreeRow({
   row,
   selected,
-  minStart,
-  maxEnd,
+  place,
   onSelect,
   onToggle,
 }: {
   row: TraceRow
   selected: boolean
-  minStart: number
-  maxEnd: number
+  place: (span: TranscriptSpan) => TimelineMark
   onSelect: (span: TranscriptSpan) => void
   onToggle: (span: TranscriptSpan) => void
 }) {
   const { span, depth, hasChildren, expanded } = row
+  const mark = place(span)
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return
     if (event.key === 'Enter' || event.key === ' ') {
@@ -216,7 +231,13 @@ function TreeRow({
       </Text>
       <SpanBadges span={span} />
       <Box style={{ flexGrow: 1 }} />
-      <Timeline span={span} minStart={minStart} maxEnd={maxEnd} />
+      {mark.marker && (
+        <Text size="xs" c={mark.marker.open ? 'warning.6' : 'dimmed'} title={mark.marker.title} data-testid="span-axis-marker"
+          style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+          {mark.marker.label}
+        </Text>
+      )}
+      <Timeline span={span} mark={mark} />
       <Text size="xs" c="dimmed" ta="right" w={56} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
         {formatDuration(spanDurationMs(span))}
       </Text>
@@ -231,16 +252,15 @@ function TreeRow({
 export function TraceTreeView({
   rows,
   selectedId,
-  minStart,
-  maxEnd,
+  place,
   onSelect,
   onToggle,
   height = TRACE_TREE_HEIGHT,
 }: {
   rows: TraceRow[]
   selectedId: string | null
-  minStart: number
-  maxEnd: number
+  /** Where each span's timeline bar sits (GitHub #215: on the re-based axis when waits are hidden). */
+  place: (span: TranscriptSpan) => TimelineMark
   onSelect: (span: TranscriptSpan) => void
   onToggle: (span: TranscriptSpan) => void
   height?: number
@@ -286,8 +306,7 @@ export function TraceTreeView({
               <TreeRow
                 row={row}
                 selected={row.span.id === selectedId}
-                minStart={minStart}
-                maxEnd={maxEnd}
+                place={place}
                 onSelect={onSelect}
                 onToggle={onToggle}
               />

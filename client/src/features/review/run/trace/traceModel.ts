@@ -1,4 +1,5 @@
 import type { ReviewTraceSpanLine, TraceAttributeValue } from '../../../../api/reviewTrace'
+import { axisPlacement, type AxisSpan, type TraceAxis, type WaitMarker } from '../../../trace-viewer/traceAxis'
 
 /** GitHub #124: one reviewer task attempt behind an `invoke_agent` span (its `antiphon.agent_task` event). */
 export interface TraceTaskRef {
@@ -54,6 +55,8 @@ export interface TraceRow {
   tasks: TraceTaskRef[]
   /** GitHub #169: "from → to" for a fallback span the node took. */
   fallback: string | null
+  /** GitHub #215: a gate or wait collapsed out of the axis (waits hidden): drawn as a marker, not a bar. */
+  waitMarker: WaitMarker | null
 }
 
 /** Rows drawn at first, and added by each "Show more"; a sessions trace can hold thousands of spans. */
@@ -130,14 +133,21 @@ export function taskRefs(span: ReviewTraceSpanLine): TraceTaskRef[] {
   return refs.sort((a, b) => a.attempt - b.attempt)
 }
 
-function row(tree: TraceTree, node: TraceNode, depth: number): TraceRow {
+function row(tree: TraceTree, node: TraceNode, depth: number, axis?: TraceAxis): TraceRow {
   const { span } = node
   const a = span.attributes
   const code = span.status?.code
+  // GitHub #215: with waits hidden, bars sit on the re-based axis and a gate or wait leaves only its marker
+  const waitMarker = axis?.hideWaits ? (axis.waitOf(span.spanId) ?? null) : null
+  const placed = axis?.hideWaits ? axisPlacement(axis, node) : null
   // an instant span at the very end still gets the minimum width, drawn just before the end
   // multiply first: whole milliseconds then divide exactly where they can (20 000 ms of 100 000 is 20, not 20.000000000000004)
-  const offsetPct = Math.min(((node.start - tree.start) * 100) / tree.totalMs, 100 - MIN_BAR_PCT)
-  const widthPct = Math.min(100 - offsetPct, Math.max(MIN_BAR_PCT, ((node.end - node.start) * 100) / tree.totalMs))
+  const offsetPct = placed
+    ? Math.min(placed.offsetPct, waitMarker ? 100 : 100 - MIN_BAR_PCT)
+    : Math.min(((node.start - tree.start) * 100) / tree.totalMs, 100 - MIN_BAR_PCT)
+  const widthPct = waitMarker
+    ? 0
+    : Math.min(100 - offsetPct, Math.max(MIN_BAR_PCT, placed ? placed.widthPct : ((node.end - node.start) * 100) / tree.totalMs))
   return {
     span,
     depth,
@@ -163,11 +173,15 @@ function row(tree: TraceTree, node: TraceNode, depth: number): TraceRow {
     inProgress: a['antiphon.in_progress'] === true || a['antiphon.run.open'] === true,
     tasks: taskRefs(span),
     fallback: fallbackOf(span),
+    waitMarker,
   }
 }
 
-/** Depth-first rows, skipping the descendants of collapsed spans. A span reached twice (a parent cycle) is drawn once. */
-export function visibleRows(tree: TraceTree, collapsed: ReadonlySet<string>): TraceRow[] {
+/**
+ * Depth-first rows, skipping the descendants of collapsed spans. A span reached twice (a parent cycle) is drawn once.
+ * GitHub #215: with an `axis` whose waits are hidden, bars are placed on the re-based axis.
+ */
+export function visibleRows(tree: TraceTree, collapsed: ReadonlySet<string>, axis?: TraceAxis): TraceRow[] {
   const rows: TraceRow[] = []
   const seen = new Set<string>()
   const stack: { node: TraceNode; depth: number }[] = tree.roots.map((node) => ({ node, depth: 0 })).reverse()
@@ -175,11 +189,26 @@ export function visibleRows(tree: TraceTree, collapsed: ReadonlySet<string>): Tr
     const { node, depth } = stack.pop()!
     if (seen.has(node.span.spanId)) continue
     seen.add(node.span.spanId)
-    rows.push(row(tree, node, depth))
+    rows.push(row(tree, node, depth, axis))
     if (collapsed.has(node.span.spanId)) continue
     for (let i = node.children.length - 1; i >= 0; i--) stack.push({ node: node.children[i], depth: depth + 1 })
   }
   return rows
+}
+
+/** GitHub #215 / #216: the JSONL spans in the axis and cost layouts' form. */
+export function jsonlAxisSpans(spans: readonly ReviewTraceSpanLine[]): AxisSpan[] {
+  return spans.map((span) => {
+    const start = time(span.startTime)
+    return {
+      id: span.spanId,
+      parentId: span.parentSpanId && span.parentSpanId !== span.spanId ? span.parentSpanId : null,
+      name: span.name,
+      start,
+      end: Math.max(start, time(span.endTime)),
+      attributes: span.attributes,
+    }
+  })
 }
 
 /** Every span id with children, for "Collapse all". */
