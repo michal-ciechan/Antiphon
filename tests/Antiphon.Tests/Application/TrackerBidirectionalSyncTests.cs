@@ -175,6 +175,199 @@ public class TrackerBidirectionalSyncTests
         }
     }
 
+    [Test]
+    [Arguments("https://replacement.test/api/v3", "The stored GitHub tracker key requires a configured GitHub API origin.")]
+    [Arguments("https://fixture:synthetic-user-info@api.github.com", "Tracker endpoints cannot contain user information.")]
+    public async Task Stored_key_import_rejects_untrusted_https_endpoints_before_sending(
+        string baseUrl, string expectedError)
+    {
+        await using var db = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        var ct = CancellationToken.None;
+        try
+        {
+            const string keyName = "tracker-origin-test";
+            var graph = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            graph.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(
+                syncOutCreate: false, tokenKey: keyName, baseUrl: baseUrl);
+            AddStoredKey(db, graph, keyName, "synthetic-origin-witness", clock);
+            await db.SaveChangesAsync(ct);
+
+            using var handler = new CountingIssueHandler();
+            using var client = new HttpClient(handler);
+            var result = (await NewSut(db, new GitHubIssuesTracker(client), clock)
+                .RunAsync(graph.Board.Id, ct)).Boards.Single();
+
+            handler.RequestCount.ShouldBe(0);
+            result.Error.ShouldBe(expectedError);
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    public async Task Scheduled_import_keeps_unrelated_work_when_an_explicit_import_claims_the_shared_issue()
+    {
+        var racingSave = new BeforeImportSave();
+        var options = new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions())
+            .AddInterceptors(racingSave).Options;
+        await using var scheduledDb = new AppDbContext(options);
+        await using var explicitDb = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        var ct = CancellationToken.None;
+        try
+        {
+            var boards = new[]
+            {
+                await SeedBoardAsync(scheduledDb, tempRoot, clock, syncOutCreate: false),
+                await SeedBoardAsync(scheduledDb, tempRoot, clock, syncOutCreate: false),
+                await SeedBoardAsync(scheduledDb, tempRoot, clock, syncOutCreate: false)
+            }.OrderBy(graph => graph.Board.Id).ToArray();
+            var (loser, winner, unrelated) = (boards[0], boards[1], boards[2]);
+            foreach (var graph in boards)
+            {
+                graph.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(
+                    syncOutCreate: false, repository: graph == unrelated ? "acme/other" : "acme/shared");
+            }
+            await scheduledDb.SaveChangesAsync(ct);
+
+            const string sharedId = "acme/shared#71";
+            const string unrelatedId = "acme/other#72";
+            var tracker = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                ReadCandidates = config =>
+                    [Issue(config.Repository == "acme/other" ? unrelatedId : sharedId, "open", "Candidate", "Body", [])]
+            };
+            var scheduled = new ExternalTrackerSyncService(
+                scheduledDb, [tracker], new MockEventBus(), NullLogger<ExternalTrackerSyncService>.Instance);
+            TrackerSyncBoardResult? explicitResult = null;
+            racingSave.BeforeSave = async () =>
+            {
+                var pending = scheduledDb.ChangeTracker.Entries<ExternalIssueRef>()
+                    .Where(entry => entry.State == EntityState.Added).Select(entry => entry.Entity).ToArray();
+                pending.Single(reference => reference.ExternalId == sharedId).Card.BoardId.ShouldBe(loser.Board.Id);
+                pending.Single(reference => reference.ExternalId == unrelatedId).Card.BoardId.ShouldBe(unrelated.Board.Id);
+                explicitResult = (await NewSut(explicitDb, tracker, clock).RunAsync(winner.Board.Id, ct)).Boards.Single();
+            };
+
+            await scheduled.SyncAsync(clock.GetUtcNow().UtcDateTime, ct);
+
+            explicitResult.ShouldNotBeNull().Error.ShouldBeNull();
+            await using var verify = CreateContext();
+            var owners = await verify.ExternalIssueRefs
+                .Where(reference => reference.ExternalId == sharedId || reference.ExternalId == unrelatedId)
+                .ToDictionaryAsync(reference => reference.ExternalId, reference => reference.Card.BoardId, ct);
+            owners[sharedId].ShouldBe(winner.Board.Id);
+            owners.ContainsKey(unrelatedId).ShouldBeTrue("the competing claim must preserve the unrelated scheduled import");
+            owners[unrelatedId].ShouldBe(unrelated.Board.Id);
+            (await verify.Cards.AnyAsync(card => card.BoardId == loser.Board.Id, ct)).ShouldBeFalse();
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    public async Task Explicit_read_only_board_saves_its_refresh_before_a_sibling_faults()
+    {
+        var fault = new StaleReferenceReadFault();
+        var options = new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions())
+            .AddInterceptors(fault).Options;
+        await using var db = new AppDbContext(options);
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        var ct = CancellationToken.None;
+        try
+        {
+            var graphs = new[]
+            {
+                await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false),
+                await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false)
+            }.OrderBy(graph => graph.Board.Id).ToArray();
+            var (readOnly, failed) = (graphs[0], graphs[1]);
+            readOnly.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(syncOutCreate: false, repository: "acme/read-only");
+            failed.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(syncOutCreate: false, repository: "acme/failure");
+            var card = NewCard(readOnly, clock.GetUtcNow().UtcDateTime);
+            var current = Issue("acme/read-only#81", "open", card.Title, card.Description, []);
+            var source = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                ReadCandidates = config => config.Repository == "acme/read-only"
+                    ? [current]
+                    : [Issue("acme/failure#82", "open", "Candidate", "Body", [])]
+            };
+            var tracker = new ReadOnlyIssueTracker(source);
+            var events = new MockEventBus();
+            var tokens = new TrackerTokenResolver(
+                db, new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
+            var importer = new ExternalTrackerSyncService(
+                db, [tracker], events, NullLogger<ExternalTrackerSyncService>.Instance);
+            await db.SaveChangesAsync(ct);
+            fault.Enabled = false;
+            (await importer.SyncAsync(clock.GetUtcNow().UtcDateTime, readOnly.Board.Id, ct)).ShouldBe(1);
+            events.Clear();
+            fault.Enabled = true;
+            clock.Advance(TimeSpan.FromMinutes(1));
+            var push = new TrackerCardStatePushService(
+                db, tokens, [tracker], Options.Create(new TrackerSettings()),
+                NullLogger<TrackerCardStatePushService>.Instance, clock);
+            var sut = new TrackerBidirectionalSyncService(
+                db, importer, events, NullLogger<TrackerBidirectionalSyncService>.Instance, clock, push);
+
+            var run = await sut.RunAsync(boardId: null, ct);
+
+            run.Boards.Single(result => result.BoardId == readOnly.Board.Id).Error.ShouldBeNull();
+            fault.FailedBoardId.ShouldBe(failed.Board.Id);
+            run.Boards.Single(result => result.BoardId == failed.Board.Id).Error.ShouldBe("Bidirectional tracker sync failed.");
+            events.PublishedEvents.ShouldBeEmpty();
+            await using var verify = CreateContext();
+            (await verify.ExternalIssueRefs.SingleAsync(reference => reference.ExternalId == current.ExternalId, ct))
+                .LastSyncedAt.ShouldBe(clock.GetUtcNow().UtcDateTime);
+            (await verify.Cards.AnyAsync(candidate => candidate.BoardId == failed.Board.Id, ct)).ShouldBeFalse();
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    private sealed class BeforeImportSave : SaveChangesInterceptor
+    {
+        public Func<Task>? BeforeSave { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (BeforeSave is { } beforeSave)
+            {
+                BeforeSave = null;
+                await beforeSave();
+            }
+
+            return result;
+        }
+    }
+
+    private sealed class ReadOnlyIssueTracker(IIssueTracker source) : IIssueTracker
+    {
+        public TrackerKind Kind => source.Kind;
+
+        public Task<IReadOnlyList<TrackedIssue>> FetchCandidatesAsync(IssueTrackerConfig config, CancellationToken ct) =>
+            source.FetchCandidatesAsync(config, ct);
+
+        public Task<IReadOnlyList<TrackedIssue>> FetchByStatesAsync(
+            IssueTrackerConfig config, IReadOnlyList<string> states, CancellationToken ct) =>
+            source.FetchByStatesAsync(config, states, ct);
+
+        public Task<IReadOnlyList<TrackedIssue>> FetchByIdsAsync(
+            IssueTrackerConfig config, IReadOnlyList<string> externalIds, CancellationToken ct) =>
+            source.FetchByIdsAsync(config, externalIds, ct);
+    }
+
     private sealed class CountingIssueHandler : HttpMessageHandler
     {
         public int RequestCount { get; private set; }
@@ -188,13 +381,14 @@ public class TrackerBidirectionalSyncTests
 
     private sealed class StaleReferenceReadFault : DbCommandInterceptor
     {
+        public bool Enabled { get; set; } = true;
         public Guid? FailedBoardId { get; private set; }
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            if (FailedBoardId is null && command.CommandText.StartsWith("SELECT ", StringComparison.Ordinal)
+            if (Enabled && FailedBoardId is null && command.CommandText.StartsWith("SELECT ", StringComparison.Ordinal)
                 && command.CommandText.Contains("\"ExternalIssueRefs\"", StringComparison.Ordinal))
             {
                 var staged = eventData.Context!.ChangeTracker.Entries<Card>()
