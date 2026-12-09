@@ -1,6 +1,23 @@
 # CARD-0275 · Canonical server test command
 
-S1 adds `scripts/antiphon test-server` for ad hoc runs of `Antiphon.Tests` followed by `Antiphon.Agents.Pty.Tests`. It uses a separate build-slot call for each build and each test host and returns the first nonzero result in project order. Code can execute S1 from this plan.
+## Closeout on current master
+
+Recommend closing CARD-0275 as shipped. The Antiphon board still shows Backlog at revision 2. Fetched `origin/master` at `657a6d6f37ea5ca2d3fec99ec952a43fce31ec87` contains the command from `aecaf9944fc0dedcce9edc471eb887aeb53cd31a` and the repairs through `c6e18e5d712b162ff05bd968f9119fbc356926e0`.
+
+| Original requirement | Verified on fetched master |
+|---|---|
+| Run the incompatible pair from one front door. | `scripts/antiphon test-server` builds and runs `Antiphon.Tests` before `Antiphon.Agents.Pty.Tests`. Each phase takes its own host build slot. Builds use native `bin/` and `obj/`, and the TUnit hosts use `dotnet run --project … --no-build`. Separate invocations of the pair still need caller coordination. [Command](../../../scripts/lib/Antiphon.Scripts/ServerTestsCommand.cs) · [Slot binding](../../../scripts/lib/Antiphon.Scripts/BuildSlotCommands.cs) |
+| Document filters, headed settings and exact exit behavior. | The guide covers paired TUnit filters, the Claude headed opt-in, the separate Codex opt-in, process settings and first-nonzero exit precedence. The cleanup repairs stop the sequence when custody is uncertain. Both documented example classes are in their named assemblies, and `scripts/antiphon test-server --help` returned the documented usage with exit 0. [Usage](../../testing-and-build.md#run-both-server-test-projects) · [Contract class](../../../tests/Antiphon.Tests.Scripts/Scripts/ServerTestsCommandTests.cs) |
+| Identify moved classes after the dependency split. | The split project is `tests/Antiphon.Server.Integrations.Tests`. Select the owning project when a moved class needs verification. The original front door's contract covers the two named assemblies. [Integrations project](../../../tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj) |
+| Guard against a successful exit with zero executed tests. | The ad hoc command forwards the TUnit host's exit and has no independent execution count. Whether the current native host can return 0 on no execution remains unverified. For checkpoint evidence, positive `Min` and a fresh TRX roster check enforce actual execution. [Checkpoint manifest](../../testing-and-build.md#checkpoint-manifest-card-0585) |
+
+The closeout is documentation only, with no new implementation slice, checkpoint rows, affected tests or restart requirement. The existing `AGENTS.md` points to the runbook and is 24,013 bytes against the 24,576-byte invariant. The original checkpoint table records the landed work. On current source, the CP-3 prefix `LinuxOnlyWindowsExclusionPolicy*` selects both the exact method and `LinuxOnlyWindowsExclusionPolicy_uses_CLR_nested_and_generic_roster_identities`. With `C1686_LinuxOnlyCensus`, that accounts for its three intended cases. [Instruction-size guard](../../../tests/Antiphon.Tests.Invariants/AgentContextContractTests.cs) · [CP-3 source](../../../tests/Antiphon.Tests/Scripts/ReleaseGatePlatformTests.Census.cs)
+
+Treat any confirmed false green as a separate integrity issue. If investigated, pin master and start with a compatible lightweight TUnit host. Compare native and wrapper exit status and executed counts for one exact matching case, a valid unmatched filter, and an all-skipped selection. Where project behavior requires a probe, build each affected assembly once through the host gate and keep the two original test hosts serial. Use fresh results, verify case identities and distinguish startup or fixture failures from zero execution. The probe is portable. The live runner defaults and catalogue support using the configured default with the card's Any platform and no host pin.
+
+## Original implementation plan
+
+S1 adds `scripts/antiphon test-server` for ad hoc runs of `Antiphon.Tests` followed by `Antiphon.Agents.Pty.Tests`. It uses a separate build-slot call for each build and each test host and returns the first nonzero result in project order.
 
 ## Ground truth
 
@@ -14,6 +31,7 @@ Checked on `origin/master` at `dd34bd6cae52f5743303df5565e0382a8fa16398`. The [i
 
 ## Decisions
 
+- **D-0 (closeout).** Close against the shipped command. A replacement verb or preset would duplicate its documented role. Evidence-bearing runs can use the existing checkpoint count and roster contract. Adding the split Integrations assembly or adding count checks to the ad hoc path each needs a distinct requirement.
 - **D-1.** Register `test-server [--server-filter <tree> --pty-filter <tree>] [--headed]` and `test-server --help` through the existing cross-platform CLI. Use both filters for focused runs or omit both for the unfiltered pair. Reject a missing partner, a blank value, an unknown flag or a duplicate before acquiring a slot. Forward each filter as one argv token after `-- --treenode-filter` and let TUnit interpret it. A shared filter can miss one assembly and a lone project filter can accidentally run the full other suite.
 - **D-2.** Resolve the checkout with `SourceCheckout`. For each project, call the existing slot runner with `dotnet build <project>` and, on success, `dotnet run --project <project> --no-build` with its filter if supplied. Use the native default outputs and matched properties. Wait for a phase and its lease cleanup before the next phase. The capped build and separately leased host avoid the uncapped implicit build and the lease held across multiple builds. A checkpoint manifest would add evidence machinery and use the row aggregate in place of native child status.
 - **D-3.** Serialize within one invocation. Callers must keep separate `test-server`, checkpoint and direct invocations of the pair from overlapping on the same host. A lease is capacity admission and the test limiters operate within their own assemblies. A cross-invocation lock would cover only cooperating callers and would add another ownership and cancellation boundary.
@@ -68,6 +86,8 @@ The original S1 selection was CP-1 with ten intended cases. The repair adds dire
 | CP-9 | S1 | CP-2 | test-lane-category | `/*/*/TestLaneCategoryGuardTests/*` | Unit and Integration category census | 1 pass, 0 fail | 1 | 1 | true |
 
 ## Performance budget
+
+The closeout required no tests, fixtures or checkpoint builds. Its CLI help check supplies no test p95 or timeout. For a separate investigation, share the native build and record slot admission, build, host startup, test body and teardown separately. Retain fresh TRX or host counts with the exact selection, SHA, platform and host load. Keep initial estimates provisional under CARD-1404 and base any proposed execution deadline on about 2× comparable measured p95. Send a selection expected or observed to exceed 30 minutes to Debug with its timing evidence.
 
 Second repair selections share staged CLI outputs within each row, use a loopback
 broker for real phases and keep per-case process isolation. CP-2 builds the
