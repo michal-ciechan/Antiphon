@@ -110,13 +110,15 @@ public class SessionMessageQueueSpillTests
             await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         };
 
+        Guid queued = Guid.Empty;
         await h.Queue.EnqueueAsync(
             h.SessionId, body, MessageSendMode.WhenIdle, CancellationToken.None,
-            origin: QueuedMessageOrigin.Channel, conversationKey: $"telegram:{chatId}");
+            origin: QueuedMessageOrigin.Channel, conversationKey: $"telegram:{chatId}",
+            onCreated: created => queued = created);
 
         var typed = h.Adapter.SubmittedBodies.ShouldHaveSingleItem();
         typed.ShouldContain(TypedBodySpill.PointerHeadline);
-        ChannelPromptCorrelation.WithoutOuterMarker(typed).ShouldStartWith(envelope);
+        typed.ShouldBe(TypedBodySpill.ClaudeChannelReference(queued));
         var probe = typed.Length <= 120 ? typed : typed[..120];
         typed.Contains(probe, StringComparison.Ordinal).ShouldBeTrue(
             "PromptsMatch: the stored/typed pointer's head is contained in the turn");
@@ -166,8 +168,6 @@ public class SessionMessageQueueSpillTests
 
         var typed = h.Adapter.SubmittedBodies.ShouldHaveSingleItem();
         typed.ShouldContain(TypedBodySpill.PointerHeadline);
-        typed.ShouldContain("[Telegram \"Family\" — Mike 10:01]",
-            customMessage: "batch pointer is prefixed with the newest row's envelope");
 
         await using var db = CreateContext();
         var rows = await db.SessionQueuedMessages
@@ -175,6 +175,7 @@ public class SessionMessageQueueSpillTests
             .OrderBy(m => m.Sequence)
             .ToListAsync();
         rows.Count.ShouldBe(2);
+        typed.ShouldBe(TypedBodySpill.ClaudeChannelReference(rows[0].Id));
         rows.ShouldAllBe(m => m.Status == QueuedMessageStatus.Sent);
         rows[0].Body.ShouldBe(typed);
         rows[1].Body.ShouldBe(typed, "every row in the run is rewritten to the same pointer");

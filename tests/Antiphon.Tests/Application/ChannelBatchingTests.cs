@@ -62,11 +62,15 @@ public class ChannelBatchingTests
         await h.Queue.OnTurnEndAsync(h.SessionId, CancellationToken.None);
 
         var body = h.Adapter.SubmittedBodies.ShouldHaveSingleItem();
-        body.ShouldBe(
-            ChannelPromptFormat.BatchContextMarker + "\n"
-            + $"[antiphon-channel:{first:N}] [T] first message\n[antiphon-channel:{second:N}] [T] second message\n\n"
-            + ChannelPromptFormat.BatchCurrentMarker + "\n"
-            + $"[antiphon-channel:{third:N}] [T] third message");
+        body.ShouldBe(TypedBodySpill.ClaudeChannelReference(first));
+        File.ReadAllText(TypedBodySpill.InboxAbsolutePath(
+            Path.Combine(h.TempRoot, "workspace"), first.ToString("D"))).ShouldBe(
+            ChannelPromptFormat.FormatBatch(
+                [
+                    $"[antiphon-channel:{first:N}] [T] first message",
+                    $"[antiphon-channel:{second:N}] [T] second message",
+                ],
+                $"[antiphon-channel:{third:N}] [T] third message"));
 
         await using var db = CreateContext();
         (await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId).ToListAsync())
