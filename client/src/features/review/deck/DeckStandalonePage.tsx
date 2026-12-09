@@ -1,17 +1,16 @@
-import { Alert, Anchor, Button, Group, Skeleton, Stack, Text } from '@mantine/core'
+import { Alert, Anchor, Box, Button, Group, Skeleton, Stack, Text } from '@mantine/core'
 import { TbArrowLeft, TbDownload } from 'react-icons/tb'
-import { Link, useLocation, useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { ApiError, getApiErrorMessage } from '../../../api/client'
-import { DeckFrame } from './DeckFrame'
-import { deckDownloadUrl, deckStandaloneUrl, slideFromHash, useDeckList } from './deckApi'
+import { deckDownloadUrl, deckStandaloneUrl, useDeckList } from './deckApi'
+import { DeckView } from './DeckView'
 
 /**
- * GitHub #217: `/reviews/:runId/decks/:deckId`, the deck full screen at a stable, shareable URL (`#/3` opens slide 3). It reads the
+ * GitHub #217 / #221: `/reviews/:runId/decks/:deckId`, the deck full screen (rendered by DeckShell, which keeps the slide in the hash) at a stable, shareable URL (`#/3` opens slide 3). It reads the
  * run's deck list, so the run's read scope applies: a viewer who cannot read the run gets the API's 403.
  */
 export function DeckStandalonePage() {
   const { runId = '', deckId = '' } = useParams<{ runId: string; deckId: string }>()
-  const location = useLocation()
   const list = useDeckList(runId)
   const deck = list.data?.decks.find((d) => d.id === deckId) ?? null
   const back = (
@@ -56,7 +55,9 @@ export function DeckStandalonePage() {
           </Button>
         </Group>
       </Group>
-      <DeckFrame runId={deck.runId} deckId={deck.id} height="calc(100vh - 44px)" slide={slideFromHash(location.hash)} />
+      <Box style={{ flex: 1, overflow: 'auto' }} px="sm">
+        <DeckView runId={deck.runId} deckId={deck.id} minHeight="calc(100vh - 60px)" />
+      </Box>
     </Stack>
   )
 }

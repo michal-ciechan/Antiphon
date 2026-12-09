@@ -857,3 +857,11 @@ the run that made it (deleted with the run). The run page's Deck tab shows it in
 the PR the viewer can read. **Open standalone** opens `/reviews/{runId}/decks/{deckId}` full screen; `#/3`
 opens slide 3. **Download** returns one self-contained HTML file that opens offline. All of them apply the
 run's read scope: a viewer who cannot read the run gets 403.
+
+**Rendering (GitHub #221).** The Deck tab and the standalone page render the stored story and hunks JSON with
+the client's own stack: Mantine blocks (change summary with totals and a risk badge, file list, question cards,
+test matrix, rollout plan), `@xyflow/react` flows with nodes coloured by state and a Before/After toggle, and
+highlight.js diff hunks with the changed lines marked. Keys in both views: arrows, PgUp/PgDn, Space, Home/End,
+1 to 9, `?` for help, B for Before/After and Esc to close the drawer; the URL keeps the slide (`#/N`). Clicking a
+flow node, or Enter on it, opens a side drawer with its hunks. A file:line inside the diff links to the PR's
+Files tab at `diff-<sha256 of path>R<line>`; any other line links to the file at the head SHA.

@@ -1,0 +1,38 @@
+import type { DeckBlock, DeckFlowNode, DeckNodeState } from './deckApi'
+
+type FlowBlock = Extract<DeckBlock, { type: 'flow' }>
+
+/** A node's fill and border by state: added green, changed amber, removed red, same neutral. */
+export const STATE_COLORS: Record<DeckNodeState, { border: string; background: string }> = {
+  added: { border: '#2f9e44', background: 'rgba(47,158,68,0.18)' },
+  changed: { border: '#e8a10a', background: 'rgba(232,161,10,0.18)' },
+  removed: { border: '#e03131', background: 'rgba(224,49,49,0.18)' },
+  same: { border: 'var(--mantine-color-default-border)', background: 'var(--mantine-color-body)' },
+}
+
+/** The nodes and edges a flow shows Before (no added ones) or After (no removed ones). */
+export function flowView(block: FlowBlock, after: boolean) {
+  const nodes = block.nodes.filter((n) => (after ? n.state !== 'removed' : n.state !== 'added'))
+  const ids = new Set(nodes.map((n) => n.id))
+  const edges = block.edges.filter((e) => ids.has(e.from) && ids.has(e.to) && (after ? e.state !== 'removed' : e.state !== 'added'))
+  return { nodes, edges }
+}
+
+/** A left-to-right layered layout: each node's column is its longest path from a source. */
+export function layout(nodes: DeckFlowNode[], edges: { from: string; to: string }[]) {
+  const depth = new Map(nodes.map((n) => [n.id, 0]))
+  for (let pass = 0; pass < nodes.length; pass++)
+    for (const e of edges) {
+      const next = (depth.get(e.from) ?? 0) + 1
+      if (next < nodes.length && next > (depth.get(e.to) ?? 0)) depth.set(e.to, next)
+    }
+  const rows = new Map<number, number>()
+  return new Map(
+    nodes.map((n) => {
+      const column = depth.get(n.id) ?? 0
+      const row = rows.get(column) ?? 0
+      rows.set(column, row + 1)
+      return [n.id, { x: column * 230, y: row * 90 }] as const
+    }),
+  )
+}

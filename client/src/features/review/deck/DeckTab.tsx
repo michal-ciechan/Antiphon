@@ -2,12 +2,12 @@ import { Alert, Anchor, Badge, Button, Group, Select, Skeleton, Stack, Text } fr
 import { TbDownload, TbExternalLink, TbPresentation } from 'react-icons/tb'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../../api/client'
-import { DeckFrame } from './DeckFrame'
+import { DeckView } from './DeckView'
 import { deckDownloadUrl, deckOptionLabel, deckStandaloneUrl, focusFromLocation, useDeckList, useGenerateDeck } from './deckApi'
 
 /**
- * GitHub #217: the run page's Deck tab. It lists this run's PR explainer decks and every readable deck of the same PR, shows the chosen
- * one inline, links to its standalone page and its single-file download, and generates a deck on demand (always available; the
+ * GitHub #217: the run page's Deck tab; GitHub #221: the deck renders with the client's React, Mantine, xyflow and highlight.js stack. It lists this run's PR explainer decks and every readable deck of the same PR, shows the chosen
+ * one inline (the slide is in the URL, `#/3`), links to its standalone page and its single-file download, and generates a deck on demand (always available; the
  * default graph has no deck node, so no deck model call is made unless someone asks or a workflow adds the node).
  */
 export function DeckTab({ runId }: { runId: string }) {
@@ -108,7 +108,7 @@ export function DeckTab({ runId }: { runId: string }) {
         </Group>
       )}
       {chosen ? (
-        <DeckFrame runId={chosen.runId} deckId={chosen.id} height={640} />
+        <DeckView runId={chosen.runId} deckId={chosen.id} minHeight={560} />
       ) : (
         <Text size="sm" c="dimmed" data-testid="deck-empty">
           No deck for this pull request yet.{' '}

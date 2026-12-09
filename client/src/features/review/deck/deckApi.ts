@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiGet, apiGetText, apiPost } from '../../../api/client'
+import { apiGet, apiPost } from '../../../api/client'
 
 /** GitHub #217: a prose field and where its claim comes from. */
 export type DeckLabel = 'verified' | 'documented' | 'inferred' | 'missing'
@@ -145,13 +145,11 @@ const enc = encodeURIComponent
 export const deckKeys = {
   list: (runId: string) => ['reviewDecks', runId] as const,
   deck: (runId: string, deckId: string) => ['reviewDecks', runId, deckId] as const,
-  html: (runId: string, deckId: string) => ['reviewDecks', runId, deckId, 'html'] as const,
 }
 
 export const deckApi = {
   list: (runId: string) => apiGet<DeckList>(`/review-runs/${enc(runId)}/decks`),
   get: (runId: string, deckId: string) => apiGet<DeckDetail>(`/review-runs/${enc(runId)}/decks/${enc(deckId)}`),
-  html: (runId: string, deckId: string) => apiGetText(`/review-runs/${enc(runId)}/decks/${enc(deckId)}/download`),
   generate: (runId: string, focus?: string) => apiPost<DeckSummary>(`/review-runs/${enc(runId)}/decks`, { focus: focus ?? null }),
 }
 
@@ -163,14 +161,6 @@ export function useDeck(runId: string, deckId: string | null) {
   return useQuery({
     queryKey: deckKeys.deck(runId, deckId ?? ''),
     queryFn: () => deckApi.get(runId, deckId!),
-    enabled: !!runId && !!deckId,
-  })
-}
-
-export function useDeckHtml(runId: string, deckId: string | null) {
-  return useQuery({
-    queryKey: deckKeys.html(runId, deckId ?? ''),
-    queryFn: () => deckApi.html(runId, deckId!),
     enabled: !!runId && !!deckId,
   })
 }

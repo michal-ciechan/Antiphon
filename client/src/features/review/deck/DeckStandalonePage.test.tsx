@@ -40,4 +40,32 @@ describe('the deck standalone page (GitHub #217)', () => {
     await settleQueries(queryClient)
     expect(screen.getByTestId('deck-page-missing')).toHaveTextContent('You cannot read this review run')
   })
+
+  test('opens the deck at the slide the URL names and lists the other decks of the PR (GitHub #221)', async () => {
+    const deckId = '22222222-2222-2222-2222-222222222222'
+    const summary = (id: string, current: boolean) => ({
+      id, runId, repo: 'acme/widgets', prNumber: 7, headSha: id === deckId ? 'b'.repeat(40) : 'c'.repeat(40), iteration: 1, kind: 'reviewer',
+      title: 'acme/widgets#7', source: 'node', slides: 3, costUsd: 0, createdAt: '2026-12-09T12:00:00Z', currentRun: current,
+      standalonePath: `/reviews/${runId}/decks/${id}`, downloadPath: `/api/review-runs/${runId}/decks/${id}/download`,
+    })
+    const card = (title: string) => ({ kicker: 'K', title, layout: 'single', columns: [[{ type: 'card', title, body: { text: title, label: 'inferred' } }]] })
+    server.use(
+      http.get('/api/review-runs/:id/decks', () =>
+        HttpResponse.json({ runId, deckNode: null, decks: [summary(deckId, true), summary('33333333-3333-3333-3333-333333333333', false)] }),
+      ),
+      http.get('/api/review-runs/:id/decks/:deckId', () =>
+        HttpResponse.json({
+          deck: summary(deckId, true), problems: [],
+          hunks: { version: 1, headSha: 'b'.repeat(40), files: [], hunks: [] },
+          story: { version: 1, pr: { host: 'GitHub', repo: 'acme/widgets', number: 7, title: 'T', baseSha: 'a', headSha: 'b', chips: [] },
+            slides: [card('First'), card('Second'), card('Third')] },
+        }),
+      ),
+    )
+    const { queryClient } = renderAt(`/reviews/${runId}/decks/${deckId}#/3`)
+    await settleQueries(queryClient)
+    expect(screen.getByRole('heading', { name: 'Third' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /ccccccc/ })).toHaveAttribute('href', `/reviews/${runId}/decks/33333333-3333-3333-3333-333333333333`)
+    expect(screen.getByRole('link', { name: /Download HTML/ })).toHaveAttribute('href', `/api/review-runs/${runId}/decks/${deckId}/download`)
+  })
 })
