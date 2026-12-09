@@ -2053,7 +2053,7 @@ records, not a general serialization. It selects the unique identifier/location-
 transition and validates exception boundaries against the explanation echo. Ordinary
 quoted headers, braces and delimiters are preserved. A complete competing transition
 keeps execution Failed; an ambiguous explanation split omits Message. TRX still owns
-the suite verdict. See [CARD-1325 fixtures](../scripts/fixtures/nightly/c1325-diagnostic-records.ps1)
+the suite verdict. See [CARD-1325 fixtures](../scripts/fixtures/nightly/d13-diagnostic-records.json)
 for captured, derived and reflected provenance. The original bounded 2026-10-20
 CARD-1325 timeout and cancellation probes both emitted Error; their controls
 establish reflected-shape parsing only. The subsequent

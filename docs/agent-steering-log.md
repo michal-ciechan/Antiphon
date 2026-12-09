@@ -62,8 +62,10 @@ weakening a safety check; the "operator-approved" wording reinforced that.
 **Principle:** Bookkeeping that follows mechanically from a change you were asked to make is part of that change.
 
 **Candidate guidance:** "When a build-definition change (csproj, `Directory.Build.*`, `global.json`) breaks the land
-build-graph digest, re-record it (`scripts/audit-land-verification-graph.ps1 -Update`, then `-Check`) and commit it
-with the change. Do not ask."
+build-graph digest, re-record it (`scripts/antiphon land-graph-land-refresh --base <batch-base>`, which re-runs `scripts/antiphon land-graph-audit --check`) and commit it
+with the change. Do not ask. A bare `--update` outside that land path stays forbidden."
+
+The 2026-11-05 wording named `scripts/audit-land-verification-graph.ps1 -Update`, then `-Check`. That script is gone. The current command is [land-graph refresh](orchestration-loop.md#land-graph-refresh) (CARD-1753).
 
 ---
 
