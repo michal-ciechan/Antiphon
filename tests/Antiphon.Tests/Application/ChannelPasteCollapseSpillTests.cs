@@ -29,7 +29,8 @@ public class ChannelPasteCollapseSpillTests
     private static string Reference(Guid head) =>
         $"[antiphon-channel:{head:N}] {TypedBodySpill.PointerHeadline} Read {TypedBodySpill.InboxRelativePath(head.ToString("D"))} in full before you do anything else.";
 
-    private static async Task<BridgeQueueHarness> CreateHarnessAsync(Action<IServiceCollection>? configure = null)
+    private static async Task<BridgeQueueHarness> CreateHarnessAsync(
+        Action<IServiceCollection>? configure = null, string externalId = "-100777")
     {
         var harness = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
         {
@@ -38,16 +39,17 @@ public class ChannelPasteCollapseSpillTests
             Bridge = new ChannelBridgeSettings { Enabled = true, BatchingEnabled = true, DebounceWindowMs = 0 },
             ConfigureServices = configure,
         });
-        await harness.BindChannelAsync("-100777");
+        await harness.BindChannelAsync(externalId);
         return harness;
     }
 
-    private static async Task<Guid> EnqueueChannelAsync(BridgeQueueHarness h, string body)
+    private static async Task<Guid> EnqueueChannelAsync(
+        BridgeQueueHarness h, string body, string conversationKey = ConvKey)
     {
         var id = Guid.Empty;
         await h.Queue.EnqueueAsync(
             h.SessionId, body, MessageSendMode.WhenIdle, CancellationToken.None,
-            origin: QueuedMessageOrigin.Channel, conversationKey: ConvKey, onCreated: created => id = created);
+            origin: QueuedMessageOrigin.Channel, conversationKey: conversationKey, onCreated: created => id = created);
         id.ShouldNotBe(Guid.Empty);
         return id;
     }
@@ -249,17 +251,22 @@ public class ChannelPasteCollapseSpillTests
     [Test]
     public async Task A_short_single_line_stays_inline()
     {
-        await using var h = await CreateHarnessAsync();
-        await h.InsertTurnAsync("an earlier prompt", "an earlier answer");
-        var shortId = await EnqueueChannelAsync(h, "hi");
-        var shortMarked = ChannelPromptCorrelation.Mark(shortId, "hi");
-        h.Adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldBe(shortMarked);
-        File.Exists(TypedBodySpill.InboxAbsolutePath(Workspace(h), shortId.ToString("D"))).ShouldBeFalse();
+        await using (var h = await CreateHarnessAsync())
+        {
+            await h.InsertTurnAsync("an earlier prompt", "an earlier answer");
+            var shortId = await EnqueueChannelAsync(h, "hi");
+            var shortMarked = ChannelPromptCorrelation.Mark(shortId, "hi");
+            h.Adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldBe(shortMarked);
+            File.Exists(TypedBodySpill.InboxAbsolutePath(Workspace(h), shortId.ToString("D"))).ShouldBeFalse();
+        }
 
-        await using var boundary = await CreateHarnessAsync();
+        // A second session, so the 800-unit line is not batched onto the short row.
+        // ChatChannels.ExternalId is unique in the shared fixture database.
+        const string boundaryChat = "-100778";
+        await using var boundary = await CreateHarnessAsync(externalId: boundaryChat);
         await boundary.InsertTurnAsync("an earlier prompt", "an earlier answer");
         var payload = new string('b', 800 - MarkerUnits);
-        var id = await EnqueueChannelAsync(boundary, payload);
+        var id = await EnqueueChannelAsync(boundary, payload, "telegram:" + boundaryChat);
         var marked = ChannelPromptCorrelation.Mark(id, payload);
         marked.Length.ShouldBe(800);
         marked.Contains('\n').ShouldBeFalse();
