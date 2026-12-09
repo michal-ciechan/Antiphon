@@ -141,7 +141,7 @@ internal sealed class RcAdmissionEvidenceFixture
     public const string Trx =
         "<TestRun xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\"><Results><UnitTestResult testId=\"case-1\" outcome=\"Passed\" /></Results>"
         + "<TestDefinitions><UnitTest id=\"case-1\"><TestMethod className=\"Example.Tests\" name=\"Check\" /></UnitTest></TestDefinitions><ResultSummary outcome=\"Completed\">"
-        + "<Counters total=\"1\" executed=\"1\" passed=\"1\" failed=\"0\" error=\"0\" timeout=\"0\" aborted=\"0\" notExecuted=\"0\" /></ResultSummary></TestRun>";
+        + "<Counters total=\"1\" executed=\"1\" passed=\"1\" failed=\"0\" error=\"0\" timeout=\"0\" aborted=\"0\" notExecuted=\"0\" inconclusive=\"0\" passedButRunAborted=\"0\" disconnected=\"0\" /></ResultSummary></TestRun>";
 
     public string ResultsDirectory { get; }
     public string RepositoryRoot { get; }
