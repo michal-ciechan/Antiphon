@@ -686,6 +686,90 @@ public sealed class C0824WorkspaceSlotResetTests
         }
     }
 
+    [Test]
+    public async Task C2370_Symlinked_logs_leaves_the_outside_head_and_quarantines(CancellationToken ct)
+    {
+        // A symlinked logs directory, and a symlinked logs/HEAD, each point at an outside
+        // directory that holds a readable non-writable HEAD. The outside file stays, and the
+        // slot quarantines filesystem/reset instead of unlinking through the link.
+        await LeaseOverOutsideHeadLink(ct, linkLogsDirectory: true);
+        await LeaseOverOutsideHeadLink(ct, linkLogsDirectory: false);
+    }
+
+    private static async Task LeaseOverOutsideHeadLink(CancellationToken ct, bool linkLogsDirectory)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var released = await pool.LeaseAsync(scratch.RequestA(), ct);
+        (await Release(pool, released, TaskA)).Outcome.ShouldBe("released");
+        var kept = released.Path;
+        var head = Git(kept, "rev-parse", "HEAD").Trim();
+        head.Length.ShouldBe(40);
+        var outside = Path.Combine(scratch.Root, "outside-logs");
+        Directory.CreateDirectory(outside);
+        var outsideHead = Path.Combine(outside, "HEAD");
+        var unix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var marker = $"{head} {head} runner <runner@example.invalid> {unix} +0000\toutside-head\n";
+        File.WriteAllText(outsideHead, marker);
+        File.SetUnixFileMode(outsideHead, UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+
+        var logs = Path.Combine(GitDir(kept), "logs");
+        string link;
+        if (linkLogsDirectory)
+        {
+            if (Directory.Exists(logs) && (File.GetAttributes(logs) & FileAttributes.ReparsePoint) == 0)
+                Directory.Delete(logs, recursive: true);
+            link = logs;
+            File.CreateSymbolicLink(link, outside);
+            var show = GitExit(kept, "reflog", "show", "--format=%H", "HEAD");
+            show.Exit.ShouldBe(0);
+            show.Stdout.Trim().ShouldBe(head);
+        }
+        else
+        {
+            Directory.CreateDirectory(logs);
+            link = Path.Combine(logs, "HEAD");
+            if (File.Exists(link))
+                File.Delete(link);
+            File.CreateSymbolicLink(link, outside);
+        }
+
+        try
+        {
+            string? leasedPath = null;
+            Exception? thrown = null;
+            try
+            {
+                leasedPath = (await pool.LeaseAsync(scratch.RequestB(), ct)).Path;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                thrown = ex;
+            }
+
+            var shape = linkLogsDirectory ? "symlinked logs" : "symlinked logs/HEAD";
+            var survived = File.Exists(outsideHead) ? File.ReadAllText(outsideHead) : "<missing>";
+            survived.ShouldBe(marker, shape + " deleted the outside HEAD");
+            thrown.ShouldBeNull();
+            leasedPath.ShouldNotBeNull().ShouldNotBe(kept);
+            var row = pool.Ledger().QuarantinedDirectories.Where(entry => entry.IsOpen).ShouldHaveSingleItem();
+            row.Class.ShouldBe("filesystem");
+            row.Reason.ShouldBe("reset");
+            row.Path.ShouldBe(kept);
+        }
+        finally
+        {
+            RestoreWritable(outsideHead);
+            try
+            {
+                File.Delete(link);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
     private static string PlantReachableReflog(string slotPath)
     {
         var head = Git(slotPath, "rev-parse", "HEAD").Trim();
