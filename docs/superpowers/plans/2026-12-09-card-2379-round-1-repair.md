@@ -15,8 +15,9 @@ No positive controls are defined in the repair brief. Mutation owns control disc
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
-| CP-1 | Red | tests/Antiphon.Tests.Scripts -> bin-c2379-red-scripts/ | Scripts | `/*/*/(DesktopAppHostIngressTests)|(AppHostRestartTests)/*` | V-1, V-2, V-3 | DesktopAppHostIngressTests, AppHostRestartTests | 2 | 4 |
+| CP-1 | Red | tests/Antiphon.Tests.Scripts -> bin-c2379-red-scripts/ | Scripts | `/*/*/(DesktopAppHostIngressTests)\|(AppHostRestartTests)/*` | V-1, V-2, V-3 | DesktopAppHostIngressTests, AppHostRestartTests | 2 | 4 |
 | CP-2 | Red | tests/Antiphon.Tests -> bin-c2379-red-install/ | Scripts | `/*/*/AutostartInstallTests/*` | V-4 | AutostartInstallTests | 1 | 8 |
-| CP-3 | Green | tests/Antiphon.Tests.Scripts -> bin-c2379-green-scripts/ | Scripts | `/*/*/(DesktopAppHostIngressTests)|(AppHostRestartTests)|(DesktopAppHostClientLifetimeTests)/*` | V-1, V-2, V-3, V-5 | DesktopAppHostIngressTests, AppHostRestartTests, DesktopAppHostClientLifetimeTests | 3 | 4 |
-| CP-4 | Green | tests/Antiphon.Tests -> bin-c2379-green-install/ | Scripts | `/*/*/(AutostartInstallTests)|(AntiphonCliLauncherTests)/*` | V-4 | AutostartInstallTests, AntiphonCliLauncherTests | 2 | 8 |
-| CP-5 | Green | CP-4 | AppHost | `/*/*/(OperatorShutdownEndpointTests)|(PhoneHomeRestartResumeTests)/*` | R-1 | OperatorShutdownEndpointTests, PhoneHomeRestartResumeTests | 2 | 2 |
+| CP-3 | Green | tests/Antiphon.Tests.Scripts -> bin-c2379-green-scripts/ | Scripts | `/*/*/(DesktopAppHostIngressTests)\|(AppHostRestartTests)\|(DesktopAppHostClientLifetimeTests)\|(VerifyDevStackSmokeTests)\|(AppHostCommonTests)/*` | V-1, V-2, V-3, V-5 | DesktopAppHostIngressTests, AppHostRestartTests, DesktopAppHostClientLifetimeTests, VerifyDevStackSmokeTests, AppHostCommonTests | 5 | 4 |
+| CP-4 | Green | tests/Antiphon.Tests -> bin-c2379-green-install/ | Scripts | `/*/*/(AutostartInstallTests)\|(AppHostWatchdogTests)/*` | V-4 | AutostartInstallTests, AppHostWatchdogTests | 2 | 8 |
+| CP-5 | Green | CP-4 | AppHost | `/*/*/(OperatorShutdownEndpointTests)\|(PhoneHomeRestartResumeTests)/*` | R-1 | OperatorShutdownEndpointTests, PhoneHomeRestartResumeTests | 2 | 2 |
+| CP-6 | Green | CP-4 | Scripts | \x60/*/*/AntiphonCliLauncherTests/Registered_task_actions_run_the_cli_command_and_return_its_exit_code\x60 | V-4 | AntiphonCliLauncherTests.Registered_task_actions_run_the_cli_command_and_return_its_exit_code | 1 | 2 |
