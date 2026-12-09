@@ -304,6 +304,7 @@ public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
         var buildEnd = fixture.CaptureSource();
         if (built.Exit != 0)
             Console.WriteLine("C2378 build " + role + " exit " + built.Exit + "\n" + built.Stdout + built.Stderr);
+        var identityAfterBuild = CheckpointCrossShaParityFixture.RootIdentity(root);
         var runtimeDirectory = CheckpointCrossShaParityFixture.RuntimeDirectoryOf(root);
         var asBuilt = CheckpointCrossShaParityFixture.Snapshot(root);
         var runtime = CheckpointCrossShaParityFixture.RuntimeInventory(runtimeDirectory);
@@ -311,9 +312,15 @@ public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
         var (probe, cases, malformed) = fixture.Probe("probe-" + role, root, token);
         var probeEnd = fixture.CaptureSource();
         var postHost = CheckpointCrossShaParityFixture.Snapshot(root);
+        var identityAfterProbe = CheckpointCrossShaParityFixture.RootIdentity(root);
+        // The recorded identity is observed, never the caller's: a root that lost or replaced its reserved marker during
+        // the build or the probe is recorded as lost, which the lineage guard rejects.
+        var observed = identityAfterBuild == identity && identityAfterProbe == identity
+            ? identity
+            : CheckpointCrossShaParityFixture.LostIdentity(role, identityAfterBuild, identityAfterProbe);
         return new ParityLeg
         {
-            Role = role, ExpectedCommit = commit, Lineage = lineage, RootPath = root, RootIdentity = identity,
+            Role = role, ExpectedCommit = commit, Lineage = lineage, RootPath = root, RootIdentity = observed,
             RootEmptyBeforeBuild = emptyBefore, SeedObservedBeforeBuild = seedObserved,
             BuildStart = buildStart, BuildEnd = buildEnd, ProbeStart = probeStart, ProbeEnd = probeEnd,
             BuildExit = built.Exit, ProbeExit = probe.Exit, RuntimeDirectory = runtimeDirectory,

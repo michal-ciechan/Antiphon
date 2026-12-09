@@ -62,7 +62,7 @@ internal sealed record ParityLeg
     public required string ExpectedCommit { get; init; }
     public required string Lineage { get; init; }              // seed, continuation, fresh
     public required string RootPath { get; init; }
-    public required string RootIdentity { get; init; }         // fixture-planted root identity token
+    public required string RootIdentity { get; init; }         // reserved marker token observed after build and probe, else lost:...
     public required bool RootEmptyBeforeBuild { get; init; }
     public required bool SeedObservedBeforeBuild { get; init; }
     public required SourceObservation BuildStart { get; init; }
@@ -247,6 +247,9 @@ internal static class ParityComparator
     private static void LineageGuard(ParityLeg seed, ParityLeg candidate, ParityLeg reference, List<ParityMismatch> mismatches)
     {
         void Fail(string detail) => mismatches.Add(new(C2378Guard.IndependentOracle, detail));
+        foreach (var leg in new[] { seed, candidate, reference })
+            if (!CheckpointCrossShaParityFixture.IsReservedIdentity(leg.RootIdentity))
+                Fail(leg.Role + " root identity was not kept across its build and probe: " + leg.RootIdentity);
         if (reference.Lineage != "fresh" || !reference.RootEmptyBeforeBuild)
             Fail($"reference lineage={reference.Lineage} emptyBefore={reference.RootEmptyBeforeBuild}");
         if (reference.RootIdentity == candidate.RootIdentity || reference.RootIdentity == seed.RootIdentity)
@@ -501,6 +504,14 @@ internal sealed class CheckpointCrossShaParityFixture
         var path = Path.Combine(root, ".c2378-root-id");
         return File.Exists(path) ? File.ReadAllText(path) : null;
     }
+
+    /// <summary>A token <see cref="ReserveRoot"/> could have issued (32 lowercase hex); a lost identity never is.</summary>
+    public static bool IsReservedIdentity(string identity) =>
+        identity.Length == 32 && identity.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    /// <summary>The recorded identity of a root whose reserved marker went missing or changed during its leg.</summary>
+    public static string LostIdentity(string role, string? afterBuild, string? afterProbe) =>
+        "lost:" + role + ":build=" + (afterBuild ?? "missing") + ":probe=" + (afterProbe ?? "missing");
 
     public static IReadOnlyList<ParityFile> RuntimeInventory(string runtimeDirectory) =>
         Directory.Exists(runtimeDirectory)
