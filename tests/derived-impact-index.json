@@ -766,7 +766,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 413,
+      "classes": 412,
       "reason": "allowlist"
     },
     {
@@ -995,19 +995,19 @@
     },
     {
       "path": "Directory.Build.props",
-      "classes": 34,
+      "classes": 36,
       "reason": "allowlist"
     },
     {
       "path": "Directory.Build.targets",
-      "classes": 19,
+      "classes": 21,
       "reason": "allowlist"
     },
     {
       "path": "README.md",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "AgentContextContractTests",
         "AgentSessionServiceIntegrationTests",
@@ -1104,6 +1104,7 @@
         "ReviewApprovalRationaleTests",
         "ReviewCategorisationTests",
         "ReviewCodeOwnersTests",
+        "ReviewDependencyGraphTests",
         "ReviewEngineE2ETests",
         "ReviewEvidenceConsistencyTests",
         "ReviewEvidenceDeliveryTests",
@@ -2156,7 +2157,7 @@
     },
     {
       "path": "global.json",
-      "classes": 47,
+      "classes": 49,
       "reason": "allowlist"
     },
     {
@@ -3321,18 +3322,18 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 46,
+      "classes": 47,
       "reason": "cap",
-      "owed": 21,
+      "owed": 22,
       "first": [
+        "ReviewReviewerInstructionsTests",
         "ReviewSignInApiTests",
         "ReviewSourceConversionTests",
         "ReviewDryRunStatusParseTests",
         "ReviewGuardTests",
         "ReviewLiveGitHubTests",
         "ReviewOutboxNodeEffectsTests",
-        "ReviewParsedDataProducerTests",
-        "ReviewPromptPatchTests"
+        "ReviewParsedDataProducerTests"
       ],
       "owedClasses": [
         "CardGrillUpstreamWatchTests",
@@ -3349,6 +3350,7 @@
         "ReviewParsedDataProducerTests",
         "ReviewPolicyBundleEditTests",
         "ReviewPromptPatchTests",
+        "ReviewReviewerInstructionsTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
@@ -19941,21 +19943,22 @@
     },
     {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
-      "classes": 38,
+      "classes": 39,
       "reason": "cap",
-      "owed": 13,
+      "owed": 14,
       "first": [
+        "ReviewCheckLayersTests",
         "ReviewDryRunStatusParseTests",
         "ReviewFileConventionsTests",
         "ReviewFinalPromptTests",
         "ReviewLearnSelfLearningTests",
         "ReviewPackComparisonTests",
         "ReviewPromptNodeTests",
-        "ReviewBaseMovedScopeTests",
-        "ReviewContextPlanTests"
+        "ReviewBaseMovedScopeTests"
       ],
       "owedClasses": [
         "ReviewBaseMovedScopeTests",
+        "ReviewCheckLayersTests",
         "ReviewContextPlanTests",
         "ReviewDryRunStatusParseTests",
         "ReviewFileConventionsTests",
@@ -25324,7 +25327,6 @@
     {
       "path": "scripts/lib/rc-trusted-projects.json",
       "classes": [
-        "IncrementalSelectionSoundnessInvariantTests",
         "IncrementalSelectionSoundnessTests"
       ]
     },
@@ -28059,6 +28061,7 @@
         "ReviewCodeOwnersResolveTests",
         "ReviewContextPlanTests",
         "ReviewDeckKindsTests",
+        "ReviewDependencyGraphTests",
         "ReviewEndToEndApiTests",
         "ReviewEvalPinnedHeadTests",
         "ReviewExecutorApiTests",
@@ -28072,7 +28075,6 @@
         "ReviewPackDiffTests",
         "ReviewPollingApiTests",
         "ReviewReplyIntentsTests",
-        "ReviewReviewerInstructionsTests",
         "ReviewShippedChangesTests",
         "ReviewSizeTests",
         "ReviewThreadRulesTests",
@@ -29874,6 +29876,13 @@
       ]
     },
     {
+      "path": "server/Application/Review/NuGetSandboxRestore.cs",
+      "classes": [
+        "ReviewDependencyGraphTests",
+        "ReviewDependencyRestoreTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewApiTools.cs",
       "classes": [
         "ApiReviewAgentRunnerTests"
@@ -30019,6 +30028,13 @@
       "path": "server/Application/Review/ReviewDemoSeeder.cs",
       "classes": [
         "ReviewPackDispatchApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewDependencyGraph.cs",
+      "classes": [
+        "ReviewDependencyGraphTests",
+        "ReviewDependencyRestoreTests"
       ]
     },
     {
@@ -55874,10 +55890,10 @@
         "C2272HistoricalLocalEvalTests",
         "CardGrillUpstreamWatchTests",
         "ReviewCallCapWorkflowTests",
-        "ReviewCheckLayersTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewDelegationRunnerApiTests",
+        "ReviewDependencyGraphTests",
         "ReviewEndToEndApiTests",
         "ReviewFixVerifierTests",
         "ReviewGuardTests",
@@ -56202,12 +56218,6 @@
         "ImpactedClassesSelectorTests",
         "MergeHighRadiusSubsetTests",
         "ReleaseImpactEnvelopeTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/IncrementalSelectionSoundnessTests.cs",
-      "classes": [
-        "IncrementalSelectionSoundnessInvariantTests"
       ]
     },
     {
@@ -60597,7 +60607,6 @@
     {
       "path": "tests/rc-project-categories.json",
       "classes": [
-        "IncrementalSelectionSoundnessInvariantTests",
         "IncrementalSelectionSoundnessTests",
         "LiveLaneAttestationTests",
         "LiveLaneFingerprintTests",
