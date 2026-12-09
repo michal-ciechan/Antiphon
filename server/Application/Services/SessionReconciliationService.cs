@@ -499,7 +499,8 @@ public sealed class SessionReconciliationService
     /// <item><b>Failed</b> — RE-ADOPT, on positive evidence. This is the default because the case
     /// that created the pass was a healthy session wrongly declared dead.</item>
     /// <item><b>Stopped</b> — an auto-kill arm: an operator already expressed stop intent and
-    /// the kill evidently did not take, so retry it.</item>
+    /// the kill evidently did not take, so retry it for the generation that row still holds
+    /// (CARD-2144). A mismatch or a runner without <c>sessionGenerationV1</c> is skipped.</item>
     /// <item><b>Stopping</b> — the same stop intent, with a kill that threw or has not landed (CARD-0691
     /// D-4): once the row is older than <c>StoppingRetryAfterSeconds</c>, retry it the same way.</item>
     /// <item><b>Starting/Running</b> — pass 1's business; the DB and the runner agree the
@@ -521,6 +522,8 @@ public sealed class SessionReconciliationService
 
         var corrections = 0;
         var orphans = new List<Guid>();
+        // One capability read for this pass, and only if a kill candidate is selected.
+        var stopRetry = new StopRetryPass();
         foreach (var runnerSession in running)
         {
             if (!rows.TryGetValue(runnerSession.SessionId, out var row))
@@ -532,10 +535,11 @@ public sealed class SessionReconciliationService
             corrections += row.Status switch
             {
                 SessionStatus.Failed => await TryReAdoptAsync(row, runnerSession, now, ct),
-                SessionStatus.Stopped => await RetryFailedKillAsync(row, runnerSession, ct),
+                SessionStatus.Stopped => await RetryFailedKillAsync(row, runnerSession, now, stopRetry, ct),
                 // CARD-0691 D-4: a Stopping row is the same prior stop intent whose kill threw or did
-                // not take; after the retry window it gets the same re-issued kill.
-                SessionStatus.Stopping when StoppingRetryIsDue(row, now) => await RetryFailedKillAsync(row, runnerSession, ct),
+                // not take; after the retry window it gets the same generation-qualified retry.
+                SessionStatus.Stopping when StoppingRetryIsDue(row, now) =>
+                    await RetryFailedKillAsync(row, runnerSession, now, stopRetry, ct),
                 _ => 0,
             };
         }
@@ -933,23 +937,54 @@ public sealed class SessionReconciliationService
     /// <summary>
     /// The one arm that may end a process: the row says Stopped (or has said Stopping past the retry
     /// window, CARD-0691), so a stop was already asked for this session, and the kill evidently did
-    /// not take. Retrying that kill enacts a decision
-    /// that was already made — it never infers one.
+    /// not take. Retrying that kill enacts a decision that was already made — it never infers one.
+    /// CARD-2144: the retry posts <c>kill-generation</c> for the <c>StartedAt</c> snapshotted before
+    /// any runner call. A list or result generation that does not match, or a runner that does not
+    /// advertise <c>sessionGenerationV1</c>, is skipped and never falls back to an id kill.
     /// </summary>
     private bool StoppingRetryIsDue(AgentSession row, DateTime now) =>
         _settings.StoppingRetryAfterSeconds > 0
         && now - row.LastSeenAt > TimeSpan.FromSeconds(_settings.StoppingRetryAfterSeconds);
 
     private async Task<int> RetryFailedKillAsync(
-        AgentSession row, SessionRunnerSessionDto runnerSession, CancellationToken ct)
+        AgentSession row, SessionRunnerSessionDto runnerSession, DateTime now, StopRetryPass pass,
+        CancellationToken ct)
     {
+        var observedGeneration = row.StartedAt;
+
+        if (!await PassAdvertisesSessionGenerationAsync(pass, ct))
+        {
+            await ReportKillLegacyOnceAsync(row.Id, ct);
+            return 0;
+        }
+
+        if (runnerSession.AcceptedStartedAt is null
+            || !SessionGeneration.Equal(runnerSession.AcceptedStartedAt, observedGeneration))
+        {
+            await ReportKillSupersededOnceAsync(row.Id, ct);
+            return 0;
+        }
+
+        if (!await RecheckStopRetrySelectionAsync(row, observedGeneration, now, ct))
+        {
+            await ReportKillSupersededOnceAsync(row.Id, ct);
+            return 0;
+        }
+
         try
         {
-            await _runnerClient.KillAsync(row.Id, ct);
-            _logger.LogWarning(
-                "Reconciliation re-issued the kill for session {SessionId}: the DB says {Status} but the "
-                + "runner was still running it (pid {Pid})", row.Id, row.Status, Describe(runnerSession));
-            return 1;
+            var result = await _runnerClient.KillGenerationAsync(row.Id, observedGeneration, ct);
+            if ((result.Outcome is KillGenerationOutcomes.Killed or KillGenerationOutcomes.AlreadyExited)
+                && SessionGeneration.Equal(result.AcceptedStartedAt, observedGeneration))
+            {
+                _logger.LogWarning(
+                    "Reconciliation re-issued the kill for session {SessionId}: the DB says {Status} but the "
+                    + "runner was still running it (pid {Pid})", row.Id, row.Status, Describe(runnerSession));
+                return 1;
+            }
+
+            await ReportKillSupersededOnceAsync(row.Id, ct);
+            return 0;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -964,6 +999,105 @@ public sealed class SessionReconciliationService
                 ct);
             return 0;
         }
+    }
+
+    private async Task<bool> PassAdvertisesSessionGenerationAsync(StopRetryPass pass, CancellationToken ct)
+    {
+        if (pass.GenerationAdvertised is { } known)
+            return known;
+
+        bool advertised;
+        try
+        {
+            var capabilities = await _runnerClient.GetCapabilitiesAsync(ct);
+            var features = capabilities?.Features;
+            advertised = features is not null
+                && features.Contains(RunnerCapabilityFeatures.SessionGenerationV1, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex,
+                "Session generation capability read failed; the local stop retry is refused for this pass");
+            advertised = false;
+        }
+
+        pass.GenerationAdvertised = advertised;
+        return advertised;
+    }
+
+    /// <summary>
+    /// The row must still be the selected stop, at the same generation, before the runner call.
+    /// The transaction ends here so the row lock does not cover that call.
+    /// </summary>
+    private async Task<bool> RecheckStopRetrySelectionAsync(
+        AgentSession row, DateTime observedGeneration, DateTime now, CancellationToken ct)
+    {
+        try
+        {
+            await using var transaction = await _unitOfWork.BeginAsync(ct, joinExisting: false);
+            await LockAndReloadAsync(row, ct);
+            var stillSelected = row.Status switch
+            {
+                SessionStatus.Stopped => SessionGeneration.Equal(row.StartedAt, observedGeneration),
+                SessionStatus.Stopping => StoppingRetryIsDue(row, now)
+                    && SessionGeneration.Equal(row.StartedAt, observedGeneration),
+                _ => false,
+            };
+            await transaction.CommitAsync(ct);
+            return stillSelected;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex,
+                "Stop retry recheck failed for session {SessionId}; the kill is skipped", row.Id);
+            return false;
+        }
+    }
+
+    private async Task ReportKillSupersededOnceAsync(Guid sessionId, CancellationToken ct)
+    {
+        if (!_generationCompat.TryReportKillSuperseded(sessionId))
+            return;
+
+        _logger.LogWarning(
+            "Reconciliation skipped the stop retry for session {SessionId}: the observed generation no longer matches.",
+            sessionId);
+        await _alerts.RaiseAsync(
+            new AlertRaise(
+                AlertSeverity.Warning,
+                Source: "reconciler",
+                Title: "Stop retry skipped for a superseded generation",
+                Detail: $"Session {sessionId} was selected for a stop retry, but the listed or echoed generation "
+                    + "does not match the generation the failed stop observed. No kill was sent.",
+                DedupKey: $"reconciler:kill-superseded:{sessionId:D}",
+                SessionId: sessionId),
+            ct);
+    }
+
+    private async Task ReportKillLegacyOnceAsync(Guid sessionId, CancellationToken ct)
+    {
+        if (!_generationCompat.TryReportKillLegacy(sessionId))
+            return;
+
+        _logger.LogWarning(
+            "Reconciliation skipped the stop retry for session {SessionId}: the runner does not advertise sessionGenerationV1.",
+            sessionId);
+        await _alerts.RaiseAsync(
+            new AlertRaise(
+                AlertSeverity.Warning,
+                Source: "reconciler",
+                Title: "Stop retry refused without sessionGenerationV1",
+                Detail: $"Session {sessionId} was selected for a stop retry, but the runner did not advertise "
+                    + $"{RunnerCapabilityFeatures.SessionGenerationV1}. No kill was sent.",
+                DedupKey: $"reconciler:kill-legacy:{sessionId:D}",
+                SessionId: sessionId),
+            ct);
+    }
+
+    /// <summary>One capability answer for the kill candidates of a single local pass.</summary>
+    private sealed class StopRetryPass
+    {
+        public bool? GenerationAdvertised { get; set; }
     }
 
     private Task<Agent?> FindOwningAgentAsync(Guid sessionId, CancellationToken ct) =>

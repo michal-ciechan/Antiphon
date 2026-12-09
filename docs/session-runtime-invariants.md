@@ -1405,7 +1405,9 @@ isolates each item and reports errors after processing the remaining batch.
   retried as an unconditional kill. Re-adoption counts committed Failed-to-Running
   restorations (cap 3, restart-reset) and latches one Critical escalation on the first
   subsequent eligible mismatch. A new server refuses generation-bearing launch/attach
-  unless the runner advertises `sessionGenerationV1`.
+  unless the runner advertises `sessionGenerationV1`. The local stop retry sends
+  `kill-generation` with the snapshotted `StartedAt`, and a mismatch or a missing
+  `sessionGenerationV1` advertisement skips it and never posts `/sessions/{id}/kill`.
 
 - **Startup diagnostics do not relax readiness (CARD-0420).** The runner restores
   transcript claims, completes the existing Herdr pass (including Pending/terminal
