@@ -433,12 +433,19 @@ public class AgentTaskLandDeliveryE2ETests
         await f.ReleaseReviewReportAsync();
         if (cut == "enqueue-exception")
         {
-            await LandDeliveryFixture.UntilAsync(async () =>
+            try
             {
-                await using var db = f.CreateContext();
-                return await db.AgentTaskLandNotifications.AnyAsync(n => n.TaskId == f.ReviewTaskId
-                    && n.Kind == LandNotificationKind.TaskCompletion && n.EnqueueAttempts == 2 && n.QueueMessageId == null);
-            }, "two persisted review enqueue failures", 180);
+                await LandDeliveryFixture.UntilAsync(async () =>
+                {
+                    await using var db = f.CreateContext();
+                    return await db.AgentTaskLandNotifications.AnyAsync(n => n.TaskId == f.ReviewTaskId
+                        && n.Kind == LandNotificationKind.TaskCompletion && n.EnqueueAttempts == 2 && n.QueueMessageId == null);
+                }, "two persisted review enqueue failures", 180);
+            }
+            catch (TimeoutException ex)
+            {
+                throw await f.ReviewDeliveryTimeoutAsync(ex);
+            }
         }
         else if (cut != "idle-lost-wakeup")
         {
