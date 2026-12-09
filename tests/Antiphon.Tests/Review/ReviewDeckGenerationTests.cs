@@ -65,7 +65,8 @@ public sealed class ReviewDeckGenerationTests
         };
         ReviewDeckGeneration.Resolve(policy, null, "reviewer", null).Mode.ShouldBe("lazy");
         ReviewDeckGeneration.Resolve(policy, null, "summary-card", null).Mode.ShouldBe("auto");
-        ReviewDeckGeneration.Resolve(policy, null, "other", null).Mode.ShouldBe("auto");
+        // GitHub #219: a general auto writes only the reviewer deck; another kind without its own deck.kinds entry opens lazily.
+        ReviewDeckGeneration.Resolve(policy, null, "other", null).Mode.ShouldBe("lazy");
     }
 
     [Test]
