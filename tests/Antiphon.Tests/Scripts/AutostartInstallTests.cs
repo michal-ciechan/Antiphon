@@ -71,6 +71,9 @@ public sealed class AutostartInstallTests
             Checkout = checkout;
             Files.AddFile(Path.Combine(checkout, "docker-compose.dev.yml"), new MockFileData("services:\n  postgres:\n    image: postgres\n  redpanda:\n    image: redpanda\n"));
             if (entry) Files.AddFile(Path.Combine(checkout, "scripts", "antiphon.cmd"), new MockFileData("@echo off"));
+            Files.AddFile(Path.Combine(checkout, "scripts", "autostart-apphost.ps1"), new MockFileData(""));
+            Files.AddFile(Path.Combine(checkout, "scripts", "watchdog-apphost.ps1"), new MockFileData(""));
+            Files.AddFile(Path.Combine(checkout, "scripts", "lib", "antiphon-cli.ps1"), new MockFileData(""));
             Files.AddFile(Pwsh7, new MockFileData(""));
         }
 
@@ -97,6 +100,28 @@ public sealed class AutostartInstallTests
     // The hidden host exits with the entry's exit code (9: the entry never started).
     private static string Cli(string tail, string checkout = Root) =>
         Entry("antiphon.cmd", " " + tail, checkout);
+
+    [Test]
+    [Arguments("autostart-apphost.ps1")]
+    [Arguments("watchdog-apphost.ps1")]
+    [Arguments("lib/antiphon-cli.ps1")]
+    public void Missing_selected_launcher_or_helper_preserves_existing_tasks(string missing)
+    {
+        var world = new World();
+        world.Install().ShouldBe(0);
+        var installed = world.Tasks.Registered.ToArray();
+        world.Tasks.Calls.Clear();
+        world.Docker.Clear();
+        var path = Path.Combine([Root, "scripts", ..missing.Split('/')]);
+        world.Files.RemoveFile(path);
+
+        world.Install().ShouldBe(1);
+
+        world.Error.ToString().ShouldContain("Missing " + path);
+        world.Tasks.Calls.ShouldBeEmpty();
+        world.Tasks.Registered.ToArray().ShouldBe(installed);
+        world.Docker.ShouldBeEmpty();
+    }
 
     private static string Entry(string script, string tail = "", string checkout = Root) =>
         (script.EndsWith(".ps1", StringComparison.Ordinal) ? "-ExecutionPolicy Bypass " : "")
