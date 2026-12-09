@@ -232,15 +232,16 @@ public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
             var runtimeBefore = string.Join("|", CheckpointCrossShaParityFixture.RuntimeInventory(moveRoot).Select(f => f.Path));
             File.Move(nested, Path.Combine(moveRoot, "obj", "Parity.App\\c2378-moved.txt"));
             var afterMove = CheckpointCrossShaParityFixture.Snapshot(moveRoot);
-            string.Join("|", CheckpointCrossShaParityFixture.RuntimeInventory(moveRoot).Select(f => f.Path)).ShouldNotBe(runtimeBefore,
-                "inventory-separator: a literal backslash must survive the runtime inventory");
+            var runtimeAfter = string.Join("|", CheckpointCrossShaParityFixture.RuntimeInventory(moveRoot).Select(f => f.Path));
             var moved = knownGood with
             {
                 AsBuilt = knownGood.AsBuilt.Concat(beforeMove).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
                 PostHost = knownGood.PostHost.Concat(afterMove).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
             };
+            var separator = ParityComparator.Evaluate(seedA, moved, freshB, verdict);
+            separator.Status.ShouldBe(C2378Status.Held, "inventory-separator: a same-bytes move across a literal backslash must hold: " + separator.Describe());
             Control(C2378Guard.OutputOwnership, moved);
-            ParityComparator.Evaluate(seedA, moved, freshB, verdict).Status.ShouldBe(C2378Status.Held, "inventory-separator");
+            runtimeAfter.ShouldNotBe(runtimeBefore, "inventory-separator: a literal backslash must survive the runtime inventory");
         }
 
         // R-1 aggregate, after every isolated control has reached its own assertion.
