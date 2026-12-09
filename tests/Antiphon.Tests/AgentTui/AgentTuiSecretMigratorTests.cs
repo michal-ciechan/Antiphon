@@ -1,9 +1,11 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Agents.Tui;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.ApiKeys;
 using Antiphon.Tests.TestHelpers;
@@ -18,47 +20,85 @@ namespace Antiphon.Tests.AgentTui;
 [Category("Integration")]
 public sealed class AgentTuiSecretMigratorTests
 {
+    private static readonly IAgentTuiSecretProtector SecretProtector = new FixtureSecretProtector();
+    private static readonly FakeApiKeyProtector ApiKeyProtector = new();
+
     [Test]
     public async Task conversion_preserves_the_resolved_environment_and_creates_an_immutable_revision()
     {
-        const string canary = "sk-canary-migrator-0114";
-        var name = $"MIGRATOR_KEY_{Guid.NewGuid():N}";
-        await using var db = NewDb();
-        var profile = await AddManagedProfileAsync(db, name, canary);
-        // ManagedEnvironment first carries the persisted ordinary values, then overlays secrets.
-        var oldEnvironment = new Dictionary<string, string> { ["ORDINARY"] = "value", [name] = canary };
+        var legacyIdentity = AgentTuiConversionEvidence.Identity("legacy");
+        var envNameProjectIdentity = AgentTuiConversionEvidence.Identity("project-env-name");
+        var generatedNameProjectIdentity = AgentTuiConversionEvidence.Identity("project-generated-name");
+        const string name = "MIGRATOR_CREDENTIAL";
+        var ct = TestContext.Current!.Execution.CancellationToken;
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = NewDb(schema);
+        var (profile, legacyRevision, secret) = await AddManagedProfileAsync(db, name, legacyIdentity, ct);
+        var generatedName = $"tui-migrated-{secret.Id:N}";
+        var now = DateTime.UtcNow;
+        var project = new Project
+        {
+            Id = Guid.NewGuid(), Name = "Launch project", GitRepositoryUrl = "https://example.test/repo.git",
+            BaseBranch = "main", CreatedAt = now, UpdatedAt = now,
+        };
+        var board = new Board
+        {
+            Id = Guid.NewGuid(), ProjectId = project.Id, Name = "Launch board", CreatedAt = now, UpdatedAt = now,
+        };
+        var agent = new Agent
+        {
+            Id = Guid.NewGuid(), Name = "Launch agent", Slug = "conversion-launch-agent", BoardId = board.Id,
+            TuiProfileId = profile.Id, Kind = profile.Kind, WorkingDirectory = Path.GetTempPath(),
+            CreatedAt = now, UpdatedAt = now,
+        };
+        db.AddRange(project, board, agent,
+            ProjectKey(project.Id, name, envNameProjectIdentity),
+            ProjectKey(project.Id, generatedName, generatedNameProjectIdentity));
+        await db.SaveChangesAsync(ct);
 
-        var migrator = NewMigrator(db);
-        var result = await migrator.MigrateAsync(CancellationToken.None);
+        ResolvedAgentTuiLaunch before;
+        await using (var read = NewDb(schema))
+        {
+            agent = await read.Agents.SingleAsync(a => a.Id == agent.Id, ct);
+            var keys = NewKeyResolver(read);
+            (await keys.ResolveProjectIdAsync(agent.BoardId, ct)).ShouldBe(project.Id);
+            before = await NewLaunchResolver(read, keys).ResolveForAgentAsync(agent, new(Cols: 120, Rows: 30), ct);
+        }
+        before.ProfileRevisionId.ShouldBe(legacyRevision.Id);
+        (before.Spec.Env.TryGetValue(name, out var original) && string.Equals(original, legacyIdentity, StringComparison.Ordinal))
+            .ShouldBeTrue("legacy launch did not resolve the stored credential");
 
-        result.ProfilesConverted.ShouldBeGreaterThanOrEqualTo(1);
-        await using var verify = NewDb();
-        var migrated = await verify.AgentTuiProfiles.Include(p => p.ActiveRevision)
-            .SingleAsync(p => p.Id == profile.Id);
-        migrated.ActiveRevision!.AuthenticationMode.ShouldBe(AgentTuiAuthenticationMode.WrapperManaged);
-        migrated.ActiveRevision.SecretEnvironmentNamesJson.ShouldBe("[]");
-        migrated.ActiveRevision.RevisionNumber.ShouldBe(2);
-        (await verify.AgentTuiSecrets.AnyAsync(secret => secret.ProfileId == profile.Id)).ShouldBeFalse();
-        (await verify.AgentTuiProfileRevisions.CountAsync(revision => revision.ProfileId == profile.Id)).ShouldBe(2);
+        var result = await NewMigrator(db).MigrateAsync(ct);
 
-        var storedEnvironment = JsonSerializer.Deserialize<Dictionary<string, string>>(
-            migrated.ActiveRevision.NonSecretEnvironmentJson)!;
-        storedEnvironment[name].ShouldBe($"{{{{key:{name}}}}}");
-        var resolved = await new ApiKeyEnvResolver(
-            new Antiphon.Server.Infrastructure.Data.ApiKeyEnvironmentReader(verify), new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance)
-            .ResolveAsync(storedEnvironment, null, "migration parity", CancellationToken.None);
-
-        // This is the migration gate: process environments are byte-identical before and after.
-        Encoding.UTF8.GetBytes(JsonSerializer.Serialize(resolved))
-            .ShouldBe(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(oldEnvironment)));
-        (await verify.ApiKeys.SingleAsync(key => key.Name == name)).Ciphertext.ShouldNotContain(canary);
+        result.ShouldBe(new AgentTuiSecretMigrationResult(1, 0));
+        await using var verify = NewDb(schema);
+        var migrated = await verify.AgentTuiProfiles.Include(p => p.ActiveRevision).SingleAsync(p => p.Id == profile.Id, ct);
+        var active = migrated.ActiveRevision!;
+        active.AuthenticationMode.ShouldBe(AgentTuiAuthenticationMode.WrapperManaged);
+        active.RevisionNumber.ShouldBe(2);
+        var after = await NewLaunchResolver(verify, NewKeyResolver(verify))
+            .ResolveForAgentAsync(agent, new(Cols: 120, Rows: 30), ct);
+        after.ProfileRevisionId.ShouldBe(active.Id);
+        after.Spec.Env.ContainsKey(name).ShouldBeTrue("wrapper launch lost the credential environment slot");
+        var resolved = after.Spec.Env[name];
+        var failure = string.Equals(resolved, envNameProjectIdentity, StringComparison.Ordinal)
+            ? "project launch credential changed during conversion: original env-name project key selected"
+            : "project launch credential changed during conversion: unexpected identity selected";
+        string.Equals(resolved, original, StringComparison.Ordinal).ShouldBeTrue(failure);
     }
 
     private static AgentTuiSecretMigrator NewMigrator(AppDbContext db) => new(
-        new AgentTuiSecretMigrationStore(db), new EfUnitOfWork(db), new FakeSecretProtector(), new FakeApiKeyProtector(),
+        new AgentTuiSecretMigrationStore(db), new EfUnitOfWork(db), SecretProtector, ApiKeyProtector,
         NullLogger<AgentTuiSecretMigrator>.Instance);
 
-    private static async Task<AgentTuiProfile> AddManagedProfileAsync(AppDbContext db, string name, string value)
+    private static ApiKeyEnvResolver NewKeyResolver(AppDbContext db) => new(
+        new ApiKeyEnvironmentReader(db), ApiKeyProtector, NullLogger<ApiKeyEnvResolver>.Instance);
+
+    private static AgentTuiLaunchResolver NewLaunchResolver(AppDbContext db, ApiKeyEnvResolver keys) => new(
+        new AgentTuiProfileReader(db), SecretProtector, new AgentTuiMetrics(), new AgentTuiRunnerCatalog(), keys);
+
+    private static async Task<(AgentTuiProfile Profile, AgentTuiProfileRevision Revision, AgentTuiSecret Secret)>
+        AddManagedProfileAsync(AppDbContext db, string name, string value, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
         var profile = new AgentTuiProfile
@@ -67,31 +107,53 @@ public sealed class AgentTuiSecretMigratorTests
             IsEnabled = true, Source = AgentTuiProfileSource.Operator, CreatedAt = now, UpdatedAt = now,
         };
         db.AgentTuiProfiles.Add(profile);
-        await db.SaveChangesAsync();
+        await db.SaveChangesAsync(ct);
         var revision = new AgentTuiProfileRevision
         {
             Id = Guid.NewGuid(), ProfileId = profile.Id, RevisionNumber = 1, Executable = "runner",
+            ArgumentsJson = """["--fixture"]""", WorkingDirectory = Path.GetTempPath(),
             AuthenticationMode = AgentTuiAuthenticationMode.ManagedEnvironment,
-            NonSecretEnvironmentJson = JsonSerializer.Serialize(new Dictionary<string, string> { ["ORDINARY"] = "value" }),
+            NonSecretEnvironmentJson = """{"ORDINARY":"value"}""",
             SecretEnvironmentNamesJson = JsonSerializer.Serialize(new[] { name }), CreatedAt = now,
         };
+        var secret = CreateSecret(profile.Id, name, value);
         profile.ActiveRevisionId = revision.Id;
-        db.AgentTuiProfileRevisions.Add(revision);
-        db.AgentTuiSecrets.Add(new AgentTuiSecret
-        {
-            Id = Guid.NewGuid(), ProfileId = profile.Id, Name = name,
-            Ciphertext = new FakeSecretProtector().Protect(profile.Id, name, value), ProtectionVersion = "v1",
-            CreatedAt = now, UpdatedAt = now,
-        });
-        await db.SaveChangesAsync();
-        return profile;
+        db.AddRange(revision, secret);
+        await db.SaveChangesAsync(ct);
+        return (profile, revision, secret);
     }
 
-    private static AppDbContext NewDb() => new(TestDbFixture.CreateDbContextOptions());
-
-    private sealed class FakeSecretProtector : IAgentTuiSecretProtector
+    private static ApiKey ProjectKey(Guid projectId, string name, string value)
     {
-        public string Protect(Guid profileId, string environmentName, string plaintext) => Convert.ToBase64String(Encoding.UTF8.GetBytes(plaintext));
-        public string Unprotect(Guid profileId, string environmentName, string protectedValue) => Encoding.UTF8.GetString(Convert.FromBase64String(protectedValue));
+        var id = Guid.NewGuid();
+        return new ApiKey
+        {
+            Id = id, Name = name, ProjectId = projectId, Ciphertext = ApiKeyProtector.Protect(id, value),
+            ProtectionVersion = "v1", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+        };
+    }
+
+    private static AgentTuiSecret CreateSecret(Guid profileId, string name, string value) => new()
+    {
+        Id = Guid.NewGuid(), ProfileId = profileId, Name = name,
+        Ciphertext = SecretProtector.Protect(profileId, name, value), ProtectionVersion = "v1",
+        CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+    };
+
+    private static AppDbContext NewDb(IsolatedTestSchema schema) =>
+        new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+
+    internal sealed class FixtureSecretProtector : IAgentTuiSecretProtector
+    {
+        public string Protect(Guid profileId, string environmentName, string plaintext) =>
+            $"{profileId:N}:{environmentName}:{Convert.ToBase64String(Encoding.UTF8.GetBytes(plaintext))}";
+
+        public string Unprotect(Guid profileId, string environmentName, string protectedValue)
+        {
+            var prefix = $"{profileId:N}:{environmentName}:";
+            if (!protectedValue.StartsWith(prefix, StringComparison.Ordinal))
+                throw new CryptographicException(AgentTuiConversionEvidence.Identity("unreadable"));
+            return Encoding.UTF8.GetString(Convert.FromBase64String(protectedValue[prefix.Length..]));
+        }
     }
 }
