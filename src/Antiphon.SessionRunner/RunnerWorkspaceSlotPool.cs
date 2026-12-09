@@ -668,11 +668,19 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     // A readable non-writable regular file is removed so this uid recreates it. A missing, linked,
     // unreadable or writable logs/HEAD stays: reflog show can exit 0 without the bytes UnpushedAsync kept.
+    // logs itself must be a real directory, and the resolved logs/HEAD must stay inside it. unlink follows
+    // an intermediate symlink and would delete another directory's HEAD.
     private static void UnlinkUnwritableHeadReflog(string adminDir)
     {
-        var path = adminDir + "/logs/HEAD";
+        var logs = adminDir + "/logs";
+        var path = logs + "/HEAD";
         try
         {
+            if (IsLink(logs) || !Directory.Exists(logs))
+                return;
+            if (RunnerWorkspaceService.TryResolveFinal(path) is not { } resolved
+                || !RunnerWorkspaceService.IsInside(resolved, logs))
+                return;
             if (!File.Exists(path) || IsLink(path) || Directory.Exists(path))
                 return;
             using (var read = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
