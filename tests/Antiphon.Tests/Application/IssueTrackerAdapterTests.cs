@@ -83,6 +83,41 @@ public class IssueTrackerAdapterTests
     }
 
     [Test]
+    public async Task GitHub_refuses_http_before_sending_a_stored_credential()
+    {
+        const string credential = "fake-stored-github-credential";
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = Json("[]")
+        });
+        using var client = new HttpClient(handler);
+        var tracker = new GitHubIssuesTracker(client);
+        var config = NewConfig(TrackerKind.GitHubIssues) with
+        {
+            BaseUrl = "http://tracker.test",
+            Repository = "acme/app",
+            ActiveStates = ["open"],
+            TokenKeyName = "github-import",
+            ResolvedToken = credential
+        };
+
+        InvalidOperationException? refusal = null;
+        try
+        {
+            await tracker.FetchCandidatesAsync(config, CancellationToken.None);
+        }
+        catch (InvalidOperationException error)
+        {
+            refusal = error;
+        }
+
+        handler.Requests.Count.ShouldBe(0);
+        refusal.ShouldNotBeNull();
+        refusal.Message.ShouldContain("HTTPS");
+        refusal.Message.Contains(credential, StringComparison.Ordinal).ShouldBeFalse();
+    }
+
+    [Test]
     public async Task LinearTracker_blockers_derived_from_inverse_blocks()
     {
         var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)

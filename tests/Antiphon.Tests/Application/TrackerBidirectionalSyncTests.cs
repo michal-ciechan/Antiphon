@@ -1,4 +1,6 @@
+using System.Data.Common;
 using System.Net;
+using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -104,6 +106,65 @@ public class TrackerBidirectionalSyncTests
                 r.Card.BoardId == first.Board.Id && r.ExternalId == "acme/app#11", ct)).ShouldBeTrue();
             (await verify.ExternalIssueRefs.AnyAsync(r =>
                 r.Card.BoardId == second.Board.Id && r.ExternalId == "acme/app#21", ct)).ShouldBeTrue();
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    public async Task Scheduled_import_assigns_one_owner_to_a_shared_issue_and_commits_the_sibling()
+    {
+        await using var db = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        var ct = CancellationToken.None;
+        try
+        {
+            const string keyName = "tracker-import-test";
+            const string sharedIssue = "acme/app#30";
+            const string siblingIssue = "acme/sibling#31";
+            var first = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            var second = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            var sibling = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            first.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(syncOutCreate: false, tokenKey: keyName);
+            second.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(syncOutCreate: false, tokenKey: keyName);
+            sibling.Board.WorkflowDefinitions.Single().Content = WorkflowYaml(syncOutCreate: false,
+                tokenKey: keyName, repository: "acme/sibling");
+            AddStoredKey(db, first, keyName, "fake-first-project", clock);
+            AddStoredKey(db, second, keyName, "fake-second-project", clock);
+            AddStoredKey(db, sibling, keyName, "fake-sibling-project", clock);
+            await db.SaveChangesAsync(ct);
+
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                ReadCandidates = config => (config.Repository, config.ResolvedToken) switch
+                {
+                    ("acme/app", "fake-first-project" or "fake-second-project") =>
+                        [Issue(sharedIssue, "open", "Shared private issue", "Body", [])],
+                    ("acme/sibling", "fake-sibling-project") =>
+                        [Issue(siblingIssue, "open", "Unrelated issue", "Body", [])],
+                    _ => []
+                }
+            };
+            var tokens = new TrackerTokenResolver(
+                db, new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
+            var importer = new ExternalTrackerSyncService(db, [fake], new MockEventBus(),
+                NullLogger<ExternalTrackerSyncService>.Instance, tokenResolver: tokens);
+
+            (await importer.SyncAsync(clock.GetUtcNow().UtcDateTime, ct)).ShouldBe(3);
+
+            await using var verify = CreateContext();
+            var owners = await verify.ExternalIssueRefs
+                .Where(r => r.TrackerKind == TrackerKind.GitHubIssues
+                    && (r.ExternalId == sharedIssue || r.ExternalId == siblingIssue))
+                .ToDictionaryAsync(r => r.ExternalId, r => r.Card.BoardId, ct);
+            owners.Count.ShouldBe(2);
+            new[] { first.Board.Id, second.Board.Id }.ShouldContain(owners[sharedIssue]);
+            owners[siblingIssue].ShouldBe(sibling.Board.Id);
+            (await verify.Cards.CountAsync(c => c.BoardId == first.Board.Id || c.BoardId == second.Board.Id, ct))
+                .ShouldBe(1);
         }
         finally
         {
@@ -338,6 +399,79 @@ public class TrackerBidirectionalSyncTests
         finally
         {
             await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    public async Task Explicit_import_discards_candidates_when_stale_reference_query_fails()
+    {
+        var fault = new StaleReferenceReadFault();
+        var options = new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions())
+            .AddInterceptors(fault).Options;
+        await using var db = new AppDbContext(options);
+        var tempRoot = NewTempRoot();
+        var clock = EchoClock();
+        var ct = CancellationToken.None;
+        try
+        {
+            var first = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            var second = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false);
+            first.Board.WorkflowDefinitions.Single().Content =
+                WorkflowYaml(syncOutCreate: false, repository: "acme/first");
+            second.Board.WorkflowDefinitions.Single().Content =
+                WorkflowYaml(syncOutCreate: false, repository: "acme/second");
+            await db.SaveChangesAsync(ct);
+
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                ReadCandidates = config => [Issue($"{config.Repository}#42", "open", "Candidate", "Body", [])]
+            };
+            var events = new MockEventBus();
+            var run = await NewSut(db, fake, clock, eventBus: events).RunAsync(boardId: null, ct);
+
+            fault.FailedBoardId.ShouldNotBeNull();
+            var failed = run.Boards.Single(board => board.BoardId == fault.FailedBoardId);
+            var healthy = run.Boards.Single(board => board.BoardId != fault.FailedBoardId);
+            failed.Error.ShouldNotBeNullOrWhiteSpace();
+            failed.IssuesPulled.ShouldBe(0);
+            healthy.Error.ShouldBeNull();
+            healthy.IssuesPulled.ShouldBe(1);
+
+            await using var verify = CreateContext();
+            (await verify.Cards.AnyAsync(c => c.BoardId == failed.BoardId, ct)).ShouldBeFalse();
+            (await verify.ExternalIssueRefs.CountAsync(r => r.Card.BoardId == healthy.BoardId, ct)).ShouldBe(1);
+            var changedBoards = events.PublishedEvents
+                .Where(e => e.EventName == "BoardChanged")
+                .Select(e => JsonSerializer.SerializeToElement(e.Payload).GetProperty("boardId").GetGuid())
+                .Distinct();
+            changedBoards.ShouldBe([healthy.BoardId]);
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    private sealed class StaleReferenceReadFault : DbCommandInterceptor
+    {
+        public Guid? FailedBoardId { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            // The first issue-ref read after its candidate is staged is the stale-reference query.
+            // Fail that read for whichever board PostgreSQL returned first.
+            if (FailedBoardId is null && eventData.CommandSource == CommandSource.LinqQuery
+                && command.CommandText.Contains("\"ExternalIssueRefs\"", StringComparison.Ordinal)
+                && eventData.Context!.ChangeTracker.Entries<ExternalIssueRef>()
+                    .FirstOrDefault(entry => entry.State == EntityState.Added) is { } pending)
+            {
+                FailedBoardId = pending.Entity.Card.BoardId;
+                throw new InvalidOperationException("Simulated stale-reference database read failure.");
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
 
@@ -1869,9 +2003,10 @@ public class TrackerBidirectionalSyncTests
         AppDbContext db,
         FakeBidirectionalTracker fake,
         TimeProvider clock,
-        ILogger<TrackerCardStatePushService>? pushLogger = null)
+        ILogger<TrackerCardStatePushService>? pushLogger = null,
+        MockEventBus? eventBus = null)
     {
-        var eventBus = new MockEventBus();
+        eventBus ??= new MockEventBus();
         var tokens = new TrackerTokenResolver(
             db, new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
         var readSync = new ExternalTrackerSyncService(
