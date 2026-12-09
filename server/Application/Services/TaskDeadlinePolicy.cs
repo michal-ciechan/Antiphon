@@ -24,7 +24,9 @@ namespace Antiphon.Server.Application.Services;
 ///
 /// <para><b>Two clocks, and the tighter one wins.</b> The hard ceiling
 /// (<c>RolePolicyEntry.TimeoutMinutes</c>, 240) is wall-clock from <c>DispatchedAt</c> and applies
-/// whatever the session is doing. The phase deadline (20 min model wait / 90 min local execution)
+/// whatever the session is doing. A Review round 2 or 3 with a prior Found or Clean verdict uses
+/// <c>RolePolicyEntry.ShortTimeoutMinutes</c> (60, source <c>shortReview</c>) in that place when
+/// create passed no ceiling; the role <c>TimeoutMinutes</c> stays 240. The phase deadline (20 min model wait / 90 min local execution)
 /// is a TIGHTENING of it, not a replacement: it only ever applies while the session is mid-turn,
 /// which is precisely the case <see cref="AttentionKind.PastExpectedIdle"/> declines by
 /// construction ("a session that is mid-turn is never listed for being slow"). The two conditions

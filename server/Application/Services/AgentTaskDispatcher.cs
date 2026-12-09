@@ -4091,7 +4091,10 @@ public sealed partial class AgentTaskDispatcher
     /// about: it was declared, defaulted to 60, and read NOWHERE, so a task that got its brief and
     /// then ran forever had no deadline at all. 240 rather than the shipped 60 because 5 of 247
     /// successful tasks (2.0%) ran past 60 minutes and the longest ran 2 732 — enabling the old
-    /// default would have killed real work on day one.</item>
+    /// default would have killed real work on day one. A Review round 2 or 3 with a prior Found or
+    /// Clean verdict uses <c>RolePolicyEntry.ShortTimeoutMinutes</c> (60, source <c>shortReview</c>)
+    /// instead, and only when create passed no ceiling. The 240 role value stays the full-review
+    /// ceiling.</item>
     /// <item><b>The phase-aware deadline</b> — 20 minutes waiting on the model, 90 running a local
     /// tool, and only while the session is MID-TURN. A tightening of the ceiling, not a
     /// replacement.</item>
@@ -6635,7 +6638,7 @@ public sealed partial class AgentTaskDispatcher
                 return await FinishParallelHoldAsync(claimed, ct);
             claimed.Status = AgentTaskStatus.Dispatched;
             claimed.DispatchedAt = now;
-            CeilingHoldFacts.Resolve(claimed, _settings);
+            await ResolveCeilingAsync(claimed, ct);
             claimed.ConcurrencyToken = Guid.NewGuid();
             ArmFirstCheck(claimed, now);
 
@@ -7123,7 +7126,7 @@ public sealed partial class AgentTaskDispatcher
 
         task.AgentSessionId = session.Id;
         task.DispatchedAt = now;
-        CeilingHoldFacts.Resolve(task, _settings);
+        await ResolveCeilingAsync(task, ct);
         task.BootWedgeRelaunchCount++;
         task.ConcurrencyToken = Guid.NewGuid();
         agent.PersistentSessionId = session.Id.ToString("D");
@@ -9215,7 +9218,7 @@ public sealed partial class AgentTaskDispatcher
             return await FinishParallelReuseAsync(claimed, ct);
         claimed.Status = AgentTaskStatus.Dispatched;
         claimed.DispatchedAt = now;
-            CeilingHoldFacts.Resolve(claimed, _settings);
+            await ResolveCeilingAsync(claimed, ct);
         claimed.ConcurrencyToken = Guid.NewGuid();
         ArmFirstCheck(claimed, now);
 
@@ -9474,7 +9477,7 @@ public sealed partial class AgentTaskDispatcher
         }
         claimed.Status = AgentTaskStatus.Dispatched;
         claimed.DispatchedAt = now;
-            CeilingHoldFacts.Resolve(claimed, _settings);
+            await ResolveCeilingAsync(claimed, ct);
         claimed.ConcurrencyToken = Guid.NewGuid();
         ArmFirstCheck(claimed, now);
 

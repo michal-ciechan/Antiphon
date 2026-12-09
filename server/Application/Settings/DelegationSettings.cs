@@ -410,7 +410,7 @@ public sealed class DelegationSettings
         // Low executes a bound pack. EscalateTo is the manual ladder only;
         // EscalateAfterMinutes stays unset so timed auto-escalation stays disarmed.
         ["Mutation"] = new() { Level = AgentModelLevel.Low, EscalateTo = AgentModelLevel.High, RecommendedInFlight = 1 },
-        ["Review"] = new() { Level = AgentModelLevel.Frontier, RecommendedInFlight = 2 },
+        ["Review"] = new() { Level = AgentModelLevel.Frontier, RecommendedInFlight = 2, ShortTimeoutMinutes = 60 },
         // EscalateTo stays for the manual ladder (/escalate); EscalateAfterMinutes is deliberately
         // unset — the auto-trigger is disarmed by default (CARD-0158). Same pattern as Test below.
         ["Debug"] = new() { Level = AgentModelLevel.High, EscalateTo = AgentModelLevel.Frontier, RecommendedInFlight = 1 },
@@ -1231,8 +1231,22 @@ public sealed class DelegationSettings
         /// is ~3x the measured p99 of 88.6 minutes: high enough that crossing it is evidence of a
         /// stall rather than of a big job, low enough that nothing sits open for two days
         /// unnoticed.</para>
+        ///
+        /// <para><b>CARD-2149 short mode is not this field.</b> A Review whose goal declares round 2
+        /// or 3, and whose card already has a prior Found or Clean verdict, resolves
+        /// <see cref="ShortTimeoutMinutes"/> (60, source <c>shortReview</c>) when create passed no
+        /// ceiling. This 240 value stays the full-review ceiling. Do not set it to 60: that global
+        /// default killed real Succeeded work.</para>
         /// </summary>
         public int TimeoutMinutes { get; set; } = 240;
+
+        /// <summary>
+        /// CARD-2149. Review rounds 2 and 3 with a prior Found or Clean verdict resolve this ceiling
+        /// (source <c>shortReview</c>) when create passed no <c>ceilingMinutes</c>. Zero, the shipped
+        /// value on every role except Review, keeps <see cref="TimeoutMinutes"/>. An overlay that
+        /// omits the property stays on the role ceiling.
+        /// </summary>
+        public int ShortTimeoutMinutes { get; set; }
 
         /// <summary>
         /// Which agent program this role's tasks run on. UNSET everywhere on purpose (CARD-0084 S2):
