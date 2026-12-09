@@ -172,7 +172,7 @@ namespace Antiphon.LiveLane
         /// were resealed.
         /// RC 25 reseals the policy hash after excluding the six explicit CARD-2368 native companion methods from Full.
         /// </summary>
-        public const string Pinned = "44beb5baae410744fda53b96365183fb63900ad1dd9980e8c911069c12561d31";
+        public const string Pinned = "fc387d539653bc0722a9066188b3147ccef38bd28111dc231151846c17992983";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";
