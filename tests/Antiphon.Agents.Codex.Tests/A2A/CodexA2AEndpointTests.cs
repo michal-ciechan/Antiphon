@@ -224,7 +224,7 @@ public class CodexA2AEndpointTests
     {
         await using var host = await Host.StartAsync();
         var card = await new A2ACardResolver(host.BaseAddress, host.Http).GetAgentCardAsync();
-        card.Name.ShouldBe("Antiphon SessionRunner (Codex)");
+        card.Name.ShouldBe("Antiphon SessionRunner");
         card.SupportedInterfaces.Single().Url.ShouldEndWith("/a2a");
         card.Skills.Single().Id.ShouldBe("codex");
     }
@@ -265,14 +265,14 @@ public class CodexA2AEndpointTests
     internal sealed class FakeLauncher : ICodexTurnLauncher
     {
         private readonly ConcurrentQueue<FakeTurn> _turns = new();
-        public ConcurrentQueue<CodexTurnStartInfo> Starts { get; } = new();
+        public ConcurrentQueue<HeadlessTurnStartInfo> Starts { get; } = new();
 
         public void Script(params FakeTurn[] turns)
         {
             foreach (var turn in turns) _turns.Enqueue(turn);
         }
 
-        public ICodexTurnProcess Start(CodexTurnStartInfo info)
+        public IHeadlessTurnProcess Start(HeadlessTurnStartInfo info)
         {
             Starts.Enqueue(info);
             if (!_turns.TryDequeue(out var turn)) throw new InvalidOperationException("No scripted turn left.");
@@ -280,7 +280,7 @@ public class CodexA2AEndpointTests
         }
     }
 
-    private sealed class FakeProcess : ICodexTurnProcess
+    private sealed class FakeProcess : IHeadlessTurnProcess
     {
         private readonly FakeTurn _turn;
         private readonly Channel<string> _lines = Channel.CreateUnbounded<string>();
@@ -362,6 +362,9 @@ public class CodexA2AEndpointTests
                 ["SessionRunner:A2A:Enabled"] = "true",
                 ["SessionRunner:A2A:WorkspaceRoot"] = root.FullName,
                 ["SessionRunner:A2A:PublicUrl"] = "http://127.0.0.1",
+                // This suite drives Codex alone; Grok and the agent choice are pinned in GrokA2AEndpointTests.
+                ["SessionRunner:A2A:Agents"] = "codex",
+                ["SessionRunner:A2A:DefaultAgent"] = "codex",
             };
             foreach (var (key, value) in extra ?? []) settings[key] = value;
             builder.Configuration.AddInMemoryCollection(settings);

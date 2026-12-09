@@ -1005,9 +1005,9 @@
     },
     {
       "path": "README.md",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "AgentContextContractTests",
         "AgentSessionServiceIntegrationTests",
@@ -1070,6 +1070,7 @@
         "GitDiffSpikeTests",
         "GitServiceTests",
         "GrillUpstreamPinTests",
+        "GrokA2AEndpointTests",
         "GrokRealCliStubProxyCanaryTests",
         "GrokRulesCompactionAcceptanceTests",
         "GrokRulesDispatchAcceptanceTests",
@@ -10194,9 +10195,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 552,
+      "classes": 553,
       "reason": "cap",
-      "owed": 527,
+      "owed": 528,
       "first": [
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskLandMonitoringTests",
@@ -10463,6 +10464,7 @@
         "ExpectationSnapshotTests",
         "FileSystemEvidenceRetentionTests",
         "GhostSeatReleaseTests",
+        "GrokA2AEndpointTests",
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
         "GrokDeliveryShapeTests",
@@ -48254,24 +48256,34 @@
     {
       "path": "src/Antiphon.SessionRunner.Codex/A2A/CodexA2AAgent.cs",
       "classes": [
-        "CodexA2AEndpointTests"
+        "CodexA2AEndpointTests",
+        "GrokA2AEndpointTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner.Codex/A2A/CodexExecEvents.cs",
       "classes": [
-        "CodexExecUnitTests",
-        "HerdrPaneDisposalIdentityTests",
-        "LinuxServerRestartTests",
-        "TranscriptSinceClientTests"
+        "CodexExecUnitTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner.Codex/A2A/CodexTurnRunner.cs",
       "classes": [
-        "CodexA2AEndpointTests",
         "CodexExecUnitTests",
         "CodexRunnerBoundaryGuardTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/A2A/HeadlessA2AAgent.cs",
+      "classes": [
+        "GrokA2AEndpointTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Codex/A2A/HeadlessTurnProcess.cs",
+      "classes": [
+        "CodexA2AEndpointTests",
+        "GrokA2AEndpointTests"
       ]
     },
     {
@@ -48283,7 +48295,8 @@
     {
       "path": "src/Antiphon.SessionRunner.Codex/A2A/RunnerA2ASettings.cs",
       "classes": [
-        "CodexExecUnitTests"
+        "CodexExecUnitTests",
+        "GrokA2AUnitTests"
       ]
     },
     {
@@ -49431,8 +49444,31 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner/GrokA2A/GrokA2AAgent.cs",
+      "classes": [
+        "GrokA2AEndpointTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/GrokA2A/GrokStreamEvents.cs",
+      "classes": [
+        "GrokA2AUnitTests",
+        "LandGraphEvaluationTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/GrokA2A/GrokTurnRunner.cs",
+      "classes": [
+        "CodexA2AEndpointTests",
+        "GrokA2AEndpointTests",
+        "GrokA2AUnitTests",
+        "NightlyWatchdogCoreTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner/GrokAuthProbe.cs",
       "classes": [
+        "GrokA2AUnitTests",
         "GrokAuthProbeTests"
       ]
     },
@@ -51926,6 +51962,13 @@
       "path": "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.SessionRunner.Tests/A2A/GrokA2ATestFakes.cs",
+      "classes": [
+        "GrokA2AEndpointTests",
+        "GrokA2AUnitTests"
       ]
     },
     {

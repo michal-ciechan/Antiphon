@@ -18,18 +18,26 @@ public static class RunnerA2ARegistration
         _ = settings.ReadBearerToken();
         services.AddSingleton(Options.Create(settings));
         services.AddSingleton(settings);
-        services.AddSingleton<ICodexTurnLauncher, ProcessCodexTurnLauncher>();
-        // Registered before AddA2AAgent, whose TryAdd then keeps this handler. The agent is one singleton, reachable both
+        services.AddSingleton<RunnerA2ATurnSlots>();
+        if (settings.Serves(RunnerA2ASettings.CodexAgent))
+        {
+            services.AddSingleton<ICodexTurnLauncher, ProcessCodexTurnLauncher>();
+            services.AddSingleton<CodexA2AAgent>();
+            services.AddSingleton<IRunnerA2AAgent>(sp => sp.GetRequiredService<CodexA2AAgent>());
+        }
+        // The Grok agent lives in the runner (it reuses the runner's GrokAuthProbe); the runner's AddGrokA2A registers it
+        // as another IRunnerA2AAgent.
+        // Registered before AddA2AAgent, whose TryAdd then keeps this handler. The router is one singleton, reachable both
         // as the SDK's IAgentHandler and by the handler's cancel path.
-        services.AddSingleton<CodexA2AAgent>();
-        services.AddSingleton<IA2ARequestHandler>(sp => new CodexA2ARequestHandler(
-            sp.GetRequiredService<CodexA2AAgent>(), sp.GetRequiredService<ITaskStore>(),
+        services.AddSingleton<RunnerA2AAgent>();
+        services.AddSingleton<IA2ARequestHandler>(sp => new RunnerA2ARequestHandler(
+            sp.GetRequiredService<RunnerA2AAgent>(), sp.GetRequiredService<ITaskStore>(),
             sp.GetRequiredService<ChannelEventNotifier>(), sp.GetRequiredService<ILogger<A2AServer>>(),
             sp.GetRequiredService<A2AServerOptions>(), sp.GetRequiredService<AgentCard>(),
             sp.GetRequiredService<IPushNotificationStore>(), sp.GetRequiredService<IPushNotificationUrlValidator>(),
             sp.GetRequiredService<IPushNotificationSender>(), sp.GetRequiredService<TimeProvider>()));
-        services.AddA2AAgent<CodexA2AAgent>(BuildAgentCard(settings, configuration["urls"]));
-        services.AddSingleton<IAgentHandler>(sp => sp.GetRequiredService<CodexA2AAgent>());
+        services.AddA2AAgent<RunnerA2AAgent>(BuildAgentCard(settings, configuration["urls"]));
+        services.AddSingleton<IAgentHandler>(sp => sp.GetRequiredService<RunnerA2AAgent>());
         return services;
     }
 
@@ -40,8 +48,13 @@ public static class RunnerA2ARegistration
         app.MapA2A(settings.Path).AddEndpointFilter((context, next) => Guard(context, next, token, rpc: true));
         app.MapWellKnownAgentCard(app.Services.GetRequiredService<AgentCard>())
             .AddEndpointFilter((context, next) => Guard(context, next, token, rpc: false));
-        app.Logger.LogInformation("A2A endpoint {Path} is on (Codex, sandbox {Sandbox}, workspace {Root}, {Access})",
-            settings.Path, settings.Sandbox, settings.WorkspaceRoot, token is null ? "loopback callers only" : "bearer token required");
+        var agents = app.Services.GetRequiredService<RunnerA2AAgent>().Names;
+        foreach (var missing in settings.AgentNames.Except(agents, StringComparer.Ordinal))
+            app.Logger.LogWarning("A2A agent {Agent} is listed in {Section}:Agents but not registered", missing, RunnerA2ASettings.SectionName);
+        app.Logger.LogInformation(
+            "A2A endpoint {Path} is on (agents {Agents}, default {Default}, sandbox {Sandbox}, workspace {Root}, {Access})",
+            settings.Path, string.Join(",", agents), settings.DefaultAgentName, settings.Sandbox, settings.WorkspaceRoot,
+            token is null ? "loopback callers only" : "bearer token required");
         return app;
     }
 
@@ -50,9 +63,11 @@ public static class RunnerA2ARegistration
         var baseUrl = (settings.PublicUrl ?? FirstUrl(urls)).TrimEnd('/');
         return new AgentCard
         {
-            Name = "Antiphon SessionRunner (Codex)",
-            Description = "Runs OpenAI Codex turns on this host. One A2A context is one Codex thread; send follow-up "
-                + "messages with the same contextId to continue it.",
+            Name = "Antiphon SessionRunner",
+            Description = $"Runs headless coding-agent turns ({string.Join(", ", settings.AgentNames)}) on this host. One A2A "
+                + "context is one agent session; send follow-up messages with the same contextId to continue it. Pick the "
+                + $"agent of a new context with message metadata \"{HeadlessA2AAgent.AgentKey}\" "
+                + $"({string.Join(" or ", settings.AgentNames)}); the default is {settings.DefaultAgentName}.",
             Version = typeof(RunnerA2ARegistration).Assembly.GetName().Version?.ToString() ?? "1.0.0",
             SupportedInterfaces =
             [
@@ -61,19 +76,30 @@ public static class RunnerA2ARegistration
             DefaultInputModes = ["text/plain"],
             DefaultOutputModes = ["text/plain"],
             Capabilities = new AgentCapabilities { Streaming = true, PushNotifications = false },
-            Skills =
-            [
-                new AgentSkill
-                {
-                    Id = "codex",
-                    Name = "Codex",
-                    // No local paths here: with a token set the card is served to any caller.
-                    Description = $"A Codex coding agent working in this runner's workspace with a {settings.Sandbox} sandbox.",
-                    Tags = ["codex", "coding"],
-                },
-            ],
+            // No local paths here: with a token set the card is served to any caller.
+            Skills = settings.AgentNames.Select(name => Skill(name, settings)).ToList(),
         };
     }
+
+    private static AgentSkill Skill(string agent, RunnerA2ASettings settings) => agent switch
+    {
+        RunnerA2ASettings.GrokAgent => new AgentSkill
+        {
+            Id = RunnerA2ASettings.GrokAgent,
+            Name = "Grok",
+            Description = $"A Grok Build coding agent (grok -p) working in this runner's workspace with {settings.Sandbox} access. "
+                + $"Select with metadata {HeadlessA2AAgent.AgentKey}=grok.",
+            Tags = ["grok", "coding"],
+        },
+        _ => new AgentSkill
+        {
+            Id = RunnerA2ASettings.CodexAgent,
+            Name = "Codex",
+            Description = $"A Codex coding agent working in this runner's workspace with a {settings.Sandbox} sandbox. "
+                + $"Select with metadata {HeadlessA2AAgent.AgentKey}=codex.",
+            Tags = ["codex", "coding"],
+        },
+    };
 
     private static string FirstUrl(string? urls)
     {
