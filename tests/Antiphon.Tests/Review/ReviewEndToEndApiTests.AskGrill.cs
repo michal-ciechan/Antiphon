@@ -184,6 +184,9 @@ public partial class ReviewEndToEndApiTests
         finally
         {
             kinds.Remove(AskKinds.ReviewGate);
+            // lee's gate ask stays open (that is the point), so a later ask test that links lee must not find this link too.
+            await UnlinkChatAsync("lee");
+            await UnlinkChatAsync("oli");
         }
     }
 

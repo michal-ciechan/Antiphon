@@ -47,6 +47,9 @@ public partial class ReviewEndToEndApiTests
             ApiBaseUrl = slack.ApiBaseUrl, BotToken = slack.BotToken, AppToken = slack.AppToken, ErrorBackoffSeconds = 0,
         }, NullLogger<SlackChannelAdapter>.Instance);
 
+        // The class shares one database: lee starts with no chat link, so the gate's ask has no copy but the Slack one linked below.
+        (await AsAsync(client, HttpMethod.Get, "/api/asks/links", "lee")).EnumerateArray().ShouldBeEmpty("a test that links lee unlinks it");
+
         string id;
         using (var start = Request(HttpMethod.Post, "/api/review-runs", "lee", new { host = "GitHub", repo = "acme/widgets", prNumber = number }))
         using (var created = await client.SendAsync(start))
