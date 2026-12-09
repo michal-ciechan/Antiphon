@@ -959,6 +959,9 @@ public class ReviewWorkflowApiTests(ReviewWorkflowApiTests.Factory factory)
         {
             services.PostConfigure<ReviewExecutorSettings>(settings => settings.Enabled = false);
             services.PostConfigure<ReviewPollingSettings>(settings => settings.Enabled = false);
+            // GitHub #204 turned the scheduled learn pass on by default; its startup prerequisite probe asks the
+            // refused ICodeHost which hosts it serves, which the spy would count as an external call.
+            services.PostConfigure<ReviewSettings>(settings => settings.Learn.IntervalMinutes = 0);
             services.PostConfigure<ReviewPolicySettings>(settings =>
             {
                 settings.OnFailure["categorise"] = " STOP ";
