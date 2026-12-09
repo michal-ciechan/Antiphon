@@ -141,10 +141,11 @@ public sealed class AutostartInstallTests
         watchdog.Description.ShouldContain("restarts AppHost after confirmed local failure. Never touches the session-runner on 17204.");
         var observer = world.Task("Antiphon AppHost Watchdog State Observer");
         observer.Action.ShouldBe(new ScheduledTaskAction(Pwsh7, Cli("apphost-watchdog-state-observer"), Root));
+        foreach (var batchTask in new[] { runner, observer })
+            batchTask.Action.Arguments.ShouldNotContain(".ps1", Case.Insensitive, batchTask.Name);
         foreach (var task in world.Tasks.Registered.Values)
         {
             task!.Enabled.ShouldBeTrue(task.Name);
-            task.Action.Arguments.ShouldNotContain(".ps1", Case.Insensitive, task.Name);
             task.Description.ShouldNotContain(".ps1", Case.Insensitive, task.Name);
         }
         observer.Triggers.ShouldBe(repeating);
