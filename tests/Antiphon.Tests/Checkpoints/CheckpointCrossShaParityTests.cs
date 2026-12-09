@@ -10,7 +10,9 @@ namespace Antiphon.Tests.Checkpoints;
 // CARD-2378 CP-1 (V-1, V-2, R-1, R-2): does a warm build at B, in the one stable root that already holds A's output,
 // earn the same verdict as an independent fresh build of B? A matching B binding stamp alone must never certify it.
 // The decisive assertions are named after the guards in C2378Guard; SourceLanding Mutation binds PC-1..PC-10 to them.
-// Portable: the same case runs on native Linux (CP-1, Linux rc companion) and in the Windows Full checkpoints suite.
+// Portable: the same case runs on native Linux and Windows (CP-1, and the Windows Full checkpoints suite that discovers
+// it). The witness is a test only: no Linux rc or CI companion runs it and it publishes no CI status; the CI gate is
+// deferred to CARD-2380.
 [Category("Integration")]
 [Category("Slow")]
 [ParallelLimiter<CheckpointToolSpawnLimit>]

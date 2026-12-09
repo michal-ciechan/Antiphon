@@ -516,15 +516,20 @@ internal sealed class CheckpointCrossShaParityFixture
     public static IReadOnlyList<ParityFile> RuntimeInventory(string runtimeDirectory) =>
         Directory.Exists(runtimeDirectory)
             ? Directory.EnumerateFiles(runtimeDirectory, "*", SearchOption.AllDirectories)
-                .Select(path => new ParityFile(Path.GetRelativePath(runtimeDirectory, path).Replace('\\', '/'), Hash(path)))
+                .Select(path => new ParityFile(PortableRelative(runtimeDirectory, path), Hash(path)))
                 .OrderBy(f => f.Path, StringComparer.Ordinal).ToArray()
             : [];
 
     public static IReadOnlyDictionary<string, string> Snapshot(string root) =>
         Directory.Exists(root)
             ? Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-                .ToDictionary(path => Path.GetRelativePath(root, path).Replace('\\', '/'), Hash, StringComparer.Ordinal)
+                .ToDictionary(path => PortableRelative(root, path), Hash, StringComparer.Ordinal)
             : new Dictionary<string, string>(StringComparer.Ordinal);
+
+    // Only this OS's own directory separator becomes '/': on Windows '\' and '/' stay equivalent, while on Linux a
+    // literal '\' is a filename character and is kept, so "a/b" and "a\b" remain distinct inventory keys.
+    private static string PortableRelative(string root, string path) =>
+        Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
 
     public static string Hash(string path) => Hex(SHA256.HashData(File.ReadAllBytes(path)));
 
