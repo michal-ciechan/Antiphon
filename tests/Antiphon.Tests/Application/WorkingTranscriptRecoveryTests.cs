@@ -10,6 +10,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -473,7 +474,7 @@ public class WorkingTranscriptRecoveryTests
     }
 
     [Test, Arguments(true), Arguments(false)]
-    public async Task C1969_middle_row_deleted_between_reads_is_observed(bool cache)
+    public async Task C1969_middle_delete_below_the_tail_does_not_block_recovery(bool cache)
     {
         await using var h = await Harness.CreateAsync(cache, seeded: false);
         await h.SeedAsync(300, idle: true);
@@ -485,23 +486,18 @@ public class WorkingTranscriptRecoveryTests
             await DeleteStoredAsync(h, "c1969-150");
             h.Handler.Release.TrySetResult();
             var result = await probe;
-            result.Outcome.ToString().ShouldBe("Unknown");
-            result.Reason.ShouldBe("frontier_changed");
-            result.AddedCount.ShouldBe(0);
-            var rows = await h.RowsAsync();
-            rows.Count.ShouldBe(299);
-            rows.Count(r => r.Kind == "TurnEnd").ShouldBe(0);
+            result.Outcome.ToString().ShouldBe("RecoveredIdle");
+            (await h.RowsAsync()).Count(r => r.Kind == "TurnEnd").ShouldBe(1);
         }
         finally { h.Handler.Release.TrySetResult(); await probe; }
     }
 
     [Test]
-    public async Task C1969_middle_row_deleted_at_the_fence_is_rejected()
+    public async Task C1969_middle_delete_below_the_tail_does_not_fail_the_fence()
     {
         var fault = new Faults();
         await using var h = await Harness.CreateAsync(true, fault, seeded: false);
         await h.SeedAsync(300, idle: true);
-        var before = await h.F.Store.ReadAsync(h.Id, default);
         fault.HoldIdentity = true;
         var probe = h.ProbeAsync();
         try
@@ -510,11 +506,8 @@ public class WorkingTranscriptRecoveryTests
             await DeleteStoredAsync(h, "c1969-150");
             fault.Release.TrySetResult();
             var result = await probe;
-            (await h.RowsAsync()).Count(r => r.Kind == "TurnEnd").ShouldBe(0);
-            result.Outcome.ToString().ShouldBe("Unknown");
-            result.Reason.ShouldBe("frontier_changed_at_commit");
-            result.AddedCount.ShouldBe(0);
-            (await h.F.Store.ReadAsync(h.Id, default)).ShouldBe(before);
+            result.Outcome.ToString().ShouldBe("RecoveredIdle");
+            (await h.RowsAsync()).Count(r => r.Kind == "TurnEnd").ShouldBe(1);
         }
         finally { fault.Release.TrySetResult(); await probe; }
     }
@@ -577,7 +570,7 @@ public class WorkingTranscriptRecoveryTests
     }
 
     [Test]
-    public async Task C1969_tail_without_activity_falls_back_to_the_whole_read()
+    public async Task C1969_tail_without_activity_recovers_inside_the_row_bound()
     {
         var counter = new FullRowReadCounter();
         await using var h = await Harness.CreateAsync(true, counter: counter, seeded: false);
@@ -587,8 +580,69 @@ public class WorkingTranscriptRecoveryTests
         await h.Runtime.PersistTranscriptAsync(h.Id, notes);
         var (result, readRows, _) = await ProbeBoundAsync(h);
         result.Outcome.ToString().ShouldBe("RecoveredIdle");
-        readRows.ShouldBeGreaterThanOrEqualTo(372, $"whole-row rows {readRows}");
+        readRows.ShouldBeLessThanOrEqualTo(194, $"whole-row rows {readRows}");
+        // The ingest prefix still counts a large batch under its own tag. This flag is the recovery stamp.
+        h.Counter!.SawSessionWideCount.ShouldBeFalse();
     }
+
+    [Test]
+    public async Task BoundedProbe_over_hold_session_uses_only_bounded_reads()
+    {
+        await using var h = await Harness.CreateAsync(true);
+        var json = JsonSerializer.Serialize(h.Snapshot, WebJson);
+        var body = json[..^1] + ",\"padding\":\"" + new string('x', TranscriptPage.MaxBytes) + "\"}";
+        h.Handler.Script = (_, _) => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+        var result = await h.ProbeAsync();
+        result.Outcome.ToString().ShouldBe("Unknown");
+        result.Reason.ShouldBe(TranscriptPage.TooLarge);
+        (await h.RowsAsync()).Count(r => r.Kind == "TurnEnd").ShouldBe(0);
+        h.Handler.Uris.Count.ShouldBeGreaterThan(0);
+        h.Handler.Uris.ShouldAllBe(uri => uri.Contains("page=1", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task BoundedProbe_short_page_does_not_certify_idle()
+    {
+        await using var h = await Harness.CreateAsync(true);
+        var web = WebJson;
+        h.Handler.Script = (hit, _) =>
+        {
+            var page = hit == 1
+                ? h.Snapshot with { Entries = [h.Prompt, h.End], LastSequence = 1000, Stream = "bound", PageStart = 0 }
+                : h.Snapshot with { Entries = [h.End with { Sequence = 900 }], LastSequence = 1000, Stream = "bound", PageStart = 488 };
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(page, web), Encoding.UTF8, "application/json")
+            };
+        };
+        var result = await h.ProbeAsync();
+        result.Outcome.ToString().ShouldBe("Unknown");
+        (await h.RowsAsync()).Count(r => r.Kind == "TurnEnd").ShouldBe(0);
+        h.Handler.Uris.Count.ShouldBe(2);
+        h.Handler.Uris.ShouldAllBe(uri => uri.Contains("page=1", StringComparison.Ordinal));
+        h.Handler.Uris[1].ShouldContain("since=");
+    }
+
+    [Test]
+    public async Task BoundedProbe_activity_beyond_512_rows_is_unknown_without_a_full_read()
+    {
+        var counter = new FullRowReadCounter();
+        await using var h = await Harness.CreateAsync(true, counter: counter);
+        var notes = Enumerable.Range(0, 600).Select(i =>
+            h.F.Event(2 + i, "QueueEnqueue", 2 + i, "note", "beyond-" + i)).ToArray();
+        await h.Runtime.PersistTranscriptAsync(h.Id, notes);
+        h.Snapshot = new(h.Id, [h.Prompt, h.End], h.End.Sequence, AcceptedStartedAt: h.Generation);
+        var (result, readRows, _) = await ProbeBoundAsync(h);
+        result.Outcome.ToString().ShouldBe("Unknown");
+        result.Reason.ShouldBe("activity_frontier_beyond_bound");
+        readRows.ShouldBeLessThanOrEqualTo(64, $"whole-row rows {readRows}");
+        h.Handler.Hits.ShouldBe(0);
+    }
+
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     private static async Task<(TranscriptRecoveryResult Result, int Rows, int Commands)> ProbeBoundAsync(Harness h)
     {
@@ -700,17 +754,22 @@ public class WorkingTranscriptRecoveryTests
         public SessionRunnerTranscriptDto Snapshot { get; set; } = null!;
         public bool Hold, Fail, Cancel;
         public int Hits;
+        public List<string> Uris { get; } = [];
+        public Func<int, HttpRequestMessage, HttpResponseMessage?>? Script;
         public TaskCompletionSource Reached { get; } = Signal();
         public TaskCompletionSource SecondReached { get; } = Signal();
         public TaskCompletionSource Release { get; } = Signal();
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (Interlocked.Increment(ref Hits) == 2) SecondReached.TrySetResult();
+            if (request.RequestUri is { } uri) Uris.Add(uri.PathAndQuery);
+            var hit = Interlocked.Increment(ref Hits);
+            if (hit == 2) SecondReached.TrySetResult();
             var snapshot = Snapshot;
             Reached.TrySetResult();
             if (Hold) await Release.Task.WaitAsync(ct);
             if (Fail) throw new HttpRequestException("planned pull failure");
             if (Cancel) throw new OperationCanceledException(ct);
+            if (Script?.Invoke(hit, request) is { } scripted) return scripted;
             return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(snapshot,
                 new JsonSerializerOptions(JsonSerializerDefaults.Web)), Encoding.UTF8, "application/json") };
         }
@@ -789,21 +848,41 @@ public class WorkingTranscriptRecoveryTests
 
     private sealed class FullRowReadCounter : DbCommandInterceptor
     {
-        private int _rows, _commands;
+        private int _rows, _commands, _sessionCount;
         public int RowsRead => Volatile.Read(ref _rows);
         public int Commands => Volatile.Read(ref _commands);
+        public bool SawSessionWideCount => Volatile.Read(ref _sessionCount) != 0;
         public void Reset()
         {
             Interlocked.Exchange(ref _rows, 0);
             Interlocked.Exchange(ref _commands, 0);
+            Interlocked.Exchange(ref _sessionCount, 0);
         }
 
         public override DbDataReader ReaderExecuted(DbCommand command, CommandExecutedEventData eventData, DbDataReader result)
-            => Wrap(command, result);
+        {
+            NoteSessionCount(command);
+            return Wrap(command, result);
+        }
 
         public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
             DbDataReader result, CancellationToken cancellationToken = default)
-            => ValueTask.FromResult(Wrap(command, result));
+        {
+            NoteSessionCount(command);
+            return ValueTask.FromResult(Wrap(command, result));
+        }
+
+        // CARD-1888's prefix memo still counts a large batch, under session-state.identity or
+        // rt.ingest.prelude. That count is not the recovery stamp this flag watches.
+        private void NoteSessionCount(DbCommand command)
+        {
+            var text = command.CommandText;
+            if (text.Contains("count(*)", StringComparison.OrdinalIgnoreCase)
+                && text.Contains("\"TranscriptEntries\"", StringComparison.Ordinal)
+                && !text.Contains("session-state.identity", StringComparison.Ordinal)
+                && !text.Contains("rt.ingest.prelude", StringComparison.Ordinal))
+                Interlocked.Exchange(ref _sessionCount, 1);
+        }
 
         private DbDataReader Wrap(DbCommand command, DbDataReader result)
         {
