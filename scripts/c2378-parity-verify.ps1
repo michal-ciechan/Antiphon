@@ -10,8 +10,13 @@
 #   - with -Candidate: the row's own CHECKPOINT line names this TRX, the candidate commit and
 #     source, matching counts and (with -RequireStrictSource) sourceMode=strict; the TRX run and
 #     the parity result started no earlier than -NotBefore, the start of this run attempt.
+#   - with -Candidate: the row's terminal receipt (-Receipt, the report.json beside the TRX) exists and
+#     records verdict GREEN, exit 0, exactly this row with the expected counts and the same CHECKPOINT line,
+#     the candidate commit and clean source, sourceMode=strict (with -RequireStrictSource), buildSource=verified,
+#     this TRX, and a start no earlier than -NotBefore. -Out without -Candidate is refused.
 # Only after all of that does it write the binding JSON (-Out) that the workflow publishes.
-# -SelfTest derives refusal controls from the given (passing) TRX first: each must fail for its
+# -SelfTest derives refusal controls from the given (passing) TRX first (and, with -Candidate, from the
+# real receipt: missing, other row, other candidate, non-strict, unverified build, TRX mismatch, red): each must fail for its
 # own reason, or the verifier itself is broken and nothing is credited.
 # Exit 0 credited; exit 1 refused (reason on stderr). ASCII only.
 [CmdletBinding()]
@@ -21,6 +26,7 @@ param(
     [Parameter(Mandatory)] [string] $Expect,
     [string] $ParityTest,
     [string] $CheckpointLog,
+    [string] $Receipt,
     [string] $CheckpointName,
     [string] $Candidate,
     [string] $RunId,
@@ -183,6 +189,128 @@ function Test-Binding([System.Xml.XmlDocument] $doc, $facts) {
             Refuse 'binding' "TRX start $start precedes this run attempt ($NotBefore)"
         }
     }
+    return $lines[0]
+}
+
+# Reads the row's terminal receipt (report.json beside the TRX). A row that printed passing counts but
+# never wrote its receipt, or wrote one for a different run, earns no credit.
+function Read-Receipt([string] $path) {
+    if (-not $path) { Refuse 'receipt-missing' 'binding needs -Receipt (the row terminal report.json)' }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Refuse 'receipt-missing' "no terminal receipt at $path" }
+    return [System.IO.File]::ReadAllText($path)
+}
+
+# Validates the terminal receipt against the candidate, this row, strict source mode, a verified build,
+# the verified TRX, the row's own CHECKPOINT line and this run attempt. Each refusal has its own reason
+# so the self-test controls prove the guard they target.
+function Test-Receipt([string] $text, [string] $receiptPath, [string] $checkpointLine) {
+    try { $receipt = [System.Text.Json.JsonDocument]::Parse($text) }
+    catch { Refuse 'receipt-parse' "terminal receipt is not one complete JSON document: $($_.Exception.Message)" }
+    try {
+        $root = $receipt.RootElement
+        if ($root.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { Refuse 'receipt-parse' 'terminal receipt is not a JSON object' }
+        function Prop([System.Text.Json.JsonElement] $element, [string] $name, [string] $reason) {
+            $value = [System.Text.Json.JsonElement]::new()
+            if ($element.ValueKind -ne [System.Text.Json.JsonValueKind]::Object -or -not $element.TryGetProperty($name, [ref] $value)) {
+                Refuse $reason "terminal receipt lacks $name"
+            }
+            return $value
+        }
+        function Text([System.Text.Json.JsonElement] $element, [string] $name, [string] $reason) {
+            $value = Prop $element $name $reason
+            if ($value.ValueKind -ne [System.Text.Json.JsonValueKind]::String) { Refuse $reason "terminal receipt $name is not a string" }
+            return $value.GetString()
+        }
+        function Number([System.Text.Json.JsonElement] $element, [string] $name, [string] $reason) {
+            $value = Prop $element $name $reason
+            if ($value.ValueKind -ne [System.Text.Json.JsonValueKind]::Number) { Refuse $reason "terminal receipt $name is not a number" }
+            return $value.GetInt64()
+        }
+
+        if ((Text $root 'verdict' 'receipt-verdict') -cne 'GREEN') { Refuse 'receipt-verdict' "receipt verdict=$(Text $root 'verdict' 'receipt-verdict'), expected GREEN" }
+        if ((Number $root 'exitCode' 'receipt-verdict') -ne 0) { Refuse 'receipt-verdict' "receipt exitCode=$(Number $root 'exitCode' 'receipt-verdict'), expected 0" }
+        $reason = Prop $root 'reason' 'receipt-verdict'
+        if ($reason.ValueKind -ne [System.Text.Json.JsonValueKind]::Null) { Refuse 'receipt-verdict' "receipt reason=$reason, expected none" }
+
+        $rows = Prop $root 'rows' 'receipt-row'
+        if ($rows.ValueKind -ne [System.Text.Json.JsonValueKind]::Array -or $rows.GetArrayLength() -ne 1) { Refuse 'receipt-row' 'receipt must hold exactly one row' }
+        $row = $rows[0]
+        if ((Text $row 'id' 'receipt-row') -cne $CheckpointName) { Refuse 'receipt-row' "receipt row $(Text $row 'id' 'receipt-row') is not $CheckpointName" }
+        if ((Number $row 'exitCode' 'receipt-row') -ne 0) { Refuse 'receipt-row' "receipt row exitCode=$(Number $row 'exitCode' 'receipt-row'), expected 0" }
+        foreach ($pair in @(@('executed', $Count), @('passed', $Count), @('failed', 0), @('skipped', 0))) {
+            if ((Number $row $pair[0] 'receipt-row') -ne $pair[1]) { Refuse 'receipt-row' "receipt row $($pair[0])=$(Number $row $pair[0] 'receipt-row'), expected $($pair[1])" }
+        }
+        if ((Text $row 'line' 'receipt-row') -cne $checkpointLine) { Refuse 'receipt-row' 'receipt row line is not the CHECKPOINT line this row printed' }
+
+        $sources = @(@('receipt', (Prop $root 'source' 'receipt-candidate')), @('row', (Prop $row 'source' 'receipt-candidate')))
+        if ((Text $root 'commit' 'receipt-candidate') -cne $Candidate) { Refuse 'receipt-candidate' "receipt commit=$(Text $root 'commit' 'receipt-candidate'), expected $Candidate" }
+        foreach ($entry in $sources) {
+            $where, $source = $entry
+            $start = Prop $source 'start' 'receipt-candidate'
+            if ((Text $start 'commit' 'receipt-candidate') -cne $Candidate) { Refuse 'receipt-candidate' "$where source start commit is not $Candidate" }
+            if ((Number $start 'dirtyFiles' 'receipt-candidate') -ne 0) { Refuse 'receipt-candidate' "$where source start has dirty files" }
+            if ((Text $source 'state' 'receipt-candidate') -cne 'clean') { Refuse 'receipt-candidate' "$where source state is not clean" }
+            if ($RequireStrictSource -and (Text $source 'sourceMode' 'receipt-source-mode') -cne 'strict') {
+                Refuse 'receipt-source-mode' "$where sourceMode=$(Text $source 'sourceMode' 'receipt-source-mode'), expected strict"
+            }
+            if ((Text $source 'buildSource' 'receipt-build') -cne 'verified') {
+                Refuse 'receipt-build' "$where buildSource=$(Text $source 'buildSource' 'receipt-build'), expected verified"
+            }
+        }
+
+        $trxFull = [System.IO.Path]::GetFullPath($Trx)
+        if ([System.IO.Path]::GetFullPath((Text $row 'trx' 'receipt-trx')) -cne $trxFull) { Refuse 'receipt-trx' "receipt row trx=$(Text $row 'trx' 'receipt-trx') is not the verified $Trx" }
+        if ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($receiptPath)) -cne [System.IO.Path]::GetDirectoryName($trxFull)) {
+            Refuse 'receipt-trx' "receipt $receiptPath is not in the verified TRX's run directory"
+        }
+
+        $floor = [System.DateTimeOffset]::Parse($NotBefore, [System.Globalization.CultureInfo]::InvariantCulture)
+        if ((Prop $root 'startedAt' 'receipt-time').GetDateTimeOffset() -lt $floor) { Refuse 'receipt-time' "receipt started before this run attempt ($NotBefore)" }
+        return [pscustomobject]@{ RunId = (Text $root 'runId' 'receipt-row'); Sha256 = (Sha256Text $text) }
+    } finally { $receipt.Dispose() }
+}
+
+# Refusal controls derived from the real terminal receipt: each must be refused for its own reason.
+function Invoke-ReceiptSelfTest([string] $text, [string] $checkpointLine) {
+    $receiptPath = Join-Path ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($Trx))) 'report.json'
+    $null = Test-Receipt $text $receiptPath $checkpointLine
+    function Variant([scriptblock] $edit) {
+        $node = [System.Text.Json.Nodes.JsonNode]::Parse($text)
+        & $edit $node
+        return $node.ToJsonString()
+    }
+    function Value([string] $value) { return [System.Text.Json.Nodes.JsonValue]::Create($value) }
+    $controls = [ordered]@{
+        'receipt-other-row' = @('receipt-row', (Variant { param($n) $n['rows'][0]['id'] = Value ($CheckpointName + '-other') }))
+        'receipt-other-candidate' = @('receipt-candidate', (Variant { param($n) $n['commit'] = Value ('0' * 40) }))
+        'receipt-other-candidate-source' = @('receipt-candidate', (Variant { param($n)
+            $n['source']['start']['commit'] = Value ('0' * 40); $n['rows'][0]['source']['start']['commit'] = Value ('0' * 40) }))
+        'receipt-non-strict' = @('receipt-source-mode', (Variant { param($n)
+            $n['source']['sourceMode'] = Value 'head'; $n['rows'][0]['source']['sourceMode'] = Value 'head' }))
+        'receipt-unverified-build' = @('receipt-build', (Variant { param($n)
+            $n['source']['buildSource'] = Value 'unknown'; $n['rows'][0]['source']['buildSource'] = Value 'unknown' }))
+        'receipt-trx-mismatch' = @('receipt-trx', (Variant { param($n) $n['rows'][0]['trx'] = Value ($Trx + '.other') }))
+        'receipt-red' = @('receipt-verdict', (Variant { param($n)
+            $n['verdict'] = Value 'INVALID'; $n['exitCode'] = [System.Text.Json.Nodes.JsonValue]::Create([int] 2) }))
+    }
+    $outcomes = [ordered]@{}
+    try { $null = Read-Receipt (Join-Path ([System.IO.Path]::GetDirectoryName($receiptPath)) 'report.missing.json') }
+    catch { $outcomes['receipt-missing'] = @('receipt-missing', $_.Exception.Message) }
+    if (-not $outcomes.Contains('receipt-missing')) { Refuse 'selftest' 'control receipt-missing was not refused' }
+    foreach ($name in $controls.Keys) {
+        $expected, $variant = $controls[$name]
+        if ($variant -ceq $text) { Refuse 'selftest' "control $name did not change the receipt" }
+        $reason = $null
+        try { $null = Test-Receipt $variant $receiptPath $checkpointLine } catch { $reason = $_.Exception.Message }
+        $outcomes[$name] = @($expected, $reason)
+    }
+    foreach ($name in $outcomes.Keys) {
+        $expected, $reason = $outcomes[$name]
+        if (-not $reason -or -not $reason.StartsWith("c2378-refused[$expected]", [System.StringComparison]::Ordinal)) {
+            Refuse 'selftest' "control $name was not refused as $expected (got: $reason)"
+        }
+        Write-Host "c2378 self-test: $name refused ($expected)"
+    }
 }
 
 function Invoke-SelfTest([string] $text) {
@@ -221,12 +349,20 @@ try {
     $doc = Read-Trx $Trx
     if ($SelfTest) { Invoke-SelfTest ([System.IO.File]::ReadAllText($Trx)) }
     $facts = Test-TrxContent $doc $Count $Expect $ParityTest
-    if ($Candidate) { Test-Binding $doc $facts }
+    $receiptFacts = $null
+    if ($Candidate) {
+        $line = Test-Binding $doc $facts
+        $receiptText = Read-Receipt $Receipt
+        if ($SelfTest) { Invoke-ReceiptSelfTest $receiptText $line }
+        $receiptFacts = Test-Receipt $receiptText $Receipt $line
+    } elseif ($Out) {
+        Refuse 'binding' '-Out publishes a binding and needs -Candidate, the CHECKPOINT line and the terminal receipt'
+    }
     if ($Out) {
         $binding = [ordered]@{
             protocol = 'c2378-parity-binding/1'; candidate = $Candidate; runId = $RunId; runAttempt = $RunAttempt
             checkpoint = $CheckpointName; trxSha256 = (Get-FileHash -LiteralPath $Trx -Algorithm SHA256).Hash.ToLowerInvariant()
-            count = $Count; roster = $Expect
+            count = $Count; roster = $Expect; receiptRunId = $receiptFacts.RunId; receiptSha256 = $receiptFacts.Sha256
         }
         if ($facts) {
             $binding.testId = $facts.TestId; $binding.executionId = $facts.ExecutionId; $binding.recordAttempt = $facts.RecordAttempt

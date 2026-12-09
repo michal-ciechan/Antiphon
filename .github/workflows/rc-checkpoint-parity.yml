@@ -80,6 +80,7 @@ jobs:
           set -euo pipefail
           { echo "sdk=$(dotnet --version)"; dotnet --list-sdks; dotnet --list-runtimes; } >> "$EVIDENCE/candidate.txt"
       - name: CP-1 cross-SHA warm parity (strict source)
+        id: cp1
         shell: bash
         run: |
           set -euo pipefail
@@ -94,6 +95,7 @@ jobs:
           echo "cp-1 exit=$code wall=$(( $(date +%s) - start ))s" >> "$EVIDENCE/timings.txt"
           exit "$code"
       - name: RC-C2378-CUSTODY seven Linux custody cases (strict source)
+        id: custody
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -108,34 +110,54 @@ jobs:
           set -e
           echo "custody exit=$code wall=$(( $(date +%s) - start ))s" >> "$EVIDENCE/timings.txt"
           exit "$code"
-      - name: Verify fresh TRX rosters, counts and the parity record
-        if: ${{ !cancelled() }}
+      - name: Verify fresh TRX rosters, counts, terminal receipts and the parity record
+        # Only when BOTH rows succeeded: a row that printed passing counts but exited nonzero (for example
+        # a receipt-write failure, exit 2) must never reach the verifier, let alone publish a binding.
+        if: ${{ success() && steps.cp1.outcome == 'success' && steps.custody.outcome == 'success' }}
         shell: bash
+        env:
+          CP1_OUTCOME: ${{ steps.cp1.outcome }}
+          CUSTODY_OUTCOME: ${{ steps.custody.outcome }}
         run: |
           set -euo pipefail
+          [ "$CP1_OUTCOME" = success ] && [ "$CUSTODY_OUTCOME" = success ] || {
+            echo "row outcomes cp-1=$CP1_OUTCOME custody=$CUSTODY_OUTCOME: no credit unless both rows succeeded" >&2; exit 1; }
           # scripts/c2378-parity-verify.ps1 parses each TRX as XML: executed results joined to their
           # definitions by id, every one passed; for CP-1 exactly one complete JSON record in that result's
           # stdout with completed=true; each bound to its row's CHECKPOINT line (candidate commit and
-          # source, strict mode, this TRX) and to this attempt's start. CP-1 first refuses controls derived
-          # from its own TRX (truncated, duplicated, trailing, incomplete, failed, definition-only).
+          # source, strict mode, this TRX), to its terminal receipt (report.json beside the TRX: GREEN,
+          # exit 0, this row and line, the candidate, strict source, a verified build, this TRX) and to this
+          # attempt's start. CP-1 first refuses controls derived from its own TRX (truncated, duplicated,
+          # trailing, incomplete, failed, definition-only) and from its own receipt (missing, other row,
+          # other candidate, non-strict, unverified build, TRX mismatch, red).
           one_trx() {
             local found
             found="$(find "$1" -name run.trx -type f)"
             [ "$(printf '%s\n' "$found" | grep -c .)" = "1" ] || { echo "$1: expected exactly one fresh run.trx" >&2; return 1; }
             printf '%s' "$found"
           }
+          # Bindings are staged outside the uploaded evidence and published only after every check passed.
+          staged="$RUNNER_TEMP/c2378-bindings-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          [ ! -e "$staged" ] || { echo "$staged already exists" >&2; exit 1; }
+          mkdir -p "$staged"
           bind=(-Candidate "$CANDIDATE" -RunId "$GITHUB_RUN_ID" -RunAttempt "$GITHUB_RUN_ATTEMPT" -NotBefore "$NOT_BEFORE" -RequireStrictSource)
           custody="$(one_trx "$EVIDENCE/custody")"
           pwsh -NoProfile -File scripts/c2378-parity-verify.ps1 -Trx "$custody" -Count 7 -Expect "$CUSTODY_EXPECT" \
-            -CheckpointLog "$EVIDENCE/custody.console.log" -CheckpointName RC-C2378-CUSTODY "${bind[@]}" -Out "$EVIDENCE/custody.binding.json"
+            -CheckpointLog "$EVIDENCE/custody.console.log" -Receipt "$(dirname "$custody")/report.json" -CheckpointName RC-C2378-CUSTODY \
+            "${bind[@]}" -Out "$staged/custody.binding.json"
           cp1="$(one_trx "$EVIDENCE/cp-1")"
           pwsh -NoProfile -File scripts/c2378-parity-verify.ps1 -Trx "$cp1" -Count 1 -Expect "$CP1_EXPECT" -ParityTest "$CP1_EXPECT" -SelfTest \
-            -CheckpointLog "$EVIDENCE/cp-1.console.log" -CheckpointName CP-1 "${bind[@]}" -Out "$EVIDENCE/cp-1.binding.json"
-          # Publish only what the binding names for this candidate and this attempt.
+            -CheckpointLog "$EVIDENCE/cp-1.console.log" -Receipt "$(dirname "$cp1")/report.json" -CheckpointName CP-1 \
+            "${bind[@]}" -Out "$staged/cp-1.binding.json"
+          # Publish only what the bindings name for this candidate and this attempt.
           jq -e --arg c "$CANDIDATE" --arg r "$GITHUB_RUN_ID" --arg a "$GITHUB_RUN_ATTEMPT" \
-            '.candidate == $c and .runId == $r and .runAttempt == $a and .completed == true and (.parity == "equal" or .parity == "held")' \
-            "$EVIDENCE/cp-1.binding.json" > /dev/null || { echo "cp-1 binding does not name this candidate and attempt" >&2; exit 1; }
-          status="$(jq -r '.parity' "$EVIDENCE/cp-1.binding.json")"
+            '.candidate == $c and .runId == $r and .runAttempt == $a and (.receiptSha256 | test("^[0-9a-f]{64}$"))' \
+            "$staged/custody.binding.json" > /dev/null || { echo "custody binding does not name this candidate, attempt and receipt" >&2; exit 1; }
+          jq -e --arg c "$CANDIDATE" --arg r "$GITHUB_RUN_ID" --arg a "$GITHUB_RUN_ATTEMPT" \
+            '.candidate == $c and .runId == $r and .runAttempt == $a and (.receiptSha256 | test("^[0-9a-f]{64}$")) and .completed == true and (.parity == "equal" or .parity == "held")' \
+            "$staged/cp-1.binding.json" > /dev/null || { echo "cp-1 binding does not name this candidate, attempt and receipt" >&2; exit 1; }
+          status="$(jq -r '.parity' "$staged/cp-1.binding.json")"
+          mv "$staged/custody.binding.json" "$staged/cp-1.binding.json" "$EVIDENCE/"
           echo "parity=$status" >> "$EVIDENCE/candidate.txt"
           echo "C2378 Linux parity at $CANDIDATE (run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT): $status (equal is required on both native lanes before warm adoption)"
       - name: Upload candidate evidence
