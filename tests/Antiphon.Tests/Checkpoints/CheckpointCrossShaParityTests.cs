@@ -227,6 +227,17 @@ public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
                     framework!["projectReferences"] = new System.Text.Json.Nodes.JsonObject();
             }), fixture.OracleRoot, freshApp, fixture.OracleRoot)
             .ShouldStartWith("differs", Case.Sensitive, "restore-audit-references: a dropped project reference must not normalise away");
+        fixture.CompareAssets(EditAssets(freshApp, n => n["c2378Presence"] = null), fixture.OracleRoot, freshApp, fixture.OracleRoot)
+            .ShouldBe("differs: c2378Presence", "restore-audit-presence: an explicit JSON null must not compare equal to an absent property");
+        if (!OperatingSystem.IsWindows())
+        {
+            // On Linux a backslash is a filename character: root + "\x" names a sibling of the root, not a path under it.
+            string Sibling(string text, string root) => EditAssets(text, n => n["project"]!["restore"]!["configFilePaths"]!.AsArray()
+                .Add(root + "\\c2378-sibling"));
+            fixture.CompareAssets(Sibling(MoveRoot(freshApp, fixture.OracleRoot, fixture.CandidateRoot), fixture.CandidateRoot),
+                    fixture.CandidateRoot, Sibling(freshApp, fixture.OracleRoot), fixture.OracleRoot)
+                .ShouldStartWith("differs", Case.Sensitive, "restore-audit-separator: a backslash-named sibling must not collapse into the owned root");
+        }
 
         // V-2: the real warm pair, through the same verdict. Invalid observations fail the witness; a real
         // byte or result difference is reported as held with its diff.
