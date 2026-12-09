@@ -18,6 +18,7 @@
     "CodexAdapterLocalShellTests",
     "DelegateLaunchArgvIntegrityTests",
     "DelegationBriefCeilingPtyTests",
+    "DesktopAppHostProcessLifetimeTests",
     "FakeClaudeContractTests",
     "FakeGrokContractTests",
     "GrokDelegateEndToEndTests",
@@ -338,9 +339,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 182,
+      "classes": 183,
       "reason": "cap",
-      "owed": 157,
+      "owed": 158,
       "first": [
         "LibGit2VsGitInspectionTests",
         "QualificationCheckoutSourceTests",
@@ -415,6 +416,7 @@
         "ChannelOutboundUnifiedTransportTests",
         "CheckpointColdBuildTests",
         "CheckpointConfinementLedgerTests",
+        "CheckpointCrossShaParityTests",
         "CheckpointLargeStampTests",
         "CheckpointSelectedOutputTests",
         "CheckpointShapeConflictTests",
@@ -764,7 +766,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 412,
+      "classes": 413,
       "reason": "allowlist"
     },
     {
@@ -993,12 +995,12 @@
     },
     {
       "path": "Directory.Build.props",
-      "classes": 33,
+      "classes": 34,
       "reason": "allowlist"
     },
     {
       "path": "Directory.Build.targets",
-      "classes": 18,
+      "classes": 19,
       "reason": "allowlist"
     },
     {
@@ -2153,7 +2155,7 @@
     },
     {
       "path": "global.json",
-      "classes": 46,
+      "classes": 47,
       "reason": "allowlist"
     },
     {
@@ -2940,9 +2942,9 @@
         "AgentAttachHerdrTests",
         "StandingSessionSelectionTests",
         "TaskWorktreeRetirementTests",
+        "ApiKeyEnvResolverTests",
         "BlockedTaskParkDeliveryTests",
-        "BlockedTaskParkReplyAdmissionTests",
-        "CardFilePrivacyGitTests"
+        "BlockedTaskParkReplyAdmissionTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -3478,20 +3480,21 @@
     },
     {
       "path": "server/Application/Interfaces/IUnitOfWork.cs",
-      "classes": 44,
+      "classes": 45,
       "reason": "cap",
-      "owed": 19,
+      "owed": 20,
       "first": [
+        "OrchestratorWorkspaceWarningUnitTests",
         "Phase9CleanupAndSecretMigrationStoreTests",
         "PublishedBranchDeletionServiceUnitTests",
         "PublishedCardCompletionUnitTests",
         "QueuedInputWatchdogUnitTests",
         "RemoteControlRecoveryServiceUnitTests",
         "RemoteSpillCourierUnitTests",
-        "RemoteWorkspaceServiceUnitTests",
-        "ReviewFindingSyncUnitTests"
+        "RemoteWorkspaceServiceUnitTests"
       ],
       "owedClasses": [
+        "OrchestratorWorkspaceWarningUnitTests",
         "Phase9CleanupAndSecretMigrationStoreTests",
         "PublishedBranchDeletionServiceUnitTests",
         "PublishedCardCompletionUnitTests",
@@ -8143,9 +8146,9 @@
     },
     {
       "path": "server/Application/Settings/AgentRegistrySettings.cs",
-      "classes": 156,
+      "classes": 157,
       "reason": "cap",
-      "owed": 131,
+      "owed": 132,
       "first": [
         "AgentSupervisionTests",
         "AgentSystemPromptLaunchTests",
@@ -8181,6 +8184,7 @@
         "AgentTuiLaunchResolverTests",
         "AgentTuiProfileConcurrencyTests",
         "AgentTuiProfileImporterBackfillTests",
+        "AgentTuiSecretMigratorTests",
         "BoardServiceIntegrationTests",
         "BootWedgeRelaunchParityTests",
         "CallerWakeTests",
@@ -9446,9 +9450,9 @@
     },
     {
       "path": "server/Domain/Entities/Agent.cs",
-      "classes": 289,
+      "classes": 290,
       "reason": "cap",
-      "owed": 264,
+      "owed": 265,
       "first": [
         "TaskPlatformDispatchTests",
         "AgentReviewCheckpointServiceUnitTests",
@@ -9500,6 +9504,7 @@
         "AgentTuiProfileImportValidationTests",
         "AgentTuiProfileImporterBackfillTests",
         "AgentTuiProfileServiceTests",
+        "AgentTuiSecretMigratorTests",
         "AgentWorkspaceProvisionerTests",
         "ApiKeyEnvResolverTests",
         "AppDbContextModelTests",
@@ -10918,9 +10923,9 @@
     },
     {
       "path": "server/Domain/Entities/Board.cs",
-      "classes": 162,
+      "classes": 163,
       "reason": "cap",
-      "owed": 137,
+      "owed": 138,
       "first": [
         "TrackerSyncNotifierTests",
         "AgentTaskCardBindingTests",
@@ -10948,6 +10953,7 @@
         "AgentTaskWorktreeBaseResolverTests",
         "AgentTaskWorktreeBaseSyncDebtTests",
         "AgentTaskWorktreeLockOutcomeTests",
+        "AgentTuiSecretMigratorTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyLaunchPathTests",
         "AwayDigestProjectionTests",
@@ -11477,9 +11483,9 @@
     },
     {
       "path": "server/Domain/Entities/Project.cs",
-      "classes": 220,
+      "classes": 221,
       "reason": "cap",
-      "owed": 195,
+      "owed": 196,
       "first": [
         "AgentTaskLandAdoptionTests",
         "AgentTaskProjectScopeTests",
@@ -11508,6 +11514,7 @@
         "AgentTaskWorktreeBaseResolverTests",
         "AgentTaskWorktreeBaseSyncDebtTests",
         "AgentTaskWorktreeLockOutcomeTests",
+        "AgentTuiSecretMigratorTests",
         "ApiKeyApiTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyLaunchPathTests",
@@ -19445,9 +19452,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Application/DelegateScriptRunner.cs",
-      "classes": 135,
+      "classes": 136,
       "reason": "cap",
-      "owed": 110,
+      "owed": 111,
       "first": [
         "NightlyVerificationContractTests",
         "QualificationSupervisorTests",
@@ -19490,6 +19497,7 @@
         "DelegateScriptWorktreeBaseTests",
         "DelegationCapabilityContractTests",
         "DeployAmServiceTests",
+        "DesktopAppHostProcessLifetimeTests",
         "DispatchConcurrencyScriptTests",
         "DispatchHoldLedgerTests",
         "EntityScalarSnapshotConsumerGuardTests",
@@ -19585,20 +19593,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs",
-      "classes": 89,
+      "classes": 90,
       "reason": "cap",
-      "owed": 64,
+      "owed": 65,
       "first": [
+        "CheckpointOrFilterTests",
         "CheckpointOutputConfinementTests",
         "CheckpointOwnedOutputTests",
         "CheckpointProcessIdentityTests",
         "CheckpointReceiptSafetyTests",
         "CheckpointReceiptStallBudgetTests",
         "CheckpointRecoveryFixtureTests",
-        "CheckpointRecoveryLinuxTests",
-        "CheckpointRecoveryWindowsTests"
+        "CheckpointRecoveryLinuxTests"
       ],
       "owedClasses": [
+        "CheckpointOrFilterTests",
         "CheckpointOutputConfinementTests",
         "CheckpointOwnedOutputTests",
         "CheckpointProcessIdentityTests",
@@ -19667,20 +19676,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
-      "classes": 92,
+      "classes": 93,
       "reason": "cap",
-      "owed": 67,
+      "owed": 68,
       "first": [
+        "CheckpointHeldHandleTests",
         "CheckpointImportTests",
         "CheckpointLargeStampTests",
         "CheckpointLaunchCleanupTests",
         "CheckpointManifestTests",
         "CheckpointOrFilterTests",
         "CheckpointOutputConfinementTests",
-        "CheckpointOwnedOutputTests",
-        "CheckpointProcessIdentityTests"
+        "CheckpointOwnedOutputTests"
       ],
       "owedClasses": [
+        "CheckpointHeldHandleTests",
         "CheckpointImportTests",
         "CheckpointLargeStampTests",
         "CheckpointLaunchCleanupTests",
@@ -19990,9 +20000,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyFixture.cs",
-      "classes": 73,
+      "classes": 74,
       "reason": "cap",
-      "owed": 48,
+      "owed": 49,
       "first": [
         "CliEntryTests",
         "NightlyHostTests",
@@ -20017,6 +20027,7 @@
         "DaemonBuildCheckTests",
         "DaemonSupervisorTests",
         "DelegateWatchScriptTests",
+        "DesktopAppHostProcessLifetimeTests",
         "ExpectedPlatformSkipRosterInvariantTests",
         "IncrementalSelectionSoundnessTests",
         "LinuxCompilerMeasureTests",
@@ -20188,9 +20199,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 92,
+      "classes": 93,
       "reason": "cap",
-      "owed": 67,
+      "owed": 68,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -20205,6 +20216,7 @@
         "AgentReplyStyleEndpointTests",
         "AgentTaskAssignmentEndpointTests",
         "AgentTaskRoleBindingTests",
+        "AgentTuiSecretMigratorTests",
         "ByoaGuideTests",
         "ByoaKeyApiTests",
         "CallerWakeTests",
@@ -20435,20 +20447,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs",
-      "classes": 48,
+      "classes": 49,
       "reason": "cap",
-      "owed": 23,
+      "owed": 24,
       "first": [
+        "CheckpointRecoveryWindowsTests",
         "CheckpointSelectedOutputTests",
         "CheckpointShadowCustodyTests",
         "CheckpointShapeConflictTests",
         "CheckpointSlotExecutorTests",
         "CheckpointSourceGitBoundsTests",
         "CheckpointSourceStateTests",
-        "CheckpointStampSafetyTests",
-        "CheckpointStepDeadlineTests"
+        "CheckpointStampSafetyTests"
       ],
       "owedClasses": [
+        "CheckpointRecoveryWindowsTests",
         "CheckpointSelectedOutputTests",
         "CheckpointShadowCustodyTests",
         "CheckpointShapeConflictTests",
@@ -23037,15 +23050,17 @@
     },
     {
       "path": "tests/Shared/TestTiming.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
+        "CheckpointTrackedBaselineTests",
         "LandingRemovalPolicyControlTests",
         "PlanCoverageBindingInvariantTests",
         "VolumeRetirementReceiptTests"
       ],
       "owedClasses": [
+        "CheckpointTrackedBaselineTests",
         "LandingRemovalPolicyControlTests",
         "PlanCoverageBindingInvariantTests",
         "VolumeRetirementReceiptTests"
@@ -25544,6 +25559,7 @@
       "path": "server/Application/Core/ApiKeyPlaceholder.cs",
       "classes": [
         "AgentLaunchEnvTests",
+        "ApiKeyEnvResolverTests",
         "ApiKeyPlaceholderTests",
         "ProviderEndpointProjectionTests"
       ]
@@ -28816,6 +28832,7 @@
         "AgentFilesServiceUnitTests",
         "AgentReviewCheckpointServiceUnitTests",
         "AgentTaskCheckServiceUnitTests",
+        "AgentTuiSecretMigratorTests",
         "BootReplyWatchdogServiceUnitTests",
         "CapacityRecoveryServiceUnitTests",
         "CardCommentServiceUnitTests",
@@ -28836,7 +28853,6 @@
         "LlmProviderServiceUnitTests",
         "OperatorShutdownCoordinatorUnitTests",
         "OrchestratorInvestigationSweepUnitTests",
-        "OrchestratorWorkspaceWarningUnitTests",
         "TransactionPortsTests"
       ]
     },
@@ -31120,6 +31136,8 @@
         "AgentLaunchEnvTests",
         "AgentTaskPoolTests",
         "AgentTuiLaunchResolverTests",
+        "AgentTuiSecretMigratorTests",
+        "ApiKeyEnvResolverTests",
         "LaunchEnvLayersIntegrationTests",
         "StandingSpecialistSeatTests"
       ]
@@ -32015,6 +32033,7 @@
       "classes": [
         "AgentTaskStandingAgentDispatchTests",
         "AgentTuiLaunchResolverTests",
+        "AgentTuiSecretMigratorTests",
         "ApiKeyLaunchPathTests",
         "CardSpawnModelArgumentTests",
         "CodexCliObservationTests",
@@ -32031,6 +32050,7 @@
         "AgentTaskStandingAgentDispatchTests",
         "AgentTuiLaunchResolverTests",
         "AgentTuiMetricsUnitTests",
+        "AgentTuiSecretMigratorTests",
         "ApiKeyLaunchPathTests",
         "CodexBoundaryGuardTests",
         "CodexCliObservationTests",
@@ -32075,6 +32095,7 @@
         "AgentTuiProfileImporterBackfillTests",
         "AgentTuiProfilePolicyTests",
         "AgentTuiProfileServiceTests",
+        "AgentTuiSecretMigratorTests",
         "ApiKeyLaunchPathTests",
         "CodexCliObservationTests",
         "ExpectationObservationAdapterTests",
@@ -32177,6 +32198,7 @@
       "path": "server/Application/Services/ApiKeyEnvResolver.cs",
       "classes": [
         "AgentTuiLaunchResolverTests",
+        "AgentTuiSecretMigrationPolicyTests",
         "AgentTuiSecretMigratorTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyLaunchPathTests",
@@ -39320,6 +39342,7 @@
         "AgentTuiProfileImportValidationTests",
         "AgentTuiProfileServiceTests",
         "AgentTuiSecretMigrationPolicyTests",
+        "AgentTuiSecretMigratorTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyEnvironmentReaderTests",
         "ApiKeyLaunchPathTests",
@@ -41745,6 +41768,7 @@
     {
       "path": "server/Infrastructure/Data/AgentTuiMetricsStore.cs",
       "classes": [
+        "AgentTuiSecretMigratorTests",
         "Phase9AgentTuiMetricsStoreTests"
       ]
     },
@@ -41762,6 +41786,7 @@
       "classes": [
         "AgentTaskStandingAgentDispatchTests",
         "AgentTuiProfileReaderTests",
+        "AgentTuiSecretMigratorTests",
         "ApiKeyLaunchPathTests",
         "CodexCliObservationTests",
         "PinnedCodexProfileDispatchLaunchTests",
@@ -45389,6 +45414,7 @@
       "path": "server/Infrastructure/Security/DataProtectionKeyRing.cs",
       "classes": [
         "AgentTuiMetricsUnitTests",
+        "AgentTuiSecretMigratorTests",
         "AgentTuiSecretProtectorTests",
         "ApiKeyProtectorTests",
         "DataProtectionKeyRingStatusTests"
@@ -52513,12 +52539,26 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/AgentTui/AgentTuiConversionEvidence.cs",
+      "classes": [
+        "AgentTuiSecretMigrationPolicyTests",
+        "AgentTuiSecretMigratorTests",
+        "ApiKeyEnvResolverTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/AgentTui/AgentTuiLaunchResolverTests.cs",
       "classes": [
         "CodexCliObservationTests",
         "PinnedCodexProfileDispatchLaunchTests",
         "PinnedProfileLaunchSpecTests",
         "RolePolicyToolBundleDispatchTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/AgentTui/AgentTuiSecretMigratorTests.cs",
+      "classes": [
+        "AgentTuiSecretMigrationPolicyTests"
       ]
     },
     {
@@ -55007,6 +55047,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Checkpoints/CheckpointCrossShaParityFixture.cs",
+      "classes": [
+        "CheckpointCrossShaParityTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureGitEnvironment.cs",
       "classes": [
         "CheckpointColdBuildTests",
@@ -55024,6 +55070,7 @@
         "CheckpointCleanSourceTests",
         "CheckpointColdBuildTests",
         "CheckpointConfinementLedgerTests",
+        "CheckpointCrossShaParityTests",
         "CheckpointFixtureGitEncodingTests",
         "CheckpointFixtureGitEnvironmentTests",
         "CheckpointFixtureProcessTests",
@@ -55149,6 +55196,7 @@
         "CheckpointCleanSourceTests",
         "CheckpointColdBuildTests",
         "CheckpointConfinementLedgerTests",
+        "CheckpointCrossShaParityTests",
         "CheckpointExecutorLogTests",
         "CheckpointFixtureGitEncodingTests",
         "CheckpointFixtureGitEnvironmentTests",
@@ -55159,7 +55207,6 @@
         "CheckpointLargeStampTests",
         "CheckpointLaunchCleanupTests",
         "CheckpointManifestTests",
-        "CheckpointOrFilterTests",
         "CheckpointTempScopeTests"
       ]
     },
@@ -55179,12 +55226,12 @@
         "CheckpointCleanSourceTests",
         "CheckpointColdBuildTests",
         "CheckpointConfinementLedgerTests",
+        "CheckpointCrossShaParityTests",
         "CheckpointExecutorLogTests",
         "CheckpointFixtureGitEncodingTests",
         "CheckpointFixtureGitEnvironmentTests",
         "CheckpointFixtureProcessTests",
         "CheckpointGitEncodingScriptTests",
-        "CheckpointHeldHandleTests",
         "CheckpointTaskOwnershipTests",
         "CheckpointTempLifecycleTests",
         "CheckpointTempScopeTests",
@@ -55693,6 +55740,7 @@
         "AppHostWatchdogTests",
         "AppHostWorktreeGuardTests",
         "DeployLocalTests",
+        "DesktopAppHostIngressTests",
         "DevAspireTests",
         "DevRestartTests",
         "DevStackTests",
@@ -57301,6 +57349,7 @@
         "CheckpointCleanSourceTests",
         "CheckpointColdBuildTests",
         "CheckpointConfinementLedgerTests",
+        "CheckpointCrossShaParityTests",
         "CheckpointExecutorLogTests",
         "CheckpointFixtureGitEncodingTests",
         "CheckpointFixtureGitEnvironmentTests",
@@ -57315,7 +57364,6 @@
         "CheckpointReceiptStallBudgetTests",
         "CheckpointRecoveryFixtureTests",
         "CheckpointRecoveryLinuxTests",
-        "CheckpointRecoveryWindowsTests",
         "TimingJournalTests"
       ]
     },
@@ -58483,6 +58531,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryApiKeyEnvironmentReader.cs",
       "classes": [
         "AgentTuiLaunchResolverTests",
+        "AgentTuiSecretMigrationPolicyTests",
         "ApiKeyEnvResolverTests",
         "TrackerCardStatePushServiceUnitTests",
         "TrackerTokenResolverUnitTests"
@@ -60007,6 +60056,7 @@
       "path": "tests/Shared/NativeWindowsGate.cs",
       "classes": [
         "C0824WindowsSlotHolderTests",
+        "DesktopAppHostProcessLifetimeTests",
         "HerdrLabelFollowSchedulingTests",
         "NativeWindowsFixtureGateTests",
         "OutputDistillationApplyCanaryTests",
@@ -60136,6 +60186,7 @@
       "path": "tests/Shared/TestTiming.cs",
       "classes": [
         "AgentTaskScopedListEndpointTests",
+        "AgentTuiSecretMigratorTests",
         "AlertRoutingTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "C1514HostLoadApiTests",
@@ -60146,7 +60197,6 @@
         "Card1653SocketDirTests",
         "CheckpointOutputConfinementTests",
         "CheckpointShapeConflictTests",
-        "CheckpointTrackedBaselineTests",
         "CheckpointWarmBuildTests",
         "EffectiveTranscriptTimestampMigrationTests",
         "GitRepositoryProbeBoundaryTests",
