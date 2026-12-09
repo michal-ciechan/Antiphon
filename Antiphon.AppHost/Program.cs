@@ -90,16 +90,9 @@ if (!string.IsNullOrWhiteSpace(liveBroker))
 // logs/client.mode (default "built") and runs either a built bundle behind `vite preview` or a
 // plain `vite` dev server on this same port, swapping between them without an AppHost restart
 // when `scripts/antiphon client-mode` changes the mode file. See AGENTS.md, "Running Locally".
-// Windows npm lifecycle scripts run through cmd.exe, which discards an inherited PATH
-// over 8191 characters. The serve shim already launches Vite through process.execPath.
-var client = OperatingSystem.IsWindows()
-    ? builder.AddExecutable("client", ClientNodeExecutable.Resolve(Environment.GetEnvironmentVariable("PATH")), "../client", "scripts/serve.mjs")
-    : builder.AddNpmApp("client", "../client", "serve");
-client
+builder.AddDesktopClient("../client", 17203)
     .WithReference(server)
-    .WaitFor(server)
-    .WithEnvironment("BROWSER", "none")
-    .WithHttpEndpoint(port: 17203, env: "VITE_PORT");
+    .WaitFor(server);
 
 // ── Storybook (component workshop — same client project, "storybook" npm script on :17209) ──
 // Started so its Caddy vhost (storybook.antiphon.<machine>.codeperf.net) has something to proxy.

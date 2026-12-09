@@ -16,6 +16,9 @@
     <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="9.3.0" />
+    <PackageReference Include="Aspire.Hosting.NodeJs" Version="9.3.0" />
+    <PackageReference Include="Aspire.Hosting.Orchestration.$(NETCoreSdkRuntimeIdentifier)" Version="9.3.0" Condition="'$(OS)' == 'Windows_NT'" />
     <PackageReference Include="TUnit" Version="1.44.0" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
@@ -44,6 +47,7 @@
   <!-- Helpers Antiphon.Tests still compiles; the classes that moved here use them too. -->
   <ItemGroup>
     <Compile Include="../../Antiphon.AppHost/ClientNodeExecutable.cs" Link="Scripts/ClientNodeExecutable.cs" />
+    <Compile Include="../../Antiphon.AppHost/DesktopClientResource.cs" Link="Scripts/DesktopClientResource.cs" />
     <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneEvidence.cs" Link="Scripts/LiveLaneEvidence.cs" />
     <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneInputCensusReader.cs" Link="Scripts/LiveLaneInputCensusReader.cs" />
     <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneNightlySources.cs" Link="Scripts/LiveLaneNightlySources.cs" />

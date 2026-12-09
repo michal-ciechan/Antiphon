@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "c2b978ac35d67a30afd22b955c1b0037a0d134085680e00771d5b5507fdf8139",
+  "policyHash": "9b25a696c7fbf65ccb940ef0c7e1dba8829e0996c2a1659bb176d3e736bfaafc",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -92,6 +92,13 @@
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
+        {
+          "suite": "antiphon-scripts",
+          "class": "DesktopAppHostProcessLifetimeTests",
+          "platform": "linux",
+          "reason": "Requires the native Windows AppHost and Git process lifetime under desktop PATH and DCP semantics.",
+          "owner": "CARD-2379"
+        },
         {
           "suite": "antiphon-scripts",
           "class": "ServerTestsCommandTests",
