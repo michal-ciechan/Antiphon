@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "c2b978ac35d67a30afd22b955c1b0037a0d134085680e00771d5b5507fdf8139",
+  "policyHash": "b32939f3e3e2d179a03d4e7231ceccf35ca2e953a150fdf9c08d7bc9c39438ae",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -884,6 +884,20 @@
           "platform": "windows",
           "reason": "Linux-only by construction: Linux FIFO and process-group qualification. The case remains required on Linux.",
           "owner": "CARD-0590"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C2368CheckpointSlotLayoutTests",
+          "methods": [
+            "C2368_CheckpointOutputReleasesAndReusesSlot",
+            "C2368_FallbackProjectPathReleasesAndReusesSlot",
+            "C2368_ReferenceFolderIsOnLinuxCommandLine",
+            "C2368_GlobalReferenceFolderReachesSdk",
+            "C2368_FallbackArtifactsPathIsSafe",
+            "C2368_WarmProjectPathIsSafe"
+          ],
+          "reason": "Explicit CARD-2368 witnesses run by exact method in the required native Linux rc companion.",
+          "owner": "CARD-2368"
         },
         {
           "suite": "antiphon",
