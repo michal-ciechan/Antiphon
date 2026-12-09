@@ -220,13 +220,13 @@ public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
             .ShouldBe("equal", "restore-audit-prefix: the same graph under the other owned root must normalise equal");
         fixture.CompareAssets(EditAssets(freshApp, n => n["project"]!["restore"]!["configFilePaths"]!.AsArray()
                 .Add(Path.Combine(fixture.Repo, "Other", "NuGet.Config"))), fixture.OracleRoot, freshApp, fixture.OracleRoot)
-            .ShouldStartWith("differs", "restore-audit-config: a different config file must not normalise away");
+            .ShouldStartWith("differs", Case.Sensitive, "restore-audit-config: a different config file must not normalise away");
         fixture.CompareAssets(EditAssets(freshApp, n =>
             {
                 foreach (var (_, framework) in n["project"]!["restore"]!["frameworks"]!.AsObject())
                     framework!["projectReferences"] = new System.Text.Json.Nodes.JsonObject();
             }), fixture.OracleRoot, freshApp, fixture.OracleRoot)
-            .ShouldStartWith("differs", "restore-audit-references: a dropped project reference must not normalise away");
+            .ShouldStartWith("differs", Case.Sensitive, "restore-audit-references: a dropped project reference must not normalise away");
 
         // V-2: the real warm pair, through the same verdict. Invalid observations fail the witness; a real
         // byte or result difference is reported as held with its diff.
