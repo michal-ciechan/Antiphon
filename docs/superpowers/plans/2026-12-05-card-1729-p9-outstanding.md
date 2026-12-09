@@ -81,7 +81,7 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/AgentSessionRuntime.cs` | open |
 | `server/Application/Services/AgentSessionRuntime.ReceiptReadiness.cs` | open |
 | `server/Application/Services/AgentSessionService.cs` | open |
-| `server/Application/Services/AgentSupervisorService.cs` | open |
+| `server/Application/Services/AgentSupervisorService.cs` | claimed: grok g01 |
 | `server/Application/Services/AgentTaskCardBinder.cs` | done: 1fdefe5edb (bottom z14) |
 | `server/Application/Services/AgentTaskCheckService.cs` | done: e5c945d049 (bottom z15) |
 | `server/Application/Services/AgentTaskDispatcher.Admission.cs` | open |
