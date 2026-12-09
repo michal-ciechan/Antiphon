@@ -319,6 +319,72 @@ public class AgentTaskCardBindingTests
         created.Warning.ShouldNotContain("Review the change.");
     }
 
+    /// <summary>
+    /// CARD-2152. A Review that declares round 4 is refused at create: 409 <c>review_round_limit</c>,
+    /// and the card has no Review task afterwards.
+    /// </summary>
+    [Test]
+    public async Task C2152_declared_fourth_review_is_refused_and_writes_no_task()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = CreateContext(schema);
+        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        var (_, board) = await SeedProjectBoardAsync(db);
+        var card = await SeedCardAsync(db, board.Id, "CARD-2152");
+
+        var failure = await Should.ThrowAsync<ConflictException>(async () =>
+            await CreateService(db, workspace).CreateAsync(
+                Request(workspace.Path) with
+                {
+                    Goal = "round: 4 of 3",
+                    Kind = AgentTaskKind.Worker,
+                    Role = AgentTaskRole.Review,
+                    Workspace = WorkspaceMode.Shared,
+                    Card = card.Id.ToString(),
+                },
+                Manual(workspace.Path),
+                CancellationToken.None));
+
+        failure.Code.ShouldBe(ReviewRoundGuard.Code);
+        failure.StatusCode.ShouldBe(409);
+        failure.Message.ShouldContain("declares round 4");
+        failure.Message.ShouldContain("fail-closed or subtractive");
+        failure.Message.ShouldContain("next: decide");
+        (await db.AgentTasks.AsNoTracking().CountAsync(t => t.CardId == card.Id && t.Role == AgentTaskRole.Review)).ShouldBe(0);
+    }
+
+    /// <summary>
+    /// CARD-2152. The operator decision line admits that same create and records the warning,
+    /// including the timeline Warning.
+    /// </summary>
+    [Test]
+    public async Task C2152_operator_decision_token_admits_and_records_the_warning()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = CreateContext(schema);
+        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        var (_, board) = await SeedProjectBoardAsync(db);
+        var card = await SeedCardAsync(db, board.Id, "CARD-2152");
+
+        var created = await CreateService(db, workspace).CreateAsync(
+            Request(workspace.Path) with
+            {
+                Goal = "round: 4 of 3\noperator-decision: review-round-limit",
+                Kind = AgentTaskKind.Worker,
+                Role = AgentTaskRole.Review,
+                Workspace = WorkspaceMode.Shared,
+                Card = card.Id.ToString(),
+            },
+            Manual(workspace.Path),
+            CancellationToken.None);
+
+        created.Warning.ShouldNotBeNull();
+        created.Warning!.ShouldContain(ReviewRoundGuard.Code);
+        created.Warning.ShouldContain("Admitted with operator decision token review-round-limit.");
+        (await EventsFor(db, created.Id)).ShouldContain(e =>
+            e.Type == AgentTaskEventType.Warning && e.Detail.Contains(ReviewRoundGuard.Code));
+    }
+
     [Test]
     public async Task an_identifier_on_two_boards_with_no_scope_binds_nothing_and_says_so()
     {
