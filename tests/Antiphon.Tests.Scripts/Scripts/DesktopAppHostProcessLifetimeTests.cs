@@ -65,14 +65,14 @@ public sealed class DesktopAppHostProcessLifetimeTests
                     await app.StartAsync(startup.Token);
                     await app.ResourceNotifications.WaitForResourceAsync(client.Resource.Name, KnownResourceStates.Running, startup.Token);
                     address = new Uri(client.GetEndpoint("http").Url);
-                    address.Port.ShouldBeGreaterThan(17205);
+                    address.Port.ShouldBeGreaterThan(17209);
                     run = await ReadClient(http, address, startup.Token);
                     new[] { run.ShimPid, run.PreviewPid, run.WatcherPid }.Distinct().Count().ShouldBe(3);
                     nodes.Add(OpenNode(run.ShimPid, testStarted));
                     nodes.Add(OpenNode(run.PreviewPid, testStarted));
                     nodes.Add(OpenNode(run.WatcherPid, testStarted));
                     run.PathLength.ShouldBeGreaterThanOrEqualTo(16000);
-                    run.Port.ShouldBeGreaterThan(17205);
+                    run.Port.ShouldBeGreaterThan(17209);
                 }
                 finally
                 {
@@ -148,8 +148,13 @@ public sealed class DesktopAppHostProcessLifetimeTests
         var clientDirectory = fixture.PathOf("client");
         Directory.CreateDirectory(fixture.PathOf("client", "scripts"));
         Directory.CreateDirectory(fixture.PathOf("client", "node_modules", "vite", "bin"));
-        File.Copy(Path.Combine(DelegateScriptRunner.RepoRoot, "client", "scripts", "serve.mjs"),
-            fixture.PathOf("client", "scripts", "serve.mjs"));
+        var serve = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "client", "scripts", "serve.mjs"));
+        // Fail before the real shim can use its desktop-port fallback if DCP omits VITE_PORT.
+        File.WriteAllText(fixture.PathOf("client", "scripts", "serve.mjs"),
+            "const assignedPort = Number(process.env.VITE_PORT);\n" +
+            "if (!Number.isInteger(assignedPort) || assignedPort <= 17209 || assignedPort > 65535) {\n" +
+            "  throw new Error('DCP did not assign an isolated VITE_PORT');\n" +
+            "}\n" + serve);
         File.WriteAllText(fixture.PathOf("client", "node_modules", "vite", "bin", "vite.js"),
             "const fs = require('node:fs');\n" +
             "if (process.argv.includes('--watch')) {\n" +
