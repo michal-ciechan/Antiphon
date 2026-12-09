@@ -88,15 +88,20 @@ public sealed class AgentTuiSecretMigrator
             // A case-insensitive launch target cannot disambiguate names that differ only by case.
             if (profile.Secrets.GroupBy(secret => secret.Name, StringComparer.OrdinalIgnoreCase).Any(group => group.Count() > 1))
                 return await RefuseAsync(transaction, "stored-secret-ambiguous", cancellationToken);
+            if (profile.Secrets.Any(secret => environment.ContainsKey(secret.Name)))
+                return await RefuseAsync(transaction, "environment-secret-overlap", cancellationToken);
             if (environment.Keys.Concat(profile.Secrets.Select(secret => secret.Name))
                 .Distinct(StringComparer.Ordinal).GroupBy(name => name, StringComparer.OrdinalIgnoreCase)
                 .Any(group => group.Count() > 1))
                 return await RefuseAsync(transaction, "environment-name-ambiguous", cancellationToken);
 
             var arguments = ReadArguments(revision.ArgumentsJson);
-            if (arguments is null || ReadArguments(revision.DiscoveryArgumentsJson) is null
-                || ReadArguments(revision.VersionArgumentsJson) is null)
+            var discoveryArguments = ReadArguments(revision.DiscoveryArgumentsJson);
+            var versionArguments = ReadArguments(revision.VersionArgumentsJson);
+            if (arguments is null || discoveryArguments is null || versionArguments is null)
                 return await RefuseAsync(transaction, "invalid-arguments", cancellationToken);
+            if (arguments.Concat(discoveryArguments).Concat(versionArguments).Any(ApiKeyPlaceholder.ContainsMarker))
+                return await RefuseAsync(transaction, "argument-key-marker", cancellationToken);
 
             var secretsByName = profile.Secrets.ToDictionary(secret => secret.Name, AgentEnvironmentVariableNames.ForCurrentPlatform());
             var keys = new List<(AgentTuiSecret Secret, ApiKey Key)>(declaredNames.Length);
