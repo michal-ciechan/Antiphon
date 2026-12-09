@@ -17,10 +17,19 @@ public sealed record GrokStartupSnapshot(
 /// Windows ConPTY uses ASCII '&gt;' and Linux uses U+276F for the empty composer
 /// marker. Width is inferred from the composer border in the rendered screen;
 /// unqualified width/height pairs remain unknown (CARD-0861).
+/// Grok 1.0.92 on Windows paints the same box with square corners (┌ ┐ └ ┘) and may draw the
+/// hint directly under the box; both are accepted as the same composer (Debug 816ef93f).
 /// </summary>
 public static class GrokStartupScreen
 {
     public const string EnabledHint = "  Shift+Tab:mode  │  Ctrl+x:shortcuts";
+    private const string AsciiEnabledHint = "  Shift+Tab:mode  |  Ctrl+x:shortcuts";
+
+    private static bool IsBottomLeft(char c) => c is '╰' or '└';
+    private static bool IsBottomRight(char c) => c is '╯' or '┘';
+    private static bool IsEnabledHint(string line) => line is EnabledHint or AsciiEnabledHint;
+    private static int TopLeftIndex(string line) => line.IndexOfAny(['╭', '┌']);
+    private static int TopRightLastIndex(string line) => line.LastIndexOfAny(['╮', '┐']);
 
     public static GrokStartupObservation Classify(string? screen, string? rawOutput = null)
     {
@@ -35,9 +44,9 @@ public static class GrokStartupScreen
         for (var top = lines.Length - 5; top >= 2; top--)
         {
             var upper = lines[top];
-            var left = upper.IndexOf('╭');
+            var left = TopLeftIndex(upper);
             if (left < 0) continue;
-            var right = upper.LastIndexOf('╮');
+            var right = TopRightLastIndex(upper);
             if (right <= left + 2 || top + 4 >= lines.Length) continue;
             // Captured layouts have two cells of outer padding. Retain the existing
             // relative status/hint checks and search for the composer vertically.
@@ -50,7 +59,7 @@ public static class GrokStartupScreen
             var input = lines[top + 1];
             var bottom = lines[top + 2];
             if (input.Length != right + 1 || input[left] != '│' || input[right] != '│'
-                || bottom.Length != right + 1 || bottom[left] != '╰' || bottom[right] != '╯')
+                || bottom.Length != right + 1 || !IsBottomLeft(bottom[left]) || !IsBottomRight(bottom[right]))
                 return No(GrokStartupReason.ComposerUnavailable);
             if (input[(left + 1)..right].Trim() is not (">" or "\u276f"))
                 return No(GrokStartupReason.ComposerUnavailable);
@@ -60,9 +69,11 @@ public static class GrokStartupScreen
                 return No(lines[top - 2].Contains("Starting session", StringComparison.OrdinalIgnoreCase)
                     ? GrokStartupReason.StartingSession : GrokStartupReason.Working);
             }
-            if (lines[top + 4] != EnabledHint)
-                return No(lines[top + 4].Contains("Ctrl+c:cancel", StringComparison.Ordinal)
-                    || lines[top + 4].Contains("Ctrl+;:queue", StringComparison.Ordinal)
+            // 1.0.41 leaves one blank row between the box and the hint; 1.0.92 may not.
+            var hint = IsEnabledHint(lines[top + 3]) ? lines[top + 3] : lines[top + 4];
+            if (!IsEnabledHint(hint))
+                return No(hint.Contains("Ctrl+c:cancel", StringComparison.Ordinal)
+                    || hint.Contains("Ctrl+;:queue", StringComparison.Ordinal)
                     ? GrokStartupReason.Working : GrokStartupReason.Unknown);
             if (lines[top - 1].Length > left
                 && lines[top - 1].Substring(left, Math.Min(right - left + 1, lines[top - 1].Length - left)).Trim().Length != 0)
@@ -99,16 +110,16 @@ public static class GrokStartupScreen
         for (var top = lines.Length - 3; top >= 0; top--)
         {
             var upper = lines[top].TrimEnd();
-            var left = upper.IndexOf('╭');
+            var left = TopLeftIndex(upper);
             if (left < 0) continue;
-            var right = upper.LastIndexOf('╮');
+            var right = TopRightLastIndex(upper);
             if (right <= left + 2 || right != upper.Length - 1
                 || upper[(left + 1)..right].Any(c => c != '─')) continue;
 
             var input = lines[top + 1];
             var bottom = lines[top + 2];
             if (input.Length <= right || input[left] != '│' || input[right] != '│'
-                || bottom.Length <= right || bottom[left] != '╰' || bottom[right] != '╯') continue;
+                || bottom.Length <= right || !IsBottomLeft(bottom[left]) || !IsBottomRight(bottom[right])) continue;
 
             var region = $"{left}:{right}:{top}\n{upper}\n{input[..(right + 1)]}\n{bottom[..(right + 1)]}";
             return new(true, GrokStartupReason.Ready, region, mcp);
