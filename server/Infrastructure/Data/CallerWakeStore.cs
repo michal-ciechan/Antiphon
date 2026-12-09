@@ -100,9 +100,44 @@ public sealed class CallerWakeStore(AppDbContext db) : ICallerWakeStore
 
         // Only observations belonging to this settlement can close it. A task may have
         // returned Blocked, received a Reply and produced a different final report.
+        // A Canceled row is the exception: it is not a new report when its current Result
+        // was already confirmed. N is a confirmed TaskCompletion whose snapshot rawResult
+        // equals Result, even when the source event is older than CompletedAt. P is a parent
+        // receipt of the prior Blocked, Completed or Failed settlement with no later one of
+        // those before the cancel. A Replied event is not a settlement. A malformed snapshot
+        // is not N: the cast runs only in the true branch of the validity guard.
+        var confirmedIdentical = ConfirmedIdenticalSnapshots(db);
         return candidates.Where(t => !db.AgentTaskLandNotifications.Any(n =>
             n.TaskId == t.Id && n.ParentSessionId == t.ParentSessionId
             && n.Kind == LandNotificationKind.TaskCompletion && db.AgentTaskEvents.Any(e =>
-                e.Id == n.SourceEventId && e.AgentTaskId == t.Id && e.At == t.CompletedAt) && n.ConfirmedAt != null && n.ConfirmingPromptSequence != null));
+                e.Id == n.SourceEventId && e.AgentTaskId == t.Id && e.At == t.CompletedAt) && n.ConfirmedAt != null && n.ConfirmingPromptSequence != null)
+            && !(t.Status == AgentTaskStatus.Canceled && (
+                confirmedIdentical.Any(n => n.TaskId == t.Id && n.ParentSessionId == t.ParentSessionId
+                    && n.Kind == LandNotificationKind.TaskCompletion
+                    && n.ConfirmedAt != null && n.ConfirmingPromptSequence != null)
+                || (t.ReceivedReportSessionId == t.ParentSessionId
+                    && db.AgentTaskEvents.Any(e => e.AgentTaskId == t.Id && e.At == t.ReceivedReportCompletedAt
+                        && (e.Type == AgentTaskEventType.Blocked || e.Type == AgentTaskEventType.Completed
+                            || e.Type == AgentTaskEventType.Failed))
+                    && !db.AgentTaskEvents.Any(e => e.AgentTaskId == t.Id
+                        && (e.Type == AgentTaskEventType.Blocked || e.Type == AgentTaskEventType.Completed
+                            || e.Type == AgentTaskEventType.Failed)
+                        && e.At > t.ReceivedReportCompletedAt && e.At < t.CompletedAt)))));
     }
+
+    // Server-side only. pg_input_is_valid guards the jsonb cast; CASE does not evaluate
+    // the cast when the guard is false, so a null, empty or invalid snapshot cannot abort the wake.
+    private static IQueryable<AgentTaskLandNotification> ConfirmedIdenticalSnapshots(AppDbContext db) =>
+        db.AgentTaskLandNotifications.FromSqlRaw(
+            """
+            SELECT n.*
+            FROM "AgentTaskLandNotifications" AS n
+            INNER JOIN "AgentTasks" AS t ON t."Id" = n."TaskId"
+            WHERE CASE
+                    WHEN pg_input_is_valid(n."CompletionSnapshotJson", 'jsonb')
+                    THEN (n."CompletionSnapshotJson"::jsonb ->> 'rawResult') COLLATE "C"
+                        = t."Result" COLLATE "C"
+                    ELSE FALSE
+                  END
+            """);
 }
