@@ -4,7 +4,7 @@ using Antiphon.Server.Application.Dtos;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
-/// The <c>{{key:NAME}}</c> placeholder: how it is spelled, where it is legal, and the tripwire that
+/// The <c>{{key:NAME}}</c> and <c>{{key:global:NAME}}</c> placeholders and the tripwire that
 /// refuses one anywhere it survived to a real process launch (CARD-0106 S2).
 ///
 /// <para><b>Legal in environment VALUES only.</b> Not arguments, not <c>--append-system-prompt</c>
@@ -25,13 +25,15 @@ public static class ApiKeyPlaceholder
 {
     /// <summary>The six characters that make a value this feature's business at all.</summary>
     public const string Marker = "{{key:";
+    private const string GlobalQualifier = "global:";
+    internal const string Syntax = "{{key:NAME}} or {{key:global:NAME}}";
 
     /// <summary>
     /// A well-formed token. The name charset is <see cref="ApiKeyNaming.CharacterClass"/>, so
     /// anything storable is spellable and vice versa.
     /// </summary>
     public static readonly Regex Token = new(
-        $@"\{{\{{key:({ApiKeyNaming.CharacterClass}+)\}}\}}",
+        $@"\{{\{{key:(?<global>{GlobalQualifier})?({ApiKeyNaming.CharacterClass}+)\}}\}}",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>True when the text carries the marker at all — well-formed or not.</summary>
@@ -39,21 +41,24 @@ public static class ApiKeyPlaceholder
         text is not null && text.Contains(Marker, StringComparison.Ordinal);
 
     /// <summary>The distinct key names a value references, in first-appearance order.</summary>
-    public static IReadOnlyList<string> Names(string? text)
+    public static IReadOnlyList<string> Names(string? text) =>
+        References(text).Select(reference => reference.Name).Distinct(StringComparer.Ordinal).ToArray();
+
+    internal static IEnumerable<Reference> References(string? text) =>
+        ContainsMarker(text) ? Token.Matches(text!).Select(Parse).Distinct() : [];
+
+    internal static Reference Parse(Match match) =>
+        new(match.Groups[1].Value, match.Groups["global"].Success);
+
+    internal readonly record struct Reference(string Name, bool GlobalOnly)
     {
-        if (!ContainsMarker(text))
-            return [];
-
-        var names = new List<string>();
-        foreach (Match match in Token.Matches(text!))
-        {
-            var name = match.Groups[1].Value;
-            if (!names.Contains(name, StringComparer.Ordinal))
-                names.Add(name);
-        }
-
-        return names;
+        public string TokenText => Format(Name, GlobalOnly);
     }
+
+    internal static string GlobalReference(string name) => Format(name, globalOnly: true);
+
+    private static string Format(string name, bool globalOnly) =>
+        Marker + (globalOnly ? GlobalQualifier : string.Empty) + name + "}}";
 
     /// <summary>
     /// Every marker occurrence in the text that is NOT the start of a well-formed token. A non-empty
@@ -162,9 +167,9 @@ public static class ApiKeyPlaceholder
 
     private static string DescribeTokens(string text)
     {
-        var names = Names(text);
-        if (names.Count > 0)
-            return string.Join(", ", names.Select(n => $"{Marker}{n}}}}}"));
+        var tokens = References(text).Select(reference => reference.TokenText).ToArray();
+        if (tokens.Length > 0)
+            return string.Join(", ", tokens);
         // Marker present, no well-formed token: a malformed name. Naming the marker is all we can
         // honestly say without quoting text that may carry a value.
         return $"a malformed '{Marker}...}}}}' token";

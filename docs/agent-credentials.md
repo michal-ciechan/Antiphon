@@ -138,8 +138,10 @@ contains those six characters fails its launch by name, and there is no escape s
 stored-name charset and the placeholder charset are the same class by construction — a key that
 cannot be spelled in a placeholder is a key nothing can ever reference.
 
-**Scope.** A key is global (`ProjectId` null) or belongs to one project. **Project wins over
-global.** The project is resolved from the agent's `BoardId → Board.ProjectId` — the mapping an
+**Scope.** A key is global (`ProjectId` null) or belongs to one project. `{{key:NAME}}` looks
+in the project first, then falls back to the global key. `{{key:global:NAME}}` looks only in
+global scope, including when a project has a key of the same name. Both forms can appear in the
+same value. The project is resolved from the agent's `BoardId → Board.ProjectId` — the mapping an
 operator actually set. Deriving a project from a working directory was rejected as unreliable
 (worktrees are sibling directories, and a prefix match would silently mis-scope a secret). An
 unscoped pool delegate resolves **global keys only**.
@@ -159,6 +161,26 @@ PUT    /api/projects/{projectId}/api-keys/{name}
 ```
 
 Values are **write-only** — nothing reads a key back out over HTTP.
+
+### Legacy TUI secret conversion
+
+After database seeding, each server startup converts eligible managed-environment profiles,
+including when `AgentTui:ImportProfilesOnStartup` is false. Each legacy secret becomes a
+global API key named `tui-migrated-<legacy-secret-id>` with the UUID in compact form.
+The successor profile revision keeps the stored environment variable spelling and uses a
+global-qualified reference. Explicit later environment overrides still apply.
+
+The conversion commits each profile in one transaction. A refusal preserves its active
+revision and secrets and logs the profile ID and a fixed reason code. Repair the indicated
+legacy data before the next startup. If the profile expands the credential into a whole
+command-line argument, move the credential into the child environment before retrying.
+
+`/metrics/agent-tui` reports `antiphon_agent_tui_secret_conversion_pending_profiles`.
+Each scrape counts a profile once when its active revision is managed-environment or it
+has a stored legacy secret row. A zero sample covers the current database state.
+For a profile converted before global-qualified references were introduced, use a trusted
+pre-conversion backup and confirm the intended credential with the operator before changing
+its reference. See the [activation and rollback procedure](release-gates.md#activating-legacy-tui-secret-conversion).
 
 ### Provider endpoint operations (CARD-0167)
 

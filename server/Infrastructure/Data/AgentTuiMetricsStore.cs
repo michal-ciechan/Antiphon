@@ -16,7 +16,8 @@ public sealed class AgentTuiMetricsStore(AppDbContext db) : IAgentTuiMetricsStor
                 profile.ActiveRevisionId,
                 profile.ActiveRevision == null
                     ? null
-                    : profile.ActiveRevision.AuthenticationMode))
+                    : profile.ActiveRevision.AuthenticationMode)
+                { HasLegacySecrets = profile.Secrets.Any() })
             .ToArrayAsync(ct);
 
     public Task<AgentTuiMetricsValidationRow[]> ListValidationRunsAsync(Guid[] profileIds, CancellationToken ct) =>

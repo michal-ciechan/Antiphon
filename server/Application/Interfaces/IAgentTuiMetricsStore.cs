@@ -8,7 +8,7 @@ namespace Antiphon.Server.Application.Interfaces;
 /// </summary>
 public interface IAgentTuiMetricsStore
 {
-    /// <summary>Every TUI profile with its active revision's authentication mode.</summary>
+    /// <summary>Every TUI profile with its active authentication mode and legacy-secret presence.</summary>
     Task<AgentTuiMetricsProfileRow[]> ListProfilesAsync(CancellationToken ct);
 
     /// <summary>The validation runs (operation <c>validation</c>) of the given profiles.</summary>
@@ -23,7 +23,10 @@ public readonly record struct AgentTuiMetricsProfileRow(
     AgentKind Kind,
     bool IsEnabled,
     Guid? ActiveRevisionId,
-    AgentTuiAuthenticationMode? AuthenticationMode);
+    AgentTuiAuthenticationMode? AuthenticationMode)
+{
+    public bool HasLegacySecrets { get; init; }
+}
 
 public readonly record struct AgentTuiMetricsValidationRow(
     Guid ProfileId,

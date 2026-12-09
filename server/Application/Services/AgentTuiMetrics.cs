@@ -233,6 +233,12 @@ public sealed class AgentTuiMetrics
         Sample(output, "antiphon_agent_tui_secret_protection_ready",
             Labels(("protector_type", "data_protection")), keyReadiness.IsReady ? 1 : 0);
 
+        const string conversionPending = "antiphon_agent_tui_secret_conversion_pending_profiles";
+        Family(output, conversionPending, "gauge",
+            "Profiles with a managed environment revision or stored legacy secrets.");
+        Sample(output, conversionPending, string.Empty, profiles.Count(profile =>
+            profile.AuthenticationMode == AgentTuiAuthenticationMode.ManagedEnvironment || profile.HasLegacySecrets));
+
         Family(output, "antiphon_agent_tui_secret_operations_total", "counter",
             "Agent TUI secret mutation outcomes.");
         foreach (var sample in counters.SecretOperations.OrderBy(sample => sample.Key.ToString(), StringComparer.Ordinal))

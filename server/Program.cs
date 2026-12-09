@@ -285,6 +285,10 @@ try
             await DatabaseSeeder.SeedAsync(dbContext, llmSettings, lockBudget, app.Lifetime.ApplicationStopping);
             seedTiming.Complete();
         }
+        await scope.ServiceProvider
+            .GetRequiredService<AgentTuiSecretMigrator>()
+            .MigrateAsync(app.Lifetime.ApplicationStopping);
+
         // CARD-0664 D-8: one-time backfill of the orphaned workspace-use Launch backlog, repeated
         // harmlessly on every start. Best-effort: a failed reconcile never blocks startup.
         await WorkspaceReservationStartupReconcile.RunAsync(scope.ServiceProvider, app.Logger, CancellationToken.None);
@@ -295,9 +299,6 @@ try
         {
             try
             {
-                await scope.ServiceProvider
-                    .GetRequiredService<AgentTuiSecretMigrator>()
-                    .MigrateAsync(CancellationToken.None);
                 profileImport = await scope.ServiceProvider
                     .GetRequiredService<AgentTuiProfileImporter>()
                     .ImportAsync(CancellationToken.None);
