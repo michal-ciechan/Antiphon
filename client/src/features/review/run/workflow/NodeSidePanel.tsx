@@ -60,7 +60,7 @@ function capTotalsText(cap: NonNullable<NodeExecutionDto['cap']>): string {
 }
 
 /** GitHub #201: a reviewer call's '27 turns · 38 tool calls (Read 22, Grep 14, Glob 2)', or null when it counted none. */
-export function activityText(activity: NodeExecutionDto['activity']): string | null {
+function activityText(activity: NodeExecutionDto['activity']): string | null {
   if (!activity) return null
   const tools = Object.entries(activity.tools ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   const byTool = tools.length > 0 ? ` (${tools.map(([name, count]) => `${name} ${count}`).join(', ')})` : ''
