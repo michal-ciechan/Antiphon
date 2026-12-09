@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
+using System.Threading;
 
 namespace Antiphon.Nightly
 {
@@ -57,8 +58,12 @@ namespace Antiphon.Nightly
         /// Invoke-NightlyGit does. The environment is this process's own. Both streams are read as UTF-8. A git that cannot
         /// start throws (Invoke-NightlyGit's call operator throws too).
         /// </summary>
-        public static NightlyGitResult Run(string workingDirectory, IReadOnlyList<string> arguments)
+        public static NightlyGitResult Run(string workingDirectory, IReadOnlyList<string> arguments) =>
+            Run(workingDirectory, arguments, null);
+
+        internal static NightlyGitResult Run(string workingDirectory, IReadOnlyList<string> arguments, TimeSpan? timeout)
         {
+            using var deadline = timeout.HasValue ? new CancellationTokenSource(timeout.Value) : null;
             var start = new ProcessStartInfo("git")
             {
                 UseShellExecute = false,
@@ -80,8 +85,25 @@ namespace Antiphon.Nightly
             process.Start();
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            // Without a timeout WaitForExit also waits for both streams to reach their end.
-            process.WaitForExit();
+            if (deadline == null)
+            {
+                // Without a timeout WaitForExit also waits for both streams to reach their end.
+                process.WaitForExit();
+            }
+            else
+            {
+                try
+                {
+                    // The cancellation also bounds the redirected stream drain.
+                    process.WaitForExitAsync(deadline.Token).GetAwaiter().GetResult();
+                }
+                catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+                {
+                    try { process.Kill(entireProcessTree: true); }
+                    catch (InvalidOperationException) when (process.HasExited) { }
+                    throw new TimeoutException("git exceeded the source HEAD deadline.");
+                }
+            }
             var output = new StringBuilder();
             lock (lines)
                 foreach (var line in lines) output.Append(line).Append(Environment.NewLine);

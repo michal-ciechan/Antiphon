@@ -473,9 +473,9 @@ namespace Antiphon.Nightly
                 var health = Http(_options.HealthUrl, new[] { 200 });
                 var client = Http(_options.ClientUrl, ClientCodes);
                 var kind = AppHostProbes.Classify(health.Ok, health.Error, health.Code, client.Ok, client.Error, client.Code);
-                var ingress = Http(AppHost.PublicHealthUrl, new[] { 200 });
+                var ingress = AppHostProbes.PublicIngress(_platform.Get(AppHost.PublicVersionUrl, _options.ProbeTimeoutSec));
                 var localUp = kind.Kind == "Up";
-                var summary = kind.Summary + " ingress=" + (ingress.Code?.ToString(CultureInfo.InvariantCulture) ?? "FAIL " + ingress.Error);
+                var summary = kind.Summary + " ingress=" + ingress.Detail;
                 return new Round(health.Ok, !health.Ok && AppHostProbes.IsConnectionRefused(health.Error),
                     localUp && ingress.Ok, kind.RestartWorthy, localUp && !ingress.Ok, summary);
             }

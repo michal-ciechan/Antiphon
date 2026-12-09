@@ -273,6 +273,7 @@ public sealed class AppHostCommonTests
     {
         AppHostProbes.LoadedIdentity(new AppHostHttpAnswer(200, "{\"version\":\"" + AppHostWorld.Head + "\"}", null)).ShouldBe(new AppHostLoadedIdentity(true, AppHostWorld.Head, null));
         AppHostProbes.LoadedIdentity(new AppHostHttpAnswer(200, "{\"version\":\"unknown\"}", null)).ShouldBe(new AppHostLoadedIdentity(false, "unknown", "malformed"));
+        AppHostProbes.LoadedIdentity(new AppHostHttpAnswer(200, "{\"version\":" + new string('1', 40) + "}", null)).Ok.ShouldBeFalse();
         AppHostProbes.LoadedIdentity(new AppHostHttpAnswer(200, "not json", null)).Reason.ShouldBe("malformed");
         AppHostProbes.LoadedIdentity(new AppHostHttpAnswer(503, null, "down")).Reason.ShouldBe("unavailable");
         AppHostProbes.LoadedIdentity(null).Reason.ShouldBe("unavailable");

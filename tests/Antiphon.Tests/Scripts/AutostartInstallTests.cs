@@ -65,7 +65,7 @@ public sealed class AutostartInstallTests
 
         public string Checkout { get; }
 
-        // The checkout holds the compose file and, unless bare, the CLI entry.
+        // The checkout holds the compose file and launchers. A bare fixture lacks the CLI entry.
         public World(bool entry = true, string checkout = Root)
         {
             Checkout = checkout;
@@ -253,9 +253,13 @@ public sealed class AutostartInstallTests
     public void Installer_keeps_observer_when_NoWatchdog_and_skips_it_only_for_NoAppHost()
     {
         var noWatchdog = new World();
+        noWatchdog.Files.RemoveFile(Path.Combine(Root, "scripts", "watchdog-apphost.ps1"));
         noWatchdog.Install("--no-watchdog").ShouldBe(0);
         noWatchdog.Tasks.Registered.Keys.ShouldBe(["Antiphon Session Runner", "Antiphon AppHost", "Antiphon AppHost Watchdog State Observer"], ignoreOrder: true);
         var noAppHost = new World();
+        noAppHost.Files.RemoveFile(Path.Combine(Root, "scripts", "autostart-apphost.ps1"));
+        noAppHost.Files.RemoveFile(Path.Combine(Root, "scripts", "watchdog-apphost.ps1"));
+        noAppHost.Files.RemoveFile(Path.Combine(Root, "scripts", "lib", "antiphon-cli.ps1"));
         noAppHost.Install("--no-apphost").ShouldBe(0);
         noAppHost.Tasks.Registered.Keys.ShouldBe(["Antiphon Session Runner"]);
         noAppHost.Out.ToString().ShouldContain(@"Start the app by hand with:  scripts\antiphon.cmd dev-aspire");

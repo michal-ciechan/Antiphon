@@ -365,7 +365,8 @@ namespace Antiphon.Nightly
             var snapshot = AppHostLaunchLog.Snapshot(platform, progressFiles);
             var waitEnd = "no-progress";
             string dashUrl = null;
-            var backendOk = false;
+            var backendEverHealthy = false;
+            var backendHealthy = false;
             var verified = false;
             var clientOk = false;
             string observed = null;
@@ -379,7 +380,12 @@ namespace Antiphon.Nightly
                     var now = host.UtcNow;
                     if (now >= hardDeadline) { waitEnd = "hard-cap"; break; }
                     if (now >= deadline) { waitEnd = "no-progress"; break; }
-                    host.Sleep(TimeSpan.FromSeconds(3));
+                    var poll = TimeSpan.FromSeconds(3);
+                    var untilDeadline = (deadline < hardDeadline ? deadline : hardDeadline) - now;
+                    host.Sleep(untilDeadline < poll ? untilDeadline : poll);
+                    now = host.UtcNow;
+                    if (now >= hardDeadline) { waitEnd = "hard-cap"; break; }
+                    if (now >= deadline) { waitEnd = "no-progress"; break; }
                     if (dashUrl == null && files.File.Exists(paths.UrlFile))
                     {
                         string text = null;
@@ -412,7 +418,7 @@ namespace Antiphon.Nightly
                             Say(line);
                         return 4;
                     }
-                    if (!backendOk)
+                    if (!backendEverHealthy)
                     {
                         // CARD-1680: a dead launch ends the wait at once instead of at the window.
                         if (LauncherFailure(child).HasValue) { waitEnd = "launcher-exited"; break; }
@@ -433,21 +439,40 @@ namespace Antiphon.Nightly
                     if (progress == null && dashFound != null) progress = "dashboard answered on " + dashFound;
                     AppHostHttpAnswer health = null;
                     if (dashUrl != null) health = platform.Get("http://localhost:" + AppHost.ServerPort.ToString(CultureInfo.InvariantCulture) + "/health", 5);
-                    var healthOk = health != null && health.StatusCode == 200;
-                    if (progress == null && health != null && health.StatusCode.HasValue && !healthOk)
+                    backendHealthy = health != null && health.StatusCode == 200;
+                    if (progress == null && health != null && health.StatusCode.HasValue && !backendHealthy)
                         progress = "/health answered " + health.StatusCode.Value.ToString(CultureInfo.InvariantCulture);
-                    if (progress != null && !backendOk && !healthOk)
+                    if (progress != null && !backendEverHealthy && !backendHealthy)
                     {
                         lastProgressAt = host.UtcNow;
                         lastProgress = progress;
                         deadline = lastProgressAt.AddSeconds(options.TimeoutSec);
                     }
-                    if (!healthOk) continue;
-                    backendOk = true;
+                    if (!backendHealthy)
+                    {
+                        verified = false;
+                        continue;
+                    }
+                    backendEverHealthy = true;
                     var identity = AppHostProbes.LoadedIdentity(platform.Get("http://localhost:" + AppHost.ServerPort.ToString(CultureInfo.InvariantCulture) + "/api/version", 5));
                     var shaOk = identity.Ok && identity.Sha.ToLowerInvariant() == expectedSha;
                     clientOk = shaOk && platform.Get(AppHost.ClientUrl, 5).StatusCode == 200;
-                    freshHead = AppHostProbes.SourceHead(host, paths.Root);
+                    var identityDeadline = deadline < hardDeadline ? deadline : hardDeadline;
+                    var remaining = identityDeadline - host.UtcNow;
+                    var headTimedOut = remaining <= TimeSpan.Zero;
+                    if (!headTimedOut)
+                    {
+                        try { freshHead = AppHostProbes.SourceHead(host, paths.Root, remaining); }
+                        catch (TimeoutException) { headTimedOut = true; }
+                    }
+                    if (headTimedOut || host.UtcNow >= identityDeadline)
+                    {
+                        verified = false;
+                        reason = "source HEAD deadline expired";
+                        observed = null;
+                        if (host.UtcNow >= hardDeadline) waitEnd = "hard-cap";
+                        break;
+                    }
                     var moved = freshHead == null || freshHead != expectedSha;
                     if (shaOk && !moved)
                     {
@@ -475,14 +500,14 @@ namespace Antiphon.Nightly
                     : "no launch progress for " + options.TimeoutSec.ToString(CultureInfo.InvariantCulture) + "s (hard cap " + hardCap.ToString(CultureInfo.InvariantCulture) + "s)")
                 + "; last progress: " + lastProgress + ", " + progressAge.ToString(CultureInfo.InvariantCulture) + "s ago";
             var launcherFailure = LauncherFailure(child);
-            if (!backendOk && launcherFailure.HasValue)
+            if (!backendEverHealthy && launcherFailure.HasValue)
             {
                 state.KeepLock = false;
                 Say("AppHost launcher exited " + launcherFailure.Value.ToString(CultureInfo.InvariantCulture) + " before health was confirmed; removing this restart's lock.");
                 Say("  launcher output: " + launcherOut + "; stderr: " + launcherErr);
                 return 1;
             }
-            if (dashUrl != null && backendOk && verified)
+            if (dashUrl != null && backendHealthy && verified)
             {
                 if (!clientOk)
                 {
@@ -496,7 +521,7 @@ namespace Antiphon.Nightly
                 Say("AppHost restarted - dashboard " + dashUrl + ", backend healthy, server " + observed + ".");
                 return 0;
             }
-            if (dashUrl != null && backendOk)
+            if (dashUrl != null && backendHealthy)
             {
                 Say(summary);
                 Say("REFUSED: server build unverified (exit 5).");
@@ -512,7 +537,10 @@ namespace Antiphon.Nightly
             }
             if (dashUrl != null)
             {
-                Say("Dashboard up (" + dashUrl + ") but backend health not confirmed in " + waited.ToString(CultureInfo.InvariantCulture) + "s.");
+                if (backendEverHealthy)
+                    Say("Dashboard up (" + dashUrl + ") but backend health was lost while waiting for restart readiness.");
+                else
+                    Say("Dashboard up (" + dashUrl + ") but backend health not confirmed in " + waited.ToString(CultureInfo.InvariantCulture) + "s.");
                 Say(summary);
                 Say("  Leaving " + paths.RestartLock + " so a watchdog fire treats this as still in flight.");
                 return 1;
