@@ -18,7 +18,11 @@ public sealed class AppHostWatchdogTests
     private const string Refused = "No connection could be made because the target machine actively refused it.";
 
     private static void Stack(AppHostWorld world, AppHostHttpAnswer health, AppHostHttpAnswer client) =>
-        world.Http = url => url.EndsWith("/health", StringComparison.Ordinal) ? health : client;
+        world.Http = url => url switch
+        {
+            "https://antiphon.desktop.codeperf.net/api/version" => new AppHostHttpAnswer(200, "{\"version\":\"" + AppHostWorld.Head + "\"}", null),
+            _ => url.EndsWith("/health", StringComparison.Ordinal) ? health : client,
+        };
 
     private static void Up(AppHostWorld world) => Stack(world, new AppHostHttpAnswer(200, "Healthy", null), new AppHostHttpAnswer(200, "<html>", null));
 

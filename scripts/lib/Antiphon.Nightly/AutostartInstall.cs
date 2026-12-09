@@ -386,12 +386,25 @@ namespace Antiphon.Nightly
                 return;
             }
 
-            // Pre-flight: a checkout path the actions can carry, the CLI entry every task runs, and the compose file.
+            // Pre-flight before touching Docker or replacing tasks.
             var refusal = PathRefusal(root);
             if (refusal != null) throw new Failure(refusal);
             var entry = Entry(files, root);
             if (!files.File.Exists(entry)) throw new Failure("Missing " + entry);
             if (!files.File.Exists(composeFile)) throw new Failure("Missing " + composeFile);
+            const string appHostLauncher = "autostart-apphost.ps1";
+            const string watchdogLauncher = "watchdog-apphost.ps1";
+            string ScriptPath(string script) => files.Path.Combine(root, "scripts", script);
+            void RequireFile(string path)
+            {
+                if (!files.File.Exists(path)) throw new Failure("Missing " + path);
+            }
+            if (appHost)
+            {
+                RequireFile(ScriptPath(appHostLauncher));
+                if (watchdog) RequireFile(ScriptPath(watchdogLauncher));
+                RequireFile(files.Path.Combine(root, "scripts", "lib", "antiphon-cli.ps1"));
+            }
 
             var shell = PowerShellHost(machine) ?? throw new Failure("No PowerShell host: neither pwsh 7 nor powershell.exe was found.");
             Note("PowerShell host for task: " + shell);
@@ -399,7 +412,7 @@ namespace Antiphon.Nightly
             var user = User(machine);
             ScheduledTaskAction Action(string tail) => new ScheduledTaskAction(shell, CliAction(files, root, tail), root);
             ScheduledTaskAction AppHostAction(string script) =>
-                new ScheduledTaskAction(shell, EntryAction(files.Path.Combine(root, "scripts", script), "", "-ExecutionPolicy Bypass " + HiddenCommand), root);
+                new ScheduledTaskAction(shell, EntryAction(ScriptPath(script), "", "-ExecutionPolicy Bypass " + HiddenCommand), root);
             void Register(ScheduledTaskDefinition definition)
             {
                 if (Replace(machine, definition))
@@ -461,7 +474,7 @@ namespace Antiphon.Nightly
                 Step("Registering logon Scheduled Task '" + options.AppHostTaskName + "'...");
                 Register(new ScheduledTaskDefinition(options.AppHostTaskName,
                     "Starts the Antiphon Aspire AppHost (server 17202 / client 17203 / dashboard 17205) at logon, after waiting for Docker Desktop.",
-                    AppHostAction("autostart-apphost.ps1"),
+                    AppHostAction(appHostLauncher),
                     new[] { new ScheduledTaskTrigger(ScheduledTaskTriggerKind.Logon, UserId: user, Delay: options.AppHostDelay) },
                     user,
                     new ScheduledTaskSettings(true, true, true, "PT1H", 2, "PT5M")));
@@ -487,7 +500,7 @@ namespace Antiphon.Nightly
                 Step("Registering watchdog Scheduled Task '" + options.WatchdogTaskName + "'...");
                 Register(new ScheduledTaskDefinition(options.WatchdogTaskName,
                     "Probes local AppHost and public ingress health every 2 minutes; restarts AppHost after confirmed local failure. Never touches the session-runner on 17204.",
-                    AppHostAction("watchdog-apphost.ps1"), Repeating(options.WatchdogDelay), user,
+                    AppHostAction(watchdogLauncher), Repeating(options.WatchdogDelay), user,
                     new ScheduledTaskSettings(true, true, true, "PT30M")));
                 output.WriteLine("  Task registered (logon+" + options.WatchdogDelay + " then every 2 min as " + machine.Variables("USERNAME") + ").");
             }

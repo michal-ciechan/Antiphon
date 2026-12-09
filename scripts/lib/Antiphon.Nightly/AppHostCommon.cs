@@ -40,7 +40,7 @@ namespace Antiphon.Nightly
         public const int ServerPort = 17202;
 
         internal const string ClientUrl = "http://localhost:17203/";
-        internal const string PublicHealthUrl = "https://antiphon.desktop.codeperf.net/health";
+        internal const string PublicVersionUrl = "https://antiphon.desktop.codeperf.net/api/version";
 
         /// <summary>The always-on session runner's port, which no AppHost command touches.</summary>
         public const int SessionRunnerPort = 17204;
@@ -770,22 +770,37 @@ namespace Antiphon.Nightly
         public static AppHostLoadedIdentity LoadedIdentity(AppHostHttpAnswer probe)
         {
             if (probe == null || probe.StatusCode != 200 || string.IsNullOrWhiteSpace(probe.Body)) return new AppHostLoadedIdentity(false, null, "unavailable");
-            JsonNode parsed;
-            try { parsed = JsonNode.Parse(probe.Body); }
-            catch (JsonException) { return new AppHostLoadedIdentity(false, null, "malformed"); }
             string sha = null;
-            if (parsed is JsonObject body && body["version"] is JsonNode version)
-                sha = version is JsonValue value && value.TryGetValue<string>(out var text) ? text : version.ToJsonString();
+            try
+            {
+                using var parsed = JsonDocument.Parse(probe.Body);
+                if (parsed.RootElement.ValueKind == JsonValueKind.Object
+                    && parsed.RootElement.TryGetProperty("version", out var version)
+                    && version.ValueKind == JsonValueKind.String)
+                    sha = version.GetString();
+            }
+            catch (JsonException) { return new AppHostLoadedIdentity(false, null, "malformed"); }
             if (!IsSha(sha)) return new AppHostLoadedIdentity(false, sha, "malformed");
             return new AppHostLoadedIdentity(true, sha, null);
         }
 
-        /// <summary>Get-AppHostSourceHead: the checkout's HEAD SHA in lower case, or null.</summary>
-        public static string SourceHead(NightlyHost host, string root)
+        internal static (bool Ok, string Detail) PublicIngress(AppHostHttpAnswer answer)
+        {
+            var identity = LoadedIdentity(answer);
+            var detail = answer.StatusCode.HasValue ? Code(answer.StatusCode) : "FAIL " + answer.Error;
+            if (answer.StatusCode == 200 && !identity.Ok)
+                detail += " invalid API version (" + identity.Reason + ")";
+            return (identity.Ok, detail);
+        }
+
+        /// <summary>Get-AppHostSourceHead: the checkout's HEAD SHA in lower case, or null. A bounded read can time out.</summary>
+        public static string SourceHead(NightlyHost host, string root, TimeSpan? timeout = null)
         {
             try
             {
-                var result = host.RunGit(root, "rev-parse", "HEAD");
+                var result = timeout.HasValue
+                    ? host.RunGit(root, timeout.Value, "rev-parse", "HEAD")
+                    : host.RunGit(root, "rev-parse", "HEAD");
                 if (result.ExitCode != 0) return null;
                 var text = AppHostWorktree.Lines(result.Output).FirstOrDefault();
                 return IsSha(text) ? text.ToLowerInvariant() : null;

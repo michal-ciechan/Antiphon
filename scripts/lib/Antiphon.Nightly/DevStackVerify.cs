@@ -160,7 +160,9 @@ namespace Antiphon.Nightly
             if (dashboard != null)
             {
                 Endpoint("Aspire dashboard", dashboard);
-                Endpoint("Public ingress health", AppHost.PublicHealthUrl);
+                var answer = platform.Get(AppHost.PublicVersionUrl, options.TimeoutSec);
+                var ingress = AppHostProbes.PublicIngress(answer);
+                Add("Public ingress health", ingress.Ok, answer.StatusCode.HasValue ? "HTTP " + ingress.Detail : ingress.Detail);
             }
 
             // 4. Optional browser smoke.

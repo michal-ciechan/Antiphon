@@ -334,8 +334,9 @@ rolled back.
   logon. Each fire runs `scripts/watchdog-apphost.ps1` from the registering
   checkout. That launcher starts the cached CLI, which rebuilds when its sources
   change. The watchdog probes API `/health`, the client root and
-  `https://antiphon.desktop.codeperf.net/health`. A failure limited to public
-  ingress generates a warning and leaves the healthy AppHost running.
+  `https://antiphon.desktop.codeperf.net/api/version`. Public ingress is healthy
+  when the API returns HTTP 200 and a JSON version SHA. A failure limited to
+  public ingress generates a warning and leaves the healthy AppHost running.
   `verify-dev-stack` checks public ingress in Aspire mode. Recovery honours
   the launch locks, the 15-minute cooldown and the flap cap. Exit 3 leaves the
   restart budget unchanged.
