@@ -601,4 +601,117 @@ public sealed class C0824WorkspaceSlotResetTests
         entry.Error.ShouldBe("clean: protected_repository: .");
         entry.Path.ShouldBe(lease.Path);
     }
+
+    [Test]
+    public async Task C2370_Lease_reuses_a_free_slot_whose_head_reflog_is_not_writable(CancellationToken ct)
+    {
+        // V-1. A free slot whose logs/HEAD is readable and not writable is leased again at the same path.
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        (await Release(pool, a, TaskA)).Outcome.ShouldBe("released");
+        var kept = a.Path;
+        var reflog = PlantReachableReflog(kept);
+        File.SetUnixFileMode(reflog, UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+        try
+        {
+            var b = await pool.LeaseAsync(scratch.RequestB(), ct);
+            b.Path.ShouldBe(kept, OpenRows(pool));
+            pool.Ledger().QuarantinedDirectories.Count(entry => entry.IsOpen).ShouldBe(0);
+            using var rewritten = new FileStream(
+                Path.Combine(GitDir(b.Path), "logs", "HEAD"),
+                FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            rewritten.CanWrite.ShouldBeTrue();
+        }
+        finally
+        {
+            RestoreWritable(reflog);
+        }
+    }
+
+    [Test]
+    public async Task C2370_Unreadable_head_reflog_still_quarantines(CancellationToken ct)
+    {
+        // V-2. Mode 0000 is not read, so the marker file stays and the slot is still quarantined.
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        (await Release(pool, a, TaskA)).Outcome.ShouldBe("released");
+        var kept = a.Path;
+        var reflog = Path.Combine(GitDir(kept), "logs", "HEAD");
+        Directory.CreateDirectory(Path.GetDirectoryName(reflog)!);
+        File.WriteAllBytes(reflog, new byte[] { 0xA5 });
+        File.SetUnixFileMode(reflog, UnixFileMode.None);
+        try
+        {
+            var b = await pool.LeaseAsync(scratch.RequestB(), ct);
+            b.Path.ShouldNotBe(kept);
+            var row = pool.Ledger().QuarantinedDirectories.Where(entry => entry.IsOpen).ShouldHaveSingleItem();
+            row.Class.ShouldBe("filesystem");
+            row.Reason.ShouldBe("reset");
+            row.Path.ShouldBe(kept);
+            row.Error.ShouldContain("unable to append to");
+            row.Error.ShouldContain("logs/HEAD");
+            Directory.EnumerateFiles(Path.GetDirectoryName(reflog)!).Select(Path.GetFileName).ShouldContain("HEAD");
+            File.GetUnixFileMode(reflog).ShouldBe(UnixFileMode.None);
+            File.SetUnixFileMode(reflog, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            File.ReadAllBytes(reflog).ShouldBe(new byte[] { 0xA5 });
+        }
+        finally
+        {
+            RestoreWritable(reflog);
+        }
+    }
+
+    [Test]
+    public async Task C2370_Release_succeeds_when_head_reflog_is_not_writable(CancellationToken ct)
+    {
+        // V-3. Release detaches a leased branch. A non-writable logs/HEAD must not quarantine that release.
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        Git(lease.Path, "symbolic-ref", "-q", "HEAD").Trim().ShouldBe("refs/heads/" + BranchA);
+        var reflog = Path.Combine(GitDir(lease.Path), "logs", "HEAD");
+        File.Exists(reflog).ShouldBeTrue();
+        File.SetUnixFileMode(reflog, UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+        try
+        {
+            var outcome = await Release(pool, lease, TaskA);
+            outcome.Outcome.ShouldBe("released", OpenRows(pool));
+            pool.Ledger().QuarantinedDirectories.Count(entry => entry.IsOpen).ShouldBe(0);
+        }
+        finally
+        {
+            RestoreWritable(reflog);
+        }
+    }
+
+    private static string PlantReachableReflog(string slotPath)
+    {
+        var head = Git(slotPath, "rev-parse", "HEAD").Trim();
+        head.Length.ShouldBe(40);
+        var reflog = Path.Combine(GitDir(slotPath), "logs", "HEAD");
+        Directory.CreateDirectory(Path.GetDirectoryName(reflog)!);
+        var unix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        File.WriteAllText(reflog, $"{head} {head} runner <runner@example.invalid> {unix} +0000\tcard-2370\n");
+        var show = GitExit(slotPath, "reflog", "show", "--format=%H", "HEAD");
+        show.Exit.ShouldBe(0);
+        show.Stdout.Trim().ShouldBe(head);
+        return reflog;
+    }
+
+    private static string OpenRows(RunnerWorkspaceSlotPool pool) =>
+        string.Join(" | ", pool.Ledger().QuarantinedDirectories.Where(entry => entry.IsOpen).Select(entry =>
+            entry.Class + "/" + entry.Reason + " " + entry.Path + " " + entry.Error));
+
+    private static void RestoreWritable(string path)
+    {
+        try
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+        }
+    }
 }
