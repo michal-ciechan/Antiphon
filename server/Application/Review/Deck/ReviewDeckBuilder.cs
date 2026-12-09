@@ -50,9 +50,9 @@ public static class ReviewDeckBuilder
     private const int MaxQuestions = 8;
     private const int MaxFlowNodes = 14;
 
-    private static readonly JsonSerializerOptions AnswerJson = new(JsonSerializerDefaults.Web);
+    internal static readonly JsonSerializerOptions AnswerJson = new(JsonSerializerDefaults.Web);
 
-    private const string AnswerShape = """
+    internal const string AnswerShape = """
         {"summary":{"headline":"","why":"","whyLabel":"documented","points":[{"text":"","label":"inferred"}],"risk":{"level":"low|medium|high","reason":""}},
          "flows":[{"title":"","nodes":[{"id":"n1","label":"","state":"changed","symbol":"","hunks":["h1"],"path":"","line":1}],"edges":[{"from":"n1","to":"n2","state":"same"}]}],
          "asks":[{"id":"q1","ask":""}],
@@ -61,7 +61,7 @@ public static class ReviewDeckBuilder
          "contracts":[{"text":"","refs":[{"path":"","line":1}]}]}
         """;
 
-    private const string Rules = """
+    internal const string Rules = """
         Label every prose claim: "verified" only when the diff shows it, "documented" when only the PR body claims it, "inferred" for
         your own reading, "missing" when there is no evidence. Flow nodes name real identifiers from the diff in "symbol" and the hunk
         ids (h1, h2, ...) they come from; a node's state is added (after only), removed (before only), changed or same. Every path and
@@ -357,7 +357,7 @@ public static class ReviewDeckBuilder
         return await AssembleAsync(draft, answer, readFile, ct);
     }
 
-    private static async Task<ReviewDeckResult> AssembleAsync(ReviewDeckDraft draft, DeckAnswer answer,
+    internal static async Task<ReviewDeckResult> AssembleAsync(ReviewDeckDraft draft, DeckAnswer answer,
         Func<string, CancellationToken, Task<string?>> readFile, CancellationToken ct)
     {
         var problems = new List<string>();
@@ -598,7 +598,8 @@ public static class ReviewDeckBuilder
 
     internal sealed record AnswerText(string? Text, string? Label);
 
-    internal sealed record AnswerFlow(string? Title, IReadOnlyList<AnswerNode>? Nodes, IReadOnlyList<AnswerEdge>? Edges);
+    /// <summary>GitHub #218 follow-up: <see cref="Id"/> names the previous deck's flow slide an incremental answer updates (flow1, flow2).</summary>
+    internal sealed record AnswerFlow(string? Title, IReadOnlyList<AnswerNode>? Nodes, IReadOnlyList<AnswerEdge>? Edges, string? Id = null);
 
     internal sealed record AnswerNode(string? Id, string? Label, string? State, string? Symbol, IReadOnlyList<string>? Hunks, string? Path, int? Line);
 

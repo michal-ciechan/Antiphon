@@ -62,7 +62,7 @@ public static class ReviewDeckSteps
         var chain = walk.ChainName(node);
         try
         {
-            var made = await GenerateAsync(walk, chain, node.StringParam("focus"), NodeSource, execution.Id, null, ct);
+            var made = await GenerateAsync(walk, chain, node.StringParam("focus"), NodeSource, execution.Id, null, ct, await PreviousAsync(walk, null, ct));
             return NodeResult.Ok(null, $"Deck written: {made.Deck.Slides} slides at {Short(made.Deck.HeadSha)}"
                     + (made.Problems.Count > 0 ? $"; {made.Problems.Count} model reference(s) dropped or downgraded" : ""),
                 new ReviewDeckNodeOutput(made.Deck.Id, made.Deck.Title, made.Deck.HeadSha, made.Deck.Slides, made.Problems), made.Usage);
@@ -74,12 +74,19 @@ public static class ReviewDeckSteps
         }
     }
 
-    /// <summary>Builds, checks and stores one deck for the walk's iteration; <paramref name="focus"/> is a path or diff anchor, or null.</summary>
+    /// <summary>
+    /// Builds, checks and stores one deck for the walk's iteration; <paramref name="focus"/> is a path or diff anchor, or null. GitHub #218
+    /// follow-up: with <paramref name="previous"/> (a deck of the same PR and kind at an earlier head) the deck is an incremental update of
+    /// it; <paramref name="rebuild"/> records a deck a person asked to write from scratch.
+    /// </summary>
     internal static async Task<ReviewDeckGenerated> GenerateAsync(ReviewWalk walk, string chain, string? focus, string source, Guid? executionId,
-        string? createdBy, CancellationToken ct)
+        string? createdBy, CancellationToken ct, ReviewDeck? previous = null, bool rebuild = false)
     {
         var inputs = await InputsAsync(walk, focus, ct);
         var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>());
+        if (!rebuild && previous is not null && ReviewDeckPrevious.Parse(previous) is { } parsed)
+            return await UpdateAsync(walk, chain, draft, parsed, source, executionId, createdBy, ct);
+
         var completions = walk.Services.GetRequiredService<CompletionChain>();
         var answered = await completions.CompleteAsync(chain, draft.Request with { CorrelationId = $"deck-{walk.Run.Id:N}-{walk.Iteration.Iteration}" },
             ReviewDeckBuilder.RejectAnswer, 0, ct);
@@ -97,12 +104,154 @@ public static class ReviewDeckSteps
             ProblemsJson = JsonSerializer.Serialize(result.Problems, ReviewWalk.Json), Model = answered.ServedBy.ResolvedModel, CostUsd = answered.CostUsd,
             CreatedAt = walk.Now(),
         };
+        if (rebuild)
+        {
+            deck.UpdateMode = ReviewDeckUpdate.Rebuild;
+            deck.UpdateJson = JsonSerializer.Serialize(new ReviewDeckUpdate(ReviewDeckUpdate.Rebuild, null, null, null,
+                "Rebuilt from scratch on request: the previous deck was not sent.", [], 0, ReviewDeckIncremental.RequestChars(draft.Request),
+                ReviewDeckUpdate.SingleCall, [Usage("deck", answered, ReviewDeckIncremental.RequestChars(draft.Request))], []), ReviewWalk.Json);
+        }
 
         // A scope of its own: the walk's unit of work is the executor's, and a deck save must not flush the walk's pending rows.
         await using (var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<IReviewDeckStore>().AddAsync(deck, ct);
 
         return new ReviewDeckGenerated(deck, result.Problems, NodeUsage.From(answered.Calls, answered.CostUsd));
+    }
+
+    private static ReviewDeckCallUsage Usage(string name, CompletionChainResult answered, int chars) =>
+        new(name, answered.ServedBy.ResolvedModel, answered.Calls.Sum(c => c.InputTokens), answered.Calls.Sum(c => c.OutputTokens), answered.CostUsd, chars);
+
+    /// <summary>
+    /// GitHub #218 follow-up: the deck a new deck at the walk's head should update: the newest deck of the same PR and kind at another
+    /// head whose story this engine can read, when <c>deck.incremental</c> is on (the default). <paramref name="visible"/> filters another
+    /// run's decks by the viewer's read scope (null: the engine itself, every run of the PR).
+    /// </summary>
+    internal static async Task<ReviewDeck?> PreviousAsync(ReviewWalk walk, Func<Guid, Task<bool>>? visible, CancellationToken ct)
+    {
+        if (!ReviewDeckIncrementalSettings.Of(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy).Enabled)
+            return null;
+        await using var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IReviewDeckStore>();
+        foreach (var header in await store.FindPreviousAsync(walk.Run.Id, walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.WholeRange.HeadSha,
+                     ReviewerKind, ct))
+        {
+            if (header.RunId != walk.Run.Id && visible is not null && !await visible(header.RunId))
+                continue;
+            if (await store.FindAsync(header.Id, ct) is { } deck && ReviewDeckPrevious.Parse(deck) is not null)
+                return deck;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// GitHub #218 follow-up: the change from <paramref name="since"/> (the previous deck's head) to the walk's head, as the engine's later
+    /// rounds compute it (GitHub #65/#66/#115): the range diff since that head, after checking with the code host's commit list that the head
+    /// is still an ancestor. After a force push (the head is not on the new head's first-parent chain, or the host cannot reach it) the
+    /// whole diff base..head is used instead, and the note says so.
+    /// </summary>
+    internal static async Task<ReviewDeckInterdiff> InterdiffAsync(ReviewWalk walk, string since, string? wholeDiff, CancellationToken ct)
+    {
+        var range = walk.WholeRange;
+        string? why = null;
+        try
+        {
+            if (await walk.Host.ListCommitsAsync(walk.Binding.Target, since, range.HeadSha, ct) is { Count: > 0 } commits)
+            {
+                ReviewAuthorChange.FirstParentChain(commits, range.HeadSha, since, out var reached);
+                if (!reached)
+                    why = $"The previous deck's head {Short(since)} is not an ancestor of {Short(range.HeadSha)} (a force push or rebase)";
+            }
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.InvalidRequest or CodeHostFailureKind.Unsupported)
+        {
+            why = $"The previous deck's head {Short(since)} is not reachable ({ex.Message})";
+        }
+
+        if (why is null)
+        {
+            try
+            {
+                if (await walk.DiffAsync(new CodeHostRange(range.BaseSha, range.HeadSha, since), ct) is { } diff)
+                    return new ReviewDeckInterdiff(since, range.HeadSha, ReviewDeckInterdiff.InterdiffMethod, null, diff);
+                why = "The code host will not render the change since the previous deck's head (too large)";
+            }
+            catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.InvalidRequest)
+            {
+                why = $"The previous deck's head {Short(since)} is not reachable ({ex.Message})";
+            }
+        }
+
+        return new ReviewDeckInterdiff(since, range.HeadSha, ReviewDeckInterdiff.FullDiff,
+            $"{why}; the interdiff is the whole diff {Short(range.BaseSha)}..{Short(range.HeadSha)}.", wholeDiff);
+    }
+
+    /// <summary>
+    /// GitHub #218 follow-up: an incremental deck: the pack, the interdiff and the previous deck go to the model (split against
+    /// <c>deck.budgetChars</c>), its answers modify the previous deck's model half, the same code assembles and checks the deck, and slides
+    /// that come out as before are carried over with their version history.
+    /// </summary>
+    private static async Task<ReviewDeckGenerated> UpdateAsync(ReviewWalk walk, string chain, ReviewDeckDraft draft, ReviewDeckPrevious previous,
+        string source, Guid? executionId, string? createdBy, CancellationToken ct)
+    {
+        var inputs = draft.Inputs;
+        var head = inputs.HeadSha;
+        var settings = ReviewDeckIncrementalSettings.Of(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy);
+        var interdiff = await InterdiffAsync(walk, previous.Deck.HeadSha, inputs.Diff, ct);
+        var plan = ReviewDeckIncremental.Plan(draft, previous, interdiff, settings.BudgetChars);
+        var completions = walk.Services.GetRequiredService<CompletionChain>();
+        var state = ReviewDeckIncremental.Start(previous, draft);
+        var calls = new List<DecisionCall>();
+        var usages = new List<ReviewDeckCallUsage>();
+        CompletionChainResult? last = null;
+        var number = 0;
+
+        async Task CallAsync(string name, CompletionRequest request, IReadOnlySet<string>? scope, bool mayAdd)
+        {
+            number++;
+            var answered = await completions.CompleteAsync(chain, request with { CorrelationId = $"deck-{walk.Run.Id:N}-{walk.Iteration.Iteration}-u{number}" },
+                ReviewDeckIncremental.RejectUpdate, 0, ct);
+            calls.AddRange(answered.Calls);
+            usages.Add(Usage(name, answered, ReviewDeckIncremental.RequestChars(request)));
+            last = answered;
+            state.Apply(answered.Text, scope, mayAdd);
+        }
+
+        foreach (var call in plan.Calls)
+            await CallAsync(call.Name, call.Request, call.Scope, call.MayAdd);
+        if (plan.NeedsMerge)
+            await CallAsync("merge", ReviewDeckIncremental.MergeRequest(draft, previous, interdiff, state), new HashSet<string>(["change", "rollout"]), false);
+
+        var result = await ReviewDeckBuilder.AssembleAsync(draft, state.Answer(), (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
+        var (story, changes, carried) = ReviewDeckIncremental.Compare(previous, result.Story, state);
+        var problems = result.Problems.Concat(state.Problems).ToList();
+
+        // Carried slides keep their version history (provenance and cost); the others start again from this deck's own version.
+        var oldToNew = carried.ToDictionary(c => c.Value, c => c.Key);
+        var versions = ReviewDeckSlideVersion.Read(previous.Deck.SlideVersionsJson).Where(v => oldToNew.ContainsKey(v.Slide))
+            .Select(v => v with { Slide = oldToNew[v.Slide] }).ToList();
+        var cost = calls.Sum(c => c.CostUsd);
+        var update = new ReviewDeckUpdate(ReviewDeckUpdate.Incremental, previous.Deck.Id, previous.Deck.HeadSha, interdiff.Method, interdiff.Note,
+            interdiff.Sections.Keys.ToList(), settings.BudgetChars, usages.Sum(u => u.InputChars), plan.Split, usages, changes);
+        var deck = new ReviewDeck
+        {
+            Id = Guid.NewGuid(), RunId = walk.Run.Id, ExecutionId = executionId, Repo = inputs.Repo, PrNumber = inputs.Number, HeadSha = head,
+            BaseSha = inputs.BaseSha, Iteration = walk.Iteration.Iteration, Kind = ReviewerKind, PromptVersion = ReviewDeckBuilder.PromptVersion,
+            InputTokens = calls.Sum(c => c.InputTokens), OutputTokens = calls.Sum(c => c.OutputTokens),
+            Title = $"{inputs.Repo}{(inputs.Number is { } n ? $"#{n}" : "")} at {Short(head)}", FocusFile = draft.FocusFile, Source = source,
+            CreatedBy = createdBy, Slides = story.Slides.Count,
+            StoryJson = JsonSerializer.Serialize(story, ReviewWalk.Json), HunksJson = JsonSerializer.Serialize(result.Hunks, ReviewWalk.Json),
+            ProblemsJson = JsonSerializer.Serialize(problems, ReviewWalk.Json), Model = last?.ServedBy.ResolvedModel, CostUsd = cost,
+            CreatedAt = walk.Now(), SlideVersionsJson = JsonSerializer.Serialize(versions, ReviewWalk.Json),
+            PreviousDeckId = previous.Deck.Id, PreviousHeadSha = previous.Deck.HeadSha, UpdateMode = ReviewDeckUpdate.Incremental,
+            UpdateJson = JsonSerializer.Serialize(update, ReviewWalk.Json),
+        };
+
+        await using (var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<IReviewDeckStore>().AddAsync(deck, ct);
+
+        return new ReviewDeckGenerated(deck, problems, NodeUsage.From(calls, cost));
     }
 
     /// <summary>
@@ -130,7 +279,8 @@ public static class ReviewDeckSteps
 
         try
         {
-            var made = await GenerateAsync(walk, ReviewCompletionSettings.DefaultChain, null, AutoSource, execution.Id, null, ct);
+            var made = await GenerateAsync(walk, ReviewCompletionSettings.DefaultChain, null, AutoSource, execution.Id, null, ct,
+                await PreviousAsync(walk, null, ct));
             return result with
             {
                 Summary = $"{result.Summary}\nDeck written: {made.Deck.Slides} slides at {Short(head)} (deck.generation auto, set by {setting.Source}).",

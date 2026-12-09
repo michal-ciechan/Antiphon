@@ -11709,9 +11709,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 129,
+      "classes": 130,
       "reason": "cap",
-      "owed": 104,
+      "owed": 105,
       "first": [
         "ReviewTranscriptTraceApiTests",
         "ReviewTraceCostTests",
@@ -11760,6 +11760,7 @@
         "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileSchemaTests",
         "ReviewCrossCheckDedupeTests",
+        "ReviewDeckIncrementalSchemaTests",
         "ReviewDeckLazyGenerationSchemaTests",
         "ReviewDeckTests",
         "ReviewDecksSchemaTests",
@@ -12363,9 +12364,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 886,
+      "classes": 887,
       "reason": "cap",
-      "owed": 861,
+      "owed": 862,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13062,6 +13063,7 @@
         "ReviewContextReadSchemaTests",
         "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialProfileSchemaTests",
+        "ReviewDeckIncrementalSchemaTests",
         "ReviewDeckLazyGenerationSchemaTests",
         "ReviewDecksSchemaTests",
         "ReviewDelegationRunnerApiTests",
@@ -13279,9 +13281,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 885,
+      "classes": 886,
       "reason": "cap",
-      "owed": 860,
+      "owed": 861,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13977,6 +13979,7 @@
         "ReviewContextReadSchemaTests",
         "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialProfileSchemaTests",
+        "ReviewDeckIncrementalSchemaTests",
         "ReviewDeckLazyGenerationSchemaTests",
         "ReviewDecksSchemaTests",
         "ReviewDelegationRunnerApiTests",
@@ -14576,9 +14579,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 885,
+      "classes": 886,
       "reason": "cap",
-      "owed": 860,
+      "owed": 861,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15274,6 +15277,7 @@
         "ReviewContextReadSchemaTests",
         "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialProfileSchemaTests",
+        "ReviewDeckIncrementalSchemaTests",
         "ReviewDeckLazyGenerationSchemaTests",
         "ReviewDecksSchemaTests",
         "ReviewDelegationRunnerApiTests",
@@ -15499,9 +15503,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 886,
+      "classes": 887,
       "reason": "cap",
-      "owed": 861,
+      "owed": 862,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16198,6 +16202,7 @@
         "ReviewContextReadSchemaTests",
         "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialProfileSchemaTests",
+        "ReviewDeckIncrementalSchemaTests",
         "ReviewDeckLazyGenerationSchemaTests",
         "ReviewDecksSchemaTests",
         "ReviewDelegationRunnerApiTests",
@@ -16378,9 +16383,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 885,
+      "classes": 886,
       "reason": "cap",
-      "owed": 860,
+      "owed": 861,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -17076,6 +17081,7 @@
         "ReviewContextReadSchemaTests",
         "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialProfileSchemaTests",
+        "ReviewDeckIncrementalSchemaTests",
         "ReviewDeckLazyGenerationSchemaTests",
         "ReviewDecksSchemaTests",
         "ReviewDelegationRunnerApiTests",
@@ -22255,9 +22261,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 782,
+      "classes": 783,
       "reason": "cap",
-      "owed": 757,
+      "owed": 758,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -22880,6 +22886,7 @@
         "ReviewContextReadSchemaTests",
         "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialProfileSchemaTests",
+        "ReviewDeckIncrementalSchemaTests",
         "ReviewDeckLazyGenerationSchemaTests",
         "ReviewDecksSchemaTests",
         "ReviewEvalCaseSnapshotSchemaTests",
@@ -29305,6 +29312,12 @@
       "path": "server/Application/Review/Deck/ReviewDeckHunksBuilder.cs",
       "classes": [
         "ReviewDeckTests",
+        "ReviewEndToEndApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Deck/ReviewDeckIncremental.cs",
+      "classes": [
         "ReviewEndToEndApiTests"
       ]
     },
@@ -40407,6 +40420,7 @@
     {
       "path": "server/Domain/Entities/ReviewDeck.cs",
       "classes": [
+        "ReviewDeckIncrementalSchemaTests",
         "ReviewDeckLazyGenerationSchemaTests",
         "ReviewDeckTests",
         "ReviewDecksSchemaTests"
@@ -43605,6 +43619,7 @@
     {
       "path": "server/Infrastructure/Data/ReviewDeckStore.cs",
       "classes": [
+        "ReviewDeckIncrementalSchemaTests",
         "ReviewDeckLazyGenerationSchemaTests",
         "ReviewDecksSchemaTests"
       ]

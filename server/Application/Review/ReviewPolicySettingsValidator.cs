@@ -158,6 +158,9 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         foreach (var (kind, mode) in deck?.Kinds ?? [])
             if (ReviewDeckGenerationMode.Parse(mode) is null)
                 problems.Add($"{prefix}:Deck:Kinds:{kind} '{mode}' is not {string.Join(", ", ReviewDeckGenerationMode.All)}.");
+        // GitHub #218 follow-up: the incremental deck's input budget.
+        if (deck?.BudgetChars is { } budget && budget < ReviewDeckPolicySettings.MinBudgetChars)
+            problems.Add($"{prefix}:Deck:BudgetChars {budget} is below {ReviewDeckPolicySettings.MinBudgetChars}.");
     }
 
     /// <summary>

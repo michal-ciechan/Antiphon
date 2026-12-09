@@ -582,6 +582,28 @@ public sealed class ReviewDeckPolicySettings
     /// <summary>Per deck kind (<c>reviewer</c> today): the same values, over <see cref="Generation"/> for that kind.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? Kinds { get; set; }
+
+    /// <summary>
+    /// GitHub #218 follow-up: <c>deck.incremental</c>. When a PR already has a deck at an earlier head, a new deck is an update of it (the
+    /// latest pack, the interdiff and the previous deck; unchanged slides carried over) rather than a rebuild. Null reads as true (the
+    /// default); false always writes decks from scratch.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Incremental { get; set; }
+
+    /// <summary>
+    /// GitHub #218 follow-up: <c>deck.budgetChars</c>, the input budget of one incremental deck call in characters (pack, interdiff and
+    /// previous deck). Above it the inputs are split: named inputs per slide and per file, then one call per touched slide group plus a
+    /// merge call. Null reads as <see cref="DefaultBudgetChars"/>.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? BudgetChars { get; set; }
+
+    /// <summary>The default <see cref="BudgetChars"/>: about 20k tokens of input.</summary>
+    public const int DefaultBudgetChars = 80_000;
+
+    /// <summary>The smallest <see cref="BudgetChars"/> accepted.</summary>
+    public const int MinBudgetChars = 500;
 }
 
 /// <summary>

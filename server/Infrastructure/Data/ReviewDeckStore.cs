@@ -1,20 +1,55 @@
+using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
-/// <summary>GitHub #217: the <c>ReviewDecks</c> table.</summary>
+/// <summary>
+/// GitHub #217: the <c>ReviewDecks</c> table. GitHub #218 follow-up: a deck whose story and hunks JSON together exceed
+/// <see cref="PartThresholdChars"/> is stored in <c>ReviewDeckParts</c> instead of one blob per column: the story without its slides, one
+/// part per slide, the hunks JSON without its hunks, and one part per file's hunks. Listings never read either; <see cref="FindAsync"/>
+/// assembles the whole deck for the Deck tab, the standalone page and the download.
+/// </summary>
 public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
 {
+    /// <summary>Above this many characters of story plus hunks JSON a deck is stored in parts.</summary>
+    public const int PartThresholdChars = 256 * 1024;
+
     public async Task AddAsync(ReviewDeck deck, CancellationToken ct)
     {
+        var (story, hunks) = (deck.StoryJson, deck.HunksJson);
+        var parts = story.Length + hunks.Length > PartThresholdChars ? Parts(deck.Id, story, hunks) : null;
+        if (parts is not null)
+        {
+            deck.StoredInParts = true;
+            deck.StoryJson = "";
+            deck.HunksJson = "";
+            db.ReviewDeckParts.AddRange(parts);
+        }
+
         db.ReviewDecks.Add(deck);
         await db.SaveChangesAsync(ct);
+        if (parts is not null)
+        {
+            // The caller keeps the whole deck; the row stays as stored.
+            db.Entry(deck).State = EntityState.Detached;
+            foreach (var part in parts)
+                db.Entry(part).State = EntityState.Detached;
+            (deck.StoryJson, deck.HunksJson) = (story, hunks);
+        }
     }
 
-    public Task<ReviewDeck?> FindAsync(Guid id, CancellationToken ct) =>
-        db.ReviewDecks.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct);
+    public async Task<ReviewDeck?> FindAsync(Guid id, CancellationToken ct)
+    {
+        var deck = await db.ReviewDecks.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct);
+        if (deck is not { StoredInParts: true })
+            return deck;
+        var parts = await db.ReviewDeckParts.AsNoTracking().Where(p => p.DeckId == id).OrderBy(p => p.Ordinal).ToListAsync(ct);
+        deck.StoryJson = Assemble(parts, "story", "slide/", "slides");
+        deck.HunksJson = Assemble(parts, "hunks", "hunks/", "hunks");
+        return deck;
+    }
 
     public async Task<IReadOnlyList<ReviewDeckHeader>> ListAsync(Guid runId, string repo, int? prNumber, CancellationToken ct) =>
         await Headers(db.ReviewDecks.AsNoTracking()
@@ -32,11 +67,31 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
             .Take(20))
             .ToListAsync(ct);
 
+    public async Task<IReadOnlyList<ReviewDeckHeader>> FindPreviousAsync(Guid runId, string repo, int? prNumber, string headSha, string kind,
+        CancellationToken ct) =>
+        await Headers(db.ReviewDecks.AsNoTracking()
+            .Where(d => d.HeadSha != headSha && d.Kind == kind)
+            .Where(d => d.RunId == runId || prNumber != null && d.Repo == repo && d.PrNumber == prNumber)
+            .OrderByDescending(d => d.CreatedAt)
+            .Take(20))
+            .ToListAsync(ct);
+
     public async Task UpdateSlidesAsync(Guid id, string storyJson, string slideVersionsJson, decimal regenerationCostUsd, CancellationToken ct)
     {
         var deck = await db.ReviewDecks.FirstOrDefaultAsync(d => d.Id == id, ct)
             ?? throw new InvalidOperationException($"Review deck {id} is gone.");
-        deck.StoryJson = storyJson;
+        if (deck.StoredInParts)
+        {
+            // The story's parts are replaced; the hunks' parts stay.
+            db.ReviewDeckParts.RemoveRange(await db.ReviewDeckParts.Where(p => p.DeckId == id && (p.Name == "story" || p.Name.StartsWith("slide/")))
+                .ToListAsync(ct));
+            db.ReviewDeckParts.AddRange(Split(id, storyJson, "story", "slide/", "slides", 0));
+        }
+        else
+        {
+            deck.StoryJson = storyJson;
+        }
+
         deck.SlideVersionsJson = slideVersionsJson;
         deck.RegenerationCostUsd = regenerationCostUsd;
         await db.SaveChangesAsync(ct);
@@ -51,7 +106,70 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
 
     private static IQueryable<ReviewDeckHeader> Headers(IQueryable<ReviewDeck> decks) =>
         decks.Select(d => new ReviewDeckHeader(d.Id, d.RunId, d.Repo, d.PrNumber, d.HeadSha, d.Iteration, d.Kind, d.Title, d.FocusFile, d.Source,
-            d.CreatedBy, d.Slides, d.Model, d.CostUsd, d.CreatedAt, d.PromptVersion, d.InputTokens, d.OutputTokens, d.RegenerationCostUsd));
+            d.CreatedBy, d.Slides, d.Model, d.CostUsd, d.CreatedAt, d.PromptVersion, d.InputTokens, d.OutputTokens, d.RegenerationCostUsd,
+            d.PreviousDeckId, d.PreviousHeadSha, d.UpdateMode));
+
+    private static List<ReviewDeckPart> Parts(Guid id, string story, string hunks) =>
+        [.. Split(id, story, "story", "slide/", "slides", 0), .. Split(id, hunks, "hunks", "hunks/", "hunks", 100_000, byPath: true)];
+
+    /// <summary>
+    /// The JSON object <paramref name="json"/> as a head part (the object without <paramref name="arrayName"/>) plus one part per item of
+    /// that array (per file's items when <paramref name="byPath"/>); JSON of any other shape is one head part.
+    /// </summary>
+    private static IEnumerable<ReviewDeckPart> Split(Guid id, string json, string head, string prefix, string arrayName, int ordinal, bool byPath = false)
+    {
+        JsonObject? root;
+        try
+        {
+            root = JsonNode.Parse(json) as JsonObject;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            root = null;
+        }
+
+        if (root?[arrayName] is not JsonArray items)
+        {
+            yield return new ReviewDeckPart { DeckId = id, Name = head, Ordinal = ordinal, Content = json };
+            yield break;
+        }
+
+        root.Remove(arrayName);
+        yield return new ReviewDeckPart { DeckId = id, Name = head, Ordinal = ordinal, Content = root.ToJsonString() };
+        var groups = byPath
+            ? items.GroupBy(i => (i as JsonObject)?["path"]?.GetValue<string>() ?? "").Select(g => new JsonArray(g.Select(i => i?.DeepClone()).ToArray()))
+            : items.Select(i => new JsonArray(i?.DeepClone()));
+        var n = 0;
+        foreach (var group in groups)
+        {
+            n++;
+            yield return new ReviewDeckPart { DeckId = id, Name = $"{prefix}{n:D4}", Ordinal = ordinal + n, Content = group.ToJsonString() };
+        }
+    }
+
+    private static string Assemble(IReadOnlyList<ReviewDeckPart> parts, string head, string prefix, string arrayName)
+    {
+        var headPart = parts.FirstOrDefault(p => p.Name == head);
+        if (headPart is null)
+            return "";
+        var items = parts.Where(p => p.Name.StartsWith(prefix, StringComparison.Ordinal)).OrderBy(p => p.Ordinal).ToList();
+        if (items.Count == 0 || JsonNode.Parse(headPart.Content) is not JsonObject root)
+            return headPart.Content;
+        var array = new JsonArray();
+        foreach (var part in items)
+        {
+            if (JsonNode.Parse(part.Content) is not JsonArray chunk)
+                continue;
+            foreach (var item in chunk.ToList())
+            {
+                chunk.Remove(item);
+                array.Add(item);
+            }
+        }
+
+        root[arrayName] = array;
+        return root.ToJsonString();
+    }
 }
 
 /// <summary>GitHub #218: the <c>ReviewUserPreferences</c> table.</summary>

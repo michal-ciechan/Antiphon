@@ -135,6 +135,43 @@ export interface DeckSummary {
   totalCostUsd?: number
   stale?: boolean
   staleReason?: string | null
+  /** GitHub #218 follow-up: the deck this one updated (an earlier head), its head, and `incremental` or `rebuild` (null for a first deck). */
+  previousDeckId?: string | null
+  previousHeadSha?: string | null
+  updateMode?: 'incremental' | 'rebuild' | null
+}
+/** GitHub #218 follow-up: what an incremental update did to one slide (`slide` is -1 for a removed one). */
+export type DeckSlideChangeStatus = 'unchanged' | 'updated' | 'added' | 'removed'
+export interface DeckSlideChange {
+  slide: number
+  id: string
+  kicker: string
+  title: string
+  status: DeckSlideChangeStatus
+  note: string
+  carriedFrom?: string | null
+}
+export interface DeckCallUsage {
+  name: string
+  model?: string | null
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  inputChars: number
+}
+/** GitHub #218 follow-up: how an updated (or rebuilt) deck was made: the interdiff, the split against the budget, each call and the per-slide changes. */
+export interface DeckUpdate {
+  mode: 'incremental' | 'rebuild'
+  previousDeckId?: string | null
+  previousHeadSha?: string | null
+  interdiff?: 'interdiff' | 'full-diff' | null
+  interdiffNote?: string | null
+  interdiffFiles: string[]
+  budgetChars: number
+  inputChars: number
+  split: 'single' | 'named-inputs' | 'multi-call'
+  calls: DeckCallUsage[]
+  changes: DeckSlideChange[]
 }
 /** GitHub #218: when decks are generated (`lazy`, `auto` or `never`), who set it, and the policy's value before the viewer's own preference. */
 export type DeckGenerationMode = 'never' | 'lazy' | 'auto'
@@ -157,6 +194,9 @@ export interface DeckList {
   state?: DeckState
   currentDeckId?: string | null
   estimatedCostUsd?: number | null
+  /** GitHub #218 follow-up: `deck.incremental` (a new deck updates the previous one) and its input budget. */
+  incremental?: boolean
+  budgetChars?: number
 }
 /** GitHub #218: one version of a regenerated slide (version 1 is the deck's own). */
 export interface DeckSlideVersion {
@@ -180,6 +220,7 @@ export interface DeckDetail {
   hunks: DeckHunks
   problems: string[]
   slideVersions?: DeckSlideVersion[] | null
+  update?: DeckUpdate | null
 }
 export interface DeckOpen {
   deck: DeckSummary
@@ -206,7 +247,8 @@ export const deckKeys = {
 export const deckApi = {
   list: (runId: string) => apiGet<DeckList>(`/review-runs/${enc(runId)}/decks`),
   get: (runId: string, deckId: string) => apiGet<DeckDetail>(`/review-runs/${enc(runId)}/decks/${enc(deckId)}`),
-  generate: (runId: string, focus?: string) => apiPost<DeckSummary>(`/review-runs/${enc(runId)}/decks`, { focus: focus ?? null }),
+  generate: (runId: string, focus?: string, rebuild = false) =>
+    apiPost<DeckSummary>(`/review-runs/${enc(runId)}/decks`, { focus: focus ?? null, rebuild }),
   open: (runId: string) => apiPost<DeckOpen>(`/review-runs/${enc(runId)}/decks/open`, {}),
   regenerateSlide: (runId: string, deckId: string, slide: number) =>
     apiPost<DeckSlideRegenerated>(`/review-runs/${enc(runId)}/decks/${enc(deckId)}/slides/${slide}/regenerate`, {}),
@@ -287,9 +329,23 @@ export function useDeck(runId: string, deckId: string | null) {
 export function useGenerateDeck(runId: string) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (focus?: string) => deckApi.generate(runId, focus),
+    mutationFn: (args?: { focus?: string; rebuild?: boolean }) => deckApi.generate(runId, args?.focus, args?.rebuild ?? false),
     onSuccess: () => void client.invalidateQueries({ queryKey: deckKeys.list(runId) }),
   })
+}
+
+/** GitHub #218 follow-up: a slide's change badge in an updated deck: its label and colour, or null when the deck was not an update. */
+export function slideChangeBadge(change: DeckSlideChange | undefined): { label: string; color: string } | null {
+  if (!change) return null
+  if (change.status === 'unchanged') return { label: 'unchanged', color: 'gray' }
+  if (change.status === 'added') return { label: 'new', color: 'teal' }
+  if (change.status === 'updated') return { label: 'updated', color: 'blue' }
+  return null
+}
+
+/** GitHub #218 follow-up: the change of slide `index` (0-based) in an updated deck. */
+export function slideChange(detail: DeckDetail, index: number): DeckSlideChange | undefined {
+  return detail.update?.changes.find((c) => c.slide === index)
 }
 
 /** The browser URL of a deck's single-file download (a plain link, so the browser saves it). */

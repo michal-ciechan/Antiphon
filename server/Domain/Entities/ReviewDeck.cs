@@ -63,4 +63,40 @@ public sealed class ReviewDeck
     /// <c>ReviewDeckSlideVersion</c>; the story holds the latest version of each slide.
     /// </summary>
     public string SlideVersionsJson { get; set; } = "[]";
+
+    /// <summary>
+    /// GitHub #218 follow-up (incremental decks): the deck this one updated (an earlier head SHA of the same PR and kind), or null for a
+    /// deck written from scratch.
+    /// </summary>
+    public Guid? PreviousDeckId { get; set; }
+
+    /// <summary>The head SHA the previous deck described (the interdiff starts there), or null.</summary>
+    public string? PreviousHeadSha { get; set; }
+
+    /// <summary><c>incremental</c> (updated from <see cref="PreviousDeckId"/>), <c>rebuild</c> (a person asked for a deck from scratch) or null (a first deck).</summary>
+    public string? UpdateMode { get; set; }
+
+    /// <summary>
+    /// The update's record as JSON (<c>ReviewDeckUpdate</c>): the interdiff used, how the inputs were split against the budget, each model
+    /// call's usage and the per-slide change notes (unchanged, updated, added, removed). Null for a first deck.
+    /// </summary>
+    public string? UpdateJson { get; set; }
+
+    /// <summary>
+    /// True when the story and hunks JSON are stored as parts in <c>ReviewDeckParts</c> (a large deck) rather than in
+    /// <see cref="StoryJson"/> and <see cref="HunksJson"/>; the store assembles them on read.
+    /// </summary>
+    public bool StoredInParts { get; set; }
+}
+
+/// <summary>
+/// GitHub #218 follow-up: one part of a large deck: <c>story</c> (the story without its slides), <c>slide/NNNN</c> (one slide),
+/// <c>hunks</c> (the hunks JSON without its hunks) or <c>hunks/NNNN</c> (one file's hunks). <see cref="Ordinal"/> orders the parts.
+/// </summary>
+public sealed class ReviewDeckPart
+{
+    public Guid DeckId { get; set; }
+    public string Name { get; set; } = "";
+    public int Ordinal { get; set; }
+    public string Content { get; set; } = "";
 }
