@@ -272,4 +272,54 @@ public sealed class RcHistoricalAdmissionTests : IDisposable
         var ledger = RcLedger.Read(Path.Combine(destination, "shards", "antiphon.json"));
         (ledger.Identities.Length == 1 && ledger.Identities[0].Outcome == "unproven").ShouldBeTrue("reader-witness:s1-unproven");
     }
+
+    // CARD-1891. The same rewrite is red while the fixture omits the attribute and green once the fixture carries name="0":
+    // a value of 1 replaces that 0, and deleting the one attribute leaves any sibling zeros in place.
+    [Test]
+    [Arguments("inconclusive")]
+    [Arguments("passedButRunAborted")]
+    [Arguments("disconnected")]
+    public void NonzeroOrMissingSummaryCounterRefuses(string counter)
+    {
+        var reader = Reader();
+        File.WriteAllText(reader.Retained("chunk.trx"), SummaryCounter(counter, present: true));
+        CounterRefused(reader.FreezeAndRead(), counter + ":nonzero");
+        File.WriteAllText(reader.Retained("chunk.trx"), SummaryCounter(counter, present: false));
+        CounterRefused(reader.FreezeAndRead(), counter + ":missing");
+    }
+
+    private static string SummaryCounter(string name, bool present)
+    {
+        var trx = RcAdmissionEvidenceFixture.Trx;
+        var token = name + "=\"";
+        var at = trx.IndexOf(token, StringComparison.Ordinal);
+        if (!present)
+        {
+            if (at < 0) return trx;
+            var start = at > 0 && trx[at - 1] == ' ' ? at - 1 : at;
+            var close = trx.IndexOf('"', at + token.Length);
+            return trx.Remove(start, close + 1 - start);
+        }
+
+        if (at >= 0)
+        {
+            var value = at + token.Length;
+            var close = trx.IndexOf('"', value);
+            return string.Concat(trx.AsSpan(0, value), "1", trx.AsSpan(close));
+        }
+
+        var counters = trx.IndexOf("<Counters ", StringComparison.Ordinal);
+        var end = trx.IndexOf("/>", counters, StringComparison.Ordinal);
+        return trx.Insert(end, name + "=\"1\" ");
+    }
+
+    private static void CounterRefused(RcAdmissionResult read, string label)
+    {
+        read.Eligible.ShouldBeFalse(label + ":eligible reasons=" + string.Join(";", read.Reasons));
+        read.Admitted.ShouldBeFalse(label);
+        read.ForceFull.ShouldBeTrue(label);
+        read.GateCredit.ShouldBeFalse(label);
+        read.Reasons.ShouldContain("admission-trx-counters");
+        read.Reasons.ShouldNotContain("cases-not-passed");
+    }
 }
