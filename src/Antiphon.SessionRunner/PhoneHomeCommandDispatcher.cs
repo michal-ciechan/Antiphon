@@ -918,8 +918,9 @@ public sealed class PhoneHomeCommandDispatcher
     }
 
     /// <summary>
-    /// CARD-0647. Same backstop for Grok: only a definite "signed out" (no <c>auth.json</c>) refuses.
-    /// The probe never opens the file, so this message never carries its contents.
+    /// CARD-0647. Same backstop for Grok: only a definite "signed out" refuses (no <c>auth.json</c>, or
+    /// every <c>expires_at</c> is in the past). The probe reads only that field, so this message never
+    /// carries the file's contents.
     /// </summary>
     private async Task RejectSignedOutGrokAsync(RunnerLaunchRequest launch, CancellationToken ct)
     {

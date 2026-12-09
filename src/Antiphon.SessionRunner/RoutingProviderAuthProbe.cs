@@ -5,7 +5,7 @@ namespace Antiphon.SessionRunner;
 
 /// <summary>
 /// CARD-0647. One <see cref="IProviderAuthProbe"/> for the phone-home operation: Claude keeps
-/// CARD-0628's probe, Grok is presence of <c>GROK_HOME/auth.json</c>, and Codex (CARD-0660) is
+/// CARD-0628's probe, Grok reads <c>expires_at</c> from <c>GROK_HOME/auth.json</c>, and Codex (CARD-0660) is
 /// metadata-only presence of <c>CODEX_HOME/auth.json</c> (slice 14: reached through
 /// <see cref="ICodexRunnerBackend"/>; <paramref name="codex"/> is the registered Codex probe).
 /// </summary>
@@ -38,7 +38,7 @@ public static class ProviderAuthProbeRegistration
         services.AddSingleton(sp => new ClaudeAuthProbe(
             sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value,
             sp.GetRequiredService<ILogger<ClaudeAuthProbe>>()));
-        // CARD-0647: Grok is presence of GROK_HOME/auth.json. The file is never opened.
+        // CARD-0647: Grok reads only expires_at from GROK_HOME/auth.json (no cache; phone-home re-reads).
         services.AddSingleton(sp => new GrokAuthProbe(
             sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value,
             sp.GetRequiredService<ILogger<GrokAuthProbe>>()));

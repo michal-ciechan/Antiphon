@@ -33,6 +33,12 @@ public interface IGrokTurnLauncher
 public interface IGrokSignInCheck
 {
     Task<bool?> IsSignedInAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Drops a cached signed-in answer. A turn calls this when grok reports it is not signed in, so the next
+    /// turn reads the store again instead of reusing the cache.
+    /// </summary>
+    void Invalidate() { }
 }
 
 public static class GrokTurnArguments
@@ -216,7 +222,10 @@ public sealed class GrokTurnRunner(RunnerA2ASettings settings, IGrokTurnLauncher
                 return new(sessionId, started, lastMessage, usage, null);
             var stderr = await HeadlessTurnWaits.StderrAsync(process, clock);
             if (IsSignInProblem(failure) || IsSignInProblem(stderr))
+            {
+                signIn.Invalidate();
                 return new(sessionId, started, lastMessage, usage, SignInRemedy, stderr);
+            }
             if (failure is not null) return new(sessionId, started, lastMessage, usage, failure, stderr);
             var reason = endedNormally ? $"Grok exited {process.ExitCode} after the turn ended."
                 : ended ? $"Grok stopped the turn: {stopReason}."
@@ -247,17 +256,29 @@ public sealed class ProcessGrokTurnLauncher : IGrokTurnLauncher
 }
 
 /// <summary>
-/// Signed in when the Grok home holds <c>auth.json</c>, checked through <see cref="GrokAuthProbe"/> (presence only; the
-/// file is never opened). The home is <see cref="RunnerA2ASettings.GrokHome"/>, else GROK_HOME, else <c>~/.grok</c>.
+/// Signed in when <see cref="GrokAuthProbe"/> says so. A signed-in answer is cached for
+/// <see cref="GrokAuthProbe.DefaultSignedInCacheFor"/> so a turn does not re-read the store every time;
+/// <see cref="Invalidate"/> drops it after grok reports it is not signed in. The home is
+/// <see cref="RunnerA2ASettings.GrokHome"/>, else GROK_HOME, else <c>~/.grok</c>.
 /// </summary>
-public sealed class GrokAuthFileSignInCheck(RunnerA2ASettings settings, ILogger<GrokAuthProbe> log) : IGrokSignInCheck
+public sealed class GrokAuthFileSignInCheck : IGrokSignInCheck
 {
+    private readonly GrokAuthProbe _probe;
+
+    public GrokAuthFileSignInCheck(RunnerA2ASettings settings, ILogger<GrokAuthProbe> log, TimeProvider? clock = null)
+    {
+        _probe = new GrokAuthProbe(
+            new PhoneHomeSettings { GrokHome = Home(settings) }, log, clock: clock,
+            signedInCacheFor: GrokAuthProbe.DefaultSignedInCacheFor);
+    }
+
     public async Task<bool?> IsSignedInAsync(CancellationToken cancellationToken)
     {
-        var probe = new GrokAuthProbe(new PhoneHomeSettings { GrokHome = Home(settings) }, log);
-        var result = await probe.ProbeAsync(GrokAuthProbe.ProviderName, cancellationToken);
+        var result = await _probe.ProbeAsync(GrokAuthProbe.ProviderName, cancellationToken);
         return result.LoggedIn;
     }
+
+    public void Invalidate() => _probe.Invalidate();
 
     internal static string Home(RunnerA2ASettings settings) =>
         !string.IsNullOrWhiteSpace(settings.GrokHome) ? settings.GrokHome
