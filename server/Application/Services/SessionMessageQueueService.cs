@@ -4283,7 +4283,13 @@ public sealed partial class SessionMessageQueueService
         {
             message.DeliveryVerdict = verdict;
             message.DeliveryVerdictAt = at;
-            if (releaseSpillBody)
+            // The one-line channel reference is itself the confirming UserPrompt. The head
+            // row still has to keep the composed batch after that stamp.
+            if (releaseSpillBody
+                && !string.Equals(
+                    message.Body,
+                    TypedBodySpill.ClaudeChannelReference(message.Id),
+                    StringComparison.Ordinal))
                 message.RemoteSpillBody = null;
         }
     }
