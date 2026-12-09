@@ -104,6 +104,13 @@ public sealed class C1722GitTimeoutBudgetTests
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2370_Unreadable_head_reflog_still_quarantines), 0.368)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2370_Release_succeeds_when_head_reflog_is_not_writable), 1.553)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2370_Symlinked_logs_leaves_the_outside_head_and_quarantines), 1.809)]
+    // CARD-2370 census: these three real-git methods were already on the class and omitted.
+    // Five Linux samples at 17cdce6c04f8232be3182cfce8fa771722307e6f. /tmp/c2368-p95 run1-run5.
+    // Load at the build start was 14.48 14.48 9.94. Nearest-rank p95 (n=5) is the longest sample.
+    // LegacyArtifacts has two argument cases; the row is the larger case max. The 60s floor stands.
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2368_NestedGitFilePreservesOnlyCopy), 1.235)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2368_LegacyArtifactsKeepExternalAlternate), 1.063)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2368_LegacyRefsStayProtected), 1.268)]
     [Arguments(typeof(C0824WorkspaceSlotNativeRehomeTests), nameof(C0824WorkspaceSlotNativeRehomeTests.C2126_Release_preserves_unreadable_ignored_file), 0.524)]
     [Arguments(typeof(C0824WorkspaceSlotRehomeTests), nameof(C0824WorkspaceSlotRehomeTests.C2126_Quarantine_restart_only_removes_the_original_registration), 4.226)]
     [Arguments(typeof(C1677RetentionDispatchTests), nameof(C1677RetentionDispatchTests.Recent_use_by_this_runner_keeps_the_tree), 1.543)]
