@@ -1151,9 +1151,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 396,
+      "classes": 397,
       "reason": "cap",
-      "owed": 371,
+      "owed": 372,
       "first": [
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskDeadSessionReconciliationTests",
@@ -1450,6 +1450,7 @@
         "RequiredSingleCandidateRefusalTests",
         "ReviewEvidenceResettlementTests",
         "ReviewPackDispatchApiTests",
+        "ReviewShortModeTests",
         "ReviewSignInApiTests",
         "RolePolicyConfigurationValidationTests",
         "RolePolicyInvalidValuesCreateTests",
@@ -3566,9 +3567,9 @@
         "ReviewTranscriptTraceApiTests",
         "ReviewCallCapWorkflowTests",
         "ReviewDiffWindowTests",
+        "ReviewCrossCheckDedupeTests",
         "ReviewFileConventionsTests",
         "ApiReviewAgentRunnerTests",
-        "ReviewCrossCheckDedupeTests",
         "ReviewParsedDataProducerTests"
       ],
       "owedClasses": [
@@ -8502,18 +8503,18 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 395,
+      "classes": 396,
       "reason": "cap",
-      "owed": 370,
+      "owed": 371,
       "first": [
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
         "ProjectReadinessTests",
+        "ReviewShortModeTests",
         "RoutingPinCandidateDispatchTests",
         "RunnerTaskSettlementTests",
         "SpecialistExecutionIdentityTests",
-        "StandingSpecialistSeatTests",
-        "TaskDeadlinePolicyTests"
+        "StandingSpecialistSeatTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -8804,6 +8805,7 @@
         "RequiredSingleCandidateRefusalTests",
         "ReviewEvidenceResettlementTests",
         "ReviewPackDispatchApiTests",
+        "ReviewShortModeTests",
         "ReviewSignInApiTests",
         "RolePolicyInvalidValuesCreateTests",
         "RolePolicyToolBundleDispatchTests",
@@ -10202,9 +10204,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 553,
+      "classes": 554,
       "reason": "cap",
-      "owed": 528,
+      "owed": 529,
       "first": [
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -10632,6 +10634,7 @@
         "ReviewExecutionArtifactApiTests",
         "ReviewPackDispatchApiTests",
         "ReviewReadScopeTests",
+        "ReviewShortModeTests",
         "ReviewSignInApiTests",
         "ReviewTraceExportApiTests",
         "ReviewTraceSessionSpansTests",
@@ -12060,9 +12063,9 @@
     },
     {
       "path": "server/Domain/Entities/StageOutcome.cs",
-      "classes": 47,
+      "classes": 48,
       "reason": "cap",
-      "owed": 22,
+      "owed": 23,
       "first": [
         "StageOutcomeFindingEndpointTests",
         "StartRefRepairAdoptionTests",
@@ -12089,6 +12092,7 @@
         "ReviewEvidenceConsistencyTests",
         "ReviewEvidenceRebindingTests",
         "ReviewEvidenceSettlementTests",
+        "ReviewShortModeTests",
         "StageOutcomeFindingEndpointTests",
         "StageOutcomeSummaryTests",
         "StageOutcomeSummaryUnitTests",
@@ -30025,7 +30029,8 @@
     {
       "path": "server/Application/Review/ReviewCrossCheckDedupe.cs",
       "classes": [
-        "ReviewCrossCheckDedupeTests"
+        "ReviewCrossCheckDedupeTests",
+        "ReviewEndToEndApiTests"
       ]
     },
     {
@@ -33191,6 +33196,7 @@
       "classes": [
         "AgentTaskOverdueDeadlineTests",
         "CeilingHoldFactsUnitTests",
+        "ReviewShortModeTests",
         "TaskCeilingControlTests",
         "TaskCeilingCreateBindingTests",
         "TaskCeilingPolicyTests"
@@ -35813,6 +35819,12 @@
       "classes": [
         "AgentTaskCardBindingTests",
         "ReviewRoundsPolicyTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/ReviewShortMode.cs",
+      "classes": [
+        "ReviewShortModeTests"
       ]
     },
     {

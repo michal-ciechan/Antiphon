@@ -258,6 +258,12 @@ public sealed record VerifyOutput(IReadOnlyList<string> Kept, IReadOnlyList<Drop
     /// (it fell back to the diff); null when there was none.
     /// </summary>
     public IReadOnlyDictionary<string, string>? ContextFallbacks { get; init; }
+
+    /// <summary>
+    /// GitHub #224: collate's candidates after a verifier duplicate was folded in. Null when the verifier folded nothing
+    /// (publish keeps reading the collate output).
+    /// </summary>
+    public IReadOnlyList<FindingCandidate>? Candidates { get; init; }
 }
 
 public sealed record PublishOutput(IReadOnlyList<string> Inline, IReadOnlyList<string> SummaryOnly, IReadOnlyList<string> BelowBar, string? ReviewId,
@@ -688,7 +694,8 @@ public static class ReviewReviewSteps
                     finding.Suggestion,
                     finding.Flags.Select(f => f.ToLowerInvariant()).ToList(), location.Hunk);
                 // CARD-2202: another check's copy of a defect still open from an earlier round is not posted again.
-                if (ReviewCrossCheckDedupe.OpenTwin(candidate, open, dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap) is { } openTwin)
+                if (ReviewCrossCheckDedupe.OpenTwin(candidate, open, dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap,
+                        dedupe.CrossCheckDedupeWideLines, dedupe.CrossCheckDedupeWideTitleOverlap) is { } openTwin)
                 {
                     dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor,
                         $"duplicate of open finding {openTwin.Key} (cross-check: {openTwin.CheckId ?? "none"} at {openTwin.FilePath}:{openTwin.LineStart}, "
@@ -721,12 +728,16 @@ public static class ReviewReviewSteps
             }
         }
 
-        // GitHub #89: the same defect found by two checks a few lines apart is posted once, noting both checks.
-        var (merged, folds) = ReviewCrossCheckDedupe.Merge(kept.Values.ToList(), dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap);
+        // GitHub #89 and #224: the same defect found by two checks in one hunk, or within the wide window when the titles
+        // overlap highly, is posted once, noting both checks. A 3-line window misses two anchors in one method.
+        var (merged, folds) = ReviewCrossCheckDedupe.Merge(kept.Values.ToList(), dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap,
+            dedupe.CrossCheckDedupeWideLines, dedupe.CrossCheckDedupeWideTitleOverlap);
         foreach (var fold in folds)
-            dropped.Add(new DroppedFinding(fold.Folded.Group, fold.Folded.Check, fold.Folded.File, fold.Folded.Anchor, fold.Reason,
-                fold.Folded.Severity.ToString().ToLowerInvariant(), fold.Folded.Confidence, fold.Folded.Title, fold.Folded.Line));
-        var candidates = merged.Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
+            dropped.Add(Drop(fold));
+        var numbered = merged.Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
+        // GitHub #224: a cheap completion over the pairs those rules left in one file, for duplicates whose titles share few words.
+        var (semanticKept, semanticUsage) = await SemanticFoldAsync(walk, numbered, dropped, ct);
+        var candidates = semanticKept.Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
         // GitHub #115: the reviewers' word on earlier findings (outstanding rows) confirms or challenges the fix check.
         var outstanding = await ReviewFixVerifySteps.ApplyReviewerRowsAsync(walk, outputs, ct);
         var (shadow, shadowChecks) = await ShadowFindingsAsync(walk, shadowOutputs, diff, files, ct);
@@ -742,7 +753,60 @@ public static class ReviewReviewSteps
             ContextMetrics = contextMetrics.Groups > 0 ? contextMetrics : null,
             Shadow = shadowOutputs.Count > 0 ? shadow : null,
             ShadowChecks = shadowOutputs.Count > 0 ? shadowChecks : null,
-        });
+        }, semanticUsage);
+    }
+
+    private static DroppedFinding Drop(CrossCheckMerge fold) => new(fold.Folded.Group, fold.Folded.Check, fold.Folded.File, fold.Folded.Anchor, fold.Reason,
+        fold.Folded.Severity.ToString().ToLowerInvariant(), fold.Folded.Confidence, fold.Folded.Title, fold.Folded.Line);
+
+    /// <summary>
+    /// GitHub #224: ask the cheap completion which still-separate same-file pairs are one defect. No chain, no pair, or a
+    /// failed call leaves the rule-based candidates. The answer is never a reason to fail collate.
+    /// </summary>
+    private static async Task<(List<FindingCandidate> Kept, NodeUsage? Usage)> SemanticFoldAsync(ReviewWalk walk, List<FindingCandidate> candidates,
+        List<DroppedFinding> dropped, CancellationToken ct)
+    {
+        // Deterministic findings (file conventions, analyzers) stay out of the question: the pass is for reviewer groups.
+        var pairs = ReviewCrossCheckDedupe.UnmergedPairs(candidates
+            .Where(c => c.Group != ReviewFileConventions.Group && c.Group != ReviewSarif.Group).ToList());
+        var completions = walk.Services.GetService<CompletionChain>();
+        if (pairs.Count == 0 || completions is null || !completions.IsConfigured(ReviewCompletionSettings.DefaultChain))
+            return (candidates, null);
+
+        var questions = pairs.Select(p => new AbfQuestion(ReviewCrossCheckDedupe.SemanticQuestion(p.A, p.B), "noul",
+            $"Are {p.A.Cid} and {p.B.Cid} the same defect?", [])).ToList();
+        var request = new CompletionRequest($"""
+            {ReviewCrossCheckDedupe.SemanticMarker}. Which pairs of findings in one file are the same defect, even when the titles share few words?
+            A probability at or above {ReviewCrossCheckDedupe.SemanticSameAt.ToString(System.Globalization.CultureInfo.InvariantCulture)} means they are the same defect.
+            Answer with one ABF decision-response/1.0 document for request {ReviewCrossCheckDedupe.SemanticRequestId}, with these noul answers:
+            {string.Join(", ", questions.Select(q => q.Name))}. Include a one-line reason: field for each answer.
+
+            {AbfTemplates.DecisionResponse(ReviewCrossCheckDedupe.SemanticRequestId)}
+            """,
+            [new CompletionInput("findings", string.Join("\n\n", candidates.Select(c =>
+                $"{c.Cid} [{c.Severity}, check {c.Check}, group {c.Group}] {c.File}:{c.Line}\n{c.Title}\n{c.Body}"))) { ArtifactSource = "model-evidence" }],
+            "decision-response/1.0")
+        {
+            HasArtifactSources = true,
+            CorrelationId = $"cross-check-{walk.Run.Id:N}-{walk.Iteration.Iteration}",
+        };
+
+        CompletionChainResult answered;
+        IReadOnlyList<(string A, string B)> same;
+        try
+        {
+            answered = await completions.CompleteAsync(ReviewCompletionSettings.DefaultChain, request, ct);
+            same = ReviewCrossCheckDedupe.ReadSamePairs(answered.Text, pairs);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return (candidates, null);
+        }
+
+        var (kept, folds) = ReviewCrossCheckDedupe.FoldSame(candidates, same);
+        foreach (var fold in folds)
+            dropped.Add(Drop(fold));
+        return (kept.ToList(), NodeUsage.From(answered.Calls, answered.CostUsd));
     }
 
     /// <summary>
@@ -1026,14 +1090,35 @@ public static class ReviewReviewSteps
             keptIds.Add(candidate.Cid);
         }
 
-        var summary = $"{keptIds.Count - unverifiedCount} kept, {dropped.Count} disproved; saw {description}";
+        // GitHub #224: a verifier that names another candidate as the duplicate folds this finding into that one.
+        var disproved = dropped.Count;
+        var stillKept = collated.Where(c => keptIds.Contains(c.Cid)).ToList();
+        var (afterFold, verifierFolds) = ReviewCrossCheckDedupe.FoldVerifierDuplicates(stillKept, assessments);
+        if (verifierFolds.Count > 0)
+        {
+            foreach (var fold in verifierFolds)
+            {
+                keptIds.Remove(fold.Folded.Cid);
+                dropped.Add(Drop(fold));
+                var at = decisions.FindIndex(d => d.File == fold.Folded.File && d.Line == fold.Folded.Line && d.Title == fold.Folded.Title);
+                if (at >= 0)
+                    decisions[at] = decisions[at] with { Outcome = "merged" };
+            }
+        }
+
+        var summary = $"{keptIds.Count - unverifiedCount} kept, {disproved} disproved"
+            + (verifierFolds.Count > 0 ? $", {verifierFolds.Count} merged on a verifier duplicate" : "")
+            + $"; saw {description}";
         // GitHub #151: after a fallback, which providers gave the kept answers (the stored calls and answer traces say why).
         if (calls.Count > 1)
             summary += "; answered by " + string.Join(", ", answers.Values.Where(a => a.Answered)
                 .GroupBy(a => a.ServedBy.Provider, StringComparer.Ordinal).Select(g => $"{g.Key} ({g.Count()})"));
         var degradation = unverifiedCount == 0 ? null : $"Verifier answered {candidates.Count - unverifiedCount} of {candidates.Count} findings";
         var verification = new VerifyOutput(keptIds, dropped, unverifiedCount == 0)
-            { ContextSelections = selections, ContextFallbacks = contextFallbacks, Assessments = assessments, Decisions = decisions };
+        {
+            ContextSelections = selections, ContextFallbacks = contextFallbacks, Assessments = assessments, Decisions = decisions,
+            Candidates = verifierFolds.Count > 0 ? afterFold : null,
+        };
         if (degradation is null)
             return NodeResult.Ok(null, summary, verification, usage);
 
@@ -1074,7 +1159,8 @@ public static class ReviewReviewSteps
         }
 
         var keptIds = verification?.Kept ?? collated?.Candidates.Select(c => c.Cid).ToList() ?? [];
-        var candidates = (collated?.Candidates ?? []).Where(c => keptIds.Contains(c.Cid)).ToList();
+        // GitHub #224: a verifier fold updates the survivor (severity, checks, body) on the verify output.
+        var candidates = (verification?.Candidates ?? collated?.Candidates ?? []).Where(c => keptIds.Contains(c.Cid)).ToList();
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         var run = walk.Run;
         var bar = ReviewRoundsPolicy.BarFor(policy, run.Round);

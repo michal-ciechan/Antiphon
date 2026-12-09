@@ -216,12 +216,23 @@ public sealed class ReviewPolicySettings
 
     /// <summary>
     /// GitHub #89: collate merges findings from different checks in the same file within this many lines whose titles
-    /// overlap (see <see cref="CrossCheckDedupeTitleOverlap"/>), keeping the stronger and noting the others. -1 turns it off.
+    /// overlap (see <see cref="CrossCheckDedupeTitleOverlap"/>), keeping the stronger and noting the others. -1 turns the
+    /// whole cross-check pass off, including the wide window and the same-hunk rule (GitHub #224).
     /// </summary>
     public int CrossCheckDedupeLines { get; set; } = 3;
 
     /// <summary>GitHub #89: the share of the shorter title's words (stop words aside) two findings must share to merge.</summary>
     public double CrossCheckDedupeTitleOverlap { get; set; } = 0.5;
+
+    /// <summary>
+    /// GitHub #224: when titles overlap at least <see cref="CrossCheckDedupeWideTitleOverlap"/>, findings this many lines
+    /// apart still merge (a method-sized span; the reported pairs were 22 and 27 lines apart). Findings in one diff hunk
+    /// merge at the ordinary overlap whatever the distance. 0 leaves only the ordinary window and the hunk rule.
+    /// </summary>
+    public int CrossCheckDedupeWideLines { get; set; } = 80;
+
+    /// <summary>GitHub #224: the title overlap that opens <see cref="CrossCheckDedupeWideLines"/>.</summary>
+    public double CrossCheckDedupeWideTitleOverlap { get; set; } = 0.6;
 
     /// <summary>GitHub #88: every new run is a dry run (nothing sent to the code host), for shadowing a repo before going live.</summary>
     public bool DryRun { get; set; }
@@ -393,6 +404,8 @@ public sealed class ReviewPolicySettings
         policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
         policy.Approval = entry.Approval ?? Approval;
         policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
+        policy.CrossCheckDedupeWideLines = entry.CrossCheckDedupeWideLines ?? CrossCheckDedupeWideLines;
+        policy.CrossCheckDedupeWideTitleOverlap = entry.CrossCheckDedupeWideTitleOverlap ?? CrossCheckDedupeWideTitleOverlap;
         policy.DryRun = entry.DryRun ?? DryRun;
         policy.ShadowUntil = entry.ShadowUntil ?? ShadowUntil;
         policy.Sarif = entry.Sarif ?? Sarif;
@@ -499,6 +512,12 @@ public sealed class ReviewRepoPolicySettings
     public ReviewApprovalSettings? Approval { get; set; }
 
     public int? CrossCheckDedupeLines { get; set; }
+
+    /// <summary>GitHub #224: this repo's <see cref="ReviewPolicySettings.CrossCheckDedupeWideLines"/>.</summary>
+    public int? CrossCheckDedupeWideLines { get; set; }
+
+    /// <summary>GitHub #224: this repo's <see cref="ReviewPolicySettings.CrossCheckDedupeWideTitleOverlap"/>.</summary>
+    public double? CrossCheckDedupeWideTitleOverlap { get; set; }
 
     public bool? DryRun { get; set; }
 
