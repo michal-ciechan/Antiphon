@@ -304,6 +304,9 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.TryAddScoped<IRowLocks, EfRowLocks>();
         services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddScoped<AgentControlService>();
+        services.TryAddScoped<IAgentStore, AgentStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
         services.AddScoped<AgentService>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();

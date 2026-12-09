@@ -103,6 +103,9 @@ internal static class AgentControlServiceFixture
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();
         services.AddScoped<CardWorkflowRunFactory>();
+        services.TryAddScoped<IAgentStore, AgentStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
         services.AddScoped<AgentService>();
         services.AddScoped<IHerdrLaunchContextStore, HerdrLaunchContextStore>();
         services.AddScoped<HerdrLaunchContextResolver>();

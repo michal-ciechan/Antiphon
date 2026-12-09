@@ -101,7 +101,9 @@ public class ContextCompactionAgentTests
 
     private static AgentService CreateService(AppDbContext db, IEventBus eventBus) =>
         new(
-            db,
+            new AgentStore(db),
+            new EfUnitOfWork(db),
+            new HerdrLaneStore(db),
             new CardWorkflowRunFactory(TimeProvider.System),
             eventBus,
             TimeProvider.System,

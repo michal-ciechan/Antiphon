@@ -6,6 +6,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
@@ -68,6 +69,9 @@ internal sealed class SessionStateReadFixture : IAsyncDisposable
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddScoped<CardWorkflowRunFactory>();
+        services.TryAddScoped<IAgentStore, AgentStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
         services.AddScoped<AgentService>();
         Services = services.BuildServiceProvider();
     }

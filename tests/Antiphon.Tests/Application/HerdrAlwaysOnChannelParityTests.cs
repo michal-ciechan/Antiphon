@@ -977,6 +977,9 @@ public partial class HerdrAlwaysOnChannelParityTests
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();
         services.AddScoped<CardWorkflowRunFactory>();
+        services.TryAddScoped<IAgentStore, AgentStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
         services.AddScoped<AgentService>();
         // CARD-1729 Phase 9: AgentControlService reads and writes through its store on the caller's context.
         services.TryAddScoped<IAgentControlStore, AgentControlStore>();

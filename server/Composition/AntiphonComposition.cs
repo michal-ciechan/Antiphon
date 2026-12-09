@@ -990,6 +990,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ICardThreadStore, CardThreadStore>();
         builder.Services.AddScoped<CardThreadService>();
         builder.Services.AddScoped<CardWorkflowRunFactory>();
+        builder.Services.AddScoped<IAgentStore, AgentStore>();
         builder.Services.AddScoped<AgentService>();
         builder.Services.AddScoped<IAgentPinnedInstructionReconciler, NoOpAgentPinnedInstructionReconciler>();
         builder.Services.AddScoped<IAgentPinnedInstructionStore, AgentPinnedInstructionStore>();

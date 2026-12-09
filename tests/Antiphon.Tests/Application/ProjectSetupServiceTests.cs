@@ -277,7 +277,9 @@ public class ProjectSetupServiceTests
     {
         var eventBus = new MockEventBus();
         var agentService = new AgentService(
-            db,
+            new AgentStore(db),
+            new EfUnitOfWork(db),
+            new HerdrLaneStore(db),
             new CardWorkflowRunFactory(TimeProvider.System),
             eventBus,
             TimeProvider.System,

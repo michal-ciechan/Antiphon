@@ -8078,14 +8078,14 @@ public sealed partial class AgentTaskDispatcher
     /// <summary>
     /// CARD-1471: a failed dispatch save names what broke (constraint or table and SQLSTATE) in
     /// the persisted reason. Provider detail, statement parameters and connection strings are
-    /// never copied; <see cref="AgentService.DescribeDbFailure"/> reads only the error identity.
+    /// never copied; <see cref="TranscriptBindingIncidentStore.DescribeDbFailure"/> reads only the error identity.
     /// </summary>
     private static string DispatchFailureDetail(Exception ex)
     {
         if (AdmissionPostgresFailure(ex) is { } postgres)
         {
             var update = new DbUpdateException("Database rejected dispatcher work.", postgres);
-            return $"{AgentService.DescribeDbFailure(update)} (SQLSTATE {postgres.SqlState})";
+            return $"{TranscriptBindingIncidentStore.DescribeDbFailure(update)} (SQLSTATE {postgres.SqlState})";
         }
         return IsAdmissionStorageFailure(ex) ? $"Storage operation failed ({ex.GetBaseException().GetType().Name})" : ex.Message;
     }

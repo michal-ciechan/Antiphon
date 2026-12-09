@@ -1,17 +1,14 @@
 ﻿using System.Data;
+using System.Runtime.CompilerServices;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -29,7 +26,8 @@ public sealed class AgentService
     /// </summary>
     private const int GeneratedNameAttempts = 5;
 
-    private readonly AppDbContext _db;
+    private readonly IAgentStore _store;
+    private readonly IUnitOfWork _work;
     private readonly CardWorkflowRunFactory _workflowRunFactory;
     private readonly IEventBus _eventBus;
     private readonly TimeProvider _timeProvider;
@@ -57,7 +55,9 @@ public sealed class AgentService
     private readonly record struct DeleteTarget(Guid SessionId, DateTime Generation);
 
     public AgentService(
-        AppDbContext db,
+        IAgentStore store,
+        IUnitOfWork work,
+        IHerdrLaneStore herdrStore,
         CardWorkflowRunFactory workflowRunFactory,
         IEventBus eventBus,
         TimeProvider timeProvider,
@@ -87,11 +87,12 @@ public sealed class AgentService
     {
         _states = states;
         _runnerDirectory = runnerDirectory;
-        _herdr = herdrLane ?? HerdrLane.ForContext(new HerdrLaneStore(db));
+        _herdr = herdrLane ?? HerdrLane.ForContext(herdrStore);
         _phoneHome = phoneHome;
         _sessions = sessions;
         _runtime = runtime;
-        _db = db;
+        _store = store;
+        _work = work;
         _workflowRunFactory = workflowRunFactory;
         _eventBus = eventBus;
         _timeProvider = timeProvider;
@@ -107,14 +108,7 @@ public sealed class AgentService
 
     public async Task<IReadOnlyList<AgentSummaryDto>> GetAllAsync(CancellationToken ct)
     {
-        var agents = await _db.Agents
-            .AsNoTracking()
-            .Include(a => a.DefaultWorkflowTemplate)
-            .Include(a => a.Board)
-            .Include(a => a.QueueCards)
-            .Include(a => a.TuiProfile)!.ThenInclude(p => p!.ActiveRevision)
-            .OrderBy(a => a.Name)
-            .ToListAsync(ct);
+        var agents = await _store.ListSummariesAsync(ct);
 
         var liveSessions = await LoadLiveSessionsAsync(agents.Select(a => a.PersistentSessionId), ct);
         var supervision = await LoadSupervisionAsync(agents.Select(a => a.Id), ct);
@@ -122,13 +116,13 @@ public sealed class AgentService
         // otherwise N queries. Explicit rather than an Include for the same reason the launch paths
         // are: a missing include reads as "no attachments" and would clear every badge on the page.
         var attachments = await AgentBundleAttachments.LoadAsync(
-            new AgentBundleAttachmentStore(_db), [.. agents.Select(a => a.Id)], _logger, ct);
+            _store.Attachments, [.. agents.Select(a => a.Id)], _logger, ct);
         var runningSessionIds = liveSessions.Values
             .Where(session => session.Dto.Status == SessionStatus.Running)
             .Select(session => session.Dto.Id)
             .ToList();
         var working = _states is not { Enabled: true }
-            ? await SessionMessageQueueService.IsWorkingBatchAsync(_db, runningSessionIds, ct)
+            ? await ReadWorkingBatchAsync(runningSessionIds, ct)
             : await _states.IsWorkingBatchAsync(runningSessionIds, ct);
         var lastRefreshed = await LoadLastRefreshedAtAsync(agents.Select(a => a.Id), ct);
         var result = new List<AgentSummaryDto>(agents.Count);
@@ -186,7 +180,7 @@ public sealed class AgentService
     /// </summary>
     private async Task<bool> IsSessionWorkingAsync(AgentSessionSummaryDto? live, CancellationToken ct) =>
         live is { Status: SessionStatus.Running }
-        && (_states is not { Enabled: true } ? await SessionMessageQueueService.IsWorkingAsync(_db, live.Id, ct)
+        && (_states is not { Enabled: true } ? await ReadWorkingAsync(live.Id, ct)
             : await _states.IsWorkingAsync(live.Id, ct));
 
     public async Task<AgentDetailDto> GetByIdAsync(Guid id, CancellationToken ct)
@@ -195,7 +189,7 @@ public sealed class AgentService
         var liveSessions = await LoadLiveSessionsAsync([agent.PersistentSessionId], ct);
         var supervision = (await LoadSupervisionAsync([agent.Id], ct)).GetValueOrDefault(agent.Id);
         var live = ResolveLiveSession(liveSessions, agent.PersistentSessionId);
-        var attachedKeys = await AgentBundleAttachments.LoadAsync(new AgentBundleAttachmentStore(_db), agent.Id, _logger, ct);
+        var attachedKeys = await AgentBundleAttachments.LoadAsync(_store.Attachments, agent.Id, _logger, ct);
         var lastRefreshed = await LoadLastRefreshedAtAsync([agent.Id], ct);
         return ToDetailDto(
             agent, live?.Dto, supervision, await IsSessionWorkingAsync(live?.Dto, ct), live, attachedKeys,
@@ -209,7 +203,7 @@ public sealed class AgentService
     /// </summary>
     public async Task<EnsureWorkingDirectoryResultDto> EnsureWorkingDirectoryAsync(Guid id, CancellationToken ct)
     {
-        var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct)
+        var agent = await _store.FindUntrackedAsync(id, ct)
             ?? throw new NotFoundException(nameof(Agent), id);
 
         var workingDirectory = agent.WorkingDirectory.Trim();
@@ -241,17 +235,10 @@ public sealed class AgentService
 
     public async Task<IReadOnlyList<AgentIncidentDto>> GetIncidentsAsync(Guid agentId, int take, CancellationToken ct)
     {
-        _ = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct)
+        _ = await _store.FindUntrackedAsync(agentId, ct)
             ?? throw new NotFoundException(nameof(Agent), agentId);
 
-        return await _db.AgentIncidents
-            .AsNoTracking()
-            .Where(i => i.AgentId == agentId)
-            .OrderByDescending(i => i.CreatedAt)
-            .Take(Math.Clamp(take, 1, 200))
-            .Select(i => new AgentIncidentDto(
-                i.Id, i.AgentId!.Value, i.SessionId, i.Kind, i.Severity, i.Message, i.ExitCode, i.FailureReason, i.CreatedAt, i.ExitSignal))
-            .ToListAsync(ct);
+        return await _store.ListIncidentsAsync(agentId, Math.Clamp(take, 1, 200), ct);
     }
 
     private async Task<Dictionary<Guid, AgentSupervisionDto>> LoadSupervisionAsync(
@@ -261,17 +248,7 @@ public sealed class AgentService
         if (ids.Count == 0)
             return [];
 
-        return await _db.AgentSupervisionStates
-            .AsNoTracking()
-            .Where(s => ids.Contains(s.AgentId))
-            .ToDictionaryAsync(
-                s => s.AgentId,
-                s => new AgentSupervisionDto(
-                    s.Suspended, s.ConsecutiveFailures, s.NextRestartAt, s.LastEscalationTier,
-                    s.HerdrConsecutiveFailures, s.HerdrFailureHeldAt, s.LastHerdrFailureKind,
-                    s.RestartBackoffFailures, s.ContinuityHeldAt, s.ContinuitySessionId, s.ContinuityReason, s.ContinuityEvidence,
-                    s.ContinuityResumeFailures),
-                ct);
+        return await _store.LoadSupervisionAsync(ids, ct);
     }
 
     /// <summary>
@@ -298,38 +275,35 @@ public sealed class AgentService
         if (ids.Count == 0)
             return [];
 
-        var sessions = await _db.AgentSessions
-            .AsNoTracking()
-            .Where(s => ids.Contains(s.Id) && LiveSessionStatuses.Contains(s.Status))
-            .Select(s => new LiveSession(
-                new AgentSessionSummaryDto(
-                    s.Id,
-                    s.DefinitionName,
-                    s.AgentKind,
-                    s.Status,
-                    s.Cwd,
-                    s.CreatedAt,
-                    s.StartedAt,
-                    s.LastSeenAt,
-                    s.EndedAt,
-                    s.ExitCode,
-                    s.FailureReason,
-                    s.TuiProfileRevisionId,
-                    s.EffectiveModelId,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    s.TerminationSource, s.ExitSignal, SessionExitEvidence.ReadIntent(s.ExitStopIntentJson)),
-                s.ComposedBundleStamp,
-                s.InstructionFileStamp,
-                s.RunnerId != null && s.RunnerStoreId != null && s.RunnerCwd != null ? s.RunnerId : null))
-            .ToListAsync(ct);
+        var rows = await _store.LoadLiveSessionsAsync(ids, LiveSessionStatuses, ct);
+        var sessions = rows.Select(row => new LiveSession(
+            new AgentSessionSummaryDto(
+                row.Id,
+                row.DefinitionName,
+                row.AgentKind,
+                row.Status,
+                row.Cwd,
+                row.CreatedAt,
+                row.StartedAt,
+                row.LastSeenAt,
+                row.EndedAt,
+                row.ExitCode,
+                row.FailureReason,
+                row.TuiProfileRevisionId,
+                row.EffectiveModelId,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                row.TerminationSource, row.ExitSignal, SessionExitEvidence.ReadIntent(row.ExitStopIntentJson)),
+            row.BundleStamp,
+            row.FileStamp,
+            row.RemoteRunnerId)).ToList();
 
         var fullness = await SessionContextUsage.LoadFullnessAsync(
-            new SessionContextUsageStore(_db),
+            _store.ContextUsage,
             sessions.Select(s => (s.Dto.Id, s.Dto.EffectiveModelId, s.Dto.AgentKind)).ToList(),
             _contextWindow,
             _logger,
@@ -499,9 +473,7 @@ public sealed class AgentService
             var boardCreated = false;
             if (request.BoardId is { } requestedBoardId)
             {
-                board = await _db.Boards
-                    .Include(b => b.Project)
-                    .FirstOrDefaultAsync(b => b.Id == requestedBoardId, ct)
+                board = await _store.FindBoardWithProjectAsync(requestedBoardId, ct)
                     ?? throw new NotFoundException(nameof(Board), requestedBoardId);
                 project = board.Project;
 
@@ -522,17 +494,13 @@ public sealed class AgentService
                         project,
                         await UniqueBoardNameAsync(project.Id, DeriveProjectName(workingDirectory, agentName), ct),
                         now);
-                    _db.Boards.Add(board);
+                    _store.Add(board);
                     boardCreated = true;
                 }
                 else
                 {
                     project = resolved;
-                    var candidates = await _db.Boards
-                        .Include(b => b.Project)
-                        .Where(b => b.ProjectId == project.Id)
-                        .OrderBy(b => b.Name)
-                        .ToListAsync(ct);
+                    var candidates = await _store.ListProjectBoardsAsync(project.Id, ct);
                     if (candidates.Count == 1)
                     {
                         board = candidates[0];
@@ -547,7 +515,7 @@ public sealed class AgentService
                     else
                     {
                         board = BuildAgentBoard(project, await UniqueBoardNameAsync(project.Id, project.Name, ct), now);
-                        _db.Boards.Add(board);
+                        _store.Add(board);
                         boardCreated = true;
                     }
                 }
@@ -609,15 +577,15 @@ public sealed class AgentService
             ApplyProviderEndpoint(agent, request.ProviderEndpointMode, request.ProviderEndpoint, agent.Kind, kindChanged: false);
             RemoteControlPolicy.Require(agent.Kind, agent.RemoteControlEnabled, $"agent '{agent.Name}'");
             RefuseRunnerClaudeRemoteControl(agent.RunnerId, agent.Kind, agent.RemoteControlEnabled);
-            _db.Agents.Add(agent);
+            _store.Add(agent);
             if (applied.BundleKeys is { } createBundles)
-                await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(_db), agent, createBundles, now, ct);
+                await AgentBundleAttachments.SetAsync(_store.Attachments, agent, createBundles, now, ct);
 
             try
             {
-                await _db.SaveChangesAsync(ct);
+                await _work.SaveAsync(ct);
             }
-            catch (DbUpdateException ex) when (attempt < GeneratedNameAttempts && IsGeneratedNameCollision(ex))
+            catch (Exception ex) when (attempt < GeneratedNameAttempts && _store.IsGeneratedNameCollision(ex))
             {
                 // SaveChanges is transactional, so nothing landed. Drop the whole attempt and
                 // re-derive every generated name against the rows that are now visible.
@@ -625,14 +593,10 @@ public sealed class AgentService
                     ex,
                     "Generated-name collision creating agent {AgentName} on attempt {Attempt}; retrying",
                     agentName, attempt);
-                _db.ChangeTracker.Clear();
+                _work.Discard();
                 continue;
             }
-            catch (DbUpdateConcurrencyException ex)
-            {
-                throw ConflictFrom(CreateFailedMessage, ex);
-            }
-            catch (DbUpdateException ex)
+            catch (Exception ex) when (_store.IsSaveFailure(ex))
             {
                 throw ConflictFrom(CreateFailedMessage, ex);
             }
@@ -658,8 +622,7 @@ public sealed class AgentService
         await EnsureWorkflowTemplateExistsAsync(request.DefaultWorkflowTemplateId, ct);
         await EnsureBoardExistsAsync(request.BoardId, ct);
 
-        await using var placementTransaction = _db.Database.CurrentTransaction is null
-            ? await _db.Database.BeginTransactionAsync(ct) : null;
+        await using var placementTransaction = await _work.BeginAsync(ct);
         var agent = await _herdr.LoadForPlacementEditAsync(id, ct)
             ?? throw new NotFoundException(nameof(Agent), id);
 
@@ -680,8 +643,8 @@ public sealed class AgentService
                 || request.LaunchEnv is not null || request.BundleKeys is not null
                 || (request.SystemPromptAppend is { } prompt && prompt != agent.SystemPromptAppend)
                 || (request.ReplyStyle is { } style && style != agent.ReplyStyle));
-        if (specialistIdentityChanged && await _db.AgentTasks.AsNoTracking().AnyAsync(t => t.AgentId == id
-            && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked), ct))
+        if (specialistIdentityChanged && await _store.AnyTaskInStatusAsync(id,
+            [AgentTaskStatus.Dispatched, AgentTaskStatus.Working, AgentTaskStatus.Blocked], ct))
             throw new ConflictException("The specialist still owns active work; execution identity cannot be edited.", "specialist_identity_busy");
         if (StandingSpecialistSeatPolicy.IsAlternate(agent)
             && (finalKind != agent.Kind || finalBackend != SessionBackend.PtyHost
@@ -748,7 +711,7 @@ public sealed class AgentService
         // rows change here and nothing else does: the agent's RUNNING session keeps the bundles it
         // launched with, which is what the drift badge on the detail DTO is for.
         if (request.BundleKeys is { } bundleKeys)
-            await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(_db), agent, bundleKeys, UtcNow(), ct);
+            await AgentBundleAttachments.SetAsync(_store.Attachments, agent, bundleKeys, UtcNow(), ct);
         if (request.TuiProfileId is { } profileId)
         {
             await ApplyTuiSelectionAsync(
@@ -773,12 +736,9 @@ public sealed class AgentService
         agent.UpdatedAt = UtcNow();
 
         if (specialistIdentityChanged)
-            await _db.StandingSpecialistCandidateStates.Where(c => c.PhysicalAgentId == agent.Id)
-                .ExecuteUpdateAsync(u => u.SetProperty(c => c.QualifiedAt, (DateTime?)null)
-                    .SetProperty(c => c.Status, c => c.Status == StandingSpecialistCandidateStatus.Quarantined
-                        ? StandingSpecialistCandidateStatus.Quarantined : StandingSpecialistCandidateStatus.Unqualified), ct);
+            await _store.DisqualifySpecialistCandidatesAsync(agent.Id, ct);
         await SaveChangesOrConflictAsync($"Agent '{agent.Name}' was modified by another operation.", ct);
-        if (placementTransaction is not null) await placementTransaction.CommitAsync(ct);
+        await placementTransaction.CommitAsync(ct);
         if (_pins is not null
             && !string.Equals(previousCwd, agent.WorkingDirectory, StringComparison.OrdinalIgnoreCase))
             await _pins.OnWorkingDirectoryChangedAsync(agent, previousCwd, ct);
@@ -803,17 +763,14 @@ public sealed class AgentService
         // between the resolve and the insert, say — is logged and skipped rather than aborting the
         // backfill for everyone behind it. This runs during startup; failing the whole sweep on one
         // bad row is the worst available outcome.
-        var orphanIds = await _db.Agents
-            .Where(a => a.BoardId == null && !a.IsPoolDelegate && a.StandingSpecialistRole == null)
-            .Select(a => a.Id)
-            .ToListAsync(ct);
+        var orphanIds = await _store.ListBoardlessStandingIdsAsync(ct);
 
         var linked = 0;
         foreach (var agentId in orphanIds)
         {
             try
             {
-                var agent = await _db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, ct);
+                var agent = await _store.FindTrackedAsync(agentId, ct);
                 // Deleted, or linked by someone else, since the sweep began.
                 if (agent is null || agent.BoardId is not null)
                     continue;
@@ -821,20 +778,14 @@ public sealed class AgentService
                 var now = UtcNow();
                 var project = await ResolveProjectForWorkingDirectoryAsync(agent.WorkingDirectory, agent.Name, now, ct);
 
-                var claimedBoardIds = await _db.Agents
-                    .Where(a => a.BoardId != null)
-                    .Select(a => a.BoardId!.Value)
-                    .ToListAsync(ct);
-                var adopted = await _db.Boards
-                    .Where(b => b.ProjectId == project.Id && b.Name == agent.Name && !claimedBoardIds.Contains(b.Id))
-                    .OrderBy(b => b.CreatedAt)
-                    .FirstOrDefaultAsync(ct);
+                var claimedBoardIds = await _store.ListClaimedBoardIdsAsync(ct);
+                var adopted = await _store.FindAdoptableBoardAsync(project.Id, agent.Name, claimedBoardIds, ct);
 
                 var boardId = adopted?.Id;
                 if (boardId is null)
                 {
                     var board = BuildAgentBoard(project, await UniqueBoardNameAsync(project.Id, agent.Name, ct), now);
-                    _db.Boards.Add(board);
+                    _store.Add(board);
                     boardId = board.Id;
                 }
 
@@ -853,7 +804,7 @@ public sealed class AgentService
                 // constraint broke instead of "something changed".
                 _logger.LogWarning(ex, "Skipped board backfill for agent {AgentId}", agentId);
                 // Drop the failed attempt; the next agent re-reads from a clean tracker.
-                _db.ChangeTracker.Clear();
+                _work.Discard();
             }
         }
 
@@ -862,8 +813,7 @@ public sealed class AgentService
 
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
-        var agent = await _db.Agents
-            .FirstOrDefaultAsync(a => a.Id == id, ct)
+        var agent = await _store.FindTrackedAsync(id, ct)
             ?? throw new NotFoundException(nameof(Agent), id);
         // CARD-1190: a specialist used to hold the agent row across the session kill. Stop holds
         // the session and then waits for the agent, so that order deadlocks (40P01) when the row
@@ -890,7 +840,7 @@ public sealed class AgentService
 
         await using var specialistTransaction = specialist
             ? await LockSessionThenOwnerAsync(agent, ct)
-            : (IDbContextTransaction?)null;
+            : null;
         if (specialistTransaction is not null && captured is DeleteTarget locked
             && !await CapturedTargetMatchesAsync(agent, locked, ct))
             throw DeleteGenerationChanged();
@@ -901,9 +851,7 @@ public sealed class AgentService
 
         // Pipeline runs belong to cards, not to the agent holding a queue position.
         var now = UtcNow();
-        var assignedCards = await _db.Cards
-            .Where(c => c.AssignedAgentId == id)
-            .ToListAsync(ct);
+        var assignedCards = await _store.ListCardsAssignedToAsync(id, ct);
         foreach (var card in assignedCards)
         {
             card.AssignedAgentId = null;
@@ -917,7 +865,7 @@ public sealed class AgentService
 
         if (_pins is not null)
             await _pins.PreserveCleanupOnDeleteAsync(id, ct);
-        _db.Agents.Remove(agent);
+        _store.Remove(agent);
         await SaveChangesOrConflictAsync($"Agent '{agent.Name}' was modified by another operation.", ct);
         if (specialistTransaction is not null) await specialistTransaction.CommitAsync(ct);
 
@@ -930,33 +878,26 @@ public sealed class AgentService
     /// Session row, then the specialist owner, retrying when the pointer moves so the agent lock
     /// is never held across a lock of a different session. Caller commits or disposes.
     /// </summary>
-    private async Task<IDbContextTransaction> LockSessionThenOwnerAsync(Agent agent, CancellationToken ct)
+    private async Task<ITransactionScope> LockSessionThenOwnerAsync(Agent agent, CancellationToken ct)
     {
         const int maxAttempts = 3;
         for (var attempt = 1; ; attempt++)
         {
-            var transaction = await _db.Database.BeginTransactionAsync(ct);
+            var transaction = await _work.BeginAsync(ct, joinExisting: false);
             var keep = false;
             try
             {
-                var pointer = await _db.Agents.AsNoTracking()
-                    .Where(a => a.Id == agent.Id)
-                    .Select(a => a.PersistentSessionId)
-                    .SingleAsync(ct);
+                var pointer = await _store.ReadPersistentSessionIdAsync(agent.Id, ct);
                 Guid? lockedSession = null;
                 if (Guid.TryParse(pointer, out var sessionToLock))
                 {
-                    await _db.AgentSessions.FromSqlInterpolated(
-                        $"""SELECT * FROM "AgentSessions" WHERE "Id" = {sessionToLock} FOR UPDATE""")
-                        .AsNoTracking().SingleOrDefaultAsync(ct);
+                    await _store.LockSessionUntrackedAsync(sessionToLock, ct);
                     lockedSession = sessionToLock;
                 }
 
                 var ownerId = agent.StandingSpecialistOwnerId ?? agent.Id;
-                await _db.Agents.FromSqlInterpolated(
-                    $"""SELECT * FROM "Agents" WHERE "Id" = {ownerId} FOR UPDATE""")
-                    .AsNoTracking().SingleOrDefaultAsync(ct);
-                await _db.Entry(agent).ReloadAsync(ct);
+                await _store.LockAgentUntrackedAsync(ownerId, ct);
+                await _store.ReloadAsync(agent, ct);
                 if (Guid.TryParse(agent.PersistentSessionId, out var reloadedSession)
                     && reloadedSession != lockedSession)
                 {
@@ -981,13 +922,11 @@ public sealed class AgentService
 
     private async Task<bool> SpecialistDeleteIsBusyAsync(Agent agent, CancellationToken ct)
     {
-        if (await _db.AgentTasks.AnyAsync(t => t.AgentId == agent.Id && (t.Status == AgentTaskStatus.Queued
-            || t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working
-            || t.Status == AgentTaskStatus.Blocked), ct))
+        if (await _store.AnyTaskInStatusAsync(agent.Id,
+            [AgentTaskStatus.Queued, AgentTaskStatus.Dispatched, AgentTaskStatus.Working, AgentTaskStatus.Blocked], ct))
             return true;
         return Guid.TryParse(agent.PersistentSessionId, out var specialistSession)
-            && await _db.AgentSessions.AnyAsync(
-                s => s.Id == specialistSession && LiveSessionStatuses.Contains(s.Status), ct);
+            && await _store.SessionInStatusAsync(specialistSession, LiveSessionStatuses, ct);
     }
 
     /// <summary>
@@ -1001,10 +940,7 @@ public sealed class AgentService
     {
         if (!Guid.TryParse(agent.PersistentSessionId, out var sessionId))
             return null;
-        var started = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => (DateTime?)s.StartedAt)
-            .SingleOrDefaultAsync(ct);
+        var started = await _store.ReadSessionStartedAtAsync(sessionId, ct);
         return started is DateTime generation ? new DeleteTarget(sessionId, generation) : null;
     }
 
@@ -1014,18 +950,11 @@ public sealed class AgentService
     /// </summary>
     private async Task<bool> CapturedTargetStillHeldAsync(Agent agent, DeleteTarget target, CancellationToken ct)
     {
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-        var session = await _db.AgentSessions.FromSqlInterpolated(
-            $"""SELECT * FROM "AgentSessions" WHERE "Id" = {target.SessionId} FOR UPDATE""")
-            .AsNoTracking().SingleOrDefaultAsync(ct);
+        await using var tx = await _work.BeginAsync(ct, joinExisting: false);
+        var session = await _store.LockSessionUntrackedAsync(target.SessionId, ct);
         var ownerId = agent.StandingSpecialistOwnerId ?? agent.Id;
-        await _db.Agents.FromSqlInterpolated(
-            $"""SELECT * FROM "Agents" WHERE "Id" = {ownerId} FOR UPDATE""")
-            .AsNoTracking().SingleOrDefaultAsync(ct);
-        var pointer = await _db.Agents.AsNoTracking()
-            .Where(a => a.Id == agent.Id)
-            .Select(a => a.PersistentSessionId)
-            .SingleOrDefaultAsync(ct);
+        await _store.LockAgentUntrackedAsync(ownerId, ct);
+        var pointer = await _store.ReadPersistentSessionIdOrDefaultAsync(agent.Id, ct);
         return session is not null
             && SessionGeneration.Equal(session.StartedAt, target.Generation)
             && Guid.TryParse(pointer, out var sessionId)
@@ -1034,10 +963,7 @@ public sealed class AgentService
 
     private async Task<bool> CapturedTargetMatchesAsync(Agent agent, DeleteTarget target, CancellationToken ct)
     {
-        var started = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == target.SessionId)
-            .Select(s => (DateTime?)s.StartedAt)
-            .SingleOrDefaultAsync(ct);
+        var started = await _store.ReadSessionStartedAtAsync(target.SessionId, ct);
         return started is DateTime value
             && SessionGeneration.Equal(value, target.Generation)
             && Guid.TryParse(agent.PersistentSessionId, out var pointer)
@@ -1054,7 +980,7 @@ public sealed class AgentService
             throw DeleteGenerationChanged();
 
         if (!Guid.TryParse(agent.PersistentSessionId, out var sessionId)
-            || await PoolDelegateRelease.IsSessionTerminalAsync(new PoolDelegateReleaseStore(_db), sessionId, _runtime, ct))
+            || await PoolDelegateRelease.IsSessionTerminalAsync(_store.PoolRelease, sessionId, _runtime, ct))
             return;
 
         if (captured is DeleteTarget fence && (sessionId != fence.SessionId))
@@ -1076,7 +1002,7 @@ public sealed class AgentService
             }
         }
 
-        if (!await PoolDelegateRelease.IsSessionTerminalAsync(new PoolDelegateReleaseStore(_db), sessionId, _runtime, ct))
+        if (!await PoolDelegateRelease.IsSessionTerminalAsync(_store.PoolRelease, sessionId, _runtime, ct))
             throw new ConflictException(
                 $"Agent '{agent.Name}' still has a live session ({sessionId}): it could not be stopped, so the "
                 + "agent was not deleted. Stop the session, then delete the agent.",
@@ -1087,20 +1013,16 @@ public sealed class AgentService
     {
         Guid cardId;
         Guid boardId;
-        await using (var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct))
+        await using (var transaction = await _work.BeginAsync(ct, IsolationLevel.ReadCommitted, joinExisting: false))
         {
             var agent = await LoadAgentForQueueUpdateAsync(id, ct);
-            var card = await _db.Cards
-                .Include(c => c.Board)
-                .FirstOrDefaultAsync(c => c.Id == request.CardId, ct)
+            var card = await _store.FindCardWithBoardAsync(request.CardId, ct)
                 ?? throw new NotFoundException(nameof(Card), request.CardId);
 
             if (card.AssignedAgentId is not null)
                 throw new ConflictException($"Card '{card.Identifier}' is already assigned to an agent.");
 
-            var nextPosition = await _db.Cards
-                .Where(c => c.AssignedAgentId == agent.Id && c.AgentQueuePosition != null)
-                .MaxAsync(c => (int?)c.AgentQueuePosition, ct) ?? 0;
+            var nextPosition = await _store.MaxQueuePositionAsync(agent.Id, ct) ?? 0;
 
             var now = UtcNow();
             card.AssignedAgentId = agent.Id;
@@ -1130,15 +1052,11 @@ public sealed class AgentService
 
         List<Card> changedCards;
         List<Guid> orderedCardIds;
-        await using (var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct))
+        await using (var transaction = await _work.BeginAsync(ct, IsolationLevel.ReadCommitted, joinExisting: false))
         {
             await LoadAgentForQueueUpdateAsync(id, ct);
 
-            var cards = await _db.Cards
-                .Where(c => c.AssignedAgentId == id)
-                .OrderBy(c => c.AgentQueuePosition)
-                .ThenBy(c => c.CreatedAt)
-                .ToListAsync(ct);
+            var cards = await _store.ListAssignedCardsOrderedAsync(id, ct);
             var cardsById = cards.ToDictionary(c => c.Id);
             var requestedIds = request.CardIds
                 .Where(cardsById.ContainsKey)
@@ -1184,12 +1102,11 @@ public sealed class AgentService
     {
         Card removedCard;
         List<Card> shiftedCards;
-        await using (var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct))
+        await using (var transaction = await _work.BeginAsync(ct, IsolationLevel.ReadCommitted, joinExisting: false))
         {
             await LoadAgentForQueueUpdateAsync(id, ct);
 
-            removedCard = await _db.Cards
-                .FirstOrDefaultAsync(c => c.Id == cardId, ct)
+            removedCard = await _store.FindCardAsync(cardId, ct)
                 ?? throw new NotFoundException(nameof(Card), cardId);
             if (removedCard.AssignedAgentId != id)
                 throw new ConflictException($"Card '{removedCard.Identifier}' is not assigned to this agent.");
@@ -1223,11 +1140,7 @@ public sealed class AgentService
 
     private async Task<List<Card>> CompactQueueAsync(Guid agentId, Guid excludedCardId, DateTime now, CancellationToken ct)
     {
-        var cards = await _db.Cards
-            .Where(c => c.AssignedAgentId == agentId && c.Id != excludedCardId)
-            .OrderBy(c => c.AgentQueuePosition)
-            .ThenBy(c => c.CreatedAt)
-            .ToListAsync(ct);
+        var cards = await _store.ListAssignedCardsExceptOrderedAsync(agentId, excludedCardId, ct);
 
         var changedCards = new List<Card>();
         for (var index = 0; index < cards.Count; index++)
@@ -1248,37 +1161,20 @@ public sealed class AgentService
 
     private async Task<Agent> LoadAgentForQueueUpdateAsync(Guid id, CancellationToken ct)
     {
-        return await _db.Agents
-            .FromSqlInterpolated($"""SELECT * FROM "Agents" WHERE "Id" = {id} FOR UPDATE""")
-            .FirstOrDefaultAsync(ct)
+        return await _store.LockAgentTrackedAsync(id, ct)
             ?? throw new NotFoundException(nameof(Agent), id);
     }
 
-    private async Task<Agent> LoadAgentDetailAsync(Guid id, bool asNoTracking, CancellationToken ct)
-    {
-        var query = _db.Agents
-            .Include(a => a.DefaultWorkflowTemplate)
-            .Include(a => a.Board)
-            .Include(a => a.TuiProfile)!.ThenInclude(p => p!.ActiveRevision)
-            .Include(a => a.QueueCards)
-                .ThenInclude(c => c.Board)
-            .Include(a => a.QueueCards)
-                .ThenInclude(c => c.ActiveWorkflowRun)!.ThenInclude(r => r!.CurrentStage)
-            .AsSplitQuery();
-
-        if (asNoTracking)
-            query = query.AsNoTracking();
-
-        return await query.FirstOrDefaultAsync(a => a.Id == id, ct)
+    private async Task<Agent> LoadAgentDetailAsync(Guid id, bool asNoTracking, CancellationToken ct) =>
+        await _store.LoadDetailAsync(id, asNoTracking, ct)
             ?? throw new NotFoundException(nameof(Agent), id);
-    }
 
     private async Task EnsureWorkflowTemplateExistsAsync(Guid? templateId, CancellationToken ct)
     {
         if (templateId is not Guid id)
             return;
 
-        var exists = await _db.WorkflowTemplates.AnyAsync(t => t.Id == id, ct);
+        var exists = await _store.WorkflowTemplateExistsAsync(id, ct);
         if (!exists)
             throw new NotFoundException(nameof(WorkflowTemplate), id);
     }
@@ -1288,7 +1184,7 @@ public sealed class AgentService
         if (boardId is not Guid id)
             return;
 
-        var exists = await _db.Boards.AnyAsync(b => b.Id == id, ct);
+        var exists = await _store.BoardExistsAsync(id, ct);
         if (!exists)
             throw new NotFoundException(nameof(Board), id);
     }
@@ -1311,9 +1207,8 @@ public sealed class AgentService
         // Project paths may have been stored by a Windows or a Linux host: match them with the
         // host-independent rule shared with project readiness (translatable prefilter in SQL,
         // exact identity on the returned candidates).
-        var candidates = await _db.Projects
-            .Where(WorkingDirectoryIdentity.CandidateFilter<Project>(p => p.LocalRepositoryPath, workingDirectory))
-            .ToListAsync(ct);
+        var candidates = await _store.ListWorkingDirectoryCandidatesAsync(
+            WorkingDirectoryIdentity.CandidatePattern(workingDirectory), ct);
         return candidates.FirstOrDefault(p => WorkingDirectoryIdentity.Same(p.LocalRepositoryPath, workingDirectory));
     }
 
@@ -1331,7 +1226,7 @@ public sealed class AgentService
             CreatedAt = now,
             UpdatedAt = now
         };
-        _db.Projects.Add(project);
+        _store.Add(project);
         return project;
     }
 
@@ -1375,7 +1270,7 @@ public sealed class AgentService
     {
         var name = Cap(baseName);
         var suffix = 2;
-        while (await _db.Projects.AnyAsync(p => p.Name == name, ct))
+        while (await _store.ProjectNameTakenAsync(name, ct))
             name = $"{Cap(baseName, suffix)} ({suffix++})";
         return name;
     }
@@ -1384,7 +1279,7 @@ public sealed class AgentService
     {
         var name = Cap(baseName);
         var suffix = 2;
-        while (await _db.Boards.AnyAsync(b => b.ProjectId == projectId && b.Name == name, ct))
+        while (await _store.BoardNameTakenAsync(projectId, name, ct))
             name = $"{Cap(baseName, suffix)} ({suffix++})";
         return name;
     }
@@ -1452,13 +1347,7 @@ public sealed class AgentService
         if (ids.Count == 0)
             return [];
 
-        return await _db.AgentIncidents.AsNoTracking()
-            .Where(i => i.AgentId != null
-                && ids.Contains(i.AgentId.Value)
-                && i.Kind == AgentIncidentKind.PolicyRefreshed)
-            .GroupBy(i => i.AgentId!.Value)
-            .Select(g => new { g.Key, At = g.Max(i => i.CreatedAt) })
-            .ToDictionaryAsync(x => x.Key, x => x.At, ct);
+        return await _store.LoadLastPolicyRefreshAsync(ids, ct);
     }
 
     private AgentDetailDto ToDetailDto(
@@ -1599,10 +1488,10 @@ public sealed class AgentService
             return dto;
 
         Guid? projectId = agent.BoardId is { } boardId
-            ? await _db.Boards.AsNoTracking().Where(b => b.Id == boardId).Select(b => (Guid?)b.ProjectId).FirstOrDefaultAsync(ct)
+            ? await _store.ReadBoardProjectIdAsync(boardId, ct)
             : null;
         var warnings = await ProviderEndpointSettings.MissingKeyWarningsAsync(
-            new ProviderEndpointSettingsStore(_db),
+            _store.Endpoints,
             projectId,
             new Dictionary<string, ProviderEndpointDto>(StringComparer.Ordinal) { [agent.Kind.ToString()] = endpoint },
             ct);
@@ -1647,18 +1536,12 @@ public sealed class AgentService
         AgentTuiProfile? profile;
         if (requestedProfileId is { } profileId)
         {
-            profile = await _db.AgentTuiProfiles
-                .Include(candidate => candidate.ActiveRevision)
-                .Include(candidate => candidate.Models)
-                .SingleOrDefaultAsync(candidate => candidate.Id == profileId, ct)
+            profile = await _store.FindProfileWithModelsAsync(profileId, ct)
                 ?? throw new NotFoundException(nameof(AgentTuiProfile), profileId);
         }
         else if (!profileRequired)
         {
-            profile = await _db.AgentTuiProfiles
-                .Include(candidate => candidate.ActiveRevision)
-                .Include(candidate => candidate.Models)
-                .SingleOrDefaultAsync(candidate => candidate.IsDefault, ct);
+            profile = await _store.FindDefaultProfileWithModelsAsync(ct);
             if (profile is null)
             {
                 agent.TuiProfileId = null;
@@ -1724,11 +1607,7 @@ public sealed class AgentService
 
         if (agent.TuiProfileId is { } profileId)
         {
-            var profile = await _db.AgentTuiProfiles
-                .AsNoTracking()
-                .Where(p => p.Id == profileId)
-                .Select(p => new { p.DisplayName, p.Kind })
-                .SingleOrDefaultAsync(ct)
+            var profile = await _store.ReadProfileKindAsync(profileId, ct)
                 ?? throw new NotFoundException(nameof(AgentTuiProfile), profileId);
 
             if (requestedKind == profile.Kind)
@@ -1771,7 +1650,7 @@ public sealed class AgentService
     {
         var slug = TrimSlug(baseSlug);
         var suffix = 2;
-        while (await _db.Agents.AnyAsync(a => a.Slug == slug && a.Id != excludeAgentId, ct))
+        while (await _store.SlugTakenAsync(slug, excludeAgentId, ct))
         {
             var suffixText = $"-{suffix++}";
             slug = $"{TrimSlug(baseSlug, 120 - suffixText.Length)}{suffixText}";
@@ -1856,13 +1735,9 @@ public sealed class AgentService
     {
         try
         {
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
         }
-        catch (DbUpdateConcurrencyException ex)
-        {
-            throw ConflictFrom(message, ex);
-        }
-        catch (DbUpdateException ex)
+        catch (Exception ex) when (_store.IsSaveFailure(ex))
         {
             throw ConflictFrom(message, ex);
         }
@@ -1901,8 +1776,7 @@ public sealed class AgentService
     {
         if (request.TuiProfileId is { } profileId)
         {
-            var profile = await _db.AgentTuiProfiles.AsNoTracking()
-                .FirstOrDefaultAsync(p => p.Id == profileId, ct);
+            var profile = await _store.FindProfileUntrackedAsync(profileId, ct);
             if (profile is not null)
                 return profile.Kind;
         }
@@ -1919,56 +1793,17 @@ public sealed class AgentService
     /// database actually said, because the two are not the same failure and used to be reported
     /// identically.
     /// </summary>
-    private ConflictException ConflictFrom(string message, DbUpdateException ex)
+    private ConflictException ConflictFrom(string message, Exception ex)
     {
-        if (ex is DbUpdateConcurrencyException)
+        if (_store.IsConcurrencyConflict(ex))
         {
             _logger.LogWarning(ex, "Concurrency conflict saving agent data: {Message}", message);
             return new ConflictException(message, ex);
         }
 
-        var detail = DescribeDbFailure(ex);
+        var detail = _store.DescribeSaveFailure(ex);
         _logger.LogWarning(ex, "Save failed changing agent data ({Detail}): {Message}", detail, message);
         return new ConflictException($"{message} ({detail})", ex);
-    }
-
-    /// <summary>
-    /// True when the save failed because a name this service generates was taken between the
-    /// "is it free?" check and the insert — the only failure worth retrying, since retrying
-    /// re-derives the name. Enumerated deliberately: retrying any other duplicate would loop on a
-    /// collision the retry cannot resolve.
-    /// </summary>
-    private static bool IsGeneratedNameCollision(DbUpdateException ex) =>
-        ex.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: "IX_Agents_Slug" or "IX_Boards_ProjectId_Name" or "IX_Projects_Name"
-        };
-
-    /// <summary>
-    /// Names the actual database failure so a 409 says which constraint broke rather than
-    /// paraphrasing. Falls back to the innermost exception message for non-Postgres providers.
-    /// </summary>
-    internal static string DescribeDbFailure(DbUpdateException ex)
-    {
-        if (ex.InnerException is PostgresException pg)
-        {
-            var constraint = string.IsNullOrEmpty(pg.ConstraintName) ? pg.TableName : pg.ConstraintName;
-            var kind = pg.SqlState switch
-            {
-                PostgresErrorCodes.UniqueViolation => "duplicate value",
-                PostgresErrorCodes.ForeignKeyViolation => "referenced row missing or still referenced",
-                PostgresErrorCodes.NotNullViolation => "required value missing",
-                PostgresErrorCodes.CheckViolation => "check constraint failed",
-                PostgresErrorCodes.SerializationFailure => "serialization failure",
-                PostgresErrorCodes.DeadlockDetected => "deadlock",
-                _ => $"database error {pg.SqlState}"
-            };
-            return string.IsNullOrEmpty(constraint) ? kind : $"{kind} on {constraint}";
-        }
-
-        var innermost = ex.GetBaseException();
-        return innermost.Message;
     }
 
     private DateTime UtcNow() => _timeProvider.GetUtcNow().UtcDateTime;
@@ -1987,11 +1822,16 @@ public sealed class AgentService
     private async Task<IReadOnlyList<(string Provider, string Title)>> LoadBoundChannelsAsync(
         Guid agentId, CancellationToken ct)
     {
-        var rows = await _db.ChatChannels.AsNoTracking()
-            .Where(c => c.AgentId == agentId)
-            .OrderBy(c => c.Provider).ThenBy(c => c.Title)
-            .Select(c => new { c.Provider, Title = c.Title ?? c.ExternalId })
-            .ToListAsync(ct);
+        var rows = await _store.ListBoundChannelsAsync(agentId, ct);
         return rows.Select(c => (c.Provider, c.Title)).ToList();
     }
+
+    private Task<IReadOnlyDictionary<Guid, bool>> ReadWorkingBatchAsync(
+        IReadOnlyCollection<Guid> sessionIds, CancellationToken ct,
+        [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>
+        _store.ReadWorkingAsync(sessionIds, SessionMessageQueueService.FallbackCaller(callerFile, callerMember), ct);
+
+    private async Task<bool> ReadWorkingAsync(Guid sessionId, CancellationToken ct,
+        [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>
+        (await ReadWorkingBatchAsync([sessionId], ct, callerFile, callerMember))[sessionId];
 }
