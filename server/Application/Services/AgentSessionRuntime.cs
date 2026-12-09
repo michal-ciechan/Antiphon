@@ -1890,6 +1890,8 @@ public sealed partial class AgentSessionRuntime
     {
         // Checked recovery already holds the session row in its append transaction.
         // EF's savepoint rollback keeps that fence across batch and row fallbacks.
+        // Facts fold in the same save as the rows, including the individual and stub retries.
+        await SessionCompactionTracker.StageAsync(db, sessionId, ct);
         if (db.Database.CurrentTransaction is not null)
         {
             await db.SaveChangesAsync(ct);

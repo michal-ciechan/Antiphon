@@ -358,11 +358,11 @@ public static class SessionContextUsage
         };
     }
 
-    private static bool IsUsageBearing(TranscriptContextRow row) =>
+    internal static bool IsUsageBearing(TranscriptContextRow row) =>
         row.InputTokens is not null
         && !TranscriptKinds.IsApiErrorStub(row.Kind, row.IsApiError);
 
-    private static bool IsOccupancyBearing(
+    internal static bool IsOccupancyBearing(
         TranscriptContextRow row, ProviderUsageAccounting accounting, bool automaticCompactionOnly)
     {
         if (accounting != ProviderUsageAccounting.TurnSumInclusiveCache)
@@ -376,7 +376,7 @@ public static class SessionContextUsage
             && !TranscriptKinds.IsApiErrorStub(row.Kind, row.IsApiError);
     }
 
-    private static bool IsLaterThan(
+    internal static bool IsLaterThan(
         TranscriptContextRow row,
         TranscriptContextRow usage,
         ProviderUsageAccounting accounting)
@@ -402,11 +402,11 @@ public static class SessionContextUsage
             ContextWindowCeilingSource.Configured);
     }
 
-    private static bool IsInvalidator(TranscriptContextRow row) =>
+    internal static bool IsInvalidator(TranscriptContextRow row) =>
         row.Kind == TranscriptKinds.CompactBoundary
         || IsClearCommand(row);
 
-    private static bool IsClearCommand(TranscriptContextRow row) =>
+    internal static bool IsClearCommand(TranscriptContextRow row) =>
         string.Equals(
             TranscriptKinds.TryReadLocalCommandName(row.Kind, row.Text),
             ClearCommandName,
@@ -430,7 +430,7 @@ public static class SessionContextUsage
                 .FirstOrDefault();
     }
 
-    private static bool IsAutoCompactBoundary(TranscriptContextRow row) =>
+    internal static bool IsAutoCompactBoundary(TranscriptContextRow row) =>
         row.Kind == TranscriptKinds.CompactBoundary
         && row.Text is not null
         && row.Text.Contains("(auto)", StringComparison.Ordinal);

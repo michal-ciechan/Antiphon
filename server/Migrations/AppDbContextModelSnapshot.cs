@@ -11849,6 +11849,127 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("ScheduleFires", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.SessionCompactionFacts", b =>
+                {
+                    b.Property<Guid>("AgentSessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("AdditiveCacheCreationTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("AdditiveCacheReadTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("AdditiveInputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<bool?>("AdditiveIsApiError")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("AdditiveKind")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("AdditiveModel")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("AdditiveModelCalls")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("AdditiveOutputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("AdditiveSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("AdditiveTimestamp")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("AutoBySequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("AutoBySequenceAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("AutoByTimeAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("AutoByTimeSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("CooldownSignalAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("CoveredThroughSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("NewestActivityAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("SequenceInvalidatorIsClear")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("SequenceInvalidatorKind")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<long?>("SequenceInvalidatorSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("SequenceInvalidatorTimestamp")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("TimeInvalidatorIsClear")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("TimeInvalidatorKind")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<long?>("TimeInvalidatorSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("TimeInvalidatorTimestamp")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("TurnSumCacheCreationTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TurnSumCacheReadTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TurnSumInputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<bool?>("TurnSumIsApiError")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("TurnSumKind")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("TurnSumModel")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("TurnSumModelCalls")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TurnSumOutputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("TurnSumSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("TurnSumTimestamp")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("AgentSessionId");
+
+                    b.ToTable("SessionCompactionFacts", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.SessionQueuedMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -16324,6 +16445,15 @@ namespace Antiphon.Server.Migrations
                         .IsRequired();
 
                     b.Navigation("Schedule");
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.SessionCompactionFacts", b =>
+                {
+                    b.HasOne("Antiphon.Server.Domain.Entities.AgentSession", null)
+                        .WithMany()
+                        .HasForeignKey("AgentSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.SessionQueuedMessage", b =>

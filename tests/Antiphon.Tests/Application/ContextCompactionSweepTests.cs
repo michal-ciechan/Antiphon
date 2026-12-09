@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -7,6 +10,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -29,6 +33,51 @@ public class ContextCompactionSweepTests
 
     private static Task<BridgeQueueHarness> CreateHarnessAsync() =>
         ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions { AlwaysOn = true });
+
+    [Test]
+    public async Task Stored_facts_decide_a_queue_heavy_transcript_without_loading_it()
+    {
+        var commands = new ConcurrentQueue<string>();
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
+        {
+            AlwaysOn = true,
+            ConfigureDbContext = o => o.AddInterceptors(new SweepCommandInterceptor(commands)),
+        });
+        var usageAt = DateTimeOffset.UtcNow.AddHours(-4);
+        var queueAt = DateTimeOffset.UtcNow.AddHours(-3);
+        var queueText = new string('q', 4_000);
+        await h.Runtime.PersistTranscriptAsync(h.SessionId,
+        [
+            Transcript(h.SessionId, 1, TranscriptKinds.AssistantText, "usage", 120_000, usageAt),
+            Transcript(h.SessionId, 2, TranscriptKinds.TurnEnd, null, null, usageAt, TranscriptKinds.StopReasons.EndTurn),
+            Transcript(h.SessionId, 3, TranscriptKinds.QueueEnqueue, queueText, null, queueAt),
+            Transcript(h.SessionId, 4, TranscriptKinds.QueueDequeue, queueText, null, queueAt),
+            Transcript(h.SessionId, 5, TranscriptKinds.QueueRemove, queueText, null, queueAt),
+        ]);
+
+        await using (var db = CreateContext())
+        {
+            var facts = await db.SessionCompactionFacts.AsNoTracking().SingleAsync(f => f.AgentSessionId == h.SessionId);
+            var newest = await db.TranscriptEntries.AsNoTracking()
+                .Where(t => t.AgentSessionId == h.SessionId)
+                .MaxAsync(t => t.Timestamp ?? t.CreatedAt);
+            facts.AdditiveInputTokens.ShouldBe(120_000);
+            facts.CooldownSignalAt.ShouldBeNull();
+            facts.NewestActivityAt.ShouldBe(newest);
+            facts.CoveredThroughSequence.ShouldBe(5);
+        }
+
+        commands.Clear();
+        await SweepAsync(h, FastSettings());
+
+        (await SupervisionMessagesAsync(h.SessionId))
+            .ShouldContain(m => m.Body == ContextCompactionService.CompactTriggerBody
+                && (m.Status == QueuedMessageStatus.Sent || m.Status == QueuedMessageStatus.Pending));
+        var sweepSql = commands.ToArray();
+        sweepSql.ShouldContain(sql => sql.Contains("SessionCompactionFacts", StringComparison.Ordinal));
+        sweepSql.Any(sql => sql.Contains("\"Text\"", StringComparison.Ordinal)
+            && sql.Contains("InputTokens", StringComparison.Ordinal)).ShouldBeFalse();
+    }
 
     [Test]
     public async Task Fires_on_idle_and_full()
@@ -581,5 +630,22 @@ public class ContextCompactionSweepTests
         return await db.SessionQueuedMessages
             .Where(m => m.AgentSessionId == sessionId && m.Origin == QueuedMessageOrigin.Supervision)
             .ToListAsync();
+    }
+
+    private static SessionRunnerTranscriptEvent Transcript(
+        Guid sessionId, long sequence, string kind, string? text, int? tokens, DateTimeOffset at, string? stopReason = null) =>
+        new(sessionId, sequence, kind, "u" + sequence, null, at, null, text, null, null, null, null, stopReason,
+            InputTokens: tokens, OutputTokens: tokens is null ? null : 0,
+            CacheReadTokens: tokens is null ? null : 0, CacheCreationTokens: tokens is null ? null : 0);
+
+    private sealed class SweepCommandInterceptor(ConcurrentQueue<string> commands) : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            commands.Enqueue(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
     }
 }

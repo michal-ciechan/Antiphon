@@ -24,8 +24,26 @@ public interface IContextCompactionStore
     /// </summary>
     Task<bool> HasOpenSupervisionMessageAsync(Guid sessionId, DateTime sentCutoff, CancellationToken ct);
 
-    /// <summary>The session's transcript rows with the columns the idle, cooldown and fullness checks read.</summary>
+    /// <summary>
+    /// The session's transcript rows with the columns the idle, cooldown and fullness checks read.
+    /// The sweep does not call this. It reads <see cref="ReadFactsAsync"/> or the three narrow reads.
+    /// </summary>
     Task<List<ContextCompactionTranscriptRow>> ListTranscriptRowsAsync(Guid sessionId, CancellationToken ct);
+
+    /// <summary>The compaction snapshot written with transcript inserts, or null when this session has never been ingested through the server.</summary>
+    Task<SessionCompactionFacts?> ReadFactsAsync(Guid sessionId, CancellationToken ct);
+
+    /// <summary>Max <c>Timestamp ?? CreatedAt</c>. The query does not select <c>Text</c>.</summary>
+    Task<DateTime?> ReadNewestActivityAsync(Guid sessionId, CancellationToken ct);
+
+    /// <summary>
+    /// CompactBoundary rows and user prompts whose text may be /compact or /clear. <c>Text</c> is selected
+    /// here and only here.
+    /// </summary>
+    Task<List<CompactionSignalRow>> ReadCompactSignalsAsync(Guid sessionId, CancellationToken ct);
+
+    /// <summary>The additive and turn-sum usage winners. The query does not select <c>Text</c>.</summary>
+    Task<CompactionUsageRead> ReadUsageInputsAsync(Guid sessionId, CancellationToken ct);
 
     /// <summary>The transcript working read for the session, tagged with <paramref name="caller"/>.</summary>
     Task<bool> IsWorkingAsync(Guid sessionId, string caller, CancellationToken ct);
@@ -48,3 +66,15 @@ public sealed record ContextCompactionSessionRow(Guid Id, string? EffectiveModel
 public sealed record ContextCompactionTranscriptRow(long Sequence, string Kind, string? Text, int? InputTokens,
     int? OutputTokens, int? CacheReadTokens, int? CacheCreationTokens, string? Model, bool? IsApiError, int? ModelCalls,
     DateTime? Timestamp, DateTime CreatedAt);
+
+/// <summary>A cooldown, /clear, or auto-compact candidate. <see cref="Text"/> is how /compact and /clear are recognized.</summary>
+public sealed record CompactionSignalRow(
+    long Sequence, string Kind, string? Text, DateTime? Timestamp, DateTime CreatedAt);
+
+/// <summary>One usage-bearing winner. No text: fullness arithmetic does not read it.</summary>
+public sealed record CompactionUsageInput(
+    long Sequence, string Kind, int? InputTokens, int? OutputTokens, int? CacheReadTokens,
+    int? CacheCreationTokens, string? Model, bool? IsApiError, int? ModelCalls, DateTime? Timestamp);
+
+/// <summary>Both occupancy winners. Accounting is chosen later, from the provider contract.</summary>
+public sealed record CompactionUsageRead(CompactionUsageInput? Additive, CompactionUsageInput? TurnSum);

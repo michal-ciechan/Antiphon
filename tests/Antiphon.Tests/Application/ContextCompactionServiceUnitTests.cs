@@ -3,6 +3,9 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Agents;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -90,6 +93,197 @@ public sealed class ContextCompactionServiceUnitTests
         silent.Calls.Count.ShouldBe(5);
     }
 
+    [Test]
+    public async Task A_too_recent_row_is_not_eligible_and_the_sweep_does_not_load_the_transcript()
+    {
+        var store = await SweepTwiceAsync(Facts(activity: Now.AddSeconds(-10)));
+
+        store.Calls.ShouldContain("facts");
+        store.Calls.ShouldNotContain("transcript-rows");
+        store.Calls.ShouldNotContain("activity");
+    }
+
+    [Test]
+    public async Task A_working_session_is_rejected_before_the_facts_read()
+    {
+        var store = StoreWith(Facts(activity: Now.AddHours(-3)));
+        store.Working = true;
+        var service = LiveService(store);
+
+        (await service.SweepAsync(default)).ShouldBe(0);
+        (await service.SweepAsync(default)).ShouldBe(0);
+
+        store.Calls.ShouldContain("working");
+        store.Calls.ShouldNotContain("facts");
+        store.Calls.ShouldNotContain("transcript-rows");
+    }
+
+    [Test]
+    public async Task A_compact_inside_the_cooldown_is_not_eligible_and_the_sweep_does_not_load_the_transcript()
+    {
+        var store = await SweepTwiceAsync(Facts(activity: Now.AddHours(-3), cooldownAt: Now.AddHours(-2)));
+
+        store.Calls.ShouldContain("facts");
+        store.Calls.ShouldNotContain("transcript-rows");
+    }
+
+    [Test]
+    public async Task Fullness_below_the_configured_percent_is_not_eligible_and_the_sweep_does_not_load_the_transcript()
+    {
+        var store = await SweepTwiceAsync(Facts(activity: Now.AddHours(-3), tokens: 10_000));
+
+        store.Calls.ShouldContain("facts");
+        store.Calls.ShouldNotContain("transcript-rows");
+    }
+
+    [Test]
+    public async Task A_later_clear_invalidates_usage_and_the_sweep_does_not_load_the_transcript()
+    {
+        var store = await SweepTwiceAsync(Facts(
+            activity: Now.AddHours(-3), laterKind: TranscriptKinds.UserPrompt,
+            laterText: "<command-name>/clear</command-name>"));
+
+        store.Calls.ShouldContain("facts");
+        store.Calls.ShouldNotContain("transcript-rows");
+    }
+
+    [Test]
+    public async Task A_later_compact_boundary_invalidates_usage_and_the_sweep_does_not_load_the_transcript()
+    {
+        // The boundary is a cooldown signal. Place it outside the 24h cooldown so a broken
+        // invalidator cannot hide behind the cooldown reject: fullness would then stamp.
+        var store = await SweepTwiceAsync(Facts(
+            activity: Now.AddHours(-26), laterKind: TranscriptKinds.CompactBoundary,
+            laterText: "Context compacted (manual)",
+            usageAt: Now.AddHours(-30), laterAt: Now.AddHours(-26)));
+
+        store.Calls.ShouldContain("facts");
+        store.Calls.ShouldNotContain("transcript-rows");
+    }
+
+    [Test]
+    public async Task Fullness_at_the_configured_percent_stamps_without_loading_the_transcript()
+    {
+        var store = StoreWith(Facts(activity: Now.AddHours(-3)));
+        var service = LiveService(store);
+
+        // The queue is absent, so the enqueue throws after the stamp. The stamp is the proof
+        // the session passed. A second pass then stops at the attempt stamp.
+        (await service.SweepAsync(default)).ShouldBe(0);
+        store.Calls.ShouldContain("facts");
+        store.Calls.ShouldNotContain("transcript-rows");
+        store.Calls.ShouldNotContain("activity");
+
+        store.Calls.Clear();
+        (await service.SweepAsync(default)).ShouldBe(0);
+        store.Calls.ShouldNotContain("facts");
+        store.Calls.ShouldNotContain("transcript-rows");
+    }
+
+    [Test]
+    public async Task Missing_facts_use_the_three_narrow_reads_and_not_the_transcript_list()
+    {
+        var sessionId = Guid.NewGuid();
+        var store = new FakeStore
+        {
+            Sessions = [new(sessionId, null, AgentKind.ClaudeCode)],
+            Activity = Now.AddHours(-3),
+            Usage = new CompactionUsageRead(
+                new CompactionUsageInput(1, TranscriptKinds.AssistantText, 120_000, 0, 0, 0, "m", null, null, Now.AddHours(-4)),
+                null),
+        };
+        var service = LiveService(store);
+
+        (await service.SweepAsync(default)).ShouldBe(0);
+        store.Calls.ShouldContain("facts");
+        store.Calls.ShouldContain("activity");
+        store.Calls.ShouldContain("signals");
+        store.Calls.ShouldContain("usage");
+        store.Calls.ShouldNotContain("transcript-rows");
+
+        store.Calls.Clear();
+        (await service.SweepAsync(default)).ShouldBe(0);
+        store.Calls.ShouldNotContain("facts");
+        store.Calls.ShouldNotContain("activity");
+        store.Calls.ShouldNotContain("transcript-rows");
+    }
+
+    private static async Task<FakeStore> SweepTwiceAsync(SessionCompactionFacts facts)
+    {
+        var store = StoreWith(facts);
+        var service = LiveService(store);
+        (await service.SweepAsync(default)).ShouldBe(0);
+        store.Calls.Clear();
+        (await service.SweepAsync(default)).ShouldBe(0);
+        // Still reading facts: the first pass did not stamp an attempt.
+        store.Calls.ShouldContain("facts");
+        return store;
+    }
+
+    private static FakeStore StoreWith(SessionCompactionFacts facts) => new()
+    {
+        Sessions = [new(facts.AgentSessionId, null, AgentKind.ClaudeCode)],
+        Facts = facts,
+    };
+
+    private static SessionCompactionFacts Facts(
+        DateTime activity, int tokens = 120_000, DateTime? cooldownAt = null, string? laterKind = null, string? laterText = null,
+        DateTime? usageAt = null, DateTime? laterAt = null)
+    {
+        var facts = new SessionCompactionFacts { AgentSessionId = Guid.NewGuid() };
+        var usage = usageAt ?? Now.AddHours(-4);
+        var later = laterAt ?? Now.AddHours(-3);
+        var queueRead = false;
+        SessionCompactionTracker.Apply(facts, new SessionCompactionTracker.Ingest(
+            1, TranscriptKinds.AssistantText, usage, usage, tokens, 0, 0, 0, "m", readText: () => "usage"));
+        SessionCompactionTracker.Apply(facts, new SessionCompactionTracker.Ingest(
+            2, TranscriptKinds.TurnEnd, usage, usage, readText: () => null));
+        SessionCompactionTracker.Apply(facts, new SessionCompactionTracker.Ingest(
+            3, TranscriptKinds.QueueEnqueue, activity, activity, inputTokens: 9_999_999,
+            readText: () => { queueRead = true; return "queue secret"; }));
+        queueRead.ShouldBeFalse();
+        if (cooldownAt is DateTime cool)
+        {
+            SessionCompactionTracker.Apply(facts, new SessionCompactionTracker.Ingest(
+                4, TranscriptKinds.UserPrompt, cool, cool, readText: () => "/compact Focus the summary"));
+        }
+        if (laterKind is not null)
+        {
+            SessionCompactionTracker.Apply(facts, new SessionCompactionTracker.Ingest(
+                5, laterKind, later, later, readText: () => laterText));
+        }
+        return facts;
+    }
+
+    private static ContextCompactionService LiveService(FakeStore store)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped<IContextCompactionStore>(_ => store);
+        services.AddSingleton<IEventBus>(new MockEventBus());
+        services.AddSingleton(Options.Create(new AgentSessionSettings()));
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<AgentSessionRuntime>();
+        var provider = services.BuildServiceProvider();
+        var runtime = provider.GetRequiredService<AgentSessionRuntime>();
+        runtime.Register(store.Sessions[0].Id, new FakeAgentProtocolAdapter());
+        return new ContextCompactionService(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            null!,
+            runtime,
+            Options.Create(new ContextCompactionSettings
+            {
+                Enabled = true,
+                IdleMinutes = 1,
+                ContextPercent = 50,
+                CooldownHours = 24,
+                BoundaryTimeoutMinutes = 10,
+            }),
+            Options.Create(new ContextWindowSettings()),
+            new FakeTimeProvider(new DateTimeOffset(Now)),
+            NullLogger<ContextCompactionService>.Instance);
+    }
+
     private static ContextCompactionService Service(FakeStore store, bool enabled)
     {
         var services = new ServiceCollection();
@@ -124,15 +318,62 @@ public sealed class ContextCompactionServiceUnitTests
             return Task.FromResult(Claims.ToList());
         }
 
-        public Task<bool> IsRunningAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
+        public bool Running { get; set; } = true;
+        public bool OpenCompact { get; set; }
 
-        public Task<bool> HasOpenSupervisionMessageAsync(Guid sessionId, DateTime sentCutoff, CancellationToken ct) =>
+        public Task<bool> IsRunningAsync(Guid sessionId, CancellationToken ct)
+        {
+            Calls.Add("running");
+            return Task.FromResult(Running);
+        }
+
+        public Task<bool> HasOpenSupervisionMessageAsync(Guid sessionId, DateTime sentCutoff, CancellationToken ct)
+        {
+            Calls.Add("open-compact");
+            return Task.FromResult(OpenCompact);
+        }
+
+        public SessionCompactionFacts? Facts { get; set; }
+        public DateTime? Activity { get; set; }
+        public List<CompactionSignalRow> Signals { get; set; } = [];
+        public CompactionUsageRead Usage { get; set; } = new(null, null);
+        public bool Working { get; set; }
+
+        public Task<List<ContextCompactionTranscriptRow>> ListTranscriptRowsAsync(Guid sessionId, CancellationToken ct)
+        {
+            Calls.Add("transcript-rows");
             throw new NotSupportedException();
+        }
 
-        public Task<List<ContextCompactionTranscriptRow>> ListTranscriptRowsAsync(Guid sessionId, CancellationToken ct) =>
-            throw new NotSupportedException();
+        public Task<SessionCompactionFacts?> ReadFactsAsync(Guid sessionId, CancellationToken ct)
+        {
+            Calls.Add("facts");
+            return Task.FromResult(Facts);
+        }
 
-        public Task<bool> IsWorkingAsync(Guid sessionId, string caller, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DateTime?> ReadNewestActivityAsync(Guid sessionId, CancellationToken ct)
+        {
+            Calls.Add("activity");
+            return Task.FromResult(Activity);
+        }
+
+        public Task<List<CompactionSignalRow>> ReadCompactSignalsAsync(Guid sessionId, CancellationToken ct)
+        {
+            Calls.Add("signals");
+            return Task.FromResult(Signals.ToList());
+        }
+
+        public Task<CompactionUsageRead> ReadUsageInputsAsync(Guid sessionId, CancellationToken ct)
+        {
+            Calls.Add("usage");
+            return Task.FromResult(Usage);
+        }
+
+        public Task<bool> IsWorkingAsync(Guid sessionId, string caller, CancellationToken ct)
+        {
+            Calls.Add("working");
+            return Task.FromResult(Working);
+        }
 
         public Task<List<SessionQueuedMessage>> ListTimedOutSupervisionMessagesAsync(Guid sessionId, DateTime cutoff,
             CancellationToken ct)

@@ -221,31 +221,32 @@ public sealed class ContextCompactionService
         if (await HasOpenSupervisionCompactAsync(store, sessionId, now, ct))
             return false;
 
-        var rows = await store.ListTranscriptRowsAsync(sessionId, ct);
-
-        // Zero transcript rows: unknown on both idle and fullness. Bind-failed sessions skip.
-        if (rows.Count == 0)
-            return false;
-
+        // A working session is ineligible. Read that before the facts so a live session does not
+        // pay for the activity, cooldown, or fullness read.
         if (await store.IsWorkingAsync(sessionId, WorkingReadCaller(), ct))
             return false;
 
-        var newest = rows.Max(r => r.Timestamp ?? r.CreatedAt);
+        // Facts are maintained as rows are stored. A session that has never been ingested through
+        // the server falls back to three narrow reads. This sweep does not write the snapshot.
+        var facts = await store.ReadFactsAsync(sessionId, ct) ?? SessionCompactionTracker.FromReads(
+            sessionId,
+            await store.ReadNewestActivityAsync(sessionId, ct),
+            await store.ReadCompactSignalsAsync(sessionId, ct),
+            await store.ReadUsageInputsAsync(sessionId, ct));
+
+        // No activity: unknown on both idle and fullness. Bind-failed sessions skip.
+        if (facts.NewestActivityAt is not DateTime newest)
+            return false;
+
         if (now - newest < TimeSpan.FromMinutes(resolved.IdleMinutes))
             return false;
 
         var cooldownFrom = now - TimeSpan.FromHours(_settings.CooldownHours);
-        if (rows.Any(r => IsCooldownRow(r.Kind, r.Text, r.Timestamp ?? r.CreatedAt, cooldownFrom)))
+        if (facts.CooldownSignalAt is DateTime signal && signal >= cooldownFrom)
             return false;
 
-        var contextRows = rows
-            .Select(r => new TranscriptContextRow(
-                r.Sequence, r.Kind, r.Text,
-                r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.CacheCreationTokens,
-                r.Model, r.IsApiError, r.ModelCalls, r.Timestamp))
-            .ToList();
         var usage = SessionContextUsage.Compute(
-            contextRows, effectiveModelId, _window, _logger,
+            SessionCompactionTracker.ToContextRows(facts), effectiveModelId, _window, _logger,
             ProviderContractCatalog.For(kind).ContextWindowUsage);
         if (usage.Fullness is not double fullness)
             return false;
@@ -354,13 +355,15 @@ public sealed class ContextCompactionService
     internal static string AutoCompactFailedDedupKey(Guid sessionId) =>
         $"supervisor:{AgentIncidentKind.AutoCompactFailed}:{sessionId:D}";
 
+    /// <summary>A CompactBoundary or a /compact user prompt. The cooldown window is applied by the caller.</summary>
+    internal static bool IsCooldownSignal(string kind, string? text) =>
+        kind == TranscriptKinds.CompactBoundary || IsCompactSubmission(kind, text);
+
     internal static bool IsCooldownRow(string kind, string? text, DateTime at, DateTime cooldownFrom)
     {
         if (at < cooldownFrom)
             return false;
-        if (kind == TranscriptKinds.CompactBoundary)
-            return true;
-        return IsCompactSubmission(kind, text);
+        return IsCooldownSignal(kind, text);
     }
 
     internal static bool IsCompactSubmission(string kind, string? text)

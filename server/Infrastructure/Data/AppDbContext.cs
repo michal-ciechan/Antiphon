@@ -44,6 +44,7 @@ public partial class AppDbContext : DbContext
     public DbSet<TranscriptEntry> TranscriptEntries => Set<TranscriptEntry>();
     public DbSet<TranscriptNullUuidIdentity> TranscriptNullUuidIdentities => Set<TranscriptNullUuidIdentity>();
     public DbSet<SessionTranscriptSummary> SessionTranscriptSummaries => Set<SessionTranscriptSummary>();
+    public DbSet<SessionCompactionFacts> SessionCompactionFacts => Set<SessionCompactionFacts>();
     public DbSet<SessionRuntimeAction> SessionRuntimeActions => Set<SessionRuntimeAction>();
     public DbSet<ApiErrorRecovery> ApiErrorRecoveries => Set<ApiErrorRecovery>();
     public DbSet<SessionQueuedMessage> SessionQueuedMessages => Set<SessionQueuedMessage>();
@@ -1770,6 +1771,19 @@ public partial class AppDbContext : DbContext
             entity.HasIndex(s => new { s.NextBackfillAttemptAt, s.AgentSessionId })
                 .HasDatabaseName("IX_SessionTranscriptSummaries_Incomplete")
                 .HasFilter("NOT \"Valid\" OR \"SchemaVersion\" <> 1");
+        });
+
+        modelBuilder.Entity<SessionCompactionFacts>(entity =>
+        {
+            entity.ToTable("SessionCompactionFacts");
+            entity.HasKey(s => s.AgentSessionId);
+            entity.HasOne<AgentSession>().WithMany().HasForeignKey(s => s.AgentSessionId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(s => s.AdditiveKind).HasMaxLength(40);
+            entity.Property(s => s.AdditiveModel).HasMaxLength(200);
+            entity.Property(s => s.TurnSumKind).HasMaxLength(40);
+            entity.Property(s => s.TurnSumModel).HasMaxLength(200);
+            entity.Property(s => s.SequenceInvalidatorKind).HasMaxLength(40);
+            entity.Property(s => s.TimeInvalidatorKind).HasMaxLength(40);
         });
 
         modelBuilder.Entity<TranscriptEntry>(entity =>
