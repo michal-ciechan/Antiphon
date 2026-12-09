@@ -244,7 +244,7 @@ public sealed partial class LandDeliveryFixture
         }, ApiJson);
     }
 
-    private async Task<TimeoutException> ReviewDeliveryTimeoutAsync(TimeoutException original, string? barrierPath = null)
+    internal async Task<TimeoutException> ReviewDeliveryTimeoutAsync(TimeoutException original, string? barrierPath = null)
     {
         try
         {
