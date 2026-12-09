@@ -721,13 +721,17 @@ internal sealed class CheckpointCrossShaParityFixture
                 {
                     var bare = Path.TrimEndingDirectorySeparator(prefix);
                     if (value.Length >= bare.Length && value.StartsWith(bare, ParityPathComparison)
-                        && (value.Length == bare.Length || value[bare.Length] is '/' or '\\'))
+                        && (value.Length == bare.Length || IsNativeSeparator(value[bare.Length])))
                         return token + value[bare.Length..];
                 }
                 return value;
             }
         }
     }
+
+    // Only this OS's own separators end an owned prefix: on Linux '\' is a filename character, so root + "\x"
+    // names a sibling of the root and must keep its physical path.
+    private static bool IsNativeSeparator(char c) => c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar;
 
     private static StringComparison ParityPathComparison =>
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
