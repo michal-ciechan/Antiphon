@@ -1,13 +1,14 @@
 import { ActionIcon, Alert, Anchor, Badge, Box, Button, Drawer, Group, Loader, Stack, Text } from '@mantine/core'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { TbChevronDown, TbChevronRight, TbExternalLink, TbTerminal2 } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { useAgentTask } from '../../../../api/agentTasks'
 import { getApiErrorMessage } from '../../../../api/client'
 import { traceViewerHref, type ReviewTraceDocument } from '../../../../api/reviewTrace'
 import { SessionTranscriptPanel } from '../../../agents/SessionTranscriptPanel'
-import { AxisTotals, WaitMarkerMark, WaitMarkersStrip } from '../../../trace-viewer/TraceAxisParts'
+import { AxisTotals, CostScale, HATCH, WaitMarkerMark, WaitMarkersStrip } from '../../../trace-viewer/TraceAxisParts'
 import { traceAxis, waitLabel, waitTitle, type TraceAxis } from '../../../trace-viewer/traceAxis'
+import { costLayout, type TraceLayout } from '../../../trace-viewer/traceCost'
 import { formatInputTokens } from '../../../trace-viewer/traceFormat'
 import { fmtCost, fmtCostExact, fmtTokens } from '../../reviewFormat'
 import { buildTraceTree, fmtLatency, jsonlAxisSpans, parentSpanIds, TRACE_ROW_PAGE, visibleRows, type TraceRow, type TraceTaskRef } from './traceModel'
@@ -25,6 +26,11 @@ const STATUS_COLOR: Record<TraceRow['status'], string> = {
 function barColor(row: TraceRow): string {
   if (row.fallback && row.status === 'unset') return 'var(--mantine-color-orange-5)'
   return row.inProgress && row.status === 'unset' ? 'var(--mantine-color-blue-5)' : STATUS_COLOR[row.status]
+}
+
+/** A label next to a point on the bar track: to its right, or to its left past 60% so it stays in view. */
+function beside(pct: number): CSSProperties {
+  return pct > 60 ? { right: `calc(${100 - pct}% + 6px)` } : { left: `calc(${pct}% + 6px)` }
 }
 
 function hasTokens(row: TraceRow): boolean {
@@ -177,29 +183,52 @@ function TraceRowView({
               lh="14px"
               data-testid="trace-wait-label"
               title={waitTitle(row.waitMarker)}
-              style={{
-                position: 'absolute',
-                whiteSpace: 'nowrap',
-                ...(row.offsetPct > 60 ? { right: `calc(${100 - row.offsetPct}% + 6px)` } : { left: `calc(${row.offsetPct}% + 6px)` }),
-              }}
+              style={{ ...beside(row.offsetPct), position: 'absolute', whiteSpace: 'nowrap' }}
             >
               {waitLabel(row.waitMarker)}
             </Text>
           </>
+        ) : row.uncosted ? (
+          <>
+            <Box
+              data-testid="trace-uncosted-marker"
+              title={`${row.span.name}\n${row.uncosted.title}`}
+              style={{
+                position: 'absolute',
+                top: 0,
+                bottom: 0,
+                left: `calc(${row.offsetPct}% - 1px)`,
+                width: 3,
+                backgroundImage: HATCH,
+                backgroundColor: 'var(--mantine-color-gray-2)',
+              }}
+            />
+            <Text size="xs" c="dimmed" lh="14px" data-testid="trace-uncosted-label" title={row.uncosted.title} style={{ ...beside(row.offsetPct), position: 'absolute', whiteSpace: 'nowrap' }}>
+              {row.uncosted.text}
+            </Text>
+          </>
         ) : (
-          <Box
-            data-testid="trace-bar"
-            title={barTitle(row)}
-            style={{
-              position: 'absolute',
-              top: 2,
-              bottom: 2,
-              left: `${row.offsetPct}%`,
-              width: `${row.widthPct}%`,
-              borderRadius: 2,
-              background: barColor(row),
-            }}
-          />
+          <>
+            <Box
+              data-testid="trace-bar"
+              title={barTitle(row)}
+              style={{
+                position: 'absolute',
+                top: 2,
+                bottom: 2,
+                left: `${row.offsetPct}%`,
+                width: `${row.widthPct}%`,
+                borderRadius: 2,
+                background: barColor(row),
+              }}
+            />
+            {row.costNote && (
+              <Text size="xs" c="dimmed" fs="italic" lh="14px" data-testid="trace-cost-note" title={row.costNote.title}
+                style={{ ...beside(row.offsetPct + row.widthPct), position: 'absolute', whiteSpace: 'nowrap' }}>
+                {row.costNote.text}
+              </Text>
+            )}
+          </>
         )}
       </Box>
       <Metrics row={row} />
@@ -243,18 +272,25 @@ export function TraceWaterfall({
   trace,
   viewerUrlTemplate,
   hideWaits = false,
+  layout = 'time',
 }: {
   trace: ReviewTraceDocument
   viewerUrlTemplate?: string | null
-  /** GitHub #215: collapse gate and wait time out of the axis. */
+  /** GitHub #215: collapse gate and wait time out of the axis (time layout only). */
   hideWaits?: boolean
+  /** GitHub #216: `cost` sizes and orders the bars by each span's share of the run's cost. */
+  layout?: TraceLayout
 }) {
   const tree = useMemo(() => buildTraceTree(trace.spans), [trace.spans])
-  const axis = useMemo(() => traceAxis(jsonlAxisSpans(trace.spans), hideWaits), [trace.spans, hideWaits])
+  const axisSpans = useMemo(() => jsonlAxisSpans(trace.spans), [trace.spans])
+  const cost = useMemo(() => (layout === 'cost' ? costLayout(axisSpans) : undefined), [axisSpans, layout])
+  // in cost mode gates and waits have no cost: they show as uncosted markers, so there is nothing to collapse
+  const hidingWaits = hideWaits && !cost
+  const axis = useMemo(() => traceAxis(axisSpans, hidingWaits), [axisSpans, hidingWaits])
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   const [limit, setLimit] = useState(TRACE_ROW_PAGE)
   const [session, setSession] = useState<{ task: TraceTaskRef; label: string } | null>(null)
-  const rows = useMemo(() => visibleRows(tree, collapsed, axis), [tree, collapsed, axis])
+  const rows = useMemo(() => visibleRows(tree, collapsed, axis, cost), [tree, collapsed, axis, cost])
   const traceId = trace.header?.traceId ?? trace.spans[0]?.traceId ?? null
   const viewerHref = traceId ? traceViewerHref(viewerUrlTemplate, traceId) : null
 
@@ -275,7 +311,9 @@ export function TraceWaterfall({
           <Badge size="sm" variant="light" color="gray">
             {tree.spanCount} spans
           </Badge>
-          {hideWaits ? (
+          {cost ? (
+            <CostScale layout={cost} />
+          ) : hidingWaits ? (
             <AxisTotals axis={axis} />
           ) : (
             <Text size="xs" c="dimmed">
@@ -319,7 +357,7 @@ export function TraceWaterfall({
       ) : (
         <Box style={{ overflowX: 'auto' }}>
           <Box style={{ minWidth: LABEL_W + METRICS_W + 200 }}>
-            {hideWaits && axis.waits.length > 0 && (
+            {hidingWaits && axis.waits.length > 0 && (
               <Group gap={6} wrap="nowrap" py={2}>
                 <Text size="xs" c="dimmed" w={LABEL_W} style={{ flexShrink: 0 }}>
                   Collapsed waits

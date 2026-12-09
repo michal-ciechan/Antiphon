@@ -237,6 +237,11 @@ function TreeRow({
           {mark.marker.label}
         </Text>
       )}
+      {!mark.marker && mark.note && (
+        <Text size="xs" c="dimmed" fs="italic" title={mark.note.title} data-testid="span-axis-note" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+          {mark.note.label}
+        </Text>
+      )}
       <Timeline span={span} mark={mark} />
       <Text size="xs" c="dimmed" ta="right" w={56} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
         {formatDuration(spanDurationMs(span))}

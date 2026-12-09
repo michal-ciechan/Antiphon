@@ -1,10 +1,12 @@
 /**
  * GitHub #215: the pieces both trace views draw when gate and wait time is hidden: the wall / active / waiting totals, the
  * strip of collapsed-wait markers along the re-based axis, and the hatched marker a collapsed gate or wait leaves in its
- * own row.
+ * own row. GitHub #216: the cost layout's scale line.
  */
 import { Box, Text, Tooltip } from '@mantine/core'
 import { axisTotals, waitedByText, waitLabel, waitTitle, type TraceAxis, type WaitMarker } from './traceAxis'
+import type { CostLayout } from './traceCost'
+import { formatCost, formatTokens } from './traceFormat'
 
 /** The hatch a collapsed wait (and, GitHub #216, an uncosted span) is drawn with. */
 export const HATCH = 'repeating-linear-gradient(135deg, var(--mantine-color-gray-6) 0 2px, transparent 2px 4px)'
@@ -17,6 +19,19 @@ export function AxisTotals({ axis }: { axis: TraceAxis }) {
         {axisTotals(axis)}
       </Text>
     </Tooltip>
+  )
+}
+
+/** GitHub #216: what the cost layout's bar widths mean: a share of the run's USD, or of its tokens when nothing is priced. */
+export function CostScale({ layout }: { layout: CostLayout }) {
+  const text =
+    layout.unit === 'usd'
+      ? `Cost layout: bar width is the span's share of the run's ${formatCost(layout.total)}; costliest first`
+      : `Cost layout by tokens (nothing is priced): bar width is the span's share of ${formatTokens(layout.total)} tokens`
+  return (
+    <Text size="xs" c="dimmed" data-testid="trace-cost-scale" data-unit={layout.unit}>
+      {text}
+    </Text>
   )
 }
 

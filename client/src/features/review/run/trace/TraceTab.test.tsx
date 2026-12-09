@@ -114,4 +114,40 @@ describe('the Trace tab hides gate and wait time (GitHub #215)', () => {
     expect(within(waterfall).queryByTestId('trace-axis-totals')).not.toBeInTheDocument()
     expect(within(waterfall).getByText(/end to end/)).toBeInTheDocument()
   })
+
+  test('layout=cost opens the cost layout with the roll-up; it keeps waits=hide and returns to it in the time layout (GitHub #216)', async () => {
+    window.history.replaceState(null, '', '/reviews/x?tab=trace&layout=cost&waits=hide')
+    const { queryClient } = renderWithProviders(<TraceTab run={run} />)
+    await settleQueries(queryClient)
+
+    expect(screen.getByRole('radio', { name: 'Cost' })).toBeChecked()
+    expect(screen.getByTestId('trace-cost-scale')).toHaveTextContent("Cost layout: bar width is the span's share of the run's $3.05")
+    const rollUp = screen.getByTestId('trace-cost-rollup')
+    const nodes = within(within(rollUp).getByTestId('trace-rollup-nodes')).getAllByTestId('trace-rollup-row')
+    expect(nodes.slice(0, 4).map((row) => row.getAttribute('data-name'))).toEqual(['review', 'categorise', 'verify', 'select'])
+    expect(within(nodes[0]).getByText('$2.66')).toBeInTheDocument()
+    expect(within(nodes[0]).getByText('87%')).toBeInTheDocument()
+    const reviewers = within(within(rollUp).getByTestId('trace-rollup-reviewers')).getAllByTestId('trace-rollup-row')
+    expect(reviewers.map((row) => row.getAttribute('data-name'))).toEqual(['general', 'data-loss', 'security'])
+    // the per-round split
+    await userEvent.click(within(rollUp).getByRole('radio', { name: 'Round 2' }))
+    expect(within(rollUp).getByTestId('trace-rollup-total')).toHaveTextContent('$0.440 in round 2')
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Waterfall' }))
+    await settleQueries(queryClient)
+    const waterfall = screen.getByTestId('trace-waterfall')
+    expect(within(waterfall).getByTestId('trace-cost-scale')).toBeInTheDocument()
+    // the costliest round comes first; gates and waits are uncosted markers, not bars
+    const rows = within(waterfall).getAllByTestId('trace-row')
+    expect(rows[1]).toHaveTextContent('iteration 1')
+    expect(within(waterfall).getAllByTestId('trace-uncosted-label').length).toBeGreaterThanOrEqual(3)
+    expect(within(waterfall).queryByTestId('trace-wait-label')).not.toBeInTheDocument()
+    expect(within(screen.getByTestId('trace-cost-rollup')).getAllByTestId('trace-rollup-row').length).toBeGreaterThan(0)
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Time' }))
+    expect(window.location.search).not.toContain('layout=')
+    expect(window.location.search).toContain('waits=hide')
+    expect(screen.queryByTestId('trace-cost-rollup')).not.toBeInTheDocument()
+    expect(within(screen.getByTestId('trace-waterfall')).getByTestId('trace-axis-totals')).toBeInTheDocument()
+  })
 })

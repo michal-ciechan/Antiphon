@@ -1,9 +1,11 @@
 import { Alert, Anchor, Group, SegmentedControl, Skeleton, Stack, Switch, Text } from '@mantine/core'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { TbDownload } from 'react-icons/tb'
 import { useSearchParams } from 'react-router'
 import type { ReviewRunDetailDto } from '../../../../api/reviewEngine'
 import { reviewRunTraceUrl } from '../../../../api/reviewTrace'
+import type { TraceLayout } from '../../../trace-viewer/traceCost'
+import { otlpAxisSpans } from '../../../trace-viewer/traceModel'
 import { TraceViewer } from '../../../trace-viewer/TraceViewer'
 import { OpenTranscriptLink } from '../../components/OpenTranscriptLink'
 import { QueryErrorAlert } from '../../components/ReviewProblem'
@@ -11,13 +13,16 @@ import { currentReviewApiMode } from '../../reviewApi'
 import { spanTranscriptTarget } from '../../transcriptLink'
 import { useReviewMe, useReviewRunOtlpTrace, useReviewRunTrace } from '../../useReview'
 import { CallArtifacts } from './CallArtifacts'
-import { callArtifactLink } from './traceModel'
+import { TraceCostRollUp } from './TraceCostRollUp'
+import { callArtifactLink, jsonlAxisSpans } from './traceModel'
 import { TraceWaterfall } from './TraceWaterfall'
 
 type TraceView = 'tree' | 'waterfall'
 
 /** GitHub #215: `?tab=trace&waits=hide` opens the Trace tab with gate and wait time collapsed. */
 const WAITS_PARAM = 'waits'
+/** GitHub #216: `?tab=trace&layout=cost` opens the Trace tab in the cost layout. */
+const LAYOUT_PARAM = 'layout'
 
 /**
  * GitHub #124: the run page's Trace tab (`?tab=trace`). GitHub #147: it opens on the span tree (the OTLP form,
@@ -27,7 +32,8 @@ const WAITS_PARAM = 'waits'
  * `sessions=true` to both (GitHub #127: reviewer session transcripts; GitHub #147: one-shot reviewers' retained
  * transcripts too). The external viewer template is `traceViewerUrl` on `GET /api/review-me`. GitHub #215: "Hide waits"
  * (`waits=hide` in the URL) collapses `Gate` and `Wait` node spans and gaps between iterations out of both views' time
- * axis, leaving a marker per wait and a wall / active / waiting total.
+ * axis, leaving a marker per wait and a wall / active / waiting total. GitHub #216: the "Time / Cost" switch
+ * (`layout=cost`) sizes and orders both views' bars by cost and adds the per-node, per-reviewer and per-round roll-up.
  */
 export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
   const [sessions, setSessions] = useState(false)
@@ -36,19 +42,30 @@ export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
   // GitHub #215: "Hide waits" lives in the URL (`waits=hide`), so a shared link opens the same view; both views read it
   const [params, setParams] = useSearchParams()
   const hideWaits = params.get(WAITS_PARAM) === 'hide'
-  const setHideWaits = (hide: boolean) =>
+  // GitHub #216: the Time / Cost layout, also in the URL (`layout=cost`); it combines with "Hide waits"
+  const layout: TraceLayout = params.get(LAYOUT_PARAM) === 'cost' ? 'cost' : 'time'
+  const setParam = (key: string, value: string | null) =>
     setParams(
       (p) => {
-        if (hide) p.set(WAITS_PARAM, 'hide')
-        else p.delete(WAITS_PARAM)
+        if (value) p.set(key, value)
+        else p.delete(key)
         return p
       },
       { replace: true },
     )
+  const setHideWaits = (hide: boolean) => setParam(WAITS_PARAM, hide ? 'hide' : null)
   const fake = currentReviewApiMode() === 'fake'
   const me = useReviewMe()
   const tree = useReviewRunOtlpTrace(run.id, sessions, content, view === 'tree')
   const trace = useReviewRunTrace(run.id, sessions, view === 'waterfall')
+  // GitHub #216: the cost roll-up reads the spans of whichever view is loaded
+  const treeData = view === 'tree' ? tree.data : undefined
+  const waterfallData = view === 'waterfall' ? trace.data : undefined
+  const rollUpSpans = useMemo(() => {
+    if (layout !== 'cost') return null
+    if (treeData) return otlpAxisSpans(treeData)
+    return waterfallData ? jsonlAxisSpans(waterfallData.spans) : null
+  }, [layout, treeData, waterfallData])
 
   const sessionsToggle = (
     <Switch
@@ -66,7 +83,11 @@ export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
       checked={hideWaits}
       onChange={(event) => setHideWaits(event.currentTarget.checked)}
       label="Hide waits"
-      description="Collapse gate and wait time so the axis shows only the engine's work"
+      description={
+        layout === 'cost'
+          ? 'Time layout only: in the cost layout gates and waits have no cost and show as uncosted markers'
+          : "Collapse gate and wait time so the axis shows only the engine's work"
+      }
       data-testid="trace-hide-waits"
     />
   )
@@ -90,6 +111,16 @@ export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
           ]}
           aria-label="Trace view"
         />
+        <SegmentedControl
+          size="xs"
+          value={layout}
+          onChange={(value) => setParam(LAYOUT_PARAM, value === 'cost' ? 'cost' : null)}
+          data={[
+            { value: 'time', label: 'Time' },
+            { value: 'cost', label: 'Cost' },
+          ]}
+          aria-label="Trace layout"
+        />
         <Group gap="sm">
           <Anchor href={`/api${reviewRunTraceUrl(run.id, 'otlp', sessions, content)}`} target="_blank" rel="noreferrer" size="xs">
             <Group gap={4}>
@@ -103,6 +134,7 @@ export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
           </Anchor>
         </Group>
       </Group>
+      {!fake && rollUpSpans && <TraceCostRollUp spans={rollUpSpans} />}
       {fake ? (
         <>
           {toolbar}
@@ -121,6 +153,7 @@ export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
           onContentChange={setContent}
           toolbar={toolbar}
           hideWaits={hideWaits}
+          layout={layout}
           treeHeight={560}
           spanExtras={(span, ancestors) => {
             // GitHub #169: a model call's retained request and response (or error body), from the attempt its span links to.
@@ -148,7 +181,13 @@ export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
           ) : trace.error && !trace.data ? (
             <QueryErrorAlert title="Could not load the trace" error={trace.error} onRetry={() => void trace.refetch()} retrying={trace.isFetching} />
           ) : trace.data ? (
-            <TraceWaterfall key={sessions ? 'sessions' : 'run'} trace={trace.data} viewerUrlTemplate={me.data?.traceViewerUrl} hideWaits={hideWaits} />
+            <TraceWaterfall
+              key={sessions ? 'sessions' : 'run'}
+              trace={trace.data}
+              viewerUrlTemplate={me.data?.traceViewerUrl}
+              hideWaits={hideWaits}
+              layout={layout}
+            />
           ) : (
             <Text size="sm" c="dimmed">
               No trace.

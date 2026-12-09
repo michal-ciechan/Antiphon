@@ -13,8 +13,9 @@ import { Alert, Badge, Box, Button, Group, Skeleton, Stack, Switch, Text, TextIn
 import { useMemo, useState, type ReactNode } from 'react'
 import { TbAlertTriangle, TbFold, TbScissors, TbSearch } from 'react-icons/tb'
 import { ApiError, getApiErrorMessage } from '../../api/client'
-import { AxisTotals, WaitMarkersStrip } from './TraceAxisParts'
+import { AxisTotals, CostScale, WaitMarkersStrip } from './TraceAxisParts'
 import { axisPlacement, traceAxis, waitLabel, waitTitle } from './traceAxis'
+import { costBasisNote, costLayout, uncostedLabel, type TraceLayout } from './traceCost'
 import { TraceDetailsView } from './TraceDetailsView'
 import { formatCost, formatDuration, formatTokens, TRACE_TREE_HEIGHT, type TimelineMark } from './traceFormat'
 import {
@@ -22,6 +23,7 @@ import {
   expandableIds,
   filterErrorSpans,
   filterTranscriptSpans,
+  sortTranscriptSpans,
   transcriptAxisSpans,
   visibleRows,
   type OpenTelemetryDocument,
@@ -111,12 +113,14 @@ function LoadedTrace({
   treeHeight,
   spanExtras,
   hideWaits,
+  layout,
 }: {
   document: OpenTelemetryDocument
   content: boolean
   treeHeight: number
   spanExtras?: SpanExtras
   hideWaits: boolean
+  layout: TraceLayout
 }) {
   const trace = useMemo(() => buildTranscriptTrace(document), [document])
   // GitHub #199: each span's parent, so a caller's extras can read the attributes of the spans above the selected one.
@@ -140,17 +144,33 @@ function LoadedTrace({
   const [errorsOnly, setErrorsOnly] = useState(false)
 
   const allExpandable = useMemo(() => expandableIds(trace.roots), [trace])
+  const axisSpans = useMemo(() => transcriptAxisSpans(trace.spans), [trace])
+  // GitHub #216: in cost mode bars follow each span's share of the run's cost, costliest first among siblings
+  const cost = useMemo(() => (layout === 'cost' ? costLayout(axisSpans) : null), [axisSpans, layout])
   const filtered = useMemo(() => {
     const searched = filterTranscriptSpans(trace.roots, search)
-    return errorsOnly ? filterErrorSpans(searched) : searched
-  }, [trace, search, errorsOnly])
+    const shown = errorsOnly ? filterErrorSpans(searched) : searched
+    return cost ? sortTranscriptSpans(shown, (a, b) => cost.compare(a.id, b.id)) : shown
+  }, [trace, search, errorsOnly, cost])
   const rows = useMemo(() => {
     const expanded = new Set(allExpandable.filter((id) => !collapsed.has(id)))
     return visibleRows(filtered, expanded)
   }, [filtered, allExpandable, collapsed])
-  // GitHub #215: the time axis, with gate and wait time collapsed when `hideWaits` is on
-  const axis = useMemo(() => traceAxis(transcriptAxisSpans(trace.spans), hideWaits), [trace, hideWaits])
+  // GitHub #215: the time axis, with gate and wait time collapsed when `hideWaits` is on (time mode only: in cost mode
+  // gates and waits have no cost and show as uncosted markers)
+  const hidingWaits = hideWaits && !cost
+  const axis = useMemo(() => traceAxis(axisSpans, hidingWaits), [axisSpans, hidingWaits])
   const place = (span: TranscriptSpan): TimelineMark => {
+    if (cost) {
+      const cell = cost.cells.get(span.id)
+      const start = Math.min(100, Math.max(0, cell?.offsetPct ?? 0))
+      if (!cell || cell.uncosted) {
+        const label = uncostedLabel(cell?.uncosted ?? 'no-cost', span.metadata.attributes)
+        return { start, width: 0, marker: { label: label.text, title: label.title } }
+      }
+      const note = costBasisNote(cell, cost)
+      return { start, width: Math.max(0.5, Math.min(100 - start, cell.widthPct)), note: note ? { label: note.text, title: note.title } : undefined }
+    }
     const { offsetPct, widthPct } = axisPlacement(axis, { start: +span.startTime, end: +span.endTime })
     const start = Math.min(100, Math.max(0, offsetPct))
     const wait = axis.hideWaits ? axis.waitOf(span.id) : undefined
@@ -177,11 +197,15 @@ function LoadedTrace({
   return (
     <Stack gap="xs" miw={0}>
       <SummaryBar summary={trace.summary} />
-      {hideWaits && (
-        <>
-          <AxisTotals axis={axis} />
-          <WaitMarkersStrip axis={axis} />
-        </>
+      {cost ? (
+        <CostScale layout={cost} />
+      ) : (
+        hidingWaits && (
+          <>
+            <AxisTotals axis={axis} />
+            <WaitMarkersStrip axis={axis} />
+          </>
+        )
       )}
       <Group gap="xs" wrap="wrap">
         <TextInput
@@ -252,6 +276,7 @@ export function TraceViewer({
   emptyText = 'No trace.',
   spanExtras,
   hideWaits = false,
+  layout = 'time',
 }: {
   document: OpenTelemetryDocument | undefined
   loading: boolean
@@ -265,6 +290,8 @@ export function TraceViewer({
   spanExtras?: SpanExtras
   /** GitHub #215: collapse gate and wait time out of the timeline (the run trace's "Hide waits"). */
   hideWaits?: boolean
+  /** GitHub #216: `cost` sizes and orders spans by their share of the run's cost instead of by time. */
+  layout?: TraceLayout
 }) {
   return (
     <Stack gap="xs" data-testid="trace-viewer" miw={0}>
@@ -303,7 +330,7 @@ export function TraceViewer({
           </Alert>
         )
       ) : document ? (
-        <LoadedTrace document={document} content={content} treeHeight={treeHeight} spanExtras={spanExtras} hideWaits={hideWaits} />
+        <LoadedTrace document={document} content={content} treeHeight={treeHeight} spanExtras={spanExtras} hideWaits={hideWaits} layout={layout} />
       ) : (
         <Text size="sm" c="dimmed">
           {emptyText}

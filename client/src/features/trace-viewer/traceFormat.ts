@@ -103,6 +103,8 @@ export type TimelineMark = {
   start: number
   width: number
   marker?: { label: string; title: string; open?: boolean }
+  /** GitHub #216: a note beside the bar ("≈ by tokens" for a span sized by its tokens). */
+  note?: { label: string; title: string }
 }
 
 /**

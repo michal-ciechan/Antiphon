@@ -509,6 +509,11 @@ export function filterTranscriptSpans(spans: readonly TranscriptSpan[], search: 
   })
 }
 
+/** GitHub #216: the tree with every span's children reordered by `compare` (the cost layout's costliest first). */
+export function sortTranscriptSpans(spans: readonly TranscriptSpan[], compare: (a: TranscriptSpan, b: TranscriptSpan) => number): TranscriptSpan[] {
+  return [...spans].sort(compare).map((span) => (span.children.length ? { ...span, children: sortTranscriptSpans(span.children, compare) } : span))
+}
+
 /** Keeps the failed spans and their ancestors ("errors only"). */
 export function filterErrorSpans(spans: readonly TranscriptSpan[]): TranscriptSpan[] {
   return spans.flatMap((span) => {
