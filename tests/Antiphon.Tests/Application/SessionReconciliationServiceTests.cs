@@ -961,8 +961,12 @@ public class SessionReconciliationServiceTests
         var marker = NewMarker();
         try
         {
-            var (_, sessionId, startedAt) = await SeedWorkingAgentWithSessionAsync(
+            var (_, sessionId, seeded) = await SeedWorkingAgentWithSessionAsync(
                 marker, SessionStatus.Stopped, staleAgent: true, agentStatus: AgentStatus.Stopped);
+            var startedAt = SessionGeneration.Normalize(seeded);
+            await using (var seed = CreateContext())
+                await seed.AgentSessions.Where(s => s.Id == sessionId).ExecuteUpdateAsync(u =>
+                    u.SetProperty(s => s.StartedAt, startedAt));
 
             await using var db = CreateContext();
             var runner = RunnerRunning(sessionId, startedAt);
@@ -970,8 +974,8 @@ public class SessionReconciliationServiceTests
 
             await service.ScanAsync(CancellationToken.None);
 
-            runner.Killed.ShouldBe([sessionId]);
-            runner.KillGenerationCalls.ShouldBeEmpty();
+            runner.Killed.ShouldBeEmpty();
+            runner.KillGenerationCalls.ShouldBe([(sessionId, startedAt)]);
             await using var verify = CreateContext();
             (await verify.AgentSessions.SingleAsync(s => s.Id == sessionId)).Status
                 .ShouldBe(SessionStatus.Stopped);
@@ -994,8 +998,12 @@ public class SessionReconciliationServiceTests
         try
         {
             // LastSeenAt is the seed's StartedAt, an hour ago: far past the 60 s default window.
-            var (_, sessionId, startedAt) = await SeedWorkingAgentWithSessionAsync(
+            var (_, sessionId, seeded) = await SeedWorkingAgentWithSessionAsync(
                 marker, SessionStatus.Stopping, staleAgent: true, agentStatus: AgentStatus.Stopped);
+            var startedAt = SessionGeneration.Normalize(seeded);
+            await using (var seed = CreateContext())
+                await seed.AgentSessions.Where(s => s.Id == sessionId).ExecuteUpdateAsync(u =>
+                    u.SetProperty(s => s.StartedAt, startedAt));
 
             await using var db = CreateContext();
             var runner = RunnerRunning(sessionId, startedAt);
@@ -1003,8 +1011,8 @@ public class SessionReconciliationServiceTests
 
             await service.ScanAsync(CancellationToken.None);
 
-            runner.Killed.ShouldBe([sessionId]);
-            runner.KillGenerationCalls.ShouldBeEmpty();
+            runner.Killed.ShouldBeEmpty();
+            runner.KillGenerationCalls.ShouldBe([(sessionId, startedAt)]);
             await using var verify = CreateContext();
             (await verify.AgentSessions.SingleAsync(s => s.Id == sessionId)).Status
                 .ShouldBe(SessionStatus.Stopping, "the runner's exit, not this pass, closes the row");
@@ -1034,6 +1042,7 @@ public class SessionReconciliationServiceTests
             await service.ScanAsync(CancellationToken.None);
 
             runner.Killed.ShouldBeEmpty("a kill issued seconds ago may still be landing");
+            runner.KillGenerationCalls.ShouldBeEmpty();
             await using var verify = CreateContext();
             (await verify.AgentSessions.SingleAsync(s => s.Id == sessionId)).Status
                 .ShouldBe(SessionStatus.Stopping);
