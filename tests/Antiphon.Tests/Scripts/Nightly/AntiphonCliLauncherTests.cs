@@ -1442,6 +1442,7 @@ public sealed class AntiphonCliLauncherTests
         start.Environment["CLI_ECHO_EXIT"] = exit;
         start.Environment["CLI_ECHO_ENV"] = "ANTIPHON_CLI_CHECK";
         start.Environment["PATH"] = path;
+        start.Environment.Remove("ANTIPHON_SCRIPTS_DLL");
         var process = Process.Start(start) ?? throw new InvalidOperationException("the task's PowerShell host did not start");
         var shell = process.Id;
         return new FiredAction(await Finish(process), shell);
