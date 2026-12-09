@@ -241,13 +241,13 @@ public class AwayDigestNotifierTests
             Messaging = producer as FakeAntiphonMessagingClient ?? new FakeAntiphonMessagingClient();
             var options = Options.Create(settings);
             var attention = new AttentionService(
-                Db, new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
+                Db, new AttentionStore(Db), new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()), clock, NullLogger<AttentionService>.Instance);
             var projection = new AwayDigestProjection(
-                Db, attention, new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(Db), clock), Options.Create(new DelegationSettings()));
+                new AwayDigestProjectionStore(Db), attention, new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(Db), clock), Options.Create(new DelegationSettings()));
             var channels = new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(Db), clock, producer ?? Messaging);
             Notifier = new AwayDigestNotifier(
-                Db, projection, channels, options, clock, NullLogger<AwayDigestNotifier>.Instance);
+                new AwayDigestNotifierStore(Db), new EfUnitOfWork(Db), projection, channels, options, clock, NullLogger<AwayDigestNotifier>.Instance);
         }
 
         public static Task<Harness> CreateAsync(

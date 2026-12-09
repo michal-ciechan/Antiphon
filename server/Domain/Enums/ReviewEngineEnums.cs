@@ -131,6 +131,46 @@ public enum ReviewDismissScope
     Team,
 }
 
+/// <summary>
+/// GitHub #190: what a person's reply on a finding's thread means, as the reply classifier reads it (a decision model, or the
+/// regexes as the fast path and the fallback).
+/// </summary>
+public enum ReviewReplyIntent
+{
+    /// <summary>Fixed, or will be fixed as the finding asks.</summary>
+    FixedOrWillFix,
+
+    /// <summary>The finding is right; nothing said about a fix.</summary>
+    Accepted,
+
+    /// <summary>The problem the finding describes is not there.</summary>
+    FalsePositive,
+
+    /// <summary>The code is meant to be this way, or the risk is accepted.</summary>
+    ByDesign,
+
+    /// <summary>The problem is real, but the finding's suggestion is the wrong fix.</summary>
+    WrongDirection,
+
+    /// <summary>A rule for future reviews, beyond this PR.</summary>
+    StandingInstruction,
+
+    Question,
+    Other,
+}
+
+/// <summary>GitHub #190: where an instruction taken from a reply applies.</summary>
+public enum ReviewInstructionScope
+{
+    PullRequest,
+
+    /// <summary>Files matching a path glob (<c>ReviewLearnSignal.ScopePath</c>).</summary>
+    Path,
+
+    Repo,
+    Team,
+}
+
 public enum ReviewGateKind
 {
     ReviewGate,

@@ -79,9 +79,11 @@ public sealed class RowStreamingTests : CheckpointTestBase
     [Test]
     public async Task C578_a_build_cut_off_by_the_row_deadline_is_killed_and_reports_no_success()
     {
-        var row = Start(out var factory, out var results, "--row-timeout", "2s");
+        // The partial line is written as the driver starts reading, while the build log is open; a line
+        // written after NextAsync could land after a loaded host already passed the 2 s deadline and
+        // closed the log (round 5: ObjectDisposedException flake).
+        var row = Start("c578-partial-stdout", out var factory, out var results, "--row-timeout", "2s");
         var build = await factory.NextAsync();
-        build.Out("c578-partial-stdout");
         ReadShared(Path.Combine(results, "build.log")).ShouldContain("c578-partial-stdout");
 
         var (exit, text) = await row.WaitAsync(Patience);
@@ -95,12 +97,15 @@ public sealed class RowStreamingTests : CheckpointTestBase
         build.Disposed.ShouldBeTrue();
     }
 
-    private Task<(int Exit, string Text)> Start(out ScriptedFactory factory, out string results, params string[] extra)
+    private Task<(int Exit, string Text)> Start(out ScriptedFactory factory, out string results, params string[] extra) =>
+        Start(null, out factory, out results, extra);
+
+    private Task<(int Exit, string Text)> Start(string? firstBuildLine, out ScriptedFactory factory, out string results, params string[] extra)
     {
         var repo = TempDir();
         Directory.CreateDirectory(Path.Combine(repo, "tests", "Antiphon.Tests"));
         results = Path.Combine(repo, "results", "CP-1-c578");
-        var scripted = factory = new ScriptedFactory();
+        var scripted = factory = new ScriptedFactory { FirstBuildLine = firstBuildLine };
         var output = new StringWriter();
         var synchronized = TextWriter.Synchronized(output);
         string[] args =
@@ -137,9 +142,13 @@ public sealed class RowStreamingTests : CheckpointTestBase
         public int Count { get { lock (_gate) return _handles.Count; } }
         public IReadOnlyList<ScriptedHandle> All { get { lock (_gate) return _handles.ToList(); } }
 
+        // Written by the first build handle inside BeginRead, before the driver can reach its deadline.
+        public string? FirstBuildLine { get; init; }
+
         public IProcessHandle Create(ProcessStartInfo startInfo)
         {
-            var handle = new ScriptedHandle(startInfo.ArgumentList.FirstOrDefault() ?? "");
+            var phase = startInfo.ArgumentList.FirstOrDefault() ?? "";
+            var handle = new ScriptedHandle(phase) { OpeningLine = phase == "build" ? FirstBuildLine : null };
             lock (_gate)
             {
                 _handles.Add(handle);
@@ -186,10 +195,14 @@ public sealed class RowStreamingTests : CheckpointTestBase
         public void Exit(int code) => _exit.TrySetResult(code);
 
         public bool Start() => true;
+        public string? OpeningLine { get; init; }
+
         public void BeginRead(Action<string?> stdout, Action<string?> stderr)
         {
             _stdout = stdout;
             _stderr = stderr;
+            if (OpeningLine is not null)
+                stdout(OpeningLine);
             Reading.TrySetResult();
         }
         public Task WaitForExitAsync(CancellationToken cancellationToken) => _exit.Task.WaitAsync(cancellationToken);

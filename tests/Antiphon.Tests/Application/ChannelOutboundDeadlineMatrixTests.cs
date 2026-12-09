@@ -1,3 +1,5 @@
+using Antiphon.Server.Application.Interfaces;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Data.Common;
 using Antiphon.Messaging;
 using Antiphon.Messaging.Client.Testing;
@@ -94,6 +96,8 @@ public sealed partial class ChannelOutboundDeadlineTests
         });
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<Antiphon.Server.Application.Interfaces.IDelegateSessionStopper,

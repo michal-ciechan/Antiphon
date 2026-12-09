@@ -135,7 +135,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.CliLauncher", "scr
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Postgres", "src\Antiphon.Postgres\Antiphon.Postgres.csproj", "{DB6D6EED-3CEA-4347-9347-8619091D3F02}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.Git", "src\Antiphon.Server.Git\Antiphon.Server.Git.csproj", "{E18EDCBC-1887-454C-A4E2-119FEB8DF7FC}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.Git", "src\Antiphon.Server.GitOperations\Antiphon.Server.GitOperations.csproj", "{E18EDCBC-1887-454C-A4E2-119FEB8DF7FC}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.Git.Tests", "tests\Antiphon.Server.Git.Tests\Antiphon.Server.Git.Tests.csproj", "{4EC1651C-23F4-4981-ACA1-9722265A5ECA}"
 EndProject
@@ -226,6 +226,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.Codex", "src\Antiphon.Server.Codex\Antiphon.Server.Codex.csproj", "{7B85817D-044B-452A-BE6C-DE7A9EC91C0D}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.SessionRunner.Codex", "src\Antiphon.SessionRunner.Codex\Antiphon.SessionRunner.Codex.csproj", "{6EE69D3A-80F8-4698-BF94-582B490B9506}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Messaging.Teams", "src\Antiphon.Messaging.Teams\Antiphon.Messaging.Teams.csproj", "{22082D55-6DD1-4AC1-BB50-1F961D1E3C84}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -1497,6 +1499,18 @@ Global
 		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Release|x64.Build.0 = Release|Any CPU
 		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Release|x86.ActiveCfg = Release|Any CPU
 		{6EE69D3A-80F8-4698-BF94-582B490B9506}.Release|x86.Build.0 = Release|Any CPU
+		{22082D55-6DD1-4AC1-BB50-1F961D1E3C84}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{22082D55-6DD1-4AC1-BB50-1F961D1E3C84}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{22082D55-6DD1-4AC1-BB50-1F961D1E3C84}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{22082D55-6DD1-4AC1-BB50-1F961D1E3C84}.Debug|x64.Build.0 = Debug|Any CPU
+		{22082D55-6DD1-4AC1-BB50-1F961D1E3C84}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{22082D55-6DD1-4AC1-BB50-1F961D1E3C84}.Debug|x86.Build.0 = Debug|Any CPU
+		{22082D55-6DD1-4AC1-BB50-1F961D1E3C84}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{22082D55-6DD1-4AC1-BB50-1F961D1E3C84}.Release|Any CPU.Build.0 = Release|Any CPU
+		{22082D55-6DD1-4AC1-BB50-1F961D1E3C84}.Release|x64.ActiveCfg = Release|Any CPU
+		{22082D55-6DD1-4AC1-BB50-1F961D1E3C84}.Release|x64.Build.0 = Release|Any CPU
+		{22082D55-6DD1-4AC1-BB50-1F961D1E3C84}.Release|x86.ActiveCfg = Release|Any CPU
+		{22082D55-6DD1-4AC1-BB50-1F961D1E3C84}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -1590,5 +1604,6 @@ Global
 		{84265582-FEE3-4A88-8AEA-CA39F7D6463A} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{592AD79F-1CFD-464B-8AB5-94E2EC406459} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{1BB34FF1-4B19-44F4-826D-4CF8A5088BBC} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{22082D55-6DD1-4AC1-BB50-1F961D1E3C84} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

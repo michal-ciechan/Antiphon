@@ -1,7 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -14,14 +12,16 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class AgentReviewCheckpointService
 {
-    private readonly AppDbContext _db;
+    private readonly IAgentReviewCheckpointStore _store;
+    private readonly IUnitOfWork _work;
     private readonly IGitWorkspace _git;
     private readonly ILogger<AgentReviewCheckpointService> _logger;
 
     public AgentReviewCheckpointService(
-        AppDbContext db, IGitWorkspace git, ILogger<AgentReviewCheckpointService> logger)
+        IAgentReviewCheckpointStore store, IUnitOfWork work, IGitWorkspace git, ILogger<AgentReviewCheckpointService> logger)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _git = git;
         _logger = logger;
     }
@@ -44,7 +44,7 @@ public sealed class AgentReviewCheckpointService
     {
         try
         {
-            var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+            var agent = await _store.FindAgentAsync(agentId, ct);
             if (agent is null || string.IsNullOrWhiteSpace(agent.WorkingDirectory))
                 return null;
 
@@ -62,8 +62,8 @@ public sealed class AgentReviewCheckpointService
                 Reason = reason.Length > 500 ? reason[..500] : reason,
                 CreatedAt = DateTime.UtcNow,
             };
-            _db.AgentReviewCheckpoints.Add(checkpoint);
-            await _db.SaveChangesAsync(ct);
+            _store.AddCheckpoint(checkpoint);
+            await _work.SaveAsync(ct);
             _logger.LogInformation(
                 "Review checkpoint for agent {AgentId}: {Reason} at commit {Sha}",
                 agentId, reason, sha ?? "(none)");
@@ -77,8 +77,5 @@ public sealed class AgentReviewCheckpointService
     }
 
     public Task<AgentReviewCheckpoint?> GetLatestAsync(Guid agentId, CancellationToken ct) =>
-        _db.AgentReviewCheckpoints.AsNoTracking()
-            .Where(c => c.AgentId == agentId)
-            .OrderByDescending(c => c.CreatedAt)
-            .FirstOrDefaultAsync(ct);
+        _store.LatestAsync(agentId, ct);
 }

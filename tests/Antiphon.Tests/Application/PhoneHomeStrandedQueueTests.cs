@@ -753,6 +753,7 @@ public class PhoneHomeStrandedQueueTests
                 s.AddScoped<IScheduleStore, ScheduleStore>();
                 s.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 s.AddScoped<ScheduleService>();
+                s.AddScoped<IAgentChannelStore, AgentChannelStore>();
                 s.AddScoped<AgentChannelService>();
             },
         });

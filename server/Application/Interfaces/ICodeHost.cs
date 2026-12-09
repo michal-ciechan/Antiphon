@@ -108,6 +108,13 @@ public interface ICodeHost
     Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct);
 
     /// <summary>
+    /// GitHub #209: the approval the posting identity (<see cref="GetPostingLoginAsync"/>) already left on the PR at
+    /// <paramref name="headSha"/>, so a second run never approves the same head again; null when there is none or the host cannot tell.
+    /// </summary>
+    Task<CodeHostExistingApproval?> FindApprovalAsync(CodeHostTarget target, string headSha, CancellationToken ct) =>
+        Task.FromResult<CodeHostExistingApproval?>(null);
+
+    /// <summary>
     /// Brings the PR branch up to date with its base. <see cref="CodeHostBranchUpdate.NewHeadSha"/> is the
     /// new head when the host reports it at once, or null when the update is asynchronous (GitHub).
     /// </summary>
@@ -120,6 +127,13 @@ public interface ICodeHost
     /// <see cref="CodeHostCapabilities.CanMerge"/>.
     /// </summary>
     Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #68 (owner steer 2026-12-08): <see cref="MergeAsync(CodeHostTarget, string, string, CancellationToken)"/> with the merge (or squash)
+    /// commit's title and message, so the commit in the repo carries its own justification. A host that cannot set them merges without.
+    /// </summary>
+    Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CodeHostMergeCommit? commit, CancellationToken ct) =>
+        MergeAsync(target, expectedHeadSha, method, ct);
 
     /// <summary>
     /// The repo's open pull requests, for polling (design 8.5); <see cref="CodeHostTarget.PrNumber"/> is
@@ -159,9 +173,12 @@ public interface ICodeHost
         throw new CodeHostException(CodeHostFailureKind.Unsupported, "This code host cannot open pull requests.");
 }
 
-/// <summary>GitHub #181: a pull request to open: its branch and base, title and body, the files it writes (repo path to full text) and the commit message.</summary>
+/// <summary>
+/// GitHub #181: a pull request to open: its branch and base, title and body, the files it writes (repo path to full text) and the commit message.
+/// GitHub #68: <see cref="Labels"/> are added to the pull request once it is open (best effort: a label the host refuses leaves it unlabelled).
+/// </summary>
 public sealed record CodeHostPullRequestDraft(string Branch, string? BaseRef, string Title, string Body, IReadOnlyDictionary<string, string> Files,
-    string CommitMessage);
+    string CommitMessage, IReadOnlyList<string>? Labels = null);
 
 /// <summary>GitHub #181: an opened pull request: its number and link, its branch and base, and the head commit when known.</summary>
 public sealed record CodeHostOpenedPullRequest(int Number, string? Url, string Branch, string BaseRef, string? HeadSha);
@@ -388,11 +405,17 @@ public enum CodeHostStatusState
 /// <summary>A commit status: <c>antiphon/review</c> or <c>antiphon/approval</c> (design 4.11).</summary>
 public sealed record CodeHostCommitStatus(string Context, CodeHostStatusState State, string Description, string? TargetUrl);
 
+/// <summary>GitHub #209: an approval already on the PR at a head: the host's review id, who left it and its link.</summary>
+public sealed record CodeHostExistingApproval(string? ReviewId, string? Login, string? Url);
+
 /// <summary>A branch update: whether it was made, the new head when known at once, and the host's message.</summary>
 public sealed record CodeHostBranchUpdate(bool Updated, string? NewHeadSha, string? Message);
 
 /// <summary>A merge: whether the host merged, the commit it made on the base (the last one for a rebase), and its message.</summary>
 public sealed record CodeHostMerge(bool Merged, string? MergeSha, string? Message);
+
+/// <summary>GitHub #68: the title and message of the commit a merge writes (GitHub <c>commit_title</c>, <c>commit_message</c>).</summary>
+public sealed record CodeHostMergeCommit(string Title, string Message);
 
 /// <summary>What went wrong with a code host call; the caller maps it to an HTTP error or a failed node.</summary>
 public enum CodeHostFailureKind

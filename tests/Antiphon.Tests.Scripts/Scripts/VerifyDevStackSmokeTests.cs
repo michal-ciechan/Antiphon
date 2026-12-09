@@ -72,7 +72,7 @@ public sealed class VerifyDevStackSmokeTests
             _ => new AppHostCommandResult(false, 0, ""),
         };
         world.Listening.AddRange([17200, 17202, 17203, 17204, 17205, 17206, 9999]);
-        world.Http = url => new AppHostHttpAnswer(200, url.EndsWith("/health", StringComparison.Ordinal) ? "Healthy" : "[]", null);
+        world.Http = HealthyAspireHttp;
         var r = Verify(world, "--skip-browser");
         r.Exit.ShouldBe(0, r.Text);
         r.Text.ShouldContain("=== Verifying Antiphon dev stack (Aspire) ===");
@@ -213,9 +213,15 @@ public sealed class VerifyDevStackSmokeTests
             _ => new AppHostCommandResult(false, 0, ""),
         };
         world.Listening.AddRange([17200, 17202, 17203, 17204, 17205, 17206, 17281, 17282]);
-        world.Http = _ => new AppHostHttpAnswer(200, "Healthy", null);
+        world.Http = HealthyAspireHttp;
         return world;
     }
+
+    private static AppHostHttpAnswer HealthyAspireHttp(string url) => new(200, url switch
+    {
+        "https://antiphon.desktop.codeperf.net/api/version" => "{\"version\":\"" + AppHostWorld.Head + "\"}",
+        _ => url.EndsWith("/health", StringComparison.Ordinal) ? "Healthy" : "[]",
+    }, null);
 
     private static void WriteConnection(string path, string connectionString)
     {

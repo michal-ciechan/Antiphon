@@ -6,6 +6,7 @@
 // observation only, never decisions, and never cross a process. Plain C#: no PowerShell types. ASCII only.
 #nullable disable
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -88,6 +89,8 @@ namespace Antiphon.Nightly
         /// <summary>git (Invoke-NightlyGit's seam). Called through RunGit, which traces it.</summary>
         public required NightlyGit Git { get; init; }
 
+        internal Func<string, IReadOnlyList<string>, TimeSpan, NightlyGitResult> GitWithTimeout { get; init; }
+
         /// <summary>Starts children. Called through Launch, which traces it.</summary>
         public required INightlyLauncher Launcher { get; init; }
 
@@ -149,6 +152,7 @@ namespace Antiphon.Nightly
             {
                 Clock = TimeProvider.System,
                 Git = NightlyNativeGit.Run,
+                GitWithTimeout = (root, args, timeout) => NightlyNativeGit.Run(root, args, timeout),
                 Launcher = new CustodyLauncher(new WatchedLauncher(Flush), new OwnedLauncher(Flush, prepareChild)),
                 Processes = new NightlyProcessTable(),
                 Probe = new NightlyHostProbe(),
@@ -174,6 +178,7 @@ namespace Antiphon.Nightly
             {
                 Clock = clock ?? TimeProvider.System,
                 Git = git ?? NightlyNativeGit.Run,
+                GitWithTimeout = git == null ? (root, args, timeout) => NightlyNativeGit.Run(root, args, timeout) : null,
                 Launcher = launcher,
                 Processes = processes ?? new NightlyProcessTable(),
                 Probe = probe ?? new NightlyHostProbe(),
@@ -197,6 +202,13 @@ namespace Antiphon.Nightly
         {
             WriteTrace("git", string.Join(" ", arguments ?? Array.Empty<string>()));
             return Git(workingDirectory, arguments ?? Array.Empty<string>());
+        }
+
+        internal NightlyGitResult RunGit(string workingDirectory, TimeSpan timeout, params string[] arguments)
+        {
+            if (GitWithTimeout == null) return RunGit(workingDirectory, arguments);
+            WriteTrace("git", string.Join(" ", arguments));
+            return GitWithTimeout(workingDirectory, arguments, timeout);
         }
 
         /// <summary>Traces the command line ("exec" for Watched custody, "proc" for Owned), then runs it on Launcher.</summary>

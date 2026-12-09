@@ -23,10 +23,14 @@ public static class ReviewChainRegistration
                         provider.ApiKey = configuration[provider.ApiKeyConfigKey];
                 }
             })
-            // GitHub #156: per-question categorise sampling (Samples 1-9, Aggregate max or majority, VarianceThreshold >= 0).
+            // GitHub #156: per-question categorise sampling (Samples 1-9, Aggregate max or majority, VarianceThreshold >= 0), and the
+            // follow-up's CutoffMargin (0-0.5) and routes (next-entry, human or chain:<name>).
             .Validate(s => s.Categorise.SamplingProblems().Count == 0,
                 "Review:Decisions:Categorise:Questions sampling settings are not valid: Samples must be 1 to 9, Aggregate max or majority, "
-                + "VarianceThreshold 0 or more, and SampleProviders must name providers.")
+                + "VarianceThreshold 0 or more, SampleProviders must name providers, CutoffMargin 0 to 0.5, and VarianceRoute and "
+                + "UncertainRoute next-entry, human or chain:<name>.")
+            .Validate(s => s.Categorise.RouteChainProblems(s.Chains.Keys).Count == 0,
+                "Review:Decisions:Categorise:Questions names a chain:<name> route whose chain is not under Review:Decisions:Chains.")
             .ValidateOnStart();
 
         services.AddOptions<ReviewCompletionSettings>()

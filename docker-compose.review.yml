@@ -51,6 +51,11 @@ services:
       Watchdog__Enabled: "false"
       HostStats__Enabled: "false"
       Supervision__Enabled: "false"
+      # Review-only mode also skips the host-load history pump; set like the other runner switches (#184 follow-up).
+      HostLoadHistory__Enabled: "false"
+      # No span dump on stdout (GitHub #203); it is off by default too. Prometheus scrapes GET /metrics
+      # (Observability__Metrics__Prometheus__Enabled, default true; false gives up /metrics).
+      Observability__ConsoleExporter__Enabled: "false"
       Delegation__CheckInterpreterEnabled: "false"
       Delegation__DiagnoseEnabled: "false"
       Delegation__OutputDistillerEnabled: "false"

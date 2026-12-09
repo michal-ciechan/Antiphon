@@ -8,6 +8,12 @@ namespace Antiphon.Server.Application.Interfaces;
 /// </summary>
 public sealed record ReviewContextReadHistory(string Path, int Runs, int Reads, string? LastDecision);
 
+/// <summary>
+/// GitHub #172 follow-up: one stored reviewer output that recorded its first turn against the provider's prompt cache (its
+/// <c>prefixCache</c>, GitHub #162 follow-up): its run, iteration, execution order and the stored output.
+/// </summary>
+public sealed record ReviewPrefixCacheOutput(Guid RunId, int Iteration, int Sequence, string OutputJson);
+
 /// <summary>GitHub #172: the files reviewers opened or searched, per run iteration and group (<see cref="ReviewContextRead"/>).</summary>
 public interface IReviewContextReadStore
 {
@@ -26,4 +32,10 @@ public interface IReviewContextReadStore
 
     /// <summary>Every row of the given runs, for the eval's reads columns.</summary>
     Task<IReadOnlyList<ReviewContextRead>> ForRunsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #172 follow-up: the reviewer outputs that recorded a prompt-cache prefix hit in the newest <paramref name="runs"/>
+    /// earlier runs of <paramref name="repo"/> and in earlier iterations of <paramref name="runId"/>, for the context plan's budget.
+    /// </summary>
+    Task<IReadOnlyList<ReviewPrefixCacheOutput>> PrefixCacheOutputsAsync(string repo, Guid runId, int iteration, int runs, CancellationToken ct);
 }

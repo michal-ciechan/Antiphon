@@ -91,7 +91,17 @@ public sealed record DecisionResult(
     DecisionUsage Usage,
     decimal CostUsd,
     string CostBasis,
-    DecisionServedBy ServedBy);
+    DecisionServedBy ServedBy)
+{
+    /// <summary>
+    /// GitHub #152 follow-up: where <see cref="CostUsd"/> came from (<c>cli</c>, <c>price-table</c>, <c>mixed</c>, <c>unpriced</c>)
+    /// and which table priced it (<see cref="ReviewPricedCost"/>); null when the dialect does not say (HTTP dialects).
+    /// </summary>
+    public string? CostSource { get; init; }
+
+    /// <inheritdoc cref="CostSource"/>
+    public string? CostTable { get; init; }
+}
 
 /// <summary>What went wrong with one provider call; decides fallback versus failing loudly (design 7.4).</summary>
 public enum DecisionFailureKind

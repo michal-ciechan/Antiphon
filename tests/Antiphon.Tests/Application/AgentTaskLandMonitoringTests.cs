@@ -62,7 +62,7 @@ public sealed class AgentTaskLandMonitoringTests
         async Task<AttentionDto> ReadAsync()
         {
             await using var fresh = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-            return await new AttentionService(fresh, h.Runner, Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
+            return await new AttentionService(fresh, new AttentionStore(fresh), h.Runner, Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
                 TimeProvider.System, NullLogger<AttentionService>.Instance).GetAsync(CancellationToken.None);
         }
         var result = await ReadAsync();
@@ -270,7 +270,7 @@ public sealed class AgentTaskLandMonitoringTests
         note.Body.ShouldNotContain("no progress since");
 
         await using var fresh = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var attention = await new AttentionService(fresh, new RefusingSessionRunnerClient(),
+        var attention = await new AttentionService(fresh, new AttentionStore(fresh), new RefusingSessionRunnerClient(),
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
             clock, NullLogger<AttentionService>.Instance, landWaits: waits).GetAsync(CancellationToken.None);
         var item = attention.Items.Single(i => i.LandRequestId == request.Id && i.LandNotificationId == null);
@@ -316,7 +316,7 @@ public sealed class AgentTaskLandMonitoringTests
         async Task<AttentionDto> ReadAsync()
         {
             await using var fresh = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-            return await new AttentionService(fresh, h.Runner, Options.Create(new SupervisionSettings()),
+            return await new AttentionService(fresh, new AttentionStore(fresh), h.Runner, Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()), TimeProvider.System,
                 NullLogger<AttentionService>.Instance).GetAsync(CancellationToken.None);
         }
@@ -489,7 +489,7 @@ public sealed class AgentTaskLandMonitoringTests
         IsolatedTestSchema schema, BridgeQueueHarness h, TimeProvider clock)
     {
         await using var fresh = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var result = await new AttentionService(fresh, h.Runner, Options.Create(new SupervisionSettings()),
+        var result = await new AttentionService(fresh, new AttentionStore(fresh), h.Runner, Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()), clock,
             NullLogger<AttentionService>.Instance).GetAsync(CancellationToken.None);
         return [.. result.Items];

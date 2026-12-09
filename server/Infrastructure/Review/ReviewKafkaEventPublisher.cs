@@ -14,7 +14,8 @@ internal sealed class ReviewKafkaEventPublisher(
     IOptions<ReviewKafkaEventSettings> options,
     IConfiguration configuration,
     ILogger<ReviewKafkaEventPublisher> logger,
-    IReviewEventMessagePack? messagePack = null) : BackgroundService
+    IReviewEventMessagePack? messagePack = null,
+    IOptions<AskSettings>? askSettings = null) : BackgroundService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal const string MeterName = "Antiphon.Review.Outbox";
@@ -69,7 +70,7 @@ internal sealed class ReviewKafkaEventPublisher(
                     nextMetrics = now.AddSeconds(10);
                 }
 
-                var processed = await outbox.DispatchNextAsync((row, token) => PublishAsync(producer, settings, messagePack, row, token),
+                var processed = await outbox.DispatchNextAsync((row, token) => PublishAsync(producer, settings, messagePack, row, token, askSettings?.Value.Topic),
                     settings.MaxPublishAttempts, () => publishFailures.Add(1), stoppingToken);
                 failures = 0;
                 if (!processed)
@@ -87,9 +88,23 @@ internal sealed class ReviewKafkaEventPublisher(
 
     private string? ReadSetting(string? key) => string.IsNullOrWhiteSpace(key) ? null : configuration[key];
 
-    private static async Task PublishAsync(
-        IProducer<string, byte[]> producer, ReviewKafkaEventSettings settings, IReviewEventMessagePack? messagePack, ReviewOutboxMessage row, CancellationToken ct)
+    internal static async Task PublishAsync(
+        IProducer<string, byte[]> producer, ReviewKafkaEventSettings settings, IReviewEventMessagePack? messagePack, ReviewOutboxMessage row, CancellationToken ct,
+        AskTopicSettings? asks = null)
     {
+        // GitHub #183 phase 4: an ask's events also go to the integrator topic, whatever the review topic's filters.
+        if (asks is { Enabled: true } && !string.IsNullOrWhiteSpace(asks.Name) && AskTopicMessage.IsAskEvent(row.Type))
+        {
+            try
+            {
+                await producer.ProduceAsync(asks.Name, AskTopicMessage.Build(row), ct);
+            }
+            catch (ProduceException<string, byte[]> ex)
+            {
+                throw new ReviewOutboxPublishException(ex.Error.Code.ToString());
+            }
+        }
+
         var repo = row.Repo;
         if ((settings.EventTypes.Length == 0 || settings.EventTypes.Contains(row.Type, StringComparer.Ordinal))
             && (settings.Repos.Length == 0 || settings.Repos.Contains(repo, StringComparer.OrdinalIgnoreCase)))

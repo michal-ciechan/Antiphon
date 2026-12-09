@@ -96,7 +96,9 @@ internal static class AgentControlServiceFixture
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<OrchestratorControlState>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddScoped<AgentSessionLaunchComposer>();
+        services.TryAddScoped<IAgentSessionLaunchComposerStore, AgentSessionLaunchComposerStore>();
         services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();
@@ -130,6 +132,8 @@ internal static class AgentControlServiceFixture
         // register it and its GitWorkspaceService dep alongside, as ReviewLoopTests does.
         services.AddGitWorkspaceService();
         services.AddScoped<AgentReviewCheckpointService>();
+        services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<CardService>();
         services.TryAddScoped<ICardStore, CardStore>();
         services.TryAddScoped<ICardContextUsageReader, CardContextUsageReader>();

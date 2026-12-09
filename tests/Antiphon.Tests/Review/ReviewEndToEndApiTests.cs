@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.Messaging.Client;
+using Antiphon.Messaging.Client.Testing;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -192,6 +194,12 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         reply.Body.ShouldContain("will fix this");
         reply.Body.ShouldContain("Moving the release after the flush.");
 
+        // GitHub #200: the nit keeps round 1's bar in later rounds until someone changes its state, so the author defers it.
+        using (var defer = Request(HttpMethod.Post, $"/api/review-findings/{nit.GetProperty("id").GetString()}/responses", "dana",
+                   new { action = "Defer", text = "The test lands with the next PR." }))
+        using (var deferred = await client.SendAsync(defer))
+            deferred.StatusCode.ShouldBe(HttpStatusCode.OK, await deferred.Content.ReadAsStringAsync());
+
         // 4. The author pushes; round 2 is clean but the change now touches an external contract.
         factory.Decisions.Categorise(externalContract: 0.9).Pick("fix_f1", "fixed", DecisionQuestionKind.Choice);
         pr.Push(FixedHeadSha, [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 1)], FixDiff);
@@ -219,11 +227,11 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         (await client.GetFromJsonAsync<JsonElement>("/api/review-runs?gate=MergeGate")).GetProperty("items").EnumerateArray()
             .ShouldNotContain(i => i.GetProperty("id").GetString() == id);
         factory.Decisions.Requests.ShouldContain(r => r.Questions.Any(q => q.Name == "fix_f1"));
-        factory.Reviewer.Requests.Where(r => r.Round == 2).ShouldAllBe(r => r.Pack.Contains("F2 [Nit, Open]"));
+        factory.Reviewer.Requests.Where(r => r.Round == 2).ShouldAllBe(r => !r.Pack.Contains("F2 ["), "the deferred nit is not outstanding");
 
         findings = await FindingsAsync(client, id);
         findings["F1"].GetProperty("status").GetString().ShouldBe("Fixed", "the fix check said fixed");
-        findings["F2"].GetProperty("status").GetString().ShouldBe("Open", "an open nit is below round 2's bar");
+        findings["F2"].GetProperty("status").GetString().ShouldBe("Deferred", "deferred, the nit no longer blocks round 2");
         await WaitForFindingAsync(client, id, "F1", f => f.GetProperty("syncState").GetString() == "Synced");
         pr.Read(p => p.Replies.Count).ShouldBe(2, "the bot's fixed note is replied in the thread");
         pr.Read(p => p.Resolved.ToList()).ShouldBe(["t1"]);
@@ -462,13 +470,20 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         internal VerifyCommitCut VerifyCut { get; } = new();
         public ScriptedRepoAccess RepoAccess { get; } = new();
 
+        /// <summary>GitHub #183 phase 2: the messaging bus as the server sees it (no Kafka); the tests read what it sent.</summary>
+        public FakeAntiphonMessagingClient Messaging { get; } = new();
+
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
+            services.RemoveAll<IAntiphonMessagingProducer>();
+            services.AddSingleton<IAntiphonMessagingProducer>(Messaging);
             services.AddDbContext<AppDbContext>(options => options.AddInterceptors(VerifyCut));
             services.RemoveAll<IReviewRepoAccess>();
             services.AddSingleton<IReviewRepoAccess>(RepoAccess);
             services.RemoveAll<ICodeHost>();
             services.AddSingleton<ICodeHost>(Host);
+            // Source-pin tests supply their own sources and comparisons.
+            services.RemoveAll<IReviewWatchedSourceProvider>();
             services.RemoveAll<IDecisionModel>();
             services.AddSingleton<IDecisionModel>(Decisions);
             services.RemoveAll<IReviewAgentRunner>();
@@ -487,6 +502,14 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
                 s.Chains["completions-cheap"] = [new ReviewDecisionChainEntry { Provider = "scripted-verifier" }];
             });
             services.PostConfigure<ReviewExecutorSettings>(s => s.PollSeconds = 1);
+            // GitHub #183: asks on; the tests run the sweep themselves (ReviewEndToEndApiTests.Asks).
+            services.PostConfigure<AskSettings>(s =>
+            {
+                s.Enabled = true;
+                s.SweepSeconds = 3600;
+                // Phase 2: the one trusted gateway of these tests, with its (test-only) signing secret.
+                s.Chat.Gateways[ChatGateway] = new AskChatGatewaySettings { Secret = ChatSecret };
+            });
             services.PostConfigure<ReviewPolicySettings>(s =>
             {
                 s.GatesOff.Clear();

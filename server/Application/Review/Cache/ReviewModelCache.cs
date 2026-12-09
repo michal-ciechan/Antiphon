@@ -71,6 +71,13 @@ public sealed class ReviewModelCache(
             ReviewModelCacheKey.Decision(Epoch, options.ProviderId, provider, options.Model, version, request), ConfigHashes, ReviewModelCacheKey.PromptKinds));
     }
 
+    /// <summary>
+    /// GitHub #181 follow-up: the step's origin with the call making the answer (the chain wraps each call in its #171 capture, so the
+    /// final prompts view can show that call's request for a later hit).
+    /// </summary>
+    internal static ReviewModelCacheOrigin CallOrigin(ReviewModelCacheContext context) =>
+        ReviewModelCallCapture.Current is { CallId: var id } && id != Guid.Empty ? context.Origin with { CallId = id } : context.Origin;
+
     /// <summary>GitHub #177: the current step's per-kind layer hashes; null outside a step or for a run with no bundles.</summary>
     private static IReadOnlyDictionary<string, string>? ConfigHashes => ReviewModelCacheScope.Current?.ConfigHashes;
 
@@ -94,11 +101,13 @@ public sealed class ReviewModelCache(
         if (transport == ReviewAgentTransports.Api)
         {
             // GitHub #173: an api reviewer is keyed on its endpoint, model and tool loop, never shared with a CLI or delegated answer.
+            // GitHub #173 follow-up: the tool loop this call runs (the context plan may turn it on), so a single shot keeps its old key.
             var api = options.Api;
-            agent = new ReviewerAgent(null, api.Tools && CliReviewAgentRunner.RepoPath(request, options) is not null)
+            var tools = api.ToolLoopFor(request.ToolLoop, request.PackCoverage).On;
+            agent = new ReviewerAgent(null, tools && CliReviewAgentRunner.RepoPath(request, options) is not null)
             {
                 Api = new ReviewerApiAgent(api.Dialect, api.Provider, api.ModelFor(request.Tier, options.TierLadder(request.Tier)).Value, api.Effort,
-                    api.MaxOutputTokens, api.Tools),
+                    api.MaxOutputTokens, tools),
             };
         }
         else if (transport == ReviewAgentTransports.Cli)
@@ -339,7 +348,7 @@ internal sealed class CachingDecisionModel(IDecisionModel inner, ReviewModelCach
         {
             context.Queue(cache.Entry(key, ReviewModelCacheKey.DecisionKind, JsonSerializer.Serialize(result, ReviewModelCache.Json),
                 result.ServedBy.Provider, result.ServedBy.ResolvedModel, result.ServedBy.Transport, result.Usage.InputTokens,
-                result.Usage.OutputTokens, result.CostUsd, result.CostBasis, manifest: keyed.Manifest, origin: context.Origin), null);
+                result.Usage.OutputTokens, result.CostUsd, result.CostBasis, manifest: keyed.Manifest, origin: ReviewModelCache.CallOrigin(context)), null);
         }
 
         return result;
@@ -393,7 +402,7 @@ internal sealed class CachingCompletionModel(ICompletionModel inner, ReviewModel
         {
             context.Queue(cache.Entry(key, ReviewModelCacheKey.CompletionKind, JsonSerializer.Serialize(result, ReviewModelCache.Json),
                 result.ServedBy.Provider, result.ServedBy.ResolvedModel, result.ServedBy.Transport, result.Usage.InputTokens,
-                result.Usage.OutputTokens, result.CostUsd, result.CostBasis, manifest: keyed.Manifest, origin: context.Origin), result.Text);
+                result.Usage.OutputTokens, result.CostUsd, result.CostBasis, manifest: keyed.Manifest, origin: ReviewModelCache.CallOrigin(context)), result.Text);
         }
 
         return result;

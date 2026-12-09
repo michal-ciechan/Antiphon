@@ -267,6 +267,16 @@ versions within a major is supported; a major bump is one edit.
 - **Deprecation:** `[Obsolete]` for at least one minor before removal in
   the next major.
 - **TFM:** `net9.0` now.
+- **Contract v1.1 (asks, GitHub #183)** is additive: `ChannelReply.ask`/`actions`/`editMessageId` and
+  `ChannelMessage.action`/`sender`. A gateway that ignores them still works (the text lists the commands).
+  To take ask actions from chat, set `AntiphonGateway:GatewayId` (and optionally `AntiphonGateway:SigningSecret`,
+  never committed) so ingress stamps and signs each message, and have Antiphon trust that id
+  (`Asks:Chat:Gateways`). Rendering buttons, editing in place and button callbacks are the adapter's: see
+  [`CONTRACT.md` v1.1](contract/v1/CONTRACT.md#v11-asks-actions-callbacks-verified-sender).
+  With a gateway id, the library's outbound also reports a **delivery receipt** for every ask message it posts or edits (phase
+  4): Antiphon then edits each copy in place even after the gateway restarts. A Microsoft Teams adapter
+  (`Antiphon.Messaging.Teams`, Adaptive Cards) ships alongside Slack and Telegram. Teams apps that do not need the chat contract
+  can read the full asks from the `antiphon.asks` topic instead ([asks-topic.md](asks-topic.md)).
 
 Non-.NET integrators: generate nothing. Read
 [`contract/v1/CONTRACT.md`](contract/v1/CONTRACT.md) and the committed
@@ -296,6 +306,8 @@ bytes are base64.
 
 ## See also
 
+- [slack-setup.md](slack-setup.md) - setting up the Slack gateway for Antiphon asks on your own instance (manifest,
+  signing secret, self-checks, smoke test).
 - [`samples/EchoGateway`](../../samples/EchoGateway) — this document's
   worked example.
 - [`src/Antiphon.Messaging.FakeGateway`](../../src/Antiphon.Messaging.FakeGateway) —

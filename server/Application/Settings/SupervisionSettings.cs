@@ -38,6 +38,14 @@ public sealed class SupervisionSettings
     /// </summary>
     public int ResumeFailureHoldAttempts { get; set; } = 5;
 
+    /// <summary>
+    /// GitHub #188: minutes after the server starts in which a recorded end of an attempt that started under an earlier
+    /// server process counts as a failure caused by the server being down: it does not count toward the Herdr failure
+    /// hold and is charged as infrastructure, so the supervisor resumes the seat with its prior session. 0 turns the rule
+    /// off (every such end counts as before). Default 10; at most 1440.
+    /// </summary>
+    public int ServerOutageCatchUpMinutes { get; set; } = 10;
+
     public int IncidentRetentionDays { get; set; } = 30;
     public int IncidentCapPerAgent { get; set; } = 500;
 

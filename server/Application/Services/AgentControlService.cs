@@ -857,7 +857,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                     throw new InvalidOperationException("Capacity start has no recovery service.");
                 // The provider update inside this call is the last command before COMMIT.
                 var consumed = await _capacityRecovery.RedeemOnAsync(
-                    _db, spend.WaitId, spend.ActionKey, spend.Kind, CapacityRedemptionPath.Start, ct,
+                    new CapacityRecoveryStore(_db), spend.WaitId, spend.ActionKey, spend.Kind, CapacityRedemptionPath.Start, ct,
                     consume: true,
                     receipt: CapacityConsumeReceipt.Admitted,
                     stampSessionId: accepted.Id,

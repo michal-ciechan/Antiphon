@@ -479,7 +479,7 @@ public sealed partial class ImpactedClassesSelectorTests
         "server/Application/Services/GitWorkspaceService.cs", "server/Application/Services/DelegationWorktreeService.cs",
         "server/Application/Services/DelegationWorkspaceResolver.cs", "server/Infrastructure/Git/OrchestratorWorkspaceFactGatherer.cs",
         "server/Application/Services/AgentTaskReplyService.cs", "server/Infrastructure/ExternalChanges/ChangeDetectionService.cs",
-        "src/Antiphon.Server.Git/**",
+        "src/Antiphon.Server.GitOperations/**",
     ];
 
     // Downgrade callers the notes name that still hold migration code. The explicit list keeps them selected after a
@@ -1479,7 +1479,7 @@ public sealed partial class ImpactedClassesSelectorTests
                 "Assembly_hook_is_local_to_the_mirror", "Mirror_holds_the_resilience_tests");
             AssertProjectOf(resilience, "StaleWorkingTranscriptWatchdogTests", "tests/Antiphon.Tests");
 
-            var git = await ProjectRowsAsync(root, merge, "src/Antiphon.Server.Git/ServerGitProcess.cs");
+            var git = await ProjectRowsAsync(root, merge, "src/Antiphon.Server.GitOperations/ServerGitProcess.cs");
             AssertProjectOf(git, "GitIndexLockTests", "tests/Antiphon.Server.Git.Tests");
             AssertMirrorAssemblyProject(root, merge, git, "tests/Antiphon.Server.Git.Tests", "ServerGitAssemblyTests",
                 "Declaring_assembly_is_Antiphon_Server_Git", "Project_does_not_reference_the_server",

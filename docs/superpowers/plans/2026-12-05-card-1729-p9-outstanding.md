@@ -39,48 +39,51 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 
 | File | Status |
 |---|---|
-| `server/Application/Interfaces/IReviewStore.cs` | open |
-| `server/Application/Review/Cache/ReviewModelCacheExplainer.cs` | open |
-| `server/Application/Review/Cache/ReviewModelCacheStore.cs` | open |
-| `server/Application/Review/DelegationReviewAgentRunner.cs` | open |
-| `server/Application/Review/Execution/ReviewDecideSteps.cs` | open |
-| `server/Application/Review/Execution/ReviewFixVerifySteps.cs` | open |
-| `server/Application/Review/Execution/ReviewGateSummary.cs` | open |
-| `server/Application/Review/Execution/ReviewIntakeSteps.cs` | open |
-| `server/Application/Review/Execution/ReviewReviewSteps.cs` | open |
-| `server/Application/Review/Execution/ReviewSelectionSteps.cs` | open |
-| `server/Application/Review/Execution/ReviewStateTemplate.cs` | open |
-| `server/Application/Review/Execution/ReviewSummaryRenderer.cs` | open |
-| `server/Application/Review/Execution/ReviewTemplateHistory.cs` | open |
-| `server/Application/Review/Execution/ReviewWalk.cs` | open |
-| `server/Application/Review/ReviewDemoSeeder.cs` | open |
-| `server/Application/Review/ReviewEvalService.cs` | open |
-| `server/Application/Review/ReviewFindingSync.cs` | open |
-| `server/Application/Review/ReviewIntakeResolutionService.cs` | open |
-| `server/Application/Review/ReviewModelCacheReadService.cs` | open |
+| `server/Application/Interfaces/IReviewStore.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Cache/ReviewModelCacheExplainer.cs` | done: 21dce1d76f (bottom z16) |
+| `server/Application/Review/Cache/ReviewModelCacheStore.cs` | done: 21dce1d76f (bottom z16) |
+| `server/Application/Review/DelegationReviewAgentRunner.cs` | done: 785ea92ddb (bottom z16) |
+| `server/Application/Review/Execution/ReviewDecideSteps.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewFixVerifySteps.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewGateSummary.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewIntakeSteps.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewReviewSteps.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewSelectionSteps.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewStateTemplate.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewSummaryRenderer.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewTemplateHistory.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewWalk.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/ReviewDemoSeeder.cs` | done: 1108056cb9 (bottom z16) |
+| `server/Application/Review/ReviewEffectiveConfigService.cs` | done: db7413afa3 (bottom z18) |
+| `server/Application/Review/ReviewEvalService.cs` | done: edfabab4c3 (bottom z17) |
+| `server/Application/Review/ReviewFinalPromptService.cs` | done: 868e029e76 (bottom z18) |
+| `server/Application/Review/ReviewFindingSync.cs` | done: a34623adb3 (bottom z16) |
+| `server/Application/Review/ReviewIntakeResolutionService.cs` | done: 9382bad8f0 (bottom z16) |
+| `server/Application/Review/ReviewModelCacheReadService.cs` | done: 21dce1d76f (bottom z16) |
+| `server/Application/Review/ReviewPromptChangeService.cs` | done: 1052f2d8c3 (bottom z18) |
 | `server/Application/Review/ReviewService.cs` | open |
-| `server/Application/Review/ReviewSignIn.cs` | open |
-| `server/Application/Review/ReviewTaskGateway.cs` | open |
-| `server/Application/Review/ReviewTriggerDispatcher.cs` | open |
-| `server/Application/Review/ReviewWorkflowExecutor.cs` | open |
-| `server/Application/Review/ReviewWorkflowService.cs` | open |
-| `server/Application/Review/ScheduledReviewRuns.cs` | open |
-| `server/Application/Services/AgedQueueRowExpiry.cs` | open |
-| `server/Application/Services/AgentBundleAttachments.cs` | open |
-| `server/Application/Services/AgentChannelService.cs` | open |
+| `server/Application/Review/ReviewSignIn.cs` | done: 6e2a178bf0 (bottom z15) |
+| `server/Application/Review/ReviewTaskGateway.cs` | done: ebd585fd7c (bottom z16) |
+| `server/Application/Review/ReviewTriggerDispatcher.cs` | n/a: EF removed by 479d6d3345 (bottom z16) |
+| `server/Application/Review/ReviewWorkflowExecutor.cs` | done: ce8b0f8b70 (bottom z17) |
+| `server/Application/Review/ReviewWorkflowService.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/ScheduledReviewRuns.cs` | done: a492674fb1 (bottom z15) |
+| `server/Application/Services/AgedQueueRowExpiry.cs` | done: dc80ef9fd6 (bottom z14) |
+| `server/Application/Services/AgentBundleAttachments.cs` | done: d0f39db2fd (bottom z15) |
+| `server/Application/Services/AgentChannelService.cs` | done: ae32ffce6c (bottom z14) |
 | `server/Application/Services/AgentControlService.cs` | open |
-| `server/Application/Services/AgentFilesService.cs` | open |
-| `server/Application/Services/AgentPinSnapshotLoader.cs` | open |
-| `server/Application/Services/AgentReviewCheckpointService.cs` | open |
+| `server/Application/Services/AgentFilesService.cs` | done: 91d1fa2a39 (bottom z18) |
+| `server/Application/Services/AgentPinSnapshotLoader.cs` | done: f7358e1706 (bottom z14) |
+| `server/Application/Services/AgentReviewCheckpointService.cs` | done: af87f50c23 (bottom z17) |
 | `server/Application/Services/AgentService.cs` | open |
-| `server/Application/Services/AgentSessionLaunchComposer.cs` | open |
-| `server/Application/Services/AgentSessionLaunchQueue.cs` | open |
+| `server/Application/Services/AgentSessionLaunchComposer.cs` | done: 49cc830551 (bottom z18) |
+| `server/Application/Services/AgentSessionLaunchQueue.cs` | done: c22b847c01 (bottom z18) |
 | `server/Application/Services/AgentSessionRuntime.cs` | open |
 | `server/Application/Services/AgentSessionRuntime.ReceiptReadiness.cs` | open |
 | `server/Application/Services/AgentSessionService.cs` | open |
 | `server/Application/Services/AgentSupervisorService.cs` | open |
-| `server/Application/Services/AgentTaskCardBinder.cs` | open |
-| `server/Application/Services/AgentTaskCheckService.cs` | open |
+| `server/Application/Services/AgentTaskCardBinder.cs` | done: 1fdefe5edb (bottom z14) |
+| `server/Application/Services/AgentTaskCheckService.cs` | done: e5c945d049 (bottom z15) |
 | `server/Application/Services/AgentTaskDispatcher.Admission.cs` | open |
 | `server/Application/Services/AgentTaskDispatcher.AdmissionFaults.cs` | open |
 | `server/Application/Services/AgentTaskDispatcher.BootStall.cs` | open |
@@ -89,38 +92,38 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/AgentTaskDispatcher.DesktopMemory.cs` | open |
 | `server/Application/Services/AgentTaskDispatcher.PermissionWait.cs` | open |
 | `server/Application/Services/AgentTaskDispatcher.PoolSupervision.cs` | open |
-| `server/Application/Services/AgentTaskInputService.cs` | open |
+| `server/Application/Services/AgentTaskInputService.cs` | done: 89a1776b98 (bottom z14) |
 | `server/Application/Services/AgentTaskLandService.cs` | open |
-| `server/Application/Services/AgentTaskLandSourceResolver.cs` | open |
-| `server/Application/Services/AgentTaskPipelineStatusService.cs` | open |
+| `server/Application/Services/AgentTaskLandSourceResolver.cs` | done: 4c3113b763 (bottom z15) |
+| `server/Application/Services/AgentTaskPipelineStatusService.cs` | done: 18432c50b9 (bottom z15) |
 | `server/Application/Services/AgentTaskReplyService.CeilingHold.cs` | open |
 | `server/Application/Services/AgentTaskReplyService.cs` | open |
 | `server/Application/Services/AgentTaskService.cs` | open |
-| `server/Application/Services/AgentTaskWorktreeBaseResolver.cs` | open |
-| `server/Application/Services/AgentTuiMetrics.cs` | open |
-| `server/Application/Services/ApiErrorStubText.cs` | open |
-| `server/Application/Services/AppHostWatchdogStateAttentionService.cs` | open |
-| `server/Application/Services/AttentionService.ChannelOutbound.cs` | open |
+| `server/Application/Services/AgentTaskWorktreeBaseResolver.cs` | done: 2ecf7c67fd (bottom z14) |
+| `server/Application/Services/AgentTuiMetrics.cs` | done: 6043688301 (bottom z13) |
+| `server/Application/Services/ApiErrorStubText.cs` | done: 9c06273589 (bottom z13) |
+| `server/Application/Services/AppHostWatchdogStateAttentionService.cs` | done: 22966031d9 (bottom z13) |
+| `server/Application/Services/AttentionService.ChannelOutbound.cs` | done: f20c1f90ab (bottom z13) |
 | `server/Application/Services/AttentionService.cs` | open |
-| `server/Application/Services/AttentionService.Leaks.cs` | open |
-| `server/Application/Services/AttentionService.Seats.cs` | open |
-| `server/Application/Services/AttentionService.Supervision.cs` | open |
-| `server/Application/Services/AttentionService.TaskInputs.cs` | open |
-| `server/Application/Services/AwayDigestNotifier.cs` | open |
-| `server/Application/Services/AwayDigestProjection.cs` | open |
-| `server/Application/Services/BlockedSeatEscalationNotifier.cs` | open |
-| `server/Application/Services/BlockedTaskNotifier.cs` | open |
-| `server/Application/Services/BootPromptDeliveryHistory.cs` | open |
+| `server/Application/Services/AttentionService.Leaks.cs` | done: f20c1f90ab (bottom z13) |
+| `server/Application/Services/AttentionService.Seats.cs` | done: f20c1f90ab (bottom z13) |
+| `server/Application/Services/AttentionService.Supervision.cs` | done: f20c1f90ab (bottom z13) |
+| `server/Application/Services/AttentionService.TaskInputs.cs` | done: f20c1f90ab (bottom z13) |
+| `server/Application/Services/AwayDigestNotifier.cs` | done: 45f66c6681 (bottom z13) |
+| `server/Application/Services/AwayDigestProjection.cs` | done: 66c6361e87 (bottom z13) |
+| `server/Application/Services/BlockedSeatEscalationNotifier.cs` | done: 01253bfca4 (bottom z13) |
+| `server/Application/Services/BlockedTaskNotifier.cs` | done: 7cef715ae2 (bottom z12) |
+| `server/Application/Services/BootPromptDeliveryHistory.cs` | done: 7cef715ae2 (bottom z12) |
 | `server/Application/Services/BootReplyWatch.cs` | done: b6c16412aa (top d48) |
-| `server/Application/Services/BootReplyWatchdogService.cs` | done: b6c16412aa (top d48) |
-| `server/Application/Services/CapacityEvidence.cs` | open |
-| `server/Application/Services/CapacityRecoveryService.cs` | open |
-| `server/Application/Services/CapacityRecoveryService.ObsoleteConsumers.cs` | open |
-| `server/Application/Services/CardCommentService.cs` | open |
-| `server/Application/Services/CardDiagnosisSweep.cs` | open |
-| `server/Application/Services/CardDoneArtifactRoots.cs` | open |
-| `server/Application/Services/CardLifecycleTransitions.cs` | open |
-| `server/Application/Services/CardReviewService.cs` | open |
+| `server/Application/Services/BootReplyWatchdogService.cs` | done: 107b962f6e (bottom z18) |
+| `server/Application/Services/CapacityEvidence.cs` | done: 7cef715ae2 (bottom z12) |
+| `server/Application/Services/CapacityRecoveryService.cs` | done: 7cef715ae2 (bottom z12) |
+| `server/Application/Services/CapacityRecoveryService.ObsoleteConsumers.cs` | done: 7cef715ae2 (bottom z12) |
+| `server/Application/Services/CardCommentService.cs` | done: 7cef715ae2 (bottom z12) |
+| `server/Application/Services/CardDiagnosisSweep.cs` | done: 7cef715ae2 (bottom z12) |
+| `server/Application/Services/CardDoneArtifactRoots.cs` | n/a (bottom z12) |
+| `server/Application/Services/CardLifecycleTransitions.cs` | done: 7cef715ae2 (bottom z12) |
+| `server/Application/Services/CardReviewService.cs` | done: 7cef715ae2 (bottom z12) |
 | `server/Application/Services/CardSiblingInspectionQueue.cs` | done: 18a340b580 (bottom z11) |
 | `server/Application/Services/CardSiblingInspectionService.cs` | done: 18a340b580 (bottom z11) |
 | `server/Application/Services/CardSiblingInventory.cs` | done: 18a340b580 (bottom z11) |

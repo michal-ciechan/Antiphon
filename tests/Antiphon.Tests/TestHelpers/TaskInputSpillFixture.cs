@@ -111,6 +111,7 @@ internal sealed class TaskInputSpillFixture : IAsyncDisposable
         services.AddSingleton<DelegationWorkspaceResolver>();
         services.AddScoped<AgentTaskService>();
         services.AddSingleton<AgentTaskReplyService>();
+        services.AddScoped<IAgentTaskInputStore, AgentTaskInputStore>();
         services.AddScoped<AgentTaskInputService>();
         var provider = services.BuildServiceProvider();
         return new TaskInputSpillFixture(schema, provider, serverRoot, runnerParent,

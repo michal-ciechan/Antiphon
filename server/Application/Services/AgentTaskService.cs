@@ -866,7 +866,7 @@ public sealed class AgentTaskService
         // still appended below, in the order it always was.
         var title = BuildTitle(request);
         var binding = await AgentTaskCardBinder.BindAsync(
-            _db,
+            new AgentTaskCardBinderStore(_db),
             request.Card,
             new AgentTaskCardBinder.Context(
                 request.Role,
@@ -3366,7 +3366,7 @@ public sealed class AgentTaskService
         if (stopSession)
             await StopDelegateAsync(task, ct);
         if (_capacityRecovery is not null)
-            await _capacityRecovery.SupersedeTaskWaitsOnAsync(_db, task.Id, "task-canceled", ct);
+            await _capacityRecovery.SupersedeTaskWaitsOnAsync(new CapacityRecoveryStore(_db), task.Id, "task-canceled", ct);
         await RemoveEphemeralAgentAsync(task, task.AgentId, ct);
 
         var now = UtcNow();
@@ -4289,7 +4289,7 @@ public sealed class AgentTaskService
             await StopDelegateAsync(task, ct);
         if (_capacityRecovery is not null)
             await _capacityRecovery.SupersedeTaskWaitsOnAsync(
-                _db, task.Id, $"requeued:{type}:attempt-{task.Attempt + 1}", ct);
+                new CapacityRecoveryStore(_db), task.Id, $"requeued:{type}:attempt-{task.Attempt + 1}", ct);
 
         // An exact parked continuation keeps the agent that published the checkout. A retry
         // and a historical release with no park row still retire an ephemeral delegate.
@@ -5277,7 +5277,7 @@ public sealed class AgentTaskService
             System.Text.Encoding.UTF8.GetBytes(
                 $"{requestedKind}:{alias}:{request.Role}:{request.Goal}")));
         var callerKind = caller.Task?.AgentKind ?? session.AgentKind;
-        await _capacityRecovery.EnsureWaitOnAsync(_db, new CapacityWaitRegistration
+        await _capacityRecovery.EnsureWaitOnAsync(new CapacityRecoveryStore(_db), new CapacityWaitRegistration
         {
             ConsumerKey = $"refusal:{sessionId:N}:{digest}",
             ConsumerKind = CapacityWaitConsumerKind.CreateRefusal,

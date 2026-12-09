@@ -243,7 +243,7 @@ public sealed class AppHostCommonTests
     [Test]
     public void Restart_exits_are_named_and_the_lock_clock_is_15_minutes()
     {
-        AppHost.LockMaxAgeMinutes.ShouldBe(15);
+        Antiphon.Nightly.AppHost.LockMaxAgeMinutes.ShouldBe(15);
         new[] { 0, 1, 3, 4, 5, 7 }.Select(AppHostProbes.ExitName).ToArray().ShouldBe(
             ["0=healthy", "1=timeout/build", "3=refused (already unstamped)", "4=DCP dependency timeout", "5=server build unverified", "7"]);
     }
@@ -273,6 +273,7 @@ public sealed class AppHostCommonTests
     {
         AppHostProbes.LoadedIdentity(new AppHostHttpAnswer(200, "{\"version\":\"" + AppHostWorld.Head + "\"}", null)).ShouldBe(new AppHostLoadedIdentity(true, AppHostWorld.Head, null));
         AppHostProbes.LoadedIdentity(new AppHostHttpAnswer(200, "{\"version\":\"unknown\"}", null)).ShouldBe(new AppHostLoadedIdentity(false, "unknown", "malformed"));
+        AppHostProbes.LoadedIdentity(new AppHostHttpAnswer(200, "{\"version\":" + new string('1', 40) + "}", null)).Ok.ShouldBeFalse();
         AppHostProbes.LoadedIdentity(new AppHostHttpAnswer(200, "not json", null)).Reason.ShouldBe("malformed");
         AppHostProbes.LoadedIdentity(new AppHostHttpAnswer(503, null, "down")).Reason.ShouldBe("unavailable");
         AppHostProbes.LoadedIdentity(null).Reason.ShouldBe("unavailable");

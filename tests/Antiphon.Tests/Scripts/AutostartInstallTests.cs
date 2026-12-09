@@ -11,8 +11,7 @@ namespace Antiphon.Tests.Scripts;
 /// The always-on installers: the install-autostart and install-cleanup-task commands (Antiphon.Nightly.AutostartInstall; unit 36
 /// of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md deleted scripts/install-autostart.ps1 and
 /// scripts/install-cleanup-task.ps1). In process on a mock file system with a recording Task Scheduler and docker: the same
-/// task names, the actions that run the CLI command through the hidden PowerShell host with no repository .ps1 (unit 61, N3:
-/// the arguments each kept launcher passed, the checkout path quoted or refused), a disabled task kept disabled, the triggers
+/// task names, the actions that run each command through the hidden PowerShell host, a disabled task kept disabled, the triggers
 /// and settings the cmdlets built, the -AppHostOnly / -NoWatchdog / -NoAppHost selection, uninstall, the PowerShell host
 /// choice and runbook G-1. No real task is registered (ScheduledTaskRegistryTests reads one disabled throwaway task back);
 /// AntiphonCliLauncherTests runs the registered actions against a checkout whose published CLI is cli-echo.
@@ -66,12 +65,15 @@ public sealed class AutostartInstallTests
 
         public string Checkout { get; }
 
-        // The checkout holds the compose file and, unless bare, the CLI entry (no launcher: the actions name none).
+        // The checkout holds the compose file and launchers. A bare fixture lacks the CLI entry.
         public World(bool entry = true, string checkout = Root)
         {
             Checkout = checkout;
             Files.AddFile(Path.Combine(checkout, "docker-compose.dev.yml"), new MockFileData("services:\n  postgres:\n    image: postgres\n  redpanda:\n    image: redpanda\n"));
             if (entry) Files.AddFile(Path.Combine(checkout, "scripts", "antiphon.cmd"), new MockFileData("@echo off"));
+            Files.AddFile(Path.Combine(checkout, "scripts", "autostart-apphost.ps1"), new MockFileData(""));
+            Files.AddFile(Path.Combine(checkout, "scripts", "watchdog-apphost.ps1"), new MockFileData(""));
+            Files.AddFile(Path.Combine(checkout, "scripts", "lib", "antiphon-cli.ps1"), new MockFileData(""));
             Files.AddFile(Pwsh7, new MockFileData(""));
         }
 
@@ -95,14 +97,39 @@ public sealed class AutostartInstallTests
         public ScheduledTaskDefinition Task(string name) => Tasks.Registered[name].ShouldNotBeNull(name);
     }
 
-    // The action every task runs: the hidden host runs <checkout>\scripts\antiphon.cmd <tail> and exits with its exit code (9: the
-    // entry never started). The path is a PowerShell single-quoted literal.
+    // The hidden host exits with the entry's exit code (9: the entry never started).
     private static string Cli(string tail, string checkout = Root) =>
-        "-NoProfile -NonInteractive -WindowStyle Hidden -Command \"& '" + Path.Combine(checkout, "scripts", "antiphon.cmd").Replace("'", "''") + "' " + tail
+        Entry("antiphon.cmd", " " + tail, checkout);
+
+    [Test]
+    [Arguments("autostart-apphost.ps1")]
+    [Arguments("watchdog-apphost.ps1")]
+    [Arguments("lib/antiphon-cli.ps1")]
+    public void Missing_selected_launcher_or_helper_preserves_existing_tasks(string missing)
+    {
+        var world = new World();
+        world.Install().ShouldBe(0);
+        var installed = world.Tasks.Registered.ToArray();
+        world.Tasks.Calls.Clear();
+        world.Docker.Clear();
+        var path = Path.Combine([Root, "scripts", ..missing.Split('/')]);
+        world.Files.RemoveFile(path);
+
+        world.Install().ShouldBe(1);
+
+        world.Error.ToString().ShouldContain("Missing " + path);
+        world.Tasks.Calls.ShouldBeEmpty();
+        world.Tasks.Registered.ToArray().ShouldBe(installed);
+        world.Docker.ShouldBeEmpty();
+    }
+
+    private static string Entry(string script, string tail = "", string checkout = Root) =>
+        (script.EndsWith(".ps1", StringComparison.Ordinal) ? "-ExecutionPolicy Bypass " : "")
+        + "-NoProfile -NonInteractive -WindowStyle Hidden -Command \"& '" + Path.Combine(checkout, "scripts", script).Replace("'", "''") + "'" + tail
         + "; if ($null -eq $LASTEXITCODE) { exit 9 }; exit $LASTEXITCODE\"";
 
     [Test]
-    public void Install_registers_the_four_tasks_running_the_cli_commands_with_no_launcher()
+    public void Install_registers_the_four_tasks_and_uses_native_launchers_for_apphost()
     {
         var world = new World();
         world.Install().ShouldBe(0, world.Out.ToString() + world.Error);
@@ -122,7 +149,7 @@ public sealed class AutostartInstallTests
         runner.Description.ShouldBe("Starts the Antiphon session-runner daemon (port 17204) at logon so agents can run.");
 
         var appHost = world.Task("Antiphon AppHost");
-        appHost.Action.ShouldBe(new ScheduledTaskAction(Pwsh7, Cli("autostart-apphost"), Root));
+        appHost.Action.ShouldBe(new ScheduledTaskAction(Pwsh7, Entry("autostart-apphost.ps1"), Root));
         appHost.Triggers.ShouldBe([new ScheduledTaskTrigger(ScheduledTaskTriggerKind.Logon, UserId: user, Delay: "PT1M")]);
         appHost.Settings.ShouldBe(new ScheduledTaskSettings(true, true, true, "PT1H", 2, "PT5M"));
 
@@ -133,16 +160,17 @@ public sealed class AutostartInstallTests
             new(ScheduledTaskTriggerKind.Once, StartBoundary: "2026-11-24T08:32:15Z", RepetitionInterval: "PT2M", RepetitionDuration: "P3650D"),
         ];
         var watchdog = world.Task("Antiphon AppHost Watchdog");
-        watchdog.Action.ShouldBe(new ScheduledTaskAction(Pwsh7, Cli("watchdog-apphost"), Root));
+        watchdog.Action.ShouldBe(new ScheduledTaskAction(Pwsh7, Entry("watchdog-apphost.ps1"), Root));
         watchdog.Triggers.ShouldBe(repeating);
         watchdog.Settings.ShouldBe(new ScheduledTaskSettings(true, true, true, "PT30M"));
-        watchdog.Description.ShouldContain("restarts it (the restart-apphost command, in process) if both stay down. Never touches the session-runner on 17204.");
+        watchdog.Description.ShouldContain("restarts AppHost after confirmed local failure. Never touches the session-runner on 17204.");
         var observer = world.Task("Antiphon AppHost Watchdog State Observer");
         observer.Action.ShouldBe(new ScheduledTaskAction(Pwsh7, Cli("apphost-watchdog-state-observer"), Root));
+        foreach (var batchTask in new[] { runner, observer })
+            batchTask.Action.Arguments.ShouldNotContain(".ps1", Case.Insensitive, batchTask.Name);
         foreach (var task in world.Tasks.Registered.Values)
         {
             task!.Enabled.ShouldBeTrue(task.Name);
-            task.Action.Arguments.ShouldNotContain(".ps1", Case.Insensitive, task.Name);
             task.Description.ShouldNotContain(".ps1", Case.Insensitive, task.Name);
         }
         observer.Triggers.ShouldBe(repeating);
@@ -150,7 +178,7 @@ public sealed class AutostartInstallTests
 
         world.Docker.Select(call => string.Join(" ", call.Arguments)).ShouldBe(["info", "compose -f " + Path.Combine(Root, "docker-compose.dev.yml") + " up -d"]);
         world.Out.ToString().ShouldContain("  PowerShell host for task: " + Pwsh7);
-        world.Out.ToString().ShouldContain("  Each task runs " + Path.Combine(Root, "scripts", "antiphon.cmd") + " <command>, hidden; the command's exit code is the task's.");
+        world.Out.ToString().ShouldContain("Tasks run the checkout's launchers hidden and return the command's exit code.");
         world.Out.ToString().ShouldContain("Remove auto-start later:                            scripts\\antiphon.cmd install-autostart --uninstall");
     }
 
@@ -168,7 +196,7 @@ public sealed class AutostartInstallTests
         world.Tasks.Calls.ShouldBe(["delete Antiphon AppHost", "register Antiphon AppHost", "delete Antiphon AppHost Watchdog", "register Antiphon AppHost Watchdog",
             "delete Antiphon AppHost Watchdog State Observer", "register Antiphon AppHost Watchdog State Observer"]);
         world.Task("Antiphon AppHost").Enabled.ShouldBeFalse();
-        world.Task("Antiphon AppHost").Action.ShouldBe(new ScheduledTaskAction(Pwsh7, Cli("autostart-apphost"), Root), "the new action, still disabled");
+        world.Task("Antiphon AppHost").Action.ShouldBe(new ScheduledTaskAction(Pwsh7, Entry("autostart-apphost.ps1"), Root), "the new action, still disabled");
         world.Task("Antiphon AppHost Watchdog").Enabled.ShouldBeFalse();
         world.Task("Antiphon AppHost Watchdog State Observer").Enabled.ShouldBeTrue();
         world.Task("Antiphon Session Runner").Enabled.ShouldBeTrue();
@@ -225,9 +253,13 @@ public sealed class AutostartInstallTests
     public void Installer_keeps_observer_when_NoWatchdog_and_skips_it_only_for_NoAppHost()
     {
         var noWatchdog = new World();
+        noWatchdog.Files.RemoveFile(Path.Combine(Root, "scripts", "watchdog-apphost.ps1"));
         noWatchdog.Install("--no-watchdog").ShouldBe(0);
         noWatchdog.Tasks.Registered.Keys.ShouldBe(["Antiphon Session Runner", "Antiphon AppHost", "Antiphon AppHost Watchdog State Observer"], ignoreOrder: true);
         var noAppHost = new World();
+        noAppHost.Files.RemoveFile(Path.Combine(Root, "scripts", "autostart-apphost.ps1"));
+        noAppHost.Files.RemoveFile(Path.Combine(Root, "scripts", "watchdog-apphost.ps1"));
+        noAppHost.Files.RemoveFile(Path.Combine(Root, "scripts", "lib", "antiphon-cli.ps1"));
         noAppHost.Install("--no-apphost").ShouldBe(0);
         noAppHost.Tasks.Registered.Keys.ShouldBe(["Antiphon Session Runner"]);
         noAppHost.Out.ToString().ShouldContain(@"Start the app by hand with:  scripts\antiphon.cmd dev-aspire");

@@ -204,7 +204,7 @@ public sealed partial class AgentTaskDispatcher
             await _tasks.RemoveEphemeralAgentAsync(current, current.AgentId, ct);
             await _db.SaveChangesAsync(ct);
             if (reservation is not null && _capacityRecovery is not null)
-                await _capacityRecovery.ReleaseClaimReservationOnAsync(_db, taskId, current.AgentKind,
+                await _capacityRecovery.ReleaseClaimReservationOnAsync(new CapacityRecoveryStore(_db), taskId, current.AgentKind,
                     "claim-consume-failed", ct, reservation);
             await transaction.CommitAsync(ct);
         }

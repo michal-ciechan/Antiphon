@@ -106,6 +106,31 @@ public static class ByoaRequest
         return null;
     }
 
+    /// <summary>
+    /// GitHub #208: the access token an authenticating gateway forwarded with the browser's request (Envoy's
+    /// forward-access-token option): the one <c>Authorization: Bearer</c> value that is not a <c>byoa_</c> key; null
+    /// without one, or with several. Callers must never log it.
+    /// </summary>
+    public static string? ForwardedAccessToken(HttpRequest request)
+    {
+        string? found = null;
+        foreach (var value in request.Headers.Authorization)
+        {
+            var text = value?.Trim();
+            if (string.IsNullOrEmpty(text) || text.Length <= BearerScheme.Length
+                || !text.StartsWith(BearerScheme, StringComparison.OrdinalIgnoreCase) || !char.IsWhiteSpace(text[BearerScheme.Length]))
+                continue;
+            var token = text[BearerScheme.Length..].Trim();
+            if (token.Length == 0 || token.StartsWith(ByoaKeyFormat.KeyPrefix, StringComparison.Ordinal))
+                continue;
+            if (found is not null)
+                return null;
+            found = token;
+        }
+
+        return found;
+    }
+
     private static bool IsTokenChar(char c) => char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c);
 
     /// <summary>The authenticated key, or null when the request carried none.</summary>

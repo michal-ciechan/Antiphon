@@ -49,12 +49,65 @@ public partial class AppDbContext
 
     public DbSet<ReviewEvalImport> ReviewEvalImports => Set<ReviewEvalImport>();
 
+    /// <summary>GitHub #190: learn signals (classified replies and their corrections), the input of the learn loop (#189).</summary>
+    public DbSet<ReviewLearnSignal> ReviewLearnSignals => Set<ReviewLearnSignal>();
+
     /// <summary>GitHub #181: prompt change requests, their proposals and pull requests.</summary>
     public DbSet<ReviewPromptChangeRequest> ReviewPromptChangeRequests => Set<ReviewPromptChangeRequest>();
+
+    /// <summary>GitHub #191: learn proposals: check and prompt changes made from learn signals, by layer, with provenance and pull requests.</summary>
+    public DbSet<ReviewLearnProposal> ReviewLearnProposals => Set<ReviewLearnProposal>();
 
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
         ConfigureReviewTriggerModel(model);
+        model.Entity<ReviewLearnProposal>(e =>
+        {
+            e.ToTable("ReviewLearnProposals");
+            e.HasKey(p => p.Id);
+            e.Property(p => p.Trigger).HasMaxLength(16);
+            e.Property(p => p.Status).HasMaxLength(16);
+            e.Property(p => p.Kind).HasMaxLength(32);
+            e.Property(p => p.Host).HasConversion<string>().HasMaxLength(16);
+            e.Property(p => p.Repo).HasMaxLength(256);
+            e.Property(p => p.Team).HasMaxLength(200);
+            e.Property(p => p.CheckId).HasMaxLength(100);
+            e.Property(p => p.PathGlob).HasMaxLength(1000);
+            e.Property(p => p.LayerKind).HasMaxLength(16);
+            e.Property(p => p.TargetLayer).HasMaxLength(16);
+            e.Property(p => p.AutoMergeBlock).HasMaxLength(1000);
+            e.Property(p => p.Layer).HasMaxLength(300);
+            e.Property(p => p.LayerRepo).HasMaxLength(256);
+            e.Property(p => p.FilePath).HasMaxLength(500);
+            e.Property(p => p.Target).HasMaxLength(200);
+            e.Property(p => p.Anchor).HasMaxLength(64);
+            e.Property(p => p.NormalizedKey).HasMaxLength(500);
+            e.Property(p => p.Summary).HasMaxLength(1000);
+            e.Property(p => p.Why).HasMaxLength(4000);
+            e.Property(p => p.Change).HasMaxLength(4000);
+            e.Property(p => p.Guard).HasMaxLength(500);
+            e.Property(p => p.Problem).HasMaxLength(2000);
+            e.Property(p => p.ProvenanceJson).HasColumnType("jsonb");
+            e.Property(p => p.Chain).HasMaxLength(100);
+            e.Property(p => p.Model).HasMaxLength(200);
+            e.Property(p => p.PromptVersion).HasMaxLength(64);
+            e.Property(p => p.CostUsd).HasPrecision(18, 6);
+            e.Property(p => p.EvalResult).HasMaxLength(4000);
+            e.Property(p => p.EvalSuite).HasMaxLength(64);
+            e.Property(p => p.EvalBaselineId).HasMaxLength(16);
+            e.Property(p => p.EvalCandidateId).HasMaxLength(16);
+            e.Property(p => p.EvalVariant).HasMaxLength(64);
+            e.Property(p => p.EvalEstimateUsd).HasPrecision(18, 6);
+            e.Property(p => p.EvalCostUsd).HasPrecision(18, 6);
+            e.Property(p => p.EvalJson).HasColumnType("jsonb");
+            e.HasIndex(p => new { p.Status, p.EvalStartedAt });
+            e.Property(p => p.PullRequestUrl).HasMaxLength(500);
+            e.Property(p => p.Branch).HasMaxLength(200);
+            e.Property(p => p.RequestedBy).HasMaxLength(200);
+            e.HasIndex(p => new { p.Repo, p.CreatedAt });
+            e.HasIndex(p => new { p.NormalizedKey, p.LayerKind });
+            e.HasIndex(p => p.LearnRunId);
+        });
         model.Entity<ReviewEvalVariant>(e =>
         {
             e.ToTable("ReviewEvalVariants");
@@ -106,6 +159,8 @@ public partial class AppDbContext
             e.Property(i => i.Source).HasMaxLength(200);
             e.Property(i => i.SourceEvalId).HasMaxLength(64);
             e.Property(i => i.BundleJson).HasColumnType("jsonb");
+            // GitHub #206: the case files the import was graded against.
+            e.Property(i => i.CaseSnapshotsJson).HasColumnType("jsonb");
             e.Property(i => i.CostUsd).HasPrecision(18, 6);
             e.Property(i => i.ImportedBy).HasMaxLength(200);
             e.HasIndex(i => i.EvalId).IsUnique();
@@ -222,6 +277,11 @@ public partial class AppDbContext
             e.Property(p => p.Actor).HasMaxLength(200);
             e.Property(p => p.Note).HasMaxLength(2000);
             e.Property(p => p.DraftOrigin).HasMaxLength(16);
+            e.Property(p => p.MergeMethod).HasMaxLength(32);
+            e.Property(p => p.MergeModel).HasMaxLength(200);
+            e.Property(p => p.OldHash).HasMaxLength(64);
+            e.Property(p => p.NewHash).HasMaxLength(64);
+            e.Property(p => p.PullRequestUrl).HasMaxLength(500);
             e.HasIndex(p => new { p.SourceName, p.At });
         });
 
@@ -276,6 +336,9 @@ public partial class AppDbContext
             e.Property(r => r.EvalCase).HasMaxLength(64);
             e.Property(r => r.EvalVariant).HasMaxLength(64);
             e.Property(r => r.RunOverrides).HasColumnType("jsonb");
+            // GitHub #206: the eval case's text as the eval started, and its hash.
+            e.Property(r => r.EvalCaseSnapshot).HasColumnType("text");
+            e.Property(r => r.EvalCaseHash).HasMaxLength(64);
             // GitHub #174: the layer bundles the run read.
             e.Property(r => r.ConfigBundles).HasColumnType("jsonb");
             e.HasIndex(r => r.EvalId);
@@ -307,6 +370,7 @@ public partial class AppDbContext
             e.Property(n => n.CostUsd).HasPrecision(18, 6);
             e.Property(n => n.CostBasis).HasMaxLength(32);
             e.Property(n => n.CostSource).HasMaxLength(16);
+            e.Property(n => n.CostTable).HasMaxLength(64);
             e.Property(n => n.CredentialProfile).HasMaxLength(64);
             e.Property(n => n.CredentialFingerprint).HasMaxLength(256);
             e.Property(n => n.CliName).HasMaxLength(64);
@@ -408,7 +472,38 @@ public partial class AppDbContext
             e.Property(ev => ev.SyncState).HasConversion<string>().HasMaxLength(32);
             e.Property(ev => ev.ActorLogin).HasMaxLength(200);
             e.Property(ev => ev.ActorDisplayName).HasMaxLength(200);
+            // GitHub #190: the reply classification.
+            e.Property(ev => ev.Intent).HasConversion<string>().HasMaxLength(32);
+            e.Property(ev => ev.IntentSource).HasMaxLength(32);
+            e.Property(ev => ev.Instruction).HasMaxLength(4000);
+            e.Property(ev => ev.InstructionScope).HasConversion<string>().HasMaxLength(32);
+            e.Property(ev => ev.InstructionPath).HasMaxLength(1000);
             e.HasIndex(ev => new { ev.FindingId, ev.CreatedAt });
+        });
+
+        model.Entity<ReviewLearnSignal>(e =>
+        {
+            e.ToTable("ReviewLearnSignals");
+            e.HasKey(s => s.Id);
+            e.Property(s => s.Kind).HasMaxLength(32);
+            e.Property(s => s.FindingKey).HasMaxLength(32);
+            e.Property(s => s.Repo).HasMaxLength(256);
+            e.Property(s => s.CheckId).HasMaxLength(100);
+            e.Property(s => s.Outcome).HasConversion<string>().HasMaxLength(32);
+            e.Property(s => s.Instruction).HasMaxLength(4000);
+            e.Property(s => s.Scope).HasConversion<string>().HasMaxLength(32);
+            e.Property(s => s.ScopePath).HasMaxLength(1000);
+            e.Property(s => s.SourceUrl).HasMaxLength(2000);
+            e.Property(s => s.SourceCommentId).HasMaxLength(100);
+            e.Property(s => s.ActorLogin).HasMaxLength(200);
+            e.Property(s => s.Classifier).HasMaxLength(32);
+            e.Property(s => s.Chain).HasMaxLength(100);
+            e.Property(s => s.Provider).HasMaxLength(100);
+            e.Property(s => s.Model).HasMaxLength(200);
+            e.HasOne<ReviewRun>().WithMany().HasForeignKey(s => s.RunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(s => new { s.FindingId, s.CreatedAt });
+            e.HasIndex(s => new { s.Repo, s.CreatedAt });
+            e.HasIndex(s => s.RunId);
         });
 
         model.Entity<ReviewGate>(e =>

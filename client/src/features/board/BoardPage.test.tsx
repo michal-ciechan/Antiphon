@@ -312,6 +312,110 @@ describe('search and filters', () => {
   })
 })
 
+describe('board search across boards', () => {
+  const otherBoardCard = card({
+    id: 'card-2339',
+    identifier: 'CARD-2339',
+    boardId: 'board-2',
+    status: 'Done',
+    title: 'Board search by issue number',
+    archivedAt: '2026-02-01T00:00:00Z',
+    externalIssue: {
+      trackerKind: 'GitHubIssues',
+      key: '#183',
+      url: 'https://github.com/michal-ciechan/Antiphon/issues/183',
+      author: 'owner',
+    },
+  })
+
+  function searchHandlers(searches: URLSearchParams[]) {
+    // MSW tries handlers in array order, so the two-board list goes before boardHandlers' one.
+    return [
+      http.get('/api/boards', () => HttpResponse.json([
+        boardSummary(),
+        boardSummary({ id: 'board-2', name: 'Archive', projectName: 'Project Two' }),
+      ])),
+      ...boardHandlers(),
+      http.get('/api/boards/board-2', () => HttpResponse.json({ ...board, id: 'board-2', name: 'Archive', columns: [] })),
+      http.get('/api/cards/search', ({ request }) => {
+        searches.push(new URL(request.url).searchParams)
+        return HttpResponse.json({ cards: [otherBoardCard], total: 1, truncated: false, nextPageToken: null })
+      }),
+    ]
+  }
+
+  it('lists server hits under the box with identifier, GitHub number, title, board and status', async () => {
+    const searches: URLSearchParams[] = []
+    server.use(...searchHandlers(searches))
+    renderBoardRoute('/boards/board-1?archived=1')
+
+    await userEvent.type(await screen.findByLabelText('Search cards'), 'GH-183')
+
+    const results = await screen.findByRole('listbox', { name: 'Card search results' })
+    const hit = await within(results).findByRole('option')
+    expect(hit).toHaveTextContent('#2339')
+    expect(hit).toHaveTextContent('GH #183')
+    expect(hit).toHaveTextContent('Board search by issue number')
+    expect(hit).toHaveTextContent('Project Two / Archive')
+    expect(hit).toHaveTextContent('Done')
+    expect(hit).toHaveTextContent('archived')
+    // Debounced (fewer requests than keystrokes), ending on the settled query with the archived opt-in.
+    expect(searches.length).toBeLessThan('GH-183'.length)
+    expect(searches.at(-1)?.get('q')).toBe('GH-183')
+    expect(searches.every((params) => params.get('includeArchived') === 'true')).toBe(true)
+  })
+
+  it('opens a hit on another board by click, carrying the archived opt-in', async () => {
+    server.use(...searchHandlers([]))
+    renderBoardRoute('/boards/board-1')
+
+    await userEvent.type(await screen.findByLabelText('Search cards'), '#183')
+    await userEvent.click(await screen.findByRole('option'))
+
+    await waitFor(() => expect(window.location.pathname).toBe('/boards/board-2'))
+    const params = new URLSearchParams(window.location.search)
+    expect(params.get('card')).toBe('card-2339')
+    expect(params.get('archived')).toBe('1')
+  })
+
+  it('opens the exact single hit on Enter', async () => {
+    server.use(...searchHandlers([]))
+    renderBoardRoute('/boards/board-1')
+
+    await userEvent.type(await screen.findByLabelText('Search cards'), 'GH-183')
+    await screen.findByRole('option')
+    await userEvent.keyboard('{Enter}')
+
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('card')).toBe('card-2339'))
+  })
+
+  it('opens a card on this board in place on Enter without waiting for the server', async () => {
+    server.use(...boardHandlers())
+    renderBoardRoute('/boards/board-1')
+
+    await userEvent.type(await screen.findByLabelText('Search cards'), 'CARD-0003{Enter}')
+
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('card')).toBe('card-3'))
+    expect(window.location.pathname).toBe('/boards/board-1')
+  })
+
+  it('focuses the search box on "/" unless the user is typing in a field', async () => {
+    server.use(...boardHandlers())
+    renderBoardRoute('/boards/board-1')
+    const search = await screen.findByLabelText('Search cards')
+    expect(search).not.toHaveFocus()
+
+    await userEvent.keyboard('/')
+    expect(search).toHaveFocus()
+    expect(search).toHaveValue('')
+
+    const other = screen.getAllByLabelText('Filter by label').find((element) => element.tagName === 'INPUT')!
+    other.focus()
+    await userEvent.keyboard('/')
+    expect(search).not.toHaveFocus()
+  })
+})
+
 describe('moving a card', () => {
   it('submits the move with its reason and concurrency token, optimistically', async () => {
     const patchSpy = vi.fn()

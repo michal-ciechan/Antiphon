@@ -318,6 +318,35 @@ Linux because their fixture requires Windows ConPTY/native FakeGrok. These count
 describe the required roster, not an execution receipt. Linux results do not discharge
 any Windows obligation; there is no cross-host receipt merger or new profile.
 
+**Linux workspace slot layout and custody (CARD-2368)** is an owner-run companion to Windows
+Full, required from the first rc carrying CARD-2368. Windows Full excludes the native classes it
+needs, so a Windows skip earns no credit. For each candidate tip the rc owner dispatches the Linux
+worktree task lane with `--platform Linux --start-ref <full rc SHA>` (no `--runner`; re-read runner
+defaults and availability first), requires the started HEAD to equal that SHA and a clean worktree
+before and after, and records the receipts before accepting, tagging, promoting or rolling out the
+tip. The rows, each from fresh TRX with strict source proof, zero failed, skipped or missing cases
+and the image-installed holder observer at `/usr/local/lib/antiphon-workspace-holder-probe`:
+
+- One Antiphon.Tests checkpoint build: `/*/*/C2368CheckpointSlotLayoutTests/C2368_CheckpointOutputReleasesAndReusesSlot`,
+  `/*/*/C2368CheckpointSlotLayoutTests/C2368_FallbackProjectPathReleasesAndReusesSlot`, one TRX each for
+  `C2368_ReferenceFolderIsOnLinuxCommandLine`, `C2368_GlobalReferenceFolderReachesSdk` and
+  `C2368_WarmProjectPathIsSafe`, and the guarded MVC smoke `/*/*/HealthEndpointTests/C495_VersionAdvertisesLandV2`
+  on the same build (`--no-build`).
+- The leased fallback evaluation on the candidate Git project: `scripts/antiphon build-slot --label c2368-rc-layout --
+  dotnet msbuild src/Antiphon.Server.GitOperations/Antiphon.Server.GitOperations.csproj -nologo
+  -p:UseArtifactsOutput=true -p:ArtifactsPath=<fresh owned output>/artifacts
+  -getProperty:BaseIntermediateOutputPath,ArtifactsProjectName,AssemblyName,RootNamespace,PackageId`, expecting
+  `artifacts/obj/Antiphon.Server.GitOperations/` and `Antiphon.Server.Git` for the other three.
+- One SessionRunner.Tests build: `/*/*/(C0824WorkspaceSlotResetTests*)|(C0824WorkspaceSlotRehomeTests*)/*`
+  (54 results on the first candidate: 22 Reset, 32 Rehome), then one TRX each for
+  `C0824WorkspaceSlotCustodyTests/C0824_UnpushedTipQuarantines`,
+  `C0824WorkspaceSlotCustodyTests/C0824_UnpushedReflogOnlyCommitQuarantines` and
+  `C0824WorkspaceSlotProcessScanTests/C0824_CwdHolderDefersThenQuarantines`.
+
+The first complete companion is 63 executed and passed. A receipt on an older or rebased SHA, a
+skipped platform row or a missing roster entry has no credit. Rosters, oracles and costs:
+[the CARD-2368 plan](superpowers/plans/2026-12-08-card-2368-checkpoint-output-layout-plan.md#native-linux-rc-companion-and-rollout).
+
 The three Linux-native SessionRunner classes `UnixPtyArgvAdmissionTests` (15 cases,
 CARD-0863), `AgentPinPublicationTests` (6) and `AgentPinWorkspaceStoreTests` (3,
 both CARD-0262) have Windows-only RC exclusions. All 24 cases remain required on
@@ -648,13 +677,30 @@ the deprecated configuration aliases, run in that release and are deleted in the
 
 | Conversion | Where it runs | Why it is not an EF migration | Card |
 |---|---|---|---|
-| `AgentTuiSecretMigrator` (`server/Application/Services/AgentTuiSecretMigrator.cs`) converts the TUI secrets of profiles in `ManagedEnvironment` mode into global API keys | Server startup (`server/Program.cs`), on every start | It decrypts and re-encrypts with the application's DataProtection keys, which a migration cannot reach | CARD-0114 |
+| `AgentTuiSecretMigrator` (`server/Application/Services/AgentTuiSecretMigrator.cs`) converts the TUI secrets of profiles in `ManagedEnvironment` mode into global API keys | Server startup (`server/Program.cs`), after database seeding on every start | It decrypts and re-encrypts with the application's DataProtection keys, which a migration cannot reach | CARD-0114, CARD-2243 |
 | `AgentTuiProfileImporter`'s agent backfill (`BackfillAgentsAsync` in `server/Application/Services/AgentTuiProfileImporter.cs`) gives agents created before TUI profiles (`TuiProfileId` null) the installation default profile and maps their legacy model level. The profile import itself stays: it is first-run setup for fresh installs | Server startup (`server/Program.cs`), on every start when `ImportProfilesOnStartup` is set | The default profile and the legacy model mapping come from configuration and the runner catalog, which a migration cannot read | feature 011 |
 | `DataProtectionSettingsBinder` (`server/Application/Settings/DataProtectionSettings.cs`) reads the deprecated configuration keys `AgentTui:KeyRingPath` and `AgentTui:KeyProtection:*` (env `AgentTui__KeyRingPath`, `AgentTui__KeyProtection__*`) as aliases of `DataProtection:KeyRingPath` and `DataProtection:KeyProtection:*`. Removing it retires the old keys; a machine still setting them must switch to the `DataProtection` names first | Server startup (`AddAntiphonCore` in `server/Composition/AntiphonComposition.cs`), on every start; each old key in use logs one warning | It is a configuration rename, not data: the values live in host env files and `appsettings.*.json` the repo does not own (docs/agent-credentials.md, Key ring settings) | operator steer 2026-12-01 |
 | `RunnerDefaultSettingsService`'s legacy import (`EnsureInitializedAsync` in `server/Application/Services/RunnerDefaultSettingsService.cs`) copies the legacy `Delegation:DefaultRunnerId` key into runner-default revision 1. Removing it also retires the key; fresh installs start with no global default | Lazily, on first use, once per database | The value lives in configuration, not in the database | CARD-0710 |
 
 Add an entry here when a new one-time conversion needs the running application, and
 delete the code and its entry when the next major is cut.
+
+### Activating legacy TUI secret conversion
+
+The server restart activates the conversion using the installation's Data Protection
+ring. This change adds no EF migration. Before first activating on a database with
+pending profiles, pause ordinary writes, stop the previous server writer, and take a
+coordinated protected snapshot of the database and its ring. Start one server writer
+on the new build. Verify the expected SHA at `/api/version`, `/health`, the pending
+count at `/metrics/agent-tui`, and the bounded startup conversion and refusal records.
+Resolve pending profiles before retiring the legacy stores in the next major.
+
+During the write pause, rolling back requires stopping the new writer and restoring
+the matching pre-conversion database and key-ring snapshots before starting the previous
+binary. The previous binary cannot resolve global-qualified references. After ordinary
+writes resume, prefer roll-forward repair. A later rollback requires the deployment owner's
+recovery procedure to preserve and reconcile intervening writes before restoring a snapshot.
+See [key custody](agent-credentials.md#5-key-custody).
 
 ## Cutting, testing and publishing a candidate
 
@@ -848,6 +894,16 @@ harness, and it blocks qualification and release until it is repaired on the bra
 that owns that code. There is no
 baseline-red waiver, retry loop or exclusion created solely to get past a failure. Linux
 coverage stays owned by CARD-0590 / CARD-0605.
+
+### Cross-SHA warm parity witness (CARD-2378)
+
+The CARD-2378 cross-SHA warm parity witness is a test only for now:
+`CheckpointCrossShaParityTests.C2378_Warm_candidate_agrees_with_the_fresh_oracle` in
+`tests/Antiphon.Tests.Checkpoints`. No CI job runs it as an rc companion and no CI parity status
+is published. It is not a release prerequisite and does not change Windows Full coverage or
+publication authority, and no lane earns warm-adoption credit from it yet. The publication gate
+is deferred to a follow-up card (follow-up: bind producer-side TRX and report.json digests in the
+checkpoint step, then verify those exact bytes).
 
 ## Registration (operator-run, S5/S6)
 

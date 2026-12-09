@@ -112,6 +112,60 @@ describe('FinalPromptsPanel', () => {
     expect(confirmed).toEqual({})
   })
 
+  it('lists a model-cache hit with the run its prompt came from, and a System One decision as labelled readable fields', async () => {
+    const origin = '11111111-2222-3333-4444-555555555555'
+    const view = prompts()
+    view.prompts = [
+      {
+        key: 'categorise',
+        nodeId: 'categorise',
+        source: 'cache-hit',
+        dialect: 'system-one',
+        checkIds: [],
+        tokens: 12,
+        hash: 'b'.repeat(64),
+        matchesRequest: true,
+        otherCalls: [],
+        problems: [`Cache hit (#118, key abc): no call was made; this is the prompt of the call that first made the answer, in run ${origin}.`],
+        cacheOrigin: { key: 'abc', promptFrom: 'origin-call', runId: origin, nodeId: 'categorise', callId: '99999999-0000-0000-0000-000000000000' },
+        parts: [
+          {
+            part: 'state',
+            text: "Title: Use `Math.Round` + don't round twice\n",
+            cacheBreakpoint: false,
+            tokens: 10,
+            requestPath: '/state',
+            sections: [{ text: "Title: Use `Math.Round` + don't round twice\n", kind: 'template-variable', source: 'categorise state template (repo)', patchedBy: [], tokens: 10 }],
+          },
+          {
+            part: 'question',
+            name: 'change_kind',
+            text: 'What kind of change is this?',
+            cacheBreakpoint: false,
+            tokens: 7,
+            requestPath: '/questions/change_kind/instructions',
+            sections: [{ text: 'What kind of change is this?', kind: 'built-in', source: 'categorise question change_kind (choice)', patchedBy: [], tokens: 7 }],
+          },
+        ],
+      },
+      { key: 'verify', nodeId: 'verify', source: 'cache-hit', checkIds: [], tokens: 0, hash: '', otherCalls: [], problems: ['Cache hit: the entry is no longer stored.'], cacheOrigin: { key: 'def', promptFrom: 'none' }, parts: [] },
+    ]
+    server.use(http.get(`/api/review-runs/${run.id}/prompts`, () => HttpResponse.json(view)))
+    renderWithProviders(<FinalPromptsPanel run={run} />)
+
+    const prompt = await screen.findByTestId('final-prompt-categorise')
+    expect(within(prompt).getByTestId('cache-origin')).toHaveTextContent('prompt from run 11111111')
+    expect(within(prompt).getByRole('link', { name: '11111111' })).toHaveAttribute('href', `/reviews/${origin}`)
+    expect(within(prompt).getByText("Title: Use `Math.Round` + don't round twice")).toHaveAttribute('data-kind', 'template-variable')
+    expect(within(within(prompt).getByTestId('final-part-question-change_kind')).getByText('question: change_kind')).toBeInTheDocument()
+    expect(within(prompt).getByText('/questions/change_kind/instructions')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByText('verify'))
+    const gone = await screen.findByTestId('final-prompt-verify')
+    expect(within(gone).getByTestId('cache-origin')).toHaveTextContent('prompt from an unknown or unreadable run')
+    expect(within(gone).getByText('No prompt text could be read for this execution.')).toBeInTheDocument()
+  })
+
   it('shows a change on a locked section as refused, naming the guard', async () => {
     server.use(
       http.get(`/api/review-runs/${run.id}/prompts`, () => HttpResponse.json(prompts())),

@@ -49,6 +49,13 @@ public sealed record ReviewRunOverrides
     public string? ReviewerTransport { get; init; }
 
     /// <summary>
+    /// GitHub #173 follow-up: the <c>api</c> reviewers' tool-loop mode for this run (<c>off</c>: single shot, <c>plan</c>: the tool loop
+    /// when the context plan says the pack is insufficient, <c>on</c>: every call), over <c>Review:Agents:Api:ToolLoop</c>, so an eval can
+    /// repeat the CLI, API single-shot and API tool-loop A/B.
+    /// </summary>
+    public string? ReviewerToolLoop { get; init; }
+
+    /// <summary>
     /// GitHub #174: candidate layer bundles for this run: an org, team or facet layer read from another ref, commit, repo or folder,
     /// so an eval compares a layer change with the current layer before it is merged.
     /// </summary>
@@ -57,9 +64,24 @@ public sealed record ReviewRunOverrides
     /// <summary>GitHub #175: the team and facets this run's layers use, over what Antiphon picks (the run request's own win over these).</summary>
     public Layers.ReviewLayerSelection? LayerSelection { get; init; }
 
+    /// <summary>
+    /// GitHub #192: candidate files written into this run's layers as if merged (a learn proposal's patch, its A/B candidate), at intake and
+    /// whenever the run reads its bundles again.
+    /// </summary>
+    public IReadOnlyList<Layers.ReviewLayerFileOverride>? Files { get; init; }
+
+    /// <summary>
+    /// GitHub #210: check ids a dry run (<c>POST /api/review-runs</c> with <c>dryRun: true</c> and <c>enableChecks</c>) force-enables:
+    /// each is <c>active</c> for this run whatever its status (shadow, candidate, retired), so one PR can try a check without editing a
+    /// layer. Selection still applies its triggers and its <c>applies</c> question, as for any active check.
+    /// </summary>
+    public IReadOnlyList<string>? EnableChecks { get; init; }
+
     public bool IsEmpty => string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
         && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false } && string.IsNullOrWhiteSpace(ContextPlanMode)
-        && string.IsNullOrWhiteSpace(ReviewerTransport) && Bundles is not { Count: > 0 } && LayerSelection is not { IsEmpty: false };
+        && string.IsNullOrWhiteSpace(ReviewerTransport) && string.IsNullOrWhiteSpace(ReviewerToolLoop) && Bundles is not { Count: > 0 }
+        && LayerSelection is not { IsEmpty: false }
+        && Files is not { Count: > 0 } && EnableChecks is not { Count: > 0 };
 
     public string ToJson() => JsonSerializer.Serialize(this, ReviewWalk.Json);
 
@@ -88,6 +110,7 @@ public sealed record ReviewRunOverrides
     /// </summary>
     public ReviewCheckSet Apply(ReviewCheckSet set, Layers.ReviewGuardSet? guards = null)
     {
+        set = Enable(set);
         if (CheckIds is not { Count: > 0 } ids)
             return string.IsNullOrWhiteSpace(ChecksFolder) ? set : set with { Sources = $"{set.Sources}; run checks folder" };
         var wanted = ids.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim())
@@ -105,6 +128,32 @@ public sealed record ReviewRunOverrides
             $"{set.Sources}; run check set {kept.Count} of {set.Checks.Count}", problems) { Guards = [.. set.Guards, .. decisions] };
     }
 
+    /// <summary>
+    /// GitHub #210: the check set with each of <see cref="EnableChecks"/> made <c>active</c> for this run (named in the set's sources); an
+    /// id the catalogue lacks is reported as a problem.
+    /// </summary>
+    internal ReviewCheckSet Enable(ReviewCheckSet set)
+    {
+        if (EnableChecks is not { Count: > 0 } enable)
+            return set;
+        var wanted = enable.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var enabled = new List<string>();
+        var checks = set.Checks.Select(c =>
+        {
+            if (!wanted.Contains(c.Id, StringComparer.OrdinalIgnoreCase))
+                return c;
+            enabled.Add(c.IsActive ? c.Id : $"{c.Id} (was {c.Status})");
+            return c.IsActive ? c : c with { Status = "active" };
+        }).ToList();
+        var missing = wanted.Where(id => !set.Checks.Any(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase))).ToList();
+        return set with
+        {
+            Checks = checks,
+            Sources = enabled.Count == 0 ? set.Sources : $"{set.Sources}; run enables {string.Join(", ", enabled)}",
+            Problems = missing.Count == 0 ? set.Problems : [.. set.Problems, $"Run enableChecks: {string.Join(", ", missing)} not in the catalogue."],
+        };
+    }
+
     /// <summary><paramref name="instance"/> with this run's reviewer routes laid over it; the instance object itself when there are none.</summary>
     public ReviewReviewerSettings ReviewersOver(ReviewReviewerSettings? instance)
     {
@@ -118,6 +167,9 @@ public sealed record ReviewRunOverrides
             ChainFallback = string.IsNullOrWhiteSpace(own.ChainFallback) ? instance.ChainFallback : own.ChainFallback.Trim(),
             PrefixWarmup = instance.PrefixWarmup,
             PrefixWarmupMaxWaitSeconds = instance.PrefixWarmupMaxWaitSeconds,
+            PrefixAsSystemPrompt = instance.PrefixAsSystemPrompt,
+            CacheAffinity = instance.CacheAffinity,
+            CacheAffinityHeader = instance.CacheAffinityHeader,
             Limits = instance.Limits,
         };
         foreach (var (key, route) in own.Categories)
@@ -128,5 +180,9 @@ public sealed record ReviewRunOverrides
     }
 }
 
-/// <summary>GitHub #165: the eval labels (and the variant's run overrides) a case run is created with.</summary>
-public sealed record ReviewRunEvalLabel(string EvalId, string Suite, string Case, string? Variant, int Repeat, ReviewRunOverrides? Overrides = null);
+/// <summary>
+/// GitHub #165: the eval labels (and the variant's run overrides) a case run is created with. GitHub #206: and the case file's text and
+/// content hash as the eval started, which the eval is scored against.
+/// </summary>
+public sealed record ReviewRunEvalLabel(string EvalId, string Suite, string Case, string? Variant, int Repeat, ReviewRunOverrides? Overrides = null,
+    string? CaseSnapshot = null, string? CaseHash = null);

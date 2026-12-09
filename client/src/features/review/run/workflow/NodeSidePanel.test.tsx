@@ -117,6 +117,36 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
     expect(container.querySelector('[data-field="samples"]')?.textContent).toBe('Samples (max): 3 · 4 · refused → 4 · flipped')
   })
 
+  it('shows the gate margin, the uncertainty and where a high-variance answer went (GitHub #156 follow-up)', () => {
+    const { container } = renderPanel(execution({
+      summary: null,
+      decision: {
+        changeKind: null, scores: null, categories: null, selectedChecks: null,
+        answers: [{
+          question: 'external_contract', value: 'no', confidence: 0.6, probabilities: { yes: 0.6, no: 0.4 }, provider: 'jev', model: 'jev-1',
+          refused: false, threshold: 0.6, escalated: false, escalations: [],
+          sampling: {
+            aggregate: 'majority', aggregateValue: '3', flipped: true, spread: 1, varianceThreshold: 0, highVariance: true,
+            firstEntry: true, route: 'human', routeOutcome: 'a person decides (VarianceRoute: human)',
+            samples: [
+              { sample: 0, value: 'no', score: 3, refused: false, provider: 'jev' },
+              { sample: 1, value: 'yes', score: 4, refused: false, provider: 'jev' },
+            ],
+          },
+          margin: {
+            gate: 'HumanRequiredExternalContractAtLeast 4', probability: 0.6, cutoff: 0.625, distance: -0.025, margin: 0.05,
+            uncertain: true, route: 'human', outcome: 'a person decides',
+          },
+        }],
+      },
+    }))
+
+    expect(container.querySelector('[data-field="samples"]')?.textContent)
+      .toBe('Samples (majority): 3 · 4 → 3 · flipped · spread 1 > 0 · first entry only · a person decides (VarianceRoute: human)')
+    expect(container.querySelector('[data-field="gate-margin"]')?.textContent)
+      .toBe('Gate HumanRequiredExternalContractAtLeast 4: p 0.6 vs cut-off 0.625 (-0.025) · uncertain (margin 0.05) · a person decides')
+  })
+
   it('shows why a completion step fell back to the next chain entry (GitHub #151)', () => {
     renderPanel(execution({
       summary: null,
@@ -291,6 +321,18 @@ describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
     expect(screen.queryByTestId('cost-source-plain')).toBeNull()
   })
 
+  it('names the table that priced each execution beside its source (GitHub #152 follow-up)', () => {
+    renderFor(
+      reviewerDef,
+      execution({ id: 'gw', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', costUsd: 3.4, costSource: 'price-table', costTable: 'gateway 2026-12' }),
+      execution({ id: 'cc', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'docs', costUsd: 5.1, costSource: 'cli', costTable: 'claude-code 2.1.261' }),
+    )
+
+    expect(screen.getByTestId('cost-source-gw').textContent).toBe('price table · gateway 2026-12')
+    expect(screen.getByTestId('cost-source-cc').textContent).toBe('CLI figure · claude-code 2.1.261')
+    expect(screen.getByTestId('cost-source-cc').getAttribute('title')).toContain('Priced by: claude-code 2.1.261')
+  })
+
   it('names the credential profile that paid for an execution (GitHub #157), and nothing on Default', () => {
     renderFor(
       reviewerDef,
@@ -341,6 +383,20 @@ describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
     expect(cap).toContain('capped: MaxTurns 100 reached')
     expect(cap).toContain('101 turns · 2.10M in · $1.20 · 8.8 min')
     expect(screen.queryByTestId('cap-done')).toBeNull()
+  })
+
+  it("shows a reviewer call's turns and tool calls by tool (GitHub #201), and nothing when it counted none", () => {
+    renderFor(
+      reviewerDef,
+      execution({
+        id: 'counted', nodeId: 'reviewer', kind: 'Agent', itemKey: 'correctness', inputTokens: 90_000, outputTokens: 2_000,
+        activity: { turns: 27, toolCalls: 38, tools: { Grep: 14, Read: 22, Glob: 2 } },
+      }),
+      execution({ id: 'seat', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'style', inputTokens: 900, outputTokens: 20 }),
+    )
+
+    expect(screen.getByTestId('activity-counted').textContent).toBe('27 turns · 38 tool calls (Read 22, Grep 14, Glob 2)')
+    expect(screen.queryByTestId('activity-seat')).toBeNull()
   })
 })
 
@@ -428,5 +484,24 @@ describe('NodeSidePanel context plan (GitHub #172)', () => {
     expect(rows[0].textContent).toContain('src/Billing/Tax.cs (production, changed): production file, changed in this scope')
     expect(rows[0].textContent).toContain('rule:changed-production')
     expect(rows[1].textContent).toContain('rule:summarised-class')
+    expect(within(group).queryByText(/Expected extra per run/)).toBeNull()
+  })
+
+  it('shows the expected extra tokens per run and a budget the reviewer groups lowered (GitHub #172 follow-up)', () => {
+    renderFor(
+      planDef,
+      execution({
+        id: 'plan', nodeId: 'context-plan', outcome: null, summary: 'Context plan (rules)',
+        contextPlan: {
+          mode: 'rules', budgetTokens: 20_000, sharedTokens: 19_800, planLedger: [],
+          budget: { sharedTokenBudget: 40_000, runTokenBudget: 80_000, groups: 4, prefixHitRate: null, prefixHitSamples: 0, expectedWrites: 4, tokens: 20_000 },
+        },
+      }),
+    )
+
+    const group = screen.getByRole('group', { name: 'Context plan' })
+    expect(within(group).getByText(
+      'Expected extra per run: +19.8k tokens × 4 groups = 79.2k if each group writes it to the prompt cache · budget 20.0k = RunTokenBudget 80.0k / 4 expected cache writes',
+    )).toBeTruthy()
   })
 })

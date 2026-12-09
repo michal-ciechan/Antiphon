@@ -1,4 +1,5 @@
 using Antiphon.Server.Composition;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Data.Common;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
@@ -1224,6 +1225,7 @@ public class AgentTaskCheckInterpreterTests
             });
             services.AddSingleton<AgentRegistry>();
             services.AddSingleton<AgentSessionLaunchQueue>();
+            services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.AddSingleton<ISessionRunnerClient, BridgeQueueHarness.EmptyRunnerClient>();
             services.AddSingleton<AgentSessionRuntime>();
             services.AddSingleton<SessionMessageQueueService>();
@@ -1260,6 +1262,7 @@ public class AgentTaskCheckInterpreterTests
                 services.AddScoped<IStandingSpecialistHealthStore, StandingSpecialistHealthStore>();
                 services.AddScoped<StandingSpecialistHealthService>();
             }
+            services.AddScoped<IAgentTaskCheckStore, AgentTaskCheckStore>();
             services.AddScoped<AgentTaskCheckService>();
             services.AddSingleton<AgentTaskReplyService>();
             services.AddScoped<AgentTaskDispatcher>();
@@ -1299,8 +1302,9 @@ public class AgentTaskCheckInterpreterTests
         {
             var dead = CreateContext();
             dead.Dispose();
+            var checkDb = CreateContext();
             return new AgentTaskCheckService(
-                CreateContext(),
+                new AgentTaskCheckStore(checkDb), new EfUnitOfWork(checkDb),
                 _provider.CreateScope().ServiceProvider.GetRequiredService<DelegateCheckProbe>(),
                 _provider.GetRequiredService<SessionMessageQueueService>(),
                 Options.Create(_settings),

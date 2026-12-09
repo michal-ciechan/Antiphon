@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
@@ -224,6 +225,7 @@ internal static class CodexStartupDeliveryWorker
             services.AddSingleton<ISessionRunnerClient>(runner);
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<ILaunchOwnership>(sp => sp.GetRequiredService<AgentSessionLaunchQueue>());
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
@@ -236,6 +238,7 @@ internal static class CodexStartupDeliveryWorker
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c574-wt"),
         });
         services.AddSingleton<CapacityRecoveryService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<IRoutingPinStore, RoutingPinStore>();

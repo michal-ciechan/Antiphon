@@ -482,7 +482,7 @@ public sealed class C1677DiskAlarmTests
         {
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
             var dto = await new AttentionService(
-                db, new AttentionServiceTests.FakeRunnerClient(),
+                db, new AttentionStore(db), new AttentionServiceTests.FakeRunnerClient(),
                 Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
                 Clock, NullLogger<AttentionService>.Instance,
                 hostStats: Cache, workspaceDiskAlarm: Options.Create(Settings),

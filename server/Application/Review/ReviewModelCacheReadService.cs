@@ -1,7 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Cache;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -63,19 +61,14 @@ public sealed record ReviewModelCacheOriginDto(
 /// read scope (a miss and a denial are the same 404, as for the other execution reads); every earlier execution and the
 /// hit's origin run are shown only when their run is in scope too. The reason is worked out live, as at step time.
 /// </summary>
-public sealed class ReviewModelCacheReadService(AppDbContext db, IReviewStore store, ReviewReadScope reads, ReviewViewer viewer)
+public sealed class ReviewModelCacheReadService(IReviewModelCacheReadStore caches, IReviewStore store, ReviewReadScope reads, ReviewViewer viewer)
 {
     public async Task<ReviewNodeCacheDto> GetAsync(Guid runId, Guid executionId, CancellationToken ct)
     {
         var scope = reads.ScopeFor(viewer);
         _ = await store.FindExecutionAsync(scope, runId, executionId, ct) ?? throw reads.NotFound("Review execution", executionId);
-        var row = await db.ReviewNodeExecutions.AsNoTracking()
-            .Where(n => n.Id == executionId && n.RunId == runId)
-            .Select(n => new { n.NodeId, n.ItemKey, n.Iteration, n.StartedAt, n.CacheStatus, n.CacheKey, n.CacheSavedUsd, n.OutputJson })
-            .SingleOrDefaultAsync(ct) ?? throw reads.NotFound("Review execution", executionId);
-        var subject = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == runId)
-            .Select(r => new { r.StartedAt, r.Subject.Host, r.Subject.Repo, r.Subject.PrNumber })
-            .SingleAsync(ct);
+        var row = await caches.ExecutionAsync(runId, executionId, ct) ?? throw reads.NotFound("Review execution", executionId);
+        var subject = await caches.SubjectAsync(runId, ct);
 
         var stored = ReviewModelCacheRecord.Read(row.OutputJson);
         var key = stored?.Key ?? row.CacheKey;
@@ -100,7 +93,7 @@ public sealed class ReviewModelCacheReadService(AppDbContext db, IReviewStore st
                 reason = ReviewModelCacheExplainer.HitReason(origin?.CachedAt);
                 break;
             default:
-                var peers = await ReviewModelCacheExplainer.PeersAsync(db, subject.Host, subject.Repo, subject.PrNumber, executionId, row.NodeId,
+                var peers = await caches.PeersAsync(subject.Host, subject.Repo, subject.PrNumber, executionId, row.NodeId,
                     row.ItemKey, row.StartedAt ?? subject.StartedAt, ct);
                 var visible = new List<ReviewModelCachePeer>();
                 var seen = new Dictionary<Guid, bool>();
@@ -118,7 +111,7 @@ public sealed class ReviewModelCacheReadService(AppDbContext db, IReviewStore st
                 var keys = explanation.Candidates.Select(c => c.Key).Distinct().ToList();
                 HashSet<string> present = keys.Count == 0
                     ? new HashSet<string>(StringComparer.Ordinal)
-                    : (await db.ReviewModelCacheEntries.AsNoTracking().Where(e => keys.Contains(e.Key)).Select(e => e.Key).ToListAsync(ct))
+                    : (await caches.StoredKeysAsync(keys, ct))
                         .ToHashSet(StringComparer.Ordinal);
                 nearest = explanation.Candidates.Select(c => new ReviewModelCacheNearestDto(c.RunId, c.ExecutionId, c.Iteration, c.StartedAt,
                     c.Status, c.Key, present.Contains(c.Key), c.HasManifest, ReferenceEquals(c, explanation.Nearest), c.Differences)).ToList();
@@ -140,9 +133,7 @@ public sealed class ReviewModelCacheReadService(AppDbContext db, IReviewStore st
         if (keys.Count == 0)
             return result;
         var scope = reads.ScopeFor(viewer);
-        var entries = await db.ReviewModelCacheEntries.AsNoTracking().Where(e => keys.Contains(e.Key))
-            .Select(e => new { e.Key, e.CreatedAt, e.Hits, e.Response })
-            .ToListAsync(ct);
+        var entries = await caches.EntriesAsync(keys, ct);
         var visible = new Dictionary<Guid, bool>();
         foreach (var entry in entries)
         {
@@ -160,9 +151,7 @@ public sealed class ReviewModelCacheReadService(AppDbContext db, IReviewStore st
     /// <summary>The entry a hit was served from, with its origin execution when its run is in the viewer's scope.</summary>
     private async Task<ReviewModelCacheOriginDto?> OriginAsync(ReviewRunScope scope, string key, CancellationToken ct)
     {
-        var entry = await db.ReviewModelCacheEntries.AsNoTracking().Where(e => e.Key == key)
-            .Select(e => new { e.CreatedAt, e.Hits, e.Response })
-            .SingleOrDefaultAsync(ct);
+        var entry = await caches.EntryAsync(key, ct);
         if (entry is null)
             return null;
 
@@ -171,9 +160,7 @@ public sealed class ReviewModelCacheReadService(AppDbContext db, IReviewStore st
             return new ReviewModelCacheOriginDto(entry.CreatedAt, entry.Hits, null, null, null, null, null, manifest);
 
         var execution = made.ExecutionId is { } id
-            ? await db.ReviewNodeExecutions.AsNoTracking().Where(n => n.Id == id && n.RunId == made.RunId)
-                .Select(n => new { n.NodeId, n.ItemKey, n.Iteration })
-                .SingleOrDefaultAsync(ct)
+            ? await caches.OriginExecutionAsync(id, made, ct)
             : null;
         return new ReviewModelCacheOriginDto(entry.CreatedAt, entry.Hits, made.RunId, execution is null ? null : made.ExecutionId,
             execution?.NodeId ?? made.NodeId, execution?.ItemKey ?? made.ItemKey, execution?.Iteration ?? made.Iteration, manifest);

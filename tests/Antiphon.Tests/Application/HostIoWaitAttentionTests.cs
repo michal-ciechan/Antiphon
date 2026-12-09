@@ -447,6 +447,7 @@ public sealed class HostIoWaitAttentionTests
             services.AddSingleton<ISessionRunnerDirectory>(new SingleRunnerDirectory(runner));
             services.AddLogging();
             services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions()));
+            services.AddScoped<IAttentionStore, AttentionStore>();
             services.AddScoped<AttentionService>();
             services.AddHostLoadHistory(configuration);
             services.Configure<PhoneHomeRunnerSettings>(settings => settings.Enabled = false);

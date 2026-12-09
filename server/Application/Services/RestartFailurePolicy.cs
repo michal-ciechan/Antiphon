@@ -41,12 +41,18 @@ public sealed class RestartFailurePolicy
             foreach (var item in Flatten(child)) yield return item;
     }
 
-    public bool Observe(AgentSupervisionState state, AgentSession session)
+    /// <param name="serverOutage">
+    /// GitHub #188: the attempt ended while the server was down (<c>ServerBootClock.EndedWhileServerDown</c>). An
+    /// unclassified or process end is then charged as infrastructure: pacing evidence, never a failed resume.
+    /// </param>
+    public bool Observe(AgentSupervisionState state, AgentSession session, bool serverOutage = false)
     {
         if (session.Status is not (SessionStatus.Stopped or SessionStatus.Failed)) return false;
         var kind = session.RestartFailureKind ?? (session.InteractiveLaunchCompletedAt is not null
             && session.TerminationSource == SessionTerminationSource.ProcessExit
                 ? RestartFailureKind.LaunchOrProcessFailure : RestartFailureKind.Unknown);
+        if (serverOutage && kind is RestartFailureKind.Unknown or RestartFailureKind.LaunchOrProcessFailure)
+            kind = RestartFailureKind.Infrastructure;
         return ConsumeGeneration(state, session, kind);
     }
 

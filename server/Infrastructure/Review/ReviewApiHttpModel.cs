@@ -10,7 +10,8 @@ namespace Antiphon.Server.Infrastructure.Review;
 /// <summary>
 /// GitHub #173: the <c>api</c> reviewer transport's model calls over HTTP, in either dialect. <c>anthropic-messages</c> sends the
 /// first user message as text blocks with a <c>cache_control</c> breakpoint on each block the runner marks (the end of the shared
-/// pack section, the end of the group's checks) and one rolling breakpoint on the latest tool results, so each tool turn reads the
+/// pack section, the end of the group's checks; GitHub #162 follow-up: a part the runner marks as system, the shared prefix, is a second
+/// system block instead) and one rolling breakpoint on the latest tool results, so each tool turn reads the
 /// conversation so far from the prompt cache; tools use <c>tool_use</c> / <c>tool_result</c> blocks, and an assistant turn is
 /// replayed exactly as it came back. <c>openai-chat</c> sends the same text as one user message (providers cache it by prefix) and
 /// tools as functions. Every call goes through the shared completion transport (GitHub #171: the call id header, the request and
@@ -65,6 +66,11 @@ public sealed class ReviewApiHttpModel : IReviewApiModel
         const int maxBreakpoints = 4;
         var breakpoints = 0;
         var first = new JsonArray();
+        // GitHub #162 follow-up: a system part (the shared prefix) is a system block after the system prompt, with its breakpoint, so it
+        // is its own cached block that every reviewer group of the iteration sends byte for byte.
+        var system = new JsonArray();
+        if (!string.IsNullOrWhiteSpace(request.System))
+            system.Add(new JsonObject { ["type"] = "text", ["text"] = request.System });
         foreach (var segment in request.User.Where(s => s.Text.Length > 0))
         {
             var block = new JsonObject { ["type"] = "text", ["text"] = segment.Text };
@@ -74,7 +80,7 @@ public sealed class ReviewApiHttpModel : IReviewApiModel
                 block["cache_control"] = Ephemeral();
                 breakpoints++;
             }
-            first.Add(block);
+            (segment.System ? system : first).Add(block);
         }
 
         var messages = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = first });
@@ -106,8 +112,8 @@ public sealed class ReviewApiHttpModel : IReviewApiModel
             ["model"] = endpoint.Model,
             ["max_tokens"] = endpoint.MaxOutputTokens > 0 ? endpoint.MaxOutputTokens : AnthropicMessagesCompletionModel.DefaultMaxTokens,
         };
-        if (!string.IsNullOrWhiteSpace(request.System))
-            body["system"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = request.System });
+        if (system.Count > 0)
+            body["system"] = system;
         body["messages"] = messages;
         if (request.Tools.Count > 0)
             body["tools"] = new JsonArray(request.Tools.Select(t => (JsonNode)new JsonObject
@@ -132,6 +138,7 @@ public sealed class ReviewApiHttpModel : IReviewApiModel
             Content = new StringContent(AnthropicBody(request).ToJsonString(), Encoding.UTF8, "application/json"),
         };
         ReviewCredentialHttp.AddHeaders(message, credential.Headers);
+        AddRequestHeaders(message, request.Headers);
         if (string.Equals(endpoint.AuthScheme, "bearer", StringComparison.OrdinalIgnoreCase))
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential.ApiKey);
         else
@@ -230,6 +237,7 @@ public sealed class ReviewApiHttpModel : IReviewApiModel
             Content = new StringContent(OpenAiBody(request, credential.BaseUrl).ToJsonString(), Encoding.UTF8, "application/json"),
         };
         ReviewCredentialHttp.AddHeaders(message, credential.Headers);
+        AddRequestHeaders(message, request.Headers);
         message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential.ApiKey);
 
         var (root, response) = await CompletionHttp.SendAsync(http, message, ct);
@@ -266,6 +274,19 @@ public sealed class ReviewApiHttpModel : IReviewApiModel
             return new ReviewApiResponse(text, calls, stop, usage, proxy ?? endpoint.Price(usage),
                 proxy is null ? ReviewApiResponse.PriceTableCostSource : ReviewApiResponse.ProxyCostSource,
                 Text(root["model"]) ?? endpoint.Model, assistant.ToJsonString());
+        }
+    }
+
+    /// <summary>
+    /// GitHub #162 follow-up: the request's own headers (the cache affinity key a gateway routes on); a header the credential already set
+    /// is kept as it is.
+    /// </summary>
+    internal static void AddRequestHeaders(HttpRequestMessage message, IReadOnlyDictionary<string, string>? headers)
+    {
+        foreach (var (name, value) in headers ?? new Dictionary<string, string>())
+        {
+            if (!message.Headers.Contains(name))
+                message.Headers.TryAddWithoutValidation(name, value);
         }
     }
 

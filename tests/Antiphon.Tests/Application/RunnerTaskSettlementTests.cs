@@ -702,7 +702,7 @@ public sealed class RunnerTaskSettlementTests
         world.Git.Git.Commands.ShouldNotContain(command => RunnerCompletionProgressTests.IsSyncCommand(command));
         world.Services.GetRequiredService<RecordingSessionStopper>().Killed.ShouldBeEmpty();
         await using var db = world.CreateContext();
-        var attention = new AttentionService(db, new BridgeQueueHarness.EmptyRunnerClient(),
+        var attention = new AttentionService(db, new AttentionStore(db), new BridgeQueueHarness.EmptyRunnerClient(),
             world.Services.GetRequiredService<IOptions<SupervisionSettings>>(),
             world.Services.GetRequiredService<IOptions<DelegationSettings>>(), TimeProvider.System,
             NullLogger<AttentionService>.Instance);

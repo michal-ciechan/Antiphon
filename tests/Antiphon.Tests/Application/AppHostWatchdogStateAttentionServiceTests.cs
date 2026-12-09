@@ -212,7 +212,8 @@ public sealed class AppHostWatchdogStateAttentionServiceTests
                 }
             });
             var sut = new AppHostWatchdogStateAttentionService(
-                db,
+                new AppHostWatchdogStateAttentionStore(db),
+                new EfUnitOfWork(db),
                 Recorder,
                 settings,
                 new FakeEnv(_root),

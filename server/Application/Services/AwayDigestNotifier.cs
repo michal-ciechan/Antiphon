@@ -1,8 +1,7 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -11,25 +10,24 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>Computes and sends due away digests, stamping a channel only after a successful produce.</summary>
 public sealed class AwayDigestNotifier
 {
-    private readonly AppDbContext _db;
+    private readonly IAwayDigestNotifierStore _store;
+    private readonly IUnitOfWork _work;
     private readonly AwayDigestProjection _projection;
     private readonly ChatChannelService _channels;
     private readonly DigestSettings _settings;
     private readonly TimeProvider _time;
     private readonly ILogger<AwayDigestNotifier> _logger;
 
-    public AwayDigestNotifier(AppDbContext db, AwayDigestProjection projection, ChatChannelService channels,
+    public AwayDigestNotifier(IAwayDigestNotifierStore store, IUnitOfWork work, AwayDigestProjection projection, ChatChannelService channels,
         IOptions<DigestSettings> settings, TimeProvider time, ILogger<AwayDigestNotifier> logger)
     {
-        _db = db; _projection = projection; _channels = channels; _settings = settings.Value; _time = time; _logger = logger;
+        _store = store; _work = work; _projection = projection; _channels = channels; _settings = settings.Value; _time = time; _logger = logger;
     }
 
     public async Task<IReadOnlyList<AwayDigestSendResult>> SendDueAsync(
         Guid? channelId, DateTime? sinceOverride, bool force, CancellationToken ct)
     {
-        var query = _db.ChatChannels.Where(c => c.DigestEnabled);
-        if (channelId is Guid id) query = query.Where(c => c.Id == id);
-        var channels = await query.ToListAsync(ct);
+        var channels = await _store.ListDigestChannelsAsync(channelId, ct);
         if (channels.Count == 0)
             return [new AwayDigestSendResult(channelId, false, "no_digest_channel")];
 
@@ -59,7 +57,7 @@ public sealed class AwayDigestNotifier
                 await _channels.SendAsync(channel.Id, text, new ChannelSendOptions(Silent: true), ct);
             channel.DigestLastSentAt = now.UtcDateTime;
             channel.UpdatedAt = now.UtcDateTime;
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
             return new AwayDigestSendResult(channel.Id, text is not null);
         }
         catch (ConflictException ex) when (ex.Code == "channel_disabled")

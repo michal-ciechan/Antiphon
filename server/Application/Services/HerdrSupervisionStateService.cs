@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -12,7 +13,7 @@ namespace Antiphon.Server.Application.Services;
 public sealed class HerdrSupervisionStateService(
     IHerdrSupervisionStateStore store, IUnitOfWork unitOfWork, IRowLocks rowLocks,
     IOptions<SupervisionSettings> settings, TimeProvider clock,
-    ILaunchOwnership queue, IEventBus? eventBus = null)
+    ILaunchOwnership queue, IEventBus? eventBus = null, ServerBootClock? boot = null)
 {
     public const string HeldCode = IHerdrLane.HeldCode;
 
@@ -42,11 +43,19 @@ public sealed class HerdrSupervisionStateService(
             {
                 state.LastHerdrObservedSessionId = session.Id;
                 state.LastHerdrObservedStartedAt = session.StartedAt;
+                // GitHub #188: an attempt that ended while the server was down is the server's outage. It neither
+                // counts toward the hold nor resets the streak; the supervisor resumes it with its prior session.
+                var outage = evidence != HerdrSupervisionFailureKind.NonQualifying
+                    && boot?.EndedWhileServerDown(session.StartedAt, session.EndedAt) == true;
+                if (outage)
+                    evidence = HerdrSupervisionFailureKind.ServerUnreachable;
                 state.LastHerdrFailureKind = evidence;
-                state.HerdrConsecutiveFailures = evidence == HerdrSupervisionFailureKind.NonQualifying
-                    ? 0 : state.HerdrConsecutiveFailures + 1;
+                if (evidence != HerdrSupervisionFailureKind.ServerUnreachable)
+                    state.HerdrConsecutiveFailures = evidence == HerdrSupervisionFailureKind.NonQualifying
+                        ? 0 : state.HerdrConsecutiveFailures + 1;
                 state.HerdrHealthySince = null;
-                if (!reset && state.HerdrConsecutiveFailures >= settings.Value.HerdrFailureLimit)
+                if (!reset && evidence != HerdrSupervisionFailureKind.ServerUnreachable
+                    && state.HerdrConsecutiveFailures >= settings.Value.HerdrFailureLimit)
                 {
                     state.HerdrFailureHeldAt = now;
                     AddIncident(AgentIncidentKind.HerdrSupervisionHeld, AlertSeverity.Error,

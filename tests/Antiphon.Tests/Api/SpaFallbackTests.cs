@@ -97,7 +97,11 @@ public sealed class SpaFallbackTests(SpaFallbackTests.Factory factory)
         using var invalidCard = await client.GetAsync("/api/cards/not-a-route-xyz", cancellationToken);
         using var guide = await client.GetAsync("/byoa/reviews.md", cancellationToken);
         using var negotiate = await client.PostAsync("/hubs/antiphon/negotiate?negotiateVersion=1", content: null, cancellationToken);
+        using var metrics = await client.GetAsync("/metrics", cancellationToken);
 
+        // GitHub #203: a Prometheus scrape, not a route_not_found on every scrape.
+        metrics.StatusCode.ShouldBe(HttpStatusCode.OK, await metrics.Content.ReadAsStringAsync(cancellationToken));
+        (metrics.Content.Headers.ContentType?.MediaType).ShouldBe("text/plain");
         health.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await health.Content.ReadAsStringAsync(cancellationToken)).ShouldBe("Healthy");
         version.StatusCode.ShouldBe(HttpStatusCode.OK);

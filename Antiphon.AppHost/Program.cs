@@ -1,4 +1,5 @@
 using Antiphon.Observability;
+using Antiphon.AppHost;
 using Microsoft.Extensions.Hosting;
 using Antiphon.AppHost.Supervisor;
 using Microsoft.Extensions.DependencyInjection;
@@ -89,11 +90,9 @@ if (!string.IsNullOrWhiteSpace(liveBroker))
 // logs/client.mode (default "built") and runs either a built bundle behind `vite preview` or a
 // plain `vite` dev server on this same port, swapping between them without an AppHost restart
 // when `scripts/antiphon client-mode` changes the mode file. See AGENTS.md, "Running Locally".
-builder.AddNpmApp("client", "../client", "serve")
+builder.AddDesktopClient("../client", 17203)
     .WithReference(server)
-    .WaitFor(server)
-    .WithEnvironment("BROWSER", "none")
-    .WithHttpEndpoint(port: 17203, env: "VITE_PORT");
+    .WaitFor(server);
 
 // ── Storybook (component workshop — same client project, "storybook" npm script on :17209) ──
 // Started so its Caddy vhost (storybook.antiphon.<machine>.codeperf.net) has something to proxy.
@@ -122,6 +121,9 @@ logger.LogInformation(
     "Client (port 17203) starting in {Mode} mode ({Source})",
     string.IsNullOrWhiteSpace(clientMode) ? "built" : clientMode,
     string.IsNullOrWhiteSpace(clientMode) ? "default - no logs/client.mode yet" : "logs/client.mode");
+if (OperatingSystem.IsWindows())
+    logger.LogInformation("Client starts with native Node (inherited PATH length {PathLength})",
+        Environment.GetEnvironmentVariable("PATH")?.Length ?? 0);
 
 if (!string.IsNullOrWhiteSpace(liveBroker))
 {

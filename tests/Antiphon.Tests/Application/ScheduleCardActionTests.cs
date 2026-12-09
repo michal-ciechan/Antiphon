@@ -595,11 +595,13 @@ public class ScheduleCardActionTests
             services.AddSingleton<SessionMessageQueueService>();
             services.AddScoped<AgentSessionService>();
             services.AddScoped<AgentSessionLaunchComposer>();
+            services.TryAddScoped<IAgentSessionLaunchComposerStore, AgentSessionLaunchComposerStore>();
             services.AddScoped<RetryScheduler>();
             services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
             services.AddScoped<ExternalTrackerSyncService>();
             services.AddSingleton<OrchestratorControlState>();
             services.AddSingleton<AgentSessionLaunchQueue>();
+            services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<OrchestratorService>();
@@ -613,6 +615,8 @@ public class ScheduleCardActionTests
             services.AddScoped<BoardService>();
             services.AddGitWorkspaceService();
             services.AddScoped<AgentReviewCheckpointService>();
+            services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<CardService>();
             services.TryAddScoped<ICardStore, CardStore>();
             services.TryAddScoped<ICardContextUsageReader, CardContextUsageReader>();

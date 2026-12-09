@@ -1,8 +1,7 @@
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -24,7 +23,7 @@ internal sealed record AgentTaskCardBinding(Guid? CardId, string? Identifier, st
 /// into a durable row the transition sweep can act on.
 /// </summary>
 /// <remarks>
-/// Static over an <see cref="AppDbContext"/> rather than an injected service: <c>AgentTaskService</c>
+/// Static over an <see cref="IAgentTaskCardBinderStore"/> (CARD-1729 Phase 9) rather than an injected service: <c>AgentTaskService</c>
 /// is constructed by hand in a dozen test harnesses, and a new constructor argument would be a
 /// mechanical edit to every one of them for no behavioural gain.
 ///
@@ -83,7 +82,7 @@ internal static class AgentTaskCardBinder
     /// with a warning instead.
     /// </summary>
     public static async Task<AgentTaskCardBinding> BindAsync(
-        AppDbContext db, string? explicitCard, Context context, CancellationToken ct)
+        IAgentTaskCardBinderStore store, string? explicitCard, Context context, CancellationToken ct)
     {
         // Rule 4, checked first: a specialist row is about a task (or a card it was handed), not
         // work that should move a card. Binding one would put a card into In Progress because
@@ -92,21 +91,18 @@ internal static class AgentTaskCardBinder
             return AgentTaskCardBinding.None;
 
         if (!string.IsNullOrWhiteSpace(explicitCard))
-            return await BindExplicitAsync(db, explicitCard.Trim(), context, ct);
+            return await BindExplicitAsync(store, explicitCard.Trim(), context, ct);
 
         var titleIdentifiers = IdentifiersIn(context.Title);
         var inherited = context.InheritedCardId is Guid inheritedId
-            ? await db.Cards.AsNoTracking()
-                .Where(c => c.Id == inheritedId)
-                .Select(c => new { c.Id, c.Identifier })
-                .FirstOrDefaultAsync(ct)
+            ? await store.FindInheritedCardAsync(inheritedId, ct)
             : null;
 
         // Rule 3 outranks rule 2 only when it actually resolves. A title naming a card nobody can
         // find is a typo, not an instruction to unbind the parent's card.
         if (titleIdentifiers.Count > 0)
         {
-            var resolution = await ResolveAsync(db, titleIdentifiers[0], context, ct);
+            var resolution = await ResolveAsync(store, titleIdentifiers[0], context, ct);
             var extras = titleIdentifiers.Count > 1
                 ? $"Title names {string.Join(", ", titleIdentifiers.Skip(1))} as well; "
                   + $"bound to {titleIdentifiers[0]} — pass --card to choose."
@@ -127,14 +123,11 @@ internal static class AgentTaskCardBinder
     }
 
     private static async Task<AgentTaskCardBinding> BindExplicitAsync(
-        AppDbContext db, string explicitCard, Context context, CancellationToken ct)
+        IAgentTaskCardBinderStore store, string explicitCard, Context context, CancellationToken ct)
     {
         if (Guid.TryParse(explicitCard, out var cardGuid))
         {
-            var byId = await db.Cards.AsNoTracking()
-                .Where(c => c.Id == cardGuid)
-                .Select(c => new { c.Id, c.Identifier })
-                .FirstOrDefaultAsync(ct);
+            var byId = await store.FindCardByIdAsync(cardGuid, ct);
             return byId is null
                 ? throw new ValidationException(
                     "card", $"No card with id {cardGuid} exists.")
@@ -146,7 +139,7 @@ internal static class AgentTaskCardBinder
                 "card",
                 $"'{explicitCard}' is not a card identifier. Use CARD-0040, card-40, #40, 40, or the card's guid.");
 
-        var resolution = await ResolveAsync(db, canonical, context, ct);
+        var resolution = await ResolveAsync(store, canonical, context, ct);
         return resolution.CardId is null
             ? throw new ValidationException(
                 "card",
@@ -162,10 +155,9 @@ internal static class AgentTaskCardBinder
     /// "which card is CARD-51" cannot disagree.
     /// </summary>
     private static async Task<AgentTaskCardBinding> ResolveAsync(
-        AppDbContext db, string canonical, Context context, CancellationToken ct)
+        IAgentTaskCardBinderStore store, string canonical, Context context, CancellationToken ct)
     {
-        var result = await CardIdentifierScope.ResolveAsync(
-            db,
+        var result = await store.ResolveIdentifierAsync(
             canonical,
             new CardScopeContext(
                 ExplicitBoardId: null,

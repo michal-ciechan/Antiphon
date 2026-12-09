@@ -132,7 +132,9 @@ public class ReviewFinalPromptTests
         // The parts as the call carried them, with the #173 cache breakpoints on the shared prefix and the group's checks.
         parts.Select(p => (p.Part, p.CacheBreakpoint)).ShouldBe([("system", false), ("shared-prefix", true), ("group-tail", true), ("user-message", false)]);
         parts[0].RequestPath.ShouldBe("system[0].text");
-        parts[1].RequestPath.ShouldBe("messages[0].content[0].text");
+        // GitHub #162 follow-up: the shared prefix rides as the second system block.
+        parts[1].RequestPath.ShouldBe("system[1].text");
+        parts[2].RequestPath.ShouldBe("messages[0].content[0].text");
         // Byte for byte: each part is the request's text at its place, its sections join to it, and the user parts are the prompt sent.
         ReviewFinalPrompts.Matches(body, parts).ShouldBeTrue();
         foreach (var part in parts)
@@ -184,8 +186,110 @@ public class ReviewFinalPromptTests
         var parsed = ReviewFinalPrompts.Parse(cli);
         (parsed.Dialect, parsed.System, parsed.User.Single().Text, parsed.User.Single().Path).ShouldBe(("cli", null, "Review this.", "prompt"));
         ReviewFinalPrompts.At(cli, "prompt").ShouldBe("Review this.");
+        // GitHub #162 follow-up: a shared prefix appended to the CLI's system prompt is the prompt's first part, ahead of stdin.
+        var split = new JsonObject { ["transport"] = "cli", ["prompt"] = "## Checks\n", ["appendSystemPrompt"] = "Brief and shared pack.\n" }.ToJsonString();
+        var parts = ReviewFinalPrompts.Parse(split).User;
+        parts.Select(p => (p.Text, p.Breakpoint, p.Path)).ShouldBe([("Brief and shared pack.\n", true, "appendSystemPrompt"), ("## Checks\n", false, "prompt")]);
+        ReviewFinalPrompts.At(split, "appendSystemPrompt").ShouldBe("Brief and shared pack.\n");
         var plain = ReviewFinalPrompts.Parse("@abf 1 decision-request/1.0\n=== end\n");
         (plain.Dialect, plain.User.Single().Path).ShouldBe(("text", ""));
+    }
+
+    /// <summary>
+    /// GitHub #181 follow-up: a categorise-style decision (a state with backticks, a plus and an apostrophe; built-in, instance-worded and
+    /// repo-worded categorise questions; a check's selector), and the labels the view gives it: the state rendered from the repo's
+    /// categorise template, the instance's and the repo's categorise policy, the check's layer.
+    /// </summary>
+    private static (DecisionRequest Request, ReviewDecisionLabels Labels) Decision(ReviewEffectiveConfigDto view)
+    {
+        const string state = "Title: Use `Math.Round` + don't round twice\n\nDescription:\nline two\n";
+        DecisionQuestion Q(string name) => ReviewCategorisation.Questions.Single(q => q.Name == name);
+        var request = new DecisionRequest(state,
+        [
+            Q("change_kind"), Q("reach"), Q("persistent_data") with { Instructions = "Instance: does it touch stored data?" },
+            Q("exposure") with { Instructions = "Repo: is it user facing?" },
+            DecisionQuestion.Noul(ReviewSelectionSteps.AppliesName("REPO-0001"), "Does the change round money?"),
+        ]);
+        var instance = new ReviewCategoriseSettings
+        {
+            Questions = { ["persistent_data"] = new ReviewCategoriseQuestionSettings { Instructions = "Instance: does it touch stored data?" } },
+        };
+        var render = ReviewWalk.ToJson(new ReviewTemplateRender("categorise", "h", "repo", state, new Dictionary<string, int>(), []));
+        return (request, ReviewFinalPrompts.DecisionLabels(view, "categorise", render, instance));
+    }
+
+    [Test]
+    public void A_system_one_decision_body_is_decoded_field_by_field_and_labelled_by_its_state_template_and_each_question_source()
+    {
+        var (view, _, _) = View();
+        var (request, labels) = Decision(view);
+        var body = JevSystemOneClient.BuildBody(request, "jev-model").ToJsonString();
+        body.ShouldContain("\\u0060Math.Round\\u0060 \\u002B don\\u0027t", customMessage: "the raw body escapes them, as the reviewer saw");
+
+        var parsed = ReviewFinalPrompts.Parse(body);
+        parsed.Dialect.ShouldBe("system-one");
+        var parts = ReviewFinalPrompts.DecisionParts(parsed.Fields!, labels);
+
+        // Readable fields: the state and each question's instructions and criteria, decoded, each exactly its field in the body.
+        parts.Select(p => (p.Part, p.Name)).ShouldBe([
+            ("state", null), ("question", "change_kind"), ("criteria", "change_kind"), ("question", "reach"), ("criteria", "reach"),
+            ("question", "persistent_data"), ("question", "exposure"), ("criteria", "exposure"), ("question", "applies_repo_0001"),
+        ]);
+        parts[0].Text.ShouldBe(request.State);
+        parts[0].RequestPath.ShouldBe("/state");
+        parts.Single(p => p.Part == "criteria" && p.Name == "change_kind").Text.ShouldStartWith("- \"feature\"\n- \"bugfix\"\n");
+        parts.Single(p => p.Part == "criteria" && p.Name == "reach").Text.ShouldStartWith("1. One place\n2. A few\n");
+        ReviewFinalPrompts.Matches(body, parts).ShouldBeTrue();
+        foreach (var part in parts)
+        {
+            ReviewFinalPrompts.At(body, part.RequestPath).ShouldBe(part.Text);
+            part.Text.ShouldNotContain("\\u00");
+            part.Sections.ShouldHaveSingleItem().Text.ShouldBe(part.Text);
+        }
+
+        // Each labelled with its source.
+        var stateLabel = parts[0].Sections.Single();
+        (stateLabel.Kind, stateLabel.SetBy, stateLabel.File).ShouldBe(("template-variable", RepoLabel, "acme/widgets:.antiphon/review/prompts/categorise.tpl"));
+        stateLabel.Source.ShouldStartWith("categorise state template (repo)");
+        Label(parts, "question", "change_kind").Kind.ShouldBe("built-in");
+        Label(parts, "criteria", "reach").Source.ShouldBe("categorise question reach (score: allowed values)");
+        Label(parts, "question", "persistent_data").Kind.ShouldBe("instance");
+        var repoWorded = Label(parts, "question", "exposure");
+        (repoWorded.Kind, repoWorded.File, repoWorded.Commit).ShouldBe(("repo", "acme/widgets:.antiphon/review/categorise.json", BaseSha));
+        var selector = Label(parts, "question", "applies_repo_0001");
+        (selector.Kind, selector.Target, selector.SetBy).ShouldBe(("repo", "check:REPO-0001", RepoLabel));
+        selector.File.ShouldBe("acme/widgets:.antiphon/review/checks/correctness/REPO-0001.md");
+
+        static ReviewFinalPromptSection Label(IReadOnlyList<ReviewFinalPromptPart> parts, string part, string name) =>
+            parts.Single(p => p.Part == part && p.Name == name).Sections.Single();
+    }
+
+    [Test]
+    public void A_cli_decision_prompt_is_cut_into_its_header_state_questions_and_answer_format()
+    {
+        var (view, _, _) = View();
+        var (request, labels) = Decision(view);
+        var prompt = ClaudeCliDecisionModel.Prompt(request);
+        var body = new JsonObject { ["transport"] = "cli", ["prompt"] = prompt }.ToJsonString();
+        var parsed = ReviewFinalPrompts.Parse(body);
+        var parts = ReviewFinalPrompts.LabelDecisionPrompt(ReviewFinalPrompts.Parts(null, null, ReviewFinalPrompts.SystemLabel(null),
+            parsed.User.Select(u => (u.Text, u.Breakpoint, (string?)u.Path)).ToList(), [], [new ReviewPromptSpan("decision-context", 0, prompt.Length)]), labels);
+
+        var part = parts.ShouldHaveSingleItem();
+        ReviewFinalPrompts.Matches(body, parts).ShouldBeTrue();
+        string.Concat(part.Sections.Select(s => s.Text)).ShouldBe(prompt);
+        part.Sections[0].Kind.ShouldBe("built-in");
+        var state = part.Sections.Single(s => s.Kind == "template-variable");
+        state.Text.ShouldBe(request.State.TrimEnd());
+        state.Source.ShouldStartWith("categorise state template (repo)");
+        var questions = part.Sections.Where(s => s.Source.EndsWith("(question)", StringComparison.Ordinal)).ToList();
+        questions.Select(s => s.Text[..s.Text.IndexOf('\n')]).ShouldBe([
+            "1. name: change_kind", "2. name: reach", "3. name: persistent_data", "4. name: exposure", "5. name: applies_repo_0001",
+        ]);
+        questions.Select(s => s.Kind).ShouldBe(["built-in", "built-in", "instance", "repo", "repo"]);
+        questions[^1].Target.ShouldBe("check:REPO-0001");
+        part.Sections[^1].Text.ShouldStartWith("\n# Answer\n");
+        part.Sections[^1].Kind.ShouldBe("built-in");
     }
 
     [Test]

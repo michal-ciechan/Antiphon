@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Runtime.CompilerServices;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -426,6 +427,8 @@ public class OrchestratorStateProjectionTests
             services.AddSingleton<IOptions<DelegationSettings>>(Options.Create(new DelegationSettings()));
             services.AddLogging();
             services.AddScoped(CreateOrchestrator);
+            services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
 
             var provider = services.BuildServiceProvider();
             var boardId = await SeedDefaultBoardAsync(provider, repoPath);
@@ -447,7 +450,7 @@ public class OrchestratorStateProjectionTests
                 new EfUnitOfWork(db),
                 registry,
                 new AgentSessionLaunchComposer(
-                    db, delegation, registry, NullLogger<AgentSessionLaunchComposer>.Instance),
+                    new AgentSessionLaunchComposerStore(db), delegation, registry, NullLogger<AgentSessionLaunchComposer>.Instance),
                 (AgentSessionService)RuntimeHelpers.GetUninitializedObject(typeof(AgentSessionService)),
                 new AgentSessionLaunchQueue(
                     sp.GetRequiredService<IServiceScopeFactory>(),

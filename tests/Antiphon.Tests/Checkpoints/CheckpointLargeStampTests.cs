@@ -163,8 +163,9 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         node.Stat = node.Stat with { Size = bound };
         var stream = new ZeroStream(bound);
         f.Io.StreamFactory = () => stream;
-        using var reference = new ZeroStream(bound);
-        var expected = Convert.ToHexString(SHA256.HashData(reference)).ToLowerInvariant();
+        // SHA-256 of 2^30 zero bytes, computed once outside the test (round 5: hashing a reference stream cost a
+        // third of this test). The digest under test still streams and hashes all 2^30 bytes.
+        const string expected = "49bc20df15e412a64472421e13fe86ff1c5165e18b2afccf160d4dc19fe68a14";
         BuildConfinement.Stamp(path, p => ReceiptFile.Digest(f.Context, p)).ShouldBe("file|1073741824|" + expected);
         stream.Delivered.ShouldBe(bound);
         stream.LargestRequest.ShouldBeLessThanOrEqualTo(256 * 1024);

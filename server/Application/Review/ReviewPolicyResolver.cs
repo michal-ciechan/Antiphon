@@ -2,7 +2,6 @@ using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -14,14 +13,20 @@ namespace Antiphon.Server.Application.Review;
 /// org layer (repo owner), team layer (the given team, else the repo's layer team), graph layers (workflow name, then revision
 /// id), the repo's <c>.antiphon/review/policy.yaml</c> at the base SHA (its <c>policy</c>, then each matching
 /// <c>policyPaths</c> entry), and the run overrides. Everything but the instance is read per call, so a change applies to the
-/// next run without a restart.
+/// next run without a restart. GitHub #196: then the change's risk tier (<see cref="ReviewRiskTiers"/>), whose policy block is a
+/// layer after the repo file.
+/// GitHub #160 follow-up: with <c>Review:Layers:PolicyEdits</c> <c>pull-request</c>, the stored org layer is not read when the org bundle
+/// is configured, nor the stored team layer when the team has a bundle: the bundle's <c>policy.yaml</c> at its pinned commit is that
+/// layer, and the stored copy is the policy editor's (<see cref="ReviewPolicyService"/> opens a pull request on the bundle with it).
 /// </summary>
 public sealed class ReviewPolicyResolver(
     IOptions<ReviewPolicySettings> policy,
     CodeHostRouter router,
     IReviewPolicyStore? store = null,
     ReviewTriggerSnapshot? triggers = null,
-    ILogger<ReviewPolicyResolver>? logger = null)
+    ILogger<ReviewPolicyResolver>? logger = null,
+    ReviewFileClassifier? classifier = null,
+    IOptions<ReviewSettings>? review = null)
 {
     /// <summary>What a resolution reads: the run's repo, base, changed paths, workflow, team and overrides.</summary>
     /// <param name="Team">An explicit <c>org/team</c>; null looks up the repo's layer team when any team layer is stored.</param>
@@ -29,10 +34,11 @@ public sealed class ReviewPolicyResolver(
     /// <param name="Bundles">GitHub #174: the run's layer bundles; each org, team and facet bundle's <c>policy.yaml</c> is a layer
     /// after the stored layer of the same scope (org bundle after the stored org layer, team bundle after the stored team layer,
     /// facets after the team), before the graph layers.</param>
+    /// <param name="Labels">GitHub #196: the PR's labels, which instance label rules map to a risk tier.</param>
     public sealed record Context(ReviewHost Host, string Repo, string? RepositoryKey = null, int? PrNumber = null, string? BaseRef = null,
         string? HeadRef = null, string? BaseSha = null, IReadOnlyList<string>? ChangedPaths = null, string? WorkflowName = null,
         Guid? WorkflowRevisionId = null, JsonObject? RunOverrides = null, bool MayLowerGates = false, string? Team = null,
-        string? RepoFileContent = null, IReadOnlyList<Layers.ReviewBundle>? Bundles = null);
+        string? RepoFileContent = null, IReadOnlyList<Layers.ReviewBundle>? Bundles = null, IReadOnlyList<string>? Labels = null);
 
     public ReviewPolicySettings Instance => policy.Value;
 
@@ -41,6 +47,11 @@ public sealed class ReviewPolicyResolver(
         var notes = new List<string>();
         var layers = new List<ReviewPolicyLayerInput>();
         var stored = store is null ? [] : await store.ListAsync(ct);
+        // GitHub #196: the risk-tier path declarations of the repo file and the bundles, and the changed production files they are
+        // decided over (also what policyPaths appliesWhen: all reads).
+        var declarations = new List<ReviewRiskTierDeclaration>();
+        var changed = context.ChangedPaths ?? [];
+        var counted = ReviewRiskTiers.CountedFiles(changed, classifier ?? ReviewFileClassifier.Default);
 
         AddStored(ReviewPolicyLayering.OrgLayer, ReviewTriggerSnapshot.Owner(context.Repo).ToLowerInvariant());
         AddBundles(Layers.ReviewLayerKinds.Org, ReviewPolicyLayering.OrgLayer);
@@ -62,19 +73,24 @@ public sealed class ReviewPolicyResolver(
             var at = context.RepoFileContent is not null ? "preview" : Short(context.BaseSha);
             if (file.Problem is { } problem)
                 notes.Add($"repo {ReviewTriggerRepoFile.Path}@{at} was left out: {problem}");
+            // GitHub #197: what the file's reader passed over (an unknown entry key) is a warning, not a failure.
+            notes.AddRange(file.Warnings.Select(w => $"repo {ReviewTriggerRepoFile.Path}@{at}: {w}"));
             if (file.Policy is { } repoPolicy)
                 layers.Add(new(ReviewPolicyLayering.RepoLayer, context.Repo, repoPolicy, Detail: $"repo {ReviewTriggerRepoFile.Path}@{at}"));
-            var paths = context.ChangedPaths ?? [];
             for (var i = 0; i < file.Paths.Count; i++)
             {
                 var entry = file.Paths[i];
-                var matcher = new Matcher(StringComparison.Ordinal);
-                matcher.AddIncludePatterns(entry.Match);
-                if (paths.Count > 0 && matcher.Match(paths).HasMatches)
+                if (entry.Applies(changed, counted))
                     layers.Add(new(ReviewPolicyLayering.RepoLayer, $"{context.Repo}:policyPaths[{i}]", entry.Policy,
-                        Detail: $"repo policyPaths[{i}] ({string.Join(", ", entry.Match)})"));
+                        Detail: entry.Detail($"repo policyPaths[{i}]")) { Label = entry.Label });
             }
+
+            for (var i = 0; i < file.RiskTiers.Count; i++)
+                declarations.Add(ReviewRiskTierDeclaration.Of(file.RiskTiers[i], ReviewPolicyLayering.RepoLayer, $"repo riskTiers[{i}]"));
         }
+
+        // GitHub #196: the risk tier's policy block goes after the repo file, before the repo's guards and the run overrides.
+        var tierIndex = layers.Count;
 
         // GitHub #179: the repo layer's own layer.yaml guards bind the run's overrides.
         if ((context.Bundles ?? []).FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo) is { } repoBundle
@@ -87,17 +103,21 @@ public sealed class ReviewPolicyResolver(
                 Detail: "run overrides"));
 
         var resolved = ReviewPolicyLayering.Resolve(policy.Value, context.Repo, layers);
+        resolved = WithRiskTier(resolved, context, layers, tierIndex, declarations, counted, notes);
         return notes.Count == 0 ? resolved : resolved with { Warnings = [.. notes, .. resolved.Warnings] };
 
         void AddBundles(string kind, string scope)
         {
             foreach (var bundle in (context.Bundles ?? []).Where(b => b.Kind == kind))
-                layers.AddRange(BundleLayers(bundle, scope, context.ChangedPaths ?? [], notes));
+                layers.AddRange(BundleLayers(bundle, scope, changed, notes, declarations, counted));
         }
 
         void AddStored(string scope, string key)
         {
             if (stored.FirstOrDefault(l => l.Scope == scope && l.Key == key) is not { } layer)
+                return;
+            // GitHub #160 follow-up: a stored org or team layer the bundle owns is the editor's copy; the bundle's policy.yaml is the layer.
+            if (review?.Value.Layers?.PolicyBundle(scope, key) is not null)
                 return;
             JsonObject? tree = null;
             try
@@ -121,8 +141,10 @@ public sealed class ReviewPolicyResolver(
     /// GitHub #174: a bundle's policy layers: its <c>policy.yaml</c> (the repo file's shape: <c>policy</c>, then each <c>policyPaths</c>
     /// entry a changed file matches). GitHub #179: then its <c>layer.yaml</c> policy guards, which bind every layer after it.
     /// </summary>
+    /// <param name="declarations">GitHub #196: collects the file's top-level <c>riskTiers</c> declarations, with <paramref name="scope"/> as their source.</param>
+    /// <param name="counted">GitHub #196: the changed production files a <c>policyPaths</c> entry with <c>appliesWhen: all</c> reads.</param>
     public static IReadOnlyList<ReviewPolicyLayerInput> BundleLayers(Layers.ReviewBundle bundle, string scope, IReadOnlyList<string> changedPaths,
-        List<string> notes)
+        List<string> notes, List<ReviewRiskTierDeclaration>? declarations = null, IReadOnlyList<string>? counted = null)
     {
         var layers = new List<ReviewPolicyLayerInput>();
         if (bundle.File(Layers.ReviewBundleLayout.PolicyFile) is { } text)
@@ -131,21 +153,74 @@ public sealed class ReviewPolicyResolver(
             var detail = $"{bundle.Label} {Layers.ReviewBundleLayout.PolicyFile}";
             if (file.Problem is { } problem)
                 notes.Add($"{detail} was left out: {problem}");
+            notes.AddRange(file.Warnings.Select(w => $"{detail}: {w}"));
             if (file.Policy is { } bundlePolicy)
                 layers.Add(new(scope, bundle.Label, bundlePolicy, Detail: detail));
+            counted ??= ReviewRiskTiers.CountedFiles(changedPaths, ReviewFileClassifier.Default);
             for (var i = 0; i < file.Paths.Count; i++)
             {
-                var matcher = new Matcher(StringComparison.Ordinal);
-                matcher.AddIncludePatterns(file.Paths[i].Match);
-                if (changedPaths.Count > 0 && matcher.Match(changedPaths).HasMatches)
-                    layers.Add(new(scope, $"{bundle.Label}:policyPaths[{i}]", file.Paths[i].Policy,
-                        Detail: $"{detail} policyPaths[{i}] ({string.Join(", ", file.Paths[i].Match)})"));
+                var entry = file.Paths[i];
+                if (entry.Applies(changedPaths, counted))
+                    layers.Add(new(scope, $"{bundle.Label}:policyPaths[{i}]", entry.Policy,
+                        Detail: entry.Detail($"{detail} policyPaths[{i}]")) { Label = entry.Label });
             }
+
+            for (var i = 0; i < file.RiskTiers.Count; i++)
+                declarations?.Add(ReviewRiskTierDeclaration.Of(file.RiskTiers[i], scope, $"{detail} riskTiers[{i}]"));
         }
 
         if (bundle.Layer().Guards.Policy is { Count: > 0 } guards)
             layers.Add(new(scope, $"{bundle.Label}:guards", new JsonObject(), Detail: $"{bundle.Label} guards") { Guards = guards });
         return layers;
+    }
+
+    /// <summary>
+    /// GitHub #196: the run's risk tier from the merged <c>riskTiers</c> (declarations at the instance, a repo entry, org, team or graph
+    /// layer, each with the layer that set it), the repo file's and the bundles' declarations, the PR labels and the path facts. When the
+    /// tier carries a policy block it is resolved again with that block as a layer at <paramref name="tierIndex"/>. With nothing declared
+    /// the resolution is returned unchanged.
+    /// </summary>
+    private ReviewResolvedPolicy WithRiskTier(ReviewResolvedPolicy resolved, Context context, List<ReviewPolicyLayerInput> layers, int tierIndex,
+        IReadOnlyList<ReviewRiskTierDeclaration> declarations, IReadOnlyList<string> counted, List<string> notes)
+    {
+        ReviewPolicySettings merged;
+        try
+        {
+            merged = ReviewPolicyLayering.ToSettings(resolved.Policy);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return resolved;
+        }
+
+        var settings = merged.RiskTiers;
+        var all = new List<ReviewRiskTierDeclaration>();
+        if (settings?.Paths is { Count: > 0 } layered)
+        {
+            var set = resolved.Values.FirstOrDefault(v => v.Path == "riskTiers.paths");
+            var source = set?.Source ?? ReviewPolicyLayering.InstanceLayer;
+            var where = set?.Detail ?? (source == ReviewPolicyLayering.InstanceLayer ? ReviewPolicySettings.SectionName : source);
+            for (var i = 0; i < layered.Count; i++)
+                all.Add(ReviewRiskTierDeclaration.Of(layered[i], source, $"{where} riskTiers.paths[{i}]"));
+        }
+
+        all.AddRange(declarations);
+        var outcome = ReviewRiskTiers.Decide(new ReviewRiskTiers.Input(settings, all, counted, context.Labels, merged.Facts,
+            tier => FromInstance($"riskTiers.tiers[name={tier}]"), FromInstance("riskTiers.defaultTier")), notes);
+        if (outcome is null)
+            return resolved;
+        if (outcome.Policy is { Count: > 0 } tierPolicy)
+        {
+            layers.Insert(tierIndex, new ReviewPolicyLayerInput(ReviewPolicyLayering.RiskTierLayer, $"riskTier:{outcome.Tier}", tierPolicy,
+                Detail: $"risk tier '{outcome.Tier}'") { Label = outcome.Label, Guarded = outcome.Guarded });
+            resolved = ReviewPolicyLayering.Resolve(policy.Value, context.Repo, layers);
+            outcome = ReviewRiskTiers.Settle(outcome, resolved);
+        }
+
+        return resolved with { RiskTier = outcome };
+
+        bool FromInstance(string prefix) => resolved.Values.Where(v => v.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .All(v => v.Source is ReviewPolicyLayering.DefaultLayer or ReviewPolicyLayering.InstanceLayer);
     }
 
     private async Task<string?> LayerTeamAsync(Context context, CancellationToken ct)

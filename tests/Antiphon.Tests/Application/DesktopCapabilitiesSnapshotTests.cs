@@ -342,6 +342,10 @@ public sealed class DesktopCapabilitiesSnapshotTests
             time.Advance(TimeSpan.FromMinutes(1));
         }
 
+        // GitHub #184 follow-up: a poller (host-load history, host stats) is handed no desktop client to read.
+        directory.TryResolveForPolling(null).ShouldBeNull();
+        directory.TryResolveForPolling("local").ShouldBeNull();
+        directory.TryResolveForPolling("desktop").ShouldBeNull();
         factory.Count.ShouldBe(0, "the host-poll client is not called");
         log.Warnings.ShouldBeEmpty();
         log.Informations.ShouldHaveSingleItem()

@@ -540,7 +540,7 @@ public sealed class TaskInputAttentionCostTests
             options.AddInterceptors(probe);
         await using var db = new AppDbContext(options.Options);
         var tasks = await db.AgentTasks.AsNoTracking().OrderBy(t => t.CreatedAt).ToListAsync();
-        var service = new AttentionService(db, new BridgeQueueHarness.EmptyRunnerClient(),
+        var service = new AttentionService(db, new AttentionStore(db), new BridgeQueueHarness.EmptyRunnerClient(),
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
             TimeProvider.System, NullLogger<AttentionService>.Instance);
         var method = typeof(AttentionService).GetMethod("BuildTaskInputUnreadableItemsAsync",

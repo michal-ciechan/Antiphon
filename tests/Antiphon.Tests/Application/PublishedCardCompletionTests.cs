@@ -542,7 +542,7 @@ public sealed class PublishedCardCompletionTests
                     NullLogger<TrackerTokenResolver>.Instance),
                 [tracker], Options.Create(new TrackerSettings()), NullLogger<TrackerCardStatePushService>.Instance,
                 TimeProvider.System);
-            var checkpoints = new AgentReviewCheckpointService(db,
+            var checkpoints = new AgentReviewCheckpointService(new AgentReviewCheckpointStore(db), new EfUnitOfWork(db),
                 new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
                 NullLogger<AgentReviewCheckpointService>.Instance);
             return await Cards(db, push, checkpoints).CompletePublishedAsync(await Completion(db).ProposeAsync(CardId, default),

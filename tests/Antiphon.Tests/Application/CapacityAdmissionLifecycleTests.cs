@@ -67,6 +67,7 @@ public partial class CapacityAdmissionLifecycleTests
             {
                 services.AddSingleton(Options.Create(EnabledSupervision()));
                 services.AddSingleton<CapacityRecoveryService>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
             });
         var wait = await GrantAsync(provider, task.Id, ct);
         task.CapacityWaitId = wait.Id;
@@ -113,6 +114,7 @@ public partial class CapacityAdmissionLifecycleTests
             {
                 services.AddSingleton(Options.Create(EnabledSupervision()));
                 services.AddSingleton<CapacityRecoveryService>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
             });
         var wait = await GrantAsync(provider, task.Id, ct);
         task.CapacityWaitId = wait.Id;

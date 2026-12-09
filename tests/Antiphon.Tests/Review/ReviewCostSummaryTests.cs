@@ -162,7 +162,7 @@ public class ReviewCostSummaryTests
         var policy = new ReviewPolicySettings { ShowCost = "footer" };
         var walk = Walk(policy);
         var url = ReviewRunUrl.Create(PublicBaseUrl, walk.Run.Id);
-        var line = $"Cost up to publish: &#36;0.40 actual · &#36;0.04 estimated · 4 model calls · models: {Models} · round 2 · 3m12s · [run](<{url}>)";
+        var line = $"Cost up to publish: &#36;0.40 actual · &#36;0.04 estimated · 4 model calls · models: {Models} · round 2 · work 0s · 3m12s since start · [run](<{url}>)";
         var nl = Environment.NewLine;
 
         Render(walk, null).ShouldBe($"**Antiphon review**, round 2 (iteration 3){nl}{nl}Findings:{nl}- **F1** major · `path`: kept{nl}{nl}{line}{nl}");
@@ -173,6 +173,40 @@ public class ReviewCostSummaryTests
         footer.ShouldBe(line.Replace("up to publish", "up to approval"));
         ReviewDecideSteps.ApprovalBody(2, [], "No person needed.", footer)
             .ShouldBe($"Approved by Antiphon: round 2 is clean and no rule needs a human.\n\nNo person needed.\n\n{footer}");
+    }
+
+    /// <summary>
+    /// GitHub #201 follow-up: a run whose every model call the model-call cache served (GitHub #118) used to read "0 model calls"; the
+    /// footer now says it was served from the model cache, with how many calls were. The rest of the line is unchanged.
+    /// </summary>
+    [Test]
+    public void A_run_served_entirely_from_the_model_cache_says_so_with_the_cached_call_count_instead_of_0_model_calls()
+    {
+        var policy = new ReviewPolicySettings { ShowCost = "footer" };
+        var walk = WithEscalations(Walk(policy));
+        foreach (var node in walk.Run.Nodes.Where(n => n.Model is not null))
+            (node.CacheStatus, node.CostUsd, node.InputTokens, node.OutputTokens) = ("hit", 0m, 0, 0);
+        var url = ReviewRunUrl.Create(PublicBaseUrl, walk.Run.Id);
+
+        ReviewRunUsage.From(walk).CachedCalls.ShouldBe(5);
+        ReviewRunUsage.FooterFor(walk, policy, "publish").ShouldBe(
+            $"Cost up to publish: &#36;0.00 actual · &#36;0.00 estimated · served from the model cache (5 calls) · models: {Models}"
+            + $" · 2 escalated decision answers, answered by claude&#45;sonnet, jev&#45;http · round 2 · work 0s · 3m12s since start · [run](<{url}>)");
+
+        var one = Walk(policy);
+        foreach (var node in one.Run.Nodes.Where(n => n.Model is not null && n.NodeId != "verify").ToList())
+            one.Run.Nodes.Remove(node);
+        one.Run.Nodes.Single(n => n.NodeId == "verify").CacheStatus = "hit";
+        ReviewRunUsage.FooterFor(one, policy, "publish").ShouldNotBeNull()
+            .ShouldContain(" · &#36;0.00 estimated · served from the model cache (1 call) · models: verify&#45;scripted&#45;1 · ");
+
+        ReviewRunUsage.FooterFor(Walk(policy), policy, "publish").ShouldNotBeNull()
+            .ShouldContain(" · 4 model calls · ", Case.Sensitive, "one cached reviewer answer among calls made keeps the count");
+        var none = Walk(policy);
+        foreach (var node in none.Run.Nodes.Where(n => n.Model is not null).ToList())
+            none.Run.Nodes.Remove(node);
+        ReviewRunUsage.FooterFor(none, policy, "publish").ShouldNotBeNull()
+            .ShouldContain(" · 0 model calls · models: none · ", Case.Sensitive, "no usage at all is not a cache hit");
     }
 
     /// <summary>
@@ -188,7 +222,7 @@ public class ReviewCostSummaryTests
         var nl = Environment.NewLine;
 
         var line = $"Cost up to publish: &#36;0.40 actual · &#36;0.04 estimated · 4 model calls · models: {Models}"
-            + $" · 2 escalated decision answers, answered by claude&#45;sonnet, jev&#45;http · round 2 · 3m12s · [run](<{url}>)";
+            + $" · 2 escalated decision answers, answered by claude&#45;sonnet, jev&#45;http · round 2 · work 0s · 3m12s since start · [run](<{url}>)";
         Render(walk, null).ShouldBe($"**Antiphon review**, round 2 (iteration 3){nl}{nl}Findings:{nl}- **F1** major · `path`: kept{nl}{nl}{line}{nl}",
             "the trace-only executions add no cost or calls; a confident answer is not counted");
         ReviewRunUsage.FooterFor(walk, policy, "approval").ShouldBe(line.Replace("up to publish", "up to approval"));
@@ -271,6 +305,53 @@ public class ReviewCostSummaryTests
         Cost(Call("units", 0, "a", "ok", 0.01m), Call("verify", 1, "b", "ok", 0.02m)).ShouldBe(0m, "another chain is another run");
     }
 
+    /// <summary>
+    /// GitHub #194, the issue's run: round 1 ran 09:51:00 to 09:52:30 (one 51 s reviewer call inside its fan-out, a 3 s decision
+    /// call and a 10 s completion call), await-fixes waited for the author's push until 11:17:25 with four record-drift steps of
+    /// 0.2 s while the base moved, and round 2 ran 11:17:26 to 11:18:08. The footer used to end with a bare <c>1h27m</c>.
+    /// </summary>
+    [Test]
+    public void The_footer_labels_the_time_work_first_with_models_and_waited_by_party_and_the_slots_give_each_part()
+    {
+        var policy = new ReviewPolicySettings { ShowCost = "footer" };
+        var walk = TimedWalk(policy, At(11, 18, 8));
+        var footer = ReviewRunUsage.FooterFor(walk, policy, "approval").ShouldNotBeNull();
+        footer.ShouldContain(" · round 2 · work 2m12s (models 1m04s) · waited 1h24m on author · 1h27m since start · [run](<");
+        footer.ShouldNotContain("round 2 · 1h27m", Case.Sensitive, "no bare wall-clock figure");
+
+        var timing = ReviewRunUsage.From(walk).Timing;
+        timing.Work.ShouldBe(TimeSpan.FromMilliseconds(132_800), "the fan-out and its reviewer overlap and count once; the gaps are queued time");
+        timing.Models.ShouldBe(TimeSpan.FromSeconds(64));
+        timing.WaitedOn(ReviewRunTiming.Author).ShouldBe(TimeSpan.FromMilliseconds(5_094_200), "the wait re-entered after each record-drift");
+
+        const string template = "{{findings}}\n\nwork {{duration.work}} · models {{duration.models}} · waited {{duration.waited}} (author "
+            + "{{duration.waited.author}}, human {{duration.waited.human}}, ci {{duration.waited.ci}}, base {{duration.waited.base}}) · "
+            + "{{duration.sinceStart}} since start (run {{duration.run}}, iteration {{duration.iteration}})\n";
+        ReviewSummaryTemplate.TryParse(template, null, out _).ShouldBeTrue("the new slots sit inside a line");
+        var hidden = TimedWalk(new(), At(11, 18, 8));
+        Render(hidden, template).ShouldEndWith("work 2m12s · models 1m04s · waited 1h24m (author 1h24m, human 0s, ci 0s, base 0s) · "
+            + "1h27m since start (run 1h27m, iteration 42s)\n", Case.Sensitive, "duration.run is the alias of duration.sinceStart");
+        hidden.Warnings.ShouldBeEmpty("durations are not cost figures, so ShowCost off leaves them in");
+
+        // A person at an open gate: the wait is still counted up to now, and each party's share is named.
+        var gated = TimedWalk(policy, At(11, 23, 8), gate: true);
+        ReviewRunUsage.FooterFor(gated, policy, "approval").ShouldNotBeNull()
+            .ShouldContain(" · work 2m12s (models 1m04s) · waited 1h29m (1h24m on author, 5m00s on a person) · 1h32m since start");
+
+        // A wait node names who it waits on with waitsOn; an unknown party is invalid.
+        var graph = ReviewWorkflowYaml.LoadDefault();
+        WorkflowDefinition WaitsOn(string party) => graph with
+        {
+            Nodes = graph.Nodes.Select(n => n.Id == "await-fixes"
+                ? n with { Params = new Dictionary<string, object?>(n.Params) { [ReviewRunTiming.WaitsOnParam] = party } }
+                : n).ToList(),
+        };
+        ReviewWorkflowValidator.Validate(WaitsOn("ci")).Valid.ShouldBeTrue();
+        ReviewWorkflowValidator.Validate(WaitsOn("robot")).Valid.ShouldBeFalse();
+        ReviewRunUsage.FooterFor(TimedWalk(policy, At(11, 18, 8), workflow: WaitsOn("ci")), policy, "approval").ShouldNotBeNull()
+            .ShouldContain(" · waited 1h24m on CI · ");
+    }
+
     [Test]
     public void A_repo_entry_overrides_ShowCost_and_its_display_settings()
     {
@@ -351,7 +432,75 @@ public class ReviewCostSummaryTests
                 new() { Id = Guid.NewGuid(), NodeId = "publish", Iteration = 3, Sequence = 6, Status = ReviewNodeStatus.Running },
             ],
         };
-        return new ReviewWalk(services, null!, run, current, ReviewWorkflowYaml.LoadDefault(), new FakeTimeProvider(Now));
+        return new ReviewWalk(services, null!, null!, run, current, ReviewWorkflowYaml.LoadDefault(), new FakeTimeProvider(Now));
+    }
+
+    private static DateTime At(int hour, int minute, double second) =>
+        new DateTime(2026, 12, 3, hour, minute, 0, DateTimeKind.Utc).AddSeconds(second);
+
+    /// <summary>GitHub #194: the issue's run (see the test), at <paramref name="now"/>; with a human-approve gate open since 11:18:08.</summary>
+    private static ReviewWalk TimedWalk(ReviewPolicySettings policy, DateTime now, bool gate = false, WorkflowDefinition? workflow = null)
+    {
+        var services = new ServiceCollection()
+            .AddSingleton(Options.Create(policy))
+            .AddSingleton(Options.Create(new ReviewSettings { PublicBaseUrl = PublicBaseUrl }))
+            .BuildServiceProvider();
+        var sequence = 0;
+        var nodes = new List<ReviewNodeExecution>();
+        ReviewNodeExecution Step(string nodeId, ReviewNodeKind kind, int iteration, DateTime start, DateTime? end, string? outcome = null)
+        {
+            var execution = new ReviewNodeExecution
+            {
+                Id = Guid.NewGuid(), NodeId = nodeId, Kind = kind, Iteration = iteration, Sequence = ++sequence,
+                Status = end is null ? ReviewNodeStatus.Waiting : ReviewNodeStatus.Succeeded, StartedAt = start, CompletedAt = end, Outcome = outcome,
+            };
+            nodes.Add(execution);
+            return execution;
+        }
+        DecisionCall CallAt(DateTime start, double seconds) =>
+            new DecisionCall("c", 0, "jev-http", "Http", "jev-1", "ok", ["q"], 100, 10, 0.001m, "actual", TimeSpan.FromSeconds(seconds)) { StartedAt = start };
+
+        Step("intake", ReviewNodeKind.Code, 1, At(9, 51, 0), At(9, 51, 2));
+        var categorise = Step("categorise", ReviewNodeKind.Decision, 1, At(9, 51, 2), At(9, 51, 6));
+        categorise.Model = "jev-1";
+        categorise.CostUsd = 0.001m;
+        categorise.OutputJson = NodeDecisionFields.Write(null, [], [CallAt(At(9, 51, 2.5), 3)]);
+        Step("review", ReviewNodeKind.FanOut, 1, At(9, 51, 6), At(9, 52, 0));
+        var reviewer = Step("reviewer", ReviewNodeKind.Agent, 1, At(9, 51, 8), At(9, 51, 59));
+        reviewer.ItemKey = "correctness";
+        reviewer.Model = "claude-scripted";
+        reviewer.CostUsd = 0.02m;
+        var verify = Step("verify", ReviewNodeKind.Completion, 1, At(9, 52, 0), At(9, 52, 12));
+        verify.Model = "verify-1";
+        verify.CostUsd = 0.01m;
+        verify.OutputJson = NodeDecisionFields.Write(null, [], [CallAt(At(9, 52, 1), 10)]);
+        Step("publish", ReviewNodeKind.Code, 1, At(9, 52, 12), At(9, 52, 20));
+        Step("route", ReviewNodeKind.Code, 1, At(9, 52, 20), At(9, 52, 30), "findings");
+        var waitFrom = At(9, 52, 30);
+        foreach (var moved in new[] { At(10, 10, 0), At(10, 30, 0), At(10, 50, 0), At(11, 5, 0) })
+        {
+            Step("await-fixes", ReviewNodeKind.Wait, 1, waitFrom, moved, "base-moved");
+            Step("record-drift", ReviewNodeKind.Code, 1, moved, moved.AddMilliseconds(200));
+            waitFrom = moved.AddMilliseconds(200);
+        }
+        Step("await-fixes", ReviewNodeKind.Wait, 1, waitFrom, At(11, 17, 25), "push");
+        Step("intake", ReviewNodeKind.Code, 2, At(11, 17, 26), At(11, 17, 30));
+        Step("simple-change", ReviewNodeKind.Code, 2, At(11, 17, 30), At(11, 17, 50));
+        Step("needs-human-approval", ReviewNodeKind.Code, 2, At(11, 17, 50), At(11, 18, 0));
+        Step("bot-approve", ReviewNodeKind.Code, 2, At(11, 18, 0), At(11, 18, 8));
+        if (gate)
+            Step("human-approve", ReviewNodeKind.Gate, 2, At(11, 18, 8), null);
+
+        var current = new ReviewIteration { Iteration = 2, Round = 2, StartedAt = At(11, 17, 26) };
+        var run = new ReviewRun
+        {
+            Id = Guid.NewGuid(), Round = 2, StartedAt = At(9, 51, 0),
+            Subject = new ReviewSubject { Repo = "acme/widgets", Title = "Lease fix" },
+            Iterations = [new() { Iteration = 1, Round = 1, StartedAt = At(9, 51, 0) }, current],
+            Nodes = nodes,
+        };
+        return new ReviewWalk(services, null!, null!, run, current, workflow ?? ReviewWorkflowYaml.LoadDefault(),
+            new FakeTimeProvider(new DateTimeOffset(now)));
     }
 
     private static ReviewNodeExecution Usage(string nodeId, int iteration, int sequence, string model, long input, long output, decimal cost,

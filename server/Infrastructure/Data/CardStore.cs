@@ -41,21 +41,54 @@ public sealed class CardStore(AppDbContext db) : ICardStore
         MatchingCards(filter).OrderBy(card => card.Id)
             .Select(card => new CardStamp(card.Id, card.UpdatedAt)).AsAsyncEnumerable();
 
-    public Task<List<Card>> ReadPageAsync(CardReadFilter filter, CardStamp? after, int limit, CancellationToken ct)
+    public async Task<List<RankedCard>> ReadPageAsync(CardReadFilter filter, CardPageCursor? after, int limit, CancellationToken ct)
     {
+        if (filter.QueryText is { } queryText)
+            return await ReadRankedPageAsync(filter, CardSearchTerms.Parse(queryText), after, limit, ct);
+
         var pageQuery = MatchingCards(filter);
         if (after is { } cursor)
             pageQuery = pageQuery.Where(card => card.UpdatedAt < cursor.UpdatedAt ||
                 (card.UpdatedAt == cursor.UpdatedAt && card.Id.CompareTo(cursor.Id) > 0));
-        return pageQuery
-            .Include(card => card.AssignedAgent)
-            .Include(card => card.ActiveWorkflowRun)!.ThenInclude(run => run!.CurrentStage)
-            .Include(card => card.ExternalIssueRef)
+        var cards = await WithPageIncludes(pageQuery)
             .OrderByDescending(card => card.UpdatedAt)
             .ThenBy(card => card.Id)
             .Take(limit)
             .ToListAsync(ct);
+        return cards.Select(card => new RankedCard(card, 0)).ToList();
     }
+
+    /// <summary>
+    /// Search pages order by relevance (<see cref="CardReadQuery.Rank"/>), then newest first. The
+    /// page is chosen on a narrow ranked projection, then the full cards are loaded by id inside the
+    /// same snapshot and put back in page order.
+    /// </summary>
+    private async Task<List<RankedCard>> ReadRankedPageAsync(CardReadFilter filter, CardSearchTerms terms,
+        CardPageCursor? after, int limit, CancellationToken ct)
+    {
+        var ranked = CardReadQuery.Rank(MatchingCards(filter), terms);
+        if (after is { } cursor)
+            ranked = ranked.Where(row => row.Rank > cursor.Rank ||
+                (row.Rank == cursor.Rank && (row.UpdatedAt < cursor.UpdatedAt ||
+                    (row.UpdatedAt == cursor.UpdatedAt && row.Id.CompareTo(cursor.Id) > 0))));
+        var page = await ranked
+            .OrderBy(row => row.Rank)
+            .ThenByDescending(row => row.UpdatedAt)
+            .ThenBy(row => row.Id)
+            .Take(limit)
+            .ToListAsync(ct);
+        if (page.Count == 0)
+            return [];
+        var ids = page.Select(row => row.Id).ToList();
+        var cards = await WithPageIncludes(db.Cards.AsNoTracking().Where(card => ids.Contains(card.Id)))
+            .ToDictionaryAsync(card => card.Id, ct);
+        return page.Select(row => new RankedCard(cards[row.Id], row.Rank)).ToList();
+    }
+
+    private static IQueryable<Card> WithPageIncludes(IQueryable<Card> query) => query
+        .Include(card => card.AssignedAgent)
+        .Include(card => card.ActiveWorkflowRun)!.ThenInclude(run => run!.CurrentStage)
+        .Include(card => card.ExternalIssueRef);
 
     public Task<bool> CardExistsAsync(Guid cardId, CancellationToken ct) =>
         db.Cards.AsNoTracking().AnyAsync(c => c.Id == cardId, ct);

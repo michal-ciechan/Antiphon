@@ -42,4 +42,20 @@ public sealed class ReviewContextReadStore(AppDbContext db) : IReviewContextRead
 
     public async Task<IReadOnlyList<ReviewContextRead>> ForRunsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct) =>
         runIds.Count == 0 ? [] : await db.ReviewContextReads.AsNoTracking().Where(r => runIds.Contains(r.RunId)).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<ReviewPrefixCacheOutput>> PrefixCacheOutputsAsync(string repo, Guid runId, int iteration, int runs,
+        CancellationToken ct)
+    {
+        // The newest earlier runs of the repo first (by their start), so the read stays bounded to their executions.
+        List<Guid> earlier = runs <= 0
+            ? []
+            : await db.ReviewRuns.AsNoTracking().Where(r => r.Subject.Repo == repo && r.Id != runId)
+                .OrderByDescending(r => r.StartedAt).Select(r => r.Id).Take(runs).ToListAsync(ct);
+        return await db.ReviewNodeExecutions.AsNoTracking()
+            .Where(n => (earlier.Contains(n.RunId) || (n.RunId == runId && n.Iteration < iteration))
+                && n.ItemKey != null && n.OutputJson != null && EF.Functions.JsonExists(n.OutputJson, "prefixCache"))
+            .OrderBy(n => n.RunId).ThenBy(n => n.Iteration).ThenBy(n => n.Sequence)
+            .Select(n => new ReviewPrefixCacheOutput(n.RunId, n.Iteration, n.Sequence, n.OutputJson!))
+            .ToListAsync(ct);
+    }
 }

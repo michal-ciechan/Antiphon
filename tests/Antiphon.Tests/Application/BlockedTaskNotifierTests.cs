@@ -333,11 +333,11 @@ public class BlockedTaskNotifierTests
         private BlockedTaskNotifier BuildNotifier()
         {
             var attention = new AttentionService(
-                Db, new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
+                Db, new AttentionStore(Db), new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()), Clock, NullLogger<AttentionService>.Instance,
                 seats: Seats);
             return new BlockedTaskNotifier(
-                Db, attention, _channels, Options.Create(_settings), Clock,
+                new BlockedTaskNotifierStore(Db), new EfUnitOfWork(Db), attention, _channels, Options.Create(_settings), Clock,
                 NullLogger<BlockedTaskNotifier>.Instance);
         }
 

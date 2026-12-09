@@ -132,7 +132,7 @@ internal sealed class InMemoryReviewStore : IReviewStore
             runs.Count(r => r.Status == ReviewRunStatus.AtGate || r.WaitingOn == ReviewWaitingOn.Humans),
             runs.Count == 0 ? 0 : runs.Average(r => r.Round),
             nodes.Where(n => (n.CompletedAt ?? n.StartedAt) >= since).Sum(n => n.CostUsd),
-            runs.Sum(r => r.CostUsd),
+            nodes.Sum(n => n.CostUsd),
             Findings.Count(f => ids.Contains(f.RunId) && acceptedStatuses.Contains(f.Status)),
             usage));
     }
@@ -237,6 +237,9 @@ internal sealed class InMemoryReviewStore : IReviewStore
         return Task.FromResult(Packs.Where(p => p.RunId == runId && p.Iteration == iteration && p.GroupKey == group)
             .Select(p => p.Content).SingleOrDefault());
     }
+
+    public Task<string?> PinnedGraphJsonAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(Revisions.SingleOrDefault(r => r.Id == id)?.GraphJson);
 
     public Task<ReviewWorkflowRevision?> FindRevisionAsync(ReviewRunScope scope, Guid revisionId, CancellationToken ct)
     {

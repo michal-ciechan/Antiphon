@@ -285,21 +285,23 @@ public sealed class CardService : IScheduledCardActions
             throw new ConflictException("Matching cards changed during pagination; restart without pageToken.",
                 "card_page_changed");
 
-        var cards = await _store.ReadPageAsync(scope,
-            token is null ? null : new CardStamp(token.AfterId, token.AfterUpdatedAt), effectiveLimit + 1, ct);
+        var rows = await _store.ReadPageAsync(scope,
+            token is null ? null : new CardPageCursor(token.AfterId, token.AfterUpdatedAt, token.AfterRank),
+            effectiveLimit + 1, ct);
 
-        var truncated = cards.Count > effectiveLimit;
+        var truncated = rows.Count > effectiveLimit;
         if (truncated)
-            cards.RemoveAt(cards.Count - 1);
+            rows.RemoveAt(rows.Count - 1);
         string? next = null;
         if (truncated)
         {
-            var last = cards[^1];
+            var last = rows[^1];
             next = new CardPageToken(CardPageToken.CurrentVersion, kind, boardId, status, updatedSince,
                 CardPageToken.HashQuery(queryText), includeArchived, effectiveLimit,
-                last.UpdatedAt.ToUniversalTime(), last.Id,
-                fingerprint).Encode();
+                last.Card.UpdatedAt.ToUniversalTime(), last.Id,
+                fingerprint, last.Rank).Encode();
         }
+        var cards = rows.Select(row => row.Card).ToList();
         var blockers = await _store.LoadBlockersAsync(cards.Select(card => card.Id).ToList(), ct);
         var summaries = cards.Select(card => CardBlockers.AttachSummaries(BoardService.ToSummaryDto(
             BoardService.ToCardDto(card), _cards.SummaryPreviewChars), blockers)).ToList();

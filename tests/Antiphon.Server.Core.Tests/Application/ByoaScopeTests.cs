@@ -69,6 +69,8 @@ public sealed class ByoaScopeTests
     [Arguments("GET", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/config", "reviews.read")]
     [Arguments("POST", "/api/review-config/preview", "reviews.read")]
     [Arguments("POST", "/api/review-config/diff", "reviews.read")]
+    // GitHub #202: resolving a check id only reads.
+    [Arguments("GET", "/api/review-checks/DATA_CHECK", "reviews.read")]
     [Arguments("GET", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/prompts", "reviews.read")]
     [Arguments("POST", "/api/review-config/prompts", "reviews.read")]
     [Arguments("POST", "/api/review-config/prompts/diff", "reviews.read")]
@@ -78,6 +80,8 @@ public sealed class ByoaScopeTests
     [Arguments("POST", "/api/review-prompt-changes/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/confirm", "reviews.write")]
     [Arguments("POST", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/promote-dry-run", "reviews.write")]
     [Arguments("GET", "/api/review-evals/suites", "experiments.read")]
+    // GitHub #207: checking a suite reads its case files only.
+    [Arguments("GET", "/api/review-evals/suites/golden/validate", "experiments.read")]
     [Arguments("POST", "/api/review-evals/runs", "experiments.run")]
     // GitHub #167: grading posted bundles calls no model and stores nothing; the run-analysis reads are review reads.
     [Arguments("POST", "/api/review-evals/replay", "experiments.read")]
@@ -102,6 +106,19 @@ public sealed class ByoaScopeTests
     [Arguments("GET", "/api/card-grill/upstream", "cards.read")]
     [Arguments("GET", "/api/inbox", "cards.read")]
     [Arguments("POST", "/api/inbox/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/read", "cards.write")]
+    // GitHub #183: the asks inbox.
+    [Arguments("GET", "/api/asks", "cards.read")]
+    [Arguments("GET", "/api/asks/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11", "cards.read")]
+    [Arguments("POST", "/api/asks", "cards.write")]
+    [Arguments("POST", "/api/asks/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/act", "cards.write")]
+    [Arguments("POST", "/api/asks/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/reply", "cards.write")]
+    // GitHub #183 phase 2: chat links (listing is under GET /api/asks/**).
+    [Arguments("GET", "/api/asks/links", "cards.read")]
+    [Arguments("PUT", "/api/asks/links/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11", "cards.write")]
+    [Arguments("DELETE", "/api/asks/links/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11", "cards.write")]
+    // GitHub #183 phase 3: ask preferences (reading is under GET /api/asks/**).
+    [Arguments("GET", "/api/asks/preferences", "cards.read")]
+    [Arguments("PUT", "/api/asks/preferences", "cards.write")]
     [Arguments("GET", "/api/sessions/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/transcript", "agents.read")]
     [Arguments("POST", "/api/agent-tasks", "agents.write")]
     public void Resolve_names_the_scope_each_route_needs(string method, string path, string scope)
@@ -137,6 +154,8 @@ public sealed class ByoaScopeTests
     [Arguments("GET", "/api/review-auth/status")]
     [Arguments("GET", "/api/agent-tui/profiles")]
     [Arguments("GET", "/hubs/antiphon/negotiate")]
+    [Arguments("POST", "/api/asks/links/code")]
+    [Arguments("POST", "/api/asks/smoke-test")]
     public void Resolve_keeps_keys_secrets_and_settings_out_of_reach_whatever_the_scopes(string method, string path)
     {
         var decision = ByoaRouteScopes.Resolve(method, path);

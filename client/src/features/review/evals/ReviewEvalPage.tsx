@@ -34,12 +34,43 @@ function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined;
           recall {pct(score.recall)} · noise {score.noise} · {fmtCost(score.costUsd)}
           {score.placement ? ` · placed ${score.placement.correct}/${score.placement.expected} right` : ''}
         </Text>
+        {/* GitHub #206: the case file was edited after this eval ran */}
+        {score.caseChanged && (
+          <Badge
+            size="xs"
+            color="orange"
+            variant="light"
+            data-testid="eval-case-changed"
+            title={
+              score.expectations === 'current'
+                ? 'Scored against the current file, which changed since this eval ran'
+                : 'Scored against the case as the eval started; the file has changed since'
+            }
+          >
+            case changed since this eval ran
+          </Badge>
+        )}
       </Group>
+      {/* GitHub #212: the head the run reviewed, and the pull request's head when it had moved on from the case's pinned headSha */}
+      {score.reviewedHeadSha && (
+        <Text size="xs" c={score.headMoved ? 'orange' : 'dimmed'} ff="monospace" data-testid="eval-case-head">
+          reviewed {score.reviewedHeadSha.slice(0, 7)}
+          {score.headMoved && score.pullRequestHeadSha ? ` · head moved since the case was written: PR now at ${score.pullRequestHeadSha.slice(0, 7)}` : ''}
+        </Text>
+      )}
+      {/* GitHub #206: a dry run or a host that takes no reviews posts nothing, so posting was scored from publish's placement */}
+      {score.postedBasis === 'placement' && (
+        <Text size="xs" c="dimmed" data-testid="eval-case-posted-basis">
+          posted = placement (inline or summary would post)
+        </Text>
+      )}
       {score.checks
         .filter((c) => !c.passed)
         .map((c) => (
-          <Text key={c.expectation} size="xs" c="red">
+          // GitHub #207: a soft expectation's failure is reported but does not fail the case.
+          <Text key={c.expectation} size="xs" c={c.soft ? 'orange' : 'red'} data-testid={c.soft ? 'eval-case-soft-miss' : undefined}>
             ✗ {c.expectation}
+            {c.soft ? ' (not counted)' : ''}
           </Text>
         ))}
       {/* GitHub #156: sampled answers whose samples disagreed in this run */}
@@ -52,6 +83,18 @@ function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined;
       {score.capped?.map((c) => (
         <Text key={`c:${c}`} size="xs" c="orange" data-testid="eval-case-capped">
           capped: {c}
+        </Text>
+      ))}
+      {/* GitHub #152 follow-up: which table priced the run's calls (a Review:Providers table, or the CLI's own by version) */}
+      {score.pricedBy && (
+        <Text size="xs" c="dimmed" data-testid="eval-case-priced-by" title="Calls by cost source and the table that priced them (GitHub #152)">
+          priced: {score.pricedBy}
+        </Text>
+      )}
+      {/* GitHub #197: the named policyPaths entries that applied to this run */}
+      {score.pathPolicies?.map((p) => (
+        <Text key={`p:${p}`} size="xs" c="dimmed" data-testid="eval-case-path-policy">
+          {p}
         </Text>
       ))}
       {diff?.regressions.map((r) => (
@@ -99,15 +142,26 @@ export function ReviewEvalPage() {
   const { evalId = '' } = useParams<{ evalId: string }>()
   const [params, setParams] = useSearchParams()
   const baseline = params.get('baseline')?.trim() || null
+  // GitHub #206: scored against the cases as the eval started, unless re-scored against the current files.
+  const expectations = params.get('expectations') === 'current' ? 'current' : null
   const [draft, setDraft] = useState(baseline ?? '')
   const [showSame, setShowSame] = useState(false)
 
   const score = useQuery({
-    queryKey: reviewEvalKeys.score(evalId, baseline),
-    queryFn: () => getReviewEvalScore(evalId, baseline),
+    queryKey: reviewEvalKeys.score(evalId, baseline, expectations),
+    queryFn: () => getReviewEvalScore(evalId, baseline, expectations),
     enabled: !!evalId,
     retry: false,
   })
+  const setExpectations = (current: boolean) =>
+    setParams(
+      (p) => {
+        if (current) p.set('expectations', 'current')
+        else p.delete('expectations')
+        return p
+      },
+      { replace: true },
+    )
   const traceDiff = useQuery({
     queryKey: reviewEvalKeys.traceDiff(evalId, baseline ?? ''),
     queryFn: () => getReviewEvalTraceDiff(evalId, baseline!),
@@ -157,6 +211,28 @@ export function ReviewEvalPage() {
                 : ''}
               {data.flips ? ` · ${data.flips} score ${data.flips === 1 ? 'flip' : 'flips'}` : ''}
               {data.cappedCalls ? ` · ${data.cappedCalls} capped ${data.cappedCalls === 1 ? 'call' : 'calls'}` : ''}
+            </Text>
+          )}
+          {/* GitHub #206: cases edited since the eval ran, and the option to re-score against the current files */}
+          {data && (data.casesChanged || expectations) && (
+            <Group gap={6} data-testid="eval-cases-changed">
+              <Text size="xs" c={data.casesChanged ? 'orange' : 'dimmed'}>
+                {data.casesChanged
+                  ? `${data.casesChanged} ${data.casesChanged === 1 ? 'case' : 'cases'} changed since this eval ran · `
+                  : ''}
+                scored against {data.expectations === 'current' ? 'the current case files' : 'the cases as the eval started'}
+              </Text>
+              <Switch
+                size="xs"
+                label="Re-score against the current files"
+                checked={expectations === 'current'}
+                onChange={(e) => setExpectations(e.currentTarget.checked)}
+              />
+            </Group>
+          )}
+          {data?.pricedBy && (
+            <Text size="xs" c="dimmed" data-testid="eval-priced-by" title="The eval's calls by cost source and the table that priced them (GitHub #152)">
+              priced: {data.pricedBy}
             </Text>
           )}
           {data?.cacheMisses && data.cacheMisses.misses > 0 && (

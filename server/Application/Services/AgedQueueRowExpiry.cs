@@ -1,7 +1,5 @@
 using Antiphon.Server.Application.Exceptions;
-using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -22,12 +20,12 @@ namespace Antiphon.Server.Application.Services;
 /// Cancel marks the row Canceled under the session's queue lock and never deletes it. Running it
 /// again finds nothing: a canceled row is no longer Pending.
 /// </summary>
-public sealed class AgedQueueRowExpiry(AppDbContext db, SessionMessageQueueService queue)
+public sealed class AgedQueueRowExpiry(IAgedQueueRowExpiryStore store, SessionMessageQueueService queue)
 {
     /// <summary>What happened, or would happen, to one scanned row.</summary>
     public enum Outcome { TypedPending, Busy, Changed, WouldCancel, Canceled }
 
-    internal const int BatchSize = 256;
+    internal const int BatchSize = IAgedQueueRowExpiryStore.BatchSize;
 
     /// <param name="lockWait">
     /// The hosted cleanup passes a bound: a session whose queue lock stays held is skipped for the
@@ -44,11 +42,7 @@ public sealed class AgedQueueRowExpiry(AppDbContext db, SessionMessageQueueServi
         Guid? cursor = null;
         while (true)
         {
-            var query = Candidates(cutoff);
-            if (cursor is Guid after) query = query.Where(m => m.Id.CompareTo(after) > 0);
-            var page = await query.OrderBy(m => m.Id)
-                .Select(m => new Row(m.Id, m.AgentSessionId, m.Origin, m.DeliveryAttempts, m.CreatedAt))
-                .Take(BatchSize).ToListAsync(ct);
+            var page = await store.ListCandidatePageAsync(cutoff, cursor, ct);
             scanned += page.Count;
             var typed = page.Count(r => r.DeliveryAttempts > 0);
             if (typed > 0) outcomes[nameof(Outcome.TypedPending)] = outcomes.GetValueOrDefault(nameof(Outcome.TypedPending)) + typed;
@@ -91,7 +85,7 @@ public sealed class AgedQueueRowExpiry(AppDbContext db, SessionMessageQueueServi
         }
         return new AgedQueueRowExpiryDto(scanned, outcomes, eligibleByKind, oldest, newest, failures);
 
-        void Count(Row row, Outcome outcome)
+        void Count(AgedQueueCandidateRow row, Outcome outcome)
         {
             Increment(outcomes, outcome.ToString());
             Increment(eligibleByKind, row.Origin.ToString());
@@ -100,46 +94,8 @@ public sealed class AgedQueueRowExpiry(AppDbContext db, SessionMessageQueueServi
         }
     }
 
-    private IQueryable<Domain.Entities.SessionQueuedMessage> Candidates(DateTime cutoff) =>
-        Eligible(db, cutoff, sessionId: null, ids: null, untypedOnly: false);
-
-    /// <summary>
-    /// Rows this rule may cancel. The scan passes no session and keeps typed rows so they can be
-    /// counted. The write passes the session, the selected ids and <paramref name="untypedOnly"/>,
-    /// and runs it again under that session's queue lock: a source retried to Queued or Working, or
-    /// a land or provider-wait note published while the lock was waited for, is no longer eligible.
-    /// </summary>
-    internal static IQueryable<Domain.Entities.SessionQueuedMessage> Eligible(
-        AppDbContext db, DateTime cutoff, Guid? sessionId, List<Guid>? ids, bool untypedOnly)
-    {
-        var query = db.SessionQueuedMessages.AsNoTracking().Where(m =>
-            m.Status == QueuedMessageStatus.Pending
-            && m.CreatedAt <= cutoff
-            && (m.Origin == QueuedMessageOrigin.Delegation || m.Origin == QueuedMessageOrigin.Check)
-            && m.SourceTaskId != null
-            && m.CapacityWaitId == null
-            && db.AgentTasks.Any(t => t.Id == m.SourceTaskId
-                && (t.Status == AgentTaskStatus.Succeeded || t.Status == AgentTaskStatus.Failed
-                    || t.Status == AgentTaskStatus.Canceled))
-            && !db.AgentTaskLandNotifications.Any(n => (n.Id == m.SourceLandNotificationId || n.QueueMessageId == m.Id)
-                && (n.Kind == LandNotificationKind.ProviderInputWait
-                    || (n.State != LandNotificationState.Confirmed && n.State != LandNotificationState.NotRequired
-                        && n.State != LandNotificationState.LegacyUnverified && n.State != LandNotificationState.Canceled))));
-        if (untypedOnly)
-            query = query.Where(m => m.DeliveryAttempts == 0);
-        if (sessionId is Guid session)
-            query = query.Where(m => m.AgentSessionId == session);
-        if (ids is { Count: 0 })
-            return query.Where(_ => false);
-        if (ids is not null)
-            query = query.Where(m => ids.Contains(m.Id));
-        return query;
-    }
-
     private static void Increment(Dictionary<string, int> counts, string key) =>
         counts[key] = counts.GetValueOrDefault(key) + 1;
-
-    private sealed record Row(Guid Id, Guid SessionId, QueuedMessageOrigin Origin, int DeliveryAttempts, DateTime CreatedAt);
 }
 
 /// <summary>

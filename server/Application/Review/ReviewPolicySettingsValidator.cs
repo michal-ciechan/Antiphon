@@ -26,7 +26,11 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         VerifyThresholds(problems, root, options.FactsDropBelow, options.WorthSummaryBelow);
         if (options.FixVerify is { } fixVerify && (double.IsNaN(fixVerify.Threshold) || fixVerify.Threshold is < 0 or > 1))
             problems.Add($"{root}:FixVerify:Threshold must be between 0 and 1.");
-        CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout);
+        ReplyMinConfidence(problems, root, options.FixVerify?.ReplyMinConfidence);
+        if (options.ReplyIntent is { } replyIntent && (double.IsNaN(replyIntent.StandingThreshold) || replyIntent.StandingThreshold is < 0 or > 1))
+            problems.Add($"{root}:ReplyIntent:StandingThreshold must be between 0 and 1.");
+        CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout, options.CostTurnsWarnAt);
+        RationaleDetail(problems, root, options.Approval);
         RoutedGrouping(problems, root, options.RoutedGrouping);
         BaseMovedScope(problems, root, options.BaseMovedScope);
         // GitHub #155: each round row's PlacementScore must be one of the known scores.
@@ -34,8 +38,10 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         {
             if (ReviewPlacementScore.Parse(options.Post![i].PlacementScore) is null)
                 problems.Add($"{root}:Post:{i}:PlacementScore '{options.Post[i].PlacementScore}' is not {string.Join(", ", ReviewPlacementScore.All)}.");
+            FactsBlock(problems, $"{root}:Post:{i}", options.Post[i]);
         }
         Size(problems, root, options.LargeSizes, options.SizeExclude);
+        CarryForward(problems, root, options.Rounds);
         // GitHub #142: an unknown FileConventions severity or rule name stops startup with its key.
         problems.AddRange(options.FileConventions?.Problems($"{root}:FileConventions") ?? []);
         // GitHub #160: each guard names a path and sets a usable bound.
@@ -48,20 +54,98 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
                 problems.Add($"{root}:Guards:{i} has Min {min} above Max {max}.");
             if (guard.RaiseOnly && guard.LowerOnly)
                 problems.Add($"{root}:Guards:{i} cannot be both RaiseOnly and LowerOnly.");
-            if (!guard.Locked && guard.Min is null && guard.Max is null && !guard.RaiseOnly && !guard.LowerOnly)
-                problems.Add($"{root}:Guards:{i} ({guard.Path}) sets no bound; set Locked, Min, Max, RaiseOnly or LowerOnly.");
+            if (!guard.Locked && guard.Min is null && guard.Max is null && !guard.RaiseOnly && !guard.LowerOnly
+                && guard.MinSeverity is null && guard.MaxSeverity is null)
+                problems.Add($"{root}:Guards:{i} ({guard.Path}) sets no bound; set Locked, Min, Max, MinSeverity, MaxSeverity, RaiseOnly or LowerOnly.");
+            // GitHub #196: a severity bound names a severity, and the minimum is not above the maximum.
+            foreach (var (field, value) in new[] { ("MinSeverity", guard.MinSeverity), ("MaxSeverity", guard.MaxSeverity) })
+            {
+                if (value is not null && !ReviewRiskTiers.Severities.Contains(value))
+                    problems.Add($"{root}:Guards:{i}:{field} '{value}' is not {string.Join(", ", ReviewRiskTiers.Severities)}.");
+            }
+            if (guard.MinSeverity is { } low && guard.MaxSeverity is { } high
+                && ReviewRiskTiers.SeverityRank(low) > ReviewRiskTiers.SeverityRank(high))
+                problems.Add($"{root}:Guards:{i} has MinSeverity {low} above MaxSeverity {high}.");
         }
+        // GitHub #196: risk tiers name known tiers, ranks and usable globs.
+        problems.AddRange(ReviewRiskTiers.Problems($"{root}:RiskTiers", options.RiskTiers));
         foreach (var (repo, entry) in options.Repos)
         {
+            problems.AddRange(ReviewRiskTiers.Problems($"{root}:Repos:{repo}:RiskTiers", entry.RiskTiers));
             Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
             VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow);
-            CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout);
+            CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout, entry.CostTurnsWarnAt);
+            RationaleDetail(problems, $"{root}:Repos:{repo}", entry.Approval);
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);
             BaseMovedScope(problems, $"{root}:Repos:{repo}", entry.BaseMovedScope);
             Size(problems, $"{root}:Repos:{repo}", entry.LargeSizes, entry.SizeExclude);
+            CarryForward(problems, $"{root}:Repos:{repo}", entry.Rounds);
+            ReplyMinConfidence(problems, $"{root}:Repos:{repo}", entry.FixVerify?.ReplyMinConfidence);
             problems.AddRange(entry.FileConventions?.Problems($"{root}:Repos:{repo}:FileConventions") ?? []);
         }
         return problems;
+    }
+
+    /// <summary>
+    /// GitHub #200: what startup warns about but does not refuse. <c>Post</c> rows (the instance's, merged into the defaults under
+    /// <c>MergeLists</c>, and each risk tier's over them) that compare different <c>PlacementScore</c> values: a finding placed on
+    /// one score in its round is compared with another in a later round, so it can change bars between rounds.
+    /// </summary>
+    public static IReadOnlyList<string> Warnings(ReviewPolicySettings options)
+    {
+        var warnings = new List<string>();
+        var root = ReviewPolicySettings.SectionName;
+        var rows = options.MergeLists ? MergeRows(new ReviewPolicySettings().EffectivePost, options.Post ?? []) : options.EffectivePost;
+        MixedPlacementScores(warnings, $"{root}:Post", rows, options.EffectiveCarryForward);
+        foreach (var tier in options.RiskTiers?.Tiers ?? [])
+        {
+            if (tier.Policy?.Post is { Count: > 0 } tierRows)
+                MixedPlacementScores(warnings, $"{root}:RiskTiers:Tiers ({tier.Name}):Post", MergeRows(rows, tierRows), options.EffectiveCarryForward);
+        }
+        return warnings;
+    }
+
+    private static IReadOnlyList<ReviewRoundBarSettings> MergeRows(IEnumerable<ReviewRoundBarSettings> under, IEnumerable<ReviewRoundBarSettings> over) =>
+        under.Where(row => over.All(o => o.Round != row.Round)).Concat(over).OrderBy(row => row.Round).ToList();
+
+    private static void MixedPlacementScores(List<string> warnings, string key, IReadOnlyList<ReviewRoundBarSettings> rows, string carryForward)
+    {
+        var scores = rows.GroupBy(row => row.PlacementScore, StringComparer.Ordinal).ToList();
+        if (scores.Count < 2)
+            return;
+        var detail = string.Join("; ", scores.Select(g => $"{(g.Count() == 1 ? "round" : "rounds")} {string.Join(", ", g.Select(r => r.Round))}: {g.Key}"));
+        warnings.Add($"{key} rows use different PlacementScore values ({detail}), so a finding placed on one score can be compared with "
+            + "another in a later round. " + (carryForward == ReviewCarryForward.RaisedRound
+                ? "Rounds:CarryForward raisedRound holds each open finding to the row and score of the round that raised it."
+                : "With Rounds:CarryForward currentRound an open finding can drop below a later row's bar without being fixed."));
+    }
+
+    /// <summary>GitHub #66: FixVerify:ReplyMinConfidence is between 0 and 1; null (a repo that leaves it unset) passes.</summary>
+    private static void ReplyMinConfidence(List<string> problems, string prefix, double? value)
+    {
+        if (value is { } v && (double.IsNaN(v) || v is < 0 or > 1))
+            problems.Add($"{prefix}:FixVerify:ReplyMinConfidence must be between 0 and 1.");
+    }
+
+    /// <summary>
+    /// GitHub #155 follow-up: a round row's <c>FactsBlock</c> is placement, worthFloor or minFactsWorth (null passes); worthFloor needs
+    /// <c>FactsBlockWorthAtLeast</c>, and a floor is between 0 and 1.
+    /// </summary>
+    internal static void FactsBlock(List<string> problems, string row, ReviewRoundBarSettings bar)
+    {
+        if (ReviewFactsBlock.Parse(bar.FactsBlock) is not { } mode)
+            problems.Add($"{row}:FactsBlock '{bar.FactsBlock}' is not {string.Join(", ", ReviewFactsBlock.All)}.");
+        else if (mode == ReviewFactsBlock.WorthFloor && bar.FactsBlockWorthAtLeast is null)
+            problems.Add($"{row}:FactsBlock worthFloor needs FactsBlockWorthAtLeast (0 to 1).");
+        if (bar.FactsBlockWorthAtLeast is { } floor && (double.IsNaN(floor) || floor is < 0 or > 1))
+            problems.Add($"{row}:FactsBlockWorthAtLeast must be between 0 and 1.");
+    }
+
+    /// <summary>GitHub #200: Rounds:CarryForward is raisedRound or currentRound; null (unset) passes.</summary>
+    private static void CarryForward(List<string> problems, string prefix, ReviewRoundsSettings? rounds)
+    {
+        if (rounds?.CarryForward is { } value && ReviewCarryForward.Parse(value) is null)
+            problems.Add($"{prefix}:Rounds:CarryForward '{value}' is not {string.Join(", ", ReviewCarryForward.All)}.");
     }
 
     /// <summary>
@@ -84,6 +168,13 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             problems.Add($"{prefix}:WorthSummaryBelow must be between 0 and 1.");
     }
 
+    /// <summary>GitHub #198: Approval:RationaleDetail is minimal, standard or full; null (the default, standard) passes.</summary>
+    private static void RationaleDetail(List<string> problems, string prefix, ReviewApprovalSettings? approval)
+    {
+        if (approval?.RationaleDetail is { } value && ReviewApprovalDetail.Parse(value) is null)
+            problems.Add($"{prefix}:Approval:RationaleDetail '{value}' is not {string.Join(", ", ReviewApprovalDetail.Levels)}.");
+    }
+
     /// <summary>GitHub #153: RoutedGrouping is split, absorb or merge; null (a repo that leaves it unset) passes.</summary>
     private static void RoutedGrouping(List<string> problems, string prefix, string? value)
     {
@@ -99,8 +190,12 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
     }
 
     /// <summary>GitHub #114: ShowCost, CostCurrencySymbol and CostLayout; null (a repo that leaves one unset) passes.</summary>
-    private static void CostDisplay(List<string> problems, string prefix, string? showCost, string? symbol, string? layout)
+    private static void CostDisplay(List<string> problems, string prefix, string? showCost, string? symbol, string? layout,
+        int? turnsWarnAt = null)
     {
+        // GitHub #201: the turn count at which a reviewer call is called out; 0 calls out capped calls only.
+        if (turnsWarnAt is < 0)
+            problems.Add($"{prefix}:CostTurnsWarnAt must not be negative; 0 calls out capped calls only.");
         if (showCost is not null && ReviewCostDisplay.ParseMode(showCost) is null)
             problems.Add($"{prefix}:ShowCost '{showCost}' is not off, summary or footer.");
         if (symbol is not null && ReviewCostDisplay.CurrencySymbolProblem(symbol) is { } bad)

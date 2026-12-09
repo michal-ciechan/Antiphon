@@ -31,6 +31,9 @@ public interface IReviewAgentRunner
 /// A/B choice), ahead of the group, repo, tier and instance transports; null: no run-level choice.
 /// GitHub #176: <see cref="BriefPatches"/> are the layers' anchored patches of the reviewer brief that applied cleanly at the packs
 /// step, in layer order; null or empty: the built-in brief, byte for byte.
+/// GitHub #173 follow-up: <see cref="PackCoverage"/> is what the context plan (#172) says of the pack (null: no plan ran), and
+/// <see cref="ToolLoop"/> the run's own <c>api</c> tool-loop mode (<c>off</c>, <c>plan</c>, <c>on</c>; an eval variant's), ahead of
+/// <c>Review:Agents:Api:ToolLoop</c>; the <c>api</c> transport turns its tool loop on per call from them, other transports ignore them.
 /// </summary>
 public sealed record ReviewAgentRequest(
     Guid RunId,
@@ -57,7 +60,36 @@ public sealed record ReviewAgentRequest(
     string? ModelProfile = null,
     string? ChainFallbackTier = null,
     string? Transport = null,
-    IReadOnlyList<ReviewPromptPatch>? BriefPatches = null);
+    IReadOnlyList<ReviewPromptPatch>? BriefPatches = null,
+    ReviewPackCoverage? PackCoverage = null,
+    string? ToolLoop = null);
+
+/// <summary>
+/// GitHub #173 follow-up: whether a reviewer pack holds what the change needs, as the context plan (#172) placed it: the changed
+/// production files and the callers and consumers of the changed code, held in full or as snippets, after a caller search that ran
+/// to the end. <see cref="Outside"/> lists the files the pack does not hold (at most <see cref="MaxOutside"/>), <see cref="Reason"/>
+/// says why in one line. The <c>api</c> transport runs single shot on a sufficient pack and turns its tool loop on otherwise.
+/// </summary>
+public sealed record ReviewPackCoverage(bool Sufficient, string Reason)
+{
+    public const int MaxOutside = 20;
+
+    /// <summary>The changed production files and callers or consumers the pack does not hold; empty when it holds them all.</summary>
+    public IReadOnlyList<string> Outside { get; init; } = [];
+
+    /// <summary>How many files <see cref="Outside"/> would list without its cap.</summary>
+    public int OutsideCount { get; init; }
+}
+
+/// <summary>
+/// GitHub #173 follow-up: whether an <c>api</c> reviewer call ran the Antiphon-run tool loop or single shot, the mode that decided it
+/// (<c>off</c>, <c>plan</c>, <c>on</c>) and where that mode came from, and why, in one line.
+/// </summary>
+public sealed record ReviewToolLoopChoice(string Mode, bool On, string Reason)
+{
+    /// <summary><c>tool loop (plan): the pack lacks 2 callers or consumers ...</c> or <c>single shot (plan): ...</c>.</summary>
+    public string Describe() => $"{(On ? "tool loop" : "single shot")} ({Mode}): {Reason}";
+}
 
 public sealed record ReviewPromptSpan(string Source, int Start, int Length);
 
@@ -115,6 +147,9 @@ public sealed record ReviewAgentResult(ReviewAgentStatus Status, string? Text, s
     /// output (possibly empty), from which the step keeps the valid findings. Null for a reviewer that finished.
     /// </summary>
     public ReviewCallCap? Cap { get; init; }
+
+    /// <summary>GitHub #173 follow-up: an <c>api</c> reviewer's tool loop or single shot and why; null for other transports and cache hits.</summary>
+    public ReviewToolLoopChoice? ToolLoop { get; init; }
 }
 
 /// <summary>
@@ -153,6 +188,12 @@ public sealed record ReviewAgentUsage(
     string? CliVersion = null,
     string? CostSource = null)
 {
+    /// <summary>
+    /// GitHub #152 follow-up: which table priced <see cref="CostUsd"/>: the <c>Review:Providers:&lt;id&gt;</c> table's name, the CLI
+    /// and version whose built-in table did (<c>claude-code 2.1.261</c>), or both for a mixed call; null when not known.
+    /// </summary>
+    public string? CostTable { get; init; }
+
     /// <summary>GitHub #158: the fingerprint of the credential profile key the reviewer's process was launched with; null when none.</summary>
     public string? CredentialFingerprint { get; init; }
 
@@ -171,10 +212,50 @@ public sealed record ReviewAgentUsage(
     /// <summary>GitHub #173: the share of <see cref="OutputTokens"/> spent thinking, when the provider reports it; null otherwise.</summary>
     public long? ThinkingTokens { get; init; }
 
-    /// <summary>GitHub #173: the model calls an <c>api</c> reviewer made (its turns) and the tool calls Antiphon ran for it; null for other transports.</summary>
+    /// <summary>
+    /// GitHub #173: the model calls an <c>api</c> reviewer made (its turns) and the tool calls Antiphon ran for it. GitHub #201: also a
+    /// one-shot (<c>cli</c>) reviewer's agent turns and tool calls, counted on its event stream. Null when not counted (a delegated or
+    /// chain-routed reviewer, a model-call cache hit).
+    /// </summary>
     public int? Turns { get; init; }
 
     public int? ToolCalls { get; init; }
+
+    /// <summary>GitHub #201: <see cref="ToolCalls"/> by tool name (<c>Read</c> 22, <c>Grep</c> 14); null when not counted.</summary>
+    public IReadOnlyDictionary<string, int>? Tools { get; init; }
+
+    /// <summary>
+    /// GitHub #162 follow-up: the call's first turn against the provider's prompt cache and how much of the shared prefix it read
+    /// from it; null when the transport did not report the first turn's usage (delegated, chain-routed, a cache hit).
+    /// </summary>
+    public ReviewPrefixCacheUse? PrefixCache { get; init; }
+}
+
+/// <summary>
+/// GitHub #162 follow-up: one reviewer call's first turn against the provider's prompt cache: the input tokens it read from the cache,
+/// wrote to it and sent uncached, the shared prefix's size (an estimate, four characters a token, as the packs count) and the part of
+/// it the first turn read from the cache (<see cref="Measure"/>). The run summary shows it as <c>prefix hit: 0 of 14.5k tokens</c>, so a
+/// deployment sees whether its reviewers after the first read the shared prefix (and whether its gateway keeps them on one backend).
+/// </summary>
+public sealed record ReviewPrefixCacheUse(long FirstTurnCacheRead, long FirstTurnCacheWrite, long FirstTurnUncached, long PrefixTokens,
+    long PrefixHitTokens)
+{
+    /// <summary>A token estimate: four characters a token, as the packs count.</summary>
+    public static long Tokens(int chars) => (chars + 3) / 4;
+
+    /// <summary>
+    /// The first turn's usage against a prompt whose shared prefix is <paramref name="prefixChars"/> long and whose group part (all
+    /// that follows it) is <paramref name="restChars"/> long. Whatever the first turn wrote or sent uncached beyond the group part's
+    /// size was the prefix sent again, so the prefix hit is the prefix less that excess, at most what the turn read (the CLI's own
+    /// system prompt and tools, read before the prefix, are not counted as a hit).
+    /// </summary>
+    public static ReviewPrefixCacheUse Measure(long read, long write, long uncached, int prefixChars, int restChars)
+    {
+        var prefix = Tokens(prefixChars);
+        var resent = Math.Max(0, write + uncached - Tokens(restChars));
+        var hit = Math.Clamp(prefix - resent, 0, Math.Min(prefix, Math.Max(0, read)));
+        return new ReviewPrefixCacheUse(read, write, uncached, prefix, hit);
+    }
 }
 
 /// <summary>

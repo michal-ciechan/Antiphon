@@ -40,6 +40,17 @@ public sealed record FixVerdict(string Key, string Verdict, double? Confidence, 
     /// <summary>A verdict the check acted on: the finding's status or thread changed.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Decisive => Verdict is FixVerifyVerdicts.Fixed or FixVerifyVerdicts.Partly or FixVerifyVerdicts.Outdated;
+
+    /// <summary>GitHub #66: for an unverified answer, the verdict it leaned to (fixed, partly, not-fixed or outdated); null otherwise.</summary>
+    public string? Leaning { get; init; }
+
+    /// <summary>
+    /// GitHub #66: what the check said on the PR, without the probability or attribution (for example <c>still present at `abc1234` at
+    /// `src/A.cs:42`</c>): replied on the finding's thread, and listed in the round summary for a finding with no thread. Null when it
+    /// said nothing on the PR (untouched, no answer, or an unverified answer below <c>FixVerify:ReplyMinConfidence</c> or with
+    /// <c>FixVerify:ReplyOnUnverified</c> off).
+    /// </summary>
+    public string? Detail { get; init; }
 }
 
 /// <summary>The fix-verify node's output, and what reconcile and the finish check record: how the change was found and each verdict.</summary>
@@ -58,6 +69,7 @@ public sealed record FixVerifyReport(string Method, string? Note, string Since, 
         var text = $"Fix check of {Verdicts.Count} open findings against the author's change since {ReviewIntake.Short(Since)} ({Method}): "
             + string.Join(", ", counts);
         var shown = Verdicts.Where(v => v.Verdict != FixVerifyVerdicts.Untouched).Select(v => $"{v.Key} {v.Verdict}"
+            + (v.Leaning is { } leaning ? $" leaning {leaning}" : "")
             + (v.Commit is { } c ? $" in {ReviewIntake.Short(c)}" : "") + (v.Citation is { } at ? $" at {at}" : "")
             + (v.Confidence is { } p ? $" (p={p:0.00}{(v.Escalated ? ", escalated" : "")})" : "")).ToList();
         if (shown.Count > 0)
@@ -112,7 +124,11 @@ public static class FixVerifyVerdicts
 /// through the cheap decision chain asks "fixed, partly, not fixed or outdated?" and which line shows it. An answer at or above
 /// <c>Review:Policy:FixVerify:Threshold</c> is acted on: fixed sets <c>Fixed</c> with a bot <c>Fixed</c> event (finding sync
 /// replies on and resolves the thread); partly and not fixed leave it open with a reply; outdated sets <c>Outdated</c>. A lower
-/// answer is asked again through the escalation chain; one still below it leaves the finding open with an "unverified" note.
+/// answer is asked again through the escalation chain; one still below it leaves the finding open, unverified. GitHub #66: an
+/// unverified answer at or above <c>FixVerify:ReplyMinConfidence</c> is replied on the thread by the way it leaned (with
+/// <c>FixVerify:ReplyOnUnverified</c>, on by default), a lower one is a note on the finding only; every reply names the new
+/// location, linked at the head, when the flagged line moved or changed (the thread shows as outdated), and
+/// <see cref="FixVerdict.Detail"/> carries the line the round summary lists for a finding with no thread.
 /// Findings imported from other reviewers are left to the thread verdicts (#66).
 /// GitHub #146: a person's unconfirmed <c>Fixed</c> (<see cref="ReviewRoundsPolicy.IsClaimedFixed"/>) is checked as well, unless
 /// <c>Review:Policy:FixVerify:TrustAuthorFixed</c> is on. Before any model call it takes a deterministic shortcut
@@ -121,6 +137,9 @@ public static class FixVerifyVerdicts
 public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVerifySettings settings, Func<DateTime> now)
 {
     internal Func<ReviewFinding, FixEvidence, CancellationToken, Task<ReviewExtensionOutput>>? CallExtension { get; init; }
+
+    /// <summary>GitHub #66: <c>https://github.com/owner/repo</c> for links to a new location at the head; null links nothing.</summary>
+    public string? BlobRoot { get; init; }
 
     internal static Dictionary<string, JsonElement> ExtensionArguments(ReviewFinding finding, FixEvidence evidence) => new()
     {
@@ -276,7 +295,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                         commit, citation,
                         $"leaned {best.Verdict} at p={best.Confidence:0.00}, below {settings.Threshold:0.00}"
                         + (escalationNote is not null ? $"; escalation: {escalationNote}" : low.Count > 0 && string.IsNullOrWhiteSpace(settings.EscalationChain) ? "; no escalation chain" : ""),
-                        evidence);
+                        evidence) { Leaning = best.Verdict };
                     continue;
                 }
 
@@ -284,9 +303,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             }
         }
 
-        var ordered = open.Select(f => verdicts[f.Key]).ToList();
-        foreach (var finding in open)
-            Apply(finding, verdicts[finding.Key], scope.Head, claimed.Contains(finding), addEvent);
+        var ordered = open.Select(f => Apply(f, verdicts[f.Key], scope.Head, claimed.Contains(f), addEvent)).ToList();
         return new(new FixVerifyReport(change.Method, change.Note, change.Since, change.Head, ordered)
         {
             ExtensionCalls = extensionCalls.Count == 0 ? null : extensionCalls,
@@ -556,61 +573,123 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
     /// GitHub #146: for a person's unconfirmed <c>Fixed</c> (<paramref name="claim"/>), fixed and outdated confirm it with a bot
     /// <c>Fixed</c> event (finding sync resolves the thread); partly and not fixed reject it: the finding is reopened with a reply
     /// that names who claimed the fix. An untouched or unverified claim stays <c>Fixed</c>, unconfirmed, for the next check.
+    /// GitHub #66: an unverified answer at or above <c>ReplyMinConfidence</c> (with <c>ReplyOnUnverified</c>) is a thread reply worded by
+    /// the way it leaned, and leaves the finding's state as it is; a lower one is a note on the finding only. When the flagged line moved
+    /// or changed, every reply ends with where the code is now (<see cref="Moved"/>). Returns the verdict with
+    /// <see cref="FixVerdict.Detail"/>, the line the round summary lists for a finding with no thread.
     /// </remarks>
-    private void Apply(ReviewFinding finding, FixVerdict verdict, string head, bool claim, Action<ReviewFinding, ReviewFindingEvent> addEvent)
+    private FixVerdict Apply(ReviewFinding finding, FixVerdict verdict, string head, bool claim, Action<ReviewFinding, ReviewFindingEvent> addEvent)
     {
         var at = verdict.Citation is { } c ? $" at `{c}`" : "";
-        var by = verdict.Confidence is { } p ? $"Antiphon's fix check, p={p:0.00}{(verdict.Model is { } m ? $", {m}" : "")}" : "Antiphon's fix check";
+        var model = verdict.Model is { } m ? $", {m}" : "";
+        var by = verdict.Confidence is { } p ? $"Antiphon's fix check, p={p:0.00}{model}" : "Antiphon's fix check";
         var commit = verdict.Commit is { } sha ? $"`{ReviewIntake.Short(sha)}`" : $"`{ReviewIntake.Short(head)}`";
         var who = claim ? ReviewRoundsPolicy.ClaimedBy(finding) : "";
+        var headShort = $"`{ReviewIntake.Short(head)}`";
+        var moved = Moved(finding, verdict, head);
+        // The summary's line links the new location in place of the citation; a thread reply adds a sentence saying the line changed.
+        var linkedAt = moved is { } newPlace ? $" at {newPlace.Shown}" : at;
+        var movedNote = moved is { } mv ? $" This thread's line has changed since it was posted; the code is now at {mv.Shown}." : "";
+        string? detail = null;
         switch (verdict.Verdict)
         {
             case FixVerifyVerdicts.Fixed when verdict.Provider == RuleProvider:
                 finding.Status = ReviewFindingStatus.Fixed;
                 finding.UpdatedAt = now();
+                detail = verdict.Note;
                 Event(ReviewFindingAction.Fixed, $"{who} marked this fixed, and {verdict.Note} (Antiphon's fix check, no model call).", reply: true);
                 break;
             case FixVerifyVerdicts.Fixed:
                 finding.Status = ReviewFindingStatus.Fixed;
                 finding.UpdatedAt = now();
-                Event(ReviewFindingAction.Fixed, $"In {commit}{at} ({by}).", reply: true);
+                detail = $"in {commit}{linkedAt}";
+                Event(ReviewFindingAction.Fixed, $"In {commit}{at} ({by}).{movedNote}", reply: true);
                 break;
             case FixVerifyVerdicts.Partly when claim:
                 finding.Status = ReviewFindingStatus.Open;
                 finding.UpdatedAt = now();
-                Event(ReviewFindingAction.Reply, $"Reopened: {who} marked this fixed, but it is only partly fixed in {commit}{at}; still open: {finding.Title} ({by}).",
+                detail = $"only partly fixed in {commit}{linkedAt}; still open: {finding.Title}";
+                Event(ReviewFindingAction.Reply, $"Reopened: {who} marked this fixed, but it is only partly fixed in {commit}{at}; still open: {finding.Title} ({by}).{movedNote}",
                     reply: true);
                 break;
             case FixVerifyVerdicts.Partly:
-                Event(ReviewFindingAction.Reply, $"Partly fixed in {commit}{at}; still open: {finding.Title} ({by}).", reply: true);
+                detail = $"partly fixed in {commit}{linkedAt}; still open: {finding.Title}";
+                Event(ReviewFindingAction.Reply, $"Partly fixed in {commit}{at}; still open: {finding.Title} ({by}).{movedNote}", reply: true);
                 break;
             case FixVerifyVerdicts.NotFixed when claim:
                 finding.Status = ReviewFindingStatus.Open;
                 finding.UpdatedAt = now();
-                Event(ReviewFindingAction.Reply, $"Reopened: {who} marked this fixed, but it is still present at `{ReviewIntake.Short(head)}`{at} ({by}).", reply: true);
+                detail = $"still present at {headShort}{linkedAt}";
+                Event(ReviewFindingAction.Reply, $"Reopened: {who} marked this fixed, but it is still present at {headShort}{at} ({by}).{movedNote}", reply: true);
                 break;
             case FixVerifyVerdicts.NotFixed:
-                Event(ReviewFindingAction.Reply, $"Still present at `{ReviewIntake.Short(head)}`{at} after the author's change ({by}).", reply: true);
+                detail = $"still present at {headShort}{linkedAt}";
+                Event(ReviewFindingAction.Reply, $"Still present at {headShort}{at} after the author's change ({by}).{movedNote}", reply: true);
                 break;
             case FixVerifyVerdicts.Outdated when claim:
                 // The person said fixed and the code it is about is gone: confirmed, so the thread is resolved.
                 finding.UpdatedAt = now();
+                detail = $"outdated at {headShort}: {verdict.Note ?? "the code it is about is gone"}";
                 Event(ReviewFindingAction.Fixed,
-                    $"Outdated at `{ReviewIntake.Short(head)}`: {verdict.Note ?? "the code it is about is gone"}; {who} marked it fixed ({by}).", reply: true);
+                    $"Outdated at {headShort}: {verdict.Note ?? "the code it is about is gone"}; {who} marked it fixed ({by}).", reply: true);
                 break;
             case FixVerifyVerdicts.Outdated:
                 finding.Status = ReviewFindingStatus.Outdated;
                 finding.UpdatedAt = now();
-                Event(ReviewFindingAction.Reply, $"Outdated at `{ReviewIntake.Short(head)}`: {verdict.Note ?? "the code it is about is gone"}.", reply: true);
+                detail = $"outdated at {headShort}: {verdict.Note ?? "the code it is about is gone"}";
+                Event(ReviewFindingAction.Reply, $"Outdated at {headShort}: {verdict.Note ?? "the code it is about is gone"}.", reply: true);
                 break;
+            case FixVerifyVerdicts.Unverified when verdict.Confidence is { } leanedAt && verdict.Leaning is { } leaning
+                && settings.ReplyOnUnverified && leanedAt >= settings.ReplyMinConfidence:
+            {
+                // GitHub #66: judged, but below the bar: a reply worded by the way it leaned, and the finding's state is left alone.
+                var (lead, shortLead, what) = leaning switch
+                {
+                    FixVerifyVerdicts.Fixed => ("Looks addressed, not confirmed", "looks addressed", $"changed in {commit}"),
+                    FixVerifyVerdicts.Partly => ("Possibly partly fixed, not confirmed", "possibly partly fixed", $"changed in {commit}"),
+                    FixVerifyVerdicts.NotFixed => ("Probably not fixed", "probably not fixed", $"still present at {headShort}"),
+                    _ => ("Possibly outdated, not confirmed", "possibly outdated", $"the code it is about may be gone at {headShort}"),
+                };
+                var rest = leaning == FixVerifyVerdicts.Partly ? $"; still open: {finding.Title}" : "";
+                var keep = claim ? $"{who}'s Fixed stays unconfirmed until a later check"
+                    : leaning == FixVerifyVerdicts.Fixed ? "the finding stays open, and a person may resolve this thread" : "the finding stays open";
+                detail = $"{shortLead}, {what}{linkedAt}{rest}";
+                Event(ReviewFindingAction.Reply,
+                    $"{lead} (p={leanedAt:0.00}, below the {settings.Threshold:0.00} bar): {what}{at}{rest}; {keep} (Antiphon's fix check{model}).{movedNote}",
+                    reply: true);
+                break;
+            }
             case FixVerifyVerdicts.Unverified when verdict.Confidence is not null:
-                // A model that leaned one way below the bar leaves a note on the finding; no answer at all is recorded on the node only.
-                Event(ReviewFindingAction.Reply, $"Fix not verified at `{ReviewIntake.Short(head)}`: {verdict.Note}; "
+                // A model that leaned one way below the reply floor leaves a note on the finding; no answer at all is recorded on the node only.
+                Event(ReviewFindingAction.Reply, $"Fix not verified at {headShort}: {verdict.Note}; "
                     + (claim ? $"{who}'s Fixed stays unconfirmed" : "the finding stays open") + $" ({by}).", reply: false);
                 break;
         }
 
+        return detail is null ? verdict : verdict with { Detail = detail };
+
         void Event(ReviewFindingAction action, string text, bool reply) => AddBotEvent(finding, action, text, reply, now(), addEvent);
+    }
+
+    /// <summary>
+    /// GitHub #66: where the code is now when the flagged line is no longer where its thread shows it (moved, reformatted, or edited
+    /// away), so an outdated thread still points at it: the verdict's citation, else the anchor's new line, shown as a link to the
+    /// file at the head when <see cref="BlobRoot"/> is set. Null when the line is unchanged, the state is unknown, or there is no line.
+    /// </summary>
+    private (string Location, string Shown)? Moved(ReviewFinding finding, FixVerdict verdict, string head)
+    {
+        if (verdict.Evidence?.Anchor is not { State: "moved" or "reformatted" or "gone" } anchor)
+            return null;
+        if (anchor.State is not "gone" && anchor.Line == finding.LineStart && verdict.Citation is null)
+            return null;
+        var location = verdict.Citation ?? (anchor.Line is { } line ? $"{finding.FilePath}:{line}" : null);
+        if (location is null)
+            return null;
+        if (BlobRoot is null)
+            return (location, $"`{location}`");
+        var colon = location.LastIndexOf(':');
+        var (path, lineText) = colon > 0 && int.TryParse(location[(colon + 1)..], out _) ? (location[..colon], location[(colon + 1)..]) : (location, null);
+        return (location, $"[`{location}`]({BlobRoot}/blob/{head}/{path}{(lineText is null ? "" : $"#L{lineText}")})");
     }
 
     /// <summary>

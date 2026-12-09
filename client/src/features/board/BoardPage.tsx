@@ -10,7 +10,6 @@ import {
   Box,
   Button,
   Chip,
-  CloseButton,
   Group,
   Loader,
   Modal,
@@ -29,13 +28,14 @@ import {
 import { useMediaQuery } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
 import { useMemo, useState } from 'react'
-import { TbAlertCircle, TbFileCode, TbFilter, TbPlus, TbRefresh, TbSearch } from 'react-icons/tb'
+import { TbAlertCircle, TbFileCode, TbFilter, TbPlus, TbRefresh } from 'react-icons/tb'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { useProjects } from '../../api/projects'
 import {
   CARD_LIMITS,
   type BoardColumnDto,
   type BoardDetailDto,
+  type CardDto,
   type CardImportance,
   type CardStatus,
   type CardUrgency,
@@ -49,6 +49,7 @@ import {
 } from '../../api/boards'
 import { getApiErrorMessage, getApiFieldErrors } from '../../api/client'
 import { BoardColumn } from './BoardColumn'
+import { BoardSearchBox } from './BoardSearchBox'
 import { LimitCounter } from './LimitCounter'
 import { CardListSection } from './CardListSection'
 import { CardModal } from './CardModal'
@@ -368,6 +369,7 @@ function BoardShapeView({
   onOpenCard: (cardId: string) => void
 }) {
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
   const [query, setQuery] = useState(() => searchParams.get('q') ?? '')
   const [toggledStates, setToggledStates] = useState<Record<string, boolean>>({})
   const [expandedBands, setExpandedBands] = useState<ReadonlySet<string>>(() => new Set<string>())
@@ -428,6 +430,24 @@ function BoardShapeView({
   const pagerState = selectedState && shape.states.some((state) => state.stateKey === selectedState)
     ? selectedState
     : defaultKey ?? shape.states[0]?.stateKey ?? ''
+
+  const boardCards = useMemo(() => board.columns.flatMap((column) => column.cards), [board])
+
+  /**
+   * A search hit on this board's loaded payload opens in place (collapsed columns included); any
+   * other hit — another board, or an archived card this view is not showing — navigates to its
+   * board with the card open, carrying the archived opt-in when the card needs it.
+   */
+  const openSearchHit = (card: CardDto) => {
+    if (card.boardId === board.id && boardCards.some((item) => item.id === card.id)) {
+      onOpenCard(card.id)
+      return
+    }
+    const params = new URLSearchParams({ card: card.id })
+    if (card.archivedAt) params.set('archived', '1')
+    setQuery('')
+    navigate(`/boards/${card.boardId}?${params}`)
+  }
 
   const clearFilters = () => {
     setQuery('')
@@ -496,20 +516,17 @@ function BoardShapeView({
 
   const filterControls = (
     <Group gap="xs" wrap={isMobile ? 'nowrap' : 'wrap'} mb="xs">
-      <TextInput
-        placeholder="Search cards…"
-        aria-label="Search cards"
-        leftSection={<TbSearch size={14} />}
-        value={query}
-        w={isMobile ? undefined : 260}
-        style={isMobile ? { flex: 1, minWidth: 0 } : undefined}
-        onChange={(event) => {
-          setQuery(event.currentTarget.value)
-          setParam('q', event.currentTarget.value || null)
+      <BoardSearchBox
+        query={query}
+        onQueryChange={(value) => {
+          setQuery(value)
+          setParam('q', value || null)
         }}
-        rightSection={query
-          ? <CloseButton size="sm" aria-label="Clear search" onClick={() => { setQuery(''); setParam('q', null) }} />
-          : null}
+        includeArchived={showArchived}
+        localCards={boardCards}
+        onOpenHit={openSearchHit}
+        width={isMobile ? undefined : 260}
+        style={isMobile ? { flex: 1, minWidth: 0 } : undefined}
       />
       {/* On a phone the priority and label controls fold into a popover so the pager keeps the screen. */}
       {isMobile

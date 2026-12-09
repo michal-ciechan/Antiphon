@@ -90,6 +90,17 @@ public sealed class ReviewCategoriseSettings
     /// </summary>
     public IReadOnlyList<string> SamplingProblems() =>
         Questions.SelectMany(pair => pair.Value?.SamplingProblems($"{ReviewDecisionSettings.SectionName}:Categorise:Questions:{pair.Key}") ?? []).ToList();
+
+    /// <summary>GitHub #156 follow-up: each <c>chain:&lt;name&gt;</c> route that names a chain not in <paramref name="chains"/>.</summary>
+    public IReadOnlyList<string> RouteChainProblems(IEnumerable<string> chains)
+    {
+        var known = new HashSet<string>(chains, StringComparer.OrdinalIgnoreCase);
+        return Questions.SelectMany(pair => new[] { ("VarianceRoute", pair.Value?.VarianceRoute), ("UncertainRoute", pair.Value?.UncertainRoute) }
+                .Where(r => r.Item2 is not null && ReviewCategoriseQuestionSettings.RouteChain(r.Item2.Trim()) is { } chain && !known.Contains(chain))
+                .Select(r => $"{ReviewDecisionSettings.SectionName}:Categorise:Questions:{pair.Key}:{r.Item1} names chain "
+                    + $"'{ReviewCategoriseQuestionSettings.RouteChain(r.Item2!.Trim())}', which is not configured."))
+            .ToList();
+    }
 }
 
 public sealed class ReviewCategoriseQuestionSettings
@@ -136,6 +147,48 @@ public sealed class ReviewCategoriseQuestionSettings
     /// </summary>
     public double? VarianceThreshold { get; set; }
 
+    /// <summary>
+    /// GitHub #156 follow-up: take every sample of this question from the chain entry that answered first (normally the cheap
+    /// first entry), without that entry's confidence escalation: the chain's own answer is accepted at that entry whatever its
+    /// confidence, and the extra samples ask that one provider. A disagreement (<see cref="VarianceThreshold"/>) or an answer
+    /// near the gate's cut-off (<see cref="CutoffMargin"/>) is what sends the question on. Absent or false (the default): the
+    /// samples go through the whole chain, confidence escalation included, as before. Only a sampled question uses it.
+    /// </summary>
+    public bool? SampleFirstEntry { get; set; }
+
+    /// <summary>
+    /// GitHub #156 follow-up: where an answer whose samples spread past <see cref="VarianceThreshold"/> goes: <c>next-entry</c>
+    /// (the default: the node chain's entries after the one that answered, as before; with no later entry the aggregate stands
+    /// and the summary says so), <c>human</c> (the human-approval question gets a "needs a person" reason naming the
+    /// disagreement) or <c>chain:&lt;name&gt;</c> (a named decision chain answers it).
+    /// </summary>
+    public string? VarianceRoute { get; set; }
+
+    /// <summary>
+    /// GitHub #156 follow-up: an answer within this probability of the gate's cut-off is uncertain (for example 0.05 around the
+    /// p 0.625 that makes external contract 4): the cut-off is the human-approval rule the question drives
+    /// (<c>HumanRequiredExternalContractAtLeast</c>, <c>HumanRequiredReversalAtLeast</c>, or a <c>HumanRequiredCategories</c>
+    /// category at p 0.5). An uncertain answer goes to <see cref="UncertainRoute"/>. Absent (the default): no margin check; the
+    /// distance from the cut-off is still recorded on the answer's trace. 0 to 0.5.
+    /// </summary>
+    public double? CutoffMargin { get; set; }
+
+    /// <summary>
+    /// GitHub #156 follow-up: where an uncertain answer (<see cref="CutoffMargin"/>) goes: <c>human</c> (the default: a "needs a
+    /// person" reason naming the uncertainty), <c>chain:&lt;name&gt;</c> (a stronger decision chain answers it; still within the
+    /// margin, or no answer, and a person decides) or <c>next-entry</c> (the node chain's later entries, the same way).
+    /// </summary>
+    public string? UncertainRoute { get; set; }
+
+    /// <summary>GitHub #156 follow-up: the chain's later entries (<see cref="VarianceRoute"/>'s default).</summary>
+    public const string NextEntryRoute = "next-entry";
+
+    /// <summary>GitHub #156 follow-up: the human-approval question (<see cref="UncertainRoute"/>'s default).</summary>
+    public const string HumanRoute = "human";
+
+    /// <summary>GitHub #156 follow-up: <c>chain:&lt;name&gt;</c> routes to a named decision chain.</summary>
+    public const string ChainRoutePrefix = "chain:";
+
     /// <summary>GitHub #156: the samples this question takes (1 when it is not sampled).</summary>
     [JsonIgnore]
     public int SampleCount => Samples ?? (SampleProviders is { Count: > 0 } providers ? 1 + providers.Count : 1);
@@ -143,6 +196,21 @@ public sealed class ReviewCategoriseQuestionSettings
     /// <summary>GitHub #156: <see cref="Aggregate"/>, or <c>max</c> when unset.</summary>
     [JsonIgnore]
     public string AggregateOrDefault => string.IsNullOrWhiteSpace(Aggregate) ? MaxAggregate : Aggregate.Trim();
+
+    /// <summary>GitHub #156 follow-up: <see cref="VarianceRoute"/>, or <c>next-entry</c> when unset.</summary>
+    [JsonIgnore]
+    public string VarianceRouteOrDefault => string.IsNullOrWhiteSpace(VarianceRoute) ? NextEntryRoute : VarianceRoute.Trim();
+
+    /// <summary>GitHub #156 follow-up: <see cref="UncertainRoute"/>, or <c>human</c> when unset.</summary>
+    [JsonIgnore]
+    public string UncertainRouteOrDefault => string.IsNullOrWhiteSpace(UncertainRoute) ? HumanRoute : UncertainRoute.Trim();
+
+    /// <summary>GitHub #156 follow-up: the chain a <c>chain:&lt;name&gt;</c> route names, or null for another route.</summary>
+    public static string? RouteChain(string route) =>
+        route.StartsWith(ChainRoutePrefix, StringComparison.Ordinal) && route[ChainRoutePrefix.Length..].Trim() is { Length: > 0 } chain ? chain : null;
+
+    private static bool ValidRoute(string? route) =>
+        route is null || route.Trim() is NextEntryRoute or HumanRoute || RouteChain(route.Trim()) is not null;
 
     internal IEnumerable<string> SamplingProblems(string key)
     {
@@ -156,6 +224,12 @@ public sealed class ReviewCategoriseQuestionSettings
             yield return $"{key}:SampleProviders names an empty provider.";
         else if (Samples is null && SampleProviders.Count + 1 > MaxSamples)
             yield return $"{key}:SampleProviders lists {SampleProviders.Count} providers; at most {MaxSamples - 1}.";
+        if (CutoffMargin is { } margin && (double.IsNaN(margin) || margin is < 0 or > 0.5))
+            yield return $"{key}:CutoffMargin is {margin}; it must be 0 to 0.5.";
+        if (!ValidRoute(VarianceRoute))
+            yield return $"{key}:VarianceRoute '{VarianceRoute}' is not {NextEntryRoute}, {HumanRoute} or {ChainRoutePrefix}<name>.";
+        if (!ValidRoute(UncertainRoute))
+            yield return $"{key}:UncertainRoute '{UncertainRoute}' is not {HumanRoute}, {NextEntryRoute} or {ChainRoutePrefix}<name>.";
     }
 }
 
@@ -560,6 +634,9 @@ public sealed class ReviewSettings
     /// </summary>
     public ReviewLayerSettings Layers { get; set; } = new();
 
+    /// <summary>GitHub #191: the learn workflow (learn signals to check and prompt change proposals); GitHub #204: self-learning by default (scheduled, A/B, auto-merge).</summary>
+    public ReviewLearnSettings Learn { get; set; } = new();
+
     /// <summary>
     /// GitHub #154: the trust context (threat model) every reviewer applies, for instance "a private network with known
     /// users, so treat read-side isolation findings as notes". It joins the reviewer instructions as their "Trust context"
@@ -616,6 +693,8 @@ public sealed class ReviewSettings
 
         // GitHub #174: the layer bundle sources.
         problems.AddRange(Layers?.Problems() ?? []);
+        // GitHub #204: the learn targets.
+        problems.AddRange(Learn?.Problems() ?? []);
         return problems;
     }
 

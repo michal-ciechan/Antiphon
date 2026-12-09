@@ -165,7 +165,7 @@ public class PendingNoteWithholdTests
         }
 
         var silenced = await new AttentionService(
-            observer,
+            observer, new AttentionStore(observer),
             new AttentionServiceTests.FakeRunnerClient(),
             Options.Create(new SupervisionSettings
             {
@@ -177,7 +177,7 @@ public class PendingNoteWithholdTests
         silenced.Items.ShouldNotContain(i => i.Kind == AttentionKind.PendingNotesAged);
 
         var belowMinimum = await new AttentionService(
-            observer,
+            observer, new AttentionStore(observer),
             new AttentionServiceTests.FakeRunnerClient(),
             Options.Create(new SupervisionSettings
             {

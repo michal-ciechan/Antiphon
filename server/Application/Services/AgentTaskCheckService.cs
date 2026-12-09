@@ -8,8 +8,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -64,7 +62,8 @@ public sealed class AgentTaskCheckService
     /// <inheritdoc cref="ReadingHeading"/>
     public const string DigestHeading = "DIGEST:";
 
-    private readonly AppDbContext _db;
+    private readonly IAgentTaskCheckStore _store;
+    private readonly IUnitOfWork _work;
     private readonly DelegateCheckProbe _probe;
     private readonly SessionMessageQueueService _queue;
     private readonly DelegationSettings _settings;
@@ -79,7 +78,8 @@ public sealed class AgentTaskCheckService
     private readonly LegacyCheckNotePublicationService? _legacyNotes;
 
     public AgentTaskCheckService(
-        AppDbContext db,
+        IAgentTaskCheckStore store,
+        IUnitOfWork work,
         DelegateCheckProbe probe,
         SessionMessageQueueService queue,
         IOptions<DelegationSettings> settings,
@@ -99,7 +99,8 @@ public sealed class AgentTaskCheckService
         StandingSpecialistHealthService? specialistHealth = null,
         LegacyCheckNotePublicationService? legacyNotes = null)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _probe = probe;
         _queue = queue;
         _settings = settings.Value;
@@ -108,7 +109,7 @@ public sealed class AgentTaskCheckService
         _logger = logger;
         _ptyProfile = ptyProfile;
         _interpreter = interpreter;
-        _runner = runner ?? new SpecialistTaskRunner(new SpecialistTaskStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), timeProvider, logger, alerts);
+        _runner = runner ?? new SpecialistTaskRunner(store.SpecialistTasks, work, store.Writer, timeProvider, logger, alerts);
         _requests = requests;
         _specialistHealth = specialistHealth;
         _legacyNotes = legacyNotes;
@@ -141,7 +142,7 @@ public sealed class AgentTaskCheckService
 
     public async Task<CheckOutcome> RunCheckAsync(Guid taskId, CancellationToken ct)
     {
-        var task = await _db.AgentTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == taskId, ct);
+        var task = await _store.FindTaskAsync(taskId, ct);
         if (task is null)
             return CheckOutcome.TaskMissing;
 
@@ -159,9 +160,7 @@ public sealed class AgentTaskCheckService
             return CheckOutcome.NoRecipient;
 
         var checkNumber = Math.Max(1, task.CheckCount);
-        var previousRequest = _requests is null ? null : await _db.SpecialistRequests.AsNoTracking()
-            .SingleOrDefaultAsync(r => r.Purpose == SpecialistRequestPurpose.Check && r.CheckedTaskId == task.Id
-                && r.CheckNumber == checkNumber, ct);
+        var previousRequest = _requests is null ? null : await _store.FindCheckRequestAsync(task, checkNumber, ct);
         if (previousRequest?.CallerPublishedAt is not null) return CheckOutcome.Delivered;
         var facts = previousRequest?.FactsSnapshotJson is { } snapshot
             ? JsonSerializer.Deserialize<DelegateCheckProbe.CheckFacts>(snapshot)!
@@ -177,7 +176,7 @@ public sealed class AgentTaskCheckService
         // Interpreter window (CARD-0132): retain the digest on the task, but do not type an
         // inert check at the caller once its completion note is available.
         string? supersededBanner = null;
-        var supersession = await EvaluateAsync(_db, task.Id, ct);
+        var supersession = await EvaluateAsync(_store, task.Id, ct);
         var suppress = false;
         if (supersession is { Settled: true } settled)
         {
@@ -192,7 +191,7 @@ public sealed class AgentTaskCheckService
         {
             try
             {
-                var ownerId = await _db.SpecialistRequests.Where(r => r.Id == requestId).Select(r => r.AgentId).SingleAsync(ct);
+                var ownerId = await _store.GetRequestOwnerAsync(requestId, ct);
                 if (_specialistHealth is null) throw new InvalidOperationException("Specialist health must be wired with durable Check publication.");
                 await _specialistHealth.ReconcileOwnerAsync(ownerId, ct);
                 await _queue.PublishCheckRequestAsync(requestId, parentSession, body,
@@ -212,17 +211,10 @@ public sealed class AgentTaskCheckService
                 Guid? recoveryId = null;
                 if (interpretation.RunTaskId is Guid runId)
                 {
-                    var interpreterSessionId = await _db.AgentTasks.AsNoTracking()
-                        .Where(t => t.Id == runId)
-                        .Select(t => t.AgentSessionId)
-                        .FirstOrDefaultAsync(ct);
+                    var interpreterSessionId = await _store.FindRunSessionAsync(runId, ct);
                     if (interpreterSessionId is Guid interpreterSession)
                     {
-                        recoveryId = await _db.CheckCompactionRecoveries.AsNoTracking()
-                            .Where(r => r.State == CheckCompactionRecoveryState.AwaitingCheck
-                                && r.ResumeSessionId == interpreterSession)
-                            .Select(r => (Guid?)r.Id)
-                            .FirstOrDefaultAsync(ct);
+                        recoveryId = await _store.FindAwaitingRecoveryAsync(interpreterSession, ct);
                     }
                 }
 
@@ -263,14 +255,14 @@ public sealed class AgentTaskCheckService
         // watching this task cost" is answerable from the timeline without a join (§1.6).
         if (interpretation.RequestId is null)
         {
-            _db.AgentTaskEvents.Add(new AgentTaskEvent
+            _store.AddEvent(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(), AgentTaskId = task.Id, Type = AgentTaskEventType.Check,
                 Detail = ComposeEventDetail(interpretation.Text, interpretation.EventLine,
                     supersededBanner is null ? digest : $"{supersededBanner}\n\n{digest}"),
                 At = _timeProvider.GetUtcNow().UtcDateTime,
             });
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
         }
 
         await _eventBus.PublishToAllAsync(
@@ -296,15 +288,10 @@ public sealed class AgentTaskCheckService
         // wins, and publication starts only after its snapshot is durable.
         var facts = await _probe.GatherAsync(task, ct);
         var snapshot = JsonSerializer.Serialize(facts);
-        var claim = _db.AgentTasks.Where(t => t.Id == task.Id && t.CheckCount == task.CheckCount
-            && t.Attempt == task.Attempt && t.DispatchedAt == task.DispatchedAt
-            && t.AgentSessionId == task.AgentSessionId && t.ParentSessionId == task.ParentSessionId
-            && t.ReplyTo == AgentTaskReplyTo.Session);
-        if (await claim.Where(t => t.CheckFactsSnapshotJson == previous)
-                .ExecuteUpdateAsync(u => u.SetProperty(t => t.CheckFactsSnapshotJson, snapshot), ct) == 1)
+        if (await _store.TryWriteFactsSnapshotAsync(task, previous, snapshot, ct) == 1)
             return facts;
 
-        return ReadCurrent(await claim.Select(t => t.CheckFactsSnapshotJson).SingleOrDefaultAsync(ct));
+        return ReadCurrent(await _store.ReadFactsSnapshotAsync(task, ct));
 
         DelegateCheckProbe.CheckFacts? ReadCurrent(string? json)
         {
@@ -318,51 +305,26 @@ public sealed class AgentTaskCheckService
     }
 
     /// <summary>Returns the current settled state for every check-delivery race window.</summary>
-    internal static async Task<Supersession?> EvaluateAsync(AppDbContext db, Guid taskId, CancellationToken ct)
+    internal static async Task<Supersession?> EvaluateAsync(IAgentTaskCheckStore store, Guid taskId, CancellationToken ct)
     {
-        var task = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.Id == taskId)
-            .Select(t => new { t.Status, t.CompletedAt })
-            .FirstOrDefaultAsync(ct);
+        var task = await store.FindSettlementAsync(taskId, ct);
         if (task is null || !AgentTaskService.IsSettled(task.Status))
             return null;
 
         return new Supersession(true, task.Status, task.CompletedAt ?? DateTime.UtcNow);
     }
 
-    internal static async Task<bool> HasCompletionNoteAsync(
-        AppDbContext db, Guid parentSessionId, Guid rootTaskId, CancellationToken ct)
-    {
-        if (await db.AgentTaskLandNotifications.AsNoTracking().AnyAsync(n =>
-            n.Kind == LandNotificationKind.TaskCompletion && n.ParentSessionId == parentSessionId
-            && db.AgentTasks.Any(t => t.Id == n.TaskId && t.RootTaskId == rootTaskId), ct))
-            return true;
-        if (await db.SessionQueuedMessages.AsNoTracking().AnyAsync(
-                m => m.AgentSessionId == parentSessionId
-                    // CARD-0544 D-9: a Completion obligation's keyed row is the caller's completion note.
-                    && (m.SourceLandNotificationId == null || db.AgentTaskLandNotifications.Any(n =>
-                        n.Id == m.SourceLandNotificationId && n.Kind == LandNotificationKind.TaskCompletion))
-                    && m.Origin == QueuedMessageOrigin.Delegation
-                    && m.ConversationKey == $"task:{rootTaskId:N}"
-                    && m.Status != QueuedMessageStatus.Canceled, ct))
-            return true;
-
-        // Sent queue rows age out; sourced tasks do not. The stamp on the task is the
-        // durable idempotency evidence once the queue row is gone. A queue row without a
-        // stamp is not enough on its own — CompletionNoteStamp repairs that leftover
-        // before retention, and this read still treats the live row as present.
-        return await db.AgentTasks.AsNoTracking().AnyAsync(
-            t => t.RootTaskId == rootTaskId
-                && t.ParentSessionId == parentSessionId
-                && t.CompletionNoteQueuedAt != null, ct);
-    }
+    /// <summary>See <see cref="IAgentTaskCheckStore.HasCompletionNoteAsync"/>.</summary>
+    internal static Task<bool> HasCompletionNoteAsync(
+        IAgentTaskCheckStore store, Guid parentSessionId, Guid rootTaskId, CancellationToken ct) =>
+        store.HasCompletionNoteAsync(parentSessionId, rootTaskId, ct);
 
     private async Task<bool> WaitForCompletionNoteAsync(Guid parentSessionId, Guid rootTaskId, CancellationToken ct)
     {
         var deadline = _timeProvider.GetUtcNow() + TimeSpan.FromSeconds(Math.Max(0, _settings.CompletionNoteGraceSeconds));
         do
         {
-            if (await HasCompletionNoteAsync(_db, parentSessionId, rootTaskId, ct))
+            if (await HasCompletionNoteAsync(_store, parentSessionId, rootTaskId, ct))
                 return true;
             if (_timeProvider.GetUtcNow() >= deadline)
                 return false;
@@ -517,16 +479,12 @@ public sealed class AgentTaskCheckService
     {
         if (_requests is null || !_settings.CheckInterpreterEnabled)
             return false;
-        var owner = await _db.Agents.AsNoTracking()
-            .Where(a => a.StandingSpecialistOwnerId == a.Id && a.StandingSpecialistRole == AgentTaskRole.Check)
-            .Select(a => (Guid?)a.Id)
-            .FirstOrDefaultAsync(ct);
+        var owner = await _store.FindCheckOwnerAsync(ct);
         if (owner is not Guid ownerId)
             return false;
-        if (!await _db.StandingSpecialistRoutings.AnyAsync(r => r.AgentId == ownerId && r.Enabled, ct))
+        if (!await _store.HasEnabledRoutingAsync(ownerId, ct))
             return false;
-        return await _db.StandingSpecialistCandidateStates.AnyAsync(c => c.AgentId == ownerId && c.Enabled
-            && c.Status == StandingSpecialistCandidateStatus.Qualified && c.QualifiedAt != null, ct);
+        return await _store.HasQualifiedCandidateAsync(ownerId, ct);
     }
 
     private async Task<Interpretation> InterpretAsync(
@@ -591,14 +549,9 @@ public sealed class AgentTaskCheckService
     /// left Blocked (they are not readings). Idempotent: a second pass matches nothing.
     /// </summary>
     public static async Task<int> RemapBlockedInterpretationsAsync(
-        AppDbContext db, TimeProvider time, CancellationToken ct)
+        IAgentTaskCheckStore store, IUnitOfWork work, TimeProvider time, CancellationToken ct)
     {
-        var rows = await db.AgentTasks
-            .Where(t => t.Role == AgentTaskRole.Check
-                && t.Status == AgentTaskStatus.Blocked
-                && t.Result != null
-                && t.Result != "")
-            .ToListAsync(ct);
+        var rows = await store.ListBlockedInterpretationsAsync(ct);
         if (rows.Count == 0)
             return 0;
 
@@ -610,7 +563,7 @@ public sealed class AgentTaskCheckService
             row.Status = AgentTaskStatus.Succeeded;
             row.ReportEvidence = AgentTaskReportEvidence.Exempt;
             row.ConcurrencyToken = Guid.NewGuid();
-            db.AgentTaskEvents.Add(new AgentTaskEvent
+            store.AddEvent(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(),
                 AgentTaskId = row.Id,
@@ -620,7 +573,7 @@ public sealed class AgentTaskCheckService
             });
         }
 
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
         return rows.Count;
     }
 

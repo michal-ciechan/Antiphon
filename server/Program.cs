@@ -141,28 +141,10 @@ try
     var postgresConnectionSettings = builder.Configuration.GetSection(PostgresSettings.SectionName)
         .Get<PostgresConnectionSettings>() ?? new PostgresConnectionSettings();
     var rawConnectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-    var (applicationPostgres, adminPostgres) = builder.AddAntiphonPersistence(rawConnectionString, postgresConnectionSettings);
-
-    builder.AddAntiphonCore();
-
-    builder.AddAntiphonRunners();
-
-    builder.AddAntiphonHttpHost(applicationPostgres);
-
-    builder.AddAntiphonApplication();
-
-    builder.AddAntiphonRuntime(applicationPostgres.ConnectionString);
-
-    builder.AddAntiphonGit();
-
-    builder.AddAntiphonWorkspaces();
-
-    builder.AddAntiphonIntegrations(applicationPostgres);
-
-    var hangfirePostgres = builder.AddAntiphonHost(rawConnectionString, postgresConnectionSettings);
-
-    // GitHub #184: ReviewOnly:Enabled / AntiphonMessaging:Enabled remove the runner and broker hosted services.
-    builder.ApplyAntiphonReviewOnlyMode();
+    // Persistence, core, runners, HTTP host, application, runtime, git, workspaces, integrations, host, then the
+    // review-only switches (GitHub #184). ReviewOnlyStartupCompositionTests composes the same sequence.
+    var (applicationPostgres, adminPostgres, hangfirePostgres) =
+        builder.AddAntiphonServices(rawConnectionString, postgresConnectionSettings);
 
     configurationTiming.Complete();
     configurationTiming.Dispose();
@@ -303,6 +285,10 @@ try
             await DatabaseSeeder.SeedAsync(dbContext, llmSettings, lockBudget, app.Lifetime.ApplicationStopping);
             seedTiming.Complete();
         }
+        await scope.ServiceProvider
+            .GetRequiredService<AgentTuiSecretMigrator>()
+            .MigrateAsync(app.Lifetime.ApplicationStopping);
+
         // CARD-0664 D-8: one-time backfill of the orphaned workspace-use Launch backlog, repeated
         // harmlessly on every start. Best-effort: a failed reconcile never blocks startup.
         await WorkspaceReservationStartupReconcile.RunAsync(scope.ServiceProvider, app.Logger, CancellationToken.None);
@@ -313,9 +299,6 @@ try
         {
             try
             {
-                await scope.ServiceProvider
-                    .GetRequiredService<AgentTuiSecretMigrator>()
-                    .MigrateAsync(CancellationToken.None);
                 profileImport = await scope.ServiceProvider
                     .GetRequiredService<AgentTuiProfileImporter>()
                     .ImportAsync(CancellationToken.None);
@@ -408,6 +391,8 @@ try
 
     // Health check endpoint (replaces simple /api/health from Story 1.1)
     app.MapHealthChecks("/health");
+    // GitHub #203: the Prometheus scrape endpoint for the server's meters (Observability:Metrics:Prometheus:Enabled, default on).
+    app.MapAntiphonMetrics();
     // CARD-0179 R3: git SHA identity. Kept off /health because SmokeTests pins that body as
     // the literal "Healthy".
     app.MapVersionEndpoints();
@@ -423,6 +408,7 @@ try
     app.MapCardFileSyncEndpoints();
     app.MapCardEndpoints();
     app.MapCardGrillEndpoints();
+    app.MapAskEndpoints();
     app.MapDiagnosisEndpoints();
     app.MapDistillationEndpoints();
     app.MapAgentEndpoints();
@@ -501,14 +487,15 @@ try
 
     // GitHub #180: an unmatched request under a prefix the server owns (/api, /hubs, ...) is a JSON 404 with code
     // route_not_found; only other paths fall back to the client. A wrong method on a mapped route has routing's 405
-    // endpoint, so it never gets here.
+    // endpoint, so it never gets here. /metrics is owned only while the Prometheus endpoint is on (#203).
+    var serverRoutePrefixes = app.Services.GetRequiredService<ServerRoutePrefixes>();
     app.Use(next => context =>
     {
         if (context.GetEndpoint() is not null)
             return next(context);
 
         var path = context.Request.Path;
-        if (ServerRoutePrefixes.Owns(path))
+        if (serverRoutePrefixes.Owns(path))
         {
             context.Response.Headers.CacheControl = "no-store";
             throw new RouteNotFoundException(context.Request.Method, path.Value ?? "/");

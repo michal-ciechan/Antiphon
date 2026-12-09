@@ -327,7 +327,7 @@ public class AgentTaskWorktreeBaseCreateTests
                 request = request with { AgentKind = AgentKind.ClaudeCode };
             }
             var before = await db.AgentTasks.CountAsync();
-            var selectable = await new AgentTaskWorktreeBaseResolver(db, new LandingGit(),
+            var selectable = await new AgentTaskWorktreeBaseResolver(new AgentTaskWorktreeBaseResolverStore(db), new LandingGit(),
                 Options.Create(new GitSettings { DefaultBranch = "master" })).ResolveAsync(
                     new AgentTask
                     {
@@ -418,7 +418,7 @@ public class AgentTaskWorktreeBaseCreateTests
             NullLogger<AgentTaskService>.Instance,
             quotaGate: quota, routingPins: pins, registrySettings: Options.Create(registry),
             openGate: openGate,
-            baseResolver: new AgentTaskWorktreeBaseResolver(db, inspection,
+            baseResolver: new AgentTaskWorktreeBaseResolver(new AgentTaskWorktreeBaseResolverStore(db), inspection,
                 Options.Create(new GitSettings { DefaultBranch = "master" })));
     }
 

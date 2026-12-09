@@ -10,6 +10,8 @@ export interface ReviewEvalCheckDto {
   expectation: string
   passed: boolean
   detail: string
+  /** GitHub #207: a soft expectation's check (labelled `soft: `): reported, not counted in the case's pass or recall */
+  soft?: boolean
 }
 
 /**
@@ -41,6 +43,8 @@ export interface ReviewEvalCaseScoreDto {
   costUsd: number
   savedUsd: number
   passed: boolean
+  /** GitHub #207: soft checks that failed (reported, not counted in `passed`) */
+  softFailed?: number
   /** GitHub #153: the run's reviewer groups; absent for runs that recorded none */
   groups?: ReviewGroupRecordDto[] | null
   /** GitHub #155: placement decisions against the case's `placement` expectations; absent when it states none */
@@ -51,6 +55,40 @@ export interface ReviewEvalCaseScoreDto {
   capped?: string[] | null
   /** GitHub #172: what the run's reviewers read and what its packs cost; absent for imported runs */
   context?: ReviewEvalContextUseDto | null
+  /** GitHub #197: the named policyPaths entries that applied ("Path policy 'name' applied: reason (ref)"); absent when none */
+  pathPolicies?: string[] | null
+  /** GitHub #152 follow-up: the run's model calls by cost source and the table that priced them; absent when none recorded one */
+  pricing?: ReviewPricedCallsDto[] | null
+  /** GitHub #152 follow-up: pricing as one line ("3 price table (gateway 2026-12), 1 CLI (claude-code 2.1.261)") */
+  pricedBy?: string | null
+  /**
+   * GitHub #206: what "posted" was scored from: `posted` (what publish posted) or `placement` (a dry run or a host that takes no
+   * reviews: inline or summary would post, below the bar would not); absent when the run was not scored
+   */
+  postedBasis?: string | null
+  /** GitHub #206: `snapshot` (the case as the eval started) or `current` (the suite's file now) */
+  expectations?: string | null
+  /** GitHub #206: the content hash of the case text scored against */
+  caseHash?: string | null
+  /** GitHub #206: the case file changed (or was removed) since this eval ran; absent when the eval kept no snapshot */
+  caseChanged?: boolean | null  /** GitHub #212: the head SHA the case's run reviewed */
+  reviewedHeadSha?: string | null
+  /** GitHub #212: the pull request's head when the run started (differs from reviewedHeadSha when the run was pinned to the case's headSha) */
+  pullRequestHeadSha?: string | null
+  /** GitHub #212: a GitHub case pinning headSha whose pull request's head had moved from it when the run started */
+  headMoved?: boolean | null
+}
+
+/**
+ * GitHub #152 follow-up: how many calls one cost source ('cli', 'price-table', 'mixed', 'unpriced') and table (a
+ * Review:Providers table's name, or the CLI and version whose built-in table priced them) priced, and what they cost.
+ * GitHub #214: 'unrecorded' for calls that cost something without recording a source, so an eval case's rows sum to its costUsd.
+ */
+export interface ReviewPricedCallsDto {
+  source: string
+  table: string | null
+  calls: number
+  costUsd: number
 }
 
 /**
@@ -125,6 +163,16 @@ export interface ReviewEvalScoreDto {
   cappedCalls?: number
   /** GitHub #172: the cases' reads, plan quality and pack and cache tokens, summed */
   context?: ReviewEvalContextUseDto | null
+  /** GitHub #152 follow-up: the cases' model calls by cost source and table, summed */
+  pricing?: ReviewPricedCallsDto[] | null
+  /** GitHub #152 follow-up: pricing as one line */
+  pricedBy?: string | null
+  /** GitHub #206: `snapshot` (each case as the eval started) or `current` (the suite's files now) */
+  expectations?: string | null
+  /** GitHub #206: cases whose file changed (or was removed) since the eval ran */
+  casesChanged?: number
+  /** GitHub #212: GitHub cases whose pull request's head had moved from the pinned headSha when their run started */
+  headsMoved?: number
 }
 
 /** GitHub #153: `split` (default), `absorb` or `merge` (Review:Policy:RoutedGrouping). */
@@ -282,6 +330,8 @@ export interface ReviewEvalSummaryDto {
   failed: number | null
   recall: number | null
   noise: number | null
+  /** GitHub #206: cases whose file changed since the eval ran (the headline is scored as it started); null when not scored */
+  casesChanged?: number | null
 }
 
 /** A model route over Review:Reviewers (GitHub #143, #153): exactly one of tier, chain or profile. */
@@ -313,6 +363,34 @@ export interface ReviewEvalVariantDto {
   modelCache?: string | null
   /** GitHub #173: the reviewer transport of every group of the case runs (cli, api or delegation), for a CLI-vs-API A/B */
   reviewerTransport?: string | null
+  /** GitHub #173 follow-up: the api reviewers' tool loop for the case runs (off: single shot, plan: when the context plan says the pack is insufficient, on) */
+  reviewerToolLoop?: string | null
+}
+
+/** GitHub #173 follow-up: one run's reviewer calls for the CLI-vs-API A/B (tokens split; turns and tool-loop calls from the fan-out). */
+export interface ReviewEvalReviewerUsageDto {
+  calls: number
+  turns: number
+  toolCalls: number
+  toolLoopCalls: number
+  uncachedInputTokens: number
+  cacheWriteTokens: number
+  cacheReadTokens: number
+  outputTokens: number
+  costUsd: number
+}
+
+/** GitHub #173 follow-up: the reviewer calls over repeats, each measure as mean and range. */
+export interface ReviewEvalReviewerStatsDto {
+  calls: ReviewEvalStatDto
+  turns: ReviewEvalStatDto
+  toolCalls: ReviewEvalStatDto
+  toolLoopCalls: ReviewEvalStatDto
+  uncachedInputTokens: ReviewEvalStatDto
+  cacheWriteTokens: ReviewEvalStatDto
+  cacheReadTokens: ReviewEvalStatDto
+  outputTokens: ReviewEvalStatDto
+  costUsd: ReviewEvalStatDto
 }
 
 /** A measure over repeats: mean and range, and how many values went in (0: none). */
@@ -338,6 +416,8 @@ export interface ReviewEvalComparisonRunDto {
   findings?: number
   missedMustFinds?: number
   latencySeconds?: number | null
+  /** GitHub #173 follow-up: the run's reviewer calls */
+  reviewers?: ReviewEvalReviewerUsageDto | null
 }
 
 export interface ReviewEvalComparisonHitDto {
@@ -368,6 +448,8 @@ export interface ReviewEvalComparisonCellDto {
   findings?: ReviewEvalStatDto
   missedMustFinds?: ReviewEvalStatDto
   latencySeconds?: ReviewEvalStatDto
+  /** GitHub #173 follow-up: the reviewer calls over the repeats of the case */
+  reviewers?: ReviewEvalReviewerStatsDto | null
 }
 
 export interface ReviewEvalComparisonCaseDto {
@@ -406,6 +488,8 @@ export interface ReviewEvalComparisonColumnDto {
   findings?: ReviewEvalStatDto
   missedMustFinds?: ReviewEvalStatDto
   latencySeconds?: ReviewEvalStatDto
+  /** GitHub #173 follow-up: the reviewer calls per repeat: turns, tool-loop calls, the uncached / cache write / cache read / output split and cost */
+  reviewers?: ReviewEvalReviewerStatsDto | null
 }
 
 /** N evals of one suite, variants by case. */
@@ -445,7 +529,8 @@ export interface ReviewEvalTraceMultiDiffDto {
 const enc = encodeURIComponent
 
 export const reviewEvalKeys = {
-  score: (evalId: string, baseline: string | null) => ['review-eval-score', evalId, baseline ?? ''] as const,
+  score: (evalId: string, baseline: string | null, expectations: string | null = null) =>
+    ['review-eval-score', evalId, baseline ?? '', expectations ?? ''] as const,
   traceDiff: (evalId: string, baseline: string) => ['review-eval-trace-diff', evalId, baseline] as const,
   list: (suite: string | null, variant: string | null) => ['review-eval-list', suite ?? '', variant ?? ''] as const,
   variants: ['review-eval-variants'] as const,
@@ -478,8 +563,9 @@ export function getReviewEvalTraceDiffMany(evals: string[]): Promise<ReviewEvalT
   return apiGet(`/review-evals/compare/trace-diff${evalQuery({ evals: evals.join(',') })}`)
 }
 
-export function getReviewEvalScore(evalId: string, baseline: string | null): Promise<ReviewEvalScoreDto> {
-  return apiGet(`/review-evals/runs/${enc(evalId)}${baseline ? `?baseline=${enc(baseline)}` : ''}`)
+/** GitHub #206: `expectations: 'current'` re-scores against the suite's files now instead of the cases as the eval started. */
+export function getReviewEvalScore(evalId: string, baseline: string | null, expectations: string | null = null): Promise<ReviewEvalScoreDto> {
+  return apiGet(`/review-evals/runs/${enc(evalId)}${evalQuery({ baseline, expectations })}`)
 }
 
 export function getReviewEvalTraceDiff(evalId: string, baseline: string): Promise<ReviewEvalTraceDiffDto> {

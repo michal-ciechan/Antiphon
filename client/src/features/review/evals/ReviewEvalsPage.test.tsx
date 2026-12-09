@@ -31,6 +31,15 @@ describe('EvalListTable (GitHub #165)', () => {
     expect(within(imported).queryByRole('link', { name: 'runs' })).not.toBeInTheDocument()
   })
 
+  it('says how many cases changed since an eval ran (GitHub #206)', () => {
+    renderWithProviders(
+      <EvalListTable evals={[summary({ casesChanged: 2 }), summary({ evalId: 'bbbbbbbbbbbb', casesChanged: 0 })]} selected={[]} onToggle={() => {}} />,
+    )
+    const [changed, steady] = screen.getAllByTestId('eval-row')
+    expect(within(changed).getByTestId('eval-row-cases-changed')).toHaveTextContent('2 cases changed since')
+    expect(within(steady).queryByTestId('eval-row-cases-changed')).not.toBeInTheDocument()
+  })
+
   it('picks evals for the comparison', async () => {
     const onToggle = vi.fn()
     renderWithProviders(<EvalListTable evals={[summary({})]} selected={[]} onToggle={onToggle} />)

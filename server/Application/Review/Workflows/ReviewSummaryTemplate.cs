@@ -140,7 +140,16 @@ internal sealed partial class ReviewSummaryTemplate
         ReviewSummaryTemplateKind.Approval => name is "run.title" or "run.subject" or "round" or "iteration" or "runLink",
         _ => name is "run.title" or "run.subject" or "round" or "iteration"
             or "cost.total" or "cost.actual" or "cost.estimated" or "cost.round" or "cost.iteration"
-            or "tokens.input" or "tokens.output" or "calls" or "models" or "duration.run" or "duration.iteration" or "runLink",
+            or "tokens.input" or "tokens.output" or "calls" or "models" or "duration.run" or "duration.iteration" or "runLink"
+            // GitHub #194: the run's time split into work, model calls, waits (by who was waited on) and the wall clock.
+            or "duration.sinceStart" or "duration.work" or "duration.models" or "duration.waited" or "duration.waited.author"
+            or "duration.waited.human" or "duration.waited.ci" or "duration.waited.base"
+            // GitHub #201: the reviewer calls' counts and their one-line summary (numbers, escaped group and tool names).
+            or "reviewers.calls" or "reviewers.turns" or "reviewers.toolCalls" or "reviewers.activity"
+            // GitHub #162 follow-up: each reviewer call's prefix hit and first-turn cache read and write (numbers, escaped group names).
+            or "reviewers.prefixHits"
+            // GitHub #172 follow-up: the latest iteration's context metrics (numbers and the plan's mode).
+            or "reviewers.context",
     };
 
     /// <summary>The slots exactly one of which must stand alone in visible Markdown text: what the body is for.</summary>
@@ -163,6 +172,8 @@ internal sealed partial class ReviewSummaryTemplate
         "defaultBody" or "findings" or "verification" or "belowBar" or "blastRadius" or "categories" => true,
         // GitHub #114 and #132: multi-line usage breakdowns, and the escalated decision answers (GitHub #104 traces).
         "cost.byStage" or "cost.byModel" or "decisions.escalations" => true,
+        // GitHub #201: the reviewer calls to look at, one entry each.
+        "reviewers.callouts" => true,
         "categorisation" => configuration?.Categorise is not null,
         "selectedChecks" => configuration?.Select is not null,
         "composedText" => configuration?.Prompt is not null,

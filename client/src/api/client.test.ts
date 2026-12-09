@@ -59,10 +59,12 @@ describe('redirectToSignInIfRequired', () => {
     expect(await redirectToSignInIfRequired(new Response('not json', { status: 401 }), navigate)).toBe(false)
     expect(navigate).not.toHaveBeenCalled()
 
+    // GitHub #199: a pasted transcript deep link comes back whole after sign-in, attempt and content included.
+    const here = '/reviews/run-1/executions/exec-1/transcript?attempt=2&content=true'
+    window.history.pushState({}, '', here)
     const required = new Response(JSON.stringify({ error: 'sign_in_required' }), { status: 401 })
     expect(await redirectToSignInIfRequired(required, navigate)).toBe(true)
 
-    const here = `${window.location.pathname}${window.location.search}${window.location.hash}`
     expect(navigate).toHaveBeenCalledExactlyOnceWith(`/api/review-auth/login?returnUrl=${encodeURIComponent(here)}`)
     // The caller can still read the body.
     expect(await required.json()).toEqual({ error: 'sign_in_required' })

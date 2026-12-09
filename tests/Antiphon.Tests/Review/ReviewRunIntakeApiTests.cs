@@ -78,7 +78,11 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         using var closed = await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "superseded by the author" }, ct);
         closed.StatusCode.ShouldBe(HttpStatusCode.OK, await closed.Content.ReadAsStringAsync(ct));
 
-        var replacement = await IntakeAsync(client, number, HttpStatusCode.Created, ct);
+        // GitHub #209: the closed run is on the same head, so a new run there is an explicit choice (newRun).
+        var refused = await IntakeAsync(client, number, HttpStatusCode.Conflict, ct);
+        refused.GetProperty("code").GetString().ShouldBe("review_run_exists_for_head");
+        refused.GetProperty("existingRunId").GetString().ShouldBe(id.ToString());
+        var replacement = await IntakeAsync(client, number, HttpStatusCode.Created, ct, newRun: true);
         Id(replacement).ShouldNotBe(id);
         replacement.GetProperty("existing").GetBoolean().ShouldBeFalse();
         var again = await IntakeAsync(client, number, HttpStatusCode.OK, ct);
@@ -150,9 +154,9 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
 
     private static Guid Id(JsonElement run) => run.GetProperty("id").GetGuid();
 
-    private static async Task<JsonElement> IntakeAsync(HttpClient client, int number, HttpStatusCode expected, CancellationToken ct)
+    private static async Task<JsonElement> IntakeAsync(HttpClient client, int number, HttpStatusCode expected, CancellationToken ct, bool newRun = false)
     {
-        using var response = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = Repo, prNumber = number }, ct);
+        using var response = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = Repo, prNumber = number, newRun }, ct);
         response.StatusCode.ShouldBe(expected, await response.Content.ReadAsStringAsync(ct));
         return await response.Content.ReadFromJsonAsync<JsonElement>(ct);
     }

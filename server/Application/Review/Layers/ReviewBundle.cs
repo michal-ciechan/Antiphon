@@ -95,6 +95,9 @@ public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOn
     /// <summary>GitHub #179: every guard this layer sets for the layers below it (checks, workflow nodes, model tiers, anchors, policy).</summary>
     public ReviewLayerGuards Guards { get; init; } = ReviewLayerGuards.Empty;
 
+    /// <summary>GitHub #68 (owner steer 2026-12-08): <c>merge: { minConfidence, maxDiffLines }</c>, this layer's re-merge gate over the instance's.</summary>
+    public ReviewLayerMergeOverrides Merge { get; init; } = ReviewLayerMergeOverrides.None;
+
     public static ReviewBundleLayerFile Parse(string? text, string label, List<string>? problems)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -110,12 +113,63 @@ public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOn
             {
                 FacetOrder = ReviewBundleYaml.List(root, "facetOrder"),
                 Guards = ReviewLayerGuards.Parse(ReviewBundleYaml.Child(root, "guards"), label, problems),
+                Merge = ReviewLayerMergeOverrides.Parse(root, label, problems),
             };
         }
         catch (Exception ex) when (ex is YamlException or FormatException)
         {
             problems?.Add($"{label}: {ReviewBundleLayout.LayerFile} was left out: {ex.Message}");
             return Empty;
+        }
+    }
+}
+
+/// <summary>
+/// GitHub #68 (owner steer 2026-12-08): a layer's own re-merge gate in its <c>layer.yaml</c>, <c>merge: { minConfidence: 0.9, maxDiffLines: 0 }</c>:
+/// the confidence bar (0 to 1) and the changed-line limit (0: no limit) of this layer's re-merge, over the instance's and the bundle settings'.
+/// A value out of range is a problem and is left out.
+/// </summary>
+public sealed record ReviewLayerMergeOverrides(double? MinConfidence, int? MaxDiffLines)
+{
+    public static readonly ReviewLayerMergeOverrides None = new(null, null);
+
+    public static ReviewLayerMergeOverrides Parse(YamlMappingNode root, string label, List<string>? problems)
+    {
+        if (ReviewBundleYaml.Child(root, "merge") is not YamlMappingNode merge)
+            return None;
+        double? confidence = null;
+        int? lines = null;
+        if (ReviewBundleYaml.Scalar(merge, "minConfidence") is { Length: > 0 } c)
+        {
+            if (double.TryParse(c, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value) && value is >= 0 and <= 1)
+                confidence = value;
+            else
+                problems?.Add($"{label}: {ReviewBundleLayout.LayerFile} merge.minConfidence '{c}' is not a number from 0 to 1; it was left out.");
+        }
+
+        if (ReviewBundleYaml.Scalar(merge, "maxDiffLines") is { Length: > 0 } l)
+        {
+            if (int.TryParse(l, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var value) && value >= 0)
+                lines = value;
+            else
+                problems?.Add($"{label}: {ReviewBundleLayout.LayerFile} merge.maxDiffLines '{l}' is not 0 (no limit) or more; it was left out.");
+        }
+
+        return new ReviewLayerMergeOverrides(confidence, lines);
+    }
+
+    /// <summary>The overrides of one <c>layer.yaml</c> text (none when it is empty or unreadable).</summary>
+    public static ReviewLayerMergeOverrides Of(string? layerYaml, string label, List<string>? problems)
+    {
+        if (string.IsNullOrWhiteSpace(layerYaml))
+            return None;
+        try
+        {
+            return ReviewBundleYaml.Root(layerYaml) is { } root ? Parse(root, label, problems) : None;
+        }
+        catch (Exception ex) when (ex is YamlException or FormatException)
+        {
+            return None;
         }
     }
 }
@@ -224,15 +278,35 @@ public sealed record ReviewBundle(
 
     public string? File(string relative) => Files.TryGetValue(relative, out var text) && !string.IsNullOrWhiteSpace(text) ? text : null;
 
-    /// <summary>The bundle's check files (<c>checks/**/*.md</c>), by path inside <c>checks/</c>.</summary>
+    /// <summary>
+    /// GitHub #204: the run this bundle was read for (its repo and team): a check or prompt patch file whose front matter records a
+    /// <see cref="ReviewFileScope"/> is read only by runs in that scope. Null (a bundle read outside a run): every file.
+    /// </summary>
+    public string? ScopeRepo { get; init; }
+
+    public string? ScopeTeam { get; init; }
+
+    /// <summary>GitHub #204: this bundle as read for a run of <paramref name="repo"/> and <paramref name="team"/>.</summary>
+    public ReviewBundle For(string? repo, string? team) =>
+        string.Equals(ScopeRepo, repo, StringComparison.Ordinal) && string.Equals(ScopeTeam, team, StringComparison.Ordinal) ? this
+            : this with { ScopeRepo = repo, ScopeTeam = team };
+
+    private bool InScope(string text) => ScopeRepo is null || ReviewFileScope.Read(text).Applies(ScopeRepo, ScopeTeam);
+
+    /// <summary>The bundle's check files (<c>checks/**/*.md</c>), by path inside <c>checks/</c>; GitHub #204: those in the run's scope.</summary>
     public IEnumerable<(string Relative, string Text)> CheckFiles => Files
         .Where(f => f.Key.StartsWith(ReviewBundleLayout.ChecksFolder, StringComparison.Ordinal) && f.Key.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        .Where(f => InScope(f.Value))
         .OrderBy(f => f.Key, StringComparer.Ordinal)
         .Select(f => (f.Key[ReviewBundleLayout.ChecksFolder.Length..], f.Value));
 
-    /// <summary>GitHub #176: the bundle's anchored prompt patches (<c>prompts/**/*.patch.md</c>), by path inside the bundle, in path order.</summary>
+    /// <summary>
+    /// GitHub #176: the bundle's anchored prompt patches (<c>prompts/**/*.patch.md</c>), by path inside the bundle, in path order; GitHub
+    /// #204: those in the run's scope.
+    /// </summary>
     public IEnumerable<(string Relative, string Text)> PatchFiles => Files
         .Where(f => ReviewPromptPatchFile.IsPatch(f.Key))
+        .Where(f => InScope(f.Value))
         .OrderBy(f => f.Key, StringComparer.Ordinal)
         .Select(f => (f.Key, f.Value));
 
@@ -401,6 +475,16 @@ public sealed record ReviewConfigBundleStamp(
 {
     /// <summary>What happened to the layers' workflow overlays at intake (applied, conflicted, or not used under a saved revision).</summary>
     public IReadOnlyList<string> Workflow { get; init; } = [];
+
+    /// <summary>
+    /// GitHub #81 follow-up: the workflow nodes the run's overlays skipped (<c>skip</c>, a soft remove: the node's incoming edges go to its
+    /// successor), each with the layer that skipped it (<c>instance</c>, a bundle label, or <c>run</c>); null when none was skipped.
+    /// </summary>
+    public IReadOnlyList<Workflows.WorkflowSkippedNode>? SkippedNodes { get; init; }
+
+    /// <summary>GitHub #81 follow-up: one line for the intake step naming each skipped node and its layer; empty when none.</summary>
+    public string SkippedLine() =>
+        SkippedNodes is { Count: > 0 } skipped ? $"Skipped nodes: {string.Join("; ", skipped.Select(s => s.Describe()))}." : "";
 
     /// <summary>GitHub #175: how the team was chosen (the run, a path or repo entry of <c>Review:Layers:RepoTeams</c>, the layer team).</summary>
     public string? TeamReason { get; init; }

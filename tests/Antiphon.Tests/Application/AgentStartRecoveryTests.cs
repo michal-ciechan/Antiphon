@@ -210,10 +210,12 @@ public class AgentStartRecoveryTests
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<OrchestratorControlState>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         // OrchestratorService depends on AgentSessionLaunchComposer since 1b1b667 (2026-08-26);
         // this harness's copy of that registration was missed at the time.
         services.AddSingleton<IOptions<DelegationSettings>>(Options.Create(new DelegationSettings()));
         services.AddScoped<AgentSessionLaunchComposer>();
+        services.TryAddScoped<IAgentSessionLaunchComposerStore, AgentSessionLaunchComposerStore>();
         services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();
@@ -230,6 +232,8 @@ public class AgentStartRecoveryTests
         // register it and its GitWorkspaceService dep alongside, as ReviewLoopTests does.
         services.AddGitWorkspaceService();
         services.AddScoped<AgentReviewCheckpointService>();
+        services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<CardService>();
         services.TryAddScoped<ICardStore, CardStore>();
         services.TryAddScoped<ICardContextUsageReader, CardContextUsageReader>();

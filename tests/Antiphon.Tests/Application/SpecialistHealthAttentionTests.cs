@@ -120,7 +120,7 @@ public class SpecialistHealthAttentionTests
         await db.AgentIncidents.ExecuteDeleteAsync();
         health.UnavailableSince = DateTime.UtcNow.AddDays(-2);
         await db.SaveChangesAsync();
-        var attention = new AttentionService(db, h.Runner, Options.Create(new SupervisionSettings { Enabled = false }), Options.Create(settings),
+        var attention = new AttentionService(db, new AttentionStore(db), h.Runner, Options.Create(new SupervisionSettings { Enabled = false }), Options.Create(settings),
             TimeProvider.System, NullLogger<AttentionService>.Instance);
         var result = await attention.GetAsync(CancellationToken.None, includeProgressProbe: false);
         var row = result.Items.Single(i => i.Kind == AttentionKind.StandingSpecialistHealth);

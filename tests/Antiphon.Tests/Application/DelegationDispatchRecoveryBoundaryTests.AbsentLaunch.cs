@@ -589,6 +589,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         services.AddOptions<AgentRegistrySettings>();
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
         if (transcriptState)
         {

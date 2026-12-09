@@ -3,8 +3,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -16,13 +14,15 @@ public sealed class CardCommentService
     public const int MaxBodyLength = 16_000;
     public const int MaxAuthorLength = 200;
 
-    private readonly AppDbContext _db;
+    private readonly ICardCommentStore _store;
+    private readonly IUnitOfWork _work;
     private readonly IEventBus _eventBus;
     private readonly TimeProvider _timeProvider;
 
-    public CardCommentService(AppDbContext db, IEventBus eventBus, TimeProvider timeProvider)
+    public CardCommentService(ICardCommentStore store, IUnitOfWork work, IEventBus eventBus, TimeProvider timeProvider)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _eventBus = eventBus;
         _timeProvider = timeProvider;
     }
@@ -31,12 +31,7 @@ public sealed class CardCommentService
     {
         await EnsureCardExistsAsync(cardId, ct);
 
-        var rows = await _db.CardComments
-            .AsNoTracking()
-            .Where(c => c.CardId == cardId)
-            .OrderBy(c => c.CreatedAt)
-            .ThenBy(c => c.Id)
-            .ToListAsync(ct);
+        var rows = await _store.ListCommentsAsync(cardId, ct);
         return rows.Select(ToDto).ToList();
     }
 
@@ -77,15 +72,15 @@ public sealed class CardCommentService
             Card = card
         };
 
-        _db.CardComments.Add(comment);
-        await _db.SaveChangesAsync(ct);
+        _store.AddComment(comment);
+        await _work.SaveAsync(ct);
         await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = card.BoardId }, ct);
         return ToDto(comment);
     }
 
     private async Task<Card> EnsureCardExistsAsync(Guid cardId, CancellationToken ct)
     {
-        return await _db.Cards.FirstOrDefaultAsync(c => c.Id == cardId, ct)
+        return await _store.FindCardAsync(cardId, ct)
             ?? throw new NotFoundException(nameof(Card), cardId);
     }
 

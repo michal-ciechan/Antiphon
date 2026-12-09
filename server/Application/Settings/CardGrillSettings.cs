@@ -8,8 +8,27 @@ public sealed class CardGrillSettings
     /// <summary>The page's theme until a viewer picks one (upstream: system, light or dark).</summary>
     public string DefaultTheme { get; set; } = "system";
 
+    /// <summary>
+    /// #182 follow-up: a card proposal tied to a finished grill (or posted with <c>final: true</c>) is accepted at once when the
+    /// person who pressed Finish is the grill's owner or decider. Off: it waits for Accept like any proposal.
+    /// </summary>
+    public bool AutoAcceptOnFinish { get; set; } = true;
+
+    /// <summary>Per board overrides, keyed by the board's id (<c>CardGrill:Boards:&lt;boardId&gt;:AutoAcceptOnFinish</c>).</summary>
+    public Dictionary<string, CardGrillBoardSettings> Boards { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary><see cref="AutoAcceptOnFinish"/> for one board: its override when it has one, else the default.</summary>
+    public bool AutoAcceptOnFinishFor(Guid boardId) =>
+        Boards.TryGetValue(boardId.ToString("D"), out var board) && board.AutoAcceptOnFinish is { } value ? value : AutoAcceptOnFinish;
+
     /// <summary>The upstream skill repo, watched like a pinned review source (GitHub #67/#68/#119).</summary>
     public CardGrillUpstreamSettings Upstream { get; set; } = new();
+}
+
+/// <summary>One board's card grill overrides; a null value keeps the section's default.</summary>
+public sealed class CardGrillBoardSettings
+{
+    public bool? AutoAcceptOnFinish { get; set; }
 }
 
 public sealed class CardGrillUpstreamSettings

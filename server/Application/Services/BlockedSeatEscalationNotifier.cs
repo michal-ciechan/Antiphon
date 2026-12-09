@@ -1,10 +1,9 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -16,7 +15,8 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class BlockedSeatEscalationNotifier
 {
-    private readonly AppDbContext _db;
+    private readonly IBlockedTaskNotifierStore _store;
+    private readonly IUnitOfWork _work;
     private readonly AttentionService _attention;
     private readonly ChatChannelService _channels;
     private readonly DigestSettings _digest;
@@ -26,7 +26,8 @@ public sealed class BlockedSeatEscalationNotifier
     private readonly ILogger<BlockedSeatEscalationNotifier> _logger;
 
     public BlockedSeatEscalationNotifier(
-        AppDbContext db,
+        IBlockedTaskNotifierStore store,
+        IUnitOfWork work,
         AttentionService attention,
         ChatChannelService channels,
         IOptions<DigestSettings> digest,
@@ -35,7 +36,8 @@ public sealed class BlockedSeatEscalationNotifier
         TimeProvider time,
         ILogger<BlockedSeatEscalationNotifier> logger)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _attention = attention;
         _channels = channels;
         _digest = digest.Value;
@@ -49,25 +51,17 @@ public sealed class BlockedSeatEscalationNotifier
     {
         if (!_digest.WakeOnBlocked || !_attentionSettings.SeatWatchEnabled)
             return;
-        var channelIds = await _db.ChatChannels.AsNoTracking()
-            .Where(c => c.DigestEnabled)
-            .Select(c => c.Id)
-            .ToListAsync(ct);
+        var channelIds = await _store.ListDigestChannelIdsAsync(ct);
         if (channelIds.Count == 0)
             return;
         var snapshot = _seats.Current;
         if (snapshot.Hosts.Count == 0)
             return;
-        var blocked = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.Status == AgentTaskStatus.Blocked)
-            .Where(AgentTaskRoles.NotSpecialist)
-            .ToListAsync(ct);
+        var blocked = await _store.ListBlockedTasksAsync(ct);
         if (blocked.Count == 0)
             return;
         var taskIds = blocked.Select(t => t.Id).ToList();
-        var events = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => taskIds.Contains(e.AgentTaskId))
-            .ToListAsync(ct);
+        var events = await _store.ListEventsAsync(taskIds, ct);
         var attention = await _attention.GetAsync(ct);
         var noted = attention.Items
             .Where(i => i.Kind == AttentionKind.CallerNoteUndelivered && i.TaskId is not null)
@@ -99,7 +93,7 @@ public sealed class BlockedSeatEscalationNotifier
                 try
                 {
                     await _channels.SendAsync(channelId, text, ct);
-                    _db.AgentTaskEvents.Add(new AgentTaskEvent
+                    _store.AddEvent(new AgentTaskEvent
                     {
                         Id = Guid.NewGuid(),
                         AgentTaskId = task.Id,
@@ -107,7 +101,7 @@ public sealed class BlockedSeatEscalationNotifier
                         Detail = channelId.ToString("D"),
                         At = _time.GetUtcNow().UtcDateTime,
                     });
-                    await _db.SaveChangesAsync(ct);
+                    await _work.SaveAsync(ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

@@ -1,4 +1,4 @@
-// CARD-0216 S1 — the process Aspire starts on port 17203 ("npm run serve").
+// CARD-0216 S1 — the process Aspire starts on port 17203.
 //
 // One long-lived process, one port, two modes:
 //   built (default): a clean `vite build`, then `vite preview` serving that dist/, then

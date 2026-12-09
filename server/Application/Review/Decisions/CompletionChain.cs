@@ -167,6 +167,8 @@ public sealed class CompletionChain(
                 StartedAt = startedAt,
                 Reason = rejected,
                 PublicDiagnostic = rejected,
+                CostSource = result.CostSource,
+                CostTable = result.CostTable,
             }.Linked(link, result.Usage));
             if (accepted)
                 return new CompletionChainResult(result.Text, calls, result.ServedBy);

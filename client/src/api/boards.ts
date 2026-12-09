@@ -568,6 +568,8 @@ export const boardKeys = {
   card: (cardId: string) => ['cards', 'detail', cardId] as const,
   cards: ['cards', 'list'] as const,
   cardsFor: (filters: CardListFilters) => ['cards', 'list', filters] as const,
+  cardSearch: (q: string, includeArchived: boolean, limit: number) =>
+    ['cards', 'search', q, includeArchived, limit] as const,
   cardDiff: (cardId: string) => ['cards', cardId, 'diff'] as const,
   cardRevisions: (cardId: string) => ['cards', cardId, 'revisions'] as const,
   cardDiscussion: (cardId: string) => ['cards', cardId, 'discussion'] as const,
@@ -643,6 +645,36 @@ export function useCards(filters: CardListFilters, enabled = true) {
       return apiGet<CardListDto>(`/cards?${query}`)
     },
     enabled,
+  })
+}
+
+/** `GET /api/cards/search`: summary cards, best match first (exact reference, then title, then rest). */
+export interface CardSearchDto {
+  cards: CardDto[]
+  total: number
+  truncated: boolean
+  nextPageToken: string | null
+}
+
+export const CARD_SEARCH_MAX_QUERY = 500
+
+/**
+ * Server-side card search across every board (the board search box's results list). Disabled for
+ * a blank or over-long query; callers debounce `q` themselves.
+ */
+export function useCardSearch(q: string, options: { includeArchived?: boolean; limit?: number } = {}) {
+  const term = q.trim()
+  const includeArchived = options.includeArchived ?? false
+  const limit = options.limit ?? 20
+  return useQuery({
+    queryKey: boardKeys.cardSearch(term, includeArchived, limit),
+    queryFn: () => {
+      const query = new URLSearchParams({ q: term, limit: String(limit) })
+      if (includeArchived) query.set('includeArchived', 'true')
+      return apiGet<CardSearchDto>(`/cards/search?${query}`)
+    },
+    enabled: term.length > 0 && term.length <= CARD_SEARCH_MAX_QUERY,
+    staleTime: 15_000,
   })
 }
 

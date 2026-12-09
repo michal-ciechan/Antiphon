@@ -20,7 +20,8 @@ namespace Antiphon.Server.Api.Middleware;
 /// </summary>
 public sealed class ByoaKeyMiddleware(RequestDelegate next, ILogger<ByoaKeyMiddleware> logger)
 {
-    public async Task InvokeAsync(HttpContext context, ByoaKeyRateLimiter limiter, IServiceScopeFactory scopes, TimeProvider time)
+    public async Task InvokeAsync(
+        HttpContext context, ByoaKeyRateLimiter limiter, IServiceScopeFactory scopes, TimeProvider time, ServerRoutePrefixes prefixes)
     {
         if (!ByoaRequest.CarriesKey(context.Request))
         {
@@ -48,7 +49,7 @@ public sealed class ByoaKeyMiddleware(RequestDelegate next, ILogger<ByoaKeyMiddl
             await RecordAsync(scopes, time, key, method, path, 403, decision.Scope, ByoaKeyService.OutcomeScopeDenied, started, agent);
             // GitHub #180: still refused (fail closed), but a route that does not exist says so instead of naming a scope
             // or "not open to keys", so an agent that guessed a route learns its mistake. A denied area keeps its own answer.
-            if (!decision.Denied && context.GetEndpoint() is null && ServerRoutePrefixes.Owns(context.Request.Path))
+            if (!decision.Denied && context.GetEndpoint() is null && prefixes.Owns(context.Request.Path))
             {
                 context.Response.Headers.CacheControl = "no-store";
                 throw new RouteNotFoundException(method, path, StatusCodes.Status403Forbidden);

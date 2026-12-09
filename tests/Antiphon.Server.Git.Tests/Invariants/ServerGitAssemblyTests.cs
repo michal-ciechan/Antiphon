@@ -23,7 +23,7 @@ public sealed class ServerGitAssemblyTests
     [Test]
     public void Project_does_not_reference_the_server()
     {
-        var path = Path.Combine(RepositoryRoot(), "src", "Antiphon.Server.Git", "Antiphon.Server.Git.csproj");
+        var path = Path.Combine(RepositoryRoot(), "src", "Antiphon.Server.GitOperations", "Antiphon.Server.GitOperations.csproj");
         File.Exists(path).ShouldBeTrue(path);
         var includes = XDocument.Load(path)
             .Descendants()

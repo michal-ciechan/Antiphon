@@ -68,6 +68,9 @@
     "src/Antiphon.Messaging.Slack/Antiphon.Messaging.Slack.csproj": [
       "messaging"
     ],
+    "src/Antiphon.Messaging.Teams/Antiphon.Messaging.Teams.csproj": [
+      "messaging"
+    ],
     "src/Antiphon.Messaging.Telegram/Antiphon.Messaging.Telegram.csproj": [
       "messaging"
     ],
@@ -117,7 +120,7 @@
     "src/Antiphon.Server.Core/Antiphon.Server.Core.csproj": [
       "server"
     ],
-    "src/Antiphon.Server.Git/Antiphon.Server.Git.csproj": [
+    "src/Antiphon.Server.GitOperations/Antiphon.Server.GitOperations.csproj": [
       "git-operations"
     ],
     "src/Antiphon.Server.Herdr/Antiphon.Server.Herdr.csproj": [

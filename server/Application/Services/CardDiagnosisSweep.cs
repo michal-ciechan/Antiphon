@@ -2,8 +2,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -23,7 +21,7 @@ public sealed class CardDiagnosisSweep
         CardStatus.NeedsDecision,
     ];
 
-    private readonly AppDbContext _db;
+    private readonly ICardDiagnosisSweepStore _store;
     private readonly DiagnoseQueue _queue;
     private readonly DiagnoseProvisioner _provisioner;
     private readonly DelegationSettings _settings;
@@ -31,14 +29,14 @@ public sealed class CardDiagnosisSweep
     private readonly IModelAvailability? _availability;
 
     public CardDiagnosisSweep(
-        AppDbContext db,
+        ICardDiagnosisSweepStore store,
         DiagnoseQueue queue,
         DiagnoseProvisioner provisioner,
         IOptions<DelegationSettings> settings,
         TimeProvider timeProvider,
         IModelAvailability? availability = null)
     {
-        _db = db;
+        _store = store;
         _queue = queue;
         _provisioner = provisioner;
         _settings = settings.Value;
@@ -58,22 +56,7 @@ public sealed class CardDiagnosisSweep
 
         // LabelsJson is jsonb — ILIKE/LIKE do not apply — so family presence is filtered in
         // memory. Open unlabelled cards are a few hundred at most; backoff stays in SQL.
-        var candidates = await (
-            from card in _db.Cards.AsNoTracking()
-            join board in _db.Boards.AsNoTracking() on card.BoardId equals board.Id
-            where board.ArchivedAt == null
-                  && card.ArchivedAt == null
-                  && OpenStatuses.Contains(card.Status)
-                  && !_db.Diagnoses.Any(d =>
-                      d.CardId == card.Id
-                      && d.Kind == DiagnosisKind.Labels
-                      && d.CreatedAt >= retryAfter)
-                  && _db.Diagnoses.Count(d =>
-                      d.CardId == card.Id
-                      && d.Kind == DiagnosisKind.Labels
-                      && d.Outcome != DiagnosisOutcome.Applied
-                      && d.CreatedAt > card.UpdatedAt) < maxAttempts
-            select card).ToListAsync(ct);
+        var candidates = await _store.ListCandidatesAsync(OpenStatuses, retryAfter, maxAttempts, ct);
 
         return candidates
             .Where(c =>
@@ -130,9 +113,7 @@ public sealed class CardDiagnosisSweep
         var startOfDay = _timeProvider.GetUtcNow().UtcDateTime.Date;
         var start = DateTime.SpecifyKind(startOfDay, DateTimeKind.Utc);
         var end = start.AddDays(1);
-        return await _db.AgentTasks
-            .Where(t => t.Role == AgentTaskRole.Diagnose && t.CreatedAt >= start && t.CreatedAt < end)
-            .SumAsync(t => (decimal?)t.CostUsd, ct) ?? 0m;
+        return await _store.SumDiagnoseCostAsync(start, end, ct) ?? 0m;
     }
 
     private static string ResolveSeatAlias(Agent specialist)

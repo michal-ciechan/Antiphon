@@ -15,7 +15,16 @@ public sealed record CategorisationOutcome(
     int RollbackAtRelease,
     int ReversalAfterMonths,
     int Exposure,
-    IReadOnlyList<string> Categories);
+    IReadOnlyList<string> Categories)
+{
+    /// <summary>
+    /// GitHub #156 follow-up: the "needs a person" reasons for uncertain gate-driving answers (an answer within
+    /// <c>CutoffMargin</c> of its gate's cut-off, or samples that disagree with <c>VarianceRoute: human</c>), each naming the
+    /// uncertainty; the human-approval question adds them. Null when no question has a margin or a human route (the default),
+    /// empty when the check ran and found none.
+    /// </summary>
+    public IReadOnlyList<string>? NeedsPerson { get; init; }
+}
 
 /// <summary>
 /// The categorise node (design 4.3): one batched decision call over a state built from the title,
@@ -115,6 +124,11 @@ public static class ReviewCategorisation
                 SampleProviders = question.SampleProviders.Count > 0 ? question.SampleProviders : inherited.SampleProviders,
                 Aggregate = question.Aggregate ?? inherited.Aggregate,
                 VarianceThreshold = question.VarianceThreshold ?? inherited.VarianceThreshold,
+                // GitHub #156 follow-up: first-entry sampling, the variance route and the cut-off margin with its route.
+                SampleFirstEntry = question.SampleFirstEntry ?? inherited.SampleFirstEntry,
+                VarianceRoute = question.VarianceRoute ?? inherited.VarianceRoute,
+                CutoffMargin = question.CutoffMargin ?? inherited.CutoffMargin,
+                UncertainRoute = question.UncertainRoute ?? inherited.UncertainRoute,
             };
         }
 

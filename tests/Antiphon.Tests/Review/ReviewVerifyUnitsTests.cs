@@ -992,7 +992,7 @@ public class ReviewVerifyUnitsTests
         var run = new ReviewRun { Status = ReviewRunStatus.AwaitingFixes };
         var recorded = ReviewEvalArtifactReplay.PackMode([new()
             { OutputJson = ReviewWalk.ToJson(output), Status = ReviewNodeStatus.Succeeded }]);
-        var state = ReviewEvalArtifactReplay.Project(run, [], [], [], 0, recorded);
+        var state = ReviewEvalArtifactReplay.Project(run, [], [], [], 0, 0m, recorded);
         ReviewEvals.Score(new ReviewEvalCase { Name = "pack-mode" }, state).PackMode.ShouldBe(mode.ToString());
     }
 
@@ -1088,7 +1088,7 @@ public class ReviewVerifyUnitsTests
                 Iterations = PreviousIteration is { } previous ? [previous] : [],
                 Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1, BaseSha = "base", HeadSha = "moved" },
             };
-            return new ReviewWalk(_services, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" },
+            return new ReviewWalk(_services, null!, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" },
                 workflow, TimeProvider.System);
         }
 

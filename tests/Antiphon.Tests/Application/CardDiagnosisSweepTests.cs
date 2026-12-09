@@ -223,6 +223,7 @@ public class CardDiagnosisSweepTests
             services.AddSingleton(queue);
             services.AddScoped<IStandingSpecialistStore, Antiphon.Server.Infrastructure.Data.StandingSpecialistStore>();
             services.AddScoped<DiagnoseProvisioner>();
+            services.AddScoped<ICardDiagnosisSweepStore, Antiphon.Server.Infrastructure.Data.CardDiagnosisSweepStore>();
             services.AddScoped<CardDiagnosisSweep>();
 
             var provider = services.BuildServiceProvider();

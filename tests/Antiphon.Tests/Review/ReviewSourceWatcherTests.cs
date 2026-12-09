@@ -28,14 +28,7 @@ public class ReviewSourceWatcherTests
         host.RangeDiffs[("acme/prompts", Pin, Tip)] =
             "diff --git a/review/checks/sql.md b/review/checks/sql.md\n--- a/review/checks/sql.md\n+++ b/review/checks/sql.md\n@@ -1 +1 @@\n-old\n+new\n"
             + "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-a\n+b\n";
-        var services = new ServiceCollection()
-            .AddSingleton<ICodeHost>(host)
-            .AddSingleton(Options.Create(new ReviewCodeHostSettings
-            {
-                Hosts = new(StringComparer.OrdinalIgnoreCase) { [ReviewCodeHostSettings.DefaultGitHubHostId] = new ReviewCodeHost() },
-            }))
-            .AddScoped<CodeHostRouter>()
-            .BuildServiceProvider();
+        using var services = CreateServices(host);
         var settings = new ReviewSettings
         {
             Sources =
@@ -44,7 +37,7 @@ public class ReviewSourceWatcherTests
                 new ReviewSourceSettings { Name = "floating", Repo = "acme/prompts", Path = "review", Ref = "main" },
             ],
         };
-        var watcher = new ReviewSourceWatcher(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(settings), TimeProvider.System,
+        using var watcher = new ReviewSourceWatcher(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(settings), TimeProvider.System,
             NullLogger<ReviewSourceWatcher>.Instance);
 
         var status = await watcher.CheckAsync(CancellationToken.None);
@@ -58,4 +51,37 @@ public class ReviewSourceWatcherTests
         status.Single(s => s.Name == "floating").State.ShouldBe("not-watched");
         watcher.Status.Count.ShouldBe(2);
     }
+
+    [Test]
+    public async Task A_missing_upstream_is_reported_as_an_error_for_the_named_source()
+    {
+        var host = new ScriptedCodeHost();
+        using var services = CreateServices(host);
+        var settings = new ReviewSettings
+        {
+            Sources =
+            [
+                new ReviewSourceSettings { Name = "missing-upstream", Repo = "acme/prompts", Sha = Pin, Ref = "main" },
+            ],
+        };
+        using var watcher = new ReviewSourceWatcher(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(settings), TimeProvider.System,
+            NullLogger<ReviewSourceWatcher>.Instance);
+
+        var status = await watcher.CheckAsync(CancellationToken.None);
+
+        var source = status.ShouldHaveSingleItem();
+        source.Name.ShouldBe("missing-upstream");
+        source.State.ShouldBe("error");
+        source.Detail.ShouldBe("Not Found");
+        host.SourceReads.ShouldHaveSingleItem().ShouldBe(("compare", "acme/prompts", Pin, "main"));
+    }
+
+    private static ServiceProvider CreateServices(ScriptedCodeHost host) => new ServiceCollection()
+        .AddSingleton<ICodeHost>(host)
+        .AddSingleton(Options.Create(new ReviewCodeHostSettings
+        {
+            Hosts = new(StringComparer.OrdinalIgnoreCase) { [ReviewCodeHostSettings.DefaultGitHubHostId] = new ReviewCodeHost() },
+        }))
+        .AddScoped<CodeHostRouter>()
+        .BuildServiceProvider();
 }

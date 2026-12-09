@@ -1,12 +1,10 @@
 using Antiphon.Server.Application.Exceptions;
-using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Owns exact caller-input identity and the private event-backed read.</summary>
-public sealed class AgentTaskInputService(AppDbContext db)
+public sealed class AgentTaskInputService(IAgentTaskInputStore store)
 {
     private const string Prefix = "task-input:";
 
@@ -35,12 +33,7 @@ public sealed class AgentTaskInputService(AppDbContext db)
             || caller.Task.AgentSessionId is not Guid recipient)
             throw new ForbiddenException("This task token cannot read that input.");
 
-        var input = await db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.Id == eventId && e.AgentTaskId == taskId
-                && e.InputBody != null
-                && (e.Type == AgentTaskEventType.Refined || e.Type == AgentTaskEventType.Replied))
-            .Select(e => new { e.AgentSessionId, e.InputBody })
-            .FirstOrDefaultAsync(ct);
+        var input = await store.FindInputAsync(taskId, eventId, ct);
         if (input is null)
             return null;
         if (input.AgentSessionId != recipient)

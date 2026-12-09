@@ -74,7 +74,7 @@ public sealed class HostEndpointTests
         await using var scope = host.App.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var options = Options.Create(new DelegationSettings { MaxConcurrentTasks = 4 });
-        var pipeline = new AgentTaskPipelineStatusService(db, options,
+        var pipeline = new AgentTaskPipelineStatusService(new AgentTaskPipelineStatusStore(db), options,
             new AreaMapLoader(options, NullLogger<AreaMapLoader>.Instance), TimeProvider.System,
             scope.ServiceProvider.GetRequiredService<HostBudgetService>());
         (await pipeline.GetAsync(CancellationToken.None)).MaxConcurrentTasks.ShouldBe(effective);

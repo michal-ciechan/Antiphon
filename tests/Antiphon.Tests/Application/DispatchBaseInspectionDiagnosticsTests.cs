@@ -215,7 +215,7 @@ public sealed class DispatchBaseInspectionDiagnosticsTests
     private static async Task<IReadOnlyList<Antiphon.Server.Application.Dtos.AttentionItemDto>> ReadAttentionAsync(string connection, DateTime now)
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
-        return (await new AttentionService(db, new AttentionServiceTests.FakeRunnerClient(),
+        return (await new AttentionService(db, new AttentionStore(db), new AttentionServiceTests.FakeRunnerClient(),
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
             new FakeTimeProvider(now), NullLogger<AttentionService>.Instance)
             .GetAsync(default, includeProgressProbe: false)).Items;

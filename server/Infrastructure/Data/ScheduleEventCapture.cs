@@ -10,7 +10,8 @@ namespace Antiphon.Server.Infrastructure.Data;
 
 /// <summary>
 /// GitHub #185: the schedule engine's event source for what the database records, like the review outbox's capture: a
-/// card's status change, an agent task reaching a terminal status, a review run finishing and a review gate opening. The
+/// card's status change, an agent task reaching a terminal status, a review run finishing, a review gate opening and (GitHub
+/// #183) an ask being answered or expiring. The
 /// events are collected while a save runs and raised to <see cref="IScheduleEventSink"/> only after it succeeded, so a
 /// failed save raises nothing. A change written with a bulk update (ExecuteUpdate) bypasses the change tracker and is not
 /// seen.
@@ -125,6 +126,30 @@ public sealed class ScheduleEventCapture(IScheduleEventSink sink, TimeProvider t
                     ["gate.node"] = gate.NodeId,
                 }, now);
                 break;
+            // GitHub #183: an ask answered or expired (the ask triggers #185 waited for).
+            case Ask ask when Changed(nameof(Ask.State)) && ask.State is AskState.Answered or AskState.Expired:
+            {
+                var fields = new Dictionary<string, string?>
+                {
+                    ["ask.id"] = ask.Id.ToString("D"),
+                    ["ask.kind"] = ask.Kind,
+                    ["ask.question"] = ask.Title,
+                    ["ask.subject"] = $"{ask.SubjectKind}:{ask.SubjectId}",
+                    ["ask.link"] = ask.SubjectLink,
+                };
+                if (ask.State == AskState.Answered)
+                {
+                    fields["ask.answer"] = string.IsNullOrWhiteSpace(ask.AnswerText) ? ask.AnswerActionId : $"{ask.AnswerActionId}: {ask.AnswerText}";
+                    fields["ask.answeredBy"] = ask.AnsweredBy;
+                    yield return new ScheduleEvent(ScheduleTriggerEvent.AskAnswered, ask.Id.ToString("D"), fields, now);
+                }
+                else
+                {
+                    yield return new ScheduleEvent(ScheduleTriggerEvent.AskExpired, ask.Id.ToString("D"), fields, now);
+                }
+
+                break;
+            }
         }
     }
 

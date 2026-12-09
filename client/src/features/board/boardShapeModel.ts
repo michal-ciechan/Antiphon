@@ -1,6 +1,7 @@
 import type { BoardColumnDto, BoardDetailDto, CardDto, CardImportance, CardQuadrant, CardStatus } from '../../api/boards'
 import { QUADRANT_ORDER } from './cardRanking'
-import { displayIdentifier, matchesIdentifierQuery } from '../../shared/cardIdentifier'
+import { displayIdentifier } from '../../shared/cardIdentifier'
+import { cardMatchesQuery } from './cardSearch'
 
 /**
  * The pure core of the board state graph (feature 011 §5). Everything the strip, the list, the
@@ -30,7 +31,7 @@ export const BAND_THRESHOLD = 20
 const LIVE_SESSION_STATUSES = new Set(['Starting', 'Running', 'Stopping'])
 
 export interface BoardFilter {
-  /** Free text over identifier (all forms), title, description and labels. */
+  /** Free text and card/issue references; see `cardSearch.ts` for the forms. */
   query: string
   /** `stateKey` of the selected state, or null for "all states". */
   state: string | null
@@ -101,13 +102,7 @@ export function cardMatchesFilter(card: CardDto, filter: BoardFilter): boolean {
     return false
   }
 
-  const query = filter.query.trim()
-  if (!query) return true
-  const needle = query.toLowerCase()
-  return matchesIdentifierQuery(card.identifier, query)
-    || card.title.toLowerCase().includes(needle)
-    || card.description.toLowerCase().includes(needle)
-    || card.labels.some((label) => label.toLowerCase().includes(needle))
+  return cardMatchesQuery(card, filter.query)
 }
 
 /** Whole days since `iso`, floored. Negative clock skew reads as 0 rather than -1. */

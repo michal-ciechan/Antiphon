@@ -8,6 +8,7 @@ import {
   type CreateReviewRunRequest,
   type DryRunBulkPublishRequest,
   type FindingResponseRequest,
+  type ReplyIntentCorrectionRequest,
   type GateDecisionRequest,
   type QueueScope,
   type ReviewGateDto,
@@ -20,7 +21,7 @@ import {
   type WorkflowScope,
 } from '../../api/reviewEngine'
 import { getReviewRunOtlpTrace, getReviewRunTrace, reviewTraceKeys } from '../../api/reviewTrace'
-import { reviewProblem, notifyReviewError } from './reviewErrors'
+import { reviewProblem, notifyReviewError, runExistsForHead } from './reviewErrors'
 import { currentReviewApiMode, reviewApi } from './reviewApi'
 import { IN_REVIEW_STATUSES } from './runs/runFilters'
 import { useReviewUiStore } from './useReviewUiStore'
@@ -136,7 +137,10 @@ export function useCreateReviewRun() {
   return useMutation({
     mutationFn: (request: CreateReviewRunRequest) => reviewApi().createRun(request),
     onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(run.id), run),
-    onError: (error) => notifyReviewError('Review not started', error),
+    // GitHub #209: a run already on this head is shown in the New review dialog, with "Start a new run anyway"
+    onError: (error) => {
+      if (!runExistsForHead(error)) notifyReviewError('Review not started', error)
+    },
     onSettled: (run) => invalidateRun(queryClient, run?.id),
   })
 }
@@ -186,6 +190,17 @@ export function useRespondToFinding(runId: string) {
   return useMutation({
     mutationFn: ({ findingId, request }: { findingId: string; request: FindingResponseRequest }) => reviewApi().respondToFinding(findingId, request),
     onError: (error) => notifyReviewError('Reply not saved', error),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
+/** GitHub #190: corrects what a classified reply means (recorded as a learn signal). */
+export function useCorrectReplyIntent(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ findingId, eventId, request }: { findingId: string; eventId: string; request: ReplyIntentCorrectionRequest }) =>
+      reviewApi().correctReplyIntent(findingId, eventId, request),
+    onError: (error) => notifyReviewError('Correction not saved', error),
     onSettled: () => invalidateRun(queryClient, runId),
   })
 }
@@ -396,12 +411,13 @@ export function useReviewRunOtlpTrace(runId: string, sessions: boolean, content:
 
 /**
  * GitHub #147: one execution's transcripts as an OTLP trace, for the node panel's Transcript tab. Content is off unless
- * asked for; turning it on refetches with `content=true` and keeps the tree on screen meanwhile.
+ * asked for; turning it on refetches with `content=true` and keeps the tree on screen meanwhile. GitHub #199: `attempt`
+ * narrows it to one attempt (the full-width transcript page's `?attempt=N`); null reads every retained attempt.
  */
-export function useExecutionTrace(runId: string, executionId: string, content: boolean, enabled = true) {
+export function useExecutionTrace(runId: string, executionId: string, content: boolean, attempt: number | null = null, enabled = true) {
   return useQuery({
-    queryKey: reviewTraceKeys.execution(runId, executionId, content),
-    queryFn: () => reviewApi().getExecutionTrace(runId, executionId, { content }),
+    queryKey: reviewTraceKeys.execution(runId, executionId, content, attempt),
+    queryFn: () => reviewApi().getExecutionTrace(runId, executionId, attempt === null ? { content } : { content, attempt }),
     enabled: enabled && !!runId && !!executionId,
     placeholderData: keepPreviousData,
   })

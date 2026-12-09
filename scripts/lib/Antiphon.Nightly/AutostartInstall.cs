@@ -7,9 +7,9 @@
 //   antiphon-scripts install-cleanup-task [--uninstall]
 //
 // install-autostart brings up the docker-compose.dev.yml services (restart: unless-stopped; runbook G-1:
-// ANTIPHON_SKIP_DEV_POSTGRES=1 brings up every service but postgres) and registers up to four per-user Scheduled Tasks. Since
-// unit 61 (N3) each task runs its CLI command with no repository .ps1: the resolved PowerShell host, hidden, runs the
-// checkout's scripts\antiphon.cmd and exits with the command's exit code (CliAction):
+// ANTIPHON_SKIP_DEV_POSTGRES=1 brings up every service but postgres) and registers up to four per-user Scheduled Tasks.
+// The hidden PowerShell host runs the AppHost logon and restart watchdog PowerShell launchers (CARD-2379) so that they
+// start the CLI without cmd.exe. The runner and state observer run the checkout's scripts\antiphon.cmd (CliAction):
 //
 //   <host> -NoProfile -NonInteractive -WindowStyle Hidden -Command "& '<checkout>\scripts\antiphon.cmd' <command> <arguments>;
 //       if ($null -eq $LASTEXITCODE) { exit 9 }; exit $LASTEXITCODE"
@@ -276,7 +276,10 @@ namespace Antiphon.Nightly
         /// exits with its exit code, or 9 when the entry could not be started.
         /// </summary>
         public static string CliAction(IFileSystem files, string root, string tail) =>
-            HiddenCommand + "\"& " + Quote(Entry(files, root)) + " " + tail + "; if ($null -eq $LASTEXITCODE) { exit "
+            EntryAction(Entry(files, root), " " + tail);
+
+        private static string EntryAction(string entry, string tail, string prefix = HiddenCommand) =>
+            prefix + "\"& " + Quote(entry) + tail + "; if ($null -eq $LASTEXITCODE) { exit "
             + EntryUnavailable.ToString(CultureInfo.InvariantCulture) + " }; exit $LASTEXITCODE\"";
 
         /// <summary>
@@ -383,18 +386,33 @@ namespace Antiphon.Nightly
                 return;
             }
 
-            // Pre-flight: a checkout path the actions can carry, the CLI entry every task runs, and the compose file.
+            // Pre-flight before touching Docker or replacing tasks.
             var refusal = PathRefusal(root);
             if (refusal != null) throw new Failure(refusal);
             var entry = Entry(files, root);
             if (!files.File.Exists(entry)) throw new Failure("Missing " + entry);
             if (!files.File.Exists(composeFile)) throw new Failure("Missing " + composeFile);
+            const string appHostLauncher = "autostart-apphost.ps1";
+            const string watchdogLauncher = "watchdog-apphost.ps1";
+            string ScriptPath(string script) => files.Path.Combine(root, "scripts", script);
+            void RequireFile(string path)
+            {
+                if (!files.File.Exists(path)) throw new Failure("Missing " + path);
+            }
+            if (appHost)
+            {
+                RequireFile(ScriptPath(appHostLauncher));
+                if (watchdog) RequireFile(ScriptPath(watchdogLauncher));
+                RequireFile(files.Path.Combine(root, "scripts", "lib", "antiphon-cli.ps1"));
+            }
 
             var shell = PowerShellHost(machine) ?? throw new Failure("No PowerShell host: neither pwsh 7 nor powershell.exe was found.");
             Note("PowerShell host for task: " + shell);
-            Note("Each task runs " + entry + " <command>, hidden; the command's exit code is the task's.");
+            Note("Tasks run the checkout's launchers hidden and return the command's exit code.");
             var user = User(machine);
             ScheduledTaskAction Action(string tail) => new ScheduledTaskAction(shell, CliAction(files, root, tail), root);
+            ScheduledTaskAction AppHostAction(string script) =>
+                new ScheduledTaskAction(shell, EntryAction(ScriptPath(script), "", "-ExecutionPolicy Bypass " + HiddenCommand), root);
             void Register(ScheduledTaskDefinition definition)
             {
                 if (Replace(machine, definition))
@@ -456,7 +474,7 @@ namespace Antiphon.Nightly
                 Step("Registering logon Scheduled Task '" + options.AppHostTaskName + "'...");
                 Register(new ScheduledTaskDefinition(options.AppHostTaskName,
                     "Starts the Antiphon Aspire AppHost (server 17202 / client 17203 / dashboard 17205) at logon, after waiting for Docker Desktop.",
-                    Action("autostart-apphost"),
+                    AppHostAction(appHostLauncher),
                     new[] { new ScheduledTaskTrigger(ScheduledTaskTriggerKind.Logon, UserId: user, Delay: options.AppHostDelay) },
                     user,
                     new ScheduledTaskSettings(true, true, true, "PT1H", 2, "PT5M")));
@@ -481,8 +499,8 @@ namespace Antiphon.Nightly
             {
                 Step("Registering watchdog Scheduled Task '" + options.WatchdogTaskName + "'...");
                 Register(new ScheduledTaskDefinition(options.WatchdogTaskName,
-                    "Probes Antiphon AppHost HTTP health (17202/health and 17203) every 2 minutes; restarts it (the restart-apphost command, in process) if both stay down. Never touches the session-runner on 17204.",
-                    Action("watchdog-apphost"), Repeating(options.WatchdogDelay), user,
+                    "Probes local AppHost and public ingress health every 2 minutes; restarts AppHost after confirmed local failure. Never touches the session-runner on 17204.",
+                    AppHostAction(watchdogLauncher), Repeating(options.WatchdogDelay), user,
                     new ScheduledTaskSettings(true, true, true, "PT30M")));
                 output.WriteLine("  Task registered (logon+" + options.WatchdogDelay + " then every 2 min as " + machine.Variables("USERNAME") + ").");
             }

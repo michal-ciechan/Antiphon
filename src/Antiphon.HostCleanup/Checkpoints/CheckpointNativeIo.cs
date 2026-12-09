@@ -283,6 +283,10 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
     internal const int CustodySharingViolationDelayMilliseconds = 50;
     private const int ErrorSharingViolation = 32;
 
+    // Test seam: observes each sharing-violation retry (path, attempt) before its wait, on the calling
+    // flow only. A test releases its share-none holder from here instead of racing a wall-clock sleep.
+    internal static readonly AsyncLocal<Action<string, int>?> SharingViolationRetryObserver = new();
+
     public CheckpointStat CustodyStat(string path)
     {
         if (!OperatingSystem.IsWindows())
@@ -292,6 +296,7 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
             var stat = ReadWindowsCustody(path, out var sharingViolation);
             if (!sharingViolation || attempt >= CustodySharingViolationAttempts)
                 return stat;
+            SharingViolationRetryObserver.Value?.Invoke(path, attempt);
             Thread.Sleep(CustodySharingViolationDelayMilliseconds);
         }
     }

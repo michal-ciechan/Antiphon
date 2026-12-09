@@ -1608,17 +1608,21 @@ internal sealed class PrecheckAudit : IDisposable
 
     // CARD-1409 (Review 31c77116 R2): every PropertyGroup child, wherever the group sits, and every task
     // Output PropertyName must be an allow-listed property; an Output ItemName must be an allow-listed item type.
+    // CARD-2368 (Review c6603400): this walk is typed XML traversal, never the PowerShell-style accessor, which gives
+    // document content precedence over node members: a child named ChildNodes, LocalName or InnerXml would otherwise
+    // hide an assignment MSBuild still evaluates. A group child it cannot classify refuses.
     private void AssertAllowedProperties(XmlDocument doc, string path)
     {
         foreach (XmlNode group in doc.GetElementsByTagName("PropertyGroup"))
         {
-            foreach (var child in Ps.Each(Ps.Get(group, "ChildNodes")))
+            foreach (XmlNode child in group.ChildNodes)
             {
-                if (IsNotElement(child)) continue;
-                var name = Ps.Str(Ps.Get(child, "LocalName"));
+                if (child.NodeType is XmlNodeType.Comment or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace) continue;
+                if (child.NodeType != XmlNodeType.Element) ExitAudit(1, FormatElementRefusal(path, "PropertyGroup " + child.NodeType));
+                var name = child.LocalName;
                 if (!AllowedProperties.Contains(name)) ExitAudit(1, FormatPropertyRefusal(path, name));
                 if (PinnedPropertyValues.ContainsKey(name) &&
-                    !TestAllowedName((string[])PinnedPropertyValues[name]!, Ps.Str(Ps.Get(child, "InnerXml")), false))
+                    !TestAllowedName((string[])PinnedPropertyValues[name]!, child.InnerXml, false))
                 {
                     ExitAudit(1, FormatPinnedPropertyRefusal(path, name));
                 }
@@ -1633,6 +1637,22 @@ internal sealed class PrecheckAudit : IDisposable
             if (PinnedPropertyValues.ContainsKey(propertyName)) ExitAudit(1, FormatPinnedPropertyRefusal(path, propertyName));
             var itemName = Ps.Str(Ps.GetAttribute(output, "ItemName")).Trim();
             if (itemName.Length > 0 && !ItemRules.ContainsKey(itemName)) ExitAudit(1, FormatItemTypeRefusal(path, itemName));
+        }
+    }
+
+    // CARD-2368 (Review c6603400): every element whose local name is a pinned property, in any casing (MSBuild property
+    // names are case-insensitive) and wherever it sits (a Choose/When/Otherwise group, a Target, item metadata), is found
+    // by typed traversal before any other check: it must be a direct PropertyGroup child carrying an allowed value.
+    private void AssertPinnedPropertiesTyped(XmlDocument doc, string path)
+    {
+        foreach (XmlNode node in doc.GetElementsByTagName("*"))
+        {
+            if (node is not XmlElement element || !PinnedPropertyValues.ContainsKey(element.LocalName)) continue;
+            if (element.ParentNode is not XmlElement { LocalName: "PropertyGroup" } ||
+                !TestAllowedName((string[])PinnedPropertyValues[element.LocalName]!, element.InnerXml, false))
+            {
+                ExitAudit(1, FormatPinnedPropertyRefusal(path, element.LocalName));
+            }
         }
     }
 
@@ -2043,6 +2063,7 @@ internal sealed class PrecheckAudit : IDisposable
             var redirect = GetIntermediateRedirectElement(doc);
             if (redirect is not null) ExitAudit(1, FormatIntermediateRedirectRefusal(path, redirect));
             // CARD-1409 (Review 31c77116): default-deny over the structure, the property names and the item types.
+            AssertPinnedPropertiesTyped(doc, path);
             AssertClassifiedStructure(doc, path);
             AssertAllowedProperties(doc, path);
             AssertAllowedItemTypes(doc, path);

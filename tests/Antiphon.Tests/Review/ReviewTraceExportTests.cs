@@ -343,6 +343,19 @@ public sealed class ReviewTraceExportTests
         var without = Spans(await service.ExportAsync(run.Id, "jsonl", sessions: false, content: false, CancellationToken.None));
         without.Single(s => s.TryGetProperty("antiphon.call.id", out _)).TryGetProperty("input.value", out _).ShouldBeFalse();
 
+        // GitHub #199: a model-call record links the web page that shows its attempt's transcript full width.
+        artifacts.Parts[(verify.Id, 2, ReviewArtifactParts.CallRecord(callId))] = JsonSerializer.Serialize(new
+        {
+            schema = ReviewModelCallRecord.SchemaName, callId, runId = run.Id, iteration = 1, executionId = verify.Id, attempt = 2,
+            callSequence = 0, kind = "decision", provider = "jev", transport = "Http", outcome = "ok", status = "completed",
+            startedAt = T0, durationMs = 1.0, excludedPullRequestText = false,
+        });
+        var records = new ReviewExecutionArtifactReadService(store, reads, Outsider, artifacts);
+        var page = $"/reviews/{run.Id:D}/executions/{verify.Id:D}/transcript?attempt=2";
+        (await records.ReadCallAsync(run.Id, verify.Id, callId, CancellationToken.None)).TranscriptUrl.ShouldBe(page);
+        (await records.ListCallsAsync(run.Id, verify.Id, CancellationToken.None)).Calls.ShouldHaveSingleItem().TranscriptUrl.ShouldBe(page);
+        ReviewTraceMapper.TranscriptPageUrl(run.Id, verify.Id).ShouldBe($"/reviews/{run.Id:D}/executions/{verify.Id:D}/transcript");
+
         static List<JsonElement> Spans(ReviewTraceDocument document) => document.Content.Split('\n', StringSplitOptions.RemoveEmptyEntries).Skip(1)
             .Select(line => JsonDocument.Parse(line).RootElement.GetProperty("attributes").Clone()).ToList();
     }

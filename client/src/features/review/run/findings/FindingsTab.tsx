@@ -15,6 +15,7 @@ import { toResponses, type Draft, type Drafts } from './drafts'
 import { DroppedFindings } from './DroppedFindings'
 import { FindingDetail } from './FindingDetail'
 import { FindingList } from './FindingList'
+import { ShadowFindings } from './ShadowFindings'
 import { groupFindings } from './findingGroups'
 import { SubmitBar } from './SubmitBar'
 
@@ -145,6 +146,7 @@ export function FindingsTab({
         </Stack>
       </Box>
       <DroppedFindings runId={run.id} />
+      <ShadowFindings run={run} />
       <SubmitBar
         drafts={drafts}
         findings={findings}

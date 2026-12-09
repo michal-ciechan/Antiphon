@@ -1,8 +1,9 @@
+using System.Runtime.CompilerServices;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -13,20 +14,14 @@ public sealed partial class AttentionService
         // PostgreSQL timestamps have microsecond precision. Select a slightly wider candidate
         // window, then enforce the exact clock boundary in memory (including a single .NET tick).
         var candidatesSince = since.AddSeconds(-1);
-        var parks = await _db.AgentTaskParks.AsNoTracking()
-            .Where(p => p.RunnerSeatReleaseId != null && p.SyncState != AgentTaskParkSyncState.NotRequired)
-            .ToDictionaryAsync(p => p.RunnerSeatReleaseId!.Value, ct);
+        var parks = await _store.LoadSeatReleaseParksAsync(ct);
         var syncDebt = parks.Values.Where(p => p.SyncState is AgentTaskParkSyncState.Pending or AgentTaskParkSyncState.Held)
             .Select(p => p.RunnerSeatReleaseId!.Value).ToArray();
-        var releases = await _db.RunnerSeatReleases.AsNoTracking()
-            .Where(r => r.State != RunnerSeatReleaseState.Confirmed || r.ConfirmedAt == null
-                || r.ConfirmedAt >= candidatesSince || syncDebt.Contains(r.Id)).ToListAsync(ct);
+        var releases = await _store.ListSeatReleasesAsync(candidatesSince, syncDebt, ct);
         var taskIds = releases.Where(r => r.TaskId != null).Select(r => r.TaskId!.Value).Distinct().ToArray();
-        var tasks = await _db.AgentTasks.AsNoTracking().Where(t => taskIds.Contains(t.Id))
-            .Select(t => new { t.Id, t.CardId, t.Attempt, t.Status }).ToDictionaryAsync(t => t.Id, ct);
+        var tasks = await _store.LoadReleaseTasksAsync(taskIds, ct);
         var cardIds = tasks.Values.Where(t => t.CardId != null).Select(t => t.CardId!.Value).Distinct().ToArray();
-        var cards = await _db.Cards.AsNoTracking().Where(c => cardIds.Contains(c.Id))
-            .Select(c => new { c.Id, c.BoardId }).ToDictionaryAsync(c => c.Id, ct);
+        var cards = await _store.LoadCardBoardsAsync(cardIds, ct);
         var items = new List<AttentionItemDto>();
         foreach (var release in releases)
         {
@@ -79,28 +74,16 @@ public sealed partial class AttentionService
     private async Task<List<AttentionItemDto>> BuildPoolDelegateUnreleasedItemsAsync(
         DateTime now, HashSet<Guid> remoteLive, HashSet<Guid> remoteUnknown, CancellationToken ct)
     {
-        var agents = await _db.Agents.AsNoTracking()
-            .Where(a => a.IsPoolDelegate && !a.AlwaysOn && a.BoardId == null
-                && a.StandingSpecialistRole == null && a.StandingSpecialistOwnerId == null
-                && a.Status != AgentStatus.Stopped && a.PoolIdleSince == null
-                && a.PersistentSessionId != null)
-            .ToListAsync(ct);
+        var agents = await _store.ListUnreleasedPoolDelegatesAsync(ct);
         var pointers = agents.Select(a => (Agent: a, SessionId: ParseSessionId(a.PersistentSessionId)))
             .Where(a => a.SessionId.HasValue).ToList();
         var ids = pointers.Select(a => a.SessionId!.Value).Distinct().ToList();
         if (ids.Count == 0) return [];
 
-        var sessions = await _db.AgentSessions.AsNoTracking()
-            .Where(s => ids.Contains(s.Id) && s.EndedAt == null
-                && (s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running
-                    || s.Status == SessionStatus.Stopping))
-            .ToDictionaryAsync(s => s.Id, ct);
+        var sessions = await _store.LoadLivePoolSessionsAsync(ids, ct);
         var agentIds = agents.Select(a => a.Id).ToList();
-        var tasks = (await _db.AgentTasks.AsNoTracking()
-                .Where(t => t.AgentId != null && agentIds.Contains(t.AgentId.Value))
-                .Select(t => new { t.Id, t.AgentId, t.Status, t.CompletedAt, t.SourceLandingOperationId })
-                .ToListAsync(ct)).ToLookup(t => t.AgentId!.Value);
-        var working = await SessionMessageQueueService.IsWorkingBatchAsync(_db, ids, ct);
+        var tasks = (await _store.ListPoolAgentTasksAsync(agentIds, ct)).ToLookup(t => t.AgentId!.Value);
+        var working = await _store.IsWorkingBatchAsync(ids, WorkingReadCaller(), ct);
         var cutoff = now.AddSeconds(-2d * Math.Max(0, _delegation.PoolReleaseGraceSeconds));
         var items = new List<AttentionItemDto>();
         foreach (var (agent, sessionId) in pointers)
@@ -125,24 +108,15 @@ public sealed partial class AttentionService
         return items;
     }
 
-    private async Task<List<AttentionItemDto>> BuildSessionUnownedItemsAsync(
+    internal async Task<List<AttentionItemDto>> BuildSessionUnownedItemsAsync(
         DateTime now, HashSet<Guid> remoteLive, HashSet<Guid> remoteUnknown, CancellationToken ct)
     {
         var cutoff = now.AddMinutes(-10);
         // StandingAgentId is historical; only a current agent pointer establishes agent ownership.
-        var candidates = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.CardId == null && s.EndedAt == null
-                && s.StartedAt < cutoff
-                && (s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running
-                    || s.Status == SessionStatus.Stopping)
-                && !_db.AgentTasks.Any(t => t.AgentSessionId == s.Id
-                    && (t.Status == AgentTaskStatus.Queued || t.Status == AgentTaskStatus.Dispatched
-                        || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked)))
-            .ToListAsync(ct);
+        var candidates = await _store.ListUnownedSessionCandidatesAsync(cutoff, ct);
         if (candidates.Count == 0) return [];
         // Pointers are strings; parse rather than assuming one GUID spelling/case.
-        var owned = (await _db.Agents.AsNoTracking().Where(a => a.PersistentSessionId != null)
-                .Select(a => a.PersistentSessionId).ToListAsync(ct))
+        var owned = (await _store.ListSessionPointersAsync(ct))
             .Select(ParseSessionId).Where(id => id.HasValue).Select(id => id!.Value).ToHashSet();
         return candidates.Where(s => !owned.Contains(s.Id) && RemoteLeakConfirmed(s, remoteLive, remoteUnknown))
             .Select(s => new AttentionItemDto(
@@ -164,24 +138,11 @@ public sealed partial class AttentionService
         var cutoff = now.AddMinutes(-5);
         // A pre-fix outage can leave many pending rows for one session. Keep the feed bounded
         // per session, with the complete inventory available through the operator route.
-        var pending = await Infrastructure.Data.RunnerSlotStore.PendingIntents(_db)
-            .Where(i => i.SessionId != null && i.CreatedAt < cutoff)
-            .GroupBy(i => i.SessionId!.Value)
-            .Select(g => new
-            {
-                SessionId = g.Key,
-                Count = g.Count(),
-                Kills = g.Count(i => i.FailureReason!.StartsWith(RunnerSlotService.PendingKillGenerationPrefix)),
-                Oldest = g.OrderBy(i => i.CreatedAt).ThenBy(i => i.Id).First(),
-            })
-            .ToDictionaryAsync(g => g.SessionId, ct);
+        var pending = await _store.LoadPendingReleaseDebtAsync(cutoff, ct);
         var pendingIds = pending.Keys.ToList();
-        var sessions = await _db.AgentSessions.AsNoTracking()
-            .Where(s => (s.Status == SessionStatus.Stopping && s.LastSeenAt < cutoff) || pendingIds.Contains(s.Id))
-            .ToDictionaryAsync(s => s.Id, ct);
+        var sessions = await _store.LoadStopStuckSessionsAsync(cutoff, pendingIds, ct);
         if (sessions.Count == 0 && pendingIds.Count == 0) return [];
-        var owners = (await _db.Agents.AsNoTracking().Where(a => a.PersistentSessionId != null)
-                .Select(a => new { a.Id, a.PersistentSessionId }).ToListAsync(ct))
+        var owners = (await _store.ListSessionPointerOwnersAsync(ct))
             .ToLookup(a => ParseSessionId(a.PersistentSessionId));
         var items = new List<AttentionItemDto>();
         foreach (var id in sessions.Keys.Concat(pendingIds).Distinct())
@@ -234,8 +195,7 @@ public sealed partial class AttentionService
             .GroupBy(r => r.Class).ToList();
         var ids = groups.SelectMany(g => g).Where(r => r.SessionId.HasValue)
             .Select(r => r.SessionId!.Value).Distinct().ToList();
-        var kinds = await _db.AgentSessions.AsNoTracking().Where(s => ids.Contains(s.Id))
-            .ToDictionaryAsync(s => s.Id, s => s.AgentKind.ToString(), ct);
+        var kinds = await _store.LoadSessionKindsAsync(ids, ct);
         return groups.Select(group =>
         {
             var modelKinds = group.Select(r => r.SessionId is Guid id ? kinds.GetValueOrDefault(id) : null).Distinct().ToList();
@@ -256,6 +216,15 @@ public sealed partial class AttentionService
             && !unknown.Contains(session.Id) && live.Contains(session.Id));
 
     private static Guid? ParseSessionId(string? value) => Guid.TryParse(value, out var id) ? id : null;
+
+    /// <summary>
+    /// CARD-1729 Phase 9: the tag-safe <c>file.member</c> caller the static
+    /// <c>SessionMessageQueueService.IsWorkingBatchAsync</c> took from the partial that calls this, so the working
+    /// read keeps its diagnostics attribution through <see cref="IAttentionStore.IsWorkingBatchAsync"/>.
+    /// </summary>
+    private static string WorkingReadCaller(
+        [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>
+        SessionMessageQueueService.FallbackCaller(callerFile, callerMember);
 
     private static bool IsOpenLeakTask(AgentTaskStatus status) => status is AgentTaskStatus.Queued
         or AgentTaskStatus.Dispatched or AgentTaskStatus.Working or AgentTaskStatus.Blocked;

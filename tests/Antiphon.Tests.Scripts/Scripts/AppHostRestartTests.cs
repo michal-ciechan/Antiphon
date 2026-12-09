@@ -48,6 +48,62 @@ public sealed class AppHostRestartTests
     }
 
     [Test]
+    public void A_verified_backend_with_an_unavailable_client_is_a_failed_restart()
+    {
+        using var world = World(w => w.ClientStatus = 502);
+        var r = Run(world, "--timeout-sec", "8");
+
+        r.Exit.ShouldBe(1, r.Text);
+        r.Text.ShouldContain("the client on 17203 did not return HTTP 200");
+        world.Trace.ShouldContain("get http://localhost:17203/");
+        File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeTrue();
+    }
+
+    [Test]
+    public void A_backend_lost_while_waiting_for_the_client_is_reported_as_down()
+    {
+        using var world = World();
+        var healthPolls = 0;
+        world.Http = url => url switch
+        {
+            "http://localhost:17202/health" => ++healthPolls == 1
+                ? new AppHostHttpAnswer(200, "Healthy", null)
+                : new AppHostHttpAnswer(null, null, "connection refused"),
+            "http://localhost:17202/api/version" => new AppHostHttpAnswer(200, "{\"version\":\"" + AppHostWorld.Head + "\"}", null),
+            "http://localhost:17203/" => new AppHostHttpAnswer(502, null, null),
+            _ => throw new InvalidOperationException(url),
+        };
+
+        var r = Run(world, "--timeout-sec", "8");
+
+        r.Exit.ShouldBe(1, r.Text);
+        healthPolls.ShouldBeGreaterThan(1);
+        world.Count("get http://localhost:17203/").ShouldBe(1);
+        r.Text.ShouldContain("backend health was lost");
+        r.Text.ShouldNotContain("Backend healthy");
+        File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeTrue();
+    }
+
+    [Test]
+    public void A_source_head_answer_past_the_hard_deadline_keeps_the_restart_unverified()
+    {
+        using var world = World();
+        var reads = 0;
+        world.Git.Reply(args => args.Contains("rev-parse") && args.Contains("HEAD"), _ =>
+        {
+            if (++reads > 1) world.Clock.Advance(TimeSpan.FromSeconds(600));
+            return new NightlyGitResult(0, AppHostWorld.Head);
+        });
+
+        var r = Run(world, "--timeout-sec", "8");
+
+        reads.ShouldBe(2);
+        r.Exit.ShouldBe(5, r.Text);
+        r.Text.ShouldContain("source HEAD deadline expired");
+        File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeTrue();
+    }
+
+    [Test]
     public void T2_a_server_that_never_exits_is_forced_after_the_graceful_timeout()
     {
         using var baseline = World(w => w.GracefulClass = "unreachable");

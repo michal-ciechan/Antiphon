@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { TbAlertTriangle } from 'react-icons/tb'
 import { reviewEngineKeys } from '../../../../api/reviewEngine'
 import type { ContextPlanDto, DecisionScoresDto, DiagnosticSeverity, NodeApprovalDto, NodeDecisionDto, NodeExecutionDto, NodePromptDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
+import { CheckLink } from '../../checks/CheckLink'
 import { CostText } from '../../components/CostText'
 import { SectionLabel } from '../../components/SectionLabel'
 import { ModelBadge } from '../../components/ReviewBadges'
@@ -33,15 +34,17 @@ function cacheText(e: Pick<NodeExecutionDto, 'cacheStatus' | 'cacheKey' | 'cache
 
 /** GitHub #152: where an execution's cost came from, as shown under its cost. */
 const COST_SOURCE_TEXT: Record<string, { label: string; title: string }> = {
-  cli: { label: 'CLI figure', title: "The CLI's own cost figure (no Review:Providers price row matched the model)" },
+  cli: { label: 'CLI figure', title: "The CLI's own cost figure, from its built-in price table (no Review:Providers price row matched the model, or TrustCliCost is on)" },
   'price-table': { label: 'price table', title: 'Priced from the Review:Providers price table over the recorded tokens' },
   mixed: { label: 'price table + CLI', title: "Some models priced from the Review:Providers price table, the rest by the CLI's own figure" },
   unpriced: { label: 'unpriced', title: 'The CLI reports no cost and no Review:Providers price row matched: the cost is not known' },
 }
 
-function costSourceText(source: string | null | undefined): { label: string; title: string } | null {
+/** GitHub #152 follow-up: the source label with the table that priced the call ('price table · gateway 2026-12'). */
+function costSourceText(source: string | null | undefined, table?: string | null): { label: string; title: string } | null {
   if (!source) return null
-  return COST_SOURCE_TEXT[source] ?? { label: source, title: `Cost source: ${source}` }
+  const text = COST_SOURCE_TEXT[source] ?? { label: source, title: `Cost source: ${source}` }
+  return table ? { label: `${text.label} · ${table}`, title: `${text.title}. Priced by: ${table}` } : text
 }
 
 /** GitHub #162: 'cache 84k read · 5k write · 1k uncached', or null when the execution recorded no prompt cache use. */
@@ -54,6 +57,14 @@ function promptCacheText(e: Pick<NodeExecutionDto, 'promptCacheReadTokens' | 'pr
 function capTotalsText(cap: NonNullable<NodeExecutionDto['cap']>): string {
   const turns = cap.turns != null ? `${cap.turns} turns · ` : ''
   return `${turns}${fmtTokens(cap.inputTokens)} in · ${fmtCostExact(cap.costUsd)} · ${cap.minutes.toFixed(1)} min`
+}
+
+/** GitHub #201: a reviewer call's '27 turns · 38 tool calls (Read 22, Grep 14, Glob 2)', or null when it counted none. */
+function activityText(activity: NodeExecutionDto['activity']): string | null {
+  if (!activity) return null
+  const tools = Object.entries(activity.tools ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  const byTool = tools.length > 0 ? ` (${tools.map(([name, count]) => `${name} ${count}`).join(', ')})` : ''
+  return `${activity.turns} turns · ${activity.toolCalls} tool calls${byTool}`
 }
 
 /** GitHub #136: where an execution's cache details (key manifest, nearest entries, a hit's origin) are read. */
@@ -81,8 +92,9 @@ function CacheReason({ e, runId }: { e: NodeExecutionDto; runId?: string }) {
 
 function ExecRow({ e, runId, current, now, showItem, showOutcome }: { e: NodeExecutionDto; runId?: string; current: boolean; now: number; showItem: boolean; showOutcome: boolean }) {
   const meta = workflowStatusMeta(e.status, e.kind)
-  const costSource = costSourceText(e.costSource)
+  const costSource = costSourceText(e.costSource, e.costTable)
   const promptCache = promptCacheText(e)
+  const activity = activityText(e.activity)
   return (
     <Table.Tr bg={current ? 'var(--mantine-color-default-hover)' : undefined}>
       <Table.Td>
@@ -151,6 +163,11 @@ function ExecRow({ e, runId, current, now, showItem, showOutcome }: { e: NodeExe
             data-testid={`prompt-cache-${e.id}`}
           >
             {promptCache}
+          </Text>
+        )}
+        {activity && (
+          <Text size="xs" ff="monospace" c="dimmed" title="The reviewer call's agent turns and tool calls (GitHub #201)" data-testid={`activity-${e.id}`}>
+            {activity}
           </Text>
         )}
       </Table.Td>
@@ -258,7 +275,12 @@ function formatProbability(value: number | null | undefined): string {
   return value == null ? 'unavailable' : value.toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 2 })
 }
 
-function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
+/** GitHub #156 follow-up: a probability or distance as a plain number to three places (0.6, 0.625, -0.025). */
+function formatPlain(value: number): string {
+  return String(Number(value.toFixed(3)))
+}
+
+function DecisionFields({ decision, runId }: { decision: NodeDecisionDto; runId?: string }) {
   const { changeKind, scores, categories, selectedChecks, answers } = decision
   return (
     <Stack gap={4} role="group" aria-label="Decision fields">
@@ -310,6 +332,16 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
                     {' → '}{answer.sampling.aggregateValue ?? '—'}
                     {answer.sampling.flipped ? ' · flipped' : ''}
                     {answer.sampling.highVariance ? ` · spread ${answer.sampling.spread} > ${answer.sampling.varianceThreshold ?? 0}` : ''}
+                    {answer.sampling.firstEntry ? ' · first entry only' : ''}
+                    {answer.sampling.routeOutcome ? ` · ${answer.sampling.routeOutcome}` : ''}
+                  </div>
+                )}
+                {answer.margin && (
+                  <div data-field="gate-margin">
+                    Gate {answer.margin.gate}: p {formatPlain(answer.margin.probability)} vs cut-off{' '}
+                    {formatPlain(answer.margin.cutoff)} ({answer.margin.distance >= 0 ? '+' : ''}{formatPlain(answer.margin.distance)})
+                    {answer.margin.uncertain ? ` · uncertain (margin ${formatPlain(answer.margin.margin ?? 0)})` : ''}
+                    {answer.margin.outcome ? ` · ${answer.margin.outcome}` : ''}
                   </div>
                 )}
                 {answer.escalated && <div>Escalated</div>}
@@ -332,7 +364,9 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
           <Text component="ul" aria-label="Selected checks" my={0} pl="md" size="xs" style={WRAP_OUTPUT}>
             {selectedChecks.map((check, index) => (
               <li key={index}>
-                {check.title ? `${check.id} · ${check.title}` : check.id}
+                {/* GitHub #202: the id links to the check's page, with a hover card naming why this run selected it. */}
+                <CheckLink checkId={check.id} runId={runId} title={check.title} />
+                {check.title ? ` · ${check.title}` : ''}
                 {check.layer ? ` (${check.layer})` : ''}
                 {check.derivedFrom ? ` · from ${check.derivedFrom}` : ''}
               </li>
@@ -480,6 +514,14 @@ function ContextPlanFields({ plan }: { plan: ContextPlanDto }) {
       <Text size="xs" c="dimmed" data-field="plan-totals">
         {`${plan.mode}: ${count('Full')} full · ${count('Snippet')} snippet · ${count('Summary')} summary · ${count('Skip')} skip · shared ${fmtTokens(plan.sharedTokens)} of ${fmtTokens(plan.budgetTokens)} tokens`}
       </Text>
+      {plan.budget && plan.budget.groups > 0 && (
+        <Text size="xs" c="dimmed" data-field="plan-extra" style={WRAP_OUTPUT}>
+          {`Expected extra per run: +${fmtTokens(plan.sharedTokens)} tokens × ${plan.budget.groups} ${plan.budget.groups === 1 ? 'group' : 'groups'} = ${fmtTokens(plan.sharedTokens * plan.budget.groups)} if each group writes it to the prompt cache`
+            + (plan.budget.tokens < plan.budget.sharedTokenBudget
+              ? ` · budget ${fmtTokens(plan.budget.tokens)} = RunTokenBudget ${fmtTokens(plan.budget.runTokenBudget)} / ${plan.budget.expectedWrites} expected cache writes`
+              : '')}
+        </Text>
+      )}
       {plan.modelNote && <Text size="xs" c="dimmed" style={WRAP_OUTPUT}>{`Model: ${plan.modelNote}`}</Text>}
       <Box style={{ overflowX: 'auto' }}>
         <Table aria-label="Plan ledger" fz="xs" verticalSpacing={1} style={{ tableLayout: 'fixed' }}>
@@ -534,7 +576,7 @@ function ExecutionOutput({ execution, current, runId, inputs }: { execution: Nod
       <Text size="xs" fw={600} c={current ? undefined : 'dimmed'} mb={4}>
         it{execution.iteration}{execution.itemKey ? ` · ${execution.itemKey}` : ''}
       </Text>
-      {decision && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><DecisionFields decision={decision} /></Box>}
+      {decision && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><DecisionFields decision={decision} runId={runId} /></Box>}
       {approval && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><ApprovalFields approval={approval} /></Box>}
       {plan && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><ContextPlanFields plan={plan} /></Box>}
       {prompt && (

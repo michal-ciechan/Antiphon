@@ -190,7 +190,12 @@ public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionC
         var transport = answered is not null && Enum.TryParse<ReviewTransport>(answered.Transport, ignoreCase: true, out var parsed)
             ? parsed
             : ReviewTransport.Http;
+        // GitHub #152 follow-up: a claude-cli chain entry says where its cost came from and which table priced it.
         return new ReviewAgentUsage(provider ?? answered?.Provider ?? "completion-chain", model ?? answered?.ResolvedModel, transport,
-            calls.Sum(c => c.InputTokens), calls.Sum(c => c.OutputTokens), calls.Sum(c => c.CostUsd), answered?.CostBasis ?? "actual");
+            calls.Sum(c => c.InputTokens), calls.Sum(c => c.OutputTokens), calls.Sum(c => c.CostUsd), answered?.CostBasis ?? "actual",
+            CostSource: calls.Aggregate((string?)null, (source, c) => ReviewModelPricing.Combine(source, c.CostSource)))
+        {
+            CostTable = calls.Aggregate((string?)null, (table, c) => ReviewModelPricing.CombineTable(table, c.CostTable)),
+        };
     }
 }

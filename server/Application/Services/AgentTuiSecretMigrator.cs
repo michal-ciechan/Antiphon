@@ -2,6 +2,7 @@ using System.Data;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -64,53 +65,77 @@ public sealed class AgentTuiSecretMigrator
         try
         {
             var profile = await _store.LoadProfileAsync(profileId, cancellationToken);
-            var revision = profile.ActiveRevision!;
-            if (revision.AuthenticationMode != AgentTuiAuthenticationMode.ManagedEnvironment)
+            var revision = profile.ActiveRevision;
+            if (revision?.AuthenticationMode != AgentTuiAuthenticationMode.ManagedEnvironment)
             {
                 await transaction.CommitAsync(cancellationToken);
                 return new ProfileMigrationOutcome(false, null);
             }
 
-            var environment = DeserializeEnvironment(revision.NonSecretEnvironmentJson, profileId);
-            var declaredNames = DeserializeNames(revision.SecretEnvironmentNamesJson, profileId);
-            var secretByName = profile.Secrets.ToDictionary(secret => secret.Name, StringComparer.Ordinal);
+            var environment = ReadJson<Dictionary<string, string>>(revision.NonSecretEnvironmentJson);
+            if (environment is null || environment.Any(entry =>
+                    !AgentEnvironmentVariableNames.IsValid(entry.Key) || entry.Value is null
+                    || entry.Value.Length > ApiKeyNaming.MaxValueLength))
+                return await RefuseAsync(transaction, "invalid-environment", cancellationToken);
+            if (environment.Values.Any(ApiKeyPlaceholder.ContainsMarker))
+                return await RefuseAsync(transaction, "environment-key-marker", cancellationToken);
 
-            foreach (var (environmentName, value) in environment)
-            {
-                if (ApiKeyPlaceholder.ContainsMarker(value))
-                    return await RefuseAsync(transaction, $"environment '{environmentName}' already contains an API key placeholder", cancellationToken);
-            }
+            var declaredNames = ReadJson<string[]>(revision.SecretEnvironmentNamesJson);
+            if (declaredNames is null || !declaredNames.All(AgentEnvironmentVariableNames.IsValid)
+                || declaredNames.Distinct(StringComparer.OrdinalIgnoreCase).Count() != declaredNames.Length)
+                return await RefuseAsync(transaction, "invalid-secret-declarations", cancellationToken);
 
-            var migrationValues = new List<(string Name, string Value)>();
-            foreach (var name in declaredNames)
+            // A case-insensitive launch target cannot disambiguate names that differ only by case.
+            if (profile.Secrets.GroupBy(secret => secret.Name, StringComparer.OrdinalIgnoreCase).Any(group => group.Count() > 1))
+                return await RefuseAsync(transaction, "stored-secret-ambiguous", cancellationToken);
+            if (profile.Secrets.Any(secret => environment.ContainsKey(secret.Name)))
+                return await RefuseAsync(transaction, "environment-secret-overlap", cancellationToken);
+            if (environment.Keys.Concat(profile.Secrets.Select(secret => secret.Name))
+                .Distinct(StringComparer.Ordinal).GroupBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .Any(group => group.Count() > 1))
+                return await RefuseAsync(transaction, "environment-name-ambiguous", cancellationToken);
+
+            var arguments = ReadArguments(revision.ArgumentsJson);
+            var discoveryArguments = ReadArguments(revision.DiscoveryArgumentsJson);
+            var versionArguments = ReadArguments(revision.VersionArgumentsJson);
+            if (arguments is null || discoveryArguments is null || versionArguments is null)
+                return await RefuseAsync(transaction, "invalid-arguments", cancellationToken);
+            if (arguments.Concat(discoveryArguments).Concat(versionArguments).Any(ApiKeyPlaceholder.ContainsMarker))
+                return await RefuseAsync(transaction, "argument-key-marker", cancellationToken);
+
+            var secretsByName = profile.Secrets.ToDictionary(secret => secret.Name, AgentEnvironmentVariableNames.ForCurrentPlatform());
+            var keys = new List<(AgentTuiSecret Secret, ApiKey Key)>(declaredNames.Length);
+            var now = DateTime.UtcNow;
+            foreach (var declaredName in declaredNames)
             {
-                if (name.Length > ApiKeyNaming.MaxNameLength)
-                    return await RefuseAsync(transaction, $"environment '{name}' exceeds the {ApiKeyNaming.MaxNameLength}-character API key name limit", cancellationToken);
-                if (!secretByName.TryGetValue(name, out var secret))
-                    return await RefuseAsync(transaction, $"environment '{name}' has no stored Agent TUI secret", cancellationToken);
-                if (await _store.GlobalKeyExistsAsync(name, cancellationToken))
-                    return await RefuseAsync(transaction, $"environment '{name}' collides with an existing global API key", cancellationToken);
+                if (!secretsByName.TryGetValue(declaredName, out var secret))
+                    return await RefuseAsync(transaction, "stored-secret-missing", cancellationToken);
+                if (arguments.Any(argument => DollarEnvArg.TryReadName(argument, out var name)
+                    && string.Equals(name, secret.Name, StringComparison.OrdinalIgnoreCase)))
+                    return await RefuseAsync(transaction, "credential-in-arguments", cancellationToken);
+
+                var keyName = $"tui-migrated-{secret.Id:N}";
+                if (await _store.GlobalKeyExistsAsync(keyName, cancellationToken))
+                    return await RefuseAsync(transaction, "global-key-name-collision", cancellationToken);
+
+                string value;
                 try
                 {
-                    var value = _secretProtector.Unprotect(profile.Id, secret.Name, secret.Ciphertext);
-                    if (ApiKeyPlaceholder.ContainsMarker(value))
-                        return await RefuseAsync(transaction, $"environment '{name}' contains a value with an API key placeholder marker", cancellationToken);
-                    migrationValues.Add((name, value));
+                    value = _secretProtector.Unprotect(profile.Id, secret.Name, secret.Ciphertext);
                 }
                 catch (CryptographicException)
                 {
-                    return await RefuseAsync(transaction, $"environment '{name}' could not be decrypted", cancellationToken);
+                    return await RefuseAsync(transaction, "secret-unreadable", cancellationToken);
                 }
-            }
+                if (string.IsNullOrEmpty(value) || value.Length > ApiKeyNaming.MaxValueLength)
+                    return await RefuseAsync(transaction, "secret-empty-or-oversized", cancellationToken);
+                if (ApiKeyPlaceholder.ContainsMarker(value))
+                    return await RefuseAsync(transaction, "secret-key-marker", cancellationToken);
 
-            var now = DateTime.UtcNow;
-            foreach (var (name, value) in migrationValues)
-            {
                 var key = new ApiKey
                 {
                     Id = Guid.NewGuid(),
-                    Name = name,
-                    ProjectId = null,
+                    Name = keyName,
                     ProtectionVersion = "v1",
                     CreatedAt = now,
                     UpdatedAt = now,
@@ -121,10 +146,18 @@ public sealed class AgentTuiSecretMigrator
                 }
                 catch (CryptographicException)
                 {
-                    return await RefuseAsync(transaction, $"environment '{name}' could not be protected as an API key", cancellationToken);
+                    return await RefuseAsync(transaction, "secret-protection-failed", cancellationToken);
                 }
+                keys.Add((secret, key));
+            }
+
+            if (keys.Count != profile.Secrets.Count)
+                return await RefuseAsync(transaction, "stored-secret-extra", cancellationToken);
+
+            foreach (var (secret, key) in keys)
+            {
                 _store.AddKey(key);
-                environment[name] = $"{{{{key:{name}}}}}";
+                environment[secret.Name] = ApiKeyPlaceholder.GlobalReference(key.Name);
             }
 
             var migratedRevision = new AgentTuiProfileRevision
@@ -147,14 +180,14 @@ public sealed class AgentTuiSecretMigrator
             _store.AddRevision(migratedRevision);
             profile.ActiveRevisionId = migratedRevision.Id;
             profile.UpdatedAt = now;
-            _store.RemoveSecrets(profile.Secrets);
+            _store.RemoveSecrets(keys.Select(entry => entry.Secret));
             await _unitOfWork.SaveAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new ProfileMigrationOutcome(true, null);
         }
         catch
         {
-            await transaction.RollbackAsync(cancellationToken);
+            await transaction.RollbackAsync(CancellationToken.None);
             throw;
         }
         finally
@@ -163,16 +196,16 @@ public sealed class AgentTuiSecretMigrator
         }
     }
 
-    private static Dictionary<string, string> DeserializeEnvironment(string json, Guid profileId)
+    private static T? ReadJson<T>(string json) where T : class
     {
-        try { return JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? []; }
-        catch (JsonException) { throw new InvalidOperationException($"Agent TUI secret migration refused profile {profileId:D}: non-secret environment is invalid."); }
+        try { return JsonSerializer.Deserialize<T>(json); }
+        catch (JsonException) { return null; }
     }
 
-    private static string[] DeserializeNames(string json, Guid profileId)
+    private static string[]? ReadArguments(string json)
     {
-        try { return JsonSerializer.Deserialize<string[]>(json) ?? []; }
-        catch (JsonException) { throw new InvalidOperationException($"Agent TUI secret migration refused profile {profileId:D}: declared secret names are invalid."); }
+        var arguments = ReadJson<string[]>(json);
+        return arguments is not null && arguments.All(argument => argument is not null) ? arguments : null;
     }
 
     private static async Task<ProfileMigrationOutcome> RefuseAsync(

@@ -69,7 +69,7 @@ export interface CardProposalDto {
   id: string
   cardId: string
   sessionId: string | null
-  status: 'proposed' | 'accepted' | 'rejected'
+  status: 'proposed' | 'accepted' | 'rejected' | 'superseded'
   checkpoint: string
   proposedTitle: string | null
   baseDescription: string
@@ -82,6 +82,8 @@ export interface CardProposalDto {
   proposedBy: string
   createdAt: string
   resolvedBy: string | null
+  /** e.g. "accepted automatically at Finish by carol" (#182 follow-up), "accepted with edits", or the reject reason. */
+  resolutionNote?: string | null
   revisionNumber: number | null
 }
 

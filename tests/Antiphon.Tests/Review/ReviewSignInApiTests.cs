@@ -1031,8 +1031,16 @@ public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         var runs = await db.ReviewRuns
             .Where(run => !db.ReviewContextPacks.Any(pack => pack.RunId == run.Id && pack.GroupKey == "fixture"))
             .OrderBy(run => run.Id).Select(run => new { Run = run, run.Subject.Repo }).ToListAsync();
-        var allowed = runs.First(run => run.Repo == WritableRepo).Run;
-        var other = runs.First(run => run.Repo == "acme/orders-service").Run;
+        // Not every unpinned run is a demo run on a revision both repositories share: once An_out_of_grant_workflow_save_is_refused_and_stores_nothing
+        // saves a repository-scoped revision for acme/billing, this class's intake fixtures (POST /api/review-runs) pin that revision, and other
+        // hosts on the database add runs on their own revisions. Run ids are random, so take a revision the demo gave at least two runs on
+        // each repository (one of each is re-pinned below and the checks after need another of each still on it).
+        const string otherRepo = "acme/orders-service";
+        var revision = runs.Where(run => run.Repo == WritableRepo).Select(run => run.Run.WorkflowRevisionId).First(id =>
+            runs.Count(run => run.Repo == WritableRepo && run.Run.WorkflowRevisionId == id) >= 2
+            && runs.Count(run => run.Repo == otherRepo && run.Run.WorkflowRevisionId == id) >= 2);
+        var allowed = runs.First(run => run.Repo == WritableRepo && run.Run.WorkflowRevisionId == revision).Run;
+        var other = runs.First(run => run.Repo == otherRepo && run.Run.WorkflowRevisionId == revision).Run;
         var original = (await db.ReviewWorkflowRevisions.FindAsync(allowed.WorkflowRevisionId))!;
         ReviewWorkflowRevision Revision(string hash) => new()
         {
@@ -1133,6 +1141,8 @@ public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
 
     [Test]
     [Arguments("/reviews/1?x=2", "/reviews/1?x=2")]
+    // GitHub #199: a transcript deep link comes back whole after sign-in, attempt and content included.
+    [Arguments("/reviews/1/executions/2/transcript?attempt=3&content=true", "/reviews/1/executions/2/transcript?attempt=3&content=true")]
     [Arguments("//evil.example/x", "/")]
     [Arguments("/\\evil.example", "/")]
     [Arguments("https://evil.example/", "/")]

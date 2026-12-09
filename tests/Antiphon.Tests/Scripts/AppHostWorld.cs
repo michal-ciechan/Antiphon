@@ -119,6 +119,7 @@ internal sealed class AppHostWorld : IAppHostPlatform, IDevStackSeams, IDisposab
     public Func<string, AppHostHttpAnswer>? Http { get; set; }
 
     public int HealthStatus { get; set; } = 200;
+    public int ClientStatus { get; set; } = 200;
 
     public string? VersionSha { get; set; } = Head;
 
@@ -263,6 +264,11 @@ internal sealed class AppHostWorld : IAppHostPlatform, IDevStackSeams, IDisposab
             Record("version");
             return VersionSha == null ? new AppHostHttpAnswer(null, null, "refused")
                 : new AppHostHttpAnswer(200, "{\"version\":\"" + VersionSha + "\",\"informationalVersion\":\"" + VersionSha + "\"}", null);
+        }
+        if (url == "http://localhost:17203/")
+        {
+            Record("get " + url);
+            return new AppHostHttpAnswer(ClientStatus, null, null);
         }
         Record("get " + url);
         return new AppHostHttpAnswer(null, null, "No connection could be made because the target machine actively refused it.");

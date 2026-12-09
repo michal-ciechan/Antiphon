@@ -1,5 +1,6 @@
 import { Accordion, Anchor, Badge, Group, Paper, Stack, Text } from '@mantine/core'
 import { useState } from 'react'
+import { CheckLink } from '../../checks/CheckLink'
 import { VerificationDetails } from './VerificationDetails'
 import { useDroppedFindings } from '../../useReview'
 
@@ -58,7 +59,7 @@ export function DroppedFindings({ runId }: { runId: string }) {
                         {d.stage === 'verify' ? 'verifier' : d.stage}
                       </Badge>
                       <Text size="xs" ff="monospace">
-                        {d.checkId}
+                        {d.checkId ? <CheckLink checkId={d.checkId} runId={runId} /> : d.checkId}
                       </Text>
                       <Text size="xs" truncate>
                         {d.title ?? d.anchor}

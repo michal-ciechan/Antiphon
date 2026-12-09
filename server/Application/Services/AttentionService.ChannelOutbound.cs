@@ -1,6 +1,5 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -8,12 +7,7 @@ public sealed partial class AttentionService
 {
     private async Task<List<AttentionItemDto>> BuildChannelOutboundDeliveryItemsAsync(CancellationToken ct)
     {
-        var deliveries = await _db.ChannelOutboundDeliveries.AsNoTracking()
-            .Include(d => d.Channel)
-            .Where(d => d.State == ChannelOutboundDeliveryState.Held
-                || d.State == ChannelOutboundDeliveryState.Failed
-                || d.State == ChannelOutboundDeliveryState.PublishUncertain)
-            .OrderBy(d => d.CreatedAt).Take(100).ToListAsync(ct);
+        var deliveries = await _store.ListOpenOutboundDeliveriesAsync(ct);
         return deliveries.Select(d => new AttentionItemDto(
             AttentionKind.ChannelOutboundDelivery,
             d.State == ChannelOutboundDeliveryState.PublishUncertain

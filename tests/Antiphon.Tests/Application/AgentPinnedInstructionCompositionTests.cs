@@ -225,7 +225,7 @@ public sealed class AgentPinnedInstructionCompositionTests
         }
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
-        var loader = new AgentPinSnapshotLoader(db);
+        var loader = new AgentPinSnapshotLoader(new AgentPinSnapshotLoaderStore(db));
         counter.Count = 0;
         var one = await loader.LoadManyAsync([agents[0].Id], CancellationToken.None);
         var oneCount = counter.Count;

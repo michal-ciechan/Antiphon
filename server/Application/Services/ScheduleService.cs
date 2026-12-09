@@ -1383,7 +1383,8 @@ public sealed class ScheduleService
             case ScheduleTriggerEvent.CardStatusChanged:
                 return (await ResolveCardIdForScheduleAsync(text, ct)).ToString("D");
             case ScheduleTriggerEvent.TaskFinished or ScheduleTriggerEvent.TaskFailed
-                or ScheduleTriggerEvent.ReviewRunFinished or ScheduleTriggerEvent.ReviewGateOpened:
+                or ScheduleTriggerEvent.ReviewRunFinished or ScheduleTriggerEvent.ReviewGateOpened
+                or ScheduleTriggerEvent.AskAnswered or ScheduleTriggerEvent.AskExpired:
                 return Guid.TryParse(text, out var id)
                     ? id.ToString("D")
                     : throw new ValidationException(nameof(CreateScheduleRequest.TriggerSubject), $"A {kind} trigger's subject is the id (a guid), not '{text}'.");

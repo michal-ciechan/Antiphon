@@ -502,7 +502,7 @@ public static class GrillPatch
     /// GitHub #182: Antiphon's additive question fields, checked after upstream's rules so a bad one is refused with the same
     /// contract: <c>showIf</c>/<c>skipIf</c> (a condition <c>{"q","in":[letters]}</c>, <c>{"q","notIn":[…]}</c> or
     /// <c>{"q","answered":true|false}</c>, or a list of them), <c>removed</c> (why a question no longer applies), <c>kind</c>
-    /// (<c>ranking</c> and the other question kinds), <c>preview</c> (<c>{"page"}</c> or <c>{"code","lang"}</c>) and the top-level
+    /// (<c>ranking</c>, <c>review</c> and the other question kinds), <c>review</c> (a proposal under review), <c>preview</c> (<c>{"page"}</c> or <c>{"code","lang"}</c>) and the top-level
     /// <c>checkpoints</c> (settled-question counts at which the agent proposes card changes).
     /// </summary>
     public static void ValidateAdditive(JsonObject s)
@@ -523,7 +523,9 @@ public static class GrillPatch
             }
 
             Check(q, "removed", IsStr, $"{w}.removed must be a string saying why the question no longer applies");
-            Check(q, "kind", v => Str(v) is "single" or "multi" or "text" or "ranking" or "other", $"{w}.kind must be one of single|multi|text|ranking|other");
+            // #182 follow-up: `review` is something to review before Finish (a proposal on the page, or the agent's own item).
+            Check(q, "kind", v => Str(v) is "single" or "multi" or "text" or "ranking" or "other" or "review", $"{w}.kind must be one of single|multi|text|ranking|other|review");
+            Check(q, "review", v => v is JsonObject, $"{w}.review must be an object ({{\"proposal\",\"target\",\"status\"}})");
             Check(q, "preview", v => v is JsonObject p && p.All(e => IsStr(e.Value)), $"{w}.preview must be an object of strings ({{\"page\"}} or {{\"code\",\"lang\"}})");
         }
     }

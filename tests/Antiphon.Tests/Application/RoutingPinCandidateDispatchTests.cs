@@ -7,6 +7,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -397,7 +398,7 @@ public sealed class RoutingPinCandidateDispatchTests
         await db.SaveChangesAsync();
 
         var items = await new AttentionService(
-            db,
+            db, new AttentionStore(db),
             new RefusingSessionRunnerClient(),
             Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()),
@@ -458,7 +459,7 @@ public sealed class RoutingPinCandidateDispatchTests
         await db.SaveChangesAsync();
 
         var items = await new AttentionService(
-            db,
+            db, new AttentionStore(db),
             new RefusingSessionRunnerClient(),
             Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()),
@@ -755,6 +756,7 @@ public sealed class RoutingPinCandidateDispatchTests
         });
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();

@@ -193,7 +193,7 @@ public partial class DispatchBaseNotificationTests
         task.Result = "ordinary report";
         await db.SaveChangesAsync(ct);
 
-        (await AgentTaskCheckService.HasCompletionNoteAsync(db, h.SessionId, task.RootTaskId, ct))
+        (await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(db), h.SessionId, task.RootTaskId, ct))
             .ShouldBeFalse("PC-59: a keyed DispatchBase warning must not count as the completion note");
     }
 

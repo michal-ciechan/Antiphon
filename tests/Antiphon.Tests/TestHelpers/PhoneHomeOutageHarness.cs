@@ -88,6 +88,7 @@ internal sealed class PhoneHomeOutageHarness : IAsyncDisposable
             s.AddScoped<IScheduleStore, ScheduleStore>();
             s.AddScoped<IUnitOfWork, EfUnitOfWork>();
             s.AddScoped<ScheduleService>();
+            s.AddScoped<IAgentChannelStore, AgentChannelStore>();
             s.AddScoped<AgentChannelService>();
             s.AddSingleton<MentionScanner>();
             s.AddSingleton<MentionRouteDiagnostics>();

@@ -24,7 +24,7 @@ public class ReviewEvalImportTests
         imported.Expect.MustFind.Select(m => (m.File, m.MinSeverity, m.Lines[0], m.Lines[1]))
             .ShouldBe([("src/Lease.cs", "major", 35, 45), ("src/Sync.cs", "minor", 7, 17)]);
         imported.Expect.MustNotPost.ShouldHaveSingleItem().Lines.ShouldBe([2, 4]);
-        imported.BaseSha.ShouldBeNull("a PR case replays the PR");
+        (imported.BaseSha, imported.HeadSha).ShouldBe(("base", "head"), "GitHub #212: a PR case is pinned at the base and head the run reviewed");
 
         var parsed = ReviewEvals.Parse(ReviewEvals.Write(imported));
         (parsed.Repo, parsed.PrNumber, parsed.Expect.MustFind.Count, parsed.Expect.MustNotPost.Count).ShouldBe(("acme/widgets", (int?)7, 2, 1));

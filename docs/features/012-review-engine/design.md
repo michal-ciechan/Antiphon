@@ -515,15 +515,22 @@ iteration after the first, so route counts findings only after it.
    bot `Fixed` event naming the commit and `file:line`, which finding sync replies with and resolves
    the thread by; `partly` and `not-fixed` stay open with a reply saying what is left; `outdated` sets
    `Outdated`. Below it, the finding is asked again through `EscalationChain` (`decisions-strong`, not
-   configured by default); still below it, the finding stays open with an "unverified" note. No
-   answer at all is recorded on the node only.
+   configured by default); still below it, the finding stays open, unverified. GitHub #66: an
+   unverified answer at or above `ReplyMinConfidence` (0.3) is replied on the thread by the way it
+   leaned ("Looks addressed, not confirmed (p=0.60, below the 0.80 bar): changed in `abc1234` at
+   `file:line`; ... a person may resolve this thread", "Probably not fixed (p=0.45, ...)"), with the
+   finding's state unchanged, while `ReplyOnUnverified` is on (the default); a lower answer is a note on
+   the finding only. When the flagged line moved or was rewritten (an outdated thread), every reply ends
+   with the new location, linked at the head. A summary-only finding (no thread) gets the same verdict
+   on its carried line in the round summary (#200). No answer at all is recorded on the node only.
 4. **Feed the re-review.** The packs carry a "Fix check" section (verified fixed, partly fixed, still
    present, not verified), and a reviewer may answer with an optional `outstanding` record in
    review-findings/1 (`<finding-key> fixed|still-present [<detail>]`). At collate a `fixed` row closes
    a finding the check left unverified, partly fixed or untouched (the round's reviewer is the
    escalation); a `still-present` row reopens a finding the check fixed this iteration. The round's PR
    summary lists the verdicts, and is posted even with no new finding when the check closed, outdated or
-   partly fixed one, so a summary-only finding with no thread still gets its verdict on the PR.
+   partly fixed one, or (GitHub #66) found a summary-only finding not fixed or leaned either way above
+   the reply floor, so a summary-only finding with no thread still gets its verdict on the PR.
 5. **Route after verification.** The node records each finding's verdict, confidence, evidence,
    commit, citation and model; route reads the statuses it left.
 6. **Reconcile and the finish check** run the same check first when the head moved since the last
@@ -679,6 +686,16 @@ summarised with that reason. `BuildPacks` renders one `## Context plan` section 
 order (byte-identical across groups, #162) and puts a file only one group's checks declared into that group's tail. The
 plan ledger is the node's output: the side panel table, `contextPlan` on the execution DTO, `antiphon.context_plan.*` on
 the run trace and the BYOA node context; the pack ledger has a `context-plan` row per file.
+
+Follow-up (measured: with 4 groups a 40k shared section roughly doubled the reviewers' cost, since each group wrote it to the
+prompt cache). The budget is `RunTokenBudget` (80k) over the groups expected to write the section, at most `SharedTokenBudget`.
+The plan counts the groups the group node will form (`ExpectedGroupCountAsync`: the same routes and grouping, without guard
+tiers). Every group is expected to write the section unless at least 3 reviewer calls after an iteration's first, in the repo's
+newest 20 runs, recorded their shared-prefix hit (#162 follow-up). Then one write plus the others' observed miss share is
+expected. The node summary gives the expected extra tokens per run for both the miss and the hit case (`+19.8k tokens x 4
+groups = 79.2k ...`). Collate records `contextMetrics` on every run (plan mode, groups, pack tokens, the shared section over
+the groups, prompt-cache reads and writes, prefix hit, reads held and missed, reads avoided), which is on the run DTO, the
+trace and the `{{reviewers.context}}` slot.
 
 ### 4.7 Reviewers
 
@@ -1518,11 +1535,14 @@ repo wins:
     `resolved/` folder: the agent re-merge proposes new override files for the bundle repo instead.
   - Merge per kind: policy by key (#160), checks by id plus `checks.patch.yaml`, models by key, workflow overlays
     stacked (`set`, `skip`, `replace`, sub-path insert added to #81), prompts appended (anchored patches: #176, below).
+    The overlay stack ends with the run layer: a run's own `workflowOverlay` (policy admins), under every layer's
+    guards. `set` takes dotted param paths (`review.params.maxReviewers: 4`), and each node a `skip` bypassed is
+    recorded on the run (`configBundles.skippedNodes`) with the layer that skipped it (#81 follow-up).
   - The run stamps every bundle read (repo, folder, commit, hash) in `ReviewRuns.ConfigBundles` and reads them again at
     those commits. Per-item hashes and drift states are #177; guards beyond the instance policy guards are #179.
   - Re-merge: a moved parent is watched like a #68 source; the agent re-merge (top-tier chain by default) is approved
     without a person when it has no conflict and enough confidence, else it waits at the source's gate. The PR to the
-    bundle repo is not opened yet.
+    bundle repo is opened since the #68 follow-up below (`Review:Layers:MergeDelivery: pull-request`).
 - **As built (GitHub #176): anchored prompt patches.** The declarative `patch` mode above is built as patch files in any
   layer's `prompts/` (`*.patch.md`): front matter `patches: <prompt>` (`reviewer-brief`, `reviewer`, `check:<id>`,
   `template:<name>`), then `@append`, `@prepend`, `@replace` or `@remove <anchor>` operations; `extends: <prompt>` adds a
@@ -1554,6 +1574,39 @@ repo wins:
   and flags the run. Deviations: the last merged result is rebuilt per touched part from `texts`, not stored whole (the
   rest follows the new upstream); the built-in brief is rendered per request, so its patches have no last merged text and
   apply to the new upstream; a repo layer's lock is not written by Antiphon yet (repos are not watched).
+- **As built (GitHub #68 follow-up): drift-triggered re-merge of overrides.** The watcher's agent re-merge of a moved
+  layer upstream is per item: every override is classed against the lock (one the lock does not record, against the
+  parent at the layer's commit), whole copies of a parent file and keyed files (`policy.yaml`, `models.yaml`: a key the
+  layer sets changed upstream) included. Only `drifted-touched` and `conflict` items go to the agent, with three versions
+  per touched part (locked upstream text, new upstream text, override), the anchor map, the guards and the upstream commit
+  messages, through `Review:Layers:MergeChain` or the bundle's own `MergeChain`; with none, only the lock moves
+  (`lock-refresh`, no model call). The agent answers with patches where possible (a new resolved copy of a parent file is a
+  conflict), a rationale per item and a confidence. Gate: approved without a person when every item is current or
+  drifted-clean, or with no conflict, confidence at least `MergeMinConfidence`, at most `MergeMaxDiffLines` changed lines
+  and no guarded part touched (locked anchors, checks and nodes; model tier and policy guards). Delivery
+  (`MergeDelivery: pull-request`): one labelled pull request per bundle per upstream move on the bundle's repo, merged when
+  approved, else reviewed by Antiphon with the merge check set and merged when a person accepts the upstream commit.
+  Audit: the lock's `merges` and the decision row (`ReviewSourcePinEvents`: method, model, confidence, old and new hash of
+  the layer's files, pull request; the approver is the actor). Evidence (GitHub #165 follow-up, `MergeEvidence`, off by
+  default): the layer at the pull request's head is replayed against the current pin on the golden set
+  (`Review:Layers:EvidenceSuite`, the same comparison as `POST /api/review-evals/layer-candidates`), the table is posted on
+  the pull request once scored, and an approved re-merge merges only then and only with no must-find or must-not-post
+  regression (else it goes to a person). Deviations: the running evidence lives with the draft in memory (a restart leaves
+  the pull request to a person); a pull request merged by hand on the code host records no decision row.
+- **As built (GitHub #68, owner steer 2026-12-08): self-learning by default, per-layer gate, full justification.**
+  "I want the system to be self learning by default, without human intervention, just want the PR / commit reasoning to
+  have enough info in it to justify in future." `MergeMaxDiffLines` defaults to 0 (no limit). `MergeMinConfidence` and
+  `MergeMaxDiffLines` are overridable per layer (a bundle entry's `MergeMinConfidence` / `MergeMaxDiffLines`, or its
+  `layer.yaml` `merge: { minConfidence, maxDiffLines }`); the narrowest layer that sets one wins (instance, then the org's
+  settings and `layer.yaml` for a team under the org, then the layer's own), validated at startup and when `layer.yaml` is
+  read. The draft records the effective gate and its source (`mergeGate`), the approval rule (`lock-refresh` or
+  `confident-merge`) and the merge prompt version. The justification (summary line, upstream range and commit messages,
+  items with drift state and rationale, chain, model, prompt version, confidence and bar, changed lines and limit, guards
+  checked and touched, conflicts, hashes) heads the draft, the pull request body and the pull request's commits; the merge
+  commit (GitHub `commit_title` / `commit_message`, `ICodeHost.MergeAsync` with a `CodeHostMergeCommit`) adds the eval
+  evidence and the approver. Deviations: no new `ReviewSourcePinEvents` columns; the justification lives in the row's
+  `Draft` (it comes first, so draft truncation cuts the proposed files, not it) and the bar, limit, rule, model, prompt
+  version and range in its `Note`.
 - **Repo changes needed.**
   - Add a `.gitignore` exception for `.antiphon/review/`.
   - Stop task footprints skipping `.antiphon/review/`.
@@ -1788,6 +1841,18 @@ A home install where one person owns everything meets `sole-owner` without an ov
 | Steer | Recurring steer prompts on "another round" |
 | Context | Files reviewers opened beyond the pack, files they found missing, and pack files never cited |
 
+**Reply intent (GitHub #190, built).** A person's reply on Antiphon's own finding thread is classified by the cheap
+decision chain (`Review:Policy:ReplyIntent`, default `decisions-default`): fixed or will fix, accepted, false positive, by
+design or accepted risk, wrong direction (the problem is real, the suggestion is wrong), standing instruction, question or
+other, plus whether it also gives a standing instruction and where that applies (this PR, a path glob, the repo, the team).
+A standing-instruction or wrong-direction reply keeps its instruction text (the reply without quoted lines, or a rewrite by
+`ReplyIntent:InstructionChain` when set). An unambiguous one-sentence "fixed" or "by design" keeps the regex reading with no
+model call, and a refused answer or a chain that is down falls back to the regexes. Each classification is stored on the
+finding event and as a learn signal (`ReviewLearnSignals`, published as `review.learn.signal_recorded`) with the finding,
+run, repo, check, outcome, confidence, instruction, scope, the source thread and the classifier's provenance; a person's
+correction on the run page is a signal of its own that names the one it corrects. Learn proposals (#191) and their A/B
+eval gate (#192) read these rows.
+
 **Outputs are proposal PRs at the narrowest scope first.** In the repo's `.antiphon/review/`, a
 proposal can be:
 - a **suppression** (a check off for a glob)
@@ -1813,6 +1878,94 @@ later (section 10).
 Each proposal links to its evidence threads. A promoted rule that repos keep overriding is flagged
 for demotion. Low-volume repos borrow team-level statistics until they have enough data of their
 own. The minimum evidence for a context note, which was part of OQ-6, is now OQ-15.
+
+**Learn proposals (GitHub #191, first cut built).** The learn workflow (`ReviewLearnService`) runs every
+`Review:Learn:IntervalMinutes` (0, the default: only on request, `POST /api/review-learn/runs` for a finding, a repo or every repo)
+with `Review:Layers` configured. It reads the learn signals no proposal has taken yet (a person's correction replaces the
+classifier's reading), keeps dismissals (false positive, by design, wrong direction) and standing instructions beyond the PR, and
+groups them by check, path and repo: a standing instruction is enough on its own, dismissals need `Review:Learn:MinDismissals` (2).
+Per group the learn agent (`IReviewLearnAgent`, the completion chain `Review:Learn:Chain`, by default `completions-deep`) is given
+the signals, the findings and replies, and the check's text with its anchors, and answers the smallest change: a `do-not-flag` line
+or an `example` on the check that posted the findings, a `context-note` (in the check; in the reviewer brief's `how-to-review`
+without one), a `severity`, or a `new-check`. The change is written on the narrowest layer that covers the scope (the repo's
+`.antiphon/review`; the team bundle for a team-scoped instruction): an anchored patch `prompts/learn-<id8>.patch.md` (#176)
+appending to the anchor, a `checks.patch.yaml` change that keeps the file (#174), or `checks/learn/<id>.md` with status `shadow`,
+never a copied file. Provenance (#177) is written on the file (the patch front matter's `provenance:` key, which the patch parser
+accepts; a comment on `checks.patch.yaml`; the check's `provenance:`) and stored on the proposal: source threads, the
+classifier's answers, the model, chain and prompt version (`learn-v1-<hash>` of the agent's prompt), and the eval result. Each
+change is checked against the layers as if merged (#178's preview with the file added to its bundle), so a guard decides (#179); on
+top, a learn proposal never weakens a locked check (`lockChecks`, any layer) or a `requiresHuman` check: any text change or a lower
+severity there is `refused`, naming the guard, and routed to a `LearnProposal` gate on the signals' run (a review policy administrator decides it, #192: approve
+leaves a guarded change to be made by hand, close rejects it). Learn proposals never write workflow overlays, so a locked node is never touched. Promotion
+by repetition: the same normalised change (kind, check, the agent's `normalized` statement) proposed in `PromoteRepos` (2) repos of a
+team is proposed again on the team layer, in `PromoteTeams` (2) teams on the org layer (the instance overlay), with the repos'
+proposals marked `promoted`. The new proposals are opened as one pull request per layer, through the code host as change by prompt
+(#181) opens its own, with the files, the evidence thread links, the classifier's answers and an A/B result section; their status
+is then `awaiting-eval`, waiting for the A/B eval gate (#192).
+
+**A/B eval gate (GitHub #192, first cut built).** With `Review:Learn:Eval:Enabled` (off by default: proposals stay
+`awaiting-eval`, as before) every learn pass turns each classified signal it reads into an eval case for that signal's PR
+(`Review:EvalSuitesPath/<Eval:CaseSuite>/<repo>-<pr>-<hash>.yaml`, created or updated; each expectation names its `source`, the run
+and finding, so a person's correction replaces the classifier's reading). The classification decides the expectations, not only the
+finding's status as `ImportRunAsync` (#94) does: a wrong direction is a must-find on the problem (file, line window, severity) that
+names the expected `direction` (the person's instruction) plus a `mustNotSuggest` on the rejected suggestion; a false positive or by
+design is a must-not-post; a standing instruction is a must-find on that PR's finding (the historical case it was given on) with the
+instruction as its direction. The two new expectation kinds score in every suite: `mustNotSuggest` (text or `pattern`, in the file
+and line window, against a posted finding's suggestion or body) and a must-find's `direction` (text, `/pattern/`, or two thirds of
+its words of four letters or more in the matched finding's suggestion, body or title), each a check of its own. For each proposal in
+an open pull request (`POST /api/review-learn/proposals/{id}/eval`, and the scheduled learn pass) the gate writes an A/B suite
+`ab-<id8>` (the golden set `Eval:GoldenSuite` plus the proposal's cases), estimates its cost (two variants, each case at its mean
+earlier run cost or `CaseRunUsd`) and refuses it, gating the proposal, above `MaxProposalUsd` or the UTC day's `MaxDailyUsd`. Else it
+runs the suite as two evals (#165): the current configuration, and a named variant `learn-<id8>` whose runs read the proposal's file
+written into its layer as if merged (variant and run override `files`: repo, team or org, a bundle path and its text; applied at
+intake and whenever the run reads its bundles again, so the stamp's per-kind hashes change only for what the patch touches and the
+model cache (#118) is reused where inputs are unchanged). Once both are scored it compares them: per variant must-find recall,
+must-not-post failures, noise, placement and cost; per case the expectations that regressed or improved. The table is posted on the
+proposal's pull request and the one-line result stored (`evalResult`, the outcome in `eval`) and written into the provenance. The
+pull request is merged without a person (`AutoMerge`, `MergeMethod`) when no golden must-find, must-not-post, must-not-suggest or
+direction expectation regresses, every new case passes with the patch and no signal was read below `MinConfidence` (a regex reading
+counts as low, a person's correction as sure), once every proposal in it passed or was approved; otherwise the proposal goes to a
+`LearnProposal` gate on its signals' run with the reasons and the diff of outcomes, decided through `POST /api/review-gates/{id}/decision`
+(approve: approved, its pull request merges with the others; close: rejected). Not built yet: a GitHub PR case replays the PR as
+the host serves it (intake cannot pin an older head, so the reviewed base and head are recorded in the case's header only); a
+standing instruction is checked only on the PR it was given on (no synthetic case is generated, and no other historical PR is
+searched for a fitting one); the A/B runs one repeat; a proposal's table is a PR comment, not an edit of the body's A/B section.
+
+**Safe enablement (GitHub #204, first cut built).** `Review:Learn:TargetLayer` (`narrowest`, the default; `team`; `org`) and
+`Review:Learn:TargetBundle` (`{ layer, repo, path, branch }`), per repo with `RepoTargets`, write a proposal into a wider layer's bundle
+(a dedicated config repository) than its signals' layer (`targetLayer`); the scope is recorded in the file's front matter
+(`scope: { repos, teams, paths }`) and a run reads a scoped prompt patch or check file only when its repo (team) is in it, so a
+repo's correction in a shared bundle applies to that repo alone; a severity change (one `checks.patch.yaml` per layer) cannot be
+scoped and fails there. A named bundle must be the one runs read for its layer. `Eval:AutoMerge` is off by default; a passing
+proposal then waits at a `LearnProposal` gate, and even with it on a proposal that touches a locked or `requiresHuman` check, directly
+or indirectly (a prompt every check reads while such a check exists, or a merge that changes how such a check reads), is never merged
+without a person (`autoMergeBlock`). The A/B no longer needs a pull request: a `proposed` proposal is evaluated in place (the
+candidate variant's `files`), its table kept on the proposal (`evalTable`), and with `Eval:BeforePullRequest` the pull request opens
+only after a passing A/B or an approval. `POST /api/review-learn/backfill` classifies replies recorded before #190 that have no signal.
+Not built yet: a client view of learn proposals and their tables (the API and the gate's reasons carry them); a severity change
+scoped to some repos of a shared layer.
+
+**Self-learning by default (GitHub #204 follow-up, owner steer 2026-12-08, built).** "I want the system to be self learning by default,
+without human intervention, just want the PR / commit reasoning to have enough info in it to justify in future." This reverses the
+first cut's "`AutoMerge` off by default". Defaults: `IntervalMinutes` 60, `Eval:Enabled`, `Eval:BeforePullRequest` and `Eval:AutoMerge`
+true. The guards stay: a locked or `requiresHuman` check (`autoMergeBlock`), a regression or a low classifier confidence, and the cost
+caps still send a proposal to a `LearnProposal` gate. Every switch resolves per proposal (`ReviewLearnSettings.For`): the instance,
+then the bundle entry of the layer it is written on (`Review:Layers:Org`, then `Teams:<team>`: `LearnEval`, `LearnAutoMerge`,
+`LearnBeforePullRequest`, `LearnOpenPullRequests`), then the repo's `RepoTargets` entries (`EvalEnabled`, `AutoMerge`,
+`BeforePullRequest`, `OpenPullRequests`, broadest first); each switch carries the key that decided it. Prerequisites
+(`ReviewLearnPrerequisites`): the scheduled pass needs `Review:Layers`; with the A/B on, `Review:EvalSuitesPath` and the golden suite
+folder; with pull requests on, a configured code host that can open them (`CodeHostRouter.PullRequestProblem`). A missing one skips
+the pass and is logged once (at startup, and when the set changes); it never fails. On request, without `EvalSuitesPath` the A/B is
+skipped as if off. Justification (`ReviewLearnJustification`, the summary-first format of the #68 re-merge): the pull request body
+and the merge commit (`ICodeHost.MergeAsync` with a `CodeHostMergeCommit`) start with a summary line, then per proposal the kind and
+rationale, the layer and scope, the merge plan (rule `learn-ab-pass` by `antiphon:learn-ab` and the switch that allowed it, or why a
+person decides), the evidence threads with the quoted replies (kept in the proposal's provenance under `replies`, not in the file it
+writes), the classifier's answers, the model and prompt version, the cost and caps, the patch and the full A/B table; the commit adds
+the decision (rule, or who approved and why a person was needed), also stored in the provenance as `merge`. Not built: per-layer
+switches in a bundle's `layer.yaml` (only the instance's bundle entries); facet layers (learn proposals are never written there).
+
+The learn loop (#189) now runs end to end: reply, signal, proposal and its pull request, case, A/B, merge or gate, provenance
+(`ReviewEndToEndApiTests.A_wrong_direction_reply_becomes_a_case_whose_ab_merges_its_proposal_and_a_patch_that_drops_a_golden_must_find_is_gated`).
 
 **The same data also:**
 - calibrates fallback confidence (7.5)

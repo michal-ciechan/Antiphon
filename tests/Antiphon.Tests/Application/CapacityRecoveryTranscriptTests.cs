@@ -33,6 +33,7 @@ public class CapacityRecoveryTranscriptTests
                     },
                 }));
                 services.AddSingleton<CapacityRecoveryService>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
             });
             var recovery = f.Services.GetRequiredService<CapacityRecoveryService>();
             var wait = await recovery.EnsureWaitAsync(CapacityRecoveryTestSupport.Registration(

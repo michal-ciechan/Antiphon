@@ -168,6 +168,7 @@ namespace Antiphon.Scripts
             [BoardCommands.RoutingPin] = BoardCommands.RunRoutingPin,
             [BoardCommands.Card] = BoardCommands.RunCard,
             [BoardCommands.Delegation] = BoardCommands.RunDelegate,
+            [BoardCommands.Asks] = BoardCommands.RunAsks,
             // The repository child journal recovery answers every input itself (unit 23): exit 0 no record retained, 3 busy,
             // retained, unconfirmed or refused, 2 usage.
             [RecoverRepositoryChildrenCommand.Name] = RecoverRepositoryChildrenCommand.Run,
@@ -260,6 +261,10 @@ namespace Antiphon.Scripts
             [AppHostCommands.WatchdogStateObserver] = AppHostCommands.RunObserver,
             [AppHostCommands.AutostartAppHost] = AppHostCommands.RunAutostart,
             [AppHostCommands.VerifyDevStack] = AppHostCommands.RunVerifyDevStack,
+            // GitHub #188. apphost-restart-lock: 0 reported or cleared, 3 --clear refused. recover-always-on: 0 answered, 1 not
+            // healthy or failed, 3 a restart or launch in flight. Usage is 2 for each.
+            [AppHostCommands.RestartLock] = AppHostCommands.RunRestartLock,
+            [AppHostCommands.RecoverAlwaysOn] = AppHostCommands.RunRecoverAlwaysOn,
             // The phone-home runner and the autostart installers answer every input themselves (unit 36). autostart-session-runner:
             // exit 2 a refused or unreadable phone-home configuration (one line in logs/session-runner.log), else 0 once supervision
             // ends. start-windows-phone-home-runner: the runner's exit code, 1 refused. verify-phone-home-grok: 0 done, 2 blockers

@@ -106,6 +106,12 @@ export function EvalListTable({
                       {e.passed} passed · {e.failed ?? 0} failed · recall {pct(e.recall)}
                     </Text>
                   )}
+                  {/* GitHub #206: the score is against the cases as the eval started; these files changed since */}
+                  {!!e.casesChanged && (
+                    <Text size="xs" c="orange" data-testid="eval-row-cases-changed">
+                      {e.casesChanged} {e.casesChanged === 1 ? 'case' : 'cases'} changed since
+                    </Text>
+                  )}
                 </Table.Td>
                 <Table.Td>
                   {!e.imported && (

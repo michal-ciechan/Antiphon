@@ -1,7 +1,6 @@
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -14,42 +13,34 @@ internal static class BootPromptDeliveryHistory
     private const string AttemptAfterEarlierEvidence = "delivery attempt started after earlier attempt evidence";
     private const string ComposerFailureRefunded = MissingComposerEvidence + ", attempt refunded";
 
-    internal static void RecordAttempt(AppDbContext db, SessionQueuedMessage row, DateTime at)
+    internal static void RecordAttempt(IBootPromptDeliveryHistoryStore store, SessionQueuedMessage row, DateTime at)
     {
         if (!IsDispatchBrief(row)) return;
 
         var earlier = row.LastDeliveryStartedAt is not null || row.DeliveryAttempts > 0 || row.DeliveryVerdict is not null;
-        Add(db, row.Id, at, earlier ? AttemptAfterEarlierEvidence : Attempt);
+        Add(store, row.Id, at, earlier ? AttemptAfterEarlierEvidence : Attempt);
     }
 
     // Only the provisionally stamped attempt owned by this context can be discarded.
-    internal static void DiscardUnwrittenAttempt(AppDbContext db, SessionQueuedMessage row)
+    internal static void DiscardUnwrittenAttempt(IBootPromptDeliveryHistoryStore store, SessionQueuedMessage row)
     {
         if (!IsDispatchBrief(row)) return;
 
         var prefix = Prefix(row.Id) + Attempt;
-        var attempt = db.AuditRecords.Local.SingleOrDefault(a =>
-            a.EventType == AuditEventType.BootPromptDelivery && a.Summary.StartsWith(prefix, StringComparison.Ordinal));
-        if (attempt is not null)
-            db.AuditRecords.Remove(attempt);
+        store.RemoveLocalAudit(prefix);
     }
 
-    internal static void RecordComposerFailure(AppDbContext db, SessionQueuedMessage row, DateTime at, bool refunded)
+    internal static void RecordComposerFailure(IBootPromptDeliveryHistoryStore store, SessionQueuedMessage row, DateTime at, bool refunded)
     {
         if (IsDispatchBrief(row))
-            Add(db, row.Id, at, refunded ? ComposerFailureRefunded : MissingComposerEvidence);
+            Add(store, row.Id, at, refunded ? ComposerFailureRefunded : MissingComposerEvidence);
     }
 
-    internal static async Task<string?> DescribeAsync(AppDbContext db, Guid rowId, DateTime queuedAt,
+    internal static async Task<string?> DescribeAsync(IBootPromptDeliveryHistoryStore store, Guid rowId, DateTime queuedAt,
         int chargedAttempts, DateTime? lastStartedAt, DeliveryVerdict? verdict, CancellationToken ct)
     {
         var prefix = Prefix(rowId);
-        var history = await db.AuditRecords.AsNoTracking()
-            .Where(a => a.EventType == AuditEventType.BootPromptDelivery
-                && a.CreatedAt >= queuedAt && a.Summary.StartsWith(prefix))
-            .OrderBy(a => a.CreatedAt)
-            .Select(a => new { a.CreatedAt, a.Summary })
-            .ToListAsync(ct);
+        var history = await store.ListHistoryAsync(prefix, queuedAt, ct);
 
         var attempts = history.Where(a => a.Summary.StartsWith(prefix + Attempt, StringComparison.Ordinal)).ToList();
         var first = attempts.FirstOrDefault();
@@ -81,9 +72,9 @@ internal static class BootPromptDeliveryHistory
 
     private static string Prefix(Guid rowId) => $"boot-prompt queue={rowId:D} ";
 
-    private static void Add(AppDbContext db, Guid rowId, DateTime at, string detail) =>
+    private static void Add(IBootPromptDeliveryHistoryStore store, Guid rowId, DateTime at, string detail) =>
         // The caller commits this entry and the queue stamp or refund in one SaveChanges.
-        db.AuditRecords.Add(new AuditRecord
+        store.AddAudit(new AuditRecord
         {
             Id = Guid.NewGuid(),
             EventType = AuditEventType.BootPromptDelivery,

@@ -2,9 +2,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -17,7 +15,7 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class AgentSessionLaunchComposer
 {
-    private readonly AppDbContext _db;
+    private readonly IAgentSessionLaunchComposerStore _store;
     private readonly DelegationSettings _delegationSettings;
     private readonly AgentRegistry _agentRegistry;
     private readonly AgentTuiLaunchResolver? _launchResolver;
@@ -26,7 +24,7 @@ public sealed class AgentSessionLaunchComposer
     private readonly IAgentKindIntegrations _kindIntegrations;
 
     public AgentSessionLaunchComposer(
-        AppDbContext db,
+        IAgentSessionLaunchComposerStore store,
         IOptions<DelegationSettings> delegationSettings,
         AgentRegistry agentRegistry,
         ILogger<AgentSessionLaunchComposer> logger,
@@ -35,7 +33,7 @@ public sealed class AgentSessionLaunchComposer
         // Codex boundary: optional for hand-built harnesses, which get the launch-only default.
         IAgentKindIntegrations? kindIntegrations = null)
     {
-        _db = db;
+        _store = store;
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _delegationSettings = delegationSettings.Value;
         _agentRegistry = agentRegistry;
@@ -54,7 +52,7 @@ public sealed class AgentSessionLaunchComposer
             ["ANTIPHON_TASK_TOKEN"] = delegationToken,
         };
 
-        var attachedKeys = await AgentBundleAttachments.LoadAsync(_db, agent.Id, _logger, ct);
+        var attachedKeys = await AgentBundleAttachments.LoadAsync(_store.Attachments, agent.Id, _logger, ct);
         string? instructionsVersion = null;
         if (attachedKeys.Contains(InstructionBundles.Orchestrator, StringComparer.Ordinal))
         {
@@ -62,10 +60,7 @@ public sealed class AgentSessionLaunchComposer
             OrchestratorInstructionsLaunch.Apply(extraEnv, _delegationSettings);
             if (_delegationSettings.OrchestratorInstructions.Enabled)
             {
-                instructionsVersion = await _db.OrchestratorInstructionsStates.AsNoTracking()
-                    .Where(state => state.Id == OrchestratorInstructionsState.FleetId)
-                    .Select(state => state.Version)
-                    .FirstOrDefaultAsync(ct);
+                instructionsVersion = await _store.OrchestratorInstructionsVersionAsync(ct);
             }
         }
 
@@ -111,10 +106,7 @@ public sealed class AgentSessionLaunchComposer
             composedStamp = composed.StampLine;
             if (!composed.IsEmpty)
             {
-                var boundChannels = await _db.ChatChannels
-                    .Where(c => c.AgentId == agent.Id && c.Enabled)
-                    .Select(c => new { c.Provider, c.Title, c.ExternalId })
-                    .ToListAsync(ct);
+                var boundChannels = await _store.BoundChannelsAsync(agent, ct);
                 var rendered = ChannelPreamble.Render(
                     composed.Text,
                     agent.Name,
@@ -145,18 +137,12 @@ public sealed class AgentSessionLaunchComposer
             return agent.Kind;
         if (agent.TuiProfileId is { } profileId)
         {
-            return await _db.AgentTuiProfiles.AsNoTracking()
-                .Where(profile => profile.Id == profileId)
-                .Select(profile => (AgentKind?)profile.Kind)
-                .FirstOrDefaultAsync(ct);
+            return await _store.ProfileKindAsync(profileId, ct);
         }
 
         if (_launchResolver is not null)
         {
-            var defaultProfileKind = await _db.AgentTuiProfiles.AsNoTracking()
-                .Where(profile => profile.IsDefault)
-                .Select(profile => (AgentKind?)profile.Kind)
-                .FirstOrDefaultAsync(ct);
+            var defaultProfileKind = await _store.DefaultProfileKindAsync(ct);
             if (defaultProfileKind is not null)
                 return defaultProfileKind;
         }

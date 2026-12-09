@@ -30,10 +30,11 @@ namespace Antiphon.Scripts
         internal const string RoutingPin = "routing-pin";
         internal const string Card = "card";
         internal const string Delegation = "delegate";
+        internal const string Asks = "asks";
 
         internal const string Usage = CapabilityCliOptions.Usage + " | " + ModelAvailabilityCliOptions.Usage + " | " + SpecialistRoutingCliOptions.Usage
             + " | " + PipelineDefinitionCliOptions.Usage + " | " + ProjectCliOptions.Usage + " | " + ScheduleCliOptions.Usage + " | " + DispatchConcurrencyCliOptions.Usage
-            + " | " + RoutingPinCliOptions.Usage + " | " + CardCliOptions.Usage + " | " + DelegateCliOptions.Usage;
+            + " | " + RoutingPinCliOptions.Usage + " | " + CardCliOptions.Usage + " | " + DelegateCliOptions.Usage + " | " + AsksCliOptions.Usage;
 
         private static string Api => Environment.GetEnvironmentVariable("ANTIPHON_API");
 
@@ -88,6 +89,11 @@ namespace Antiphon.Scripts
             args.Length > 1 && args[1] == "grill"
                 ? CardGrillCli.Run(CardGrillCliOptions.Parse(args.Skip(2).ToArray(), Api, TaskToken, Environment.CurrentDirectory), Host(), new FileSystem(), Http())
                 : CardCli.Run(CardCliOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken, Environment.CurrentDirectory), Host(), new FileSystem(), Http());
+
+        // GitHub #183: `asks list|show|act|reply`, the asks inbox (AsksCli). Exit 0 done; 1 a refused action or a failed request. It
+        // sends the BYOA key (ANTIPHON_API_KEY) and ANTIPHON_TOKEN as well as the task token, like the review read commands.
+        internal static int RunAsks(string[] args) =>
+            AsksCli.Run(AsksCliOptions.Parse(args.Skip(1).ToArray(), Api, ReviewApiAuth.FromEnvironment(Environment.GetEnvironmentVariable)), Host(), Http());
 
         // Exit 0 done; 1 a refused value, a missing file or a failed request; 2 a local refusal the script also answered with 2
         // (ceiling_invalid, workspace_switch_conflict, the runner, start-ref and base-override shapes, operator_token_unavailable).

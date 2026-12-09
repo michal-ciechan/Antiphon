@@ -1,8 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -11,8 +9,8 @@ namespace Antiphon.Server.Application.Services;
 /// Reads and writes per-agent bundle attachments (CARD-0058 slice 6): the DATA half of the
 /// mechanism, sitting between the code-level role map and the repo-level bundle files.
 ///
-/// <para>Static helpers over the DbContext rather than a service, for the same reason
-/// <see cref="InstructionBundles"/> is static: every launch path already has a DbContext, and a
+/// <para>Static helpers over an <see cref="IAgentBundleAttachmentStore"/> rather than a service, for the same
+/// reason <see cref="InstructionBundles"/> is static: every launch path already has a store, and a
 /// registration to forget would mean an agent silently launching without its attachments — the one
 /// failure this whole card is about.</para>
 ///
@@ -34,7 +32,7 @@ public static class AgentBundleAttachments
     /// composition the settings modal shows stops listing it.</para>
     /// </summary>
     public static async Task<Dictionary<Guid, IReadOnlyList<string>>> LoadAsync(
-        AppDbContext db,
+        IAgentBundleAttachmentStore store,
         IReadOnlyCollection<Guid> agentIds,
         ILogger? logger,
         CancellationToken ct)
@@ -42,7 +40,7 @@ public static class AgentBundleAttachments
         if (agentIds.Count == 0)
             return [];
 
-        var rows = await AgentBundleAttachmentQuery.ReadAsync(db, agentIds, ct);
+        var rows = await store.ReadKeysAsync(agentIds, ct);
         return ResolveKeys(rows, logger);
     }
 
@@ -77,8 +75,8 @@ public static class AgentBundleAttachments
 
     /// <summary>Attached bundle keys for one agent, in composition order. Empty when none.</summary>
     public static async Task<IReadOnlyList<string>> LoadAsync(
-        AppDbContext db, Guid agentId, ILogger? logger, CancellationToken ct) =>
-        (await LoadAsync(db, [agentId], logger, ct)).GetValueOrDefault(agentId, []);
+        IAgentBundleAttachmentStore store, Guid agentId, ILogger? logger, CancellationToken ct) =>
+        (await LoadAsync(store, [agentId], logger, ct)).GetValueOrDefault(agentId, []);
 
     /// <summary>
     /// Replace an agent's attachments with exactly <paramref name="bundleKeys"/>, in that order.
@@ -89,7 +87,7 @@ public static class AgentBundleAttachments
     /// opposite case from a stored row whose file was renamed out from under it after the fact.</para>
     /// </summary>
     public static async Task<bool> SetAsync(
-        AppDbContext db,
+        IAgentBundleAttachmentStore store,
         Agent agent,
         IReadOnlyList<string> bundleKeys,
         DateTime now,
@@ -97,9 +95,7 @@ public static class AgentBundleAttachments
     {
         var keys = Validate(bundleKeys);
 
-        var existing = await db.AgentBundleAttachments
-            .Where(a => a.AgentId == agent.Id)
-            .ToListAsync(ct);
+        var existing = await store.ListTrackedAsync(agent, ct);
 
         var unchanged = existing.Count == keys.Count
             && existing
@@ -111,10 +107,10 @@ public static class AgentBundleAttachments
 
         // Replace wholesale. The set is tiny and the alternative — diffing keys against positions —
         // has to get reordering right too, for no gain over three deleted rows.
-        db.AgentBundleAttachments.RemoveRange(existing);
+        store.RemoveRange(existing);
         for (var i = 0; i < keys.Count; i++)
         {
-            db.AgentBundleAttachments.Add(new AgentBundleAttachment
+            store.Add(new AgentBundleAttachment
             {
                 AgentId = agent.Id,
                 BundleKey = keys[i],

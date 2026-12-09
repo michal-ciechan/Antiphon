@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -63,11 +64,12 @@ public class ReviewModelPricingTests
         var priced = ReviewModelPricing.Price(Table("claude-cli", "GATEWAY-CHEAP", price), ReviewCliProfiles.ClaudeCode, "gateway-cheap", answer, 0.5);
 
         // 100k x 0.2 + 5k x 1 + 200k x 0.02 + 10k x 0.25, per million: 0.02 + 0.005 + 0.004 + 0.0025. The table is never scaled.
-        priced.ShouldBe(new ReviewPricedCost(0.0315m, ReviewModelPricing.PriceTable));
+        // GitHub #152 follow-up: each figure names its table: the provider's (no Name set) or the CLI's own (no version reported).
+        priced.ShouldBe(new ReviewPricedCost(0.0315m, ReviewModelPricing.PriceTable, "claude-cli"));
         ReviewModelPricing.Price(Table("claude-cli", "another-model", price), ReviewCliProfiles.ClaudeCode, "x", answer, 0.5)
-            .ShouldBe(new ReviewPricedCost(0.40625m, ReviewModelPricing.Cli), "no row for the model: the CLI figure, scaled as before");
+            .ShouldBe(new ReviewPricedCost(0.40625m, ReviewModelPricing.Cli, "claude-code"), "no row for the model: the CLI figure, scaled as before");
         ReviewModelPricing.Price(null, ReviewCliProfiles.ClaudeCode, "x", answer, null)
-            .ShouldBe(new ReviewPricedCost(0.8125m, ReviewModelPricing.Cli), "no price table at all is today's behaviour");
+            .ShouldBe(new ReviewPricedCost(0.8125m, ReviewModelPricing.Cli, "claude-code"), "no price table at all is today's behaviour");
         ReviewModelPricing.Price(Table("claude-cli", "gateway-cheap", new ReviewModelPrice { Input = 1m, Output = 2m }), ReviewCliProfiles.ClaudeCode,
             null, answer, null).CostUsd.ShouldBe(0.32m, "unset cache rates are priced at the input rate: (100k + 200k + 10k) x 1 + 5k x 2");
     }
@@ -86,11 +88,12 @@ public class ReviewModelPricingTests
         var requested = Table("claude-cli", "opus", new ReviewModelPrice { Input = 2m, Output = 10m });
 
         ReviewModelPricing.Price(requested, ReviewCliProfiles.ClaudeCode, "opus", answer, null)
-            .ShouldBe(new ReviewPricedCost(3.25m, ReviewModelPricing.Mixed), "opus by the requested row (2 + 1), haiku keeps the CLI's 0.25");
+            .ShouldBe(new ReviewPricedCost(3.25m, ReviewModelPricing.Mixed, "claude-cli + claude-code"),
+                "opus by the requested row (2 + 1), haiku keeps the CLI's 0.25: both tables priced the call");
 
         requested["claude-cli"].Prices["*"] = new ReviewModelPrice { Input = 1m, Output = 5m };
         ReviewModelPricing.Price(requested, ReviewCliProfiles.ClaudeCode, "opus", answer, null)
-            .ShouldBe(new ReviewPricedCost(3.015m, ReviewModelPricing.PriceTable), "the * row prices haiku: 0.01 + 0.005");
+            .ShouldBe(new ReviewPricedCost(3.015m, ReviewModelPricing.PriceTable, "claude-cli"), "the * row prices haiku: 0.01 + 0.005");
     }
 
     [Test]
@@ -108,7 +111,7 @@ public class ReviewModelPricingTests
             .ShouldBe(new ReviewPricedCost(0m, ReviewModelPricing.Unpriced), "Codex reports no cost: 0 is not a real figure");
         ReviewModelPricing.Price(Table("codex-cli", "gpt-5.6-codex", new ReviewModelPrice { Input = 1m, Output = 10m, CacheRead = 0.1m }),
                 ReviewCliProfiles.Codex, "gpt-5.6-codex", parsed, null)
-            .ShouldBe(new ReviewPricedCost(0.0105558m, ReviewModelPricing.PriceTable), "3135 x 1 + 600 x 10 + 14208 x 0.1, per million");
+            .ShouldBe(new ReviewPricedCost(0.0105558m, ReviewModelPricing.PriceTable, "codex-cli"), "3135 x 1 + 600 x 10 + 14208 x 0.1, per million");
     }
 
     [Test]
@@ -149,11 +152,13 @@ public class ReviewModelPricingTests
         usage.ShouldBe(new ReviewAgentUsage("claude-cli", "gateway-strong", ReviewTransport.OneShot, 1_000_000, 10_000, 3.15m, "actual",
             "claude-code", "2.1.3", ReviewModelPricing.PriceTable)
         {
+            CostTable = "claude-cli",
             // GitHub #162: the token split also records the prompt cache's part.
             CacheReadTokens = 0, CacheWriteTokens = 0, UncachedInputTokens = 1_000_000,
         });
-        (await RunReviewerAsync(answer, agents, null)).ShouldBe(usage with { CostUsd = 30m, CostSource = ReviewModelPricing.Cli },
-            "without a price table the CLI's figure is kept and recorded as such");
+        (await RunReviewerAsync(answer, agents, null)).ShouldBe(
+            usage with { CostUsd = 30m, CostSource = ReviewModelPricing.Cli, CostTable = "claude-code 2.1.3" },
+            "without a price table the CLI's figure is kept and recorded as such, named by the CLI version whose table priced it");
     }
 
     [Test]
@@ -179,8 +184,183 @@ public class ReviewModelPricingTests
 
         run.Nodes.RemoveAt(0);
         run.Nodes.RemoveAt(0);
+        // GitHub #152 follow-up: the CLI's own figure is a table too (its built-in one, which differs by CLI version), so the line
+        // says so once any call recorded its source; a run with none recorded keeps the line it had.
+        ReviewRunUsage.From(run, iteration, now).Footer(display, "publish", 1, null).ShouldContain(" · priced: 1 CLI · round 1");
+        run.Nodes[0].CostSource = null;
         ReviewRunUsage.From(run, iteration, now).Footer(display, "publish", 1, null)
-            .ShouldNotContain("priced:", Case.Sensitive, "every figure is the CLI's own: the line is what it was");
+            .ShouldNotContain("priced:", Case.Sensitive, "no call recorded where its cost came from: the line is what it was");
+    }
+
+    // ---- GitHub #152 follow-up: Claude models priced from modelUsage too, the table named, a switch to trust the CLI ----
+
+    // The same Opus call through the gateway, as Claude Code 2.1.261 reported it: its built-in table priced Opus at $5 / $0.50 /
+    // $6.25 / $25 per million (input, cache read, cache write, output) and a background Haiku call by its dated id.
+    private const string ClaudeOpusResult = """
+        {"type":"result","is_error":false,"result":"@abf 1 review-findings/1.0\n=== end","total_cost_usd":6.525,
+         "usage":{"input_tokens":200000,"cache_read_input_tokens":4000000,"cache_creation_input_tokens":300000,"output_tokens":60000},
+         "modelUsage":{
+           "claude-opus-4-6[1m]":{"inputTokens":200000,"outputTokens":60000,"cacheReadInputTokens":4000000,"cacheCreationInputTokens":300000,"costUSD":6.375},
+           "claude-haiku-4-5-20251001":{"inputTokens":100000,"outputTokens":10000,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"costUSD":0.15}}}
+        """;
+
+    private static Dictionary<string, ReviewProviderPriceSettings> GatewayTable(bool trustCli = false) =>
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["claude-cli"] = new ReviewProviderPriceSettings
+            {
+                Name = "gateway 2026-12",
+                TrustCliCost = trustCli,
+                Prices =
+                {
+                    ["claude-opus-4-6"] = new() { Input = 4m, Output = 20m, CacheRead = 0.2m, CacheWrite = 5m },
+                    ["claude-haiku-4-5"] = new() { Input = 0.8m, Output = 4m, CacheRead = 0.08m, CacheWrite = 1m },
+                },
+            },
+            ["codex-cli"] = new ReviewProviderPriceSettings { TrustCliCost = trustCli, Prices = { ["*"] = new() { Input = 1m, Output = 10m } } },
+        };
+
+    [Test]
+    public void A_claude_model_the_cli_knows_is_priced_from_its_model_usage_at_the_gateway_table_and_the_table_is_named()
+    {
+        var answer = ClaudeCliProcess.Parse(0, ClaudeOpusResult.ReplaceLineEndings(" "), "") with { CliName = "claude-code", CliVersion = "2.1.261" };
+
+        var priced = ReviewModelPricing.Price(GatewayTable(), ReviewCliProfiles.ClaudeCode, "opus", answer, null);
+
+        // Opus: 200k x 4 + 4M x 0.2 + 300k x 5 + 60k x 20 = 0.8 + 0.8 + 1.5 + 1.2 = 4.3 (the CLI said 6.375: about 1.5x).
+        // Haiku by its dated id: 100k x 0.8 + 10k x 4 = 0.08 + 0.04 = 0.12. The [1m] variant and the date suffix find the base rows.
+        priced.ShouldBe(new ReviewPricedCost(4.42m, ReviewModelPricing.PriceTable, "gateway 2026-12"));
+        priced.CostUsd.ShouldBeLessThan(answer.CostUsd, "the CLI's built-in table overstated the gateway's price");
+    }
+
+    [Test]
+    public void Trust_cli_cost_keeps_the_clis_own_figure_named_by_its_version_and_still_prices_a_cli_that_reports_none()
+    {
+        var answer = ClaudeCliProcess.Parse(0, ClaudeOpusResult.ReplaceLineEndings(" "), "") with { CliName = "claude-code", CliVersion = "2.1.261" };
+
+        ReviewModelPricing.Price(GatewayTable(trustCli: true), ReviewCliProfiles.ClaudeCode, "opus", answer, 0.5)
+            .ShouldBe(new ReviewPricedCost(3.2625m, ReviewModelPricing.Cli, "claude-code 2.1.261"),
+                "TrustCliCost: total_cost_usd, scaled by PriceMultiplier as before, priced by the CLI's own table");
+
+        var codex = new ClaudeCliResult("x", "gpt-5.6-codex", 1000, 100, 0m) { Models = [new ClaudeCliModelUsage("gpt-5.6-codex", 1000, 100, 0, 0)] };
+        ReviewModelPricing.Price(GatewayTable(trustCli: true), ReviewCliProfiles.Codex, "gpt-5.6-codex", codex, null)
+            .ShouldBe(new ReviewPricedCost(0.002m, ReviewModelPricing.PriceTable, "codex-cli"), "Codex reports no cost: the table still prices it");
+    }
+
+    [Test]
+    public async Task The_claude_cli_decision_and_completion_dialects_are_priced_from_the_table_and_say_which_table()
+    {
+        var answer = ClaudeCliProcess.Parse(0, """
+            {"type":"result","is_error":false,"result":"{\"answers\":[{\"name\":\"risky\",\"value\":\"no\",\"p\":0.9}]}","total_cost_usd":0.3,
+             "usage":{"input_tokens":100000,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":10000},
+             "modelUsage":{"claude-haiku-4-5-20251001":{"inputTokens":100000,"outputTokens":10000,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"costUSD":0.3}}}
+            """.ReplaceLineEndings(" "), "") with { CliName = "claude-code", CliVersion = "2.1.327" };
+        var review = Options.Create(new ReviewSettings { Providers = GatewayTable() });
+        var pricer = new ReviewCallPricer(review);
+        var decisions = Options.Create(new ReviewDecisionSettings
+        {
+            Providers = { ["haiku-cli"] = new ReviewDecisionProvider { Dialect = "claude-cli", Model = "haiku", CostBasis = "actual", PriceMultiplier = 0.5 } },
+        });
+        var completions = Options.Create(new ReviewCompletionSettings
+        {
+            Providers = { ["haiku-cli"] = new ReviewCompletionProvider { Dialect = "claude-cli", Model = "haiku", CostBasis = "actual", PriceMultiplier = 0.5 } },
+        });
+        var question = new DecisionRequest("state", [new DecisionQuestion("risky", DecisionQuestionKind.Noul, "Is it risky?", [])]);
+
+        var decided = await new ClaudeCliDecisionModel(new AnsweringCli(answer), decisions, pricer)
+            .DecideAsync(question, new DecisionOptions("haiku-cli", "haiku"), CancellationToken.None);
+        var completed = await new ClaudeCliCompletionModel(new AnsweringCli(answer), completions, pricer)
+            .CompleteAsync(new CompletionRequest("Summarise.", [], "text"), new CompletionOptions("haiku-cli"), CancellationToken.None);
+
+        // 100k x 0.8 + 10k x 4 per million: 0.12, not the CLI's 0.3 (or 0.15 after the multiplier, which never scales the table).
+        (decided.CostUsd, decided.CostSource, decided.CostTable).ShouldBe((0.12m, ReviewModelPricing.PriceTable, "gateway 2026-12"));
+        (completed.CostUsd, completed.CostSource, completed.CostTable).ShouldBe((0.12m, ReviewModelPricing.PriceTable, "gateway 2026-12"));
+
+        var unpriced = await new ClaudeCliCompletionModel(new AnsweringCli(answer), completions)
+            .CompleteAsync(new CompletionRequest("Summarise.", [], "text"), new CompletionOptions("haiku-cli"), CancellationToken.None);
+        (unpriced.CostUsd, unpriced.CostSource, unpriced.CostTable).ShouldBe((0.15m, (string?)null, (string?)null),
+            "without a pricer the dialect records the CLI's scaled figure and no source, as before");
+
+        var usage = NodeUsage.From(
+        [
+            new DecisionCall("c", 0, "haiku-cli", "OneShot", "claude-haiku-4-5", "ok", [], 1, 1, 0.12m, "actual", TimeSpan.Zero)
+                { CostSource = decided.CostSource, CostTable = decided.CostTable },
+            new DecisionCall("c", 1, "sonnet-cli", "OneShot", "claude-sonnet-4-6", "ok", [], 1, 1, 0.2m, "actual", TimeSpan.Zero)
+                { CostSource = ReviewModelPricing.Cli, CostTable = "claude-code 2.1.327" },
+        ], 0.32m);
+        (usage.CostSource, usage.CostTable).ShouldBe((ReviewModelPricing.Mixed, "gateway 2026-12 + claude-code 2.1.327"),
+            "a decision node records where its calls' cost came from and every table that priced them");
+    }
+
+    [Test]
+    public void The_cost_line_and_the_eval_report_name_the_table_that_priced_each_call()
+    {
+        var now = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
+        var iteration = new ReviewIteration { Iteration = 1, Round = 1, StartedAt = now.AddSeconds(-30) };
+        var gateway = Node("correctness", 1, "claude-opus-4-6", 3.4m, ReviewModelPricing.PriceTable);
+        gateway.CostTable = "gateway 2026-12";
+        var second = Node("style", 2, "claude-opus-4-6", 0.6m, ReviewModelPricing.PriceTable);
+        second.CostTable = "gateway 2026-12";
+        var cli = Node("security", 3, "claude-opus-4-6", 5.1m, ReviewModelPricing.Cli);
+        cli.CostTable = "claude-code 2.1.261";
+        var run = new ReviewRun
+        {
+            Id = Guid.NewGuid(), Round = 1, StartedAt = now.AddSeconds(-30), Subject = new ReviewSubject { Repo = "acme/w" },
+            Iterations = [iteration], Nodes = [gateway, second, cli],
+        };
+        var display = new ReviewCostDisplay(ReviewCostDisplay.Footer, "$", ReviewCostDisplay.Compact);
+
+        // The table names are written as Markdown-safe literals, like every other configured or CLI-reported name in the line.
+        ReviewRunUsage.From(run, iteration, now).Footer(display, "publish", 1, null).ShouldContain(
+            $" · priced: 2 price table ({ReviewSummaryRenderer.Literal("gateway 2026-12")}), 1 CLI ({ReviewSummaryRenderer.Literal("claude-code 2.1.261")}) · round 1");
+
+        var a = new ReviewEvalCaseScore("a", Guid.NewGuid(), "scored", [], 1, 0, 9.1m)
+        {
+            Pricing = [new("price-table", "gateway 2026-12", 2, 4m), new("cli", "claude-code 2.1.261", 1, 5.1m)],
+        };
+        var b = new ReviewEvalCaseScore("b", Guid.NewGuid(), "scored", [], 1, 0, 3.4m) { Pricing = [new("price-table", "gateway 2026-12", 1, 3.4m)] };
+        var none = new ReviewEvalCaseScore("c", Guid.NewGuid(), "scored", [], 1, 0, 0m);
+        a.PricedBy.ShouldBe("2 price table (gateway 2026-12), 1 CLI (claude-code 2.1.261)");
+        none.PricedBy.ShouldBeNull();
+
+        var score = ReviewEvals.Summarise("e1", "suite", [a, b, none]);
+        score.Pricing.ShouldNotBeNull().ShouldBe(
+        [
+            new ReviewPricedCalls("cli", "claude-code 2.1.261", 1, 5.1m),
+            new ReviewPricedCalls("price-table", "gateway 2026-12", 3, 7.4m),
+        ]);
+        score.PricedBy.ShouldBe("3 price table (gateway 2026-12), 1 CLI (claude-code 2.1.261)");
+    }
+
+    [Test]
+    public void A_row_matches_a_claude_model_by_its_base_id_but_not_a_different_model_sharing_a_prefix()
+    {
+        var table = new ReviewProviderPriceSettings { Prices = { ["claude-haiku-4-5"] = new() { Input = 1m }, ["gpt-5"] = new() { Input = 2m } } };
+
+        table.Find("claude-haiku-4-5-20251001").ShouldNotBeNull().Input.ShouldBe(1m);
+        table.Find("claude-haiku-4-5[1m]").ShouldNotBeNull().Input.ShouldBe(1m);
+        table.Find("claude-haiku-4-5@20251001").ShouldNotBeNull().Input.ShouldBe(1m);
+        table.Find("gpt-5-mini").ShouldBeNull("only a date, a bracketed variant or an @ version is stripped");
+        table.Find("claude-haiku-4-5-2025").ShouldBeNull();
+        table.Label("claude-cli").ShouldBe("claude-cli");
+        new ReviewProviderPriceSettings { Name = " gateway 2026-12 " }.Label("claude-cli").ShouldBe("gateway 2026-12");
+    }
+
+    [Test]
+    public void The_switch_and_the_table_name_bind_from_review_providers()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Review:Providers:claude-cli:Name"] = "gateway 2026-12",
+            ["Review:Providers:claude-cli:TrustCliCost"] = "true",
+            ["Review:Providers:claude-cli:Prices:claude-opus-4-6:Input"] = "4",
+        }).Build();
+        var settings = new ReviewSettings();
+        configuration.GetSection(ReviewSettings.SectionName).Bind(settings);
+
+        var table = settings.Providers["claude-cli"];
+        (table.Name, table.TrustCliCost).ShouldBe(("gateway 2026-12", true));
+        new ReviewSettings().Providers.ShouldBeEmpty("no table: every call keeps the CLI's own figure, as before");
     }
 
     [Test]

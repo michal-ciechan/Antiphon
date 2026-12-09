@@ -137,8 +137,9 @@ public partial class ReviewEndToEndApiTests
             "- Exposure: 1 · Internal only", "",
             "**Categories across all iterations** · feature, external&#45;contract", "",
             "**Selected checks**",
-            "- AAA · First check",
-            "- ZZZ · Last check").ReplaceLineEndings("\n"));
+            // GitHub #202: with the fixture's public base each id links to the check's page for this run.
+            $"- [AAA](<https://antiphon.test/review-checks/AAA?run={id:D}>) · First check",
+            $"- [ZZZ](<https://antiphon.test/review-checks/ZZZ?run={id:D}>) · Last check").ReplaceLineEndings("\n"));
         receipt.Review.Body.ShouldNotContain("DECOY");
         receipt.Review.Body.ShouldNotContain("REJECTED");
         var runLink = FixtureRunLink(id);
@@ -457,8 +458,12 @@ public partial class ReviewEndToEndApiTests
             var comment = review.Comments.ShouldHaveSingleItem();
             (comment.Path, comment.Line).ShouldBe((inline.File, inline.Line));
             var fence = new string('\x60', 3);
+            // GitHub #202: with a public base the check is a link to its page (no selection in this graph, so no title).
+            var check = configured
+                ? $"_Check [SEED&#45;0004](<https://antiphon.test/review-base/review-checks/SEED-0004?run={runId:D}>)_"
+                : "_Check SEED-0004_";
             comment.Body.ShouldBe(Lines(["**F1 · major** Inline <literal>", "", "Body for A", "", fence + "suggestion",
-                "replacement", fence, "", "_Check SEED-0004_", "", ..findingLink]), status.ToString());
+                "replacement", fence, "", check, "", ..findingLink]), status.ToString());
         }
     }
 

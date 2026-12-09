@@ -10,6 +10,10 @@ namespace Antiphon.Tests.Checkpoints;
 [Category("Unit")]
 public sealed class C1307CliCancellationTests : CheckpointTestBase
 {
+    // Bounds a hang only: each wait it guards completes on a signal and asserts no elapsed time
+    // (round 5: short wall budgets on these signals could expire while the whole namespace runs).
+    private static readonly TimeSpan HangGuard = TimeSpan.FromMinutes(2);
+
     [Test]
     public async Task Executor_cancel_persists_130()
     {
@@ -38,13 +42,13 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
             var execute = CheckpointApp.ExecuteAsync(run, cancel.Token, Runtime(driver, slots));
             try
             {
-                await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await entered.Task.WaitAsync(HangGuard);
                 cancel.Cancel();
-                await canceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await canceled.Task.WaitAsync(HangGuard);
                 execute.IsCompleted.ShouldBeFalse();
                 new RunStateStore().TryRead(Path.Combine(run, "state.json"))!.Phase.ShouldNotBe("done");
                 release.TrySetResult();
-                (await execute.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(130);
+                (await execute.WaitAsync(HangGuard)).ShouldBe(130);
                 AssertTerminal(run, 130, "caller-requested");
                 driver.InFlight.ShouldBe(0);
                 slots.Acquires.ShouldBe(1);
@@ -60,7 +64,7 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
             {
                 cancel.Cancel();
                 release.TrySetResult();
-                await execute.WaitAsync(TimeSpan.FromSeconds(5));
+                await execute.WaitAsync(HangGuard);
             }
         }
 
@@ -106,14 +110,14 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
         });
         try
         {
-            await barrier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await barrier.Entered.Task.WaitAsync(HangGuard);
             caller.CanBeCanceled.ShouldBeTrue();
             console.Raise().Cancel.ShouldBeTrue();
             console.Raise().Cancel.ShouldBeTrue();
             caller.IsCancellationRequested.ShouldBeTrue();
             main.IsCompleted.ShouldBeFalse();
             releaseDriver.TrySetResult();
-            (await main.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(130);
+            (await main.WaitAsync(HangGuard)).ShouldBe(130);
             output.ToString().ShouldContain("canceled: caller-requested");
             slots.Releases.ShouldBe(1);
             console.Subscriptions.ShouldBe(1);
@@ -124,7 +128,7 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
         {
             releaseDriver.TrySetResult();
             barrier.Release.TrySetResult();
-            await main.WaitAsync(TimeSpan.FromSeconds(5));
+            await main.WaitAsync(HangGuard);
         }
 
         var success = new ConsoleSignals();
@@ -223,10 +227,10 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
             });
             try
             {
-                await barrier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await barrier.Entered.Task.WaitAsync(HangGuard);
                 barrier.Token.CanBeCanceled.ShouldBeTrue(phase);
                 cancel.Cancel();
-                (await command.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(130, phase);
+                (await command.WaitAsync(HangGuard)).ShouldBe(130, phase);
                 barrier.Token.IsCancellationRequested.ShouldBeTrue(phase);
                 driver.InFlight.ShouldBe(0);
                 driver.Calls.Count.ShouldBe(phase == "driver" ? 1 : 0);
@@ -236,7 +240,7 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
             {
                 cancel.Cancel();
                 barrier.Release.TrySetResult();
-                await command.WaitAsync(TimeSpan.FromSeconds(5));
+                await command.WaitAsync(HangGuard);
             }
         }
     }

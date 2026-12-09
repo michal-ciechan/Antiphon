@@ -244,7 +244,7 @@ public sealed class CardClosedAttentionTests
             await using var db = Connect(_schema);
             var clock = new FakeTimeProvider(new DateTimeOffset(now, TimeSpan.Zero));
             var result = await new AttentionService(
-                db,
+                db, new AttentionStore(db),
                 new AttentionServiceTests.FakeRunnerClient { Sessions = [Running(sessionId)] },
                 Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()),

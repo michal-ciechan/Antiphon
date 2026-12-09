@@ -870,7 +870,7 @@ public partial class ProjectReadinessTests
     {
         await using var db = CreateContext();
         var agent = await db.Agents.SingleAsync(a => a.Id == agentId);
-        await AgentBundleAttachments.SetAsync(db, agent, keys, DateTime.UtcNow, CancellationToken.None);
+        await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(db), agent, keys, DateTime.UtcNow, CancellationToken.None);
         await db.SaveChangesAsync();
     }
 

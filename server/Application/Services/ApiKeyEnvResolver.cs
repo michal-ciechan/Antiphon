@@ -8,7 +8,7 @@ using Antiphon.Server.Domain.Enums;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
-/// Substitutes <c>{{key:NAME}}</c> placeholders in a launch environment for stored key values
+/// Substitutes <c>{{key:NAME}}</c> and <c>{{key:global:NAME}}</c> in a launch environment for stored key values
 /// (CARD-0106 S2).
 ///
 /// <para>It runs over the FULLY-MERGED environment, at the two places <c>Env</c> is finalized, so a
@@ -17,11 +17,11 @@ namespace Antiphon.Server.Application.Services;
 /// makes the <c>AgentTuiSecret</c> convergence (plan section 7) a small card later: a profile env
 /// value can already say <c>ANTHROPIC_API_KEY={{key:anthropic-default}}</c>.</para>
 ///
-/// <para><b>Project overrides global.</b> A project key exists precisely to specialize what the
+/// <para><b>Ordinary references prefer project keys.</b> A project key exists to specialize what the
 /// installation-wide default would do, and the narrower scope winning is the rule every other
 /// override in this codebase follows. Task dispatch supplies its recorded project scope first,
 /// falling back only to a pinned agent's board; an unscoped pool delegate resolves GLOBAL keys
-/// only. Deriving a project from a working directory was rejected as unreliable (worktrees are
+/// only. A global-qualified reference always resolves in global scope. Deriving a project from a working directory was rejected as unreliable (worktrees are
 /// sibling directories; a prefix match would silently mis-scope a secret).</para>
 ///
 /// <para>Every failure arm names the KEY NAME and the scopes searched. None of them carries a value,
@@ -122,8 +122,8 @@ public sealed class ApiKeyEnvResolver
     }
 
     /// <summary>
-    /// The core: every <c>{{key:NAME}}</c> in every value, replaced with the stored value for that
-    /// name — project scope first, then global. Returns the input untouched when nothing references
+    /// Replace each reference with the stored value for its name and scope rule.
+    /// Returns the input untouched when nothing references
     /// a key, which is every launch in the installation until somebody writes one.
     /// </summary>
     public async Task<IReadOnlyDictionary<string, string>> ResolveAsync(
@@ -146,7 +146,7 @@ public sealed class ApiKeyEnvResolver
     {
         ArgumentNullException.ThrowIfNull(env);
 
-        var referenced = new List<string>();
+        var referenced = new HashSet<ApiKeyPlaceholder.Reference>();
         foreach (var (name, value) in env)
         {
             if (!ApiKeyPlaceholder.ContainsMarker(value))
@@ -159,30 +159,28 @@ public sealed class ApiKeyEnvResolver
             {
                 throw new ConflictException(
                     $"Environment variable '{name}' in {subject} contains a malformed API key "
-                    + $"placeholder. The form is {{{{key:NAME}}}}, where NAME may contain only "
+                    + $"placeholder. Use {ApiKeyPlaceholder.Syntax}, where NAME may contain only "
                     + "letters, digits, '_', '.' and '-'.",
                     "api_key_placeholder_malformed");
             }
 
-            foreach (var keyName in ApiKeyPlaceholder.Names(value))
-            {
-                if (!referenced.Contains(keyName, StringComparer.Ordinal))
-                    referenced.Add(keyName);
-            }
+            referenced.UnionWith(ApiKeyPlaceholder.References(value));
         }
 
         if (referenced.Count == 0)
             return new ApiKeyEnvironmentResolution(env, []);
 
-        var candidates = await _rows.KeysAsync(projectId, referenced, ct);
+        var names = referenced.Select(reference => reference.Name).Distinct(StringComparer.Ordinal).ToArray();
+        var candidateProject = referenced.Any(reference => !reference.GlobalOnly) ? projectId : null;
+        var candidates = await _rows.KeysAsync(candidateProject, names, ct);
 
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var keyName in referenced)
+        var values = new Dictionary<ApiKeyPlaceholder.Reference, string>();
+        foreach (var reference in referenced)
         {
-            // Project first, then global. Both may exist under the same name — that is the whole
-            // point of the two filtered unique indexes.
+            var keyName = reference.Name;
+            var referenceProject = reference.GlobalOnly ? null : projectId;
             var match = candidates.FirstOrDefault(
-                            k => k.ProjectId == projectId && projectId is not null
+                            k => referenceProject is not null && k.ProjectId == referenceProject
                                  && string.Equals(k.Name, keyName, StringComparison.Ordinal))
                         ?? candidates.FirstOrDefault(
                             k => k.ProjectId == null
@@ -192,7 +190,7 @@ public sealed class ApiKeyEnvResolver
             {
                 throw new ConflictException(
                     $"API key '{keyName}' referenced by {subject} was not found "
-                    + $"(searched {DescribeSearchedScopes(projectId)}). Add it under "
+                    + $"(searched {DescribeSearchedScopes(referenceProject)}). Add it under "
                     + "Settings -> API Keys, or fix the placeholder.",
                     "api_key_not_found");
             }
@@ -202,14 +200,13 @@ public sealed class ApiKeyEnvResolver
             {
                 plaintext = _protector.Unprotect(match.Id, match.Ciphertext);
             }
-            catch (CryptographicException exception)
+            catch (CryptographicException)
             {
                 // Same split ResolveCoreAsync already makes for a managed profile secret: a
                 // protection failure is a 503 the operator can act on, not a 409 about their config.
                 throw new ServiceUnavailableException(
                     $"API key protection is unavailable; '{keyName}' could not be read for {subject}.",
-                    "api_key_protection_unavailable",
-                    exception);
+                    "api_key_protection_unavailable");
             }
 
             if (string.IsNullOrEmpty(plaintext) || plaintext.Length > ApiKeyNaming.MaxValueLength)
@@ -221,7 +218,7 @@ public sealed class ApiKeyEnvResolver
                     "api_key_protection_unavailable");
             }
 
-            values[keyName] = plaintext;
+            values[reference] = plaintext;
         }
 
         var resolved = new Dictionary<string, string>(env, StringComparer.Ordinal);
@@ -232,7 +229,7 @@ public sealed class ApiKeyEnvResolver
 
             var substituted = ApiKeyPlaceholder.Token.Replace(
                 value,
-                match => values[match.Groups[1].Value]);
+                match => values[ApiKeyPlaceholder.Parse(match)]);
             if (substituted.Length > ApiKeyNaming.MaxValueLength)
             {
                 // A resolved value that cannot be exported. The LENGTH is safe to name; the value is
@@ -251,11 +248,11 @@ public sealed class ApiKeyEnvResolver
         // is the one that would otherwise end up in a log file next to the secret it describes.
         _logger.LogInformation(
             "Resolved API key(s) {KeyNames} for {Subject} ({Scope})",
-            string.Join(", ", referenced),
+            string.Join(", ", names),
             subject,
             ApiKeyService.DescribeScope(projectId));
 
-        return new ApiKeyEnvironmentResolution(resolved, values.Values.ToArray());
+        return new ApiKeyEnvironmentResolution(resolved, values.Values.Distinct(StringComparer.Ordinal).ToArray());
     }
 
     private static string DescribeSearchedScopes(Guid? projectId) =>

@@ -581,7 +581,7 @@ public partial class AttentionServiceTests
 
         public async Task<AttentionDto> FeedAsync(bool includeDirectory = true)
         {
-            var service = new AttentionService(Db, Runner, Options.Create(new SupervisionSettings()),
+            var service = new AttentionService(Db, new AttentionStore(Db), Runner, Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings { PoolReleaseGraceSeconds = GraceSeconds }), Clock,
                 NullLogger<AttentionService>.Instance, censusState: Census,
                 runnerDirectory: includeDirectory ? Directory : null);

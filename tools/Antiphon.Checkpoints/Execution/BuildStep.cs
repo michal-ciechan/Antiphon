@@ -2,6 +2,12 @@ namespace Antiphon.Checkpoints;
 
 public static class BuildStep
 {
+    /// <summary>CARD-2368: the SDK property naming the copied reference-assembly folder under the build output.</summary>
+    public const string ReferenceFolderProperty = "RefAssembliesFolderName";
+
+    /// <summary>CARD-2368: the folder a native Linux checkpoint build names instead of the SDK default <c>refs</c>.</summary>
+    public const string LinuxReferenceFolder = "compilation-references";
+
     public static IReadOnlyList<string> PropertyArguments(
         IEnumerable<KeyValuePair<string, string>> properties,
         bool isWindows,
@@ -27,6 +33,15 @@ public static class BuildStep
 
         if (!isWindows && !copy.ContainsKey("UseAppHost"))
             copy["UseAppHost"] = "false";
+
+        // CARD-2368: a native Linux checkpoint build names the SDK's copied reference assemblies on its command line, a
+        // global property no tracked definition sets or reads, so fresh output holds no direct `refs` child, which the
+        // runner's Linux slot reset protects as Git metadata. An explicit row value keeps its own name. Build, replay and
+        // the stamp share this list, so every producer binds the same value.
+        // The checkpoint tool supports only Antiphon projects in the tracked tree.
+        // See docs/testing-and-build.md#checkpoint-runner-tool-card-0723 for the CARD-2368 scope decision.
+        if (!isWindows && OperatingSystem.IsLinux() && !copy.ContainsKey(ReferenceFolderProperty))
+            copy[ReferenceFolderProperty] = LinuxReferenceFolder;
 
         if (repeat > 1)
         {

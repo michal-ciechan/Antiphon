@@ -124,7 +124,7 @@ public class SessionMessageQueueInterruptedAttemptTests
             var incidents = await attention.AgentIncidents.Where(i => i.SessionId == h.SessionId
                 && i.FailureReason == "input-delivery-unknown").ToListAsync();
             incidents.Count.ShouldBe(1, "one durable attention note per unresolved attempt, including rules rows");
-            var reader = new AttentionService(attention, h.Runner,
+            var reader = new AttentionService(attention, new AttentionStore(attention), h.Runner,
                 Options.Create(new SupervisionSettings()), Options.Create(h.Delegation), h.Clock,
                 NullLogger<AttentionService>.Instance);
             var visible = await reader.GetAsync(CancellationToken.None, includeProgressProbe: false);
@@ -145,7 +145,7 @@ public class SessionMessageQueueInterruptedAttemptTests
         row.DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
         row.DeliveryAttempts.ShouldBe(1);
         h.Adapter.Inputs.ShouldBeEmpty();
-        var afterReader = new AttentionService(confirmed, h.Runner,
+        var afterReader = new AttentionService(confirmed, new AttentionStore(confirmed), h.Runner,
             Options.Create(new SupervisionSettings()), Options.Create(h.Delegation), h.Clock,
             NullLogger<AttentionService>.Instance);
         var after = await afterReader.GetAsync(CancellationToken.None, includeProgressProbe: false);
@@ -193,7 +193,7 @@ public class SessionMessageQueueInterruptedAttemptTests
         await h.Queue.FlushIfIdleAsync(h.SessionId, CancellationToken.None);
         await using var db = h.CreateObserverContext();
         (await db.SessionQueuedMessages.SingleAsync(m => m.Id == second)).DeliveryVerdict.ShouldBeNull();
-        var reader = new AttentionService(db, h.Runner,
+        var reader = new AttentionService(db, new AttentionStore(db), h.Runner,
             Options.Create(new SupervisionSettings()), Options.Create(h.Delegation), h.Clock,
             NullLogger<AttentionService>.Instance);
         var partial = await reader.GetAsync(CancellationToken.None, includeProgressProbe: false);

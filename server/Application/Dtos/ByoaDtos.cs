@@ -66,7 +66,34 @@ public sealed record ByoaAuthModeDto(
     string? BaseUrl,
     string? ViewerLogin,
     bool KeyAuthenticated,
-    string? ProxyAuthorizationScheme = null);
+    string? ProxyAuthorizationScheme = null,
+    bool ForwardedAccessToken = false,
+    string? GatewaySetup = null,
+    string? CredentialSource = null,
+    DateTime? ForwardedTokenExpiresAt = null,
+    string? EnvoySnippet = null);
+
+/// <summary>
+/// GitHub #208: <c>POST /api/byoa/gateway-token</c>. <see cref="Access"/> is <c>read</c> (the default) or <c>change</c>;
+/// it picks the token exchange's scope and is recorded with the issue.
+/// </summary>
+public sealed record CreateByoaGatewayCredentialRequest(string? Access = null);
+
+/// <summary>
+/// GitHub #208: a short-lived credential for one copied prompt behind a gateway that does not pass keys through. The
+/// response is the only place <see cref="Token"/> appears (<c>Cache-Control: no-store</c>); the server records that it
+/// was issued, never its value.
+/// </summary>
+public sealed record ByoaGatewayCredentialDto(
+    string Source,
+    string Token,
+    string Header,
+    string Scheme,
+    string EnvironmentVariable,
+    DateTime? ExpiresAt,
+    string? Scope,
+    string Access,
+    DateTime IssuedAt);
 
 /// <summary><c>GET /api/byoa/me</c> for a key-authenticated caller: which key it is and what it may do.</summary>
 public sealed record ByoaWhoAmIDto(

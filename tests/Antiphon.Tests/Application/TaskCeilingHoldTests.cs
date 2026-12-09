@@ -277,7 +277,7 @@ public sealed class TaskCeilingHoldTests
             for (var pass = 0; pass < 2; pass++)
             {
                 await using var fresh = h.Context();
-                var dto = await new AgentTaskPipelineStatusService(fresh, opts,
+                var dto = await new AgentTaskPipelineStatusService(new AgentTaskPipelineStatusStore(fresh), opts,
                     new AreaMapLoader(opts, NullLogger<AreaMapLoader>.Instance), h.Clock).GetAsync(CancellationToken.None);
                 dto.InFlightAgainstCap.ShouldBe(4);
                 dto.Stages.Single(s => s.Role == AgentTaskRole.Code).InFlightCount.ShouldBe(4);

@@ -143,6 +143,9 @@ public sealed class CardChangeProposal
     public const string Accepted = "accepted";
     public const string Rejected = "rejected";
 
+    /// <summary>#182 follow-up: replaced by the agent's revised proposal on the same review question (kept in the history).</summary>
+    public const string Superseded = "superseded";
+
     public Guid Id { get; set; }
 
     public Guid CardId { get; set; }

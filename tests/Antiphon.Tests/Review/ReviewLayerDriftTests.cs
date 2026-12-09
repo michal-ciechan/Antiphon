@@ -375,6 +375,68 @@ public class ReviewLayerDriftTests
         shown.ReMergeRequest.ShouldNotBeNull();
     }
 
+    /// <summary>
+    /// GitHub #177 follow-up (found on a live instance): an org and a team bundle registered with a floating <c>Ref</c> (<c>master</c>, no
+    /// <c>Sha</c>) were listed and stamped as <c>sha: master</c>. The code host answers the compare of the ref with itself the way GitHub did
+    /// (the base commit and merge base are the tip, the head is the ref's name): the ref is resolved to the commit at intake, the run's stamp
+    /// (which the effective config shows) and the layers report carry that commit with the ref alongside, the run re-reads the same commit,
+    /// and the lock the report proposes pins the org parent to it.
+    /// </summary>
+    [Test]
+    public async Task A_floating_ref_is_resolved_to_its_commit_at_intake_and_stamped_with_the_ref_alongside()
+    {
+        var host = new ScriptedCodeHost();
+        host.Capabilities = host.Capabilities with { CanReadFiles = true };
+        host.RefComparisons[("acme/review-config", "master", "master")] = new CodeHostComparison(OrgTip, "master", OrgTip, 0, 0, []);
+        host.FileContents[(OrgTip, "company/prompts/reviewer.md")] = OrgReviewer;
+        host.FileContents[(OrgTip, "teams/payments/prompts/append.patch.md")] = TeamOverrides["prompts/append.patch.md"];
+        var settings = new ReviewSettings
+        {
+            Layers = new ReviewLayerSettings
+            {
+                Org = new ReviewBundleSourceSettings { Repo = "acme/review-config", Path = "company", Ref = "master" },
+                Teams = new(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["acme/payments"] = new ReviewBundleSourceSettings { Repo = "acme/review-config", Path = "teams/payments", Ref = "master" },
+                },
+            },
+        };
+        using var services = Services(host);
+        await using var scope = services.CreateAsyncScope();
+        var router = scope.ServiceProvider.GetRequiredService<CodeHostRouter>();
+
+        // Intake: the run's stamp records the commit read, with the ref it floats on.
+        var resolver = new ReviewLayerResolver(Options.Create(settings), router, facetSelector: new NoReviewFacetSelector());
+        var layers = await resolver.ResolveAsync(new ReviewLayerResolver.Context(ReviewHost.GitHub, "acme/widgets", null, 7, null, null, null, ["src/Pay.cs"],
+            Team: "acme/payments"), CancellationToken.None);
+        var stamp = layers.Stamp.ShouldNotBeNull();
+        stamp.Problems.ShouldBeEmpty();
+        stamp.Bundles.Select(b => (b.Kind, b.Sha, b.Ref, b.Pinned)).ShouldBe([("org", OrgTip, "master", false), ("team", OrgTip, "master", false)]);
+        stamp.Bundles.Select(ReviewConfigBundleStamp.Label).ShouldBe([$"org org@{OrgTip[..12]}", $"team acme/payments@{OrgTip[..12]}"]);
+        var read = ReviewConfigBundleStamp.Read(stamp.ToJson()).ShouldNotBeNull();
+        read.Bundles.Select(b => (b.Sha, b.Ref)).ShouldBe([(OrgTip, "master"), (OrgTip, "master")]);
+        var problems = new List<string>();
+        var again = await resolver.LoadAsync(read, router.Resolve(ReviewHost.GitHub, "acme/widgets", 7, null, null), "", problems, CancellationToken.None);
+        problems.ShouldBeEmpty("the run reads its bundles again at the stamped commit, not at wherever the branch is later");
+        again.Select(b => b.Hash).ShouldBe(layers.Bundles.Select(b => b.Hash));
+
+        // GET /api/review-layers: each bundle's commit with its ref, the team's org upstream at that commit, and the lock it proposes.
+        var report = await new ReviewLayerReportService(settings, router, new ReviewLayerSystem(Default, Seeds()), null, TimeProvider.System)
+            .ReportAsync(CancellationToken.None);
+        report.Problems.ShouldBeEmpty();
+        report.Bundles.Select(b => (b.Kind, b.Ref, b.Sha, b.Pinned)).ShouldBe([("org", "master", OrgTip, false), ("team", "master", OrgTip, false)]);
+        var team = report.Bundles.Single(b => b.Kind == ReviewLayerKinds.Team);
+        team.State.ShouldBe(ReviewDriftStates.Unlocked);
+        var proposed = ReviewLayerLock.Parse(team.ProposedLock.ShouldNotBeNull());
+        (proposed.Parents["org"].Ref, proposed.Parents["org"].Sha).ShouldBe(("master", OrgTip));
+
+        // A host that names no commit for the ref: still read at the ref, and said so.
+        host.RefComparisons[("acme/review-config", "master", "master")] = new CodeHostComparison("master", "master", "", 0, 0, []);
+        var unresolved = await resolver.ResolveAsync(new ReviewLayerResolver.Context(ReviewHost.GitHub, "acme/widgets", null, 7, null, null, null, [],
+            Team: "acme/payments"), CancellationToken.None);
+        unresolved.Stamp!.Problems.ShouldContain(p => p.Contains("did not resolve Ref master to a commit", StringComparison.Ordinal));
+    }
+
     /// <summary>The team bundle with its overrides and the lock Antiphon writes for them against <paramref name="orgFiles"/> (the org at <see cref="OrgPin"/>).</summary>
     private static ReviewBundle LockedTeam(Dictionary<string, string> orgFiles)
     {

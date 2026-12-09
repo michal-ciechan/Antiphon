@@ -43,6 +43,44 @@ public sealed class FakeTelegramServer : IAsyncDisposable
     }
 
     private readonly List<SentDocument> _sentDocuments = [];
+    private readonly List<EditedMessage> _edits = [];
+    private readonly List<string> _answeredCallbacks = [];
+
+    /// <summary>Recorded <c>editMessageText</c> calls, in order.</summary>
+    public IReadOnlyList<EditedMessage> EditedMessages
+    {
+        get { lock (_gate) return _edits.ToList(); }
+    }
+
+    /// <summary>Callback query ids the adapter answered (<c>answerCallbackQuery</c>).</summary>
+    public IReadOnlyList<string> AnsweredCallbacks
+    {
+        get { lock (_gate) return _answeredCallbacks.ToList(); }
+    }
+
+    /// <summary>Enqueue an inline-keyboard press (<c>callback_query</c>) on message <paramref name="messageId"/> in a private chat.</summary>
+    public string EnqueueCallbackQuery(long chatId, long fromId, long messageId, string data, string? firstName = "Tester")
+    {
+        var id = "cbq" + Next(ref _nextMessageId).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        EnqueueUpdate(new JsonObject
+        {
+            ["callback_query"] = new JsonObject
+            {
+                ["id"] = id,
+                ["from"] = new JsonObject { ["id"] = fromId, ["is_bot"] = false, ["first_name"] = firstName },
+                ["message"] = new JsonObject
+                {
+                    ["message_id"] = messageId,
+                    ["chat"] = new JsonObject { ["id"] = chatId, ["type"] = "private", ["first_name"] = firstName },
+                    ["date"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                    ["text"] = "ask",
+                },
+                ["chat_instance"] = "ci1",
+                ["data"] = data,
+            },
+        });
+        return id;
+    }
 
     public IReadOnlyList<SentDocument> SentDocuments
     {
@@ -232,7 +270,10 @@ public sealed class FakeTelegramServer : IAsyncDisposable
             var text = body?["text"]?.GetValue<string>();
             var id = Next(ref _nextMessageId);
             lock (_gate)
-                _sent.Add(new SentMessage(chatNode.ToJsonString().Trim('"'), text, body?.DeepClone() as JsonObject));
+                _sent.Add(new SentMessage(chatNode.ToJsonString().Trim('"'), text, body?.DeepClone() as JsonObject)
+                {
+                    MessageId = id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                });
 
             var result = new JsonObject
             {
@@ -351,6 +392,48 @@ public sealed class FakeTelegramServer : IAsyncDisposable
             }
         });
 
+        // Contract v1.1 (GitHub #183): ask edits and button-press acknowledgements.
+        app.MapPost("/{bot}/editMessageText", async (string bot, HttpContext ctx) =>
+        {
+            if (!TokenOk(bot)) return Unauthorized();
+            JsonObject? body;
+            try { body = (await JsonNode.ParseAsync(ctx.Request.Body)) as JsonObject; }
+            catch { body = null; }
+            var chat = body?["chat_id"]?.ToJsonString().Trim('"');
+            var messageId = body?["message_id"]?.ToJsonString().Trim('"');
+            if (string.IsNullOrEmpty(chat) || string.IsNullOrEmpty(messageId))
+                return Error(400, "Bad Request: message identifier is not specified");
+            lock (_gate)
+            {
+                if (!_sent.Any(s => s.ChatId == chat && s.MessageId == messageId))
+                    return Error(400, "Bad Request: message to edit not found");
+                var text = body?["text"]?.GetValue<string>();
+                var last = _edits.LastOrDefault(e => e.ChatId == chat && e.MessageId == messageId);
+                if (last is not null && last.Text == text
+                    && last.RawBody?["reply_markup"]?.ToJsonString() == body?["reply_markup"]?.ToJsonString())
+                    return Error(400, "Bad Request: message is not modified: specified new message content and reply markup are exactly the same");
+                _edits.Add(new EditedMessage(chat, messageId, text, body?.DeepClone() as JsonObject));
+                return Ok(new JsonObject
+                {
+                    ["message_id"] = long.Parse(messageId),
+                    ["chat"] = new JsonObject { ["id"] = body!["chat_id"]!.DeepClone() },
+                    ["text"] = text,
+                });
+            }
+        });
+
+        app.MapPost("/{bot}/answerCallbackQuery", async (string bot, HttpContext ctx) =>
+        {
+            if (!TokenOk(bot)) return Unauthorized();
+            JsonObject? body;
+            try { body = (await JsonNode.ParseAsync(ctx.Request.Body)) as JsonObject; }
+            catch { body = null; }
+            if (body?["callback_query_id"]?.GetValue<string>() is not { } id)
+                return Error(400, "Bad Request: query is too old and response timeout expired or query ID is invalid");
+            lock (_gate) _answeredCallbacks.Add(id);
+            return Ok(JsonValue.Create(true)!);
+        });
+
         app.MapGet("/{bot}/deleteWebhook", (string bot) =>
         {
             if (!TokenOk(bot)) return Unauthorized();
@@ -417,7 +500,14 @@ public sealed class FakeTelegramServer : IAsyncDisposable
 }
 
 /// <summary>A recorded outbound sendMessage call.</summary>
-public sealed record SentMessage(string ChatId, string? Text, JsonObject? RawBody);
+public sealed record SentMessage(string ChatId, string? Text, JsonObject? RawBody)
+{
+    /// <summary>The message_id the fake assigned.</summary>
+    public string? MessageId { get; init; }
+}
+
+/// <summary>A recorded <c>editMessageText</c> call (contract v1.1 ask edits).</summary>
+public sealed record EditedMessage(string ChatId, string MessageId, string? Text, JsonObject? RawBody);
 
 /// <summary>A recorded outbound sendDocument call. <see cref="Bytes"/> for multipart uploads;
 /// <see cref="Source"/> for the JSON string form (URL / file_id).</summary>

@@ -225,8 +225,12 @@ public sealed record ReviewLayerGuards
                 LowerOnly = Flag(row, "lowerOnly"),
                 Min = Number(row, "min"),
                 Max = Number(row, "max"),
+                // GitHub #196: a severity bound, as min/max: major or minSeverity/maxSeverity.
+                MinSeverity = Severity(row, "minSeverity") ?? Severity(row, "min"),
+                MaxSeverity = Severity(row, "maxSeverity") ?? Severity(row, "max"),
             };
-            if (!guard.Locked && !guard.RaiseOnly && !guard.LowerOnly && guard.Min is null && guard.Max is null)
+            if (!guard.Locked && !guard.RaiseOnly && !guard.LowerOnly && guard.Min is null && guard.Max is null
+                && guard.MinSeverity is null && guard.MaxSeverity is null)
                 problems?.Add($"{where}.policy[{i}] ({path}) sets no bound; set locked, min, max, raiseOnly or lowerOnly.");
             else if (guard.RaiseOnly && guard.LowerOnly)
                 problems?.Add($"{where}.policy[{i}] ({path}) cannot be both raiseOnly and lowerOnly.");
@@ -240,6 +244,9 @@ public sealed record ReviewLayerGuards
 
         static double? Number(YamlMappingNode row, string key) =>
             double.TryParse(ReviewBundleYaml.Scalar(row, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
+
+        static string? Severity(YamlMappingNode row, string key) =>
+            ReviewBundleYaml.Scalar(row, key) is { } text && ReviewRiskTiers.Severities.Contains(text.Trim()) ? text.Trim() : null;
     }
 }
 
@@ -330,6 +337,8 @@ public sealed class ReviewGuardSet
         guard.Locked ? "locked" : null,
         guard.Min is { } min ? $"min {min.ToString(CultureInfo.InvariantCulture)}" : null,
         guard.Max is { } max ? $"max {max.ToString(CultureInfo.InvariantCulture)}" : null,
+        guard.MinSeverity is { } minSeverity ? $"min {minSeverity}" : null,
+        guard.MaxSeverity is { } maxSeverity ? $"max {maxSeverity}" : null,
         guard.RaiseOnly ? "raise only" : null,
         guard.LowerOnly ? "lower only" : null,
     }.Where(b => b is not null));

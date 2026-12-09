@@ -1,9 +1,8 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -17,22 +16,10 @@ public sealed partial class AttentionService
             return [];
         var sessionIds = bound.Select(t => t.AgentSessionId!.Value).Distinct().ToArray();
         var taskIds = bound.Select(t => t.Id).ToArray();
-        var inputEvents = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => taskIds.Contains(e.AgentTaskId) && e.InputBody != null
-                && (e.Type == AgentTaskEventType.Refined || e.Type == AgentTaskEventType.Replied))
-            .Select(e => new { e.Id, e.AgentTaskId, e.AgentSessionId, e.Type })
-            .ToDictionaryAsync(e => e.Id, ct);
+        var inputEvents = await _store.LoadTaskInputEventsAsync(taskIds, ct);
         var inputKeys = inputEvents.Values
             .Select(e => AgentTaskInputService.ConversationKey(e.AgentTaskId, e.Id)).ToArray();
-        var rows = await _db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => sessionIds.Contains(m.AgentSessionId)
-                && m.Origin == QueuedMessageOrigin.Delegation
-                && ((m.ConversationKey != null && inputKeys.Contains(m.ConversationKey))
-                    || (m.ConversationKey == null && m.Body.Contains("REFINEMENT")
-                        && m.Body.Contains(".md"))))
-            .OrderBy(m => m.Sequence)
-            .Select(m => new TaskInputQueueRow(m.Id, m.AgentSessionId, m.Sequence, m.Body,
-                m.ConversationKey, m.RemoteSpillRelativePath)).ToListAsync(ct);
+        var rows = await _store.ListTaskInputQueueRowsAsync(sessionIds, inputKeys, ct);
         var inputs = new Dictionary<Guid, List<TaskInputUnreadableInput>>();
         foreach (var task in bound)
         {
@@ -65,7 +52,7 @@ public sealed partial class AttentionService
         // earliest complete delivered input with the existing matcher. LIKE is a necessary
         // subsequence filter, not a receipt: ANSI and whitespace normalization remove raw
         // characters, so a literal Contains(body) would silently lose complete prompts.
-        var transcripts = new Dictionary<Guid, List<TaskInputTranscript>>();
+        var transcripts = new Dictionary<Guid, List<AttentionTranscriptRow>>();
         var closedWeakSessions = new HashSet<Guid>();
         foreach (var group in inputs.Values.SelectMany(x => x).GroupBy(x => x.Row.AgentSessionId))
         {
@@ -78,21 +65,10 @@ public sealed partial class AttentionService
             if (strongInputs.Count > 0)
             {
                 var patterns = strongInputs.Select(x => TaskInputPromptPattern(x.Row.Body)).Distinct().ToArray();
-                // FirstOrDefault stays inside the range expression: PostgreSQL evaluates one
-                // scalar LIMIT 1 floor, with no separate candidate reader to drain on dispose.
+                // The store keeps the LIKE floor inside one statement (a scalar LIMIT 1 subquery).
                 // LIKE remains necessary evidence only. A partial candidate may precede the
                 // first complete receipt, so discard that prefix after applying the matcher.
-                var candidateFloor = _db.TranscriptEntries.AsNoTracking()
-                    .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt
-                        && t.Text != null && patterns.Any(pattern => EF.Functions.Like(t.Text, pattern, "!")))
-                    .OrderBy(t => t.Sequence)
-                    .Select(t => (long?)t.Sequence);
-                var entries = await _db.TranscriptEntries.AsNoTracking()
-                    .Where(t => t.AgentSessionId == sessionId && t.Sequence >= candidateFloor.FirstOrDefault()
-                        && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.AssistantText))
-                    .OrderBy(t => t.Sequence)
-                    .Select(t => new TaskInputTranscript(t.Sequence, t.Kind, t.Text, t.Timestamp ?? t.CreatedAt))
-                    .ToListAsync(ct);
+                var entries = await _store.ListStrongInputWindowAsync(sessionId, patterns, ct);
                 var firstPromptSequence = entries.FirstOrDefault(t => t.Kind == TranscriptKinds.UserPrompt
                     && t.Text is not null && strongInputs.Any(input =>
                         PromptSubmissionMatch.IsCompleteIn(input.Row.Body, t.Text)))?.Sequence;
@@ -125,10 +101,7 @@ public sealed partial class AttentionService
         // Any Delegation body can supersede an episode, including a canceled ordinary brief.
         // Retain that rule while fetching only bodies for sessions with complete input receipts.
         var relevantSessionIds = transcripts.Keys.ToArray();
-        var delegationBodies = await _db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => relevantSessionIds.Contains(m.AgentSessionId)
-                && m.Origin == QueuedMessageOrigin.Delegation)
-            .Select(m => new { m.AgentSessionId, m.Body }).ToListAsync(ct);
+        var delegationBodies = await _store.ListDelegationBodiesAsync(relevantSessionIds, ct);
         var items = new List<AttentionItemDto>();
         foreach (var task in bound)
         {
@@ -177,56 +150,32 @@ public sealed partial class AttentionService
         return items;
     }
 
-    private sealed record TaskInputQueueRow(Guid Id, Guid AgentSessionId, long Sequence,
-        string Body, string? ConversationKey, string? RemoteSpillRelativePath);
-    private sealed record TaskInputUnreadableInput(TaskInputQueueRow Row, string? Location, bool IsReply);
-    private sealed record TaskInputTranscript(long Sequence, string Kind, string? Text, DateTime At);
+    private sealed record TaskInputUnreadableInput(AttentionTaskInputQueueRow Row, string? Location, bool IsReply);
 
     // Two prompt headers decide a weak episode: the earliest non-null user prompt is the
     // receipt, and a second one supersedes it because the short body matches every prompt.
     // Assistant text is read only when that second prompt does not exist. A complaint for
     // one weak input does not stop the probe while another weak input is still unresolved.
-    private const int WeakArmPromptProbeRows = 2;
-    private const int WeakArmAssistantRowBound = 8;
-    private const int WeakArmPhraseProbeRows = 8;
-
-    private async Task<List<TaskInputTranscript>?> LoadWeakArmWindowAsync(
+    // The page sizes are IAttentionStore's WeakArm* constants.
+    private async Task<List<AttentionTranscriptRow>?> LoadWeakArmWindowAsync(
         Guid sessionId, IReadOnlyList<IReadOnlyList<TaskInputUnreadableInput>> taskLists, CancellationToken ct)
     {
-        var prompts = await _db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt && t.Text != null)
-            .OrderBy(t => t.Sequence)
-            .Select(t => new { t.Sequence, t.Kind, At = t.Timestamp ?? t.CreatedAt })
-            .Take(WeakArmPromptProbeRows)
-            .ToListAsync(ct);
+        var prompts = await _store.ListWeakArmPromptsAsync(sessionId, ct);
         if (prompts.Count != 1)
             return null;
 
-        var receipt = new TaskInputTranscript(prompts[0].Sequence, prompts[0].Kind, "", prompts[0].At);
-        var assistants = await _db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.AssistantText
-                && t.Sequence > receipt.Sequence)
-            .OrderBy(t => t.Sequence)
-            .Select(t => new TaskInputTranscript(t.Sequence, t.Kind, t.Text, t.Timestamp ?? t.CreatedAt))
-            .Take(WeakArmAssistantRowBound)
-            .ToListAsync(ct);
-        var rows = new List<TaskInputTranscript>(assistants.Count + 1) { receipt };
+        var receipt = new AttentionTranscriptRow(prompts[0].Sequence, prompts[0].Kind, "", prompts[0].At);
+        var assistants = await _store.ListWeakArmAssistantsAsync(sessionId, receipt, ct);
+        var rows = new List<AttentionTranscriptRow>(assistants.Count + 1) { receipt };
         rows.AddRange(assistants);
         // One resolved weak input does not settle the others. Stop only when every weak input
         // already has its complaint, or this window did not fill.
-        if (assistants.Count < WeakArmAssistantRowBound || EveryWeakInputResolved(rows, taskLists))
+        if (assistants.Count < IAttentionStore.WeakArmAssistantRowBound || EveryWeakInputResolved(rows, taskLists))
             return rows;
 
         var after = assistants[^1].Sequence;
         var phrases = TaskInputReadFailure.FailurePhrases;
-        var phraseRows = await _db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.AssistantText
-                && t.Sequence > after && t.Text != null
-                && phrases.Any(phrase => EF.Functions.ILike(t.Text, "%" + phrase + "%")))
-            .OrderBy(t => t.Sequence)
-            .Select(t => new TaskInputTranscript(t.Sequence, t.Kind, t.Text, t.Timestamp ?? t.CreatedAt))
-            .Take(WeakArmPhraseProbeRows)
-            .ToListAsync(ct);
+        var phraseRows = await _store.ListWeakArmPhraseRowsAsync(sessionId, after, phrases, ct);
         foreach (var candidate in phraseRows)
         {
             rows.Add(candidate);
@@ -234,20 +183,15 @@ public sealed partial class AttentionService
                 return rows;
         }
 
-        if (phraseRows.Count < WeakArmPhraseProbeRows)
+        if (phraseRows.Count < IAttentionStore.WeakArmPhraseProbeRows)
             return rows;
 
         // The phrase page is saturated with non-matches. A later true complaint can still exist.
-        return await _db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId && t.Sequence >= receipt.Sequence
-                && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.AssistantText))
-            .OrderBy(t => t.Sequence)
-            .Select(t => new TaskInputTranscript(t.Sequence, t.Kind, t.Text, t.Timestamp ?? t.CreatedAt))
-            .ToListAsync(ct);
+        return await _store.ListWeakArmFullWindowAsync(sessionId, receipt, ct);
     }
 
     private static bool EveryWeakInputResolved(
-        List<TaskInputTranscript> rows, IReadOnlyList<IReadOnlyList<TaskInputUnreadableInput>> taskLists)
+        List<AttentionTranscriptRow> rows, IReadOnlyList<IReadOnlyList<TaskInputUnreadableInput>> taskLists)
     {
         var sawWeak = false;
         var prompts = rows.Where(t => t.Kind == TranscriptKinds.UserPrompt && t.Text is not null).ToList();

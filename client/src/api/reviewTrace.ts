@@ -86,7 +86,9 @@ export async function getReviewRunOtlpTrace(runId: string, sessions: boolean, co
 export const reviewTraceKeys = {
   run: (runId: string, sessions: boolean) => ['reviewRun', runId, 'trace', sessions] as const,
   otlp: (runId: string, sessions: boolean, content: boolean) => ['reviewRun', runId, 'trace', 'otlp', sessions, content] as const,
-  execution: (runId: string, executionId: string, content: boolean) => ['reviewRun', runId, 'executionTrace', executionId, content] as const,
+  /** GitHub #199: `attempt` null is every retained attempt (the node panel); a number is one (the full-width page). */
+  execution: (runId: string, executionId: string, content: boolean, attempt: number | null = null) =>
+    ['reviewRun', runId, 'executionTrace', executionId, content, attempt ?? 'all'] as const,
 }
 
 /** GitHub #124: the external viewer's link for one trace, from the `Review:Trace:ViewerUrl` template. */

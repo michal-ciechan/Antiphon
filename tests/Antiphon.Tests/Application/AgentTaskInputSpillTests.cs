@@ -264,7 +264,7 @@ public sealed class AgentTaskInputSpillTests
         row.RemoteSpillBody = null;
         await db.SaveChangesAsync();
         await using var restartDb = f.Db();
-        var service = new AgentTaskInputService(restartDb);
+        var service = new AgentTaskInputService(new Antiphon.Server.Infrastructure.Data.AgentTaskInputStore(restartDb));
         var caller = new AgentTaskService.Caller(await restartDb.AgentTasks.SingleAsync(),
             f.SessionId, f.RunnerRoot);
         var read = await service.ReadAsync(f.TaskId, input.Id, caller, CancellationToken.None);

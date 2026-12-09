@@ -29,6 +29,78 @@ public sealed partial class LandGraphEvaluationTests
         }
     }
 
+    // CARD-2368 (Code 495f8416): the checkpoint tool passes RefAssembliesFolderName as a command-line global property on
+    // native Linux, so no tracked definition sets it. A tracked assignment, under any condition and with any value,
+    // falls under the unreviewed-property refusal and writes no approval manifest.
+    [Test]
+    [Arguments("compilation-references")]
+    [Arguments("refs")]
+    public async Task C2368_TrackedRefAssembliesFolderNameIsRefused(string folder)
+    {
+        const string targets = "Directory.Build.targets";
+        await using var repo = await AuditRepo.CreateAsync(new()
+        {
+            ["App/App.csproj"] = SdkProject(""),
+            [targets] = $"<Project><PropertyGroup><RefAssembliesFolderName>{folder}</RefAssembliesFolderName></PropertyGroup></Project>",
+        });
+        var manifest = repo.Full("precheck-manifest.txt");
+
+        var run = await RunPrecheckAsync(repo.Root, "-Update", manifest);
+
+        run.ExitCode.ShouldBe(1, run.Text);
+        File.Exists(manifest).ShouldBeFalse(run.Text);
+        run.Text.ShouldContain("definition file sets a property the audit does not allow");
+        run.Text.ShouldContain($"{targets} RefAssembliesFolderName");
+    }
+
+    // CARD-2368 (Review c6603400), kept as general hardening: the property walk is typed XML traversal and every pinned
+    // assignment is found wherever it sits. A PropertyGroup child or a property child whose name collides with an
+    // XmlNode member (ChildNodes, LocalName, InnerXml) must not hide a sibling or nested pinned value MSBuild still
+    // evaluates; nor may a different casing or a Choose/When/Otherwise group. No approval manifest is written for them.
+    [Test]
+    [Arguments("allowed", 0)]
+    [Arguments("allowed-casing", 0)]
+    [Arguments("childnodes", 1)]
+    [Arguments("localname", 1)]
+    [Arguments("innerxml", 1)]
+    [Arguments("casing", 1)]
+    [Arguments("choose-when", 1)]
+    [Arguments("choose-otherwise", 1)]
+    public async Task C2368_PinnedPropertyTraversalSeesEveryAssignment(string variant, int expectedExit)
+    {
+        const string targets = "Directory.Build.targets";
+        const string pinned = "<SatelliteResourceLanguages>en</SatelliteResourceLanguages>";
+        const string escaped = "<SatelliteResourceLanguages>fr</SatelliteResourceLanguages>";
+        var body = variant switch
+        {
+            "allowed" => $"<PropertyGroup><Nullable>enable</Nullable>{pinned}</PropertyGroup>",
+            "allowed-casing" => "<PropertyGroup><Nullable>enable</Nullable><satelliteresourcelanguages>en</satelliteresourcelanguages></PropertyGroup>",
+            "childnodes" => $"<PropertyGroup><ChildNodes>x</ChildNodes>{escaped}</PropertyGroup>",
+            "localname" => "<PropertyGroup><Nullable>enable</Nullable><SatelliteResourceLanguages>fr<LocalName>Nullable</LocalName></SatelliteResourceLanguages></PropertyGroup>",
+            "innerxml" => "<PropertyGroup><Nullable>enable</Nullable><SatelliteResourceLanguages>fr<InnerXml>en</InnerXml></SatelliteResourceLanguages></PropertyGroup>",
+            "casing" => "<PropertyGroup><Nullable>enable</Nullable><SATELLITERESOURCELANGUAGES>fr</SATELLITERESOURCELANGUAGES></PropertyGroup>",
+            "choose-when" => $"<Choose><When Condition=\"'$(Configuration)' == 'Debug'\"><PropertyGroup>{escaped}</PropertyGroup></When></Choose>",
+            "choose-otherwise" => $"<Choose><When Condition=\"false\" /><Otherwise><PropertyGroup><Nullable>enable</Nullable>{escaped}</PropertyGroup></Otherwise></Choose>",
+            _ => throw new ArgumentOutOfRangeException(nameof(variant), variant, null),
+        };
+        await using var repo = await AuditRepo.CreateAsync(new()
+        {
+            ["App/App.csproj"] = SdkProject(""),
+            [targets] = $"<Project>{body}</Project>",
+        });
+        var manifest = repo.Full("precheck-manifest.txt");
+
+        var run = await RunPrecheckAsync(repo.Root, "-Update", manifest);
+
+        run.ExitCode.ShouldBe(expectedExit, $"{variant}: {run.Text}");
+        File.Exists(manifest).ShouldBe(expectedExit == 0, $"{variant}: {run.Text}");
+        if (expectedExit != 0)
+        {
+            run.Text.ShouldContain("definition file sets a pinned property to a value the audit does not allow", customMessage: variant);
+            run.Text.ShouldContain($"{targets} SatelliteResourceLanguages", Case.Insensitive, variant);
+        }
+    }
+
     [Test]
     [Arguments("_SourceItemsToCopyToOutputDirectory")]
     [Arguments("_SourceItemsToCopyToOutputDirectoryAlways")]

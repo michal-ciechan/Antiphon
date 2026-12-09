@@ -19,7 +19,9 @@ public sealed record ReviewConventionViolation(string Rule, int Line, string Tit
 /// base. Without a resolved rule, the step still reports line-ending flips and removed final newlines. Findings
 /// carry check ids <c>file-conventions/&lt;rule&gt;</c>, one per file and rule, anchored to the first line that breaks it, and
 /// join collate as one more group (like the SARIF step). Runs before <c>simple-change</c>, so it runs on every path: a change
-/// with a convention finding is not simple and takes the normal review, which posts the finding.
+/// with a convention finding is not simple and takes the normal review, which posts the finding. GitHub #195: for an edited
+/// file, its own dominant style at the base wins over a config value it disagrees with (<see cref="WithFileStyle"/>); each
+/// rule has its own switch and Exclude globs, and Exclude globs skip whole files.
 /// </summary>
 public static class ReviewFileConventions
 {
@@ -65,12 +67,26 @@ public static class ReviewFileConventions
                 var used = indent.Value == "space" ? "tabs" : "spaces";
                 violations.Add(new(ReviewFileConventionsSettings.IndentStyleRule, wrong[0] + 1, $"Indentation uses {used}",
                     $"{Lines(wrong.Count)} added or changed by this PR indent with {used} (first at line {wrong[0] + 1}); " +
-                    $"the repository indents with {(indent.Value == "space" ? "spaces" : "tabs")} ({indent.Source})."));
+                    $"{Whose(indent.FileOwn)} indents with {(indent.Value == "space" ? "spaces" : "tabs")} ({indent.Source})."));
+            }
+        }
+
+        // GitHub #195: the opt-in indent-size rule (space indentation only).
+        if (standard.IndentSize is { } size && standard.IndentStyle?.Value != "tab")
+        {
+            var wrong = added.Where(i => WrongSize(head[i].Text, size.Value)).ToList();
+            if (wrong.Count > 0)
+            {
+                violations.Add(new(ReviewFileConventionsSettings.IndentSizeRule, wrong[0] + 1, $"Indentation is not a multiple of {size.Value} spaces",
+                    $"{Lines(wrong.Count)} added or changed by this PR indent by a number of spaces that is not a multiple of {size.Value} " +
+                    $"(first at line {wrong[0] + 1}: {Leading(head[wrong[0]].Text).Length}); {Whose(size.FileOwn)} indents by {size.Value} ({size.Source})."));
             }
         }
 
         return violations;
     }
+
+    private static string Whose(bool fileOwn) => fileOwn ? "the file" : "the repository";
 
     private static void LineEndings(IReadOnlyList<ReviewRawLine> head, IReadOnlyList<ReviewRawLine>? before, ReviewFileStandard standard,
         List<ReviewConventionViolation> violations)
@@ -90,7 +106,7 @@ public static class ReviewFileConventions
                 return;
 
             problems.Add($"{wrong.Count} of {terminated} lines end with {ReviewRawText.Name(ReviewRawText.Of(wrong[0].l.Terminator))} " +
-                $"where the repository standard is {eol.Value.ToUpperInvariant()} ({eol.Source})");
+                $"where {(eol.FileOwn ? "the file's" : "the repository")} standard is {eol.Value.ToUpperInvariant()} ({eol.Source})");
             line = wrong[0].i + 1;
         }
 
@@ -162,9 +178,22 @@ public static class ReviewFileConventions
     {
         if (text.Trim().Length == 0)
             return false;
-        var leading = text[..(text.Length - text.TrimStart(' ', '\t').Length)];
+        var leading = Leading(text);
         return style == "space" ? leading.Contains('\t') : leading.Length >= 2 && leading[0] == ' ' && !leading.Contains('\t');
     }
+
+    /// <summary>GitHub #195: a line indented with spaces only, by a width that is not a multiple of <paramref name="size"/>.</summary>
+    private static bool WrongSize(string text, int size)
+    {
+        if (text.Trim().Length == 0)
+            return false;
+        var leading = Leading(text);
+        return leading.Length > 0 && !leading.Contains('\t') && leading.Length % size != 0;
+    }
+
+    private static string Leading(string text) => text[..(text.Length - text.TrimStart(' ', '\t').Length)];
+
+    private static bool Untrimmed(string text) => text.Length > 0 && text[^1] is ' ' or '\t';
 
     /// <summary>
     /// The 1-based line to anchor a finding on: <paramref name="line"/> when it has text, else the nearest line before it with
@@ -311,6 +340,133 @@ public static class ReviewFileConventions
         return tabs + spaces == 0 ? null : tabs * 2 > tabs + spaces ? "tab" : spaces * 2 > tabs + spaces ? "space" : null;
     }
 
+    // ---- the file's own style (pure, GitHub #195)
+
+    /// <summary>
+    /// GitHub #195: <paramref name="standard"/> with each rule an edited file's own style at the base (<paramref name="baseText"/>)
+    /// disagrees with replaced by that style, when the style is dominant: at least <paramref name="threshold"/> of at least
+    /// <paramref name="minLines"/> lines (indented lines for indent style, space-indented lines for indent size, terminated lines
+    /// for line endings, non-empty lines for trailing whitespace; the base's last line for the final newline). The replaced
+    /// rule's source names the evidence and the value it overrides, and is marked <see cref="ReviewConventionRule{T}.FileOwn"/>.
+    /// A rule stays when the head follows it everywhere (the PR converted the file to the config's style), and a rule no
+    /// config or inference set is not created, so new files and files with no dominant style keep the config's standard.
+    /// <paramref name="endOfLine"/> false leaves line endings alone (LineEndingsSource <c>gitattributes</c> or <c>editorconfig</c>).
+    /// </summary>
+    public static ReviewFileStandard WithFileStyle(ReviewFileStandard standard, string baseText, string headText, double threshold, int minLines,
+        bool endOfLine = true)
+    {
+        if (standard.Binary)
+            return standard;
+        var before = ReviewRawText.Split(baseText);
+        var head = ReviewRawText.Split(headText);
+        if (before.Count == 0 || head.Count == 0)
+            return standard;
+        var result = standard;
+
+        if (standard.IndentStyle is { } indent && IndentStyleAt(before) is (var style, var styleCount, var indented)
+            && Dominant(styleCount, indented) && style != indent.Value && head.Any(l => WrongIndent(l.Text, indent.Value)))
+            result = result with { IndentStyle = Own(style, $"{styleCount} of {indented} indented lines at base", indent.Source) };
+
+        if (standard.IndentSize is { } size && result.IndentStyle?.Value != "tab" && IndentSizeAt(before, threshold) is (var width, var widthCount, var spaced)
+            && Dominant(widthCount, spaced) && width % size.Value != 0 && head.Any(l => WrongSize(l.Text, size.Value)))
+            result = result with { IndentSize = Own(width, $"{widthCount} of {spaced} space-indented lines at base indent by multiples of {width}", size.Source) };
+
+        if (endOfLine && standard.EndOfLine is { } eol && ReviewRawText.Terminator(eol.Value) is { } wanted)
+        {
+            var terminated = before.Where(l => l.Terminator.Length > 0).ToList();
+            var top = terminated.GroupBy(l => l.Terminator, StringComparer.Ordinal).OrderByDescending(g => g.Count()).FirstOrDefault();
+            if (top is not null && Dominant(top.Count(), terminated.Count) && top.Key != wanted
+                && head.Any(l => l.Terminator.Length > 0 && l.Terminator != wanted))
+            {
+                var name = ReviewRawText.Name(ReviewRawText.Of(top.Key));
+                result = result with
+                {
+                    EndOfLine = Own(name.ToLowerInvariant(), $"{top.Count()} of {terminated.Count} lines at base end with {name}", eol.Source),
+                    EndOfLineIsWorkingTree = false,
+                };
+            }
+        }
+
+        if (standard.FinalNewline is { } final)
+        {
+            var baseEnds = before[^1].Terminator.Length > 0;
+            if (baseEnds != final.Value && (head[^1].Terminator.Length > 0) != final.Value)
+                result = result with { FinalNewline = Own(baseEnds, baseEnds ? "the base ends with a newline" : "the base does not end with a newline", final.Source) };
+        }
+
+        if (standard.TrimTrailingWhitespace is { Value: true } trim)
+        {
+            var nonEmpty = before.Count(l => l.Text.Length > 0);
+            var untrimmed = before.Count(l => Untrimmed(l.Text));
+            if (Dominant(untrimmed, nonEmpty) && head.Any(l => Untrimmed(l.Text)))
+                result = result with { TrimTrailingWhitespace = Own(false, $"{untrimmed} of {nonEmpty} non-empty lines at base end with spaces or tabs", trim.Source) };
+        }
+
+        return result;
+
+        bool Dominant(int count, int of) => of >= minLines && of > 0 && (double)count / of >= threshold - 1e-9;
+
+        static ReviewConventionRule<T> Own<T>(T value, string evidence, string overrides) =>
+            new(value, $"file's own style, {evidence}; overrides {overrides}") { FileOwn = true };
+    }
+
+    /// <summary>GitHub #195: each rule of <paramref name="standard"/> that is the file's own style, with its value and source, for the node summary.</summary>
+    public static IEnumerable<(string Rule, string Text)> FileOwnRules(ReviewFileStandard standard)
+    {
+        if (standard.EndOfLine is { FileOwn: true } eol)
+            yield return (ReviewFileConventionsSettings.LineEndingsRule, $"{eol.Value.ToUpperInvariant()} ({eol.Source})");
+        if (standard.FinalNewline is { FileOwn: true } final)
+            yield return (ReviewFileConventionsSettings.FinalNewlineRule, $"{(final.Value ? "a final newline" : "no final newline")} ({final.Source})");
+        if (standard.TrimTrailingWhitespace is { FileOwn: true } trim)
+            yield return (ReviewFileConventionsSettings.TrailingWhitespaceRule, $"not trimmed ({trim.Source})");
+        if (standard.IndentStyle is { FileOwn: true } indent)
+            yield return (ReviewFileConventionsSettings.IndentStyleRule, $"{(indent.Value == "tab" ? "tabs" : "spaces")} ({indent.Source})");
+        if (standard.IndentSize is { FileOwn: true } size)
+            yield return (ReviewFileConventionsSettings.IndentSizeRule, $"{size.Value} spaces ({size.Source})");
+    }
+
+    /// <summary>
+    /// GitHub #195: the indentation most of a file's indented lines use (<c>tab</c> when the indentation starts with a tab,
+    /// <c>space</c> for two or more spaces and no tab), its count, and the indented lines (spaces then a tab count as neither).
+    /// </summary>
+    private static (string Style, int Count, int Of)? IndentStyleAt(IReadOnlyList<ReviewRawLine> lines)
+    {
+        int tabs = 0, spaces = 0, of = 0;
+        foreach (var line in lines.Where(l => l.Text.Trim().Length > 0))
+        {
+            var leading = Leading(line.Text);
+            if (leading.Length == 0 || leading == " ")
+                continue;
+            of++;
+            if (leading[0] == '\t')
+                tabs++;
+            else if (!leading.Contains('\t'))
+                spaces++;
+        }
+
+        return of == 0 ? null : tabs >= spaces ? ("tab", tabs, of) : ("space", spaces, of);
+    }
+
+    /// <summary>
+    /// GitHub #195: the widest indentation step (8, 4, 3 or 2 spaces, used at least once as a whole level) that at least
+    /// <paramref name="threshold"/> of a file's space-indented lines are a multiple of, its count and the space-indented lines.
+    /// </summary>
+    private static (int Width, int Count, int Of)? IndentSizeAt(IReadOnlyList<ReviewRawLine> lines, double threshold)
+    {
+        var widths = lines.Where(l => l.Text.Trim().Length > 0).Select(l => Leading(l.Text)).Where(w => w.Length > 0 && !w.Contains('\t'))
+            .Select(w => w.Length).ToList();
+        if (widths.Count == 0)
+            return null;
+        foreach (var width in (int[])[8, 4, 3, 2])
+        {
+            var count = widths.Count(w => w % width == 0);
+            if (widths.Contains(width) && (double)count / widths.Count >= threshold - 1e-9)
+                return (width, count, widths.Count);
+        }
+
+        return null;
+    }
+
     // ---- the step
 
     /// <summary>
@@ -332,8 +488,19 @@ public static class ReviewFileConventions
         var findings = new List<AbfFinding>();
         var checkedFiles = 0;
         var skipped = 0;
+        var excluded = new SortedSet<string>(StringComparer.Ordinal);
+        var excludedFiles = 0;
+        var fileOwn = new List<string>();
         foreach (var file in changed.Take(settings.MaxFiles))
         {
+            // GitHub #195: Exclude globs skip a file before any read.
+            if (Matching(settings.Exclude, file.Path) is { } glob)
+            {
+                excludedFiles++;
+                excluded.Add(glob);
+                continue;
+            }
+
             var head = await reader.ReadAsync(range.HeadSha, file.Path, ct);
             if (!IsReviewableText(head, settings.MaxFileChars))
             {
@@ -353,11 +520,25 @@ public static class ReviewFileConventions
 
             var baseline = IsReviewableText(before, settings.MaxFileChars) ? before : null;
             checkedFiles++;
+            if (!settings.RuleOn(ReviewFileConventionsSettings.IndentSizeRule))
+                standard = standard with { IndentSize = null };
+
+            // GitHub #195: an edited file's own dominant style at the base wins over a config value it disagrees with.
+            if (settings.PreferExistingFileStyle && baseline is not null)
+            {
+                standard = WithFileStyle(standard, baseline, head, settings.FileStyleThreshold, settings.FileStyleMinLines,
+                    endOfLine: lineEndings is ReviewFileConventionsSettings.AutoLineEndings or ReviewFileConventionsSettings.BlobsLineEndings);
+                fileOwn.AddRange(FileOwnRules(standard).Where(r => Applies(settings, r.Rule, file.Path)).Select(r => $"{file.Path} {r.Rule}: {r.Text}"));
+            }
+
             var lines = ReviewRawText.Split(head);
             foreach (var violation in Evaluate(baseline, head, standard))
             {
                 // GitHub #186: LineEndingsSource off turns off the line-endings rule alone, flips included.
                 if (lineEndings == ReviewFileConventionsSettings.OffLineEndings && violation.Rule == ReviewFileConventionsSettings.LineEndingsRule)
+                    continue;
+                // GitHub #195: Rules:<rule>:Enabled false, or one of its Exclude globs, turns that rule alone off.
+                if (!Applies(settings, violation.Rule, file.Path))
                     continue;
                 if (AnchorLine(lines, violation.Line) is not { } line)
                     continue;
@@ -374,12 +555,20 @@ public static class ReviewFileConventions
                 + string.Join(", ", findings.GroupBy(f => f.Check[CheckPrefix.Length..], StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}"));
         if (skipped > 0)
             summary += $"; {skipped} skipped (unreadable, binary or over {settings.MaxFileChars} characters)";
+        if (excludedFiles > 0)
+            summary += $"; {excludedFiles} excluded by Exclude ({string.Join(", ", excluded)})";
         if (changed.Count > settings.MaxFiles)
             summary += $"; {changed.Count - settings.MaxFiles} over the cap of {settings.MaxFiles} files not checked";
         if (reader.Declared.Count > 0)
             summary += "\nDeclared by: " + string.Join(", ", reader.Declared.Order(StringComparer.Ordinal));
         if (lineEndings != ReviewFileConventionsSettings.AutoLineEndings)
             summary += $"\nLine endings from: {lineEndings} (Review:Policy:FileConventions:LineEndingsSource)";
+        var off = ReviewFileConventionsSettings.RuleNames.Where(r => r != ReviewFileConventionsSettings.IndentSizeRule && !settings.RuleOn(r)).ToList();
+        if (off.Count > 0)
+            summary += $"\nRules off: {string.Join(", ", off)} (Review:Policy:FileConventions:Rules)";
+        if (fileOwn.Count > 0)
+            summary += "\nFile's own style over the config (PreferExistingFileStyle): " + string.Join("; ", fileOwn.Take(MaxFileOwnInSummary))
+                + (fileOwn.Count > MaxFileOwnInSummary ? $"; and {fileOwn.Count - MaxFileOwnInSummary} more" : "");
 
         // GitHub #186: an EditorConfig end_of_line the stored files disagree with is one repository note on the step (the
         // executor adds walk warnings to the step summary), never a finding per file.
@@ -390,8 +579,18 @@ public static class ReviewFileConventions
         static ReviewerOutput Empty(string why) => new([], [], why, []);
     }
 
+    private const int MaxFileOwnInSummary = 10;
+
     private static bool IsReviewableText([NotNullWhen(true)] string? text, int maxFileChars) =>
         text is not null && text.Length <= maxFileChars && !text.Contains('\0');
+
+    /// <summary>GitHub #195: whether <paramref name="rule"/> checks <paramref name="path"/>: it is on and none of its <c>Exclude</c> globs match.</summary>
+    private static bool Applies(ReviewFileConventionsSettings settings, string rule, string path) =>
+        settings.RuleOn(rule) && Matching(settings.RuleExclude(rule), path) is null;
+
+    /// <summary>GitHub #195: the first of <paramref name="globs"/> (EditorConfig syntax, against the repository path) that matches <paramref name="path"/>.</summary>
+    private static string? Matching(IEnumerable<string>? globs, string path) =>
+        globs?.FirstOrDefault(g => !string.IsNullOrWhiteSpace(g) && ReviewFileConventionSources.GlobMatches(g, path, braces: true));
 
     private static string Lines(int count) => count == 1 ? "1 line" : $"{count} lines";
 

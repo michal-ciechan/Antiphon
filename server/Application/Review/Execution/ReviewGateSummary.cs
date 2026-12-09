@@ -5,7 +5,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -19,7 +18,14 @@ public sealed record GateFixedFinding(string Key, string? Commit);
 /// who it waits on and where the gate is (<see cref="Url"/>, the run page, null without a public base URL).
 /// </summary>
 public sealed record GateSummaryFacts(int Round, int Iteration, ReviewGateKind Kind, IReadOnlyList<string> Reasons, string? Team, string? Url,
-    IReadOnlyList<string> OpenKeys, IReadOnlyList<GateFixedFinding> Fixed, string Title = "", string Subject = "");
+    IReadOnlyList<string> OpenKeys, IReadOnlyList<GateFixedFinding> Fixed, string Title = "", string Subject = "")
+{
+    /// <summary>GitHub #200: every still-open finding from earlier rounds, with its fix verdict; those that block are in <see cref="OpenKeys"/> too.</summary>
+    public IReadOnlyList<ReviewCarriedFinding> Carried { get; init; } = [];
+
+    /// <summary>GitHub #202: links the check ids the reasons name to their detail pages; null (plain text) without a public base URL.</summary>
+    public ReviewCheckLinks? Checks { get; init; }
+}
 
 /// <summary>
 /// GitHub #135: the PR side of a gate that waits for a person. When the gate opens, a round summary is posted as a PR
@@ -36,14 +42,24 @@ internal static partial class ReviewGateSummary
 
     private const string Heading = "**Antiphon review**";
 
-    /// <summary>The round's outcome: <c>no open findings (F1 fixed in `abc1234`)</c> or <c>2 open findings above the bar (F3, F4)</c>.</summary>
+    /// <summary>
+    /// The round's outcome: <c>no open findings (F1 fixed in `abc1234`)</c> or <c>2 open findings above the bar (F3, F4)</c>. GitHub #200:
+    /// every still-open finding from earlier rounds follows with its fix verdict (<c>; carried from round 1: F5 major, fix not
+    /// verified (p=0.60)</c>), and with any carried finding "no open findings" says "above the bar".
+    /// </summary>
     public static string Outcome(GateSummaryFacts facts)
     {
         var fixedList = string.Join(", ", facts.Fixed.Select(f => Sha(f.Commit) is { } sha ? $"{Key(f.Key)} fixed in \x60{sha}\x60" : $"{Key(f.Key)} fixed"));
+        // Server-written text only: Antiphon's own keys (external findings are never carried), severities, verdicts and numbers
+        // (GitHub #66: not the summary-only verdict detail, which names titles and paths; the round's review summary carries it).
+        var carried = ReviewCarriedFindings.Describe(facts.Carried?.Select(c => c with { Detail = null }).ToList()) is { } text ? $"; {text}" : "";
         if (facts.OpenKeys.Count == 0)
-            return facts.Fixed.Count == 0 ? "no open findings" : $"no open findings ({fixedList})";
+        {
+            var none = carried.Length == 0 ? "no open findings" : "no open findings above the bar";
+            return (facts.Fixed.Count == 0 ? none : $"{none} ({fixedList})") + carried;
+        }
         var open = facts.OpenKeys.Count == 1 ? "1 open finding above the bar" : $"{facts.OpenKeys.Count} open findings above the bar";
-        return $"{open} ({string.Join(", ", facts.OpenKeys.Select(Key))})" + (facts.Fixed.Count == 0 ? "" : $"; {fixedList}");
+        return $"{open} ({string.Join(", ", facts.OpenKeys.Select(Key))})" + (facts.Fixed.Count == 0 ? "" : $"; {fixedList}") + carried;
     }
 
     /// <summary>
@@ -58,7 +74,7 @@ internal static partial class ReviewGateSummary
             .Append(" (iteration ").Append(facts.Iteration.ToString(CultureInfo.InvariantCulture)).Append("): ")
             .Append(Outcome(facts)).Append(".\n\n")
             .Append(facts.Kind == ReviewGateKind.ApprovalGate ? "A human approval is still required because:" : "A human review is needed because:")
-            .Append('\n').Append(Reasons(facts.Reasons)).Append("\n\n")
+            .Append('\n').Append(Reasons(facts.Reasons, facts.Checks)).Append("\n\n")
             .Append("Waiting on ").Append(TeamMention(facts.Team) ?? "a person from the owning team").Append('.');
         if (GateLink(facts.Url) is { Length: > 0 } link)
             text.Append(' ').Append(link);
@@ -92,7 +108,7 @@ internal static partial class ReviewGateSummary
             "gate.kind" => KindLabel(facts.Kind),
             "gate.team" => TeamMention(facts.Team) ?? "",
             "gate.link" => GateLink(facts.Url),
-            "gate.reasons" => Reasons(facts.Reasons),
+            "gate.reasons" => Reasons(facts.Reasons, facts.Checks),
             "defaultBody" => body.TrimEnd(),
             _ => throw new InvalidOperationException("Unrecognised gate summary slot."),
         };
@@ -228,24 +244,39 @@ internal static partial class ReviewGateSummary
     /// <summary>The gate link: the run page, where the open gate is decided; empty without a public base URL.</summary>
     public static string GateLink(string? url) => url is null ? "" : $"[Open the gate in Antiphon](<{url}>)";
 
-    /// <summary>The reasons as a Markdown list, each reason as literal text.</summary>
-    public static string Reasons(IReadOnlyList<string> reasons) => reasons.Count == 0
-        ? "- the workflow routes here"
-        : string.Join("\n", reasons.Select(r => "- " + ReviewSummaryRenderer.Literal(r)));
+    /// <summary>
+    /// The reasons as a Markdown list, each reason as literal text. GitHub #202: with <paramref name="checks"/>, a check a reason names is a
+    /// link to its detail page, titled at its first mention.
+    /// </summary>
+    public static string Reasons(IReadOnlyList<string> reasons, ReviewCheckLinks? checks = null)
+    {
+        if (reasons.Count == 0)
+            return "- the workflow routes here";
+        var mentions = checks?.Body();
+        return string.Join("\n", reasons.Select(r => "- " + (mentions is null ? ReviewSummaryRenderer.Literal(r) : mentions.Reason(r))));
+    }
 
-    /// <summary>The facts of the walk's gate: open findings above this round's bar, the fix check's fixed findings, the run link.</summary>
+    /// <summary>
+    /// The facts of the walk's gate: open findings that block (the route's rule, GitHub #200: carried findings by their own round's
+    /// bar), every still-open finding from earlier rounds with its fix verdict, the fix check's fixed findings, the run link.
+    /// </summary>
     public static async Task<GateSummaryFacts> FactsAsync(ReviewWalk walk, ReviewGateKind kind, IReadOnlyList<string> reasons, string? team,
         CancellationToken ct)
     {
         var run = walk.Run;
         var policy = walk.Policy.ForRepo(run.Subject.Repo).Policy;
-        var findings = await walk.Db.ReviewFindings.Where(f => f.RunId == run.Id).ToListAsync(ct);
+        var findings = await walk.Store.TrackedFindingsAsync(run, ct);
         var open = findings.Where(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)).OrderBy(f => f.CreatedAt).Select(f => f.Key).ToList();
-        var fixedFindings = ReviewFixVerifySteps.Report(walk)?.Verdicts.Where(v => v.Verdict == FixVerifyVerdicts.Fixed)
+        var report = ReviewFixVerifySteps.Report(walk);
+        var fixedFindings = report?.Verdicts.Where(v => v.Verdict == FixVerifyVerdicts.Fixed)
             .Select(v => new GateFixedFinding(v.Key, v.Commit)).ToList() ?? [];
         var url = ReviewRunUrl.Create(walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, run.Id);
         var subject = run.Subject.PrNumber is { } number ? $"{run.Subject.Repo} #{number}" : run.Subject.Repo;
-        return new GateSummaryFacts(run.Round, walk.Iteration.Iteration, kind, reasons, team, url, open, fixedFindings, run.Subject.Title, subject);
+        return new GateSummaryFacts(run.Round, walk.Iteration.Iteration, kind, reasons, team, url, open, fixedFindings, run.Subject.Title, subject)
+        {
+            Carried = ReviewCarriedFindings.Of(findings, run.Round, policy, report),
+            Checks = walk.CheckLinks(),
+        };
     }
 
     /// <summary>

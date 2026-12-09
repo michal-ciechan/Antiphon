@@ -85,6 +85,22 @@ public sealed class ReviewFindingPlacementViewTests
         ReviewFindingPlacementView.Describe(Finding(ReviewPlacementNames.Summary), Policy).Reason.ShouldContain("its line is not in the diff");
     }
 
+    /// <summary>GitHub #193: with WorthDemotedInline, an in-diff finding the worth rule demoted is inline, and the run page says it is advice.</summary>
+    [Test]
+    public void An_inline_finding_posted_as_advice_says_why()
+    {
+        var advice = new ReviewPolicySettings { Post = Policy.Post, WorthDemotedInline = true };
+        var low = new ReviewVerification(0.9, 0.4, null, null);
+        ReviewFindingPlacementView.Describe(Finding(ReviewPlacementNames.Inline, ReviewSeverity.Minor), advice, low).Reason.ShouldBe(
+            "Cleared round 1's bar (minor at least nit, reviewer's confidence 0.80 at least 0.50); its line is in the diff."
+            + " Posted as advice: the verifier rated it worth 0.40, below 0.50 (WorthDemotedInline).");
+
+        ReviewFindingPlacementView.Describe(Finding(ReviewPlacementNames.Inline, ReviewSeverity.Minor), Policy, low).Reason
+            .ShouldNotContain("advice", Case.Insensitive, "the switch is off by default");
+        ReviewFindingPlacementView.Describe(Finding(ReviewPlacementNames.Inline), advice, low).Reason
+            .ShouldNotContain("advice", Case.Insensitive, "a major is never demoted by worth");
+    }
+
     [Test]
     public void Unplaced_imported_dry_run_and_legacy_findings_are_named()
     {

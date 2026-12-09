@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -394,7 +395,7 @@ public sealed class WorktreeDefaultCallerTests
 
             var scope = harness.Scope.ServiceProvider;
             var delegated = await new AgentChannelService(
-                    scope.GetRequiredService<AppDbContext>(),
+                    new AgentChannelStore(scope.GetRequiredService<AppDbContext>()),
                     scope.GetRequiredService<AgentSessionRuntime>(),
                     harness.CardService,
                     harness.EventBus,
@@ -738,12 +739,16 @@ public sealed class WorktreeDefaultCallerTests
             services.AddApiErrorRecoveryPersistence();
             services.AddSingleton<ApiErrorRecoveryService>();
             services.AddSingleton<CapacityRecoveryService>();
+            services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
             services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
             services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper());
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddScoped<AgentTaskService>();
             services.AddScoped<AgentReviewCheckpointService>();
+            services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<AgentFilesService>();
+            services.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
             services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
             services.AddDelegationWorktreeGraph(new GitSettings
             {

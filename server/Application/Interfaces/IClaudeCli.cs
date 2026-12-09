@@ -61,6 +61,20 @@ public sealed record ClaudeCliRequest(string Prompt, string Model, IReadOnlyList
     public decimal? MaxBudgetUsd { get; init; }
 
     /// <summary>
+    /// GitHub #162 follow-up: a file whose text Claude Code appends to its system prompt (<c>--append-system-prompt-file</c>), so the
+    /// reviewers' shared prefix is its own cached block ahead of the user message; null sends no flag. Claude Code only: the caller
+    /// keeps the whole prompt on stdin for other profiles.
+    /// </summary>
+    public string? AppendSystemPromptFile { get; init; }
+
+    /// <summary>
+    /// GitHub #162 follow-up: request headers Claude Code adds to its model calls, through <c>ANTHROPIC_CUSTOM_HEADERS</c> (one
+    /// <c>Name: Value</c> line each, after any value the environment or the credential profile already sets; a header named there is
+    /// kept). Used for the cache affinity key a load-balancing gateway routes on. Null or empty: the environment as before.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? CustomHeaders { get; init; }
+
+    /// <summary>
     /// GitHub #164: the caller's per-call cap. Cancelling it kills the process tree the way the timeout does, and the call ends with
     /// <see cref="ClaudeCliFailureKind.Capped"/> (its output so far still goes to <see cref="CaptureOutput"/>).
     /// </summary>

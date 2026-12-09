@@ -18,6 +18,7 @@ public static class OperatorEndpoints
     public const string SessionsPath = "/api/operator/dashboard-sessions";
     public const string LoginPath = "/api/operator/dashboard-login";
     public const string ShutdownPath = "/api/operator/shutdown";
+    public const string RecoverAlwaysOnPath = "/api/operator/always-on/recover";
 
     public static void MapOperatorEndpoints(this WebApplication app)
     {
@@ -55,6 +56,21 @@ public static class OperatorEndpoints
             return Results.Json(
                 new OperatorShutdownDto(true, Environment.ProcessId, drainSeconds, starting),
                 statusCode: StatusCodes.Status202Accepted);
+        }).WithTags("Operator");
+
+        // GitHub #188: resume every AlwaysOn Herdr seat with its prior session after an outage, hold the ones whose native
+        // history is missing, and report per seat what was done. Operator-only (no BYOA scope: /api/operator/** is denied).
+        app.MapPost(RecoverAlwaysOnPath, async (
+            HttpContext http,
+            AlwaysOnRecoveryRequest? body,
+            AlwaysOnSeatRecoveryService recovery,
+            IOptions<PhoneHomeRunnerSettings> settings,
+            CancellationToken ct) =>
+        {
+            OperatorCredential.Require(
+                http, settings.Value,
+                "Recovering AlwaysOn seats requires the operator token (scripts/antiphon recover-always-on sends it).");
+            return Results.Ok(await recovery.RecoverAsync(body ?? new AlwaysOnRecoveryRequest(), ct));
         }).WithTags("Operator");
 
         app.MapGet(LoginPath, (HttpContext http, OperatorDashboardSessions sessions) =>

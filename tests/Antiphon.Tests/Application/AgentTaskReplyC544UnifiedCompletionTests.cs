@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
@@ -58,7 +59,7 @@ public partial class AgentTaskReplyIntegrationTests
         var receipt = await AssertParentReceivedNoteAsync(seeded.Parent, seeded.Task, report);
         receipt.Note.SourceLandNotificationId.ShouldBe(notification.Id);
         receipt.Prompt.Text.ShouldContain("git=committed:");
-        (await AgentTaskCheckService.HasCompletionNoteAsync(verify, seeded.Parent, task.RootTaskId, CancellationToken.None))
+        (await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(verify), seeded.Parent, task.RootTaskId, CancellationToken.None))
             .ShouldBeTrue();
     }
 }

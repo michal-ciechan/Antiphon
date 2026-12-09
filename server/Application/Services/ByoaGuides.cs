@@ -108,6 +108,7 @@ public static class ByoaGuides
             |---|---|---|
             | The run as one trace: format=otlp (default) or jsonl; sessions=true adds reviewer session transcripts; content=true adds their redacted text | `GET {{BASE_URL}}/api/review-runs/{id}/trace?format=otlp&sessions=true&content=true` | reviews.read |
             | One execution's attempts and transcripts as a trace (format, attempt, part, content) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/trace?attempt=1&content=true` | reviews.read |
+            | Link to hand a person: one execution's transcript full width in the browser (a web page, not an API; attempt picks one attempt, content=true opens with content shown; the person signs in and needs read access to the run; each model-call record's `transcriptUrl` is the same page) | `{{BASE_URL}}/reviews/{id}/executions/{executionId}/transcript?attempt=1&content=true` | reviews.read |
             | An execution's retained transcripts, by part and attempt (filter: taskId) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/transcripts` | reviews.read |
             | One transcript's events, 50 a page (attempt required; offset, taskId) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/transcripts/{part}?attempt=1&offset=0` | reviews.read |
             | An execution's raw artifact parts: pack, model-call input and output per attempt, transcripts | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/artifacts` | reviews.read |
@@ -131,6 +132,7 @@ public static class ByoaGuides
             | The configuration a run of a repo would get now (repo, baseSha, changedPaths, team, facets, candidate bundles), without running | `POST {{BASE_URL}}/api/review-config/preview` | reviews.read |
             | What differs between two runs, two previews, or a run and a preview (`{ "left": { "runId": "..." }, "right": { "preview": { ... } } }`) | `POST {{BASE_URL}}/api/review-config/diff` | reviews.read |
             | The run's effective policy alone, each value with its source layer | `GET {{BASE_URL}}/api/review-runs/{id}/policy` | reviews.read |
+            | Resolve a check id (`DATA_CHECK` in a PR comment or a gate reason): title, category, severity, requiresHuman, triggers, model, source layer with its file and commit or content hash, full text, recent runs and finding and dismissal rates; `runId` adds why that run selected it and its result (pass, finding, n/a). The page for a person is `{{BASE_URL}}/review-checks/{id}?run={runId}` | `GET {{BASE_URL}}/api/review-checks/{id}?runId=...` | reviews.read |
 
             ## Final prompts and change by prompt
 
@@ -168,6 +170,10 @@ public static class ByoaGuides
             to close. What it would have posted is `dryRunWrites` in `GET {{BASE_URL}}/api/review-runs/{id}` (reviews.read).
             Publishing it posts to the code host, so it is under "Change things". More: "Dry runs (review without posting)"
             in docs/features/012-review-engine/getting-started.md in the repository.
+
+            A PR head that already has a run (open, finished with a posted outcome, or for a dry run any earlier dry run)
+            answers 409 `review_run_exists_for_head` naming it (`existingRunId`, `existingOutcome`). Read that run first; send
+            `"newRun": true` only when a second run on the same head is really wanted.
 
             ## Change things
 
@@ -241,6 +247,16 @@ public static class ByoaGuides
             | Accept or reject a proposal | `POST {{BASE_URL}}/api/cards/{id}/proposals/{proposalId}/accept` (or `/reject`) | cards.write |
             | Publish a page for people (schema, markdown, HTML) | `POST {{BASE_URL}}/api/cards/{id}/agent-pages` | cards.write |
             | Your inbox | `GET {{BASE_URL}}/api/inbox` | cards.read |
+            | Your asks (review gates and questions waiting on you; GitHub #183) | `GET {{BASE_URL}}/api/asks` | cards.read |
+            | One ask with its thread | `GET {{BASE_URL}}/api/asks/{id}` | cards.read |
+            | Act on an ask (`{"text":"/accept"}`, `/reject <reason>`, `/explain`, `/help`, or a question) | `POST {{BASE_URL}}/api/asks/{id}/act` | cards.write (a review gate's also reviews.approve) |
+            | Answer a prompt into an ask's thread (an agent) | `POST {{BASE_URL}}/api/asks/{id}/reply` | cards.write |
+            | Ask people a question (an agent) | `POST {{BASE_URL}}/api/asks` | cards.write |
+            | Your linked chat accounts (Slack, Telegram) | `GET {{BASE_URL}}/api/asks/links` | cards.read |
+            | Pause or resume asks to a linked chat account (`{"enabled":false}`) | `PUT {{BASE_URL}}/api/asks/links/{id}` | cards.write |
+            | Revoke a linked chat account (making a link code takes a signed-in person, not a key) | `DELETE {{BASE_URL}}/api/asks/links/{id}` | cards.write |
+            | Your ask preferences (findings on your pull requests sent to you) | `GET {{BASE_URL}}/api/asks/preferences` | cards.read |
+            | Opt out of findings sent to you as asks (`{"findingAsks":false}`), choose how they arrive (`{"findingDelivery":"digest","findingMaxPerRound":5,"findingMinSeverity":"Major"}`), or set quiet hours and digests (`{"quietHours":"22:00-07:00","timeZone":"Europe/London","digestMinutes":60}`) | `PUT {{BASE_URL}}/api/asks/preferences` | cards.write |
 
             ## Agents
 
@@ -270,8 +286,9 @@ public static class ByoaGuides
             | Action | Request | Scope |
             |---|---|---|
             | List eval suites | `GET {{BASE_URL}}/api/review-evals/suites` | experiments.read |
-            | One eval run, optionally against a baseline | `GET {{BASE_URL}}/api/review-evals/runs/{evalId}?baseline=<evalId>` | experiments.read |
-            | Start an eval run | `POST {{BASE_URL}}/api/review-evals/runs` | experiments.run |
+            | Check a suite's case files without running it (parse and field errors, ignored fields) | `GET {{BASE_URL}}/api/review-evals/suites/{suite}/validate` | experiments.read |
+            | One eval run, optionally against a baseline (scored against the cases as it started; `expectations=current` re-scores against the files now) | `GET {{BASE_URL}}/api/review-evals/runs/{evalId}?baseline=<evalId>&expectations=current` | experiments.read |
+            | Start an eval run (the whole suite, or `cases: [names]` with optional `caseRepeats`) | `POST {{BASE_URL}}/api/review-evals/runs` | experiments.run |
             | Import cases into a suite | `POST {{BASE_URL}}/api/review-evals/suites/{suite}/import` | experiments.write |
             | List evals by suite and variant | `GET {{BASE_URL}}/api/review-evals/runs?suite=&variant=` | experiments.read |
             | Compare evals, variants by case | `GET {{BASE_URL}}/api/review-evals/compare?evals=a,b,c` | experiments.read |

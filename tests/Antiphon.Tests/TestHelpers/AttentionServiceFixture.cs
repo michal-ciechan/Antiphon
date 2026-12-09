@@ -30,10 +30,13 @@ internal static class AttentionServiceFixture
         TimeProvider? timeProvider = null,
         AppDbContext? db = null,
         ILogger<AttentionService>? logger = null,
-        DelegationSettings? delegation = null) =>
-        new(db ?? new AppDbContext(TestDbFixture.CreateDbContextOptions()), runner, Options.Create(new SupervisionSettings()),
-            Options.Create(delegation ?? new DelegationSettings()), timeProvider ?? TimeProvider.System,
-            logger ?? NullLogger<AttentionService>.Instance,
-            workspaceProgress: workspaceProgress,
-            cardTransitions: Options.Create(new CardWorkTransitionSettings { StaleAfterDays = staleAfterDays }));
+        DelegationSettings? delegation = null)
+    {
+        var context = db ?? new AppDbContext(TestDbFixture.CreateDbContextOptions());
+        return new(context, new AttentionStore(context), runner, Options.Create(new SupervisionSettings()),
+                Options.Create(delegation ?? new DelegationSettings()), timeProvider ?? TimeProvider.System,
+                logger ?? NullLogger<AttentionService>.Instance,
+                workspaceProgress: workspaceProgress,
+                cardTransitions: Options.Create(new CardWorkTransitionSettings { StaleAfterDays = staleAfterDays }));
+    }
 }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "d07eca7e738da3b344bd44f07057517db854cba8909e1cfea88f5bea44e3f06a",
+  "policyHash": "09f7fc357f905ce7d4de718b9b592fd9ac44055c5072aaf3d7193e9c5b21d1e3",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -92,6 +92,13 @@
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
+        {
+          "suite": "antiphon-scripts",
+          "class": "DesktopAppHostProcessLifetimeTests",
+          "platform": "linux",
+          "reason": "Requires the native Windows AppHost and Git process lifetime under desktop PATH and DCP semantics.",
+          "owner": "CARD-2379"
+        },
         {
           "suite": "antiphon-scripts",
           "class": "ServerTestsCommandTests",
@@ -884,6 +891,27 @@
           "platform": "windows",
           "reason": "Linux-only by construction: Linux FIFO and process-group qualification. The case remains required on Linux.",
           "owner": "CARD-0590"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C2368CheckpointSlotLayoutTests",
+          "methods": [
+            "C2368_CheckpointOutputReleasesAndReusesSlot",
+            "C2368_FallbackProjectPathReleasesAndReusesSlot",
+            "C2368_ReferenceFolderIsOnLinuxCommandLine",
+            "C2368_GlobalReferenceFolderReachesSdk",
+            "C2368_FallbackArtifactsPathIsSafe",
+            "C2368_WarmProjectPathIsSafe"
+          ],
+          "reason": "Explicit CARD-2368 witnesses run by exact method in the required native Linux rc companion.",
+          "owner": "CARD-2368"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C2368CheckpointSlotLayoutTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the Linux workspace slot reset guard and the /proc holder observer judge real checkpoint output. The case remains required on Linux.",
+          "owner": "CARD-2368"
         },
         {
           "suite": "checkpoints",

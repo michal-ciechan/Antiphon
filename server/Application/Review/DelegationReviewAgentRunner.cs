@@ -7,8 +7,6 @@ using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -26,7 +24,7 @@ namespace Antiphon.Server.Application.Review;
 /// node with the reason. The executor never waits on a task.
 /// </summary>
 public sealed class DelegationReviewAgentRunner(
-    AppDbContext db,
+    IDelegationReviewAgentRunnerStore store,
     IReviewTaskGateway tasks,
     IOptions<ReviewAgentSettings> settings,
     TimeProvider time,
@@ -237,12 +235,12 @@ public sealed class DelegationReviewAgentRunner(
         Project? project = null;
         if (row?.ProjectId is { } id)
         {
-            project = await db.Projects.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, ct)
+            project = await store.FindProjectAsync(id, ct)
                 ?? throw new ReviewAgentRunnerException($"Review:Agents:Repos maps {request.Repo} to project {id}, which does not exist.");
         }
         else
         {
-            var live = await db.Projects.AsNoTracking().Where(p => p.ArchivedAt == null).ToListAsync(ct);
+            var live = await store.ListLiveProjectsAsync(ct);
             if (row?.Project is { Length: > 0 } name)
             {
                 project = live.SingleOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))

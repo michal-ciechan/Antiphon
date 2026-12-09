@@ -179,8 +179,12 @@ public class CardListPaginationApiTests
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
         foreach (var mutate in new Action<JsonObject>[]
         {
-            j => j["Version"] = 3,
+            // v2 predates the ranked search cursor (AfterRank) and is no longer accepted.
+            j => j["Version"] = 2,
+            j => j["Version"] = 4,
             j => j.Remove("Fingerprint"),
+            j => j.Remove("AfterRank"),
+            j => j["AfterRank"] = 1,
             j => j["AfterUpdatedAt"] = "2026-09-30T00:00:00",
             j => j["AfterId"] = Guid.Empty.ToString(),
             j => j["Fingerprint"] = "bad"

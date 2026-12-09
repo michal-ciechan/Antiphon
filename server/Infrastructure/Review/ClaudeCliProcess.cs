@@ -17,7 +17,7 @@ namespace Antiphon.Server.Infrastructure.Review;
 /// <summary>
 /// <see cref="IClaudeCli"/> over a real <c>claude</c> process (review engine design 7.2):
 /// <c>claude -p --model &lt;m&gt; --output-format json --tools &lt;t&gt; [--allowedTools &lt;t&gt;] --setting-sources ""
-/// --no-session-persistence --strict-mcp-config</c> with the prompt on stdin. The command is
+/// --no-session-persistence --strict-mcp-config [--append-system-prompt-file &lt;f&gt;]</c> with the prompt on stdin. The command is
 /// <c>Review:Agents:Cli:Command</c> (<c>claude</c>). Never <c>--bare</c>: it disables the subscription
 /// sign-in. The Claude Code nesting markers are removed from the child's environment so a server started
 /// from a Claude session can still run it. The prompt is never logged and never put in an exception.
@@ -132,17 +132,27 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
     /// </summary>
     /// <param name="credential">GitHub #157: the step's credential profile variables (<see cref="ReviewCredentialEnvironment"/>), over
     /// the request's; empty or null keeps the launch exactly as before. Never logged.</param>
+    /// <param name="inherited">GitHub #162 follow-up: reads the server's own variable (the child inherits it); null reads the process environment.</param>
     public static IReadOnlyDictionary<string, string?> LaunchEnvironment(ICliProfileAdapter adapter, ClaudeCliRequest request,
-        IReadOnlyDictionary<string, string>? credential = null)
+        IReadOnlyDictionary<string, string>? credential = null, Func<string, string?>? inherited = null)
     {
         var extra = request.LaunchEnvironment ?? new Dictionary<string, string?>();
-        if (extra.Count == 0 && credential is not { Count: > 0 })
+        // GitHub #162 follow-up: Claude Code sends the request's headers (the cache affinity key) through ANTHROPIC_CUSTOM_HEADERS.
+        var headers = adapter.Profile.Name == ReviewCliProfiles.ClaudeCodeName ? request.CustomHeaders : null;
+        if (extra.Count == 0 && credential is not { Count: > 0 } && headers is not { Count: > 0 })
             return adapter.Environment;
         var merged = new Dictionary<string, string?>(extra, StringComparer.Ordinal);
         foreach (var (name, value) in credential ?? new Dictionary<string, string>())
             merged[name] = value;
         foreach (var (name, value) in adapter.Environment)
             merged[name] = value;
+        if (headers is { Count: > 0 })
+        {
+            var existing = merged.TryGetValue(CustomHeadersVariable, out var set)
+                ? set
+                : (inherited ?? Environment.GetEnvironmentVariable)(CustomHeadersVariable);
+            merged[CustomHeadersVariable] = CustomHeaders(existing, headers);
+        }
         return merged;
     }
 
@@ -199,7 +209,29 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
             arguments.AddRange(["--max-turns", turns.ToString(CultureInfo.InvariantCulture)]);
         if (request.MaxBudgetUsd is > 0m and var budget)
             arguments.AddRange(["--max-budget-usd", budget.ToString(CultureInfo.InvariantCulture)]);
+        // GitHub #162 follow-up: the reviewers' shared prefix as appended system text, its own cached block ahead of the user message.
+        if (!string.IsNullOrWhiteSpace(request.AppendSystemPromptFile))
+            arguments.AddRange(["--append-system-prompt-file", request.AppendSystemPromptFile]);
         return arguments;
+    }
+
+    /// <summary>The variable Claude Code reads extra request headers from: one <c>Name: Value</c> line each.</summary>
+    public const string CustomHeadersVariable = "ANTHROPIC_CUSTOM_HEADERS";
+
+    /// <summary>
+    /// GitHub #162 follow-up: <paramref name="existing"/> (an <c>ANTHROPIC_CUSTOM_HEADERS</c> value, or null) with a <c>Name: Value</c> line
+    /// for each of <paramref name="headers"/> it does not already name (case-insensitive); <paramref name="existing"/> itself when it names
+    /// them all.
+    /// </summary>
+    public static string? CustomHeaders(string? existing, IReadOnlyDictionary<string, string>? headers)
+    {
+        if (headers is not { Count: > 0 })
+            return existing;
+        var lines = (existing ?? "").Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Trim().Length > 0).ToList();
+        var named = lines.Select(l => l.IndexOf(':') is > 0 and var colon ? l[..colon].Trim() : null).OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var added = headers.Where(h => !named.Contains(h.Key.Trim())).Select(h => $"{h.Key.Trim()}: {h.Value}").ToList();
+        return added.Count == 0 ? existing : string.Join("\n", lines.Concat(added));
     }
 
     /// <summary>GitHub #164: the cap a Claude Code result subtype reports, or null for any other result.</summary>

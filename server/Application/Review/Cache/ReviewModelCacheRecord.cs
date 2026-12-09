@@ -5,9 +5,6 @@ using Antiphon.Server.Application.Review.Execution;
 
 namespace Antiphon.Server.Application.Review.Cache;
 
-/// <summary>GitHub #136: where a cached answer was first made: the run, and the execution (node, item, iteration) when known.</summary>
-public sealed record ReviewModelCacheOrigin(Guid RunId, Guid? ExecutionId, string? NodeId, string? ItemKey, int? Iteration);
-
 /// <summary>
 /// GitHub #136: what an execution keeps about its cache lookups, beside its output (key <c>modelCache</c> of
 /// <c>OutputJson</c>, as #104 and #128 keep answer traces and chain calls there). <see cref="Manifest"/> belongs to the

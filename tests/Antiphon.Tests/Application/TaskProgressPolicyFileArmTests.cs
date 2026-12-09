@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -7,6 +8,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using TUnit.Core;
@@ -99,10 +101,10 @@ public class TaskProgressPolicyFileArmTests
         var dispatched = DateTime.UtcNow.AddMinutes(-40);
         await File.WriteAllTextAsync(Path.Combine(repo.Path, "fresh.cs"), "new\n");
 
-        var files = new AgentFilesService(
+        var files = Files(
             new AppDbContext(TestDbFixture.CreateDbContextOptions()),
             new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
-            new AgentReviewCheckpointService(
+            Checkpoints(
                 new AppDbContext(TestDbFixture.CreateDbContextOptions()),
                 new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
                 NullLogger<AgentReviewCheckpointService>.Instance),
@@ -133,10 +135,10 @@ public class TaskProgressPolicyFileArmTests
         ok.Available.ShouldBeTrue();
         ok.LastFileChangeAt.ShouldNotBeNull();
 
-        var stubStatusFail = new AgentFilesService(
+        var stubStatusFail = Files(
             new AppDbContext(TestDbFixture.CreateDbContextOptions()),
             new FailingGitWorkspace(statusFails: true, logFails: false),
-            new AgentReviewCheckpointService(
+            Checkpoints(
                 new AppDbContext(TestDbFixture.CreateDbContextOptions()),
                 new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
                 NullLogger<AgentReviewCheckpointService>.Instance),
@@ -144,10 +146,10 @@ public class TaskProgressPolicyFileArmTests
         var armStatus = await stubStatusFail.ProbeProgressAsync(repo.Path, DateTime.UtcNow.AddMinutes(-40), false, CancellationToken.None);
         armStatus.Available.ShouldBeFalse();
 
-        var stubLogFail = new AgentFilesService(
+        var stubLogFail = Files(
             new AppDbContext(TestDbFixture.CreateDbContextOptions()),
             new FailingGitWorkspace(statusFails: false, logFails: true),
-            new AgentReviewCheckpointService(
+            Checkpoints(
                 new AppDbContext(TestDbFixture.CreateDbContextOptions()),
                 new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
                 NullLogger<AgentReviewCheckpointService>.Instance),
@@ -169,10 +171,10 @@ public class TaskProgressPolicyFileArmTests
     }
 
     private static AgentFilesService CreateFiles() =>
-        new(
+        Files(
             new AppDbContext(TestDbFixture.CreateDbContextOptions()),
             new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
-            new AgentReviewCheckpointService(
+            Checkpoints(
                 new AppDbContext(TestDbFixture.CreateDbContextOptions()),
                 new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
                 NullLogger<AgentReviewCheckpointService>.Instance),
@@ -278,4 +280,12 @@ public class TaskProgressPolicyFileArmTests
 
         private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
     }
+
+    private static AgentReviewCheckpointService Checkpoints(
+        AppDbContext db, IGitWorkspace git, ILogger<AgentReviewCheckpointService> logger) =>
+        new(new AgentReviewCheckpointStore(db), new EfUnitOfWork(db), git, logger);
+
+    private static AgentFilesService Files(
+        AppDbContext db, IGitWorkspace git, AgentReviewCheckpointService checkpoints, ILogger<AgentFilesService> logger) =>
+        new(new AgentFilesStore(db), new EfUnitOfWork(db), git, checkpoints, logger);
 }

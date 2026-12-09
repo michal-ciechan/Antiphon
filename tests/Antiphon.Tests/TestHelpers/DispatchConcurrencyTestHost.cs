@@ -253,6 +253,7 @@ public sealed class DispatchConcurrencyWireHost : IAsyncDisposable
         builder.Services.AddDispatchConcurrencySettingsStore();
         builder.Services.AddScoped<DispatchConcurrencySettingsService>();
         builder.Services.AddSingleton<AreaMapLoader>();
+        builder.Services.AddScoped<IAgentTaskPipelineStatusStore, AgentTaskPipelineStatusStore>();
         builder.Services.AddScoped<AgentTaskPipelineStatusService>();
         builder.Services.AddScoped(sp => new AgentTaskService(
             sp.GetRequiredService<AppDbContext>(),
@@ -444,6 +445,8 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
         });
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(stopper);
