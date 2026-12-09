@@ -35,7 +35,7 @@ public sealed class AgentTuiSecretMigrationPolicyTests
         var original = (key.Id, key.Name, key.ProjectId, key.Ciphertext, key.ProtectionVersion);
         fixture.Keys.Add(key);
 
-        await AssertRefusalAsync(fixture, "global-key-name-collision", "global-collision");
+        await AssertRefusalAsync(fixture, "global-key-name-collision", "global-collision", assertResultFirst: true);
 
         fixture.UnitOfWork.LastIsolation.ShouldBe(IsolationLevel.Serializable);
         var preserved = fixture.Keys.Single();
@@ -118,19 +118,23 @@ public sealed class AgentTuiSecretMigrationPolicyTests
         stale.Removals.Count.ShouldBe(0);
     }
 
-    private static async Task AssertRefusalAsync(MigrationFixture fixture, string reason, string caseCode)
+    private static async Task AssertRefusalAsync(
+        MigrationFixture fixture, string reason, string caseCode, bool assertResultFirst = false)
     {
         var active = fixture.Profile.ActiveRevisionId;
         var secrets = SecretState(fixture.Profile);
         var keyCount = fixture.Keys.Count;
 
         var result = await fixture.Migrator.MigrateAsync(default);
+        var expected = new AgentTuiSecretMigrationResult(0, 1);
 
+        if (assertResultFirst)
+            result.ShouldBe(expected);
         var warning = fixture.Logger.Entries.SingleOrDefault(entry => entry.Level == LogLevel.Warning);
         (warning is not null && Equals(warning.State.GetValueOrDefault("Reason"), reason)
            && Equals(warning.State.GetValueOrDefault("ProfileId"), fixture.Profile.Id))
             .ShouldBeTrue($"expected migration refusal reason was absent ({caseCode})");
-        (result == new AgentTuiSecretMigrationResult(0, 1)).ShouldBeTrue($"expected whole-profile refusal ({caseCode})");
+        (result == expected).ShouldBeTrue($"expected whole-profile refusal ({caseCode})");
         fixture.Logger.Entries.All(entry =>
                 !AgentTuiConversionEvidence.ContainsCredential(entry.Message, secrets.Select(secret => secret.Ciphertext).ToArray())
                 && !AgentTuiConversionEvidence.ContainsCredential(string.Join(" ", entry.State.Values))

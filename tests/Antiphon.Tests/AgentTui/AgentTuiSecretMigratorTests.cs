@@ -236,11 +236,11 @@ public sealed class AgentTuiSecretMigratorTests
                 .Concat([eligibleSecret.Ciphertext, pendingSecret.Ciphertext, missingSecret.Ciphertext]).ToArray();
             AgentTuiConversionEvidence.ContainsCredential(logs, knownCiphertexts)
                 .ShouldBeFalse("private startup log contained protected material");
-            logs.Contains($"Agent TUI secret migration refused profile {pending.Id:D}: stored-secret-missing", StringComparison.Ordinal)
+            logs.Contains($"Agent TUI secret migration refused profile \"{pending.Id:D}\": stored-secret-missing", StringComparison.Ordinal)
                 .ShouldBeTrue("startup log was missing the bounded refusal record");
             logs.Contains("Agent TUI secret migration finished: 1 profile(s) converted, 1 refused.", StringComparison.Ordinal)
                 .ShouldBeTrue("startup log was missing the conversion and refusal totals");
-            logs.Contains($"Agent TUI secret migration refused profile {unreadableId:D}: secret-unreadable", StringComparison.Ordinal)
+            logs.Contains($"Agent TUI secret migration refused profile \"{unreadableId:D}\": secret-unreadable", StringComparison.Ordinal)
                 .ShouldBeTrue("private log was missing the sanitized decryption refusal");
 
             const string cleanReceipt = """{"stdout":"ordinary neighboring text"}""";
