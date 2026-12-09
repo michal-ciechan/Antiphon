@@ -342,7 +342,7 @@ namespace Antiphon.Nightly
                             if (counters) throw Refuse("admission-trx-counters");
                             counters = true;
                             if (new[] { "total", "executed", "passed" }.Any(n => reader.GetAttribute(n) != count)) throw Refuse("admission-trx-counters");
-                            if (new[] { "failed", "error", "timeout", "aborted", "notExecuted" }.Any(n => reader.GetAttribute(n) != "0")) throw Refuse("admission-trx-counters");
+                            if (new[] { "failed", "error", "timeout", "aborted", "notExecuted", "inconclusive", "passedButRunAborted", "disconnected" }.Any(n => reader.GetAttribute(n) != "0")) throw Refuse("admission-trx-counters");
                             break;
                     }
                 }
