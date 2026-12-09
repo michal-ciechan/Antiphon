@@ -689,8 +689,16 @@ internal sealed class CheckpointCrossShaParityFixture
         if (w is null || f is null)
             return "differs: unparsed";
         var keys = w.Select(p => p.Key).Union(f.Select(p => p.Key), StringComparer.Ordinal).Order(StringComparer.Ordinal)
-            .Where(k => !JsonNode.DeepEquals(w[k], f[k])).ToArray();
+            .Where(k => !Same(k)).ToArray();
         return keys.Length == 0 ? "equal" : "differs: " + string.Join(",", keys);
+
+        // Key presence is part of the document: an absent property and an explicit JSON null differ.
+        bool Same(string key)
+        {
+            var inWarm = w.TryGetPropertyValue(key, out var warmValue);
+            var inFresh = f.TryGetPropertyValue(key, out var freshValue);
+            return inWarm == inFresh && JsonNode.DeepEquals(warmValue, freshValue);
+        }
 
         // The whole document is kept. Only a string or property name that starts with an owned prefix (this leg's
         // root, then the fixture repository, then the scratch) has that prefix replaced by a token.
