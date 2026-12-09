@@ -97,6 +97,13 @@ public sealed class C1722GitTimeoutBudgetTests
     // CARD-2126 final repair: five mixed-UID Linux samples per case at b1de9977d821e896ce011f57b99123a8e73d9e60.
     // Final-runner-timing2-20261130-074346-129b, server2 load 9.76/20.93/28.04.
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Release_preserves_standalone_git_alternate_used_by_an_external_tag), 1.490)]
+    // CARD-2370: five Linux samples per method at 22b7b6c1c8f2c97e97b80056e229ef7e4699dbe5.
+    // /tmp/c2370-p95 run1-run5. Load at the start was 4.68 4.68 7.81 (15-minute 16.90).
+    // Nearest-rank p95 (n=5) is the longest sample, rounded up to milliseconds. The 60s class floor stands.
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2370_Lease_reuses_a_free_slot_whose_head_reflog_is_not_writable), 0.907)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2370_Unreadable_head_reflog_still_quarantines), 0.368)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2370_Release_succeeds_when_head_reflog_is_not_writable), 1.553)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2370_Symlinked_logs_leaves_the_outside_head_and_quarantines), 1.809)]
     [Arguments(typeof(C0824WorkspaceSlotNativeRehomeTests), nameof(C0824WorkspaceSlotNativeRehomeTests.C2126_Release_preserves_unreadable_ignored_file), 0.524)]
     [Arguments(typeof(C0824WorkspaceSlotRehomeTests), nameof(C0824WorkspaceSlotRehomeTests.C2126_Quarantine_restart_only_removes_the_original_registration), 4.226)]
     [Arguments(typeof(C1677RetentionDispatchTests), nameof(C1677RetentionDispatchTests.Recent_use_by_this_runner_keeps_the_tree), 1.543)]
