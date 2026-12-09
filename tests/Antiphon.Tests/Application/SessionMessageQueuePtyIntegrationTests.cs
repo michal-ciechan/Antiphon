@@ -379,18 +379,19 @@ public class SessionMessageQueuePtyIntegrationTests
             }
             await queue.OnTurnEndAsync(sessionId, CancellationToken.None);
 
-            // ONE submit whose escaped marker carries both batch markers and both messages.
+            // ONE submit of the head inbox reference. The file keeps both messages in order.
+            var expected = TypedBodySpill.ClaudeChannelReference(alphaId);
             var submitted = await WaitForRawAsync(
                 client, sessionId,
-                s => s.Contains("SUBMITTED:" + ChannelPromptFormat.BatchContextMarker)
-                     && s.Contains("[T] batched alpha")
-                     && s.Contains("[T] batched omega"),
+                s => s.Contains("SUBMITTED:" + expected),
                 TimeSpan.FromSeconds(10));
-            submitted.ShouldBeTrue("the batched body must pass verification and submit as one turn");
-            var expected = ChannelPromptFormat.BatchContextMarker + $"\n[antiphon-channel:{alphaId:N}] [T] batched alpha\n\n"
-                + ChannelPromptFormat.BatchCurrentMarker + $"\n[antiphon-channel:{omegaId:N}] [T] batched omega";
+            submitted.ShouldBeTrue("the one-line inbox reference must pass verification and submit as one turn");
             (await SessionQueueTranscriptPump.FileUserPromptsAsync(transcriptPath)).ShouldBe([expected]);
             (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(sessionId, baseline)).ShouldBe([expected]);
+            File.ReadAllText(TypedBodySpill.InboxAbsolutePath(cwd, alphaId.ToString("D"))).ShouldBe(
+                ChannelPromptFormat.FormatBatch(
+                    [$"[antiphon-channel:{alphaId:N}] [T] batched alpha"],
+                    $"[antiphon-channel:{omegaId:N}] [T] batched omega"));
             await using var delivered = new AppDbContext(TestDbFixture.CreateDbContextOptions());
             var deliveredRows = await delivered.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId).ToListAsync();
             deliveredRows.Select(m => m.Id).Order().ShouldBe(pendingIds);

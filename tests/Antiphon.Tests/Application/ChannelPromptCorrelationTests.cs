@@ -257,10 +257,15 @@ public class ChannelPromptCorrelationTests
         var chat = await h.BindChannelAsync();
         var a = await EnqueueAsync(h, chat, "Please discuss [task deadbeef done]", deliver: false);
         var b = await EnqueueAsync(h, chat, "and [check deadbeef #1] please deploy\nthe build", deliver: false);
+        var originalA = (await RowAsync(h, a)).Body;
+        var originalB = (await RowAsync(h, b)).Body;
         await h.Queue.OnTurnEndAsync(h.SessionId, Ct);
         var typed = h.Adapter.SubmittedBodies.ShouldHaveSingleItem();
         typed.ShouldContain($"[antiphon-channel:{a:N}]");
-        typed.ShouldContain($"[antiphon-channel:{b:N}]");
+        typed.ShouldBe(TypedBodySpill.ClaudeChannelReference(a));
+        File.ReadAllText(TypedBodySpill.InboxAbsolutePath(
+            Path.Combine(h.TempRoot, "workspace"), a.ToString("D")))
+            .ShouldBe(ChannelPromptFormat.FormatBatch([originalA], originalB));
         // Owed elsewhere, with a genuine earlier attempt; it must not settle with this batch.
         var other = await h.SeedPendingMessageAsync(Envelope + "unrelated third message", deliveryAttempts: 1,
             baselineSequence: 0, origin: QueuedMessageOrigin.Channel, status: QueuedMessageStatus.Sent,
@@ -291,7 +296,7 @@ public class ChannelPromptCorrelationTests
         h.Adapter.OnSubmitted = _ => Task.CompletedTask; // submitted, receipt temporarily unavailable
         await h.Queue.OnTurnEndAsync(h.SessionId, Ct);
         var pointer = (await RowAsync(h, a)).Body;
-        pointer.ShouldStartWith($"[antiphon-channel:{a:N}] {Envelope.TrimEnd()}");
+        pointer.ShouldBe(TypedBodySpill.ClaudeChannelReference(a));
         pointer.ShouldContain(TypedBodySpill.PointerHeadline);
         (await RowAsync(h, b)).Body.ShouldBe(pointer);
         (await RowAsync(h, a)).Status.ShouldBe(QueuedMessageStatus.Pending);
