@@ -108,6 +108,10 @@ public static class ByoaRouteScopes
         // GitHub #144: publishing a dry run posts to the code host, so it is a write; approving is also a gate-like decision.
         new("POST", "/api/review-runs/{id}/publish-dry-run", ByoaScopes.ReviewsWrite, Note: "The handler also needs reviews.approve when approve=true."),
         new("POST", "/api/review-runs/{id}/refresh", ByoaScopes.ReviewsWrite),
+        // GitHub #217: generating a PR explainer deck makes a model call and stores the deck, so it is a write; reading decks is covered by
+        // GET /api/review-runs/**, and the published story schema only reads.
+        new("POST", "/api/review-runs/{id}/decks", ByoaScopes.ReviewsWrite, Note: "Makes one deck model call and stores the deck."),
+        new("GET", "/api/review-decks/schema", ByoaScopes.ReviewsRead),
         // GitHub #145: promotion posts the recorded review and makes the run live.
         new("POST", "/api/review-runs/{id}/promote-dry-run", ByoaScopes.ReviewsWrite, Note: "The handler also needs reviews.approve when approve=true."),
         new("POST", "/api/review-runs/{id}/reconcile", ByoaScopes.ReviewsWrite),

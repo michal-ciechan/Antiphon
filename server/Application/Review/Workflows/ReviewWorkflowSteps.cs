@@ -84,6 +84,9 @@ internal static class ReviewWorkflowSteps
         ["VerifyFindings"] = new(new(ReviewNodeKind.Completion, [],
             new(ReviewChainFamily.Completion, ReviewCompletionSettings.DefaultChain), RequiredSteps: [CollateFindings]), ReviewReviewSteps.VerifyAsync),
         ["Publish"] = new(new(ReviewNodeKind.Code, [], RequiredSteps: [CollateFindings]), ReviewReviewSteps.PublishAsync),
+        // GitHub #217: the PR explainer deck after verify (off by default: not in the default graph; on demand from the run page).
+        [Deck.ReviewDeckSteps.Step] = new(new(ReviewNodeKind.Completion, [],
+            new(ReviewChainFamily.Completion, ReviewCompletionSettings.DefaultChain), RequiredSteps: [CollateFindings]), Deck.ReviewDeckSteps.DeckAsync),
         ["RouteAfterRound"] = new(new(ReviewNodeKind.Code, ["bot-round-limit", "findings", "clean"]), ReviewDecideSteps.RouteAsync),
         ["NeedsHumanApproval"] = new(new(ReviewNodeKind.Code, ["yes", "no"]), ReviewDecideSteps.NeedsHumanApprovalAsync),
         ["BotApprove"] = new(new(ReviewNodeKind.Code, []), ReviewDecideSteps.BotApproveAsync),

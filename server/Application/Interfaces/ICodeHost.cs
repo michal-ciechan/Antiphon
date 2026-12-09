@@ -67,6 +67,13 @@ public interface ICodeHost
     /// <summary>GitHub #80: code scanning results for the commit as SARIF, or null when the host has none.</summary>
     Task<string?> GetCodeScanningSarifAsync(CodeHostTarget target, string sha, CancellationToken ct) => Task.FromResult<string?>(null);
 
+    /// <summary>
+    /// GitHub #217: the check runs on <paramref name="sha"/> and the PR's review states, for the explainer deck's status chips; null when
+    /// the host cannot read them. Read only; a failure is the caller's to ignore.
+    /// </summary>
+    Task<CodeHostPullRequestSignals?> GetPullRequestSignalsAsync(CodeHostTarget target, string sha, CancellationToken ct) =>
+        Task.FromResult<CodeHostPullRequestSignals?>(null);
+
     /// <summary>Posts one review on the PR: a summary body plus inline comments, returning each comment's ids and link.</summary>
     Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct);
 
@@ -260,6 +267,14 @@ public enum CodeHostPullRequestState
 }
 
 /// <summary>A PR as intake needs it. On a local host the title and description come from the head commit.</summary>
+/// <summary>GitHub #217: a check run on the head; <see cref="Conclusion"/> is null while it runs (GitHub's lower-case conclusions).</summary>
+public sealed record CodeHostCheckRun(string Name, string Status, string? Conclusion);
+
+/// <summary>GitHub #217: a submitted review's state (<c>APPROVED</c>, <c>CHANGES_REQUESTED</c>, <c>COMMENTED</c>, ...), oldest first.</summary>
+public sealed record CodeHostReviewState(string Login, string State);
+
+public sealed record CodeHostPullRequestSignals(IReadOnlyList<CodeHostCheckRun> CheckRuns, IReadOnlyList<CodeHostReviewState> Reviews);
+
 public sealed record CodeHostPullRequest(
     int? Number,
     string Title,

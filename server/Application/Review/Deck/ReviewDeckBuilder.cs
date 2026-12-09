@@ -1,0 +1,472 @@
+using System.Text;
+using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Review.Deck;
+
+/// <summary>What a deck is built from: the intake snapshot, the diff at the pinned SHAs, categorise, select and the verified findings.</summary>
+public sealed record ReviewDeckInputs(
+    string Host,
+    string Repo,
+    int? Number,
+    string Title,
+    string BaseSha,
+    string HeadSha,
+    string? Author,
+    string? Url,
+    string? Body,
+    string? Diff,
+    IReadOnlyList<CodeHostChangedFile> Files,
+    CategorisationOutcome? Categorisation,
+    SelectOutput? Selection,
+    IReadOnlyList<FindingCandidate> Findings,
+    string? SizeBucket,
+    CodeHostPullRequestSignals? Signals,
+    string? Focus);
+
+/// <summary>A question seeded by code: a verified finding (with its file:line) or a high-risk selected check no finding answers.</summary>
+public sealed record ReviewDeckSeed(string Id, string Level, string Body, string DefaultAsk, IReadOnlyList<DeckRef> Refs, string Source, string? CheckId);
+
+/// <summary>The code-written half of a deck and the request for the model-written half.</summary>
+public sealed record ReviewDeckDraft(ReviewDeckInputs Inputs, DeckHunks Hunks, IReadOnlyList<DeckTestRow> Tests, string? FocusFile,
+    string FocusReason, IReadOnlyList<ReviewDeckSeed> Seeds, CompletionRequest Request);
+
+/// <summary>An assembled deck and the engine's notes on what it dropped or downgraded from the model's answer.</summary>
+public sealed record ReviewDeckResult(DeckStory Story, DeckHunks Hunks, IReadOnlyList<string> Problems);
+
+/// <summary>
+/// GitHub #217: builds the PR explainer deck. Code writes the <c>pr</c> block, the files list, the hunks JSON and the test rows found in
+/// the diff, and seeds the questions from the verified findings (which carry file:line) plus high-risk selected checks no finding answers.
+/// The model writes the summary, the flows, the questions' wording and the rollout plan (<see cref="ReviewDeckSchema"/> <c>$defs/answer</c>);
+/// the engine then checks its identifiers and line references against the diff (and the file at the head SHA for a line outside it),
+/// dropping hunk ids, paths and lines that do not resolve and labelling unverified claims <c>inferred</c>.
+/// </summary>
+public static class ReviewDeckBuilder
+{
+    public const string RequestMarker = "PR explainer deck";
+    private const int MaxDiffChars = 24_000;
+    private const int MaxQuestions = 8;
+    private const int MaxFlowNodes = 14;
+
+    private static readonly JsonSerializerOptions AnswerJson = new(JsonSerializerDefaults.Web);
+
+    public static ReviewDeckDraft Prepare(ReviewDeckInputs inputs, ReviewFileClassifier classifier)
+    {
+        var hunks = ReviewDeckHunksBuilder.Build(inputs.Diff, inputs.Files, classifier, inputs.HeadSha);
+        var tests = ReviewDeckTestPlan.Build(hunks, inputs.Body);
+        var (focus, reason) = Focus(inputs, hunks);
+        var seeds = Seeds(inputs, hunks);
+        return new ReviewDeckDraft(inputs, hunks, tests, focus, reason, seeds, Request(inputs, hunks, tests, focus, seeds));
+    }
+
+    /// <summary>
+    /// The focus file: the request's anchor (a path, or <c>diff-&lt;sha256&gt;</c> with an optional <c>R12</c>/<c>L12</c> suffix) when it
+    /// names a changed file, else the file with the highest risk score: categorise's blast radius on a production file, plus each kept
+    /// finding's severity there, plus its changed lines as a tie-break.
+    /// </summary>
+    internal static (string? Path, string Reason) Focus(ReviewDeckInputs inputs, DeckHunks hunks)
+    {
+        if (!string.IsNullOrWhiteSpace(inputs.Focus))
+        {
+            var wanted = inputs.Focus.Trim().TrimStart('#');
+            var anchor = wanted.StartsWith("diff-", StringComparison.Ordinal) ? wanted[..Math.Min(wanted.Length, 69)] : null;
+            if (hunks.Files.FirstOrDefault(f => f.Path == wanted || anchor is not null && f.Anchor == anchor) is { } asked)
+                return (asked.Path, "Named by the link this deck was opened from.");
+        }
+
+        var c = inputs.Categorisation;
+        var blast = c is null ? 0 : new[] { c.Reach, c.ExternalContract, c.Data, c.RollbackAtRelease, c.ReversalAfterMonths, c.Exposure }.Max();
+        var best = hunks.Files
+            .Select(f => (File: f, Score: (f.Kind == "production" ? blast : 0)
+                + inputs.Findings.Where(x => x.File == f.Path).Sum(x => Weight(x.Severity))
+                + Math.Min(0.99, (f.Additions + f.Deletions) / 1000.0)))
+            .OrderByDescending(x => x.Score).ThenBy(x => x.File.Kind == "production" ? 0 : 1).FirstOrDefault();
+        return best.File is null ? (null, "No changed file.") : (best.File.Path, $"Highest risk score ({best.Score:0.##}): categorise's blast radius, findings and size.");
+    }
+
+    private static int Weight(ReviewSeverity severity) => severity switch
+    {
+        ReviewSeverity.Blocker => 8,
+        ReviewSeverity.Major => 4,
+        ReviewSeverity.Minor => 2,
+        _ => 1,
+    };
+
+    private static IReadOnlyList<ReviewDeckSeed> Seeds(ReviewDeckInputs inputs, DeckHunks hunks)
+    {
+        var seeds = new List<ReviewDeckSeed>();
+        foreach (var finding in inputs.Findings.OrderByDescending(f => f.Severity).ThenByDescending(f => f.Confidence).Take(MaxQuestions))
+        {
+            var refs = finding.Line >= 1 && hunks.Files.Any(f => f.Path == finding.File)
+                ? new[] { new DeckRef(finding.File, finding.Line, ReviewDeckHunksBuilder.InDiff(hunks, finding.File, finding.Line)) }
+                : [];
+            seeds.Add(new ReviewDeckSeed($"q{seeds.Count + 1}", finding.Severity.ToString().ToLowerInvariant(), finding.Title,
+                $"{finding.Title}: is this intended, and how is it covered?", refs, "finding", finding.Check));
+        }
+
+        var answered = inputs.Findings.Select(f => f.Check).Concat(inputs.Findings.SelectMany(f => f.AlsoChecks ?? []))
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var check in (inputs.Selection?.Candidates ?? []).Where(c => c.Selected && c.Severity >= ReviewSeverity.Major && !answered.Contains(c.Id))
+                     .OrderByDescending(c => c.Severity).ThenByDescending(c => c.Probability ?? 0))
+        {
+            if (seeds.Count >= MaxQuestions)
+                break;
+            seeds.Add(new ReviewDeckSeed($"q{seeds.Count + 1}", "check", check.Title,
+                $"How does this change satisfy \"{check.Title}\"? No finding answers it.", [], "check", check.Id));
+        }
+
+        return seeds;
+    }
+
+    private static CompletionRequest Request(ReviewDeckInputs inputs, DeckHunks hunks, IReadOnlyList<DeckTestRow> tests, string? focus,
+        IReadOnlyList<ReviewDeckSeed> seeds)
+    {
+        var files = new StringBuilder();
+        foreach (var file in hunks.Files)
+        {
+            var ids = string.Join(",", hunks.Hunks.Where(h => h.Path == file.Path).Select(h => $"{h.Id}(+{h.NewStart},{h.NewLines})"));
+            files.Append($"{file.Path} [{file.Kind}, {file.Status}, +{file.Additions}/-{file.Deletions}] hunks: {ids}\n");
+        }
+
+        var instructions = $$$"""
+            You write the model half of a {{{RequestMarker}}}: a short slide deck a reviewer reads before the diff. Code already wrote the PR
+            block, the file list, the hunks and the test rows; you write the summary, up to two flow diagrams of the request or call path
+            (before and after), the wording of the seeded questions, any extra questions, the rollout plan, and contracts other repos or
+            callers may rely on that a person should check.
+            Label every prose claim: "verified" only when the diff shows it, "documented" when only the PR body claims it, "inferred" for
+            your own reading, "missing" when there is no evidence. Flow nodes name real identifiers from the diff in "symbol" and the hunk
+            ids (h1, h2, ...) they come from; a node's state is added (after only), removed (before only), changed or same. Every path and
+            line you give must be a changed file and a line of the diff at the head, or of the file at the head.
+            Answer with exactly one JSON object and nothing else:
+            {"summary":{"headline":"","why":"","whyLabel":"documented","points":[{"text":"","label":"inferred"}],"risk":{"level":"low|medium|high","reason":""}},
+             "flows":[{"title":"","nodes":[{"id":"n1","label":"","state":"changed","symbol":"","hunks":["h1"],"path":"","line":1}],"edges":[{"from":"n1","to":"n2","state":"same"}]}],
+             "asks":[{"id":"q1","ask":""}],
+             "questions":[{"level":"minor","body":"","ask":"","label":"inferred","refs":[{"path":"","line":1}]}],
+             "rollout":[{"text":"","label":"inferred"}],
+             "contracts":[{"text":"","refs":[{"path":"","line":1}]}]}
+            """;
+        var seeded = string.Join("\n", seeds.Select(s => $"{s.Id} [{s.Level}, {s.Source}] {s.Body}"
+            + (s.Refs.Count > 0 ? $" at {string.Join(", ", s.Refs.Select(r => $"{r.Path}:{r.Line}"))}" : "")));
+        var categorise = inputs.Categorisation is { } c
+            ? $"change kind {c.ChangeKind}; reach {c.Reach}, external contract {c.ExternalContract}, data {c.Data}, rollback {c.RollbackAtRelease}, "
+              + $"reversal {c.ReversalAfterMonths}, exposure {c.Exposure}; categories {string.Join(", ", c.Categories)}"
+            : ReviewPromptInputs.Unavailable;
+        var selected = string.Join("\n", (inputs.Selection?.Candidates ?? []).Where(x => x.Selected).Select(x => $"{x.Id} [{x.Severity}] {x.Title}"));
+        var testRows = string.Join("\n", tests.Select(t => $"{t.Layer} {t.Status}: {t.Name}"));
+        return new CompletionRequest(instructions,
+        [
+            new("deck.pr", $"{inputs.Repo}#{inputs.Number} {inputs.Title}\nauthor {inputs.Author}\nbase {inputs.BaseSha} head {inputs.HeadSha}\nfocus {focus}"),
+            new("deck.body", string.IsNullOrWhiteSpace(inputs.Body) ? ReviewPromptInputs.Unavailable : ReviewPromptContext.CapLines(inputs.Body, 6_000)),
+            new("deck.files", files.Length == 0 ? ReviewPromptInputs.Unavailable : files.ToString()),
+            new("deck.categorise", categorise),
+            new("deck.checks", selected.Length == 0 ? ReviewPromptInputs.Unavailable : selected),
+            new("deck.seeded-questions", seeded.Length == 0 ? "none" : seeded),
+            new("deck.tests", testRows),
+            new("deck.diff", inputs.Diff is null ? ReviewPromptInputs.Unavailable : ReviewPromptContext.CapLines(inputs.Diff, MaxDiffChars)),
+        ], "text");
+    }
+
+    /// <summary>Null when <paramref name="text"/> is an answer the schema admits; otherwise why it is not.</summary>
+    public static string? RejectAnswer(string text) => TryParse(text, out _, out var reason) ? null : reason;
+
+    internal static bool TryParse(string text, out DeckAnswer answer, out string reason)
+    {
+        answer = null!;
+        var start = text.IndexOf('{');
+        var end = text.LastIndexOf('}');
+        if (start < 0 || end <= start)
+        {
+            reason = "The answer holds no JSON object.";
+            return false;
+        }
+
+        try
+        {
+            answer = JsonSerializer.Deserialize<DeckAnswer>(text[start..(end + 1)], AnswerJson)!;
+        }
+        catch (JsonException ex)
+        {
+            reason = $"The answer is not the deck's JSON: {ex.Message}";
+            return false;
+        }
+
+        if (answer?.Summary is not { Headline.Length: > 0, Why: not null, Risk.Level: { } level } || !ReviewDeckSchema.RiskLevels.Contains(level))
+        {
+            reason = "summary needs headline, why and risk.level low, medium or high.";
+            return false;
+        }
+
+        if (answer.Flows is null || answer.Questions is null || answer.Rollout is null)
+        {
+            reason = "flows, questions and rollout are required.";
+            return false;
+        }
+
+        reason = "";
+        return true;
+    }
+
+    /// <summary>
+    /// Assembles the deck from the draft and the model's admitted answer, checking every identifier and file:line against the diff;
+    /// <paramref name="readFile"/> reads a file at the head SHA (null when the host cannot) for a line outside the diff.
+    /// </summary>
+    public static async Task<ReviewDeckResult> AssembleAsync(ReviewDeckDraft draft, string answerText,
+        Func<string, CancellationToken, Task<string?>> readFile, CancellationToken ct)
+    {
+        if (!TryParse(answerText, out var answer, out var reason))
+            throw new FormatException(reason);
+
+        var problems = new List<string>();
+        var inputs = draft.Inputs;
+        var hunks = draft.Hunks;
+        var hunkIds = hunks.Hunks.Select(h => h.Id).ToHashSet(StringComparer.Ordinal);
+        var diffText = string.Join("\n", hunks.Hunks.SelectMany(h => h.Lines).Select(l => l.Text));
+        var fileLines = new Dictionary<string, string[]?>(StringComparer.Ordinal);
+
+        async Task<DeckRef?> CheckRef(string? path, int? line, string where)
+        {
+            if (string.IsNullOrWhiteSpace(path) || line is null)
+                return null;
+            if (hunks.Files.All(f => f.Path != path))
+            {
+                problems.Add($"{where}: {path} is not a changed file; the reference was dropped.");
+                return null;
+            }
+
+            if (line < 1)
+            {
+                problems.Add($"{where}: {path}:{line} is not a line; the reference was dropped.");
+                return null;
+            }
+
+            if (ReviewDeckHunksBuilder.InDiff(hunks, path, line.Value))
+                return new DeckRef(path, line.Value, true);
+            if (!fileLines.TryGetValue(path, out var lines))
+            {
+                string? text = null;
+                try
+                {
+                    text = await readFile(path, ct);
+                }
+                catch (CodeHostException)
+                {
+                }
+
+                fileLines[path] = lines = text?.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+            }
+
+            if (lines is not null && line > lines.Length)
+            {
+                problems.Add($"{where}: {path}:{line} is past the end of the file at the head; the reference was dropped.");
+                return null;
+            }
+
+            return new DeckRef(path, line.Value, false);
+        }
+
+        // Flows: identifiers, hunk ids and lines checked against the diff.
+        var flows = new List<DeckFlowBlock>();
+        foreach (var (flow, index) in answer.Flows!.Take(2).Select((f, i) => (f, i)))
+        {
+            var nodes = new List<DeckFlowNode>();
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var node in (flow.Nodes ?? []).Take(MaxFlowNodes))
+            {
+                var id = string.IsNullOrWhiteSpace(node.Id) || !ids.Add(node.Id) ? $"n{nodes.Count + 1}x" : node.Id;
+                ids.Add(id);
+                var where = $"flow {index + 1} node {id}";
+                var nodeHunks = (node.Hunks ?? []).Where(h => hunkIds.Contains(h)).Distinct().ToList();
+                foreach (var unknown in (node.Hunks ?? []).Where(h => !hunkIds.Contains(h)))
+                    problems.Add($"{where}: hunk {unknown} is not in the diff; dropped.");
+                string? symbol = null;
+                if (!string.IsNullOrWhiteSpace(node.Symbol))
+                {
+                    if (diffText.Contains(node.Symbol.Trim(), StringComparison.Ordinal))
+                        symbol = node.Symbol.Trim();
+                    else
+                        problems.Add($"{where}: identifier {node.Symbol} is not in the diff; the node is labelled inferred.");
+                }
+
+                var reference = await CheckRef(node.Path, node.Line, where);
+                var state = ReviewDeckSchema.NodeStates.Contains(node.State ?? "") ? node.State! : "same";
+                var provenance = symbol is not null || nodeHunks.Count > 0 ? "verified" : "inferred";
+                nodes.Add(new DeckFlowNode(id, Clip(node.Label, 80) is { Length: > 0 } label ? label : id, state, nodeHunks, reference, symbol, provenance));
+            }
+
+            var edges = new List<DeckFlowEdge>();
+            foreach (var edge in flow.Edges ?? [])
+            {
+                if (!ids.Contains(edge.From ?? "") || !ids.Contains(edge.To ?? ""))
+                {
+                    problems.Add($"flow {index + 1}: edge {edge.From} -> {edge.To} names an unknown node; dropped.");
+                    continue;
+                }
+
+                edges.Add(new DeckFlowEdge(edge.From!, edge.To!, ReviewDeckSchema.NodeStates.Contains(edge.State ?? "") ? edge.State! : "same"));
+            }
+
+            if (nodes.Count > 0)
+                flows.Add(new DeckFlowBlock($"flow{index + 1}", Clip(flow.Title, 120) is { Length: > 0 } title ? title : "Call path", nodes, edges));
+        }
+
+        // Questions: the seeds first, worded by the model when it answered for them, then the model's own.
+        var asks = (answer.Asks ?? []).Where(a => a.Id is not null && !string.IsNullOrWhiteSpace(a.Ask))
+            .GroupBy(a => a.Id!).ToDictionary(g => g.Key, g => g.First().Ask!, StringComparer.Ordinal);
+        var questions = draft.Seeds.Select(s => new DeckQuestionBlock(s.Level,
+            new DeckText(s.Body, s.Source == "finding" ? "verified" : "missing"),
+            Clip(asks.GetValueOrDefault(s.Id), 400) is { Length: > 0 } ask ? ask : s.DefaultAsk, s.Refs, s.Source, s.CheckId)).ToList();
+        foreach (var (question, index) in answer.Questions!.Select((q, i) => (q, i)))
+        {
+            if (questions.Count >= MaxQuestions || string.IsNullOrWhiteSpace(question.Body))
+                break;
+            var refs = new List<DeckRef>();
+            foreach (var r in question.Refs ?? [])
+                if (await CheckRef(r.Path, r.Line, $"question {index + 1}") is { } ok)
+                    refs.Add(ok);
+            var level = ReviewDeckSchema.QuestionLevels.Contains(question.Level ?? "") ? question.Level! : "question";
+            questions.Add(new DeckQuestionBlock(level, Text(question.Body, question.Label, refs.Count > 0),
+                Clip(question.Ask, 400) ?? "", refs, "model", null));
+        }
+
+        // Summary: the model's prose, code's totals, and the higher of the model's and code's risk.
+        var totals = new DeckTotals(hunks.Files.Count,
+            hunks.Files.Where(f => f.Kind == "production").Sum(f => f.Additions), hunks.Files.Where(f => f.Kind == "production").Sum(f => f.Deletions),
+            hunks.Files.Where(f => f.Kind == "test").Sum(f => f.Additions), hunks.Files.Where(f => f.Kind == "test").Sum(f => f.Deletions));
+        var (codeRisk, codeReason) = CodeRisk(inputs);
+        var modelRisk = answer.Summary!.Risk!.Level!;
+        var risk = Rank(codeRisk) >= Rank(modelRisk)
+            ? new DeckRisk(codeRisk, new DeckText(codeReason, "verified"))
+            : new DeckRisk(modelRisk, Text(answer.Summary.Risk.Reason ?? "", "inferred", false));
+        var summary = new DeckSummaryBlock(
+            Text(answer.Summary.Headline!, "inferred", false),
+            Text(answer.Summary.Why!, answer.Summary.WhyLabel ?? "inferred", false),
+            (answer.Summary.Points ?? []).Take(6).Select(p => Text(p.Text ?? "", p.Label, false)).Where(p => p.Text.Length > 0).ToList(),
+            totals, risk);
+
+        var rollout = answer.Rollout!.Where(s => !string.IsNullOrWhiteSpace(s.Text)).Take(8).Select(s => Text(s.Text!, s.Label, false)).ToList();
+        if (rollout.Count == 0)
+            rollout.Add(new DeckText("No rollout plan in the PR body or the diff.", "missing"));
+
+        var contracts = new List<string>();
+        foreach (var contract in (answer.Contracts ?? []).Where(c => !string.IsNullOrWhiteSpace(c.Text)).Take(4))
+        {
+            var at = new List<string>();
+            foreach (var r in contract.Refs ?? [])
+                if (await CheckRef(r.Path, r.Line, "contract") is { } ok)
+                    at.Add($"{ok.Path}:{ok.Line}");
+            contracts.Add(Clip(contract.Text, 300) + (at.Count > 0 ? $" ({string.Join(", ", at)})" : ""));
+        }
+
+        var story = new DeckStory(ReviewDeckSchema.Version, PrBlock(inputs, draft.FocusFile), Slides(draft, summary, flows, questions, rollout, contracts));
+        return new ReviewDeckResult(story, hunks, problems);
+    }
+
+    private static List<DeckSlide> Slides(ReviewDeckDraft draft, DeckSummaryBlock summary, List<DeckFlowBlock> flows,
+        List<DeckQuestionBlock> questions, List<DeckText> rollout, List<string> contracts)
+    {
+        var slides = new List<DeckSlide>
+        {
+            new("The change", summary.Headline.Text, "two", [[summary], [new DeckFilesBlock(draft.Hunks.Files.Select(f => f.Path).ToList())]]),
+        };
+        foreach (var flow in flows)
+            slides.Add(new("Call path", flow.Title, "single", [[flow]]));
+        if (draft.FocusFile is { } focus)
+        {
+            List<DeckBlock> focusBlocks = [new DeckCardBlock("Why this file first", new DeckText(draft.FocusReason, "verified"))];
+            focusBlocks.AddRange(draft.Hunks.Hunks.Where(h => h.Path == focus).Take(4).Select(h => new DeckHunkBlock(h.Id, null)));
+            slides.Add(new("Read first", focus, "single", [focusBlocks]));
+        }
+
+        if (questions.Count > 0)
+        {
+            var half = (questions.Count + 1) / 2;
+            slides.Add(new("Questions", "What to ask the author", questions.Count > 2 ? "two-even" : "single",
+                questions.Count > 2 ? [questions.Take(half).ToList<DeckBlock>(), questions.Skip(half).ToList<DeckBlock>()] : [questions.ToList<DeckBlock>()]));
+        }
+
+        List<DeckBlock> plan = [new DeckPlanBlock(rollout)];
+        if (contracts.Count > 0)
+            plan.Add(new DeckCardBlock("Contracts a person should check", new DeckText(string.Join("\n", contracts), "inferred")));
+        slides.Add(new("Rollout", "How it ships", "single", [plan]));
+        slides.Add(new("Test plan", "What is tested, and what is not", "single", [[new DeckTestsBlock(draft.Tests)]]));
+        return slides;
+    }
+
+    private static DeckPr PrBlock(ReviewDeckInputs inputs, string? focus)
+    {
+        var chips = new List<DeckChip>();
+        if (inputs.SizeBucket is { Length: > 0 } size)
+            chips.Add(new($"size {size}", "info"));
+        if (inputs.Categorisation is { ChangeKind.Length: > 0 } c)
+        {
+            chips.Add(new(c.ChangeKind, "info"));
+            chips.AddRange(c.Categories.Take(4).Select(category => new DeckChip(category, "warn")));
+        }
+
+        var blocking = inputs.Findings.Count(f => f.Severity >= ReviewSeverity.Major);
+        chips.Add(inputs.Findings.Count == 0 ? new("no verified findings", "ok") : new($"{inputs.Findings.Count} verified findings", blocking > 0 ? "risk" : "warn"));
+        if (inputs.Signals is { } signals)
+        {
+            var failing = signals.CheckRuns.Count(r => r.Conclusion is "failure" or "timed_out" or "cancelled" or "action_required");
+            var pending = signals.CheckRuns.Count(r => r.Conclusion is null);
+            if (signals.CheckRuns.Count > 0)
+                chips.Add(failing > 0 ? new($"{failing} checks failing", "risk") : pending > 0 ? new($"{pending} checks pending", "warn")
+                    : new($"{signals.CheckRuns.Count} checks passing", "ok"));
+            foreach (var review in signals.Reviews.GroupBy(r => r.Login, StringComparer.OrdinalIgnoreCase).Select(g => g.Last()).Take(4))
+                chips.Add(new($"{review.Login}: {review.State.ToLowerInvariant().Replace('_', ' ')}",
+                    review.State == "APPROVED" ? "ok" : review.State == "CHANGES_REQUESTED" ? "risk" : "info"));
+        }
+
+        return new DeckPr(inputs.Host, inputs.Repo, inputs.Number, inputs.Title, inputs.BaseSha, inputs.HeadSha, inputs.Author, inputs.Url, focus, chips);
+    }
+
+    private static (string Level, string Reason) CodeRisk(ReviewDeckInputs inputs)
+    {
+        var c = inputs.Categorisation;
+        var blast = c is null ? 0 : new[] { c.Reach, c.ExternalContract, c.Data, c.RollbackAtRelease, c.ReversalAfterMonths, c.Exposure }.Max();
+        var worst = inputs.Findings.Count == 0 ? (ReviewSeverity?)null : inputs.Findings.Max(f => f.Severity);
+        var level = blast >= 4 || worst == ReviewSeverity.Blocker ? "high" : blast >= 3 || worst == ReviewSeverity.Major ? "medium" : "low";
+        var reason = c is null ? "No categorise answer." : $"Categorise's highest blast-radius score is {blast} of 5.";
+        if (worst is { } severity)
+            reason += $" The worst verified finding is {severity.ToString().ToLowerInvariant()}.";
+        return (level, reason);
+    }
+
+    private static int Rank(string level) => level switch { "high" => 2, "medium" => 1, _ => 0 };
+
+    /// <summary>A model-written prose field: its own label, with <c>verified</c> kept only when its references checked out.</summary>
+    private static DeckText Text(string text, string? label, bool referenced)
+    {
+        var known = ReviewDeckSchema.Labels.Contains(label ?? "") ? label! : "inferred";
+        return new DeckText(Clip(text, 600) ?? "", known == "verified" && !referenced ? "inferred" : known);
+    }
+
+    private static string? Clip(string? text, int max) =>
+        text is null ? null : text.Trim() is var t && t.Length <= max ? t : t[..(max - 3)] + "...";
+
+    // The model's answer ($defs/answer).
+    internal sealed record DeckAnswer(AnswerSummary? Summary, IReadOnlyList<AnswerFlow>? Flows, IReadOnlyList<AnswerAsk>? Asks,
+        IReadOnlyList<AnswerQuestion>? Questions, IReadOnlyList<AnswerText>? Rollout, IReadOnlyList<AnswerContract>? Contracts);
+
+    internal sealed record AnswerSummary(string? Headline, string? Why, string? WhyLabel, IReadOnlyList<AnswerText>? Points, AnswerRisk? Risk);
+
+    internal sealed record AnswerRisk(string? Level, string? Reason);
+
+    internal sealed record AnswerText(string? Text, string? Label);
+
+    internal sealed record AnswerFlow(string? Title, IReadOnlyList<AnswerNode>? Nodes, IReadOnlyList<AnswerEdge>? Edges);
+
+    internal sealed record AnswerNode(string? Id, string? Label, string? State, string? Symbol, IReadOnlyList<string>? Hunks, string? Path, int? Line);
+
+    internal sealed record AnswerEdge(string? From, string? To, string? State);
+
+    internal sealed record AnswerAsk(string? Id, string? Ask);
+
+    internal sealed record AnswerRef(string? Path, int? Line);
+
+    internal sealed record AnswerQuestion(string? Level, string? Body, string? Ask, string? Label, IReadOnlyList<AnswerRef>? Refs);
+
+    internal sealed record AnswerContract(string? Text, IReadOnlyList<AnswerRef>? Refs);
+}

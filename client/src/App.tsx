@@ -81,6 +81,10 @@ const ReviewTriggerCoveragePage = lazy(() =>
 const ReviewRunPage = lazy(() =>
   import('./features/review/ReviewRunPage').then((m) => ({ default: m.ReviewRunPage })),
 )
+// GitHub #217: a PR explainer deck full screen, at a shareable URL (#/3 opens slide 3).
+const DeckStandalonePage = lazy(() =>
+  import('./features/review/deck/DeckStandalonePage').then((m) => ({ default: m.DeckStandalonePage })),
+)
 // GitHub #199: one execution's transcript full width, at a shareable URL.
 const ExecutionTranscriptPage = lazy(() =>
   import('./features/review/ExecutionTranscriptPage').then((m) => ({ default: m.ExecutionTranscriptPage })),
@@ -142,6 +146,17 @@ export default function App() {
                   <ErrorBoundary fallbackTitle="Files error">
                     <SuspenseBoundary variant="page">
                       <AgentFilesPage />
+                    </SuspenseBoundary>
+                  </ErrorBoundary>
+                }
+              />
+              {/* GitHub #217: a PR explainer deck, full screen. */}
+              <Route
+                path="reviews/:runId/decks/:deckId"
+                element={
+                  <ErrorBoundary fallbackTitle="Deck error">
+                    <SuspenseBoundary variant="page">
+                      <DeckStandalonePage />
                     </SuspenseBoundary>
                   </ErrorBoundary>
                 }
