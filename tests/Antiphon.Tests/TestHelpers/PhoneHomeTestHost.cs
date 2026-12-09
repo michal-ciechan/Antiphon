@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -147,6 +148,10 @@ internal sealed class PhoneHomeTestHost : IAsyncDisposable
             builder.Services.AddSingleton<IRunnerStateStore, MemoryRunnerStateStore>();
         builder.Services.AddScoped<RunnerStateService>();
         configureServices?.Invoke(builder.Services);
+        // The endpoint mapper needs this registration to bind the recovery parameter from DI.
+        // Tests that exercise recovery must supply its service through configureServices.
+        builder.Services.TryAddScoped<AlwaysOnSeatRecoveryService>(_ =>
+            throw new InvalidOperationException("AlwaysOn seat recovery requires explicit test setup."));
         host.App = builder.Build();
         host.Directory = host.App.Services.GetRequiredService<PhoneHomeRunnerDirectory>();
         host.App.UseWebSockets();
