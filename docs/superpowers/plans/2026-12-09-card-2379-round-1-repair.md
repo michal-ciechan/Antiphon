@@ -14,7 +14,7 @@ Base for this repair is `be13ee5ca020ae294ae98d91078871714a8dbf5e`.
 
 No positive controls are defined in the repair brief. Mutation owns control discovery and the zero-PC disposition.
 
-CP-3 uses native Windows, the production Aspire client resource factory, and the real serve shim. The fixture supplies the Vite HTTP listener and watcher on the ports assigned by Aspire. The Git deadline witness runs the production Git helper against a child owned by the fixture.
+CP-3 uses native Windows, the production Aspire client resource factory, and the real serve shim. Its fixture checks the assigned port before the shim can fall back to a desktop port. The fixture supplies the Vite HTTP listener and watcher. The Git deadline witness runs the production Git helper against a child owned by the fixture.
 
 ### Checkpoints
 
@@ -22,7 +22,7 @@ CP-3 uses native Windows, the production Aspire client resource factory, and the
 |---|---|---|---|---|---|---|---|---|
 | CP-1 | Red | tests/Antiphon.Tests.Scripts -> bin-c2379-red-scripts/ | Scripts | `/*/*/(DesktopAppHostIngressTests*)\|(AppHostRestartTests*)/*` | V-1, V-2, V-3 | DesktopAppHostIngressTests, AppHostRestartTests | 2 | 4 |
 | CP-2 | Red | tests/Antiphon.Tests -> bin-c2379-red-install/ | Scripts | `/*/*/AutostartInstallTests/*` | V-4 | AutostartInstallTests | 1 | 8 |
-| CP-3 | Green | tests/Antiphon.Tests.Scripts -> bin-c2379-green-scripts2/ | Scripts | `/*/*/(DesktopAppHostIngressTests*)\|(AppHostRestartTests*)\|(DesktopAppHostProcessLifetimeTests*)\|(VerifyDevStackSmokeTests*)\|(AppHostCommonTests*)/*` | V-1, V-2, V-3, V-5 | DesktopAppHostIngressTests, AppHostRestartTests, DesktopAppHostProcessLifetimeTests, VerifyDevStackSmokeTests, AppHostCommonTests | 5 | 4 |
+| CP-3 | Green | tests/Antiphon.Tests.Scripts -> bin-c2379-green-scripts3/ | Scripts | `/*/*/(DesktopAppHostIngressTests*)\|(AppHostRestartTests*)\|(DesktopAppHostProcessLifetimeTests*)\|(VerifyDevStackSmokeTests*)\|(AppHostCommonTests*)/*` | V-1, V-2, V-3, V-5 | DesktopAppHostIngressTests, AppHostRestartTests, DesktopAppHostProcessLifetimeTests, VerifyDevStackSmokeTests, AppHostCommonTests | 5 | 4 |
 | CP-4 | Green | tests/Antiphon.Tests -> bin-c2379-green-install2/ | Scripts | `/*/*/(AutostartInstallTests*)\|(AppHostWatchdogTests*)/*` | V-4 | AutostartInstallTests, AppHostWatchdogTests | 2 | 8 |
 | CP-5 | Green | CP-4 | AppHost | `/*/*/(OperatorShutdownEndpointTests*)\|(PhoneHomeRestartResumeTests*)/*` | R-1 | OperatorShutdownEndpointTests, PhoneHomeRestartResumeTests | 2 | 2 |
 | CP-6 | Green | CP-4 | Scripts | `/*/*/AntiphonCliLauncherTests/Registered_task_actions_run_the_cli_command_and_return_its_exit_code` | V-4 | AntiphonCliLauncherTests.Registered_task_actions_run_the_cli_command_and_return_its_exit_code | 1 | 2 |
