@@ -44,22 +44,14 @@ The composed string passed into `SpillQueueBodyAsync` is the string the predicat
 
 Test edits, in the fix commit, because they pin today's pointer or today's inline batch:
 
-- `tests/Antiphon.Tests/Application/ChannelBatchingTests.cs:65-69`. Three short Claude channel lines submit the one-liner for the head id. The submitted body contains neither batch heading. The inbox file holds the three messages in order. Rows are still Sent.
-- `tests/Antiphon.Tests/Application/SessionMessageQueueSpillTests.cs:119` and `:169-170`. The typed Claude channel pointer no longer starts with the envelope. It is the one-liner. The file still contains both messages and `BatchCurrentMarker`. `File_write_failure_types_the_original_and_raises_oversize` is a UI body and stays on the inline fallback.
-- `tests/Antiphon.Tests/Application/ChannelPromptCorrelationTests.cs` `C584_InlineBatch` (`:261-263`) and `C584_SpilledBatchAndRetry` (`:294`). Two pending channel messages now spill. The typed body is the head one-liner, the file is still `FormatBatch` of the marked originals, both rows store that pointer, and replay of the pointer still settles both. The machine-note row in `C584_InlineBatch` stays unsettled. `C584_WhitespaceCollision` delivers each short line on its own enqueue and stays inline.
-- `tests/Antiphon.Tests/Application/SessionMessageQueuePtyIntegrationTests.cs:382-392`. Windows-only. The UserPrompt and the `SUBMITTED:` wait become the one-liner, and the inbox file holds the batch. This class is not a checkpoint row. The edit is so the Linux build of the test project stays honest; execution is owed on Windows.
+- `tests/Antiphon.Tests/Application/ChannelBatchingTests.cs:65-69`. Three short Claude channel lines submit the one-liner for the head id. The submitted body contains neither batch heading. The inbox file holds the three messages in order. Rows are still Sent. The assertion that fails once the one-liner lands and this pin is still the old batch is `body.ShouldBe(...)` at `:65`. `:64` `ShouldHaveSingleItem` still passes.
+- `tests/Antiphon.Tests/Application/SessionMessageQueueSpillTests.cs:119` and `:169-170`. The typed Claude channel pointer no longer starts with the envelope. It is the one-liner. The file still contains both messages and `BatchCurrentMarker`. `:118` and the headline half of `:168` still pass. `File_write_failure_types_the_original_and_raises_oversize` is a UI body and stays on the inline fallback.
+- `tests/Antiphon.Tests/Application/ChannelPromptCorrelationTests.cs` `C584_InlineBatch` (`:263`) and `C584_SpilledBatchAndRetry` (`:294`). Two pending channel messages now spill. The typed body is the head one-liner, the file is still `FormatBatch` of the marked originals, both rows store that pointer, and replay of the pointer still settles both. `:262` and `:295` still pass, because the one-liner keeps the head marker and the headline. The machine-note row in `C584_InlineBatch` stays unsettled. The direct `SpillQueueBodyAsync` call at `:344` has no `[antiphon-channel:` marker, so it stays on `BuildPointer` and `:352` stays. `C584_WhitespaceCollision` delivers each short line on its own enqueue and stays inline.
+- `tests/Antiphon.Tests/Application/SessionMessageQueuePtyIntegrationTests.cs:389` and `:392`. Windows-only. The `SUBMITTED:` wait stops requiring `BatchContextMarker`, the UserPrompt becomes the one-liner, and the inbox file holds the batch. This class is not a checkpoint row. The edit is so the Linux build of the test project stays honest; execution is owed on Windows.
 
-New class, same folder, `[Category("Integration")]` and `[NotInParallel("MessageQueue")]`, using `ClaudeDialogFixture` the way `ChannelBatchingTests` does:
+New class `ChannelPasteCollapseSpillTests`, same folder, `[Category("Integration")]` and `[NotInParallel("MessageQueue")]`, using `ClaudeDialogFixture` the way `ChannelBatchingTests` does. Ten methods. The exact red assertion on this tip, and the two controls that are already green, are in Verification design.
 
-| Method | What goes red on this tip |
-|---|---|
-| `Two_short_lines_spill_to_one_inbox_reference_and_keep_order` | Two one-line messages are typed as `FormatBatch`. After the fix: one submitted line, the exact reference, no batch heading, file under the session cwd equals the composed batch with the first message before the second. |
-| `An_801_unit_single_line_spills_to_the_same_reference` | A marked single line of length 801 and no newline is under 86,400 bytes and under the inbox 1,024, so it is typed whole today. After the fix it takes the same one-liner and the file holds that line. |
-| `A_short_single_line_stays_inline` | Control. One short line, no newline, stays the marked body, and no inbox file is written. This method is already green on the base. The class still goes red on the methods above. |
-| `Remote_cwd_stages_phone_home_bytes_and_writes_nothing_locally` | Set `RunnerCwd` to a different directory and register `RemoteSpillCourier`, as `C584_SpilledBatchAndRetry` does. Today a short pair is typed inline and nothing is staged. After the fix this process creates no inbox file, the staged body equals the composed batch, and the typed line is the reference. |
-| `A_blocked_inbox_write_does_not_type_the_paste` | `.antiphon` is a file, as in the UI write-failure test. Today the short pair is typed inline. After the fix the adapter submits nothing and both rows stay Pending. |
-
-First commit is the new class only. Second commit is the production change plus the pin updates above.
+First commit is the new class only (S1). Second commit is the production change plus the pin updates above (S2).
 
 ## Existing tests affected
 
@@ -69,7 +61,7 @@ No migration, public DTO, route, operation label, remote script, or statement-bu
 
 ## Performance budget
 
-Portable Integration lane. The test project builds the server and persistence graph once per checkpoint row, in the worktree's native output, through the host build slot. No AppHost, production runner, provider CLI, or new container. Postgres is the assembly template; each test clones through the existing harness. The new class shares that harness and adds no fresh-start witness.
+Portable Integration lane. CP-1 and CP-2 each build the server and persistence graph once, in the worktree's native output, through the host build slot. CP-3 through CP-5 reuse the CP-2 build. No AppHost, production runner, provider CLI, or new container. Postgres is the assembly template; each test clones through the existing harness. The new class shares that harness and adds no fresh-start witness.
 
 GET `/api/runner-defaults` on 2026-12-09 returned revision 2, global runner `server2`. GET `/api/session-runners` the same day: `server2` is draining and not accepting work; `server2-temp` (linux) and `desktop` (windows) are accepting. Checkpoints omit `--runner` and `--platform`. Nothing here needs an OS pin. The Windows pty edit is not a row.
 
@@ -82,21 +74,119 @@ Measured samples, not this SHA: [2026-11-30 build census](../../investigations/2
 | Postgres, host, migrations | Already in the shared template. Clone and seed sit inside the harness. Allow 1 min for the first clone in a row. |
 | Body and teardown | CP-1 through CP-4: under 1 min of test body from the old samples. CP-5: unmeasured Slow class, allow 5 min. |
 
-Expected wall per row stays under 20 min at the census median and under 30 min at the cited p90 plus CP-5's allowance. A row observed over 30 min stops for Debug with the receipt. It is not a reason to widen a timeout. Provisional kill timeouts, about twice the median-build-plus-body envelope and below the p90-plus-body line that would cross 30 min: 22 min for CP-1 through CP-4, 26 min for CP-5. Record phases in the ignored checkpoint receipt. Unknown phases stay unknown.
+A row observed over 30 min stops for Debug with the receipt. It is not a reason to widen a timeout. The checkpoint importer derives each row kill as `max(15, 3 * EstimatedMinutes)`. The Cost section sets those estimates. There is no p95 at `d15cb34c`, so none of them is 2× a measured p95. Record phases in the ignored checkpoint receipt. Unknown phases stay unknown.
 
 ## Verification design
 
-Commit and push the new class, then run CP-1 and confirm the four spill assertions fail because the body is still inline. `A_short_single_line_stays_inline` may pass on that commit. Then commit the fix and the pin updates, and run CP-2 through CP-5 green. One isolated build and one filter per row. Head mode, `--expected-source-sha` the commit under test. Do not OR these classes: they are Integration, not Unit.
+Citations below were read on this tip (`d15cb34c`). S1 runs red. S2 runs green. Head mode, `--expected-source-sha` the commit under test. Do not OR these classes: they are Integration, not Unit.
+
+### Inspection
+
+- `ChannelPromptFormat.FormatBatch` (`ChannelPromptFormat.cs:50-58`) returns five lines and four `\n` for two one-line bodies. Two short channel messages therefore cross D-2. | V-1, V-11
+- `SessionMessageQueueService` batch budget is `int.MaxValue` for channel (`:2888-2890`); the flush composes with `FormatBatch` (`:2917-2922`) and passes the head opening marker (`:2951-2952`). | V-1
+- `SpillQueueBodyAsync` (`:369-460`) returns the body at `:390-391` when UTF-8 size is at or under `SingleWriteMaxBytes`. Inbox default is `PtySingleChunkBytes` 1,024 (`DelegationSettings.cs:214`, applied at `:330-332`). Modern and Unix ceilings are 86,400 (`:266`, `:284`). An ASCII body of length 801 is typed whole today. | V-2, V-3, G-5
+- `TypedBodySpill.BuildPointer` (`:144-163`) stays multi-line for Claude because `RequiresJoinSafeDelivery` is false for `ClaudeCode`. A local write failure with no `ApiFallback` returns the original at `:64-68`. The remote branch passes `ApiFallback: relative` (`:429-445`), so today's over-ceiling remote path still returns a pointer when the courier is absent. | G-1, G-2, G-7, G-9
+- `IsSpillPointer` (`ChannelPromptCorrelation.cs:57-60`) requires the opening marker, `PointerHeadline`, and `InboxRelativePath` of that same id. `HoldGeneratedSpillBytes` (`:232-236`) requires the headline and `IsOwnedSpillPointer` (`:365-367`). A spilled flush stores the pointer on every member (`:3014-3015`). | G-1, G-4, G-8
+- `DeliverNextLockedAsync` does not catch a spill refusal today. The idle enqueue await (`:1169`) and the SendNow await (`:1734`) do not either. | V-5, V-8
+- Changed tests read: `ChannelBatchingTests` (10 methods), `SessionMessageQueueSpillTests` (7), `ChannelPromptCorrelationTests` (24, no `[Arguments]`), `SessionMessageQueuePtyIntegrationTests` Windows skip at `:277`. Nearest fixture: `ClaudeDialogFixture.CreateBridgeAsync` → `BridgeQueueHarness`. | all V/R
+
+### Delivery inventory
+
+Producer: `SpillQueueBodyAsync`, from the flush (`DeliverNextLockedAsync`) and from idle enqueue (`:1169`). Destination: the fake adapter's submitted body, plus either the inbox file under session `Cwd` or a `RemoteSpillCourier` stage. Persistence: on success the member `Body` values become the one-liner and the head's `RemoteSpillBody` keeps the composed batch; status becomes Sent only after that. Recovery: `ClaudeChannelSpillRefusedException` leaves the rows Pending and submits nothing. Receipt: `InsertTurnAsync` writes a `UserPrompt` whose text is the typed line, and the dispatcher settles both channel rows. Sent, queue insert, and ack are not receipt. Substitute, declared: this class does not host a pty. The Windows method at `:382-392` is the real `SUBMITTED:` / file `UserPrompt` path and is outside these rows. Busy: `MarkWorkingAsync`, then `OnTurnEndAsync`. Already eligible: idle `WhenIdle` enqueue. Crash: blocked inbox, missing cwd, no courier.
+
+### Proves it works now
+
+Reference line, every id, 186 UTF-16 units, no `\n`: `[antiphon-channel:{head:N}] YOUR MESSAGE IS NOT IN THIS MESSAGE. Read .antiphon/inbox/{head:D}.md in full before you do anything else.`
+
+Harness for every new method: `ClaudeDialogFixture`, Claude channel, batching on, no delivery profile (inbox 1,024). Bodies that must be under that ceiling are ASCII. Count `string.Length` and `\n` on the marked composed string, after `ReplaceLineEndings("\n")`.
+
+- V-1: two one-line messages, held with `MarkWorkingAsync`, flush to one reference, file and `RemoteSpillBody` keep `FormatBatch` order, one `UserPrompt` of that reference settles both. | queue + file + dispatcher | `Two_short_lines_spill_to_one_inbox_reference_and_keep_order` | `submitted.ShouldBe(reference)`
+- V-2: marked length 801, zero newlines, idle enqueue. | `:1169` | `An_801_unit_single_line_spills_to_the_same_reference` | `submitted.ShouldBe(reference)` and the file equals that marked line
+- V-3: marked body has exactly three `\n` and length at or under 800, idle. | `:1169` | `A_three_newline_body_spills_to_the_same_reference` | `submitted.ShouldBe(reference)`
+- V-4: short pair, `RunnerCwd` set, courier registered. | phone-home | `Remote_cwd_stages_phone_home_bytes_and_writes_nothing_locally` | `submitted.ShouldBe(reference)`; no inbox file under `Cwd` or `RunnerCwd`; staged body equals the composed batch
+- V-5: short pair, `.antiphon` is a file, flush. | `DeliverNextLockedAsync` | `A_blocked_inbox_write_does_not_type_the_paste` | `SubmittedBodies.ShouldBeEmpty()` and both rows Pending
+- V-6: short pair, `Cwd` empty, flush. | same | `A_missing_cwd_does_not_type_the_paste` | `SubmittedBodies.ShouldBeEmpty()`
+- V-7: short pair, `RunnerCwd` set, courier not registered, flush. | same | `A_remote_session_without_a_courier_does_not_type_the_paste` | `SubmittedBodies.ShouldBeEmpty()`
+- V-8: one 801-unit line, idle, `.antiphon` is a file. | `:1169` must propagate | `An_idle_blocked_write_does_not_fall_through_to_deliver` | `SubmittedBodies.ShouldBeEmpty()` and the row stays Pending
+- V-9: an over-ceiling Claude channel body uses the same one-liner and the reply still settles. | spill class | `A_large_channel_message_spills_and_the_pointer_still_settles_the_reply` after the `:119` pin | `ChannelReplySettledAt` is set and `ShouldStartWith(envelope)` is gone
+- V-10: inline-batch and spilled-batch pins store the head one-liner, the file is still `FormatBatch`, replay settles both, the machine note stays unsettled. | correlation class | `C584_InlineBatch`, `C584_SpilledBatchAndRetry` | `:263` and `:294` updated; settlement assertions unchanged
+- V-11: three short lines in `ChannelBatchingTests` submit the head one-liner; the file holds the three marked bodies in order; rows Sent. | batching class | `Multiple_pending_channel_messages_coalesce_into_one_batched_delivery_all_rows_sent` | `:65` `ShouldBe` becomes the reference
+
+On this tip the red assertion is the one named on V-1 through V-8. V-1's file check is also false today (`File.Exists` on `InboxAbsolutePath(cwd, head:D)`), and it is the local-cwd witness. V-9 through V-11 pass on this tip and fail after S2 if the pin is not updated. The exact current lines are in the slice list above.
+
+### Guards the regression
+
+- R-1: a short marked line, and a second marked line of length exactly 800 with zero newlines, stay inline and write no inbox file. | `A_short_single_line_stays_inline` | `submitted.ShouldBe(marked)` and `File.Exists(inbox).ShouldBeFalse()`. Already green. An exactly-800 line is the `>` versus `>=` pin; a much shorter line would not catch it.
+- R-2: a marked body with exactly two `\n` and length at or under 800 stays inline. | `A_body_with_exactly_two_newlines_stays_inline` | `submitted.ShouldBe(marked)`. Already green. V-1's batch has four newlines, so it does not pin the bound at 2. V-3 does, from the other side.
+- R-3: a UI write failure still types the original and raises oversize. | `File_write_failure_types_the_original_and_raises_oversize` | `SubmittedBodies.ShouldBe([body])` at `:200`
+- R-4: each whitespace-collision line is delivered on its own enqueue and stays inline. | `C584_WhitespaceCollision` | `OpeningMarker` values differ at `:197`, and one reply settles only the first row
+- R-5: UI and Now-mode spill pins stay on `BuildPointer` or inline. | `A_large_ui_whenidle_message_spills_and_the_row_stores_the_pointer`, `A_small_ui_body_is_typed_whole_with_no_spill_file`, `Now_mode_oversize_types_the_pointer_and_persists_no_queue_row`, `A_small_now_mode_body_is_typed_whole_with_no_spill_file`
+
+### Guard inventory
+
+- G-1: D-3 exact one-liner, headline plus that head's inbox path. | PC-1
+- G-2: D-4 refusal does not type the composed paste (blocked write, missing cwd, no courier). | PC-2
+- G-3: D-5 remote path writes no file in this process. | PC-3
+- G-4: held bytes are the ordered composed batch. | PC-4
+- G-5: D-6 collapse check runs before the byte return, so an 801-unit line under 1,024 still spills. | PC-5
+- G-6: D-2 newline count is over 2. | PC-6
+- G-7: `Fit` `:64-68` still returns the original for a UI write failure. | PC-7
+- G-8: stored `Body` is the typed pointer, so one complete `UserPrompt` settles both channel rows and not the machine note. | PC-8
+- G-9: a registered courier stages the composed bytes. | PC-9
+
+Excluded, not missing: a non-Claude channel session. No changed fixture has one, and this slice does not retarget `ClaudeDialogFixture`. D-1's `AgentKind.ClaudeCode` comparison is a diff check. D-7 (terminal under 12 rows), the D-6 inbox-ceiling residual, and inbox overwrite stay accepted and untested. `:1734` is the same uncaught `SpillQueueBodyAsync` await as `:1169`; V-8 covers that call shape. Do not add a catch there.
+
+### Positive controls
+
+Post-land Mutation, one method filter each, break then restore. Code runs V/R only.
+
+- PC-1: break G-1 by deleting `PointerHeadline` from the line builder. `Two_short_lines_spill_to_one_inbox_reference_and_keep_order` red at `submitted.ShouldBe(reference)`.
+- PC-2: break G-2 by catching `ClaudeChannelSpillRefusedException` and returning the composed body. `A_blocked_inbox_write_does_not_type_the_paste` red at `SubmittedBodies.ShouldBeEmpty()`.
+- PC-3: break G-3 by writing the inbox file under session `Cwd` when `RunnerCwd` is set. `Remote_cwd_stages_phone_home_bytes_and_writes_nothing_locally` red at `File.Exists(localInbox).ShouldBeFalse()`.
+- PC-4: break G-4 by storing only the head member in `RemoteSpillBody`. `Two_short_lines_spill_to_one_inbox_reference_and_keep_order` red at `head.RemoteSpillBody.ShouldBe(composed)`.
+- PC-5: break G-5 by moving the collapse check back under the `:390` return. `An_801_unit_single_line_spills_to_the_same_reference` red at `submitted.ShouldBe(reference)`.
+- PC-6: break G-6 by requiring more than three newlines. `A_three_newline_body_spills_to_the_same_reference` red at `submitted.ShouldBe(reference)`.
+- PC-7: break G-7 by throwing `ClaudeChannelSpillRefusedException` from `Fit`'s write-failure path. `File_write_failure_types_the_original_and_raises_oversize` red at `SubmittedBodies.ShouldBe([body])`.
+- PC-8: break G-8 by skipping `m.Body = body` when the flush spilled. `C584_InlineBatch` red at `(await RowAsync(h, a)).ChannelReplySettledAt.ShouldNotBeNull()`.
+- PC-9: break G-9 by skipping `Stage`. `Remote_cwd_stages_phone_home_bytes_and_writes_nothing_locally` red at the staged-body `ShouldBe(composed)`.
+
+### Acceptance notes
+
+- Bind the reply to a complete `UserPrompt` of the stored one-liner (`PromptSubmissionMatch.IsCompleteIn`). `InsertTurnAsync` is the substitute in V-1. Do not treat Sent as delivery. `Normalize` drops a trailing newline, so a newline can still match and still be a paste Claude collapses. The typed string itself has no `\n`.
+- Failing closed means throw `ClaudeChannelSpillRefusedException`. Do not use `Fit`'s `ApiFallback` on this path. The flush catches only that exception, does not stamp Sent, and returns `FlushResult.Failed`. `:1169` and `:1734` let it propagate.
+- The marker is `[antiphon-channel:`, the opening marker or the `channelMarker` argument. It is not the Telegram envelope. The producer-stage call at `ChannelPromptCorrelationTests.cs:344` has neither and stays on `BuildPointer`.
+- Measure length and newlines on the marked composed string. The marker is 52 UTF-16 units: the 51-character `[antiphon-channel:{id:N}]` token plus the following space. An 801-unit witness includes it.
+- D-7's short terminal stays accepted. Family A and CARD-2136 stay out of scope. Do not widen the predicate to UI, Delegation, or a non-Claude kind.
+
+### Out of scope
+
+- `SessionMessageQueuePtyIntegrationTests` execution. Every cited method skips off Windows. The pin is compile-only on Linux. Ordinary scope does not include it.
+- CARD-1782 `input-delivery-uncertainty` and `e2e-unknown-input-hold`. rc and Merge, not rows here.
+- Family A, CARD-2136, non-Claude and non-channel spills, telemetry, batch splitting.
+
+### Existing tests affected
+
+`ChannelPasteCollapseSpillTests` (new), `ChannelBatchingTests`, `SessionMessageQueueSpillTests`, `ChannelPromptCorrelationTests`, and the Windows pin in `SessionMessageQueuePtyIntegrationTests`. No migration, public DTO, route, operation label, remote script, or statement-budget edit. The CARD-1782 rows named above stay the rc and Merge obligation for this hub file.
 
 ### Checkpoints
 
-| CP | When | Project | Filter | Min | Expect | EstimatedMinutes |
-|---|---|---|---|---:|---|---:|
-| CP-1 | New-class commit | `tests/Antiphon.Tests` | `/*/Antiphon.Tests.Application/ChannelPasteCollapseSpillTests/*` | 5 | at least one failed; the short-line control may pass | 15 |
-| CP-2 | Fix commit | `tests/Antiphon.Tests` | `/*/Antiphon.Tests.Application/ChannelPasteCollapseSpillTests/*` | 5 | 0 failed | 15 |
-| CP-3 | Fix commit | `tests/Antiphon.Tests` | `/*/Antiphon.Tests.Application/ChannelBatchingTests/*` | 10 | 0 failed | 15 |
-| CP-4 | Fix commit | `tests/Antiphon.Tests` | `/*/Antiphon.Tests.Application/SessionMessageQueueSpillTests/*` | 7 | 0 failed | 15 |
-| CP-5 | Fix commit | `tests/Antiphon.Tests` | `/*/Antiphon.Tests.Application/ChannelPromptCorrelationTests/*` | 24 | 0 failed | 18 |
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2133a/` | paste-collapse-red | `/*/Antiphon.Tests.Application/ChannelPasteCollapseSpillTests/*` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, R-1, R-2 | 8 failed, 2 passed, 0 skipped | 10 | 15 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2133b/` | paste-collapse | `/*/Antiphon.Tests.Application/ChannelPasteCollapseSpillTests/*` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, R-1, R-2 | all listed, 0 failed | 10 | 15 |
+| CP-3 | S2 | CP-2 | channel-batching | `/*/Antiphon.Tests.Application/ChannelBatchingTests/*` | V-11 | all listed, 0 failed | 10 | 2 |
+| CP-4 | S2 | CP-2 | queue-spill | `/*/Antiphon.Tests.Application/SessionMessageQueueSpillTests/*` | V-9, R-3, R-5 | all listed, 0 failed | 7 | 2 |
+| CP-5 | S2 | CP-2 | prompt-correlation | `/*/Antiphon.Tests.Application/ChannelPromptCorrelationTests/*` | V-10, R-4 | all listed, 0 failed | 24 | 10 |
+
+CP-1 is the required red observation: exit 1, 10 executed, the eight spill and refusal methods failed at the assertions named above, R-1 and R-2 passed. Fix the test only if a method does not compile or does not reach that assertion. CP-2 through CP-5 reuse nothing across S1, because the source changed. CP-3, CP-4, and CP-5 reuse the CP-2 build.
+
+### Cost
+
+- Ordinary V/R floor (Code) = 15+15+2+2+10 = 44 minutes. Estimates are provisional: no p95 at this SHA. Build rows use 15 so the derived kill stays at the 45-minute advisory (`3 * 15` is not over 45) and above the cited build p90 of about 13 minutes. No-build rows use 2 minutes against a sample of about 12 seconds of startup plus under 10 seconds of body. CP-5 uses 10 minutes, twice the unmeasured 5-minute allowance for that Slow class; its derived kill is 30 minutes.
+- Reusing CP-2 for three rows avoids three median builds of about 8.5 minutes, about 25 minutes against five separate builds.
+- PC floor (Mutation) = 9 cycles × 4 minutes provisional (incremental build, one method red, restore, same method green) = 36 minutes. Each filter is `/*/*/ClassName/ExactTestMethod`.
+- Total = 44 + 36 = 80 minutes. A whole-table run derives `max(30, 2 * 44 + 10)` = 98 minutes. Do not set a lower `--total-timeout`.
+- R10: each new test starts no child process. The harness clones the assembly Postgres template in process and types through the fake adapter. No seam or budget gap to send back to Plan.
 
 ## Risks
 
