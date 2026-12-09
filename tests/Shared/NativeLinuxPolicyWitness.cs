@@ -94,7 +94,7 @@ public static class NativeLinuxPolicyWitness
     // follows it. One record more; the order of the others is unchanged.
     // CARD-2125 adds one Linux exclusion for the Windows fixed-local-volume credential witness.
     // RC 25 adds one explicit-method exclusion for the CARD-2368 native companion witnesses.
-    public const string LegacyExclusionDigest = "7333b1f52b20d232a5c697c7a4c419c002df430ea37b0b1c9bbc6c9cdda84380";
+    public const string LegacyExclusionDigest = "76f22e6dc981f42dfb1476189e51af65f80b4c514a0f489cc38a960c2107e577";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
