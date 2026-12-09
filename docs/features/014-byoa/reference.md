@@ -158,7 +158,11 @@ The drawer asks `GET /api/byoa/auth` how agents sign in here and shows the match
 | `sign-in` | `Review:Auth:Mode` is `GitHub` | sends `X-Antiphon-Api-Key`; the key stands in for the session cookie |
 | `header-identity` | sign-in off, `Review:AllowViewerHeader` on, and the drawer's own request arrived with the viewer header (GitHub #96) | depends on the gateway, below |
 
-`Byoa:Gateway:Mode` (`auto`, `direct`, `sign-in`, `header-identity`) overrides detection.
+`Byoa:Gateway:Mode` (`auto`, `direct`, `sign-in`, `header-identity`) overrides detection. The same
+resolved mode is `gatewayMode` on `GET /api/review-auth/status`. When it is `header-identity` (or
+`GET /api/byoa/auth` reports a forwarded access token), the review UI treats a 401 that is not
+`{ error: sign_in_required }` as an expired gateway session (GitHub #223): it reloads the current
+page once, then asks the person to sign in again.
 
 ### Behind an authenticating gateway
 

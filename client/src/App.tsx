@@ -12,6 +12,7 @@ import { useSessionFinishedToasts } from './hooks/useSessionFinishedToasts'
 import { useAlertToasts } from './hooks/useAlertToasts'
 import { theme } from './theme'
 import { Layout } from './shared/Layout'
+import { GatewaySessionBanner } from './shared/GatewaySessionBanner'
 import { ErrorBoundary } from './shared/ErrorBoundary'
 import { SuspenseBoundary } from './shared/SuspenseBoundary'
 
@@ -135,6 +136,7 @@ export default function App() {
   return (
     <MantineProvider theme={theme} defaultColorScheme="dark">
       <Notifications position="top-right" limit={3} />
+      <GatewaySessionBanner />
       <QueryClientProvider client={queryClient}>
         <SignalRProvider>
           <BrowserRouter>

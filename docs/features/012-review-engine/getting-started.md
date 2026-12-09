@@ -1633,6 +1633,13 @@ doing OIDC against Keycloak, can name the viewer in a header:
 - The proxy must strip a client-sent copy of the header at the edge. Restrict the server's ingress to
   the proxy, because anyone who can reach the server directly can send the header. API clients go
   through the proxy with their bearer token like a browser does.
+- An open browser tab whose gateway session expires sees a plain-text 401 (`OAuth flow failed.`) on
+  each `/api` call, because the gateway answers before Antiphon can return `sign_in_required`.
+  `GET /api/review-auth/status` reports the resolved mode as `gatewayMode`. While that is
+  `header-identity` (`Byoa:Gateway:Mode`, or `auto` once this request carries the viewer header),
+  the UI reloads the same path, query and hash once so the gateway can run its login redirect. If
+  that reload does not help, it shows "Your session expired, sign in again" with a button. Any other
+  mode keeps today's behaviour: a non-JSON 401 stays an error on the page (GitHub #223).
 
 Not built yet: a generic OIDC sign-in mode in Antiphon itself, and using the header identity for
 actions outside the review engine, which still run as the default user.

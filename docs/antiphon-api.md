@@ -17,7 +17,10 @@ In the default `Review:Auth:Mode=None`, the review sign-in gate lets requests th
 `antiphon.review.session` cookie is required for `/api` and `/hubs` requests.
 `/api/review-auth/*` and `/api/version` remain open. A request without a valid session returns
 401 `{ error: "sign_in_required", title, signInUrl }` with `signInUrl` set to
-`/api/review-auth/login`. [GitHub sign-in setup](features/012-review-engine/getting-started.md#71-signing-in-and-who-is-acting)
+`/api/review-auth/login`. A 401 that is not that JSON (an authenticating gateway in front of the
+host, plain text `OAuth flow failed.`) is not Antiphon's sign-in. When this status route reports
+`gatewayMode: header-identity`, the UI reloads the current page once so that gateway can sign the
+browser in again (GitHub #223). [GitHub sign-in setup](features/012-review-engine/getting-started.md#71-signing-in-and-who-is-acting)
 
 **BYOA keys (GitHub #113).** A request may instead carry a personal BYOA key in `X-Antiphon-Api-Key`,
 or (GitHub #133) as `Authorization: Bearer byoa_...`; a bearer token that does not start `byoa_` is not a key.
@@ -1569,7 +1572,7 @@ Local review's gates are refused while it is set (CARD-2196, getting-started 7.1
 | POST | `/api/review-workflows/validate` | `WorkflowGraphDto` | `WorkflowValidationDto` (`{ valid, diagnostics }`) |
 | GET | `/api/review-polling` | | `ReviewPollingDto` with settings, running state and last pass |
 | POST | `/api/review-polling/poll` | No body | `ReviewPollingDto` after an on-demand pass. Per-repo failures appear in `lastPass.repos[].error`. |
-| GET | `/api/review-auth/status` | | `{ mode, signedIn, login, displayName }`. Mode is `None` or `GitHub`. |
+| GET | `/api/review-auth/status` | | `{ mode, signedIn, login, displayName, gatewayMode }`. Mode is `None` or `GitHub`. `gatewayMode` is the resolved `Byoa:Gateway:Mode` (`direct`, `sign-in` or `header-identity`). GitHub #223: `header-identity` tells the UI that a non-JSON 401 is an expired gateway session. |
 | GET | `/api/review-auth/login` | Optional query `returnUrl` (local path) | 302 to GitHub with a 10-minute sign-in state cookie. 404 in `None` mode. |
 | GET | `/api/review-auth/callback` | OAuth query `code` and `state` with the sign-in state cookie, or `error` on cancellation | Sets the session cookie and redirects to the return path (302). HTML error page on failure. |
 | POST | `/api/review-auth/logout` | No body | Clears the session cookie and returns an HTML signed-out page |
