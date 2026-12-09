@@ -2,7 +2,6 @@ using System.Data;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
-using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Tests.ApiKeys;
@@ -86,9 +85,11 @@ public sealed class AgentTuiSecretMigrationPolicyTests
     public async Task conversion_preserves_spelling_and_does_not_reconvert_a_stale_candidate()
     {
         const string storedName = "MiXeD_CrEdEnTiAl";
-        var declared = AgentEnvironmentVariableNames.ForCurrentPlatform().Equals("a", "A")
-            ? storedName.ToUpperInvariant()
-            : storedName;
+        var isWindows = OperatingSystem.IsWindows();
+        var declared = isWindows ? storedName.ToUpperInvariant() : storedName;
+        if (isWindows)
+            string.Equals(declared, storedName, StringComparison.Ordinal)
+                .ShouldBeFalse("Windows witness requires different stored and declared spellings");
         var fixture = new MigrationFixture([declared]);
         var stored = fixture.AddSecret(storedName, Identity);
 
