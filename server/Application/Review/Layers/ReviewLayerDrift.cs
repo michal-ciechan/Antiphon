@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Services;
@@ -138,6 +139,22 @@ public static class ReviewLayerDrift
             StateOf(item is not null || parts.Any(p => p.Locked is not null), parts, item?.BaseHash, hash))
         {
             Target = patch.Target, BaseLayer = upstreamLayer ?? item?.BaseLayer, LockedHash = item?.BaseHash, Hash = hash, Parts = parts,
+        };
+    }
+
+    /// <summary>GitHub #220: a whole deck prompt file's state against the upstream document it replaces.</summary>
+    public static ReviewLayerItemState DeckFile(string layer, string path, string target, ReviewPromptDocument? upstream, string? upstreamLayer, ReviewLayerLock locks)
+    {
+        var item = locks.Item(path);
+        var parts = (upstream?.Sections.Where(s => s.Anchor is not null).Select(s => s.Anchor!) ?? [])
+            .Select(anchor => ReviewLayerItemPart.Of(anchor, item?.Part(anchor),
+                upstream is not null && upstream.Find(anchor) is >= 0 and var index ? upstream.Sections[index].UpstreamHash : null))
+            .ToList();
+        var hash = upstream is null ? null : DocHash(upstream);
+        return new ReviewLayerItemState(layer, path, ReviewLockItem.PromptKind,
+            StateOf(item is not null || parts.Any(p => p.Locked is not null), parts, item?.BaseHash, hash))
+        {
+            Target = target, BaseLayer = upstreamLayer ?? item?.BaseLayer, LockedHash = item?.BaseHash, Hash = hash, Parts = parts,
         };
     }
 
@@ -433,6 +450,14 @@ public static class ReviewLayerDrift
             items.Add(Prompt(layer, patch, found?.Doc, found?.Layer, locks));
         }
 
+        foreach (var (path, _) in files.Where(f => ReviewDeckPrompts.IsDeckPromptFile(f.Key)).OrderBy(f => f.Key, StringComparer.Ordinal))
+        {
+            if (ReviewDeckPrompts.TargetOf(path) is not { } target)
+                continue;
+            var found = upstream.Prompt(target);
+            items.Add(DeckFile(layer, path, target, found?.Doc, found?.Layer, locks));
+        }
+
         if (files.GetValueOrDefault(ReviewBundleLayout.WorkflowFile) is { Length: > 0 } overlay && upstream.Graph is { } graph)
             items.Add(Workflow(layer, overlay, graph, locks));
         if (ReviewChecksPatch.Parse(files.GetValueOrDefault(ReviewBundleLayout.ChecksPatchFile), layer, []) is { } checksPatch && upstream.Checks is { } checks)
@@ -454,6 +479,27 @@ public static class ReviewLayerDrift
             var patch = ReviewPromptPatchFile.Parse(text, "layer", 0, path);
             if (patch.Problem is null && upstream.Prompt(patch.Target) is { } found)
                 items[path] = PromptLock(patch, found.Doc, found.Layer, texts);
+        }
+
+        foreach (var (path, text) in files.Where(f => ReviewDeckPrompts.IsDeckPromptFile(f.Key)))
+        {
+            if (ReviewDeckPrompts.TargetOf(path) is not { } target || upstream.Prompt(target) is not { } found)
+                continue;
+            var doc = ReviewPromptAnchors.Parse(text, "layer");
+            var parts = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            foreach (var section in found.Doc.Sections)
+            {
+                if (section.Anchor is null)
+                    continue;
+                parts[section.Anchor] = section.UpstreamHash;
+                texts[section.UpstreamHash] = section.Text;
+            }
+
+            items[path] = new ReviewLockItem(ReviewLockItem.PromptKind)
+            {
+                Patches = target, BaseLayer = found.Layer, BaseHash = DocHash(found.Doc), Parts = parts,
+                ResolvedHash = ReviewPromptAnchors.Hash(doc.Render()),
+            };
         }
 
         if (files.GetValueOrDefault(ReviewBundleLayout.WorkflowFile) is { Length: > 0 } overlay && upstream.Graph is { } graph)
@@ -515,6 +561,14 @@ public sealed record ReviewLayerUpstream(string Parent, IReadOnlyDictionary<stri
     {
         if (target == ReviewPromptTargets.ReviewerBrief)
             return (DelegationReviewAgentRunner.CanonicalBrief(), ReviewLayerLock.SystemParent);
+        if (ReviewDeckPrompts.IsDeckTarget(target))
+        {
+            if (ReviewDeckPrompts.UpstreamDocument(target, ParentFiles) is not { } deck)
+                return null;
+            var file = ReviewDeckPrompts.FileOf(ReviewDeckPrompts.CanonicalTarget(target)!);
+            return (deck, ParentFiles.ContainsKey(file) ? Parent : ReviewLayerLock.SystemParent);
+        }
+
         if (ReviewPromptLockHashes.Upstream(target, ParentFiles) is { } doc)
             return (doc, Parent);
         if (target.StartsWith(ReviewPromptTargets.CheckPrefix, StringComparison.Ordinal)

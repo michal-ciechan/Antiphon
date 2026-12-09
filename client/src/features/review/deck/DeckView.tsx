@@ -4,6 +4,7 @@ import { TbRefresh } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { getApiErrorMessage } from '../../../api/client'
 import {
+  deckPromptLine,
   deckStandaloneUrl,
   slideChange,
   slideChangeBadge,
@@ -107,6 +108,11 @@ function VersionedDeck({ runId, deckId, detail, minHeight, canRegenerate }: { ru
         </Alert>
       )}
       {detail.update && <DeckChanges runId={runId} detail={detail} />}
+      {deckPromptLine(detail.story) && (
+        <Text size="xs" c="dimmed" mb="xs" data-testid="deck-prompt-layers">
+          {deckPromptLine(detail.story)}
+        </Text>
+      )}
       <DeckShell detail={shown} minHeight={minHeight} slideToolbar={toolbar} />
     </>
   )

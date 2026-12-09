@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
@@ -425,7 +426,8 @@ public static class ReviewBundleReader
         foreach (var path in listed.Where(p => p.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).Take(MaxFiles))
         {
             var relative = path[prefix.Length..];
-            if (ReviewPromptPatchFile.IsPatch(relative) && await ReadOrNullAsync(host, target, sha, path, ct) is { } text && text.Length <= MaxFileChars)
+            if ((ReviewPromptPatchFile.IsPatch(relative) || ReviewDeckPrompts.IsDeckPromptFile(relative))
+                && await ReadOrNullAsync(host, target, sha, path, ct) is { } text && text.Length <= MaxFileChars)
                 files[relative] = text;
         }
 

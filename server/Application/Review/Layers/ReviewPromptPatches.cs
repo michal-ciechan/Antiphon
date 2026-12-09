@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Checks;
+using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Application.Settings;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
@@ -42,7 +43,10 @@ public static class ReviewPromptTargets
             return CheckPrefix + id;
         if (text.StartsWith(TemplatePrefix, StringComparison.OrdinalIgnoreCase) && Name(text[TemplatePrefix.Length..]) is { } name)
             return TemplatePrefix + name;
-        problem = $"'{target}' is not a prompt a patch can name: use {ReviewerBrief}, {Reviewer}, {CheckPrefix}<id> or {TemplatePrefix}<name>.";
+        if (ReviewDeckPrompts.CanonicalTarget(text) is { } deck)
+            return deck;
+        problem = $"'{target}' is not a prompt a patch can name: use {ReviewerBrief}, {Reviewer}, {CheckPrefix}<id>, {TemplatePrefix}<name>, "
+            + $"{ReviewDeckPrompts.StyleTarget} or {ReviewDeckPrompts.SlidePrefix}<kind>.";
         return null;
 
         static string? Name(string value) => value.Trim() is { Length: > 0 and <= 128 } name
@@ -842,6 +846,8 @@ public static class ReviewPromptLockHashes
     {
         if (target == ReviewPromptTargets.ReviewerBrief)
             return DelegationReviewAgentRunner.CanonicalBrief();
+        if (ReviewDeckPrompts.IsDeckTarget(target))
+            return ReviewDeckPrompts.UpstreamDocument(target, parentFiles);
         if (target == ReviewPromptTargets.Reviewer)
             return parentFiles.GetValueOrDefault(ReviewBundleLayout.ReviewerPrompt) is { } reviewer ? ReviewPromptAnchors.Parse(reviewer, "parent") : null;
         if (target.StartsWith(ReviewPromptTargets.TemplatePrefix, StringComparison.Ordinal))

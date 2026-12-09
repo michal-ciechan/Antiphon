@@ -89,6 +89,18 @@ export interface DeckSlide {
   layout: 'single' | 'two' | 'two-even'
   columns: DeckBlock[][]
 }
+export interface DeckPromptPart {
+  part: string
+  file: string
+  layer: string
+  layerKind: string
+  hash: string
+  patched: boolean
+}
+export interface DeckPromptStamp {
+  version: string
+  parts: DeckPromptPart[]
+}
 export interface DeckStory {
   version: number
   pr: DeckPr
@@ -96,6 +108,8 @@ export interface DeckStory {
   /** GitHub #219: the deck kind (absent for a reviewer deck) and, for a deck over several pull requests, each one at its pinned head. */
   kind?: string | null
   prs?: DeckPr[] | null
+  /** GitHub #220: the prompt version and the layer that supplied the style and the slide text. */
+  prompts?: DeckPromptStamp | null
 }
 export interface DeckFile {
   path: string
@@ -376,6 +390,17 @@ export function useSetReviewPreferences() {
 }
 
 /** GitHub #218: a deck's cost line: model, tokens and USD (the regenerations' cost and the total when a slide was regenerated). */
+/** GitHub #220: one line naming the prompt version and the layer of each part. Company is the org layer. Null when the deck records none. */
+export function deckPromptLine(story: DeckStory): string | null {
+  const parts = story.prompts?.parts
+  if (!parts || parts.length === 0) return null
+  const bits = parts.map((part) => {
+    const kind = part.layerKind === 'org' ? 'company' : part.layerKind === 'system' ? 'built-in' : part.layerKind
+    return `${part.part} from ${kind} (${part.layer})${part.patched ? ', patched' : ''}`
+  })
+  return `Deck prompt ${story.prompts?.version ?? ''}: ${bits.join('; ')}`.trim()
+}
+
 export function deckCostLabel(deck: DeckSummary): string {
   const tokens = (deck.inputTokens ?? 0) + (deck.outputTokens ?? 0)
   const regen = deck.regenerationCostUsd ?? 0

@@ -31,7 +31,11 @@ public sealed record ReviewDeckSeed(string Id, string Level, string Body, string
 
 /// <summary>The code-written half of a deck and the request for the model-written half.</summary>
 public sealed record ReviewDeckDraft(ReviewDeckInputs Inputs, DeckHunks Hunks, IReadOnlyList<DeckTestRow> Tests, string? FocusFile,
-    string FocusReason, IReadOnlyList<ReviewDeckSeed> Seeds, CompletionRequest Request, string Kind = ReviewDeckKinds.Reviewer);
+    string FocusReason, IReadOnlyList<ReviewDeckSeed> Seeds, CompletionRequest Request, string Kind = ReviewDeckKinds.Reviewer)
+{
+    /// <summary>GitHub #220: the resolved deck prompt, when generation resolved one. Null keeps the built-in request.</summary>
+    public ReviewDeckPrompt? Prompt { get; init; }
+}
 
 /// <summary>An assembled deck and the engine's notes on what it dropped or downgraded from the model's answer.</summary>
 public sealed record ReviewDeckResult(DeckStory Story, DeckHunks Hunks, IReadOnlyList<string> Problems);
@@ -119,6 +123,9 @@ public static class ReviewDeckBuilder
         _ => Instructions,
     };
 
+    /// <summary>GitHub #220: today's instructions for <paramref name="kind"/>, the text a layer's slide file replaces.</summary>
+    internal static string BuiltInText(string kind) => InstructionsOf(kind);
+
     /// <summary>GitHub #219: a per-PR kind's prompt version (the reviewer deck's is <see cref="PromptVersion"/>).</summary>
     public static string PromptVersionFor(string kind) => kind is ReviewDeckKinds.Release or ReviewDeckKinds.Summary
         ? $"v{ReviewDeckSchema.Version}-{kind}-{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(InstructionsOf(kind))))[..12]}"
@@ -202,7 +209,8 @@ public static class ReviewDeckBuilder
         };
         var files = string.Join("\n", draft.Hunks.Files.Select(f =>
             $"{f.Path} [{f.Kind}, {f.Status}] hunks: {string.Join(",", draft.Hunks.Hunks.Where(h => h.Path == f.Path).Select(h => h.Id))}"));
-        return new CompletionRequest(SlideInstructions,
+        var instructions = draft.Prompt is { StyleChanged: true } prompt ? ReviewDeckPrompts.WithStyle(SlideInstructions, prompt) : SlideInstructions;
+        return new CompletionRequest(instructions,
         [
             new("deck.slide", $"slide {index + 1}: {slide.Kicker} - {slide.Title}\nwrite: {fields}"),
             new("deck.story", ReviewPromptContext.CapLines(storyJson, 12_000)),
@@ -286,13 +294,18 @@ public static class ReviewDeckBuilder
     }
 
     /// <summary>The code-written half and the model request of a deck of <paramref name="kind"/> (GitHub #219; reviewer by default).</summary>
-    public static ReviewDeckDraft Prepare(ReviewDeckInputs inputs, ReviewFileClassifier classifier, string kind = ReviewDeckKinds.Reviewer)
+    public static ReviewDeckDraft Prepare(ReviewDeckInputs inputs, ReviewFileClassifier classifier, string kind = ReviewDeckKinds.Reviewer,
+        ReviewDeckPrompt? prompt = null)
     {
         var hunks = ReviewDeckHunksBuilder.Build(inputs.Diff, inputs.Files, classifier, inputs.HeadSha);
         var tests = ReviewDeckTestPlan.Build(hunks, inputs.Body);
         var (focus, reason) = Focus(inputs, hunks);
         var seeds = Seeds(inputs, hunks);
-        return new ReviewDeckDraft(inputs, hunks, tests, focus, reason, seeds, Request(inputs, hunks, tests, focus, seeds, kind), kind);
+        var instructions = prompt is { Changed: true } ? prompt.Instructions : null;
+        return new ReviewDeckDraft(inputs, hunks, tests, focus, reason, seeds, Request(inputs, hunks, tests, focus, seeds, kind, instructions), kind)
+        {
+            Prompt = prompt,
+        };
     }
 
     /// <summary>
@@ -355,7 +368,7 @@ public static class ReviewDeckBuilder
     }
 
     private static CompletionRequest Request(ReviewDeckInputs inputs, DeckHunks hunks, IReadOnlyList<DeckTestRow> tests, string? focus,
-        IReadOnlyList<ReviewDeckSeed> seeds, string kind)
+        IReadOnlyList<ReviewDeckSeed> seeds, string kind, string? instructions = null)
     {
         var files = new StringBuilder();
         foreach (var file in hunks.Files)
@@ -371,7 +384,7 @@ public static class ReviewDeckBuilder
             : ReviewPromptInputs.Unavailable;
         var selected = string.Join("\n", (inputs.Selection?.Candidates ?? []).Where(x => x.Selected).Select(x => $"{x.Id} [{x.Severity}] {x.Title}"));
         var testRows = string.Join("\n", tests.Select(t => $"{t.Layer} {t.Status}: {t.Name}"));
-        return new CompletionRequest(InstructionsOf(kind),
+        return new CompletionRequest(instructions ?? InstructionsOf(kind),
         [
             new("deck.pr", $"{inputs.Repo}#{inputs.Number} {inputs.Title}\nauthor {inputs.Author}\nbase {inputs.BaseSha} head {inputs.HeadSha}\nfocus {focus}"),
             new("deck.body", string.IsNullOrWhiteSpace(inputs.Body) ? ReviewPromptInputs.Unavailable : ReviewPromptContext.CapLines(inputs.Body, 6_000)),

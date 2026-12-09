@@ -1,0 +1,171 @@
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Deck;
+using Antiphon.Server.Application.Review.Layers;
+using Antiphon.Server.Domain.Enums;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+/// <summary>
+/// GitHub #220: the deck prompt and style guide resolve through the instance, company, team and repo layers, patches apply, and the lock
+/// records them. With no layer file the built-in prompt and its version stay today's.
+/// </summary>
+[Category("Unit")]
+public sealed class ReviewDeckPromptTests
+{
+    private const string OrgSha = "0123456789ab0123456789ab0123456789ab0123";
+    private const string RepoSha = "abcdefabcdefabcdefabcdefabcdefabcdefabcd";
+
+    [Test]
+    public void Built_in_documents_render_as_todays_rules_and_instructions()
+    {
+        ReviewDeckPrompts.BuiltInDocument(ReviewDeckPrompts.StyleTarget).ShouldNotBeNull().Render().ShouldBe(ReviewDeckBuilder.Rules);
+        ReviewDeckPrompts.BuiltInDocument("pr-deck/slide-reviewer").ShouldNotBeNull().Render()
+            .ShouldBe(ReviewDeckBuilder.BuiltInText(ReviewDeckKinds.Reviewer));
+        ReviewDeckPrompts.BuiltInInstructions(ReviewDeckKinds.Reviewer).ShouldBe(ReviewDeckBuilder.BuiltInText(ReviewDeckKinds.Reviewer));
+    }
+
+    [Test]
+    public void No_layer_keeps_todays_prompt_version_and_the_request_text()
+    {
+        var prompt = ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer);
+        prompt.Version.ShouldBe(ReviewDeckBuilder.PromptVersion);
+        prompt.Changed.ShouldBeFalse();
+        prompt.Stamp.Parts.Select(p => p.LayerKind).ShouldBe(["system", "system"]);
+
+        var inputs = Inputs();
+        var plain = ReviewDeckBuilder.Prepare(inputs, ReviewFileClassifier.Default);
+        var resolved = ReviewDeckBuilder.Prepare(inputs, ReviewFileClassifier.Default, prompt: prompt);
+        resolved.Request.Instructions.ShouldBe(plain.Request.Instructions);
+        resolved.Prompt.ShouldNotBeNull().Version.ShouldBe(ReviewDeckBuilder.PromptVersion);
+    }
+
+    [Test]
+    public void Repo_style_overrides_the_company_file_and_the_stamp_names_the_repo()
+    {
+        var org = Bundle(ReviewLayerKinds.Org, "acme", OrgSha, Style("Company voice only."));
+        var repo = Bundle(ReviewLayerKinds.Repo, "acme/widgets", RepoSha, Style("Repo voice wins."));
+
+        var prompt = ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer, [org, repo]);
+
+        prompt.Instructions.ShouldContain("Repo voice wins.");
+        prompt.Instructions.ShouldNotContain("Company voice only.");
+        prompt.Changed.ShouldBeTrue();
+        var style = prompt.Stamp.Parts.Single(p => p.Part == ReviewDeckPrompts.StylePart);
+        style.LayerKind.ShouldBe(ReviewLayerKinds.Repo);
+        style.Layer.ShouldBe("repo@abcdefabcdef");
+        style.File.ShouldBe("prompts/pr-deck/style.md");
+        style.Patched.ShouldBeFalse();
+        prompt.Version.ShouldNotBe(ReviewDeckBuilder.PromptVersion);
+        prompt.Version.ShouldStartWith("v1-reviewer-");
+    }
+
+    [Test]
+    public void Instance_then_company_then_repo_the_later_layer_wins()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "deck-prompts-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "style.md"), StyleBody("Instance voice only."));
+            var instance = ReviewDeckPrompts.ReadInstanceFolder(folder);
+            instance.Keys.ShouldBe(["prompts/pr-deck/style.md"]);
+
+            var alone = ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer, instanceFiles: instance);
+            alone.Instructions.ShouldContain("Instance voice only.");
+            alone.Stamp.Parts.Single(p => p.Part == ReviewDeckPrompts.StylePart).Layer.ShouldBe("instance local@local");
+
+            var org = Bundle(ReviewLayerKinds.Org, "acme", OrgSha, Style("Company voice only."));
+            var overOrg = ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer, [org], instance);
+            overOrg.Instructions.ShouldContain("Company voice only.");
+            overOrg.Instructions.ShouldNotContain("Instance voice only.");
+            overOrg.Stamp.Parts.Single(p => p.Part == ReviewDeckPrompts.StylePart).LayerKind.ShouldBe(ReviewLayerKinds.Org);
+
+            var repo = Bundle(ReviewLayerKinds.Repo, "acme/widgets", RepoSha, Style("Repo voice wins."));
+            var overRepo = ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer, [org, repo], instance);
+            overRepo.Instructions.ShouldContain("Repo voice wins.");
+            overRepo.Instructions.ShouldNotContain("Company voice only.");
+            overRepo.Stamp.Parts.Single(p => p.Part == ReviewDeckPrompts.StylePart).LayerKind.ShouldBe(ReviewLayerKinds.Repo);
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Test]
+    public void A_style_patch_appends_the_house_line_onto_the_built_in_rules()
+    {
+        var team = Bundle(ReviewLayerKinds.Team, "acme/payments", OrgSha, new Dictionary<string, string>
+        {
+            ["prompts/pr-deck/style.patch.md"] = "---\npatches: pr-deck/style\n---\n@append claims\nHouse line for claims.\n",
+        });
+
+        var prompt = ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer, [team]);
+
+        prompt.Instructions.ShouldContain("House line for claims.");
+        prompt.Instructions.ShouldContain(ReviewDeckBuilder.Rules);
+        var style = prompt.Stamp.Parts.Single(p => p.Part == ReviewDeckPrompts.StylePart);
+        style.Patched.ShouldBeTrue();
+        style.LayerKind.ShouldBe(ReviewLayerKinds.Team);
+        prompt.Version.ShouldNotBe(ReviewDeckBuilder.PromptVersion);
+    }
+
+    [Test]
+    public void A_release_slide_file_overrides_that_kind_only()
+    {
+        var repo = Bundle(ReviewLayerKinds.Repo, "acme/widgets", RepoSha, new Dictionary<string, string>
+        {
+            ["prompts/pr-deck/slide-release.md"] = "<!-- @section: task -->\nCustom release deck. Keep it short.\n",
+        });
+
+        var release = ReviewDeckPrompts.Resolve(ReviewDeckKinds.Release, [repo]);
+        release.Instructions.ShouldContain("Custom release deck. Keep it short.");
+        release.SlideChanged.ShouldBeTrue();
+        release.StyleChanged.ShouldBeFalse();
+        release.Stamp.Parts.Single(p => p.Part == ReviewDeckPrompts.SlidePart).LayerKind.ShouldBe(ReviewLayerKinds.Repo);
+        release.Version.ShouldStartWith("v1-release-");
+        release.Version.ShouldNotBe(ReviewDeckKinds.PromptVersionOf(ReviewDeckKinds.Release));
+
+        var reviewer = ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer, [repo]);
+        reviewer.Version.ShouldBe(ReviewDeckBuilder.PromptVersion);
+        reviewer.Instructions.ShouldNotContain("Custom release deck.");
+    }
+
+    [Test]
+    public void The_lock_records_a_style_patch_against_the_system_and_a_whole_file_against_its_parent()
+    {
+        var patchFiles = new Dictionary<string, string>
+        {
+            ["prompts/pr-deck/style.patch.md"] = "---\npatches: pr-deck/style\n---\n@append claims\nHouse line for claims.\n",
+        };
+        var patched = ReviewLayerDrift.Lock(patchFiles, ReviewLayerUpstream.Of("org", new Dictionary<string, string>(), ReviewLayerSystem.None));
+        var patch = patched.Items["prompts/pr-deck/style.patch.md"];
+        (patch.Kind, patch.Patches, patch.BaseLayer).ShouldBe((ReviewLockItem.PromptKind, "pr-deck/style", "system"));
+        patch.Parts.Keys.ShouldBe(["claims"]);
+
+        var roundTrip = new ReviewLayerLock(new Dictionary<string, ReviewBundlePin>(), patched.Items, [], new Dictionary<string, string>(), patched.Texts).Write();
+        var read = ReviewLayerLock.Parse(roundTrip).Item("prompts/pr-deck/style.patch.md").ShouldNotBeNull();
+        (read.Patches, read.BaseLayer).ShouldBe(("pr-deck/style", "system"));
+
+        var parent = new Dictionary<string, string> { ["prompts/pr-deck/style.md"] = StyleBody("Parent style.") };
+        var child = new Dictionary<string, string> { ["prompts/pr-deck/style.md"] = StyleBody("Child style.") };
+        var whole = ReviewLayerDrift.Lock(child, ReviewLayerUpstream.Of("org", parent, ReviewLayerSystem.None));
+        var file = whole.Items["prompts/pr-deck/style.md"];
+        (file.Patches, file.BaseLayer).ShouldBe(("pr-deck/style", "org"));
+        file.Parts.ContainsKey("claims").ShouldBeTrue();
+    }
+
+    private static string StyleBody(string line) => $"<!-- @section: claims -->\n{line}\n";
+
+    private static Dictionary<string, string> Style(string line) =>
+        new() { ["prompts/pr-deck/style.md"] = StyleBody(line) };
+
+    private static ReviewBundle Bundle(string kind, string name, string sha, Dictionary<string, string> files) =>
+        new(kind, name, ReviewHost.GitHub, name, "", sha, true, null, files, []);
+
+    private static ReviewDeckInputs Inputs() => new("GitHub", "acme/widgets", 7, "Retry overrides", new string('a', 40), new string('b', 40),
+        null, null, null, "", [], null, null, [], null, null, null);
+}

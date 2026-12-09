@@ -86,7 +86,8 @@ public static class ReviewDeckSteps
         string? createdBy, CancellationToken ct, ReviewDeck? previous = null, bool rebuild = false, string kind = ReviewerKind)
     {
         var inputs = await InputsAsync(walk, focus, ct);
-        var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), kind);
+        var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, kind, ct);
+        var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), kind, prompt);
         if (!rebuild && previous is not null && ReviewDeckPrevious.Parse(previous) is { } parsed)
             return await UpdateAsync(walk, chain, draft, parsed, source, executionId, createdBy, ct);
 
@@ -96,15 +97,17 @@ public static class ReviewDeckSteps
             ReviewDeckBuilder.RejectAnswerFor(kind), 0, ct);
         var head = inputs.HeadSha;
         var result = await ReviewDeckBuilder.AssembleAsync(draft, answered.Text, (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
+        var story = result.Story with { Prompts = prompt.Stamp };
+        prompt.Record(walk);
 
         var deck = new ReviewDeck
         {
             Id = Guid.NewGuid(), RunId = walk.Run.Id, ExecutionId = executionId, Repo = inputs.Repo, PrNumber = inputs.Number, HeadSha = head,
-            BaseSha = inputs.BaseSha, Iteration = walk.Iteration.Iteration, Kind = kind, PromptVersion = ReviewDeckKinds.PromptVersionOf(kind),
+            BaseSha = inputs.BaseSha, Iteration = walk.Iteration.Iteration, Kind = kind, PromptVersion = prompt.Version,
             InputTokens = answered.Calls.Sum(c => c.InputTokens), OutputTokens = answered.Calls.Sum(c => c.OutputTokens),
             Title = TitleOf(kind, inputs, head), FocusFile = draft.FocusFile, Source = source,
-            CreatedBy = createdBy, Slides = result.Story.Slides.Count,
-            StoryJson = JsonSerializer.Serialize(result.Story, ReviewWalk.Json), HunksJson = JsonSerializer.Serialize(result.Hunks, ReviewWalk.Json),
+            CreatedBy = createdBy, Slides = story.Slides.Count,
+            StoryJson = JsonSerializer.Serialize(story, ReviewWalk.Json), HunksJson = JsonSerializer.Serialize(result.Hunks, ReviewWalk.Json),
             ProblemsJson = JsonSerializer.Serialize(result.Problems, ReviewWalk.Json), Model = answered.ServedBy.ResolvedModel, CostUsd = answered.CostUsd,
             CreatedAt = walk.Now(),
         };
@@ -211,7 +214,9 @@ public static class ReviewDeckSteps
         var head = inputs.HeadSha;
         var settings = ReviewDeckIncrementalSettings.Of(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy);
         var interdiff = await InterdiffAsync(walk, previous.Deck.HeadSha, inputs.Diff, ct);
-        var plan = ReviewDeckIncremental.Plan(draft, previous, interdiff, settings.BudgetChars);
+        var updateInstructions = draft.Prompt is { StyleChanged: true } styled
+            ? ReviewDeckPrompts.WithStyle(ReviewDeckIncremental.UpdateInstructions, styled) : null;
+        var plan = ReviewDeckIncremental.Plan(draft, previous, interdiff, settings.BudgetChars, updateInstructions);
         var completions = walk.Services.GetRequiredService<CompletionChain>();
         var kind = draft.Kind;
         var state = ReviewDeckIncremental.Start(previous, draft);
@@ -234,11 +239,17 @@ public static class ReviewDeckSteps
         foreach (var call in plan.Calls)
             await CallAsync(call.Name, call.Request, call.Scope, call.MayAdd);
         if (plan.NeedsMerge)
-            await CallAsync("merge", ReviewDeckIncremental.MergeRequest(draft, previous, interdiff, state),
+            await CallAsync("merge", ReviewDeckIncremental.MergeRequest(draft, previous, interdiff, state,
+                draft.Prompt is { StyleChanged: true } mergeStyle ? ReviewDeckPrompts.WithStyle(ReviewDeckIncremental.MergeText, mergeStyle) : null),
                 new HashSet<string>(["change", "rollout", "rollback", "watch", "card"]), false);
 
         var result = await ReviewDeckBuilder.AssembleAsync(draft, state.Answer(), (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
         var (story, changes, carried) = ReviewDeckIncremental.Compare(previous, result.Story, state);
+        if (draft.Prompt is { } updatePrompt)
+        {
+            story = story with { Prompts = updatePrompt.Stamp };
+            updatePrompt.Record(walk);
+        }
         var problems = result.Problems.Concat(state.Problems).ToList();
 
         // Carried slides keep their version history (provenance and cost); the others start again from this deck's own version.
@@ -251,7 +262,7 @@ public static class ReviewDeckSteps
         var deck = new ReviewDeck
         {
             Id = Guid.NewGuid(), RunId = walk.Run.Id, ExecutionId = executionId, Repo = inputs.Repo, PrNumber = inputs.Number, HeadSha = head,
-            BaseSha = inputs.BaseSha, Iteration = walk.Iteration.Iteration, Kind = kind, PromptVersion = ReviewDeckKinds.PromptVersionOf(kind),
+            BaseSha = inputs.BaseSha, Iteration = walk.Iteration.Iteration, Kind = kind, PromptVersion = draft.Prompt?.Version ?? ReviewDeckKinds.PromptVersionOf(kind),
             InputTokens = calls.Sum(c => c.InputTokens), OutputTokens = calls.Sum(c => c.OutputTokens),
             Title = TitleOf(kind, inputs, head), FocusFile = draft.FocusFile, Source = source,
             CreatedBy = createdBy, Slides = story.Slides.Count,
@@ -301,8 +312,18 @@ public static class ReviewDeckSteps
         var label = kind == ReviewerKind ? "Deck" : ReviewDeckKinds.LabelOf(kind);
         await using (var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope())
         {
+            string version;
+            try
+            {
+                version = (await ReviewDeckPrompts.ForWalkAsync(walk, kind, ct)).Version;
+            }
+            catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
+            {
+                version = ReviewDeckKinds.PromptVersionOf(kind);
+            }
+
             var cached = await scope.ServiceProvider.GetRequiredService<IReviewDeckStore>().FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo,
-                walk.Run.Subject.PrNumber, head, kind, ReviewDeckKinds.PromptVersionOf(kind), ct);
+                walk.Run.Subject.PrNumber, head, kind, version, ct);
             if (cached.Any(d => d.RunId == walk.Run.Id))
                 return result;
         }
@@ -351,8 +372,18 @@ public static class ReviewDeckSteps
         await using (var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope())
         {
             var store = scope.ServiceProvider.GetRequiredService<IReviewDeckStore>();
+            string version;
+            try
+            {
+                version = (await ReviewDeckPrompts.ForWalkAsync(walk, ReviewDeckKinds.Summary, ct)).Version;
+            }
+            catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
+            {
+                version = ReviewDeckKinds.PromptVersionOf(ReviewDeckKinds.Summary);
+            }
+
             var cached = await store.FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.WholeRange.HeadSha,
-                ReviewDeckKinds.Summary, ReviewDeckKinds.PromptVersionOf(ReviewDeckKinds.Summary), ct);
+                ReviewDeckKinds.Summary, version, ct);
             if (cached.FirstOrDefault() is { } card && await store.FindAsync(card.Id, ct) is { } deck)
                 preview = PreviewOf(deck.StoryJson);
         }
@@ -414,7 +445,8 @@ public static class ReviewDeckSteps
         var flowIndex = story.Slides.Take(index).Count(s => s.Kicker == "Call path");
 
         var inputs = await InputsAsync(walk, deck.FocusFile, ct);
-        var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), deck.Kind);
+        var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, deck.Kind, ct);
+        var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), deck.Kind, prompt);
         var request = ReviewDeckBuilder.SlideRequest(draft, deck.StoryJson, index, slide, section);
         var answered = await walk.Services.GetRequiredService<CompletionChain>().CompleteAsync(chain,
             request with { CorrelationId = $"deck-slide-{deck.Id:N}-{index + 1}" }, ReviewDeckBuilder.RejectSlideAnswer(section), 0, ct);
@@ -436,7 +468,8 @@ public static class ReviewDeckSteps
 
         var slides = story.Slides.ToList();
         slides[index] = made;
-        deck.StoryJson = JsonSerializer.Serialize(story with { Slides = slides }, ReviewWalk.Json);
+        deck.StoryJson = JsonSerializer.Serialize(story with { Slides = slides, Prompts = prompt.Stamp }, ReviewWalk.Json);
+        prompt.Record(walk);
         deck.SlideVersionsJson = JsonSerializer.Serialize(versions, ReviewWalk.Json);
         deck.RegenerationCostUsd += answered.CostUsd;
         await using (var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope())

@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text.Json;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Domain.Entities;
 
 namespace Antiphon.Server.Application.Review.Deck;
@@ -16,7 +18,8 @@ public static class ReviewDeckHtml
             .Replace("{{CHANGES}}", Changes(deck), StringComparison.Ordinal)
             .Replace("{{TITLE}}", WebUtility.HtmlEncode(deck.Title), StringComparison.Ordinal)
             .Replace("{{STORY}}", Inline(deck.StoryJson), StringComparison.Ordinal)
-            .Replace("{{HUNKS}}", Inline(deck.HunksJson), StringComparison.Ordinal);
+            .Replace("{{HUNKS}}", Inline(deck.HunksJson), StringComparison.Ordinal)
+            .Replace("{{PROMPTS}}", Prompts(deck), StringComparison.Ordinal);
 
     /// <summary>
     /// GitHub #218 follow-up: an updated deck's "Changes since &lt;old sha&gt;" list (each slide unchanged and carried, updated with why, new, or
@@ -30,6 +33,27 @@ public static class ReviewDeckHtml
         var rows = string.Concat(update.Changes.Select(c => $"<li><b>{(c.Slide >= 0 ? $"{c.Slide + 1}. " : "")}{WebUtility.HtmlEncode(c.Kicker)}</b> "
             + $"<span class=\"lbl\">{(c.Status == ReviewDeckSlideChange.Added ? "new" : c.Status)}</span> {WebUtility.HtmlEncode(c.Note)}</li>"));
         return $"<details class=\"card\" id=\"changes\"><summary>Changes since {WebUtility.HtmlEncode(since)}</summary><ul>{rows}</ul></details>";
+    }
+
+    /// <summary>GitHub #220: the prompt version and the layer of each part, rendered with the page so a download shows it with no script.</summary>
+    private static string Prompts(ReviewDeck deck)
+    {
+        try
+        {
+            if (JsonSerializer.Deserialize<DeckStory>(deck.StoryJson, ReviewWalk.Json)?.Prompts is not { Parts.Count: > 0 } stamp)
+                return "";
+            var bits = stamp.Parts.Select(part =>
+            {
+                var who = part.LayerKind == "org" ? "company" : part.LayerKind == "system" ? "built-in" : part.LayerKind;
+                return $"{WebUtility.HtmlEncode(part.Part)} from {WebUtility.HtmlEncode(who)} ({WebUtility.HtmlEncode(part.Layer)})"
+                    + (part.Patched ? ", patched" : "");
+            });
+            return $"<p class=\"n\" id=\"prompts\">Deck prompt {WebUtility.HtmlEncode(stamp.Version)}: {string.Join("; ", bits)}</p>";
+        }
+        catch (JsonException)
+        {
+            return "";
+        }
     }
 
     /// <summary>JSON inside a script element: no sequence that ends the element or opens a comment.</summary>
@@ -74,6 +98,7 @@ public static class ReviewDeckHtml
         <body>
         <header><span class="t" id="title"></span><span id="chips"></span><span class="n" id="pos"></span></header>
         {{CHANGES}}
+        {{PROMPTS}}
         <main id="slide"></main>
         <nav><button id="prev">&larr;</button><button id="ba">Before / After (B)</button><button id="next">&rarr;</button><button id="helpb">?</button></nav>
         <aside id="drawer"></aside>

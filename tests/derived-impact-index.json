@@ -29303,8 +29303,15 @@
       "classes": [
         "ReviewDeckGenerationTests",
         "ReviewDeckKindsTests",
+        "ReviewDeckPromptTests",
         "ReviewDeckTests",
         "ReviewEndToEndApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Deck/ReviewDeckEvals.cs",
+      "classes": [
+        "ReviewDeckEvalTests"
       ]
     },
     {
@@ -29338,12 +29345,14 @@
       "path": "server/Application/Review/Deck/ReviewDeckKinds.cs",
       "classes": [
         "ReviewDeckKindsTests",
+        "ReviewDeckPromptTests",
         "ReviewEndToEndApiTests"
       ]
     },
     {
       "path": "server/Application/Review/Deck/ReviewDeckModel.cs",
       "classes": [
+        "ReviewDeckEvalTests",
         "ReviewDeckKindsTests",
         "ReviewDeckTests",
         "ReviewEndToEndApiTests"
@@ -29354,6 +29363,12 @@
       "classes": [
         "ReviewDeckKindsTests",
         "ReviewEndToEndApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Deck/ReviewDeckPrompts.cs",
+      "classes": [
+        "ReviewDeckPromptTests"
       ]
     },
     {
@@ -29646,6 +29661,8 @@
     {
       "path": "server/Application/Review/Layers/ReviewBundle.cs",
       "classes": [
+        "ReviewDeckEvalTests",
+        "ReviewDeckPromptTests",
         "ReviewEndToEndApiTests",
         "ReviewFinalPromptTests",
         "ReviewGuardTests",
@@ -29713,6 +29730,7 @@
     {
       "path": "server/Application/Review/Layers/ReviewLayerDrift.cs",
       "classes": [
+        "ReviewDeckPromptTests",
         "ReviewEffectiveConfigTests",
         "ReviewEndToEndApiTests",
         "ReviewLayerDriftTests",
@@ -29722,6 +29740,7 @@
     {
       "path": "server/Application/Review/Layers/ReviewLayerLock.cs",
       "classes": [
+        "ReviewDeckPromptTests",
         "ReviewEffectiveConfigTests",
         "ReviewLayerDriftTests",
         "ReviewWorkflowOverlayTests"
@@ -30132,6 +30151,7 @@
         "ReviewCategoriseSamplingTests",
         "ReviewCliProfileTests",
         "ReviewContextPlanTests",
+        "ReviewDeckEvalTests",
         "ReviewEvalCaseFormatTests",
         "ReviewEvalCaseSnapshotTests",
         "ReviewEvalImportTests",
@@ -30172,6 +30192,7 @@
       "classes": [
         "ReviewContextPlanTests",
         "ReviewDeckKindsTests",
+        "ReviewDeckPromptTests",
         "ReviewDeckTests",
         "ReviewDiffWindowTests",
         "ReviewFileClassifierTests",

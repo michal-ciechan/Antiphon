@@ -38,7 +38,7 @@ public static partial class ReviewDeckMulti
     private const int MaxRangeMembers = 50;
     private const int MaxQuestions = 8;
 
-    private const string MultiRules = """
+    internal const string MultiRules = """
         Label every prose claim: "verified" only when a diff shows it, "documented" when only a PR body claims it, "inferred" for your
         own reading, "missing" when there is no evidence. Flow nodes name the repo they are in, real identifiers from that repo's diff
         in "symbol" and the hunk ids (p1-h1, p2-h3, ...) they come from; a node's state is added, removed, changed or same. Every path
@@ -86,6 +86,9 @@ public static partial class ReviewDeckMulti
         """;
 
     private static string InstructionsOf(string kind) => kind == ReviewDeckKinds.ReleaseRange ? RangeInstructions : LinkedInstructions;
+
+    /// <summary>GitHub #220: today's instructions for a deck over several pull requests.</summary>
+    internal static string BuiltInText(string kind) => InstructionsOf(kind);
 
     public static string PromptVersionFor(string kind) =>
         $"v{ReviewDeckSchema.Version}-{kind}-{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(InstructionsOf(kind))))[..12]}";
@@ -202,7 +205,7 @@ public static partial class ReviewDeckMulti
 
     /// <summary>Builds the code-written half and the request of a deck over <paramref name="members"/> (the first is the run it was asked from).</summary>
     public static ReviewDeckMultiDraft Prepare(string kind, string host, string repo, string? fromRef, string? toRef, IReadOnlyList<ReviewDeckMemberSource> members,
-        string? previousStory = null, IReadOnlyList<string>? moved = null)
+        string? previousStory = null, IReadOnlyList<string>? moved = null, ReviewDeckPrompt? prompt = null)
     {
         var files = new List<DeckFile>();
         var hunks = new List<DeckHunk>();
@@ -230,12 +233,14 @@ public static partial class ReviewDeckMulti
         }
 
         var deckHunks = new DeckHunks(1, toRef ?? members.FirstOrDefault()?.HeadSha ?? "", files, hunks);
+        var instructions = prompt is { Changed: true } ? prompt.Instructions : null;
         return new ReviewDeckMultiDraft(kind, host, repo, fromRef, toRef, members, deckHunks, tests, seeds, rows,
-            Request(kind, fromRef, toRef, members, rows, seeds, tests, previousStory, moved));
+            Request(kind, fromRef, toRef, members, rows, seeds, tests, previousStory, moved, instructions));
     }
 
     private static CompletionRequest Request(string kind, string? fromRef, string? toRef, IReadOnlyList<ReviewDeckMemberSource> members,
-        IReadOnlyList<DeckPrRow> rows, IReadOnlyList<ReviewDeckSeed> seeds, IReadOnlyList<DeckTestRow> tests, string? previousStory, IReadOnlyList<string>? moved)
+        IReadOnlyList<DeckPrRow> rows, IReadOnlyList<ReviewDeckSeed> seeds, IReadOnlyList<DeckTestRow> tests, string? previousStory, IReadOnlyList<string>? moved,
+        string? instructions = null)
     {
         var range = kind == ReviewDeckKinds.ReleaseRange;
         var prs = string.Join("\n", members.Select((m, i) =>
@@ -284,7 +289,7 @@ public static partial class ReviewDeckMulti
             inputs.Add(new("deck.moved", moved is { Count: > 0 } ? string.Join("\n", moved) : "none"));
         }
 
-        return new CompletionRequest(InstructionsOf(kind), inputs, "text");
+        return new CompletionRequest(instructions ?? InstructionsOf(kind), inputs, "text");
     }
 
     /// <summary>Null when <paramref name="text"/> is a deck-over-several answer of <paramref name="kind"/>; otherwise why not.</summary>

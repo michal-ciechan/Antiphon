@@ -119,6 +119,9 @@ public static class ReviewDeckIncremental
          "flows":[{"id":"flow1","title":"","nodes":[],"edges":[]},{"id":"flow2","title":"","nodes":[],"edges":[]}]}
         """;
 
+    /// <summary>GitHub #220: the update prompt. A changed style guide is spliced in by <see cref="ReviewDeckPrompts.WithStyle"/>.</summary>
+    internal static string UpdateInstructions => Instructions;
+
     private static readonly string Instructions = $"""
         {IncrementalRequestMarker}: the pull request moved on since its explainer deck was written. deck.previous holds that deck (each
         slide with its id, whether the interdiff touches it, and its content); deck.interdiff is the change since the deck's head SHA; the
@@ -135,6 +138,9 @@ public static class ReviewDeckIncremental
         Each field has the shape of the whole deck's answer:
         {AnswerShape}
         """;
+
+    /// <summary>GitHub #220: the merge prompt of a split update.</summary>
+    internal static string MergeText => MergeInstructions;
 
     private static readonly string MergeInstructions = $"""
         {MergeRequestMarker}: a deck update was split into several calls, one per group of slides the interdiff touched;
@@ -241,8 +247,10 @@ public static class ReviewDeckIncremental
     /// interdiff; over budget, one call with them as separate named inputs (the previous deck per slide, the interdiff per file, the whole
     /// diff left out of the pack); still over, one call per touched slide group (and one for new files) plus a merge call.
     /// </summary>
-    public static ReviewDeckUpdatePlan Plan(ReviewDeckDraft draft, ReviewDeckPrevious previous, ReviewDeckInterdiff interdiff, int budget)
+    public static ReviewDeckUpdatePlan Plan(ReviewDeckDraft draft, ReviewDeckPrevious previous, ReviewDeckInterdiff interdiff, int budget,
+        string? instructions = null)
     {
+        var text = instructions ?? Instructions;
         var touched = Touched(previous, interdiff);
         var pack = draft.Request.Inputs;
         var header = Header(interdiff);
@@ -253,9 +261,9 @@ public static class ReviewDeckIncremental
             new("deck.previous", PreviousJson(previous, touched)),
             new("deck.interdiff", interdiff.Diff is null ? $"{header}\n{ReviewPromptInputs.Unavailable}" : $"{header}\n{interdiff.Diff}"),
         ];
-        var size = Size(Instructions, single);
+        var size = Size(text, single);
         if (size <= budget)
-            return new(ReviewDeckUpdate.SingleCall, size, [new("update", new CompletionRequest(Instructions, single, "text"), null, true)], false, touched);
+            return new(ReviewDeckUpdate.SingleCall, size, [new("update", new CompletionRequest(text, single, "text"), null, true)], false, touched);
 
         var lean = pack.Where(i => i.Name != "deck.diff").Concat(KindInput(draft)).ToList();
         List<CompletionInput> named =
@@ -266,9 +274,9 @@ public static class ReviewDeckIncremental
             new("deck.interdiff", header),
             .. interdiff.Sections.Select(s => new CompletionInput($"deck.interdiff/{s.Key}", s.Value)),
         ];
-        size = Size(Instructions, named);
+        size = Size(text, named);
         if (size <= budget)
-            return new(ReviewDeckUpdate.NamedInputs, size, [new("update", new CompletionRequest(Instructions, named, "text"), null, true)], false, touched);
+            return new(ReviewDeckUpdate.NamedInputs, size, [new("update", new CompletionRequest(text, named, "text"), null, true)], false, touched);
 
         // Several calls: one per touched slide that refers to files (flows, questions), one for files new since the previous deck; the
         // deck-wide slides (change, rollout) are written by the merge call from their results. An untouched slide is in no call.
@@ -280,23 +288,23 @@ public static class ReviewDeckIncremental
             var paths = PathsOf(slide, previous.Hunks);
             var chunks = interdiff.Sections.Where(s => paths.Contains(s.Key)).ToList();
             calls.Add(new($"group {key}", GroupRequest(lean, previous, touched, header, [key], chunks, budget,
-                $"This call updates only slide {key}; name every other slide \"unchanged\" and add no slide."), new HashSet<string>([key]), false));
+                $"This call updates only slide {key}; name every other slide \"unchanged\" and add no slide.", text), new HashSet<string>([key]), false));
         }
 
         var fresh = NewFiles(previous, interdiff);
         if (fresh.Count > 0)
             calls.Add(new("group new-files", GroupRequest(lean, previous, touched, header, [], interdiff.Sections.Where(s => fresh.Contains(s.Key)).ToList(),
-                budget, $"This call only adds flows for the files new since the previous deck ({string.Join(", ", fresh)}), when they need one; name every existing slide \"unchanged\"."),
+                budget, $"This call only adds flows for the files new since the previous deck ({string.Join(", ", fresh)}), when they need one; name every existing slide \"unchanged\".", text),
                 new HashSet<string>(), true));
         return new(ReviewDeckUpdate.MultiCall, calls.Sum(c => Size(c.Request.Instructions, c.Request.Inputs)), calls, true, touched);
     }
 
     private static CompletionRequest GroupRequest(IReadOnlyList<CompletionInput> lean, ReviewDeckPrevious previous, IReadOnlySet<string> touched,
-        string header, IReadOnlyList<string> keys, IReadOnlyList<KeyValuePair<string, string>> chunks, int budget, string scope)
+        string header, IReadOnlyList<string> keys, IReadOnlyList<KeyValuePair<string, string>> chunks, int budget, string scope, string instructions)
     {
         // Each file's interdiff is capped so the group stays near the budget; the files list in deck.interdiff names them all.
         var cap = Math.Max(400, budget / 2 / Math.Max(1, chunks.Count));
-        return new CompletionRequest(Instructions,
+        return new CompletionRequest(instructions,
         [
             .. lean,
             new("deck.group", scope),
@@ -308,7 +316,8 @@ public static class ReviewDeckIncremental
     }
 
     /// <summary>The merge call of a split update: the deck-wide slides from the groups' results.</summary>
-    public static CompletionRequest MergeRequest(ReviewDeckDraft draft, ReviewDeckPrevious previous, ReviewDeckInterdiff interdiff, ReviewDeckUpdateState state)
+    public static CompletionRequest MergeRequest(ReviewDeckDraft draft, ReviewDeckPrevious previous, ReviewDeckInterdiff interdiff, ReviewDeckUpdateState state,
+        string? instructions = null)
     {
         var lean = draft.Request.Inputs.Where(i => i.Name != "deck.diff").Concat(KindInput(draft)).ToList();
         var results = JsonSerializer.Serialize(new
@@ -325,7 +334,7 @@ public static class ReviewDeckIncremental
                 .Select(x => new CompletionInput($"deck.previous/{x.key}", Json(previous.Story.Slides[x.i]))),
             new("deck.interdiff", Header(interdiff)),
         ];
-        return new CompletionRequest(MergeInstructions, inputs, "text");
+        return new CompletionRequest(instructions ?? MergeInstructions, inputs, "text");
     }
 
     /// <summary>GitHub #219: a release deck or summary card names its kind, its slide ids and its fields; a reviewer deck sends nothing more.</summary>

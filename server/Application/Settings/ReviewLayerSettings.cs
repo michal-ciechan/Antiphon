@@ -59,6 +59,12 @@ public sealed class ReviewLayerSettings
     public bool RepoBundle { get; set; }
 
     /// <summary>
+    /// GitHub #220: a local folder of deck prompt files (<c>prompts/pr-deck/style.md</c>, <c>slide-&lt;kind&gt;.md</c> and <c>*.patch.md</c>),
+    /// the instance layer, read before <see cref="Org"/>. Empty: no instance deck prompts. A company file overrides these; a repo file overrides both.
+    /// </summary>
+    public string? DeckPromptsPath { get; set; }
+
+    /// <summary>
     /// The completion chain of the agent re-merge when an upstream bundle moves; null: <see cref="DefaultMergeChain"/>. GitHub #68: a
     /// bundle's own <see cref="ReviewBundleSourceSettings.MergeChain"/> (<c>Review:Layers:Teams:&lt;team&gt;:MergeChain</c>) wins for that layer.
     /// </summary>
@@ -252,7 +258,7 @@ public sealed class ReviewLayerSettings
         {
             if (!IsLockAnchor(LockAnchors[i]))
                 problems.Add($"{SectionName}:LockAnchors:{i}: '{LockAnchors[i]}' is not an anchor ('anchor' or '<prompt>#anchor', the prompt "
-                    + "reviewer-brief, reviewer, check:<id> or template:<name>).");
+                    + "reviewer-brief, reviewer, check:<id>, template:<name>, pr-deck/style or pr-deck/slide-<kind>).");
         }
 
         problems.AddRange((Guards ?? new()).Problems($"{SectionName}:Guards"));
@@ -296,7 +302,7 @@ public sealed class ReviewLayerSettings
     /// <summary>
     /// GitHub #176: a <see cref="LockAnchors"/> entry: an anchor id (letters, digits, <c>-</c>, <c>_</c>, <c>.</c>; starting with a letter
     /// or digit), optionally after <c>&lt;prompt&gt;#</c> where the prompt is <c>reviewer-brief</c>, <c>reviewer</c>,
-    /// <c>reviewer-instructions</c>, <c>check:&lt;id&gt;</c> or <c>template:&lt;name&gt;</c>.
+    /// <c>reviewer-instructions</c>, <c>check:&lt;id&gt;</c>, <c>template:&lt;name&gt;</c>, <c>pr-deck/style</c> or <c>pr-deck/slide-&lt;kind&gt;</c>.
     /// </summary>
     public static bool IsLockAnchor(string? entry)
     {
@@ -308,7 +314,8 @@ public sealed class ReviewLayerSettings
         if (hash < 0)
             return true;
         var prompt = text[..hash].Trim();
-        return prompt is "reviewer-brief" or "reviewer" or "reviewer-instructions"
+        return prompt is "reviewer-brief" or "reviewer" or "reviewer-instructions" or "pr-deck/style"
+            || prompt.StartsWith("pr-deck/slide-", StringComparison.Ordinal) && prompt["pr-deck/slide-".Length..] is "reviewer" or "release" or "summary" or "linked" or "release-range"
             || ((prompt.StartsWith("check:", StringComparison.OrdinalIgnoreCase) || prompt.StartsWith("template:", StringComparison.OrdinalIgnoreCase))
                 && prompt[(prompt.IndexOf(':') + 1)..].Trim() is { Length: > 0 and <= 128 } name
                 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'));
