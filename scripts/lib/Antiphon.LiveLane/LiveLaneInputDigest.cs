@@ -170,8 +170,9 @@ namespace Antiphon.LiveLane
         /// CodexRealServiceAdapterTests (the former CodexAdapterIntegrationTests rc exclusion row, renamed, plus a new
         /// CodexContractTests row; selection set provider.codex.tui-live gained the class), and the catalog and policy hashes
         /// were resealed.
+        /// RC 25 reseals the policy hash after excluding the six explicit CARD-2368 native companion methods from Full.
         /// </summary>
-        public const string Pinned = "59796fd9cfec434899ac7add4e51cf94adbc15052f6a5cca3e973984f816aafc";
+        public const string Pinned = "44beb5baae410744fda53b96365183fb63900ad1dd9980e8c911069c12561d31";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";
