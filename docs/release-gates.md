@@ -895,46 +895,15 @@ that owns that code. There is no
 baseline-red waiver, retry loop or exclusion created solely to get past a failure. Linux
 coverage stays owned by CARD-0590 / CARD-0605.
 
-### Cross-SHA warm parity companion (CARD-2378)
+### Cross-SHA warm parity witness (CARD-2378)
 
-`.github/workflows/rc-checkpoint-parity.yml` job `linux-checkpoint-parity` is evidence for
-CARD-2378 warm-output adoption only. It is not a release prerequisite and does not change
-Windows Full coverage or publication authority. It runs on every push to `rc/**` and
-`release/rc-*`, and on `workflow_dispatch` for a repeat at the same candidate. A dispatch must
-supply the full 40-hex `candidate_sha`, and the job refuses unless it equals the checked-out
-HEAD. Both rows use the standalone checkpoint row with `--strict-source --expected-source-sha
-<candidate>`, distinct outputs and results, `--slot-wait-minutes 5` and the existing build-slot
-client (on a hosted runner its documented unreachable-broker grace applies):
-
-| Row | Project and filter | Expect |
-| --- | --- | --- |
-| CP-1 | `tests/Antiphon.Tests.Checkpoints`, `/*/Antiphon.Tests.Checkpoints/CheckpointCrossShaParityTests/C2378_Warm_candidate_agrees_with_the_fresh_oracle`, `--row-timeout 10m` | 1 executed and passed, 0 failed/skipped |
-| RC-C2378-CUSTODY | `tests/Antiphon.SessionRunner.Tests`, the seven-case `C0824WorkspaceSlotResetTests` filter in [the plan](superpowers/plans/2026-12-08-card-2378-head-mode-warm-output-plan.md#native-placement-and-rc-coverage), `--row-timeout 12m` | 7 executed and passed, 0 failed/skipped |
-
-The job then verifies each fresh TRX with `scripts/c2378-parity-verify.ps1`, which parses it as
-XML: exact counters; the roster from the executed results, each joined to exactly one definition by
-id and passed; for CP-1, the one executed result of the case resolved by id, passed, whose stdout
-holds exactly one `C2378_PARITY` line with exactly one complete JSON record (`completed` true, a
-parity status). Each TRX is bound to its row's own `CHECKPOINT` line (candidate commit and source,
-`sourceMode=strict`, the same TRX path) and to this attempt's start time, recorded before the rows
-run in an evidence root that must not already exist. Before crediting CP-1 the verifier refuses
-controls derived from that TRX (truncated, duplicated or trailing record, incomplete record, failed
-outcome, definition without a result). The status is published only from the resulting
-`cp-1.binding.json` naming the candidate, run id and attempt. The durable
-receipt is the uploaded artifact `c2378-parity-<sha>-<run id>-<attempt>`, which holds both row
-receipts, TRX, console logs, timings, both binding files, `candidate.txt` (candidate, ref, event,
-run id, attempt, attempt start, SDK) and the parity status. A queued, started or green job and an upload acknowledgement alone
-earn no credit. The qualification operator downloads the artifact and checks it against the
-candidate. An interrupted job, a failed upload or a missing artifact holds parity credit until
-an Actions rerun or same-SHA dispatch produces one. A branch update needs a new run for the new
-candidate.
-
-On Windows, CP-1 stays in the unattended `checkpoints` suite of every Windows Full cut that
-includes it. The qualification operator requires the exact case in that run's executed TRX,
-including when the attempt reuses a prior product build. The seven custody cases keep their
-Windows `session-runner` exclusions. Warm adoption requires `parity=equal` from both native
-lanes at the same candidate. A `held` record, or missing, failed or skipped evidence on either
-lane, holds adoption.
+The CARD-2378 cross-SHA warm parity witness is a test only for now:
+`CheckpointCrossShaParityTests.C2378_Warm_candidate_agrees_with_the_fresh_oracle` in
+`tests/Antiphon.Tests.Checkpoints`. No CI job runs it as an rc companion and no CI parity status
+is published. It is not a release prerequisite and does not change Windows Full coverage or
+publication authority, and no lane earns warm-adoption credit from it yet. The publication gate
+is deferred to a follow-up card (follow-up: bind producer-side TRX and report.json digests in the
+checkpoint step, then verify those exact bytes).
 
 ## Registration (operator-run, S5/S6)
 
