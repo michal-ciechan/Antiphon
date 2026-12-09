@@ -75,7 +75,7 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/AgentFilesService.cs` | done: 91d1fa2a39 (bottom z18) |
 | `server/Application/Services/AgentPinSnapshotLoader.cs` | done: f7358e1706 (bottom z14) |
 | `server/Application/Services/AgentReviewCheckpointService.cs` | done: af87f50c23 (bottom z17) |
-| `server/Application/Services/AgentService.cs` | claimed: grok g03 |
+| `server/Application/Services/AgentService.cs` | done: 4ac8e778df (grok g03) |
 | `server/Application/Services/AgentSessionLaunchComposer.cs` | done: 49cc830551 (bottom z18) |
 | `server/Application/Services/AgentSessionLaunchQueue.cs` | done: c22b847c01 (bottom z18) |
 | `server/Application/Services/AgentSessionRuntime.cs` | open |
