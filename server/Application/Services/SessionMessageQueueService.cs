@@ -467,14 +467,12 @@ public sealed partial class SessionMessageQueueService
         {
             (cwd, runnerCwd, kind) = await LoadSpillPlacementAsync(sessionId, db, ct);
             placementLoaded = true;
-            if (kind == AgentKind.ClaudeCode && TypedBodySpill.ClaudeChannelCollapses(body))
-            {
-                if (System.Text.Encoding.UTF8.GetByteCount(body) > ceilings.SingleWriteMaxBytes
-                    && ChannelPromptCorrelation.IsSpillPointer(body))
-                    throw new ValidationException(nameof(body),
-                        "The marked channel spill pointer exceeds this transport's single-write ceiling.");
+            // An existing pointer already names its file. Collapsing it again would
+            // replace the held bytes. Over the ceiling it falls through to the refusal.
+            if (kind == AgentKind.ClaudeCode
+                && TypedBodySpill.ClaudeChannelCollapses(body)
+                && !ChannelPromptCorrelation.IsSpillPointer(body))
                 return CollapseClaudeChannel(sessionId, body, fileStem, cwd, runnerCwd);
-            }
         }
 
         if (System.Text.Encoding.UTF8.GetByteCount(body) <= ceilings.SingleWriteMaxBytes)

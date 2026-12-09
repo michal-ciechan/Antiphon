@@ -40,7 +40,8 @@ internal static class TypedBodySpill
     }
 
     internal static bool CarriesChannelMarker(string? body, string? channelMarker) =>
-        HasChannelMarker(channelMarker) || HasChannelMarker(body);
+        ChannelPromptCorrelation.OpeningMarker(channelMarker) is not null
+        || ChannelPromptCorrelation.OpeningMarker(body) is not null;
 
     internal static string ClaudeChannelReference(Guid head) =>
         $"[antiphon-channel:{head:N}] {PointerHeadline} Read {InboxRelativePath(head.ToString("D"))} in full before you do anything else.";
@@ -55,9 +56,6 @@ internal static class TypedBodySpill
         {
         }
     }
-
-    private static bool HasChannelMarker(string? text) =>
-        text is not null && text.Contains("[antiphon-channel:", StringComparison.Ordinal);
 
     public readonly record struct Request(
         string Body,
