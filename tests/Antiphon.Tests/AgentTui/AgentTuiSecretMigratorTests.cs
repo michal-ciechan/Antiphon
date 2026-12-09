@@ -10,6 +10,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Tui;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Security;
 using Antiphon.Tests.ApiKeys;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Hosting;
@@ -17,6 +18,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -141,6 +143,61 @@ public sealed class AgentTuiSecretMigratorTests
             .ShouldBeTrue("replay changed the global key identity or ciphertext");
 
         await VerifyRollbackAndRetryAsync(schema, ct);
+    }
+
+    [Test]
+    [Arguments("environment", "environment-secret-overlap")]
+    [Arguments("launch", "argument-key-marker")]
+    [Arguments("version", "argument-key-marker")]
+    [Arguments("discovery", "argument-key-marker")]
+    public async Task incompatible_legacy_inputs_are_refused_without_persisted_writes(string source, string reason)
+    {
+        const string markedArguments = """["--option={{key:fixture-key}}"]""";
+        var ct = TestContext.Current!.Execution.CancellationToken;
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = NewDb(schema);
+        var (profile, _, _) = await AddManagedProfileAsync(db, CredentialSlot,
+            AgentTuiConversionEvidence.Identity("legacy"), ct, configureRevision: revision =>
+            {
+                switch (source)
+                {
+                    case "environment":
+                        revision.NonSecretEnvironmentJson = JsonSerializer.Serialize(
+                            new Dictionary<string, string> { [CredentialSlot] = "ordinary-value" });
+                        break;
+                    case "launch":
+                        revision.ArgumentsJson = markedArguments;
+                        break;
+                    case "version":
+                        revision.VersionArgumentsJson = markedArguments;
+                        break;
+                    case "discovery":
+                        revision.DiscoveryArgumentsJson = markedArguments;
+                        break;
+                    default:
+                        throw new ArgumentOutOfRangeException(nameof(source));
+                }
+            });
+        var before = await ReadStateAsync(db, profile.Id, ct);
+        var keyCount = await db.ApiKeys.CountAsync(ct);
+        var metrics = new AgentTuiMetrics();
+        var readiness = new DataProtectionKeyRingReadiness(() => true);
+        var pending = ParsePending(await metrics.RenderAsync(new AgentTuiMetricsStore(db), readiness, TimeProvider.System, ct));
+        pending.ShouldBe(1);
+
+        var logger = new RecordingLogger<AgentTuiSecretMigrator>();
+        var migrator = new AgentTuiSecretMigrator(new AgentTuiSecretMigrationStore(db), new EfUnitOfWork(db),
+            SecretProtector, ApiKeyProtector, logger);
+        var result = await migrator.MigrateAsync(ct);
+
+        result.ShouldBe(new AgentTuiSecretMigrationResult(0, 1), $"expected whole-profile refusal ({source})");
+        var warning = logger.Entries.Single(entry => entry.Level == LogLevel.Warning);
+        Equals(warning.State.GetValueOrDefault("Reason"), reason).ShouldBeTrue($"unexpected refusal reason ({source})");
+        await using var verify = NewDb(schema);
+        await AssertStateAsync(verify, profile.Id, before, ct);
+        (await verify.ApiKeys.CountAsync(ct)).ShouldBe(keyCount);
+        ParsePending(await metrics.RenderAsync(new AgentTuiMetricsStore(verify), readiness, TimeProvider.System, ct))
+            .ShouldBe(pending);
     }
 
     [Test]
@@ -398,7 +455,11 @@ public sealed class AgentTuiSecretMigratorTests
     private static async Task<long> ReadPendingAsync(HttpClient client, CancellationToken ct)
     {
         using var timing = TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "run");
-        var scrape = await client.GetStringAsync("/metrics/agent-tui", ct);
+        return ParsePending(await client.GetStringAsync("/metrics/agent-tui", ct));
+    }
+
+    private static long ParsePending(string scrape)
+    {
         AgentTuiConversionEvidence.ContainsCredential(scrape).ShouldBeFalse("metrics scrape contained protected material");
         var lines = scrape.Split('\n');
         lines.Count(line => line == $"# TYPE {PendingGauge} gauge").ShouldBe(1, "pending metric must be a gauge");
@@ -432,7 +493,8 @@ public sealed class AgentTuiSecretMigratorTests
     private static async Task<(AgentTuiProfile Profile, AgentTuiProfileRevision Revision, AgentTuiSecret Secret)>
         AddManagedProfileAsync(
             AppDbContext db, string name, string value, CancellationToken ct,
-            string? extraDeclared = null, bool storeSecret = true)
+            string? extraDeclared = null, bool storeSecret = true,
+            Action<AgentTuiProfileRevision>? configureRevision = null)
     {
         var now = DateTime.UtcNow;
         var profile = new AgentTuiProfile
@@ -451,6 +513,7 @@ public sealed class AgentTuiSecretMigratorTests
             SecretEnvironmentNamesJson = JsonSerializer.Serialize(extraDeclared is null ? new[] { name } : [name, extraDeclared]),
             CreatedAt = now,
         };
+        configureRevision?.Invoke(revision);
         var secret = CreateSecret(profile.Id, name, value);
         profile.ActiveRevisionId = revision.Id;
         db.Add(revision);
