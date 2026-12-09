@@ -351,6 +351,101 @@ public partial class CallerWakeTests
         next.Shortfall.ShouldBeGreaterThan(0, "the keep-six cooldown was not spent by the raced poll");
     }
 
+    [Test]
+    public async Task Canceled_settlement_keeps_a_confirmed_identical_report_out_of_the_wake()
+    {
+        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, postEvidenceSettleMs: 0);
+        var caller = rig.World.CallerSessionId;
+        var now = rig.World.Clock.GetUtcNow().UtcDateTime;
+        var cancelAt = now.AddMinutes(-11);
+        var cutoff = now - CallerWakeService.ReportInterval;
+        var blockedAt = cancelAt.AddHours(-5);
+        var repliedAt = blockedAt.AddMinutes(30);
+        var earlier = cancelAt.AddDays(-3);
+        var replacedAt = cancelAt.AddDays(-1);
+        var agedAt = now.AddDays(-60);
+        var priorAt = cancelAt.AddDays(-4);
+        // Newline and quote so a raw-JSON compare cannot pass for the extracted text.
+        const string identical = "delivered line\nkeeps \"quotes\"";
+        const string replacedText = "a later settlement replaced the report";
+        const string agedText = "sixty day unread success";
+        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        string Snapshot(string raw) => JsonSerializer.Serialize(new { rawResult = raw }, json);
+
+        var bySnapshot = Guid.NewGuid();
+        var byReceipt = Guid.NewGuid();
+        var aged = Guid.NewGuid();
+        var replaced = Guid.NewGuid();
+        var unread = Guid.NewGuid();
+        var laterBlocked = Guid.NewGuid();
+        var malformed = Guid.NewGuid();
+
+        AgentTask Row(Guid id, AgentTaskStatus status, string result, DateTime completedAt,
+            DateTime? receivedAt = null) => new()
+        {
+            Id = id, RootTaskId = id, Kind = AgentTaskKind.Worker, Role = AgentTaskRole.Debug,
+            Title = "Wake " + id.ToString()[..8], Goal = "Wake", WorkingDirectory = rig.World.CallerDirectory,
+            Status = status, Result = result, ReplyTo = AgentTaskReplyTo.Session,
+            ParentSessionId = caller, CreatedAt = completedAt.AddDays(-1), CompletedAt = completedAt,
+            ReceivedReportCompletedAt = receivedAt,
+            ReceivedReportSessionId = receivedAt is null ? null : caller,
+        };
+        AgentTaskEvent Event(Guid taskId, AgentTaskEventType type, DateTime at) => new()
+        {
+            Id = Guid.NewGuid(), AgentTaskId = taskId, Type = type, At = at, Detail = type.ToString(),
+        };
+        AgentTaskLandNotification Note(Guid taskId, Guid eventId, string? snapshot, bool confirmed) => new()
+        {
+            Id = Guid.NewGuid(), TaskId = taskId, SourceEventId = eventId,
+            Kind = LandNotificationKind.TaskCompletion, ReplyTo = AgentTaskReplyTo.Session,
+            ParentSessionId = caller, Body = "rendered note", ContentDigest = "digest",
+            CreatedAt = now, NextAttemptAt = now,
+            State = confirmed ? LandNotificationState.Confirmed : LandNotificationState.Queued,
+            CompletionSnapshotJson = snapshot,
+            ConfirmedAt = confirmed ? blockedAt : null,
+            ConfirmingPromptSequence = confirmed ? 7 : null,
+        };
+
+        var snapshotEvent = Event(bySnapshot, AgentTaskEventType.Blocked, blockedAt);
+        var receiptEvent = Event(byReceipt, AgentTaskEventType.Blocked, blockedAt);
+        var receiptReply = Event(byReceipt, AgentTaskEventType.Replied, repliedAt);
+        var agedEvent = Event(aged, AgentTaskEventType.Completed, agedAt);
+        var replacedBlocked = Event(replaced, AgentTaskEventType.Blocked, earlier);
+        var replacedLater = Event(replaced, AgentTaskEventType.Completed, replacedAt);
+        var priorEvent = Event(laterBlocked, AgentTaskEventType.Blocked, priorAt);
+        var newerBlocked = Event(laterBlocked, AgentTaskEventType.Blocked, cancelAt);
+        var malformedEvent = Event(malformed, AgentTaskEventType.Canceled, cancelAt);
+
+        await using var db = rig.World.CreateContext();
+        db.AddRange(
+            Row(bySnapshot, AgentTaskStatus.Canceled, identical, cancelAt),
+            Row(byReceipt, AgentTaskStatus.Canceled, identical, cancelAt, blockedAt),
+            Row(aged, AgentTaskStatus.Succeeded, agedText, agedAt),
+            Row(replaced, AgentTaskStatus.Canceled, replacedText, cancelAt),
+            Row(unread, AgentTaskStatus.Canceled, "never read", cancelAt),
+            Row(laterBlocked, AgentTaskStatus.Blocked, identical, cancelAt, priorAt),
+            Row(malformed, AgentTaskStatus.Canceled, "malformed snapshot still owed", cancelAt));
+        db.AddRange(snapshotEvent, receiptEvent, receiptReply, agedEvent, replacedBlocked, replacedLater,
+            priorEvent, newerBlocked, malformedEvent);
+        db.AddRange(
+            Note(bySnapshot, snapshotEvent.Id, Snapshot(identical), confirmed: true),
+            Note(aged, agedEvent.Id, Snapshot(agedText), confirmed: false),
+            Note(replaced, replacedBlocked.Id, Snapshot(identical), confirmed: true),
+            Note(laterBlocked, priorEvent.Id, Snapshot(identical), confirmed: true),
+            Note(malformed, malformedEvent.Id, "not-json", confirmed: false));
+        await db.SaveChangesAsync();
+
+        var owed = await CallerWakeStore.OwedReports(db, cutoff, caller).Select(t => t.Id).ToListAsync();
+        owed.ShouldContain(aged, "V-2");
+        owed.ShouldContain(replaced, "V-3");
+        owed.ShouldContain(unread, "V-4");
+        owed.ShouldContain(laterBlocked, "V-5");
+        owed.ShouldContain(malformed, "V-6");
+        var stillOwed = new (string Name, Guid Id)[] { ("V-1 N", bySnapshot), ("V-1 P", byReceipt) }
+            .Where(row => owed.Contains(row.Id)).Select(row => row.Name).ToArray();
+        stillOwed.ShouldBeEmpty("confirmed identical cancels are not owed; still owed: " + string.Join(", ", stillOwed));
+    }
+
     private static object[] WithheldShortfall(C544DeliveryRig rig, Guid agentId, Guid sessionId, long sequence,
         DateTime now, DateTime remindedAt)
     {
