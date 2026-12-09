@@ -8,14 +8,23 @@ namespace Antiphon.Server.Application.Interfaces;
 /// </summary>
 public sealed record ReviewDeckHeader(Guid Id, Guid RunId, string Repo, int? PrNumber, string HeadSha, int Iteration, string Kind, string Title,
     string? FocusFile, string Source, string? CreatedBy, int Slides, string? Model, decimal CostUsd, DateTime CreatedAt,
-    string PromptVersion = "", long InputTokens = 0, long OutputTokens = 0, decimal RegenerationCostUsd = 0);
+    string PromptVersion = "", long InputTokens = 0, long OutputTokens = 0, decimal RegenerationCostUsd = 0,
+    Guid? PreviousDeckId = null, string? PreviousHeadSha = null, string? UpdateMode = null);
 
 /// <summary>GitHub #217: the stored PR explainer decks (run artifacts keyed by repo, PR and head SHA).</summary>
 public interface IReviewDeckStore
 {
     Task AddAsync(ReviewDeck deck, CancellationToken ct);
 
+    /// <summary>The deck with its story and hunks JSON (assembled from its parts when it is stored in parts).</summary>
     Task<ReviewDeck?> FindAsync(Guid id, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #218 follow-up: the decks an incremental update may start from: of <paramref name="kind"/> at a head other than
+    /// <paramref name="headSha"/>, of run <paramref name="runId"/> or any run of the same PR, newest first; the caller filters them by the
+    /// viewer's read scope.
+    /// </summary>
+    Task<IReadOnlyList<ReviewDeckHeader>> FindPreviousAsync(Guid runId, string repo, int? prNumber, string headSha, string kind, CancellationToken ct);
 
     /// <summary>
     /// The decks of run <paramref name="runId"/> plus every deck of the same repo and PR, newest first; the caller filters

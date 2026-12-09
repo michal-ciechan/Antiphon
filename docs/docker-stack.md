@@ -2466,10 +2466,12 @@ end yet; keep those on the desktop or server2 until it has.
 
 ## Standalone runner with an A2A endpoint
 
-Any runner can also serve an [Agent2Agent](https://a2a-protocol.org) (A2A v1.0) endpoint that runs headless Codex
-turns, so a client can drive Codex on that host directly, with no AppHost, server or phone-home. It is off by default
+Any runner can also serve an [Agent2Agent](https://a2a-protocol.org) (A2A v1.0) endpoint that runs headless Grok and
+Codex turns, so a client can drive them on that host directly, with no AppHost, server or phone-home. It is off by default
 (`SessionRunner:A2A:Enabled=false`), and nothing else in the runner changes when it is on. Plan and decisions:
-[2026-11-27 standalone A2A plan](superpowers/plans/2026-11-27-session-runner-standalone-a2a.md).
+[2026-11-27 standalone A2A plan](superpowers/plans/2026-11-27-session-runner-standalone-a2a.md). Grok (the default agent
+since 2026-12-09), the `antiphon.agent` choice, the Grok settings and the publish-and-run steps are in
+[session-runner-a2a.md](session-runner-a2a.md); this section keeps the Codex details.
 
 - **Protocol.** JSON-RPC at `POST /a2a` and the agent card at `GET /.well-known/agent-card.json`, served by the official
   .NET SDK (`A2A.AspNetCore`). Microsoft Agent Framework's `A2AAgent` (`Microsoft.Agents.AI.A2A`), the A2A SDK clients and

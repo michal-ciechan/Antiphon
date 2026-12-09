@@ -95,6 +95,45 @@ describe('the Deck tab (GitHub #218)', () => {
     expect(opens).toBe(0)
   })
 
+  test('an updated deck shows a badge per slide, the changes since the old head and a link to it; Rebuild from scratch posts rebuild', async () => {
+    const oldId = '33333333-3333-3333-3333-333333333333'
+    const old = { ...summary, id: oldId, headSha: 'c'.repeat(40), stale: true, standalonePath: `/reviews/${runId}/decks/${oldId}` }
+    const updated = { ...summary, previousDeckId: oldId, previousHeadSha: 'c'.repeat(40), updateMode: 'incremental' }
+    const update = {
+      mode: 'incremental', previousDeckId: oldId, previousHeadSha: 'c'.repeat(40), interdiff: 'interdiff', interdiffNote: null,
+      interdiffFiles: ['src/Lease.cs'], budgetChars: 80000, inputChars: 5000, split: 'single',
+      calls: [{ name: 'update', model: 'm1', inputTokens: 500, outputTokens: 120, costUsd: 0.001, inputChars: 5000 }],
+      changes: [
+        { slide: 0, id: 'change', kicker: 'The change', title: 'First take', status: 'updated', note: 'SaveAsync now retries' },
+        { slide: 1, id: 'tests', kicker: 'Test plan', title: 'Tests', status: 'unchanged', note: 'carried', carriedFrom: 'c'.repeat(40) },
+        { slide: -1, id: 'flow2', kicker: 'Call path', title: 'Old path', status: 'removed', note: 'gone' },
+      ],
+    }
+    let body: unknown = null
+    server.use(
+      http.get('/api/review-preferences', () => HttpResponse.json({ login: 'dana', deckGeneration: null })),
+      http.get('/api/review-runs/:id/decks', () =>
+        HttpResponse.json({ runId, deckNode: null, decks: [updated, old], generation, state: 'ready', currentDeckId: deckId, incremental: true })),
+      http.get('/api/review-runs/:id/decks/:deckId', () => HttpResponse.json({ ...detail, deck: updated, update })),
+      http.post('/api/review-runs/:id/decks', async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ ...summary, updateMode: 'rebuild' }, { status: 201 })
+      }),
+    )
+    window.history.replaceState(null, '', `/reviews/${runId}?tab=deck&deck=${deckId}`)
+    const { queryClient } = renderWithProviders(<DeckTab runId={runId} />)
+    await settleQueries(queryClient)
+    await waitFor(() => expect(screen.getByTestId('deck-changes')).toHaveTextContent('Changes since ccccccc'))
+    expect(screen.getByTestId('deck-changes')).toHaveTextContent('1 unchanged')
+    expect(screen.getByTestId('deck-changes')).toHaveTextContent('1 removed')
+    expect(screen.getAllByTestId('deck-change-row').map((r) => r.textContent)).toContain('1. The change · updated: SaveAsync now retries')
+    expect(screen.getByTestId('deck-previous-link')).toHaveAttribute('href', `/reviews/${runId}/decks/${oldId}`)
+    expect(screen.getByTestId('deck-slide-change')).toHaveTextContent('updated')
+
+    await userEvent.click(screen.getByTestId('deck-rebuild'))
+    await waitFor(() => expect(body).toEqual({ focus: null, rebuild: true }))
+  })
+
   test('a picked version replaces only its slide', () => {
     const d = { ...detail, slideVersions: [{ slide: 0, version: 1, content: card('The change', 'Old') }] } as unknown as DeckDetail
     const story = storyAtVersions(d, { 0: 1 })

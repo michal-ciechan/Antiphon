@@ -31,6 +31,9 @@ public partial class AppDbContext
     /// <summary>GitHub #217: PR explainer decks, run artifacts keyed by repo, PR and head SHA.</summary>
     public DbSet<ReviewDeck> ReviewDecks => Set<ReviewDeck>();
 
+    /// <summary>GitHub #218 follow-up: the parts of a large deck (story, slides, hunks per file).</summary>
+    public DbSet<ReviewDeckPart> ReviewDeckParts => Set<ReviewDeckPart>();
+
     /// <summary>GitHub #218: each review viewer's own preferences (deck generation).</summary>
     public DbSet<ReviewUserPreference> ReviewUserPreferences => Set<ReviewUserPreference>();
 
@@ -276,9 +279,20 @@ public partial class AppDbContext
             e.Property(d => d.PromptVersion).HasMaxLength(64);
             e.Property(d => d.RegenerationCostUsd).HasPrecision(18, 6);
             e.Property(d => d.SlideVersionsJson).HasDefaultValue("[]");
+            // GitHub #218 follow-up: the deck an incremental update started from, its head, the mode and the update record.
+            e.Property(d => d.PreviousHeadSha).HasMaxLength(64);
+            e.Property(d => d.UpdateMode).HasMaxLength(16);
             e.HasOne<ReviewRun>().WithMany().HasForeignKey(d => d.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(d => new { d.Repo, d.PrNumber, d.HeadSha });
             e.HasIndex(d => d.RunId);
+        });
+
+        model.Entity<ReviewDeckPart>(e =>
+        {
+            e.ToTable("ReviewDeckParts");
+            e.HasKey(p => new { p.DeckId, p.Name });
+            e.Property(p => p.Name).HasMaxLength(64);
+            e.HasOne<ReviewDeck>().WithMany().HasForeignKey(p => p.DeckId).OnDelete(DeleteBehavior.Cascade);
         });
 
         model.Entity<ReviewUserPreference>(e =>

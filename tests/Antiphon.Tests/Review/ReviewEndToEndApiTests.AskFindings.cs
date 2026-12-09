@@ -314,6 +314,15 @@ public partial class ReviewEndToEndApiTests
         }, login, CancellationToken.None);
     }
 
+    /// <summary>Revokes every active chat link of <paramref name="login"/>: the class shares one database, so a test that links a login unlinks it.</summary>
+    private async Task UnlinkChatAsync(string login)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IAskChatStore>();
+        foreach (var link in await store.ListLinksAsync(login, includeRevoked: false, CancellationToken.None))
+            (await store.UpdateLinkAsync(link.Id, login, enabled: null, revoke: true, DateTime.UtcNow, CancellationToken.None)).ShouldBeTrue();
+    }
+
     private static Task<JsonElement> PreferencesAsync(HttpClient client, string viewer, bool findingAsks) =>
         PreferencesAsync(client, viewer, new { findingAsks });
 

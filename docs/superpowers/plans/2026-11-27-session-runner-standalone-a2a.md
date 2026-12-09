@@ -70,7 +70,7 @@ Settings (`SessionRunner:A2A`): `Enabled`, `Path` (`/a2a`), `PublicUrl`, `Worksp
 Built as planned, plus what an independent review of the first draft found:
 
 - CancelTask on a blocking SendMessage: the SDK cancels only detached runs and then waits for the task's execution lock,
-  which the turn holds. `CodexA2ARequestHandler` (an `A2AServer` subclass) stops the turn first; the turn records
+  which the turn holds. `CodexA2ARequestHandler` (an `A2AServer` subclass, now `RunnerA2ARequestHandler`) stops the turn first; the turn records
   Canceled itself, and falls back to the task store when the SDK has already closed a disconnected client's queue.
 - Leftover children: Codex runs in a kill-on-close Job Object; reading stops at `turn.completed`/`turn.failed`, and the
   stderr wait is bounded, so a background command holding a pipe cannot hold a turn slot.
@@ -87,6 +87,8 @@ command outside `danger-full-access` (no Windows sandbox yet); see `docs/docker-
 ## Follow-ups (not in this change)
 
 - A `start-standalone-runner` command with a supervised, detached launch.
-- Claude and Grok backends behind the same handler (`claude -p --output-format stream-json --resume`).
+- Claude and Grok backends behind the same handler (`claude -p --output-format stream-json --resume`). Grok done
+  2026-12-09: `GrokA2AAgent` beside Codex, chosen per context with `antiphon.agent`, default `grok`; see
+  [session-runner-a2a.md](../../session-runner-a2a.md).
 - Durable context map and task store, so contexts survive a restart.
 - Pty-backed A2A sessions, once the Codex turn logic moves from the server into a shared library.

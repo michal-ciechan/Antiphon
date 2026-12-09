@@ -1,0 +1,161 @@
+# SessionRunner A2A endpoint: Grok and Codex
+
+The session runner can serve an [Agent2Agent](https://a2a-protocol.org) (A2A v1.0) endpoint that runs headless coding-agent
+turns on its host: **Grok** (`grok -p`, the default) and **Codex** (`codex exec`). A2A clients (Microsoft Agent Framework's
+`A2AAgent`, the A2A SDK clients, the A2A inspector, a plain JSON-RPC call) drive them directly, with no AppHost, server or
+phone-home. It is off by default (`SessionRunner:A2A:Enabled=false`); nothing else in the runner changes when it is on.
+
+History: [2026-11-27 standalone A2A plan](superpowers/plans/2026-11-27-session-runner-standalone-a2a.md) (Codex only);
+Grok was added on 2026-12-09 ("Can we get this runner working with grok on this machine?"). The Codex details (cancel,
+job object, access guard) are also in [docker-stack.md](docker-stack.md#standalone-runner-with-an-a2a-endpoint).
+
+## Protocol and agent choice
+
+- JSON-RPC at `POST /a2a` (`Path`) and the agent card at `GET /.well-known/agent-card.json`, through the official .NET SDK
+  (`A2A.AspNetCore`). The card lists one skill per agent (`grok`, `codex`).
+- **One endpoint, the agent chosen per context.** A message's metadata key `antiphon.agent` (`"grok"` or `"codex"`) picks the
+  agent of a new context; without it the context gets `DefaultAgent` (`grok`). The context then stays with that agent,
+  because it holds that agent's session: later messages may repeat the name or leave it out, and naming the other agent is
+  `rejected` (start a new context for it). An unknown name, or an agent not in `Agents`, is `rejected`. Message metadata is
+  A2A's extension point for per-message parameters, so any client can set it; separate paths per agent were not used
+  because the SDK maps one request handler and one card per endpoint.
+- **One session per context.** Grok: the first turn runs `grok -p --session-id <uuid>`, a new session whose id the runner
+  chooses; later turns run `--resume <uuid>`. A first turn that fails before Grok created the session (a sign-in or start
+  error) leaves the next turn creating it again with the same id. Codex: `codex exec --json`, then
+  `codex exec resume <thread>`.
+- **Progress and result.** Grok's `--output-format streaming-json` lines map like Codex's events: assistant text between
+  tool calls and each tool call (`ran: <command>`, `read: <path>`, `edited: <path>`, `searched: <query>`, `tool: <name>`,
+  `failed: <tool>`) arrive as `working` status updates; the text after the last tool call is the `response` artifact, then
+  `completed`. Thinking chunks are not reported. The artifact and the final update carry metadata `antiphon.agent`,
+  `antiphon.grok.sessionId` (Codex: `antiphon.codex.threadId`) and `antiphon.grok.usage` (the `end` line's `usage`,
+  `num_turns`, `total_cost_usd`, `total_cost_usd_ticks`, `modelUsage` and incompleteness flags, when Grok reports them;
+  Codex: `antiphon.codex.usage`).
+- **Failures** are `failed` with the reason: Grok's `error` line, a stop reason other than `end_turn` (`Grok stopped the
+  turn: max_turn_requests.`), a non-zero exit, no `end` line, or the timeout; the stderr tail is bounded to 1,000 characters
+  for the caller (4 KB in the runner log).
+- **Grok sign-in.** Before each turn the runner checks that the Grok home holds `auth.json` (presence only, through
+  `GrokAuthProbe`; the file is never opened). Missing, or Grok saying `Not signed in` / `Token expired ... grok login`, the
+  task fails with: "Grok is not signed in on this runner. Run `grok login` as the runner's user (or
+  `grok login --device-auth` without a browser), then send the message again." Headless Grok would otherwise start its
+  interactive sign-in and wait.
+- **Cancel and timeout.** `CancelTask` kills the turn's process tree (a kill-on-close Windows Job Object, as for Codex);
+  `TurnTimeoutMinutes` kills and fails it. A second turn in a busy context, or over `MaxConcurrentTurns` (shared by both
+  agents), is `rejected`.
+- **Metadata on a new context.** `antiphon.cwd`: working directory under `WorkspaceRoot`, no junction or symlink on the way
+  (Grok also gets it as `--cwd`). `antiphon.grok.sessionId` / `antiphon.codex.threadId`: continue an existing session, only
+  with `AllowThreadAttach=true`.
+- The prompt goes to Grok in a temporary file (`--prompt-file`, deleted after the turn) and to Codex on stdin, never on a
+  command line.
+
+## Access mapping for Grok
+
+`Sandbox` is Codex's `sandbox_mode`. For Grok it maps to a permission mode and a `--sandbox` profile:
+
+| `Sandbox` | Grok flags | Effect |
+|---|---|---|
+| `read-only` (default) | `--permission-mode dontAsk` | Read tools and Grok's built-in read-only shell commands run; edits and other commands are denied, never prompted. No kernel sandbox needed. |
+| `workspace-write` | `--always-approve --sandbox workspace` | Every tool runs; Grok's kernel sandbox limits writes to the working directory, temp and the Grok home. Grok refuses to start where it cannot apply the profile. |
+| `danger-full-access` | `--always-approve --permission-mode bypassPermissions --sandbox off` | No limits. Use this for real coding work on Windows, as for Codex. |
+
+`GrokSandbox` overrides the profile (`off`, `workspace`, `read-only`, `strict` or a custom profile from `sandbox.toml`).
+Grok's `deny` rules and hooks still apply under always-approve.
+
+## Settings (`SessionRunner:A2A:`)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Enabled` | `false` | Maps the endpoint and the card. |
+| `WorkspaceRoot` | (required) | Default working directory and the root `antiphon.cwd` must stay under. |
+| `Agents` | `grok,codex` | The agents served, comma-separated. |
+| `DefaultAgent` | `grok` | The agent of a new context whose first message names none. Must be in `Agents`. |
+| `Sandbox` | `read-only` | `read-only`, `workspace-write` or `danger-full-access` (mapping above). |
+| `GrokExecutable` | `grok` | Must resolve to a native `grok.exe` on Windows (`C:\Users\<you>\.grok\bin\grok.exe`). |
+| `GrokModel` | (Grok default) | `--model`. |
+| `GrokReasoningEffort` | (Grok default) | `--reasoning-effort`. |
+| `GrokMaxTurns` | (Grok default) | `--max-turns` per task. |
+| `GrokHome` | (inherited) | `GROK_HOME` for the turns and the sign-in check; unset uses `GROK_HOME` or `~/.grok`. |
+| `GrokSandbox` | (from `Sandbox`) | Grok `--sandbox` profile override. |
+| `Model` | (Codex default) | Codex `-m`. |
+| `CodexExecutable` | `codex` | Must resolve to a native `codex.exe` on Windows, not the npm `.cmd` shim. |
+| `CodexHome` | (inherited) | `CODEX_HOME` for Codex turns. |
+| `MaxConcurrentTurns` | `2` | Turns over this, across both agents, are `rejected`. |
+| `TurnTimeoutMinutes` | `30` | The turn is killed and fails after this. |
+| `MaxContexts` | `1000` | Idle contexts per agent beyond this are forgotten, least recently used first. |
+| `AllowThreadAttach` | `false` | Allows `antiphon.grok.sessionId` and `antiphon.codex.threadId` on a new context. |
+| `BearerTokenFile` | (none) | Without it only direct loopback callers are served; with it every JSON-RPC call needs `Authorization: Bearer <token>`. |
+| `Path`, `PublicUrl` | `/a2a`, first `--urls` | Route and the URL the card advertises. |
+
+## Publish and run the standalone runner on the laptop
+
+Publish one folder per commit under `C:\Antiphon\standalone\bin` (never `C:\Antiphon\runner`, the desktop
+runner's tree) and point `current.txt` at it. Run from the worktree, under the heavy lock like any build:
+
+```powershell
+$sha = git rev-parse --short=10 HEAD
+$out = "C:\Antiphon\standalone\bin\$sha"
+dotnet publish src\Antiphon.SessionRunner\Antiphon.SessionRunner.csproj -c Release -o $out `
+  -m:1 -nodeReuse:false -p:UseSharedCompilation=false
+Set-Content C:\Antiphon\standalone\bin\current.txt $sha -NoNewline
+```
+
+Then start it from a normal terminal (an agent shell's Job Object would kill it), on a port other than the desktop
+runner's 17204, with its own logs. Stop the old standalone runner first if it holds the port:
+
+```powershell
+$bin  = "C:\Antiphon\standalone\bin\$(Get-Content C:\Antiphon\standalone\bin\current.txt)"
+$logs = 'C:\Antiphon\standalone\logs'
+& "$bin\Antiphon.SessionRunner.exe" --urls http://localhost:17291 `
+  --SessionRunner:SessionLogPath $logs --Serilog:LogPath $logs `
+  --SessionRunner:Herdr:Enabled false --SessionRunner:CpuWatchdogEnabled false `
+  --SessionRunner:A2A:Enabled true --SessionRunner:A2A:WorkspaceRoot C:\src `
+  --SessionRunner:A2A:Sandbox danger-full-access --SessionRunner:A2A:TurnTimeoutMinutes 60 `
+  --SessionRunner:A2A:GrokExecutable C:\Users\lndco\.grok\bin\grok.exe
+```
+
+`grok login` must have been run once as the same Windows user. The startup log line names the agents, the default, the
+sandbox and the workspace.
+
+## Example requests
+
+First turn, Grok (the default), with a working directory; then a follow-up in the same context:
+
+```powershell
+$body = @{ jsonrpc = '2.0'; id = '1'; method = 'SendMessage'; params = @{ message = @{
+    role = 'ROLE_USER'; messageId = [guid]::NewGuid().ToString('N')
+    parts = @(@{ text = 'Summarise the README in two lines.' })
+    metadata = @{ 'antiphon.agent' = 'grok'; 'antiphon.cwd' = 'my-repo' } } } } | ConvertTo-Json -Depth 10
+$task = (Invoke-RestMethod http://localhost:17291/a2a -Method Post -ContentType application/json -Body $body).result.task
+$task.status.state                      # TASK_STATE_COMPLETED
+$task.artifacts[0].parts[0].text        # the answer
+$task.artifacts[0].metadata.'antiphon.grok.sessionId'
+
+$next = @{ jsonrpc = '2.0'; id = '2'; method = 'SendMessage'; params = @{ message = @{
+    role = 'ROLE_USER'; messageId = [guid]::NewGuid().ToString('N'); contextId = $task.contextId
+    parts = @(@{ text = 'Now list its sections.' }) } } } | ConvertTo-Json -Depth 10
+(Invoke-RestMethod http://localhost:17291/a2a -Method Post -ContentType application/json -Body $next).result.task.artifacts[0].parts[0].text
+```
+
+The same request as raw JSON-RPC (Codex instead: `"antiphon.agent": "codex"`):
+
+```json
+{"jsonrpc":"2.0","id":"1","method":"SendMessage","params":{"message":{
+  "role":"ROLE_USER","messageId":"9f1c...","parts":[{"text":"Summarise the README in two lines."}],
+  "metadata":{"antiphon.agent":"grok","antiphon.cwd":"my-repo"}}}}
+```
+
+`SendStreamingMessage` streams the same task as server-sent events (`working` updates, the `response` artifact, the final
+state); `GetTask`, `ListTasks` and `CancelTask` take the task or context id. A Microsoft Agent Framework client:
+
+```csharp
+var agent = new A2AClient(new Uri("http://localhost:17291/a2a"), http).AsAIAgent();
+var session = await agent.CreateSessionAsync();   // one A2A context = one Grok session
+Console.WriteLine((await agent.RunAsync("Summarise the README in two lines.", session)).Text);
+```
+
+## Limits
+
+- Contexts and tasks live in memory; a restarted runner forgets them. A client can rebind a context to its Grok session with
+  `antiphon.grok.sessionId` when `AllowThreadAttach` is on.
+- Grok's streaming-json shapes come from grok 1.0.67's built-in headless documentation; the tests use a fake grok process,
+  and no live Grok turn was run when this was built.
+- Grok sessions are stored per working directory, so a context keeps its `antiphon.cwd` for life.

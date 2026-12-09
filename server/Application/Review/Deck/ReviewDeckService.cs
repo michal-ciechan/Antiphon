@@ -19,7 +19,8 @@ namespace Antiphon.Server.Application.Review.Deck;
 public sealed record ReviewDeckSummaryDto(Guid Id, Guid RunId, string Repo, int? PrNumber, string HeadSha, int Iteration, string Kind, string Title,
     string? FocusFile, string Source, string? CreatedBy, int Slides, string? Model, decimal CostUsd, DateTime CreatedAt, bool CurrentRun,
     string StandalonePath, string DownloadPath, string PromptVersion = "", long InputTokens = 0, long OutputTokens = 0,
-    decimal RegenerationCostUsd = 0, decimal TotalCostUsd = 0, bool Stale = false, string? StaleReason = null);
+    decimal RegenerationCostUsd = 0, decimal TotalCostUsd = 0, bool Stale = false, string? StaleReason = null, Guid? PreviousDeckId = null,
+    string? PreviousHeadSha = null, string? UpdateMode = null);
 
 /// <summary>
 /// GitHub #217: a run's decks and every readable deck of its PR. <see cref="DeckNode"/> is the run's workflow deck node, or null when its
@@ -30,17 +31,20 @@ public sealed record ReviewDeckSummaryDto(Guid Id, Guid RunId, string Repo, int?
 /// </summary>
 public sealed record ReviewDeckListDto(Guid RunId, IReadOnlyList<ReviewDeckSummaryDto> Decks, string? DeckNode,
     ReviewDeckGenerationSetting? Generation = null, string? HeadSha = null, string? PromptVersion = null, string State = "none",
-    Guid? CurrentDeckId = null, decimal? EstimatedCostUsd = null);
+    Guid? CurrentDeckId = null, decimal? EstimatedCostUsd = null, bool Incremental = true, int BudgetChars = 0);
 
 /// <summary>
 /// GitHub #217: one deck with its story and hunks JSON and the engine's notes. GitHub #218: <see cref="SlideVersions"/> holds every version
 /// of each regenerated slide (the story holds the latest).
 /// </summary>
 public sealed record ReviewDeckDto(ReviewDeckSummaryDto Deck, JsonElement Story, JsonElement Hunks, IReadOnlyList<string> Problems,
-    IReadOnlyList<ReviewDeckSlideVersion>? SlideVersions = null);
+    IReadOnlyList<ReviewDeckSlideVersion>? SlideVersions = null, ReviewDeckUpdate? Update = null);
 
-/// <summary>GitHub #217: an on-demand deck request; <see cref="Focus"/> is a changed path or a diff anchor from the request URL.</summary>
-public sealed record ReviewDeckGenerateRequest(string? Focus);
+/// <summary>
+/// GitHub #217: an on-demand deck request; <see cref="Focus"/> is a changed path or a diff anchor from the request URL. GitHub #218
+/// follow-up: <see cref="Rebuild"/> writes the deck from scratch, ignoring any previous deck of the PR (the Deck tab's "Rebuild from scratch").
+/// </summary>
+public sealed record ReviewDeckGenerateRequest(string? Focus, bool Rebuild = false);
 
 /// <summary>
 /// GitHub #218: what opening the deck gave: the deck at the run's head and prompt version, whether it came from the cache (no model call)
@@ -85,8 +89,9 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var node = workflow.Nodes.FirstOrDefault(n => n.Run == ReviewDeckSteps.Step)?.Id;
         var current = rows.FirstOrDefault(r => !r.Stale && r.Kind == ReviewDeckSteps.ReviewerKind);
         var state = setting.Disabled ? "disabled" : current is not null ? "ready" : rows.Count > 0 ? "stale" : "none";
+        var incremental = ReviewDeckIncrementalSettings.Of(RunPolicy(run).ForRepo(run.Subject.Repo).Policy);
         return new ReviewDeckListDto(runId, rows, node, setting, head, ReviewDeckBuilder.PromptVersion, state, current?.Id,
-            await decks.RecentCostAsync(run.Subject.Repo, ct));
+            await decks.RecentCostAsync(run.Subject.Repo, ct), incremental.Enabled, incremental.BudgetChars);
     }
 
     public async Task<ReviewDeckDto> GetAsync(Guid runId, Guid deckId, CancellationToken ct)
@@ -121,7 +126,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         {
             if (await CachedAsync(run, head, ct) is { } cached)
                 return new ReviewDeckOpenDto(Summary(cached, runId, head), true, 0);
-            var made = await GenerateForAsync(run, null, ReviewDeckSteps.LazySource, ct);
+            var made = await GenerateForAsync(run, null, ReviewDeckSteps.LazySource, false, ct);
             return new ReviewDeckOpenDto(Summary(Header(made.Deck), runId, head), false, made.Usage.Calls.Count);
         }
         finally
@@ -140,7 +145,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var run = await ReadableRunAsync(runId, ReviewRunGraph.Walk, ct);
         RequireEnabled(await SettingAsync(run, ct));
         var focus = request?.Focus is { Length: > 0 and <= 1024 } asked ? asked : null;
-        var made = await GenerateForAsync(run, focus, ReviewDeckSteps.OnDemandSource, ct);
+        var made = await GenerateForAsync(run, focus, ReviewDeckSteps.OnDemandSource, request?.Rebuild == true, ct);
         return Summary(Header(made.Deck), runId, HeadOf(run));
     }
 
@@ -181,7 +186,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         }
     }
 
-    private async Task<ReviewDeckGenerated> GenerateForAsync(ReviewRun run, string? focus, string source, CancellationToken ct)
+    private async Task<ReviewDeckGenerated> GenerateForAsync(ReviewRun run, string? focus, string source, bool rebuild, CancellationToken ct)
     {
         var iteration = run.Iterations.MaxBy(i => i.Iteration)
             ?? throw new ConflictException("The run has no iteration to explain yet.", "review_deck_no_iteration");
@@ -190,7 +195,10 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var chain = ChainOf(walk, workflow);
         try
         {
-            return await ReviewDeckSteps.GenerateAsync(walk, chain, focus, source, null, viewer.Login, ct);
+            // GitHub #218 follow-up: an update of the newest readable deck of the PR at an earlier head, unless rebuilding or deck.incremental is off.
+            var scope = reads.ScopeFor(viewer);
+            var previous = rebuild ? null : await ReviewDeckSteps.PreviousAsync(walk, id => store.RunVisibleAsync(scope, id, ct), ct);
+            return await ReviewDeckSteps.GenerateAsync(walk, chain, focus, source, null, viewer.Login, ct, previous, rebuild);
         }
         catch (DecisionChainException ex)
         {
@@ -219,10 +227,12 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
     /// <summary>GitHub #218: the deck setting for this run and this viewer (their preference may only lower it).</summary>
     private async Task<ReviewDeckGenerationSetting> SettingAsync(ReviewRun run, CancellationToken ct)
     {
-        var runPolicy = ReviewPolicyLayering.LayeredPolicyOf(run.EffectivePolicy) ?? policy.Value;
+        var runPolicy = RunPolicy(run);
         var preference = string.IsNullOrEmpty(viewer.Login) ? null : (await preferences.FindAsync(viewer.Login, ct))?.DeckGeneration;
         return ReviewDeckGeneration.Resolve(runPolicy.ForRepo(run.Subject.Repo).Policy, run.EffectivePolicy, ReviewDeckSteps.ReviewerKind, preference);
     }
+
+    private ReviewPolicySettings RunPolicy(ReviewRun run) => ReviewPolicyLayering.LayeredPolicyOf(run.EffectivePolicy) ?? policy.Value;
 
     private static void RequireEnabled(ReviewDeckGenerationSetting setting)
     {
@@ -256,12 +266,13 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         using var story = JsonDocument.Parse(deck.StoryJson);
         using var hunks = JsonDocument.Parse(deck.HunksJson);
         return new ReviewDeckDto(Summary(Header(deck), runId, head), story.RootElement.Clone(), hunks.RootElement.Clone(),
-            JsonSerializer.Deserialize<List<string>>(deck.ProblemsJson) ?? [], ReviewDeckSlideVersion.Read(deck.SlideVersionsJson));
+            JsonSerializer.Deserialize<List<string>>(deck.ProblemsJson) ?? [], ReviewDeckSlideVersion.Read(deck.SlideVersionsJson),
+            ReviewDeckUpdate.Read(deck.UpdateJson));
     }
 
     private static ReviewDeckHeader Header(ReviewDeck d) => new(d.Id, d.RunId, d.Repo, d.PrNumber, d.HeadSha, d.Iteration, d.Kind, d.Title,
         d.FocusFile, d.Source, d.CreatedBy, d.Slides, d.Model, d.CostUsd, d.CreatedAt, d.PromptVersion, d.InputTokens, d.OutputTokens,
-        d.RegenerationCostUsd);
+        d.RegenerationCostUsd, d.PreviousDeckId, d.PreviousHeadSha, d.UpdateMode);
 
     private static ReviewDeckSummaryDto Summary(ReviewDeckHeader h, Guid runId, string? head)
     {
@@ -272,7 +283,8 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
                 : null;
         return new(h.Id, h.RunId, h.Repo, h.PrNumber, h.HeadSha, h.Iteration, h.Kind, h.Title, h.FocusFile, h.Source, h.CreatedBy, h.Slides, h.Model,
             h.CostUsd, h.CreatedAt, h.RunId == runId, $"/reviews/{h.RunId:D}/decks/{h.Id:D}", $"/api/review-runs/{h.RunId:D}/decks/{h.Id:D}/download",
-            h.PromptVersion, h.InputTokens, h.OutputTokens, h.RegenerationCostUsd, h.CostUsd + h.RegenerationCostUsd, reason is not null, reason);
+            h.PromptVersion, h.InputTokens, h.OutputTokens, h.RegenerationCostUsd, h.CostUsd + h.RegenerationCostUsd, reason is not null, reason,
+            h.PreviousDeckId, h.PreviousHeadSha, h.UpdateMode);
     }
 
     private static string Short(string sha) => sha.Length > 7 ? sha[..7] : sha;

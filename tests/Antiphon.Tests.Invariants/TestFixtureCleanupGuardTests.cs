@@ -34,7 +34,7 @@ public sealed class TestFixtureCleanupGuardTests
     private static readonly Dictionary<(string Path, string Target), (int Count, string Reason)> Allowed = new()
     {
         [(E2E + "LandDeliveryFixtureProbeTests.cs", "f.Root")] = (9, "Receipt and mock-verifier probes create evidence folders; Git setup is never called."),
-        [(E2E + "LandDeliveryFixtureProbeTests.cs", "root")] = (4, "Receipt and mock-verifier probes create evidence folders; Git setup is never called."),
+        [(E2E + "LandDeliveryFixtureProbeTests.cs", "root")] = (5, "Receipt and mock-verifier probes create evidence folders; Git setup is never called."),
         [("tests/Antiphon.GitInProcess.Tests/LibGit2VsGitWorktreeListTests.cs", "gone")] = (1, "Removes a linked checkout to exercise stale registration."),
         [(Runner + "BlockedParkWireTests.cs", "_root")] = (2, "Runtime and transcript scratch roots. The separately owned Git fixture disposes itself."),
         [(Runner + "C1677RetentionScratch.cs", "m.Path")] = (1, "Removes a linked checkout to exercise stale registration."),

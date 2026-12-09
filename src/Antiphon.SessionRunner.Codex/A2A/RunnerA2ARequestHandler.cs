@@ -3,12 +3,12 @@ using A2A;
 namespace Antiphon.SessionRunner.Agent2Agent;
 
 /// <summary>
-/// The SDK server, with CancelTask stopping the running Codex turn first. The SDK cancels only detached runs itself and
-/// then waits for the task's execution lock, which a blocking SendMessage holds for the whole turn; without this a
-/// cancel would wait for the turn to finish and then find the task already completed.
+/// The SDK server, with CancelTask stopping the running turn first. The SDK cancels only detached runs itself and then
+/// waits for the task's execution lock, which a blocking SendMessage holds for the whole turn; without this a cancel would
+/// wait for the turn to finish and then find the task already completed.
 /// </summary>
-public sealed class CodexA2ARequestHandler(
-    CodexA2AAgent agent, ITaskStore taskStore, ChannelEventNotifier notifier, ILogger<A2AServer> logger,
+public sealed class RunnerA2ARequestHandler(
+    RunnerA2AAgent agent, ITaskStore taskStore, ChannelEventNotifier notifier, ILogger<A2AServer> logger,
     A2AServerOptions options, AgentCard agentCard, IPushNotificationStore pushStore,
     IPushNotificationUrlValidator pushUrlValidator, IPushNotificationSender pushSender, TimeProvider clock)
     : A2AServer(agent, taskStore, notifier, logger, options, agentCard, pushStore, pushUrlValidator, pushSender)

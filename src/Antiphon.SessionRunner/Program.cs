@@ -184,8 +184,9 @@ builder.Services.AddHerdrRunnerHostedServices();
 var effectivePtyRequest = PtyBackendConfiguration.EffectiveRequest(
     builder.Configuration[PtyBackendPolicy.ConfigKey], Environment.GetEnvironmentVariable(PtyBackendPolicy.EnvVar));
 builder.Services.PostConfigure<SessionRunnerSettings>(settings => settings.PtyBackend = effectivePtyRequest);
-// Optional Agent2Agent endpoint over headless Codex turns (2026-11-27 standalone plan); inert unless SessionRunner:A2A:Enabled.
-builder.Services.AddRunnerA2A(builder.Configuration);
+// Optional Agent2Agent endpoint over headless Grok and Codex turns (docs/session-runner-a2a.md); inert unless
+// SessionRunner:A2A:Enabled.
+builder.Services.AddRunnerA2A(builder.Configuration).AddGrokA2A(builder.Configuration);
 
 configurationTiming.Complete();
 configurationTiming.Dispose();

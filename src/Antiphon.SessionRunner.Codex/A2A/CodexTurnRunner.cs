@@ -1,7 +1,4 @@
-using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
-using Antiphon.Agents.Pty;
 
 namespace Antiphon.SessionRunner.Agent2Agent;
 
@@ -13,24 +10,10 @@ public sealed record CodexTurnResult(string? ThreadId, string? FinalMessage, Jso
     public bool Succeeded => Error is null;
 }
 
-public sealed record CodexTurnStartInfo(
-    string Executable, IReadOnlyList<string> Arguments, string WorkingDirectory,
-    IReadOnlyDictionary<string, string> Environment, string Stdin);
-
-/// <summary>A started <c>codex exec</c> child. The seam that tests replace.</summary>
-public interface ICodexTurnProcess : IDisposable
-{
-    TextReader StandardOutput { get; }
-    /// <summary>The last <see cref="CodexTurnRunner.StderrTailLimit"/> characters of stderr, complete once the process exits.</summary>
-    Task<string> StandardErrorTail { get; }
-    Task WaitForExitAsync(CancellationToken cancellationToken);
-    int ExitCode { get; }
-    void KillTree();
-}
-
+/// <summary>Starts a <c>codex exec</c> child. The seam that tests replace.</summary>
 public interface ICodexTurnLauncher
 {
-    ICodexTurnProcess Start(CodexTurnStartInfo info);
+    IHeadlessTurnProcess Start(HeadlessTurnStartInfo info);
 }
 
 public static class CodexExecArguments
@@ -54,21 +37,15 @@ public static class CodexExecArguments
 /// <summary>Runs one Codex turn and reports its events as they arrive.</summary>
 public sealed class CodexTurnRunner(RunnerA2ASettings settings, ICodexTurnLauncher launcher, TimeProvider clock)
 {
-    public const int StderrTailLimit = 4096;
-    public const int CallerStderrLimit = 1000;
-    private static readonly TimeSpan KillWait = TimeSpan.FromSeconds(5);
-    // Stderr reaches EOF when Codex exits unless a leftover child holds it; the job kill on dispose ends that child.
-    private static readonly TimeSpan StderrWait = TimeSpan.FromSeconds(2);
-
     public async Task<CodexTurnResult> RunAsync(
         CodexTurnRequest request, Func<CodexExecEvent, ValueTask> onEvent, CancellationToken cancellationToken)
     {
         var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(settings.CodexHome)) environment["CODEX_HOME"] = settings.CodexHome;
-        var info = new CodexTurnStartInfo(settings.CodexExecutable, CodexExecArguments.Build(settings, request),
+        var info = new HeadlessTurnStartInfo(settings.CodexExecutable, CodexExecArguments.Build(settings, request),
             request.WorkingDirectory, environment, request.Prompt);
 
-        ICodexTurnProcess process;
+        IHeadlessTurnProcess process;
         try { process = launcher.Start(info); }
         catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception
                                      or UnauthorizedAccessException)
@@ -108,155 +85,26 @@ public sealed class CodexTurnRunner(RunnerA2ASettings settings, ICodexTurnLaunch
             if (turn.IsCancellationRequested)
             {
                 process.KillTree();
-                await WaitAfterKillAsync(process);
+                await HeadlessTurnWaits.WaitAfterKillAsync(process, clock);
                 cancellationToken.ThrowIfCancellationRequested();
                 return new(threadId, lastMessage, usage, $"Codex turn timed out after {settings.TurnTimeoutMinutes} minute(s).");
             }
 
             if (failure is not null) return new(threadId, lastMessage, usage, failure);
             if (completed && process.ExitCode == 0) return new(threadId, lastMessage, usage, null);
-            var stderr = await StderrAsync(process);
+            var stderr = await HeadlessTurnWaits.StderrAsync(process, clock);
             var reason = streamError ?? (completed
                 ? $"Codex exited {process.ExitCode} after the turn completed."
                 : $"Codex exited {process.ExitCode} without completing the turn.");
             // The caller gets a short tail; the runner log keeps the full one.
-            var shown = stderr.Length > CallerStderrLimit ? "..." + stderr[^CallerStderrLimit..] : stderr;
+            var shown = HeadlessTurnWaits.ForCaller(stderr);
             return new(threadId, lastMessage, usage, shown.Length == 0 ? reason : $"{reason}\n{shown}", stderr);
         }
-    }
-
-    private async Task<string> StderrAsync(ICodexTurnProcess process)
-    {
-        try { return (await process.StandardErrorTail.WaitAsync(StderrWait, clock)).Trim(); }
-        catch (TimeoutException) { return ""; }
-    }
-
-    private async Task WaitAfterKillAsync(ICodexTurnProcess process)
-    {
-        try { await process.WaitForExitAsync(CancellationToken.None).WaitAsync(KillWait, clock); }
-        catch (TimeoutException) { }
     }
 }
 
 /// <summary>Starts the real Codex CLI. The executable must be native (codex.exe on Windows), not the npm .cmd shim.</summary>
 public sealed class ProcessCodexTurnLauncher : ICodexTurnLauncher
 {
-    public ICodexTurnProcess Start(CodexTurnStartInfo info)
-    {
-        var executable = Resolve(info.Executable, info.WorkingDirectory);
-        var start = new ProcessStartInfo(executable)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = info.WorkingDirectory,
-            StandardInputEncoding = new UTF8Encoding(false),
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-        };
-        foreach (var argument in info.Arguments) start.ArgumentList.Add(argument);
-        foreach (var (key, value) in info.Environment) start.Environment[key] = value;
-        var process = Process.Start(start) ?? throw new InvalidOperationException("Process.Start returned no process.");
-        KillOnCloseJob job;
-        try { job = KillOnCloseJob.Assign(process.Id); }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
-            process.Dispose();
-            throw;
-        }
-        return new Child(process, job, info.Stdin);
-    }
-
-    internal static string Resolve(string executable, string cwd)
-    {
-        string? resolved;
-        if (OperatingSystem.IsWindows())
-        {
-            var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "",
-                ["PATHEXT"] = Environment.GetEnvironmentVariable("PATHEXT") ?? ".EXE",
-            };
-            var candidate = WindowsCommandLine.ResolveExecutable(executable, cwd, env);
-            resolved = File.Exists(candidate) ? Path.GetFullPath(candidate) : null;
-        }
-        else
-        {
-            resolved = Path.IsPathRooted(executable) ? (File.Exists(executable) ? executable : null)
-                : (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
-                    .Where(dir => dir.Length != 0).Select(dir => Path.Combine(dir, executable)).FirstOrDefault(File.Exists);
-        }
-        if (resolved is null)
-            throw new InvalidOperationException($"'{executable}' was not found on PATH. Set {RunnerA2ASettings.SectionName}:CodexExecutable.");
-        if (OperatingSystem.IsWindows() && !Path.GetExtension(resolved).Equals(".exe", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(
-                $"'{resolved}' is not a native executable. Point {RunnerA2ASettings.SectionName}:CodexExecutable at codex.exe.");
-        return resolved;
-    }
-
-    private sealed class Child : ICodexTurnProcess
-    {
-        private readonly Process _process;
-        private readonly KillOnCloseJob _job;
-
-        public Child(Process process, KillOnCloseJob job, string stdin)
-        {
-            _process = process;
-            _job = job;
-            StandardErrorTail = ReadTailAsync(process.StandardError);
-            // Codex reads the whole prompt before it starts; write it, then close stdin.
-            _ = WriteStdinAsync(stdin);
-        }
-
-        public TextReader StandardOutput => _process.StandardOutput;
-        public Task<string> StandardErrorTail { get; }
-        public int ExitCode => _process.ExitCode;
-        public Task WaitForExitAsync(CancellationToken cancellationToken) => _process.WaitForExitAsync(cancellationToken);
-
-        public void KillTree()
-        {
-            _job.Terminate();
-            try { if (!_process.HasExited) _process.Kill(entireProcessTree: true); }
-            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
-        }
-
-        /// <summary>Ends the turn's whole job, including commands Codex left running after it exited.</summary>
-        public void Dispose()
-        {
-            KillTree();
-            _job.Dispose();
-            _process.Dispose();
-        }
-
-        private async Task WriteStdinAsync(string stdin)
-        {
-            try
-            {
-                await _process.StandardInput.WriteAsync(stdin);
-                await _process.StandardInput.FlushAsync();
-                _process.StandardInput.Close();
-            }
-            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
-        }
-
-        private static async Task<string> ReadTailAsync(StreamReader reader)
-        {
-            var tail = new StringBuilder();
-            var buffer = new char[1024];
-            int read;
-            try
-            {
-                while ((read = await reader.ReadAsync(buffer)) != 0)
-                {
-                    tail.Append(buffer, 0, read);
-                    if (tail.Length > CodexTurnRunner.StderrTailLimit) tail.Remove(0, tail.Length - CodexTurnRunner.StderrTailLimit);
-                }
-            }
-            catch (Exception e) when (e is IOException or ObjectDisposedException) { }
-            return tail.ToString();
-        }
-    }
+    public IHeadlessTurnProcess Start(HeadlessTurnStartInfo info) => HeadlessProcessLauncher.Start(info, "CodexExecutable");
 }

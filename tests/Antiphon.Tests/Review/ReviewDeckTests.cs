@@ -263,6 +263,9 @@ public sealed class ReviewDeckTests
         public Task<IReadOnlyList<ReviewDeckHeader>> FindCachedAsync(Guid runId, string repo, int? prNumber, string headSha, string kind,
             string promptVersion, CancellationToken ct) => Task.FromResult<IReadOnlyList<ReviewDeckHeader>>([]);
 
+        public Task<IReadOnlyList<ReviewDeckHeader>> FindPreviousAsync(Guid runId, string repo, int? prNumber, string headSha, string kind,
+            CancellationToken ct) => Task.FromResult<IReadOnlyList<ReviewDeckHeader>>([]);
+
         public Task UpdateSlidesAsync(Guid id, string storyJson, string slideVersionsJson, decimal regenerationCostUsd, CancellationToken ct) =>
             Task.CompletedTask;
 

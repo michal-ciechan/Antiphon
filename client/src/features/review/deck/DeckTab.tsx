@@ -1,6 +1,6 @@
 import { Alert, Anchor, Badge, Button, Group, Loader, Select, Skeleton, Stack, Text, Tooltip } from '@mantine/core'
 import { useEffect, useRef } from 'react'
-import { TbDownload, TbExternalLink, TbPresentation } from 'react-icons/tb'
+import { TbDownload, TbExternalLink, TbPresentation, TbRefresh } from 'react-icons/tb'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../../api/client'
 import { DeckView } from './DeckView'
@@ -102,6 +102,7 @@ export function DeckTab({ runId }: { runId: string }) {
     )
 
   const estimate = list.data?.estimatedCostUsd
+  const incremental = list.data?.incremental ?? true
   const generating = open.isPending || generate.isPending
 
   return (
@@ -163,18 +164,40 @@ export function DeckTab({ runId }: { runId: string }) {
         </Group>
         <Group gap="xs">
           {preference}
-          <Tooltip label={estimate != null ? `One model call, about $${estimate.toFixed(4)} (this repo's recent decks).` : 'One model call.'}>
+          <Tooltip
+            label={
+              (estimate != null ? `About $${estimate.toFixed(4)} (this repo's recent decks).` : 'One model call.') +
+              (incremental && decks.length > 0 ? ' Updates the newest deck of an earlier head: unchanged slides are carried over.' : '')
+            }
+          >
             <Button
               size="compact-sm"
               leftSection={<TbPresentation size={14} />}
-              loading={generate.isPending}
-              disabled={open.isPending}
-              onClick={() => generate.mutate(focusFromLocation(location.hash, params), { onSuccess: (deck) => choose(deck.id) })}
+              loading={generate.isPending && !generate.variables?.rebuild}
+              disabled={open.isPending || generate.isPending}
+              onClick={() => generate.mutate({ focus: focusFromLocation(location.hash, params) }, { onSuccess: (deck) => choose(deck.id) })}
               data-testid="deck-generate"
             >
-              {state === 'ready' ? 'Generate again' : 'Generate deck'}
+              {state === 'ready' ? 'Generate again' : state === 'stale' && incremental ? 'Update deck' : 'Generate deck'}
             </Button>
           </Tooltip>
+          {decks.length > 0 && (
+            <Tooltip label="Ignores the previous deck: one model call writes every slide from the latest pack and the whole diff.">
+              <Button
+                size="compact-sm"
+                variant="default"
+                leftSection={<TbRefresh size={14} />}
+                loading={generate.isPending && !!generate.variables?.rebuild}
+                disabled={open.isPending || generate.isPending}
+                onClick={() =>
+                  generate.mutate({ focus: focusFromLocation(location.hash, params), rebuild: true }, { onSuccess: (deck) => choose(deck.id) })
+                }
+                data-testid="deck-rebuild"
+              >
+                Rebuild from scratch
+              </Button>
+            </Tooltip>
+          )}
         </Group>
       </Group>
       {list.data && (
@@ -203,7 +226,9 @@ export function DeckTab({ runId }: { runId: string }) {
           <Group gap="xs">
             <Loader size="xs" />
             <Text size="sm" c="dimmed">
-              Generating the deck: one model call{estimate != null ? `, about $${estimate.toFixed(4)}` : ''}. Every slide arrives together.
+              {incremental && decks.length > 0 && !generate.variables?.rebuild
+                ? 'Updating the deck from the previous head: the interdiff and the previous deck go to the model; unchanged slides are carried over.'
+                : `Generating the deck: one model call${estimate != null ? `, about $${estimate.toFixed(4)}` : ''}. Every slide arrives together.`}
             </Text>
           </Group>
           <Skeleton h={320} radius="md" />

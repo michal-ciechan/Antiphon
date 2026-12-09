@@ -13,9 +13,24 @@ public static class ReviewDeckHtml
 {
     public static string Render(ReviewDeck deck) =>
         Template
+            .Replace("{{CHANGES}}", Changes(deck), StringComparison.Ordinal)
             .Replace("{{TITLE}}", WebUtility.HtmlEncode(deck.Title), StringComparison.Ordinal)
             .Replace("{{STORY}}", Inline(deck.StoryJson), StringComparison.Ordinal)
             .Replace("{{HUNKS}}", Inline(deck.HunksJson), StringComparison.Ordinal);
+
+    /// <summary>
+    /// GitHub #218 follow-up: an updated deck's "Changes since &lt;old sha&gt;" list (each slide unchanged and carried, updated with why, new, or
+    /// removed), above the slides; empty for a first deck.
+    /// </summary>
+    private static string Changes(ReviewDeck deck)
+    {
+        if (ReviewDeckUpdate.Read(deck.UpdateJson) is not { Mode: ReviewDeckUpdate.Incremental } update)
+            return "";
+        var since = update.PreviousHeadSha is { Length: > 7 } sha ? sha[..7] : update.PreviousHeadSha ?? "the previous head";
+        var rows = string.Concat(update.Changes.Select(c => $"<li><b>{(c.Slide >= 0 ? $"{c.Slide + 1}. " : "")}{WebUtility.HtmlEncode(c.Kicker)}</b> "
+            + $"<span class=\"lbl\">{(c.Status == ReviewDeckSlideChange.Added ? "new" : c.Status)}</span> {WebUtility.HtmlEncode(c.Note)}</li>"));
+        return $"<details class=\"card\" id=\"changes\"><summary>Changes since {WebUtility.HtmlEncode(since)}</summary><ul>{rows}</ul></details>";
+    }
 
     /// <summary>JSON inside a script element: no sequence that ends the element or opens a comment.</summary>
     private static string Inline(string json) =>
@@ -58,6 +73,7 @@ public static class ReviewDeckHtml
         </head>
         <body>
         <header><span class="t" id="title"></span><span id="chips"></span><span class="n" id="pos"></span></header>
+        {{CHANGES}}
         <main id="slide"></main>
         <nav><button id="prev">&larr;</button><button id="ba">Before / After (B)</button><button id="next">&rarr;</button><button id="helpb">?</button></nav>
         <aside id="drawer"></aside>

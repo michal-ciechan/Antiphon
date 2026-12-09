@@ -9056,6 +9056,13 @@ namespace Antiphon.Server.Migrations
                     b.Property<int?>("PrNumber")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("PreviousDeckId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PreviousHeadSha")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("ProblemsJson")
                         .IsRequired()
                         .HasColumnType("text");
@@ -9091,6 +9098,9 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<bool>("StoredInParts")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("StoryJson")
                         .IsRequired()
                         .HasColumnType("text");
@@ -9100,6 +9110,13 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
+                    b.Property<string>("UpdateJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("UpdateMode")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("RunId");
@@ -9107,6 +9124,27 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("Repo", "PrNumber", "HeadSha");
 
                     b.ToTable("ReviewDecks", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewDeckPart", b =>
+                {
+                    b.Property<Guid>("DeckId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer");
+
+                    b.HasKey("DeckId", "Name");
+
+                    b.ToTable("ReviewDeckParts", (string)null);
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewEvalImport", b =>
@@ -16007,6 +16045,15 @@ namespace Antiphon.Server.Migrations
                     b.HasOne("Antiphon.Server.Domain.Entities.ReviewRun", null)
                         .WithMany()
                         .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewDeckPart", b =>
+                {
+                    b.HasOne("Antiphon.Server.Domain.Entities.ReviewDeck", null)
+                        .WithMany()
+                        .HasForeignKey("DeckId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

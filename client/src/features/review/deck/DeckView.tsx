@@ -1,8 +1,18 @@
-import { Alert, Badge, Button, Group, SegmentedControl, Skeleton, Text, Tooltip } from '@mantine/core'
+import { Alert, Anchor, Badge, Button, Group, Paper, SegmentedControl, Skeleton, Stack, Text, Tooltip } from '@mantine/core'
 import { useMemo, useState } from 'react'
 import { TbRefresh } from 'react-icons/tb'
+import { Link } from 'react-router'
 import { getApiErrorMessage } from '../../../api/client'
-import { storyAtVersions, useDeck, useRegenerateSlide, type DeckDetail } from './deckApi'
+import {
+  deckStandaloneUrl,
+  slideChange,
+  slideChangeBadge,
+  storyAtVersions,
+  useDeck,
+  useDeckList,
+  useRegenerateSlide,
+  type DeckDetail,
+} from './deckApi'
 import { DeckShell } from './DeckShell'
 
 /** The slides the model writes (code writes "Read first" and "Test plan" from the diff alone, so they cannot be regenerated). */
@@ -37,6 +47,8 @@ function VersionedDeck({ runId, deckId, detail, minHeight, canRegenerate }: { ru
     const latest = own.length > 0 ? own[own.length - 1].version : undefined
     const current = picked[index] ?? latest
     const at = own.find((v) => v.version === current)
+    const change = slideChange(detail, index)
+    const changeBadge = slideChangeBadge(change)
     return (
       <Group gap="xs" data-testid="deck-slide-toolbar">
         {own.length > 1 && (
@@ -48,6 +60,14 @@ function VersionedDeck({ runId, deckId, detail, minHeight, canRegenerate }: { ru
             data={own.map((v) => ({ value: String(v.version), label: `v${v.version}` }))}
             data-testid="deck-slide-versions"
           />
+        )}
+        {changeBadge && (
+          <Tooltip label={change?.note ?? ''} disabled={!change?.note}>
+            <Badge variant="light" color={changeBadge.color} tt="none" data-testid="deck-slide-change">
+              {changeBadge.label}
+              {change?.status === 'unchanged' && change.carriedFrom ? ` · carried from ${change.carriedFrom.slice(0, 7)}` : ''}
+            </Badge>
+          </Tooltip>
         )}
         {at && at.source === 'regenerate' && (
           <Badge variant="light" color="grape" tt="none" data-testid="deck-slide-cost">
@@ -83,7 +103,72 @@ function VersionedDeck({ runId, deckId, detail, minHeight, canRegenerate }: { ru
           <Text size="sm">{getApiErrorMessage(regenerate.error, 'The deck model gave no usable slide.')}</Text>
         </Alert>
       )}
+      {detail.update && <DeckChanges runId={runId} detail={detail} />}
       <DeckShell detail={shown} minHeight={minHeight} slideToolbar={toolbar} />
     </>
+  )
+}
+
+/**
+ * GitHub #218 follow-up: the "Changes since <old sha>" panel of an updated deck: each slide's change (unchanged and carried over, updated
+ * with why, new, removed), the interdiff it was built from, how the inputs were split and each call's cost, and a link to the previous
+ * deck, which stays readable. A rebuilt deck says it ignored the previous one.
+ */
+export function DeckChanges({ runId, detail }: { runId: string; detail: DeckDetail }) {
+  const list = useDeckList(runId)
+  const update = detail.update
+  if (!update) return null
+  if (update.mode === 'rebuild')
+    return (
+      <Text size="xs" c="dimmed" mb="xs" data-testid="deck-changes">
+        Rebuilt from scratch: the previous deck was not sent.
+      </Text>
+    )
+  const since = update.previousHeadSha?.slice(0, 7) ?? 'the previous head'
+  const previous = list.data?.decks.find((d) => d.id === update.previousDeckId)
+  const count = (status: string) => update.changes.filter((c) => c.status === status).length
+  return (
+    <Paper withBorder p="xs" mb="xs" radius="md" data-testid="deck-changes">
+      <Group justify="space-between" gap="xs" wrap="wrap">
+        <Text size="sm" fw={600}>
+          Changes since {since}
+        </Text>
+        <Group gap={6}>
+          <Badge size="sm" variant="light" color="gray" tt="none">
+            {count('unchanged')} unchanged
+          </Badge>
+          <Badge size="sm" variant="light" color="blue" tt="none">
+            {count('updated')} updated
+          </Badge>
+          <Badge size="sm" variant="light" color="teal" tt="none">
+            {count('added')} new
+          </Badge>
+          {count('removed') > 0 && (
+            <Badge size="sm" variant="light" color="red" tt="none">
+              {count('removed')} removed
+            </Badge>
+          )}
+          {previous && (
+            <Anchor component={Link} to={deckStandaloneUrl(previous)} target="_blank" size="xs" data-testid="deck-previous-link">
+              previous deck ({since})
+            </Anchor>
+          )}
+        </Group>
+      </Group>
+      <Stack gap={2} mt={4}>
+        {update.changes.map((c) => (
+          <Text key={`${c.id}-${c.slide}`} size="xs" data-testid="deck-change-row">
+            <b>{c.slide >= 0 ? `${c.slide + 1}. ` : ''}{c.kicker}</b> · {c.status === 'added' ? 'new' : c.status}
+            {c.note ? `: ${c.note}` : ''}
+          </Text>
+        ))}
+        <Text size="xs" c="dimmed">
+          {update.interdiff === 'full-diff' ? `Whole diff (${update.interdiffNote ?? 'the previous head was not reachable'})` : `Interdiff: ${update.interdiffFiles.length} file(s)`}
+          {' · '}
+          {update.split === 'single' ? 'one call' : update.split === 'named-inputs' ? 'one call, inputs split by slide and file' : `${update.calls.length} calls (split by slide group, then merged)`}
+          {` · ${update.inputChars.toLocaleString()} of ${update.budgetChars.toLocaleString()} chars budget`}
+        </Text>
+      </Stack>
+    </Paper>
   )
 }
