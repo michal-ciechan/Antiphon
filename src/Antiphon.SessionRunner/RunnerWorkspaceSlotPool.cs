@@ -647,6 +647,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
         if (await DirtAsync(path, ct, verifyTrackedIndex: true) is { } dirt)
             return "dirty: " + dirt;
+        // CARD-2370: one readable, non-writable regular logs/HEAD, before update-ref and checkout.
+        UnlinkUnwritableHeadReflog(owned.AdminDir);
         if (target is ["--detach", _] && await DetachReleaseHeadAsync(slot, owned, ct) is { } detach)
             return detach;
         if (await CleanSlotAsync(path, cold, ct) is { } blocked)
@@ -662,6 +664,39 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         // Git's own final check also refuses a new collision, including under a keep-list path.
         var checkout = await SlotGitAsync(path, ct, ["checkout", "--no-overwrite-ignore", "--no-recurse-submodules", .. target]);
         return checkout.ExitCode == 0 ? null : "checkout: " + Bound(checkout.Stderr);
+    }
+
+    // A readable non-writable regular file is removed so this uid recreates it. A missing, linked,
+    // unreadable or writable logs/HEAD stays: reflog show can exit 0 without the bytes UnpushedAsync kept.
+    private static void UnlinkUnwritableHeadReflog(string adminDir)
+    {
+        var path = adminDir + "/logs/HEAD";
+        try
+        {
+            if (!File.Exists(path) || IsLink(path) || Directory.Exists(path))
+                return;
+            using (var read = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                _ = read.CanRead;
+
+            try
+            {
+                using (var write = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                    _ = write.CanWrite;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     private async Task<string?> DetachReleaseHeadAsync(WorkspaceSlotRecord slot, Owned owned, CancellationToken ct)
