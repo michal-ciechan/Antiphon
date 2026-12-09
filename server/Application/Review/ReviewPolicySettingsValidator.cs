@@ -156,8 +156,13 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         if (deck?.Generation is { } value && ReviewDeckGenerationMode.Parse(value) is null)
             problems.Add($"{prefix}:Deck:Generation '{value}' is not {string.Join(", ", ReviewDeckGenerationMode.All)}.");
         foreach (var (kind, mode) in deck?.Kinds ?? [])
+        {
             if (ReviewDeckGenerationMode.Parse(mode) is null)
                 problems.Add($"{prefix}:Deck:Kinds:{kind} '{mode}' is not {string.Join(", ", ReviewDeckGenerationMode.All)}.");
+            // GitHub #219: a kind must be one the engine writes.
+            if (Antiphon.Server.Application.Review.Deck.ReviewDeckKinds.Find(kind) is null)
+                problems.Add($"{prefix}:Deck:Kinds:{kind} is not a deck kind ({string.Join(", ", Antiphon.Server.Application.Review.Deck.ReviewDeckKinds.All.Select(k => k.Id))}).");
+        }
         // GitHub #218 follow-up: the incremental deck's input budget.
         if (deck?.BudgetChars is { } budget && budget < ReviewDeckPolicySettings.MinBudgetChars)
             problems.Add($"{prefix}:Deck:BudgetChars {budget} is below {ReviewDeckPolicySettings.MinBudgetChars}.");

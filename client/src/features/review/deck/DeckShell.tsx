@@ -8,6 +8,7 @@ import {
   DiffHunk,
   FileList,
   InfoCard,
+  PrTable,
   QuestionCard,
   RefLink,
   RolloutPlan,
@@ -17,6 +18,7 @@ import {
 import type { DeckBlock, DeckDetail, DeckFlowNode, DeckSlide } from './deckApi'
 import { FlowDiagram } from './FlowDiagram'
 import { slideFromHash, slideForKey } from './deckNav'
+import { deckFileKey } from './deckLinks'
 
 const KEYS: [string, string][] = [
   ['→ PgDn Space', 'Next slide'],
@@ -86,6 +88,12 @@ function Block({ block, ctx, after, setAfter, open }: { block: DeckBlock; ctx: D
           <InfoCard title={block.title} body={block.body} />
         </BlockCard>
       )
+    case 'prs':
+      return (
+        <BlockCard testId="block-prs">
+          <PrTable title={block.title} rows={block.rows} moved={ctx.moved} />
+        </BlockCard>
+      )
   }
 }
 
@@ -135,13 +143,17 @@ export function DeckShell({
   const [help, setHelp] = useState(false)
   const [drawer, setDrawer] = useState<DeckFlowNode | null>(null)
 
+  const members = detail.deck.members
   const ctx = useMemo<DeckContext>(
     () => ({
       pr: story.pr,
-      files: new Map(hunks.files.map((f) => [f.path, f])),
+      // GitHub #219: in a deck over several pull requests a file is keyed by its repo too, so the same path in two repos stays apart.
+      files: new Map(hunks.files.flatMap((f) => (f.repo ? [[deckFileKey(f.path, f.repo), f] as const] : [[f.path, f] as const]))),
       hunks: new Map(hunks.hunks.map((h) => [h.id, h])),
+      prs: story.prs,
+      moved: new Set((members ?? []).filter((m) => m.moved).map((m) => `${m.repo}#${m.prNumber}`.toLowerCase())),
     }),
-    [story.pr, hunks],
+    [story.pr, story.prs, hunks, members],
   )
 
   const go = useCallback(

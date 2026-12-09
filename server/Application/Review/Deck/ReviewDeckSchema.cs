@@ -12,7 +12,7 @@ public static class ReviewDeckSchema
     public const int Version = 1;
     public static readonly IReadOnlyList<string> Layouts = ["single", "two", "two-even"];
     public static readonly IReadOnlyList<string> Labels = ["verified", "documented", "inferred", "missing"];
-    public static readonly IReadOnlyList<string> BlockTypes = ["summary", "files", "flow", "hunk", "question", "tests", "plan", "card"];
+    public static readonly IReadOnlyList<string> BlockTypes = ["summary", "files", "flow", "hunk", "question", "tests", "plan", "card", "prs"];
     public static readonly IReadOnlyList<string> NodeStates = ["added", "changed", "removed", "same"];
     public static readonly IReadOnlyList<string> RiskLevels = ["low", "medium", "high"];
     public static readonly IReadOnlyList<string> QuestionLevels = ["blocker", "major", "minor", "nit", "check", "question"];
@@ -26,6 +26,8 @@ public static class ReviewDeckSchema
           "required": ["version", "pr", "slides"],
           "properties": {
             "version": { "const": 1 },
+            "kind": { "enum": ["release", "summary", "linked", "release-range", null] },
+            "prs": { "type": "array", "description": "GitHub #219: a deck over several pull requests, each at its pinned head SHA." },
             "pr": {
               "type": "object",
               "required": ["host", "repo", "title", "baseSha", "headSha", "chips"],
@@ -61,11 +63,11 @@ public static class ReviewDeckSchema
             "text": { "type": "object", "required": ["text", "label"],
               "properties": { "text": { "type": "string" }, "label": { "enum": ["verified", "documented", "inferred", "missing"] } } },
             "ref": { "type": "object", "required": ["path", "line", "inDiff"],
-              "properties": { "path": { "type": "string" }, "line": { "type": "integer", "minimum": 1 }, "inDiff": { "type": "boolean" } } },
+              "properties": { "path": { "type": "string" }, "line": { "type": "integer", "minimum": 1 }, "inDiff": { "type": "boolean" }, "repo": { "type": ["string", "null"] } } },
             "block": {
               "type": "object",
               "required": ["type"],
-              "properties": { "type": { "enum": ["summary", "files", "flow", "hunk", "question", "tests", "plan", "card"] } },
+              "properties": { "type": { "enum": ["summary", "files", "flow", "hunk", "question", "tests", "plan", "card", "prs"] } },
               "allOf": [
                 { "if": { "properties": { "type": { "const": "summary" } } }, "then": { "required": ["headline", "why", "points", "totals", "risk"] } },
                 { "if": { "properties": { "type": { "const": "files" } } }, "then": { "required": ["paths"] } },
@@ -82,7 +84,10 @@ public static class ReviewDeckSchema
                     "properties": { "layer": { "enum": ["unit", "integration", "manual", "post-release"] },
                       "status": { "enum": ["in-pr", "documented", "inferred", "missing"] } } } } } } },
                 { "if": { "properties": { "type": { "const": "plan" } } }, "then": { "required": ["steps"] } },
-                { "if": { "properties": { "type": { "const": "card" } } }, "then": { "required": ["title", "body"] } }
+                { "if": { "properties": { "type": { "const": "card" } } }, "then": { "required": ["title", "body"] } },
+                { "if": { "properties": { "type": { "const": "prs" } } }, "then": { "required": ["rows"],
+                  "properties": { "rows": { "type": "array", "items": { "type": "object", "required": ["repo", "title", "risk", "tests", "testsTone"],
+                    "properties": { "risk": { "enum": ["low", "medium", "high", "unknown"] }, "testsTone": { "enum": ["ok", "info", "warn", "risk"] } } } } } } }
               ]
             },
             "answer": {
@@ -177,6 +182,7 @@ public static class ReviewDeckSchema
             "question" => ["level", "body", "ask", "refs", "source"],
             "tests" => ["rows"],
             "plan" => ["steps"],
+            "prs" => ["rows"],
             _ => ["title", "body"],
         };
         foreach (var key in required.Where(key => !block.TryGetProperty(key, out _)))

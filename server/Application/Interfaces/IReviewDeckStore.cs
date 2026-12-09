@@ -9,12 +9,33 @@ namespace Antiphon.Server.Application.Interfaces;
 public sealed record ReviewDeckHeader(Guid Id, Guid RunId, string Repo, int? PrNumber, string HeadSha, int Iteration, string Kind, string Title,
     string? FocusFile, string Source, string? CreatedBy, int Slides, string? Model, decimal CostUsd, DateTime CreatedAt,
     string PromptVersion = "", long InputTokens = 0, long OutputTokens = 0, decimal RegenerationCostUsd = 0,
-    Guid? PreviousDeckId = null, string? PreviousHeadSha = null, string? UpdateMode = null);
+    Guid? PreviousDeckId = null, string? PreviousHeadSha = null, string? UpdateMode = null, string BaseSha = "");
+
+/// <summary>
+/// GitHub #219: a review run of one pull request, for a deck over several: the run, the PR, its title and URL, and its head now (the
+/// latest iteration's head, else the subject's).
+/// </summary>
+public sealed record ReviewDeckPrRun(Guid RunId, string Repo, int PrNumber, string Title, string HeadSha, string BaseSha, string? Url, DateTime StartedAt);
 
 /// <summary>GitHub #217: the stored PR explainer decks (run artifacts keyed by repo, PR and head SHA).</summary>
 public interface IReviewDeckStore
 {
     Task AddAsync(ReviewDeck deck, CancellationToken ct);
+
+    /// <summary>GitHub #219: stores the pull requests of a deck over several, each at its pinned head SHA.</summary>
+    Task AddMembersAsync(IReadOnlyList<ReviewDeckMember> members, CancellationToken ct);
+
+    /// <summary>GitHub #219: the member pull requests of these decks, in order.</summary>
+    Task<IReadOnlyList<ReviewDeckMember>> ListMembersAsync(IReadOnlyCollection<Guid> deckIds, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #219: every review run of these pull requests, newest first, with its head now; the caller filters them by the viewer's read
+    /// scope and takes the newest per PR.
+    /// </summary>
+    Task<IReadOnlyList<ReviewDeckPrRun>> FindPrRunsAsync(IReadOnlyCollection<(string Repo, int PrNumber)> prs, CancellationToken ct);
+
+    /// <summary>GitHub #219: PR review runs whose title or head branch mentions <paramref name="text"/> (a ticket key), newest first.</summary>
+    Task<IReadOnlyList<ReviewDeckPrRun>> FindRunsMentioningAsync(string text, int take, CancellationToken ct);
 
     /// <summary>The deck with its story and hunks JSON (assembled from its parts when it is stored in parts).</summary>
     Task<ReviewDeck?> FindAsync(Guid id, CancellationToken ct);
@@ -27,8 +48,8 @@ public interface IReviewDeckStore
     Task<IReadOnlyList<ReviewDeckHeader>> FindPreviousAsync(Guid runId, string repo, int? prNumber, string headSha, string kind, CancellationToken ct);
 
     /// <summary>
-    /// The decks of run <paramref name="runId"/> plus every deck of the same repo and PR, newest first; the caller filters
-    /// the other runs' decks by the viewer's read scope.
+    /// The decks of run <paramref name="runId"/> plus every deck of the same repo and PR (GitHub #219: and every deck over several PRs that
+    /// has this PR as a member), newest first; the caller filters the other runs' decks by the viewer's read scope.
     /// </summary>
     Task<IReadOnlyList<ReviewDeckHeader>> ListAsync(Guid runId, string repo, int? prNumber, CancellationToken ct);
 

@@ -134,6 +134,38 @@ describe('the Deck tab (GitHub #218)', () => {
     await waitFor(() => expect(body).toEqual({ focus: null, rebuild: true }))
   })
 
+  test('GitHub #219: picking the release deck opens that kind lazily, and a deck over several PRs shows which pinned PR moved', async () => {
+    const releaseId = '44444444-4444-4444-4444-444444444444'
+    const linkedId = '55555555-5555-5555-5555-555555555555'
+    const linked = { ...summary, id: linkedId, kind: 'linked', kindLabel: 'Linked change', stale: true, staleReason: 'acme/web#34 moved',
+      members: [{ repo: 'acme/web', prNumber: 34, title: 'w', headSha: 'e'.repeat(40), currentHeadSha: 'f'.repeat(40), moved: true }] }
+    const kindRow = (kind: string, label: string, scope: string, state: string, currentDeckId: string | null) =>
+      ({ kind, label, scope, outline: ['The change'], description: label, state, currentDeckId, generation, promptVersion: 'v1', openPath: null })
+    let opened = ''
+    server.use(
+      http.get('/api/review-preferences', () => HttpResponse.json({ login: 'dana', deckGeneration: null })),
+      http.get('/api/review-runs/:id/decks', () =>
+        HttpResponse.json({ runId, deckNode: null, decks: [summary, linked], generation, state: 'ready', currentDeckId: deckId,
+          kinds: [kindRow('reviewer', 'Reviewer deck', 'pr', 'ready', deckId), kindRow('release', 'Release deck', 'pr', 'none', null),
+            kindRow('summary', 'Summary card', 'pr', 'none', null), kindRow('linked', 'Linked change', 'multi', 'stale', null)] })),
+      http.post('/api/review-runs/:id/decks/open', ({ request }) => {
+        opened = new URL(request.url).search
+        return HttpResponse.json({ deck: { ...summary, id: releaseId, kind: 'release' }, cached: false, modelCalls: 1 })
+      }),
+      http.get('/api/review-runs/:id/decks/:deckId', () => HttpResponse.json(detail)),
+    )
+    window.history.replaceState(null, '', `/reviews/${runId}?tab=deck&deck=${linkedId}`)
+    const { queryClient } = renderWithProviders(<DeckTab runId={runId} />)
+    await settleQueries(queryClient)
+    expect(screen.getByTestId('deck-member')).toHaveTextContent('acme/web#34 @ eeeeeee → fffffff')
+    expect(screen.getByTestId('deck-stale')).toHaveTextContent('1 pull request moved')
+    expect(screen.getByTestId('deck-multi')).toBeInTheDocument()
+    expect(opened).toBe('')
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Release deck' }))
+    await waitFor(() => expect(opened).toBe('?kind=release'))
+  })
+
   test('a picked version replaces only its slide', () => {
     const d = { ...detail, slideVersions: [{ slide: 0, version: 1, content: card('The change', 'Old') }] } as unknown as DeckDetail
     const story = storyAtVersions(d, { 0: 1 })

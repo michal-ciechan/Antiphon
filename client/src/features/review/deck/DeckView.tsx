@@ -16,7 +16,10 @@ import {
 import { DeckShell } from './DeckShell'
 
 /** The slides the model writes (code writes "Read first" and "Test plan" from the diff alone, so they cannot be regenerated). */
-const MODEL_SLIDES = new Set(['The change', 'Call path', 'Questions', 'Rollout'])
+const MODEL_SLIDES = new Set(['The change', 'Call path', 'Questions', 'Rollout', 'Summary card', 'Configuration', 'Rollback', 'Watch after release'])
+
+/** GitHub #219: a deck over several pull requests is updated whole, not slide by slide. */
+const MULTI_KINDS = new Set(['linked', 'release-range'])
 
 /**
  * GitHub #221: one stored deck (story and hunks JSON) rendered with the client's React stack. GitHub #218: each model-written slide has
@@ -74,7 +77,7 @@ function VersionedDeck({ runId, deckId, detail, minHeight, canRegenerate }: { ru
             {at.model ?? 'model'} · {(at.inputTokens + at.outputTokens).toLocaleString()} tokens · ${at.costUsd.toFixed(4)}
           </Badge>
         )}
-        {canRegenerate && slide && MODEL_SLIDES.has(slide.kicker) && (
+        {canRegenerate && slide && MODEL_SLIDES.has(slide.kicker) && !MULTI_KINDS.has(detail.deck.kind) && (
           <Tooltip label="One model call with the deck as context; the other slides stay as they are.">
             <Button
               size="compact-xs"

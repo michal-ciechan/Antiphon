@@ -34,6 +34,9 @@ public partial class AppDbContext
     /// <summary>GitHub #218 follow-up: the parts of a large deck (story, slides, hunks per file).</summary>
     public DbSet<ReviewDeckPart> ReviewDeckParts => Set<ReviewDeckPart>();
 
+    /// <summary>GitHub #219: the pull requests of a deck over several, each at its pinned head SHA.</summary>
+    public DbSet<ReviewDeckMember> ReviewDeckMembers => Set<ReviewDeckMember>();
+
     /// <summary>GitHub #218: each review viewer's own preferences (deck generation).</summary>
     public DbSet<ReviewUserPreference> ReviewUserPreferences => Set<ReviewUserPreference>();
 
@@ -293,6 +296,17 @@ public partial class AppDbContext
             e.HasKey(p => new { p.DeckId, p.Name });
             e.Property(p => p.Name).HasMaxLength(64);
             e.HasOne<ReviewDeck>().WithMany().HasForeignKey(p => p.DeckId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<ReviewDeckMember>(e =>
+        {
+            e.ToTable("ReviewDeckMembers");
+            e.HasKey(m => new { m.DeckId, m.Ordinal });
+            e.Property(m => m.Repo).HasMaxLength(256);
+            e.Property(m => m.HeadSha).HasMaxLength(64);
+            e.Property(m => m.Title).HasMaxLength(512);
+            e.HasOne<ReviewDeck>().WithMany().HasForeignKey(m => m.DeckId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(m => new { m.Repo, m.PrNumber });
         });
 
         model.Entity<ReviewUserPreference>(e =>

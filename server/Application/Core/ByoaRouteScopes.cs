@@ -115,6 +115,8 @@ public static class ByoaRouteScopes
         // GitHub #218: opening a deck may make its one generation call, and regenerating a slide makes one, so both are writes.
         new("POST", "/api/review-runs/{id}/decks/open", ByoaScopes.ReviewsWrite, Note: "Serves the cached deck, else makes one deck model call."),
         new("POST", "/api/review-runs/{id}/decks/{deckId}/slides/{slide}/regenerate", ByoaScopes.ReviewsWrite, Note: "Makes one slide model call."),
+        // GitHub #219: a deck over several pull requests serves the cached deck or makes one deck model call, so it is a write.
+        new("POST", "/api/review-runs/{id}/decks/multi", ByoaScopes.ReviewsWrite, Note: "Serves the cached multi-PR deck, else makes one deck model call."),
         new("GET", "/api/review-preferences", ByoaScopes.ReviewsRead),
         new("PUT", "/api/review-preferences", ByoaScopes.ReviewsWrite),
         // GitHub #145: promotion posts the recorded review and makes the run live.

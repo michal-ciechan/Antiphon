@@ -83,12 +83,13 @@ public static class ReviewDeckHtml
         <script>
         (function(){
         var S=JSON.parse(document.getElementById('story').textContent),H=JSON.parse(document.getElementById('hunks').textContent);
-        var files={};(H.files||[]).forEach(function(f){files[f.path]=f});var hunks={};(H.hunks||[]).forEach(function(h){hunks[h.id]=h});
+        var files={};(H.files||[]).forEach(function(f){files[f.repo?f.repo.toLowerCase()+':'+f.path:f.path]=f});var hunks={};(H.hunks||[]).forEach(function(h){hunks[h.id]=h});
         var pr=S.pr,after=true,cur=0;
+        function prOf(repo){if(!repo||!S.prs)return pr;for(var i=0;i<S.prs.length;i++)if(S.prs[i].repo.toLowerCase()===repo.toLowerCase())return S.prs[i];return pr}
         function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
         function lbl(t){var s=el('span','');s.appendChild(document.createTextNode(t.text));var b=el('span','lbl '+t.label,t.label);s.appendChild(b);return s}
-        function link(r){var a=el('a','',r.path+':'+r.line);var f=files[r.path];var base=pr.url||'';
-          if(r.inDiff&&f)a.href=base+'/files#'+f.anchor+'R'+r.line;else a.href=base.replace(/\/pull\/\d+$/,'')+'/blob/'+pr.headSha+'/'+r.path+'#L'+r.line;
+        function link(r){var a=el('a','',(r.repo?r.repo+' ':'')+r.path+':'+r.line);var p=prOf(r.repo);var f=files[r.repo?r.repo.toLowerCase()+':'+r.path:r.path];var base=p.url||'';
+          if(r.inDiff&&f)a.href=base+'/files#'+f.anchor+'R'+r.line;else a.href=base.replace(/\/pull\/\d+$/,'')+'/blob/'+p.headSha+'/'+r.path+'#L'+r.line;
           a.target='_blank';a.rel='noreferrer';return a}
         function hunkView(id){var h=hunks[id];var c=el('div','card');if(!h){c.textContent='Hunk '+id+' is not in the diff.';return c}
           c.appendChild(el('div','',h.path+'  '+h.header));var pre=el('pre');
@@ -123,6 +124,10 @@ public static class ReviewDeckHtml
               var td=el('td');if(r.ref)td.appendChild(link(r.ref));else if(r.detail)td.textContent=r.detail;tr.appendChild(td);tt.appendChild(tr)});c.appendChild(tt)}
           else if(b.type==='plan'){var ol=el('ol');b.steps.forEach(function(s){var li=el('li');li.appendChild(lbl(s));ol.appendChild(li)});c.appendChild(ol)}
           else if(b.type==='card'){c.appendChild(el('b','',b.title));c.appendChild(el('br'));c.appendChild(lbl(b.body))}
+          else if(b.type==='prs'){if(b.title)c.appendChild(el('b','',b.title));var pt=el('table');b.rows.forEach(function(r){var tr=el('tr');var td=el('td');var la=r.repo+'#'+(r.number||'');
+            if(r.url){var pa=el('a','',la);pa.href=r.url;pa.target='_blank';pa.rel='noreferrer';td.appendChild(pa)}else td.appendChild(document.createTextNode(la));
+            td.appendChild(document.createTextNode(' '+r.title+(r.step?' · '+r.step:'')));tr.appendChild(td);tr.appendChild(el('td','',r.headSha?r.headSha.slice(0,7):'-'));
+            tr.appendChild(el('td','risk-'+r.risk,r.risk+' risk'));tr.appendChild(el('td','chip '+r.testsTone,r.tests));pt.appendChild(tr)});c.appendChild(pt)}
           return c}
         function render(){var s=S.slides[cur];var m=document.getElementById('slide');m.innerHTML='';m.appendChild(el('div','kicker',s.kicker));m.appendChild(el('h1','',s.title));
           var cols=el('div','cols '+(s.layout==='single'?'':s.layout));s.columns.forEach(function(col){var d=el('div');col.forEach(function(b){d.appendChild(block(b))});cols.appendChild(d)});m.appendChild(cols);

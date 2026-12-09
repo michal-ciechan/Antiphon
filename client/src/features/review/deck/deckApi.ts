@@ -11,6 +11,8 @@ export interface DeckRef {
   path: string
   line: number
   inDiff: boolean
+  /** GitHub #219: in a deck over several pull requests, the repo the path is in (one of the story's `prs`). */
+  repo?: string | null
 }
 export interface DeckChip {
   label: string
@@ -66,6 +68,21 @@ export type DeckBlock =
   | { type: 'tests'; rows: DeckTestRow[] }
   | { type: 'plan'; steps: DeckText[] }
   | { type: 'card'; title: string; body: DeckText }
+  | { type: 'prs'; title?: string | null; rows: DeckPrRow[] }
+/** GitHub #219: one pull request of a deck over several, at the head SHA the deck pinned, with its risk badge and test status. */
+export interface DeckPrRow {
+  repo: string
+  number?: number | null
+  title: string
+  headSha?: string | null
+  url?: string | null
+  area?: string | null
+  risk: 'low' | 'medium' | 'high' | 'unknown'
+  tests: string
+  testsTone: 'ok' | 'info' | 'warn' | 'risk'
+  step?: string | null
+  runId?: string | null
+}
 export interface DeckSlide {
   kicker: string
   title: string
@@ -76,6 +93,9 @@ export interface DeckStory {
   version: number
   pr: DeckPr
   slides: DeckSlide[]
+  /** GitHub #219: the deck kind (absent for a reviewer deck) and, for a deck over several pull requests, each one at its pinned head. */
+  kind?: string | null
+  prs?: DeckPr[] | null
 }
 export interface DeckFile {
   path: string
@@ -85,6 +105,7 @@ export interface DeckFile {
   deletions: number
   anchor: string
   kind: string
+  repo?: string | null
 }
 export interface DeckLine {
   kind: 'add' | 'del' | 'ctx'
@@ -101,6 +122,7 @@ export interface DeckHunk {
   newStart: number
   newLines: number
   lines: DeckLine[]
+  repo?: string | null
 }
 export interface DeckHunks {
   version: number
@@ -139,6 +161,39 @@ export interface DeckSummary {
   previousDeckId?: string | null
   previousHeadSha?: string | null
   updateMode?: 'incremental' | 'rebuild' | null
+  /** GitHub #219: the kind's label, and for a deck over several pull requests each one's pinned head, its head now and whether it moved. */
+  kindLabel?: string | null
+  members?: DeckMember[] | null
+}
+export interface DeckMember {
+  repo: string
+  prNumber: number
+  title: string
+  runId?: string | null
+  headSha: string
+  currentHeadSha?: string | null
+  moved: boolean
+}
+/** GitHub #219: one deck kind on the run page: its outline, setting, state, ready deck and lazy-open URL (per-PR kinds). */
+export interface DeckKindState {
+  kind: string
+  label: string
+  scope: 'pr' | 'multi'
+  outline: string[]
+  description: string
+  state: DeckState
+  currentDeckId?: string | null
+  generation: DeckGeneration
+  promptVersion: string
+  openPath?: string | null
+}
+export interface DeckMultiRequest {
+  kind: 'linked' | 'release-range'
+  prs?: string[]
+  discover?: boolean | null
+  fromRef?: string | null
+  toRef?: string | null
+  rebuild?: boolean
 }
 /** GitHub #218 follow-up: what an incremental update did to one slide (`slide` is -1 for a removed one). */
 export type DeckSlideChangeStatus = 'unchanged' | 'updated' | 'added' | 'removed'
@@ -197,6 +252,8 @@ export interface DeckList {
   /** GitHub #218 follow-up: `deck.incremental` (a new deck updates the previous one) and its input budget. */
   incremental?: boolean
   budgetChars?: number
+  /** GitHub #219: every deck kind with its own state. */
+  kinds?: DeckKindState[] | null
 }
 /** GitHub #218: one version of a regenerated slide (version 1 is the deck's own). */
 export interface DeckSlideVersion {
@@ -247,9 +304,11 @@ export const deckKeys = {
 export const deckApi = {
   list: (runId: string) => apiGet<DeckList>(`/review-runs/${enc(runId)}/decks`),
   get: (runId: string, deckId: string) => apiGet<DeckDetail>(`/review-runs/${enc(runId)}/decks/${enc(deckId)}`),
-  generate: (runId: string, focus?: string, rebuild = false) =>
-    apiPost<DeckSummary>(`/review-runs/${enc(runId)}/decks`, { focus: focus ?? null, rebuild }),
-  open: (runId: string) => apiPost<DeckOpen>(`/review-runs/${enc(runId)}/decks/open`, {}),
+  generate: (runId: string, focus?: string, rebuild = false, kind?: string) =>
+    apiPost<DeckSummary>(`/review-runs/${enc(runId)}/decks`, { focus: focus ?? null, rebuild, ...(kind && kind !== 'reviewer' ? { kind } : {}) }),
+  open: (runId: string, kind?: string) =>
+    apiPost<DeckOpen>(`/review-runs/${enc(runId)}/decks/open${kind && kind !== 'reviewer' ? `?kind=${enc(kind)}` : ''}`, {}),
+  multi: (runId: string, request: DeckMultiRequest) => apiPost<DeckOpen>(`/review-runs/${enc(runId)}/decks/multi`, request),
   regenerateSlide: (runId: string, deckId: string, slide: number) =>
     apiPost<DeckSlideRegenerated>(`/review-runs/${enc(runId)}/decks/${enc(deckId)}/slides/${slide}/regenerate`, {}),
   preferences: () => apiGet<ReviewPreferences>('/review-preferences'),
@@ -260,9 +319,33 @@ export const deckApi = {
 export function useOpenDeck(runId: string) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: () => deckApi.open(runId),
+    mutationFn: (kind?: string) => deckApi.open(runId, kind),
     onSuccess: () => void client.invalidateQueries({ queryKey: deckKeys.list(runId) }),
   })
+}
+
+/** GitHub #219: makes (or serves from the cache) a deck over several pull requests: a linked change or a release over a ref range. */
+export function useMultiDeck(runId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (request: DeckMultiRequest) => deckApi.multi(runId, request),
+    onSuccess: () => void client.invalidateQueries({ queryKey: deckKeys.list(runId) }),
+  })
+}
+
+/** GitHub #219: the PR references a person typed (comma, space or newline separated: `owner/name#12`, a PR URL or `#12`). */
+export function parsePrList(text: string): string[] {
+  return text
+    .split(/[\s,]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0)
+}
+
+/** GitHub #219: the members of a deck over several pull requests that moved since it pinned them, as `owner/name#12 abc1234 → def5678`. */
+export function movedMembers(deck: DeckSummary): string[] {
+  return (deck.members ?? [])
+    .filter((m) => m.moved)
+    .map((m) => `${m.repo}#${m.prNumber} ${m.headSha.slice(0, 7)} → ${(m.currentHeadSha ?? '').slice(0, 7)}`)
 }
 
 /** GitHub #218: regenerates one slide (1-based); the deck's other slides stay and the earlier versions are kept. */
@@ -329,7 +412,8 @@ export function useDeck(runId: string, deckId: string | null) {
 export function useGenerateDeck(runId: string) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (args?: { focus?: string; rebuild?: boolean }) => deckApi.generate(runId, args?.focus, args?.rebuild ?? false),
+    mutationFn: (args?: { focus?: string; rebuild?: boolean; kind?: string }) =>
+      deckApi.generate(runId, args?.focus, args?.rebuild ?? false, args?.kind),
     onSuccess: () => void client.invalidateQueries({ queryKey: deckKeys.list(runId) }),
   })
 }
@@ -369,7 +453,8 @@ export function slideFromHash(hash: string): number | undefined {
 export function deckOptionLabel(deck: DeckSummary): string {
   const head = deck.headSha.slice(0, 7)
   const run = deck.currentRun ? '' : ' (another run)'
-  return `${head} · ${deck.source}${deck.focusFile ? ` · ${deck.focusFile}` : ''} · ${new Date(deck.createdAt).toLocaleString()}${run}`
+  const kind = deck.kind && deck.kind !== 'reviewer' ? `${deck.kindLabel ?? deck.kind} · ` : ''
+  return `${kind}${head} · ${deck.source}${deck.focusFile ? ` · ${deck.focusFile}` : ''} · ${new Date(deck.createdAt).toLocaleString()}${run}`
 }
 
 /** The focus anchor the run page was opened with (`#diff-<sha256>` or `?focus=`), passed on to on-demand generation. */

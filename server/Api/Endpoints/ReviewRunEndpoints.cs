@@ -465,8 +465,17 @@ public static class ReviewRunEndpoints
         }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024)).AllowRepositoryReview();
 
         // GitHub #218: the first open of the deck (lazy): the cached deck at the run's head and prompt version, else one generation call.
-        runs.MapPost("/{id:guid}/decks/open", async (Guid id, ReviewDeckService decks, CancellationToken ct) =>
-            Results.Ok(await decks.OpenAsync(id, ct))).AllowRepositoryReview();
+        // GitHub #219: ?kind= picks a per-PR deck kind (reviewer, release, summary); each kind has its own cache key and deck.
+        runs.MapPost("/{id:guid}/decks/open", async (Guid id, string? kind, ReviewDeckService decks, CancellationToken ct) =>
+            Results.Ok(await decks.OpenAsync(id, ct, kind))).AllowRepositoryReview();
+
+        // GitHub #219: a deck over several pull requests (a linked change, or every PR merged between two refs): served from the cache
+        // when the same PRs are pinned at the same heads, else one generation call.
+        runs.MapPost("/{id:guid}/decks/multi", async (Guid id, ReviewDeckMultiRequest request, ReviewDeckService decks, CancellationToken ct) =>
+        {
+            var opened = await decks.MultiAsync(id, request, ct);
+            return opened.Cached ? Results.Ok(opened) : Results.Created($"/api/review-runs/{id:D}/decks/{opened.Deck.Id:D}", opened);
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024)).AllowRepositoryReview();
 
         // GitHub #218: regenerate one slide (1-based) with one call; the other slides stay, the slide's earlier versions are kept.
         runs.MapPost("/{id:guid}/decks/{deckId:guid}/slides/{slide:int}/regenerate", async (Guid id, Guid deckId, int slide, ReviewDeckService decks,

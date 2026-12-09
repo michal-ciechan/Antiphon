@@ -1226,6 +1226,9 @@ public static class ReviewReviewSteps
         if (canPost && (inline.Count > 0 || summaryOnly.Count > 0 || fixDecided))
         {
             var runLink = walk.PublicRunLink;
+            // GitHub #219: deck.commentCard links the run's summary card (opened lazily) with a short preview, after the run link.
+            if (runLink is not null && await Deck.ReviewDeckSteps.SummaryCardLinkAsync(walk, ct) is { } cardLink)
+                runLink = $"{runLink} · {cardLink}";
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
             (string? Text, string Source) summaryTemplate;

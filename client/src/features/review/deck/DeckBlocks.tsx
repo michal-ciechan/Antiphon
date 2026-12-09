@@ -2,7 +2,7 @@ import { Anchor, Badge, Group, List, Paper, Stack, Table, Text, Title } from '@m
 import hljs from 'highlight.js/lib/common'
 import 'highlight.js/styles/github-dark.css'
 import type { ReactNode } from 'react'
-import type { DeckBlock, DeckFile, DeckHunk, DeckLabel, DeckPr, DeckRef, DeckTestRow, DeckText, DeckTotals } from './deckApi'
+import type { DeckBlock, DeckFile, DeckHunk, DeckLabel, DeckPr, DeckPrRow, DeckRef, DeckTestRow, DeckText, DeckTotals } from './deckApi'
 import { deckFileUrl, deckRefUrl } from './deckLinks'
 
 /** What every block reads besides itself: the PR (for links), the files by path and the hunks by id. */
@@ -10,6 +10,10 @@ export interface DeckContext {
   pr: DeckPr
   files: ReadonlyMap<string, DeckFile>
   hunks: ReadonlyMap<string, DeckHunk>
+  /** GitHub #219: a deck over several pull requests: each one at its pinned head, so a reference links into its own repo. */
+  prs?: readonly DeckPr[] | null
+  /** GitHub #219: the member PRs pushed since the deck pinned them (`owner/name#12`, lower case). */
+  moved?: ReadonlySet<string>
 }
 
 const LABEL_COLOR: Record<DeckLabel, string> = { verified: 'teal', documented: 'yellow', inferred: 'grape', missing: 'red' }
@@ -34,10 +38,10 @@ export function Prose({ text, size = 'sm' }: { text: DeckText; size?: string }) 
 
 /** A file:line reference linked to the code host: the diff anchor inside the diff, the file at the head SHA outside it. */
 export function RefLink({ refTo, ctx }: { refTo: DeckRef; ctx: DeckContext }) {
-  const url = deckRefUrl(ctx.pr, ctx.files, refTo)
-  const label = `${refTo.path}:${refTo.line}`
+  const url = deckRefUrl(ctx.pr, ctx.files, refTo, ctx.prs)
+  const label = `${refTo.repo ? `${refTo.repo} ` : ''}${refTo.path}:${refTo.line}`
   return url ? (
-    <Anchor href={url} target="_blank" rel="noreferrer" size="xs" ff="monospace" data-in-diff={refTo.inDiff} data-testid="deck-ref">
+    <Anchor href={url} target="_blank" rel="noreferrer" size="xs" ff="monospace" data-in-diff={refTo.inDiff} data-repo={refTo.repo ?? undefined} data-testid="deck-ref">
       {label}
     </Anchor>
   ) : (
@@ -116,7 +120,7 @@ export function FileList({ paths, ctx }: { paths: string[]; ctx: DeckContext }) 
       <Table.Tbody>
         {paths.map((path) => {
           const file = ctx.files.get(path)
-          const url = file ? deckFileUrl(ctx.pr, file) : null
+          const url = file ? deckFileUrl(ctx.pr, file, ctx.prs) : null
           return (
             <Table.Tr key={path}>
               <Table.Td ff="monospace">
@@ -175,7 +179,7 @@ export function DiffHunk({ hunk, ctx, note }: { hunk: DeckHunk | undefined; ctx:
   return (
     <Paper withBorder radius="sm" p={0} data-testid={`hunk-${hunk.id}`}>
       <Group justify="space-between" px="xs" py={4} bg="var(--mantine-color-default-hover)">
-        <RefLink refTo={{ path: hunk.path, line: hunk.newStart || 1, inDiff: hunk.newLines > 0 }} ctx={ctx} />
+        <RefLink refTo={{ path: hunk.path, line: hunk.newStart || 1, inDiff: hunk.newLines > 0, repo: hunk.repo }} ctx={ctx} />
         <Text size="xs" c="dimmed" ff="monospace">
           {hunk.header}
         </Text>
@@ -287,6 +291,72 @@ export function InfoCard({ title, body }: { title: string; body: DeckText }) {
         {body.text}
         <ProvenanceLabel label={body.label} />
       </Text>
+    </Stack>
+  )
+}
+
+const TONE_COLOR: Record<DeckPrRow['testsTone'], string> = { ok: 'teal', info: 'gray', warn: 'yellow', risk: 'red' }
+const PR_RISK_COLOR: Record<DeckPrRow['risk'], string> = { low: 'teal', medium: 'yellow', high: 'red', unknown: 'gray' }
+
+/**
+ * GitHub #219: the pull requests of a deck over several: each one's link, pinned head SHA, area, risk badge, test status and (a linked
+ * change) its step in the rollout. `moved` names the PRs pushed since the deck pinned them (`owner/name#12`, lower case).
+ */
+export function PrTable({ title, rows, moved }: { title?: string | null; rows: DeckPrRow[]; moved?: ReadonlySet<string> }) {
+  return (
+    <Stack gap={4} data-testid="deck-prs">
+      {title && (
+        <Text fw={600} size="sm">
+          {title}
+        </Text>
+      )}
+      <Table fz="xs" verticalSpacing={2}>
+        <Table.Tbody>
+          {rows.map((row) => {
+            const label = `${row.repo}#${row.number ?? ''}`
+            const isMoved = moved?.has(label.toLowerCase()) ?? false
+            return (
+              <Table.Tr key={label} data-testid="deck-pr-row">
+                <Table.Td>
+                  {row.url ? (
+                    <Anchor href={row.url} target="_blank" rel="noreferrer" size="xs">
+                      {label}
+                    </Anchor>
+                  ) : (
+                    label
+                  )}{' '}
+                  <Text span size="xs" c="dimmed">
+                    {row.title}
+                  </Text>
+                  {row.step && (
+                    <Text size="xs" c="dimmed">
+                      {row.step}
+                    </Text>
+                  )}
+                </Table.Td>
+                <Table.Td ff="monospace">
+                  {row.headSha ? row.headSha.slice(0, 7) : '-'}
+                  {isMoved && (
+                    <Badge size="xs" color="orange" ml={4} data-testid="deck-pr-moved">
+                      moved
+                    </Badge>
+                  )}
+                </Table.Td>
+                <Table.Td>
+                  <Badge size="xs" color={PR_RISK_COLOR[row.risk] ?? 'gray'} variant="filled">
+                    {row.risk} risk
+                  </Badge>
+                </Table.Td>
+                <Table.Td>
+                  <Badge size="xs" variant="light" color={TONE_COLOR[row.testsTone] ?? 'gray'} tt="none">
+                    {row.tests}
+                  </Badge>
+                </Table.Td>
+              </Table.Tr>
+            )
+          })}
+        </Table.Tbody>
+      </Table>
     </Stack>
   )
 }

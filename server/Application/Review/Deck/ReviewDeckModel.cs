@@ -8,7 +8,19 @@ namespace Antiphon.Server.Application.Review.Deck;
 /// Prose carries a provenance label (<see cref="DeckText.Label"/>): <c>verified</c> (checked in the code), <c>documented</c>
 /// (claimed in the PR body only), <c>inferred</c> (the model's reading) or <c>missing</c> (no evidence).
 /// </summary>
-public sealed record DeckStory(int Version, DeckPr Pr, IReadOnlyList<DeckSlide> Slides);
+public sealed record DeckStory(int Version, DeckPr Pr, IReadOnlyList<DeckSlide> Slides)
+{
+    /// <summary>GitHub #219: the deck kind (<c>release</c>, <c>summary</c>, <c>linked</c>, <c>release-range</c>); null for a reviewer deck.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Kind { get; init; }
+
+    /// <summary>
+    /// GitHub #219: a deck over several pull requests: each one at the head SHA the deck pinned. A <see cref="DeckRef.Repo"/> names which
+    /// one a file:line reference belongs to, so its deep link goes to that repo at that head.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DeckPr>? Prs { get; init; }
+}
 
 /// <summary>The PR a deck explains, at its pinned SHAs. <see cref="Url"/> is the code host's PR page, the root of every deep link.</summary>
 public sealed record DeckPr(string Host, string Repo, int? Number, string Title, string BaseSha, string HeadSha, string? Author,
@@ -23,7 +35,12 @@ public sealed record DeckSlide(string Kicker, string Title, string Layout, IRead
 public sealed record DeckText(string Text, string Label);
 
 /// <summary>A file:line reference. <see cref="InDiff"/>: the line is a new-side line of the diff at the head SHA.</summary>
-public sealed record DeckRef(string Path, int Line, bool InDiff);
+public sealed record DeckRef(string Path, int Line, bool InDiff)
+{
+    /// <summary>GitHub #219: in a deck over several pull requests, the repo the path is in (one of the story's <c>prs</c>); null otherwise.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Repo { get; init; }
+}
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(DeckSummaryBlock), "summary")]
@@ -34,6 +51,7 @@ public sealed record DeckRef(string Path, int Line, bool InDiff);
 [JsonDerivedType(typeof(DeckTestsBlock), "tests")]
 [JsonDerivedType(typeof(DeckPlanBlock), "plan")]
 [JsonDerivedType(typeof(DeckCardBlock), "card")]
+[JsonDerivedType(typeof(DeckPrsBlock), "prs")]
 public abstract record DeckBlock;
 
 /// <summary>Production and test +/- totals, counted by code from the diff.</summary>
@@ -78,15 +96,36 @@ public sealed record DeckPlanBlock(IReadOnlyList<DeckText> Steps) : DeckBlock;
 public sealed record DeckCardBlock(string Title, DeckText Body) : DeckBlock;
 
 /// <summary>
+/// GitHub #219: one pull request of a deck over several: where it is, the head SHA the deck pinned, its area, its risk badge
+/// (<c>low</c>, <c>medium</c>, <c>high</c> or <c>unknown</c> with no review run), its test status and tone (<c>ok</c>, <c>warn</c>,
+/// <c>risk</c>, <c>info</c>) and, in a linked change, its step in the rollout.
+/// </summary>
+public sealed record DeckPrRow(string Repo, int? Number, string Title, string? HeadSha, string? Url, string? Area, string Risk, string Tests,
+    string TestsTone, string? Step, Guid? RunId);
+
+/// <summary>GitHub #219: a table of pull requests (a deck over several); <see cref="Title"/> is the area they are grouped under, or null.</summary>
+public sealed record DeckPrsBlock(string? Title, IReadOnlyList<DeckPrRow> Rows) : DeckBlock;
+
+/// <summary>
 /// GitHub #217: the hunks JSON: the changed files with +/- counts and their code-host anchor (<c>diff-</c> + sha256 of the path, the
 /// anchor the code host's Files tab uses), and every hunk with its old and new line numbers.
 /// </summary>
 public sealed record DeckHunks(int Version, string HeadSha, IReadOnlyList<DeckFile> Files, IReadOnlyList<DeckHunk> Hunks);
 
 /// <summary><see cref="Kind"/> is <c>production</c>, <c>test</c>, <c>config</c>, <c>docs</c>, <c>snapshot</c> or <c>generated</c>.</summary>
-public sealed record DeckFile(string Path, string? OldPath, string Status, int Additions, int Deletions, string Anchor, string Kind);
+public sealed record DeckFile(string Path, string? OldPath, string Status, int Additions, int Deletions, string Anchor, string Kind)
+{
+    /// <summary>GitHub #219: the repo of the file in a deck over several pull requests; null otherwise.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Repo { get; init; }
+}
 
-public sealed record DeckHunk(string Id, string Path, string Header, int OldStart, int OldLines, int NewStart, int NewLines, IReadOnlyList<DeckLine> Lines);
+public sealed record DeckHunk(string Id, string Path, string Header, int OldStart, int OldLines, int NewStart, int NewLines, IReadOnlyList<DeckLine> Lines)
+{
+    /// <summary>GitHub #219: the repo of the hunk in a deck over several pull requests; null otherwise.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Repo { get; init; }
+}
 
 /// <summary><see cref="Kind"/> is <c>add</c>, <c>del</c> or <c>ctx</c>; <see cref="Old"/> and <see cref="New"/> are the line numbers on each side.</summary>
 public sealed record DeckLine(string Kind, int? Old, int? New, string Text);

@@ -270,6 +270,17 @@ public sealed class ReviewDeckTests
             Task.CompletedTask;
 
         public Task<decimal?> RecentCostAsync(string repo, CancellationToken ct) => Task.FromResult<decimal?>(null);
+
+        public Task AddMembersAsync(IReadOnlyList<ReviewDeckMember> members, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<ReviewDeckMember>> ListMembersAsync(IReadOnlyCollection<Guid> deckIds, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ReviewDeckMember>>([]);
+
+        public Task<IReadOnlyList<ReviewDeckPrRun>> FindPrRunsAsync(IReadOnlyCollection<(string Repo, int PrNumber)> prs, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ReviewDeckPrRun>>([]);
+
+        public Task<IReadOnlyList<ReviewDeckPrRun>> FindRunsMentioningAsync(string text, int take, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ReviewDeckPrRun>>([]);
     }
 
     private sealed class NoPreferences : IReviewUserPreferenceStore

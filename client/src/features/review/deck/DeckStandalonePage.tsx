@@ -1,7 +1,7 @@
 import { Alert, Anchor, Box, Button, Group, Loader, Skeleton, Stack, Text } from '@mantine/core'
 import { useEffect, useRef } from 'react'
 import { TbArrowLeft, TbDownload } from 'react-icons/tb'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ApiError, getApiErrorMessage } from '../../../api/client'
 import { deckDownloadUrl, deckStandaloneUrl, useDeckList, useOpenDeck } from './deckApi'
 import { DeckView } from './DeckView'
@@ -17,6 +17,9 @@ export function DeckStandalonePage() {
   const list = useDeckList(runId)
   const open = useOpenDeck(runId)
   const navigate = useNavigate()
+  // GitHub #219: `/decks/current?kind=summary` opens that kind's deck lazily (the PR comment's summary card link).
+  const [search] = useSearchParams()
+  const kind = search.get('kind') ?? undefined
   const wantsCurrent = deckId === 'current'
   const disabled = list.data?.state === 'disabled'
   const started = useRef(false)
@@ -24,7 +27,7 @@ export function DeckStandalonePage() {
   useEffect(() => {
     if (!wantsCurrent || !list.data || disabled || started.current) return
     started.current = true
-    open.mutate(undefined, {
+    open.mutate(kind, {
       onSuccess: (result) => navigate({ pathname: result.deck.standalonePath, hash: window.location.hash }, { replace: true }),
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps

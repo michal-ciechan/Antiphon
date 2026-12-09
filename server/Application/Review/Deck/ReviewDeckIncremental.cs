@@ -162,6 +162,11 @@ public static class ReviewDeckIncremental
                 "Questions" => "questions",
                 "Rollout" => "rollout",
                 "Test plan" => "tests",
+                "Summary card" => "card",
+                "Configuration" => "config",
+                "Rollback" => "rollback",
+                "Watch after release" => "watch",
+                "Post-release tests" => "post-release",
                 var other => other.ToLowerInvariant().Replace(' ', '-'),
             };
             keys.Add(keys.Contains(key) ? $"{key}-{keys.Count + 1}" : key);
@@ -170,7 +175,7 @@ public static class ReviewDeckIncremental
         return keys;
     }
 
-    private static bool DeckWide(string key) => key is "change" or "rollout";
+    internal static bool DeckWide(string key) => key is "change" or "rollout" or "rollback" or "watch" or "card";
 
     /// <summary>The changed files a slide shows or refers to (deck-wide slides list every file).</summary>
     internal static HashSet<string> PathsOf(DeckSlide slide, DeckHunks hunks)
@@ -244,6 +249,7 @@ public static class ReviewDeckIncremental
         List<CompletionInput> single =
         [
             .. pack,
+            .. KindInput(draft),
             new("deck.previous", PreviousJson(previous, touched)),
             new("deck.interdiff", interdiff.Diff is null ? $"{header}\n{ReviewPromptInputs.Unavailable}" : $"{header}\n{interdiff.Diff}"),
         ];
@@ -251,7 +257,7 @@ public static class ReviewDeckIncremental
         if (size <= budget)
             return new(ReviewDeckUpdate.SingleCall, size, [new("update", new CompletionRequest(Instructions, single, "text"), null, true)], false, touched);
 
-        var lean = pack.Where(i => i.Name != "deck.diff").ToList();
+        var lean = pack.Where(i => i.Name != "deck.diff").Concat(KindInput(draft)).ToList();
         List<CompletionInput> named =
         [
             .. lean,
@@ -304,7 +310,7 @@ public static class ReviewDeckIncremental
     /// <summary>The merge call of a split update: the deck-wide slides from the groups' results.</summary>
     public static CompletionRequest MergeRequest(ReviewDeckDraft draft, ReviewDeckPrevious previous, ReviewDeckInterdiff interdiff, ReviewDeckUpdateState state)
     {
-        var lean = draft.Request.Inputs.Where(i => i.Name != "deck.diff").ToList();
+        var lean = draft.Request.Inputs.Where(i => i.Name != "deck.diff").Concat(KindInput(draft)).ToList();
         var results = JsonSerializer.Serialize(new
         {
             changes = state.Notes.Select(n => new { id = n.Key, change = n.Value.Note.Length > 0 ? $"{n.Value.Status}: {n.Value.Note}" : n.Value.Status }),
@@ -321,6 +327,10 @@ public static class ReviewDeckIncremental
         ];
         return new CompletionRequest(MergeInstructions, inputs, "text");
     }
+
+    /// <summary>GitHub #219: a release deck or summary card names its kind, its slide ids and its fields; a reviewer deck sends nothing more.</summary>
+    private static IEnumerable<CompletionInput> KindInput(ReviewDeckDraft draft) =>
+        draft.Kind == ReviewDeckKinds.Reviewer ? [] : [new CompletionInput("deck.kind", ReviewDeckBuilder.KindHint(draft.Kind))];
 
     /// <summary>The characters a request sends: its instructions and every input's name and body.</summary>
     public static int RequestChars(CompletionRequest request) => Size(request.Instructions, request.Inputs);
@@ -382,7 +392,7 @@ public static class ReviewDeckIncremental
             return false;
         }
 
-        if (answer.Changes is null && !TryParse(text, out _, out _))
+        if (answer.Changes is null && !TryParse(text, out _, out _, ReviewDeckKinds.Summary))
             reason = "changes is required (or the whole deck's answer).";
         else if (answer.Changes?.Any(c => string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Change)) == true)
             reason = "every change needs an id and a change.";
@@ -447,7 +457,15 @@ public static class ReviewDeckIncremental
                             state.Asks[seed.Id] = q.Ask;
                         break;
                     case DeckPlanBlock p:
-                        state.Rollout = p.Steps.Select(s => new AnswerText(s.Text, s.Label)).ToList();
+                        var steps = p.Steps.Select(s => new AnswerText(s.Text, s.Label)).ToList();
+                        if (key == "config")
+                            state.Config = steps;
+                        else if (key == "rollback")
+                            state.Rollback = steps;
+                        else if (key == "watch")
+                            state.Watch = steps;
+                        else
+                            state.Rollout = steps;
                         break;
                     case DeckCardBlock c when c.Title == ContractsTitle:
                         state.Contracts = c.Body.Text.Split('\n').Where(l => l.Trim().Length > 0).Select(l => new AnswerContract(l, null)).ToList();
@@ -532,7 +550,8 @@ public static class ReviewDeckIncremental
     internal sealed record UpdateChange(string? Id, string? Change);
 
     internal sealed record UpdateAnswer(IReadOnlyList<UpdateChange>? Changes, AnswerSummary? Summary, IReadOnlyList<AnswerFlow>? Flows,
-        IReadOnlyList<AnswerAsk>? Asks, IReadOnlyList<AnswerQuestion>? Questions, IReadOnlyList<AnswerText>? Rollout, IReadOnlyList<AnswerContract>? Contracts);
+        IReadOnlyList<AnswerAsk>? Asks, IReadOnlyList<AnswerQuestion>? Questions, IReadOnlyList<AnswerText>? Rollout, IReadOnlyList<AnswerContract>? Contracts,
+        IReadOnlyList<AnswerText>? Config = null, IReadOnlyList<AnswerText>? Rollback = null, IReadOnlyList<AnswerText>? Watch = null);
 }
 
 /// <summary>
@@ -550,6 +569,11 @@ public sealed class ReviewDeckUpdateState
     internal List<AnswerQuestion> Questions { get; set; } = [];
     internal List<AnswerText> Rollout { get; set; } = [];
     internal List<AnswerContract> Contracts { get; set; } = [];
+
+    /// <summary>GitHub #219: a release deck's configuration notes, rollback plan and what to watch.</summary>
+    internal List<AnswerText> Config { get; set; } = [];
+    internal List<AnswerText> Rollback { get; set; } = [];
+    internal List<AnswerText> Watch { get; set; } = [];
 
     /// <summary>Per slide id, what the model said: a status and its note.</summary>
     public Dictionary<string, (string Status, string Note)> Notes { get; } = new(StringComparer.Ordinal);
@@ -581,6 +605,24 @@ public sealed class ReviewDeckUpdateState
         {
             Summary = answer.Summary;
             Mark("change", ReviewDeckSlideChange.Updated, whole ? "rewritten in full" : "");
+        }
+
+        // GitHub #219: a summary card is made from the summary alone; a release deck has config, rollback and watch slides.
+        if (answer.Summary is not null && InScope("card"))
+        {
+            Summary = answer.Summary;
+            Mark("card", ReviewDeckSlideChange.Updated, whole ? "rewritten in full" : "");
+        }
+
+        foreach (var (key, list, set) in new (string, IReadOnlyList<AnswerText>?, Action<List<AnswerText>>)[]
+                 {
+                     ("config", answer.Config, l => Config = l), ("rollback", answer.Rollback, l => Rollback = l), ("watch", answer.Watch, l => Watch = l),
+                 })
+        {
+            if (list is null || !InScope(key))
+                continue;
+            set(list.ToList());
+            Mark(key, ReviewDeckSlideChange.Updated, whole ? "rewritten in full" : "");
         }
 
         if (whole && answer.Flows is not null && scope is null)
@@ -656,5 +698,6 @@ public sealed class ReviewDeckUpdateState
 
     /// <summary>The model half to assemble: the previous deck with every applied change.</summary>
     internal DeckAnswer Answer() => new(Summary ?? new AnswerSummary("Changes", "", "inferred", [], new AnswerRisk("low", "")),
-        Flows.Take(2).Select(f => f.Flow).ToList(), Asks.Select(a => new AnswerAsk(a.Key, a.Value)).ToList(), Questions, Rollout, Contracts);
+        Flows.Take(2).Select(f => f.Flow).ToList(), Asks.Select(a => new AnswerAsk(a.Key, a.Value)).ToList(), Questions, Rollout, Contracts, Config,
+        Rollback, Watch);
 }

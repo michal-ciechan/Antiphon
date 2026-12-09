@@ -1,6 +1,6 @@
-import { Alert, Anchor, Badge, Button, Group, Loader, Select, Skeleton, Stack, Text, Tooltip } from '@mantine/core'
-import { useEffect, useRef } from 'react'
-import { TbDownload, TbExternalLink, TbPresentation, TbRefresh } from 'react-icons/tb'
+import { Alert, Anchor, Badge, Button, Checkbox, Group, Loader, Paper, SegmentedControl, Select, Skeleton, Stack, Text, TextInput, Tooltip } from '@mantine/core'
+import { useEffect, useRef, useState } from 'react'
+import { TbDownload, TbExternalLink, TbPresentation, TbRefresh, TbStack2 } from 'react-icons/tb'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../../api/client'
 import { DeckView } from './DeckView'
@@ -10,12 +10,16 @@ import {
   deckOptionLabel,
   deckStandaloneUrl,
   focusFromLocation,
+  movedMembers,
+  parsePrList,
   useDeckList,
   useGenerateDeck,
+  useMultiDeck,
   useOpenDeck,
   useReviewPreferences,
   useSetReviewPreferences,
   type DeckList,
+  type DeckSummary,
 } from './deckApi'
 
 /** GitHub #218: who set the deck setting, in words. */
@@ -27,11 +31,91 @@ function generationLine(list: DeckList): string | null {
 }
 
 /**
+ * GitHub #219: decks over several pull requests from this run's page: a linked change (the PRs named here and, with discovery, the PRs
+ * its body cross-links and the review runs sharing its ticket key) and a release over a ref range (every PR merged between two refs).
+ */
+function MultiDeckForms({ runId, onMade }: { runId: string; onMade: (deck: DeckSummary) => void }) {
+  const multi = useMultiDeck(runId)
+  const [prs, setPrs] = useState('')
+  const [discover, setDiscover] = useState(true)
+  const [fromRef, setFromRef] = useState('')
+  const [toRef, setToRef] = useState('')
+  const pending = multi.isPending
+  return (
+    <Paper withBorder radius="md" p="sm" data-testid="deck-multi">
+      <Stack gap="xs">
+        <Text size="sm" fw={600}>
+          Decks over several pull requests
+        </Text>
+        <Group gap="xs" align="end" wrap="wrap">
+          <TextInput
+            size="xs"
+            w={320}
+            label="Linked change: other pull requests"
+            placeholder="owner/name#12, https://…/pull/34, #7"
+            value={prs}
+            onChange={(e) => setPrs(e.currentTarget.value)}
+            data-testid="deck-linked-prs"
+          />
+          <Checkbox
+            size="xs"
+            label="Also find them by ticket key and cross-links"
+            checked={discover}
+            onChange={(e) => setDiscover(e.currentTarget.checked)}
+            data-testid="deck-linked-discover"
+          />
+          <Button
+            size="compact-sm"
+            variant="light"
+            leftSection={<TbStack2 size={14} />}
+            loading={pending && multi.variables?.kind === 'linked'}
+            disabled={pending}
+            onClick={() => multi.mutate({ kind: 'linked', prs: parsePrList(prs), discover }, { onSuccess: (r) => onMade(r.deck) })}
+            data-testid="deck-linked-generate"
+          >
+            Linked change deck
+          </Button>
+        </Group>
+        <Group gap="xs" align="end" wrap="wrap">
+          <TextInput size="xs" w={150} label="Release: from ref" placeholder="v1.2.0" value={fromRef} onChange={(e) => setFromRef(e.currentTarget.value)}
+            data-testid="deck-range-from" />
+          <TextInput size="xs" w={150} label="to ref" placeholder="v1.3.0" value={toRef} onChange={(e) => setToRef(e.currentTarget.value)}
+            data-testid="deck-range-to" />
+          <Button
+            size="compact-sm"
+            variant="light"
+            leftSection={<TbStack2 size={14} />}
+            loading={pending && multi.variables?.kind === 'release-range'}
+            disabled={pending || !fromRef.trim() || !toRef.trim()}
+            onClick={() => multi.mutate({ kind: 'release-range', fromRef: fromRef.trim(), toRef: toRef.trim() }, { onSuccess: (r) => onMade(r.deck) })}
+            data-testid="deck-range-generate"
+          >
+            Release deck
+          </Button>
+        </Group>
+        {multi.data && (
+          <Text size="xs" c="dimmed" data-testid="deck-multi-result">
+            {multi.data.cached ? 'From cache: the same pull requests at the same heads, no model call.' : `${multi.data.modelCalls} model call.`}
+          </Text>
+        )}
+        {multi.error && (
+          <Alert color="red" title="The deck was not made">
+            {getApiErrorMessage(multi.error, 'The deck model gave no usable answer.')}
+          </Alert>
+        )}
+      </Stack>
+    </Paper>
+  )
+}
+
+/**
  * GitHub #217: the run page's Deck tab; GitHub #221: the deck renders with the client's React, Mantine, xyflow and highlight.js stack. It lists this run's PR explainer decks and every readable deck of the same PR, shows the chosen
  * one inline (the slide is in the URL, `#/3`), links to its standalone page and its single-file download, and generates a deck on demand.
  * GitHub #218: the deck is lazy by default: opening this tab serves the deck cached for the run's head SHA and prompt version, or starts its
  * one generation call (a placeholder shows until it arrives). A deck of an older head stays readable, labelled stale with its SHA. With
  * `deck.generation: never` (a policy layer, or the viewer's own preference) the tab offers no generation and no download.
+ * GitHub #219: a kind picker (reviewer deck, release deck, summary card: each lazy, with its own deck and URL), and decks over several
+ * pull requests (a linked change, a release over a ref range) whose members show their pinned heads and which of them moved.
  */
 export function DeckTab({ runId }: { runId: string }) {
   const list = useDeckList(runId)
@@ -42,9 +126,21 @@ export function DeckTab({ runId }: { runId: string }) {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const decks = list.data?.decks ?? []
-  const state = list.data?.state ?? 'none'
-  const disabled = state === 'disabled'
-  const chosen = decks.find((d) => d.id === params.get('deck')) ?? decks.find((d) => d.id === list.data?.currentDeckId) ?? decks.find((d) => d.currentRun) ?? decks[0] ?? null
+  const kinds = list.data?.kinds ?? []
+  const perPr = kinds.filter((k) => k.scope === 'pr')
+  const kind = params.get('kind') ?? 'reviewer'
+  const kindState = kinds.find((k) => k.kind === kind)
+  const state = kind === 'reviewer' || !kindState ? (list.data?.state ?? 'none') : kindState.state
+  const disabled = list.data?.state === 'disabled' || state === 'disabled'
+  const currentId = kind === 'reviewer' || !kindState ? list.data?.currentDeckId : kindState.currentDeckId
+  const ofKind = decks.filter((d) => (d.kind ?? 'reviewer') === kind)
+  const chosen =
+    decks.find((d) => d.id === params.get('deck')) ??
+    decks.find((d) => d.id === currentId) ??
+    ofKind.find((d) => d.currentRun) ??
+    ofKind[0] ??
+    (kind === 'reviewer' ? (decks.find((d) => d.currentRun) ?? decks[0]) : null) ??
+    null
 
   const choose = (id: string | null) =>
     setParams(
@@ -56,14 +152,26 @@ export function DeckTab({ runId }: { runId: string }) {
       { replace: true },
     )
 
+  const chooseKind = (next: string) =>
+    setParams(
+      (p) => {
+        if (next === 'reviewer') p.delete('kind')
+        else p.set('kind', next)
+        p.delete('deck')
+        return p
+      },
+      { replace: true },
+    )
+
   // GitHub #218: the first open of the tab generates the deck when none exists at the run's head and prompt version (lazy, one call).
-  const started = useRef(false)
+  // GitHub #219: per kind: the first time a kind is shown its deck is opened lazily (served from the cache, else one call).
+  const started = useRef(new Set<string>())
   useEffect(() => {
-    if (started.current || !list.data || disabled || state === 'ready') return
-    started.current = true
-    open.mutate(undefined, { onSuccess: (result) => choose(result.deck.id) })
+    if (started.current.has(kind) || !list.data || disabled || state === 'ready') return
+    started.current.add(kind)
+    open.mutate(kind === 'reviewer' ? undefined : kind, { onSuccess: (result) => choose(result.deck.id) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list.data, disabled, state])
+  }, [list.data, disabled, state, kind])
 
   if (list.isLoading) return <Skeleton h={360} radius="md" data-testid="deck-tab-loading" />
   if (list.error)
@@ -89,13 +197,28 @@ export function DeckTab({ runId }: { runId: string }) {
     />
   )
 
+  const kindPicker =
+    perPr.length > 1 ? (
+      <Tooltip label={kindState ? `${kindState.description} Slides: ${kindState.outline.join(', ')}.` : ''} disabled={!kindState}>
+        <SegmentedControl
+          size="xs"
+          aria-label="Deck kind"
+          value={kind}
+          onChange={chooseKind}
+          data={perPr.map((k) => ({ value: k.kind, label: k.label }))}
+          data-testid="deck-kind"
+        />
+      </Tooltip>
+    ) : null
+
   if (disabled)
     return (
       <Stack gap="sm" data-testid="deck-tab">
+        {kindPicker}
         <Alert color="gray" title="PR explainer decks are off" data-testid="deck-disabled">
           {list.data?.generation?.source === 'user'
             ? 'You turned decks off for yourself. Choose another preference to see them again.'
-            : `deck.generation is never (set by the ${list.data?.generation?.source ?? 'policy'} layer), so no deck is generated, opened or downloaded for this run.`}
+            : `deck.generation is never (set by the ${(kindState?.generation ?? list.data?.generation)?.source ?? 'policy'} layer), so no deck is generated, opened or downloaded for this run.`}
         </Alert>
         <Group>{preference}</Group>
       </Stack>
@@ -104,9 +227,12 @@ export function DeckTab({ runId }: { runId: string }) {
   const estimate = list.data?.estimatedCostUsd
   const incremental = list.data?.incremental ?? true
   const generating = open.isPending || generate.isPending
+  const kindArg = kind === 'reviewer' ? undefined : kind
+  const moved = chosen ? movedMembers(chosen) : []
 
   return (
     <Stack gap="sm" data-testid="deck-tab">
+      {kindPicker}
       <Group justify="space-between" wrap="wrap" gap="xs">
         <Group gap="xs" wrap="wrap">
           {decks.length > 1 && (
@@ -155,7 +281,7 @@ export function DeckTab({ runId }: { runId: string }) {
               {chosen.stale && (
                 <Tooltip label={chosen.staleReason ?? 'Stale'}>
                   <Badge variant="light" color="orange" tt="none" data-testid="deck-stale">
-                    stale · {chosen.headSha.slice(0, 7)}
+                    stale · {moved.length > 0 ? `${moved.length} pull request${moved.length === 1 ? '' : 's'} moved` : chosen.headSha.slice(0, 7)}
                   </Badge>
                 </Tooltip>
               )}
@@ -167,7 +293,7 @@ export function DeckTab({ runId }: { runId: string }) {
           <Tooltip
             label={
               (estimate != null ? `About $${estimate.toFixed(4)} (this repo's recent decks).` : 'One model call.') +
-              (incremental && decks.length > 0 ? ' Updates the newest deck of an earlier head: unchanged slides are carried over.' : '')
+              (incremental && ofKind.length > 0 ? ' Updates the newest deck of an earlier head: unchanged slides are carried over.' : '')
             }
           >
             <Button
@@ -175,13 +301,15 @@ export function DeckTab({ runId }: { runId: string }) {
               leftSection={<TbPresentation size={14} />}
               loading={generate.isPending && !generate.variables?.rebuild}
               disabled={open.isPending || generate.isPending}
-              onClick={() => generate.mutate({ focus: focusFromLocation(location.hash, params) }, { onSuccess: (deck) => choose(deck.id) })}
+              onClick={() =>
+                generate.mutate({ focus: focusFromLocation(location.hash, params), kind: kindArg }, { onSuccess: (deck) => choose(deck.id) })
+              }
               data-testid="deck-generate"
             >
               {state === 'ready' ? 'Generate again' : state === 'stale' && incremental ? 'Update deck' : 'Generate deck'}
             </Button>
           </Tooltip>
-          {decks.length > 0 && (
+          {ofKind.length > 0 && (
             <Tooltip label="Ignores the previous deck: one model call writes every slide from the latest pack and the whole diff.">
               <Button
                 size="compact-sm"
@@ -190,7 +318,10 @@ export function DeckTab({ runId }: { runId: string }) {
                 loading={generate.isPending && !!generate.variables?.rebuild}
                 disabled={open.isPending || generate.isPending}
                 onClick={() =>
-                  generate.mutate({ focus: focusFromLocation(location.hash, params), rebuild: true }, { onSuccess: (deck) => choose(deck.id) })
+                  generate.mutate(
+                    { focus: focusFromLocation(location.hash, params), rebuild: true, kind: kindArg },
+                    { onSuccess: (deck) => choose(deck.id) },
+                  )
                 }
                 data-testid="deck-rebuild"
               >
@@ -206,6 +337,19 @@ export function DeckTab({ runId }: { runId: string }) {
           {chosen ? ` · total so far $${(chosen.totalCostUsd ?? chosen.costUsd).toFixed(4)}` : ''}
         </Text>
       )}
+      {chosen?.members && chosen.members.length > 0 && (
+        <Group gap={6} wrap="wrap" data-testid="deck-members">
+          <Text size="xs" c="dimmed">
+            Pinned:
+          </Text>
+          {chosen.members.map((m) => (
+            <Badge key={`${m.repo}#${m.prNumber}`} size="sm" variant="light" color={m.moved ? 'orange' : 'gray'} tt="none" data-testid="deck-member">
+              {m.repo}#{m.prNumber} @ {m.headSha ? m.headSha.slice(0, 7) : 'no review run'}
+              {m.moved && m.currentHeadSha ? ` → ${m.currentHeadSha.slice(0, 7)}` : ''}
+            </Badge>
+          ))}
+        </Group>
+      )}
       {(open.error || generate.error) && (
         <Alert color="red" title="The deck was not generated">
           {getApiErrorMessage(open.error ?? generate.error, 'The deck model gave no usable answer.')}
@@ -215,6 +359,7 @@ export function DeckTab({ runId }: { runId: string }) {
         <Group gap={6} wrap="wrap" data-testid="deck-links">
           {decks.map((d) => (
             <Anchor key={d.id} component={Link} to={deckStandaloneUrl(d)} target="_blank" size="xs">
+              {d.kind && d.kind !== 'reviewer' ? `${d.kindLabel ?? d.kind} ` : ''}
               {d.headSha.slice(0, 7)} {d.focusFile ?? ''}
               {d.stale ? ' (stale)' : ''}
             </Anchor>
@@ -226,7 +371,7 @@ export function DeckTab({ runId }: { runId: string }) {
           <Group gap="xs">
             <Loader size="xs" />
             <Text size="sm" c="dimmed">
-              {incremental && decks.length > 0 && !generate.variables?.rebuild
+              {incremental && ofKind.length > 0 && !generate.variables?.rebuild
                 ? 'Updating the deck from the previous head: the interdiff and the previous deck go to the model; unchanged slides are carried over.'
                 : `Generating the deck: one model call${estimate != null ? `, about $${estimate.toFixed(4)}` : ''}. Every slide arrives together.`}
             </Text>
@@ -243,6 +388,7 @@ export function DeckTab({ runId }: { runId: string }) {
             {list.data?.deckNode ? `The workflow's ${list.data.deckNode} node writes one after verify.` : 'Opening this tab generates one.'}
           </Text>
         ))}
+      {kinds.some((k) => k.scope === 'multi' && k.state !== 'disabled') && <MultiDeckForms runId={runId} onMade={(deck) => choose(deck.id)} />}
     </Stack>
   )
 }

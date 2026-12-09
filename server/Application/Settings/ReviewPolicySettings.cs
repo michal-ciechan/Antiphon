@@ -579,9 +579,20 @@ public sealed class ReviewDeckPolicySettings
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Generation { get; set; }
 
-    /// <summary>Per deck kind (<c>reviewer</c> today): the same values, over <see cref="Generation"/> for that kind.</summary>
+    /// <summary>
+    /// Per deck kind (GitHub #219: <c>reviewer</c>, <c>release</c>, <c>summary</c>, <c>linked</c>, <c>release-range</c>): the same values,
+    /// over <see cref="Generation"/> for that kind. A general <c>auto</c> writes only the reviewer deck at publish; another per-PR kind is
+    /// written at publish only by its own <c>auto</c> here. Decks over several pull requests are only made on request.
+    /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? Kinds { get; set; }
+
+    /// <summary>
+    /// GitHub #219: <c>deck.commentCard</c>. True adds a link to the run's summary card (with a short text preview) to the PR comment, when
+    /// <c>Review:PublicBaseUrl</c> is set and the summary card is not <c>never</c>. Null reads as false: the comment is unchanged.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CommentCard { get; set; }
 
     /// <summary>
     /// GitHub #218 follow-up: <c>deck.incremental</c>. When a PR already has a deck at an earlier head, a new deck is an update of it (the

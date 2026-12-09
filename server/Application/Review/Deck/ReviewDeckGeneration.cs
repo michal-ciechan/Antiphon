@@ -33,7 +33,10 @@ public static class ReviewDeckGeneration
         if (policy.Deck?.Kinds is { } kinds && kinds.TryGetValue(kind, out var byKind) && ReviewDeckGenerationMode.Parse(byKind) is { } forKind)
             (mode, path) = (forKind, $"deck.kinds.{kind}");
         else if (ReviewDeckGenerationMode.Parse(policy.Deck?.Generation) is { } general)
-            (mode, path) = (general, GenerationPath);
+            // GitHub #219: deck.generation auto writes the reviewer deck at publish; another kind is written at publish only by its own
+            // deck.kinds entry (auto spends a call per kind per run), so the general auto reads as lazy for it. never and lazy apply to all.
+            (mode, path) = (general == ReviewDeckGenerationMode.Auto && kind != ReviewDeckKinds.Reviewer ? ReviewDeckGenerationMode.Lazy : general,
+                GenerationPath);
 
         var set = mode is not null;
         var source = set ? SourceOf(stampJson, path!) ?? policy.LayeredSource ?? ReviewPolicyLayering.InstanceLayer : ReviewPolicyLayering.DefaultLayer;

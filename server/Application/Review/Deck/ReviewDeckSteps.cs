@@ -44,17 +44,19 @@ public static class ReviewDeckSteps
     /// <summary>GitHub #218: a deck generated the first time someone opened it (<c>deck.generation: lazy</c>).</summary>
     public const string LazySource = "lazy";
 
-    /// <summary>The deck kind this engine writes (GitHub #219 adds others).</summary>
-    public const string ReviewerKind = "reviewer";
+    /// <summary>The reviewer deck kind (GitHub #219 adds release, summary, linked and release-range: <see cref="ReviewDeckKinds"/>).</summary>
+    public const string ReviewerKind = ReviewDeckKinds.Reviewer;
 
-    /// <summary>GitHub #218: the run's deck generation setting (no viewer preference: the run's own).</summary>
-    internal static ReviewDeckGenerationSetting SettingOf(ReviewWalk walk) =>
-        ReviewDeckGeneration.Resolve(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy, walk.Run.EffectivePolicy, ReviewerKind, null);
+    /// <summary>GitHub #218: the run's deck generation setting for <paramref name="kind"/> (no viewer preference: the run's own).</summary>
+    internal static ReviewDeckGenerationSetting SettingOf(ReviewWalk walk, string kind = ReviewerKind) =>
+        ReviewDeckGeneration.Resolve(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy, walk.Run.EffectivePolicy, kind, null);
 
     internal static async Task<NodeResult> DeckAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
+        // GitHub #219: the node's "kind" param picks a per-PR deck kind (reviewer by default).
+        var kind = ReviewDeckKinds.Find(node.StringParam("kind")) is { Scope: ReviewDeckKinds.PrScope } asked ? asked.Id : ReviewerKind;
         // GitHub #218: a graph's deck node keeps #217's eager deck while no layer sets deck.generation; a layer's lazy or never wins.
-        var setting = SettingOf(walk);
+        var setting = SettingOf(walk, kind);
         if (setting.Set && setting.Mode != ReviewDeckGenerationMode.Auto)
             return NodeResult.Ok(null, $"No deck written: deck.generation is {setting.Mode} (set by {setting.Source}); no deck model call. "
                 + (setting.Mode == ReviewDeckGenerationMode.Lazy ? "The deck is generated the first time someone opens it." : "Decks are off."));
@@ -62,7 +64,8 @@ public static class ReviewDeckSteps
         var chain = walk.ChainName(node);
         try
         {
-            var made = await GenerateAsync(walk, chain, node.StringParam("focus"), NodeSource, execution.Id, null, ct, await PreviousAsync(walk, null, ct));
+            var made = await GenerateAsync(walk, chain, node.StringParam("focus"), NodeSource, execution.Id, null, ct, await PreviousAsync(walk, null, ct, kind),
+                kind: kind);
             return NodeResult.Ok(null, $"Deck written: {made.Deck.Slides} slides at {Short(made.Deck.HeadSha)}"
                     + (made.Problems.Count > 0 ? $"; {made.Problems.Count} model reference(s) dropped or downgraded" : ""),
                 new ReviewDeckNodeOutput(made.Deck.Id, made.Deck.Title, made.Deck.HeadSha, made.Deck.Slides, made.Problems), made.Usage);
@@ -80,25 +83,26 @@ public static class ReviewDeckSteps
     /// it; <paramref name="rebuild"/> records a deck a person asked to write from scratch.
     /// </summary>
     internal static async Task<ReviewDeckGenerated> GenerateAsync(ReviewWalk walk, string chain, string? focus, string source, Guid? executionId,
-        string? createdBy, CancellationToken ct, ReviewDeck? previous = null, bool rebuild = false)
+        string? createdBy, CancellationToken ct, ReviewDeck? previous = null, bool rebuild = false, string kind = ReviewerKind)
     {
         var inputs = await InputsAsync(walk, focus, ct);
-        var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>());
+        var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), kind);
         if (!rebuild && previous is not null && ReviewDeckPrevious.Parse(previous) is { } parsed)
             return await UpdateAsync(walk, chain, draft, parsed, source, executionId, createdBy, ct);
 
         var completions = walk.Services.GetRequiredService<CompletionChain>();
-        var answered = await completions.CompleteAsync(chain, draft.Request with { CorrelationId = $"deck-{walk.Run.Id:N}-{walk.Iteration.Iteration}" },
-            ReviewDeckBuilder.RejectAnswer, 0, ct);
+        var correlation = kind == ReviewerKind ? $"deck-{walk.Run.Id:N}-{walk.Iteration.Iteration}" : $"deck-{kind}-{walk.Run.Id:N}-{walk.Iteration.Iteration}";
+        var answered = await completions.CompleteAsync(chain, draft.Request with { CorrelationId = correlation },
+            ReviewDeckBuilder.RejectAnswerFor(kind), 0, ct);
         var head = inputs.HeadSha;
         var result = await ReviewDeckBuilder.AssembleAsync(draft, answered.Text, (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
 
         var deck = new ReviewDeck
         {
             Id = Guid.NewGuid(), RunId = walk.Run.Id, ExecutionId = executionId, Repo = inputs.Repo, PrNumber = inputs.Number, HeadSha = head,
-            BaseSha = inputs.BaseSha, Iteration = walk.Iteration.Iteration, Kind = ReviewerKind, PromptVersion = ReviewDeckBuilder.PromptVersion,
+            BaseSha = inputs.BaseSha, Iteration = walk.Iteration.Iteration, Kind = kind, PromptVersion = ReviewDeckKinds.PromptVersionOf(kind),
             InputTokens = answered.Calls.Sum(c => c.InputTokens), OutputTokens = answered.Calls.Sum(c => c.OutputTokens),
-            Title = $"{inputs.Repo}{(inputs.Number is { } n ? $"#{n}" : "")} at {Short(head)}", FocusFile = draft.FocusFile, Source = source,
+            Title = TitleOf(kind, inputs, head), FocusFile = draft.FocusFile, Source = source,
             CreatedBy = createdBy, Slides = result.Story.Slides.Count,
             StoryJson = JsonSerializer.Serialize(result.Story, ReviewWalk.Json), HunksJson = JsonSerializer.Serialize(result.Hunks, ReviewWalk.Json),
             ProblemsJson = JsonSerializer.Serialize(result.Problems, ReviewWalk.Json), Model = answered.ServedBy.ResolvedModel, CostUsd = answered.CostUsd,
@@ -119,7 +123,14 @@ public static class ReviewDeckSteps
         return new ReviewDeckGenerated(deck, result.Problems, NodeUsage.From(answered.Calls, answered.CostUsd));
     }
 
-    private static ReviewDeckCallUsage Usage(string name, CompletionChainResult answered, int chars) =>
+    /// <summary>A per-PR deck's title: <c>owner/repo#7 at abc1234</c>, with the kind's label in front for a kind other than reviewer.</summary>
+    private static string TitleOf(string kind, ReviewDeckInputs inputs, string head)
+    {
+        var title = $"{inputs.Repo}{(inputs.Number is { } n ? $"#{n}" : "")} at {Short(head)}";
+        return kind == ReviewerKind ? title : $"{ReviewDeckKinds.LabelOf(kind)}: {title}";
+    }
+
+    internal static ReviewDeckCallUsage Usage(string name, CompletionChainResult answered, int chars) =>
         new(name, answered.ServedBy.ResolvedModel, answered.Calls.Sum(c => c.InputTokens), answered.Calls.Sum(c => c.OutputTokens), answered.CostUsd, chars);
 
     /// <summary>
@@ -127,14 +138,15 @@ public static class ReviewDeckSteps
     /// head whose story this engine can read, when <c>deck.incremental</c> is on (the default). <paramref name="visible"/> filters another
     /// run's decks by the viewer's read scope (null: the engine itself, every run of the PR).
     /// </summary>
-    internal static async Task<ReviewDeck?> PreviousAsync(ReviewWalk walk, Func<Guid, Task<bool>>? visible, CancellationToken ct)
+    internal static async Task<ReviewDeck?> PreviousAsync(ReviewWalk walk, Func<Guid, Task<bool>>? visible, CancellationToken ct,
+        string kind = ReviewerKind)
     {
         if (!ReviewDeckIncrementalSettings.Of(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy).Enabled)
             return null;
         await using var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<IReviewDeckStore>();
         foreach (var header in await store.FindPreviousAsync(walk.Run.Id, walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.WholeRange.HeadSha,
-                     ReviewerKind, ct))
+                     kind, ct))
         {
             if (header.RunId != walk.Run.Id && visible is not null && !await visible(header.RunId))
                 continue;
@@ -201,6 +213,7 @@ public static class ReviewDeckSteps
         var interdiff = await InterdiffAsync(walk, previous.Deck.HeadSha, inputs.Diff, ct);
         var plan = ReviewDeckIncremental.Plan(draft, previous, interdiff, settings.BudgetChars);
         var completions = walk.Services.GetRequiredService<CompletionChain>();
+        var kind = draft.Kind;
         var state = ReviewDeckIncremental.Start(previous, draft);
         var calls = new List<DecisionCall>();
         var usages = new List<ReviewDeckCallUsage>();
@@ -221,7 +234,8 @@ public static class ReviewDeckSteps
         foreach (var call in plan.Calls)
             await CallAsync(call.Name, call.Request, call.Scope, call.MayAdd);
         if (plan.NeedsMerge)
-            await CallAsync("merge", ReviewDeckIncremental.MergeRequest(draft, previous, interdiff, state), new HashSet<string>(["change", "rollout"]), false);
+            await CallAsync("merge", ReviewDeckIncremental.MergeRequest(draft, previous, interdiff, state),
+                new HashSet<string>(["change", "rollout", "rollback", "watch", "card"]), false);
 
         var result = await ReviewDeckBuilder.AssembleAsync(draft, state.Answer(), (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
         var (story, changes, carried) = ReviewDeckIncremental.Compare(previous, result.Story, state);
@@ -237,9 +251,9 @@ public static class ReviewDeckSteps
         var deck = new ReviewDeck
         {
             Id = Guid.NewGuid(), RunId = walk.Run.Id, ExecutionId = executionId, Repo = inputs.Repo, PrNumber = inputs.Number, HeadSha = head,
-            BaseSha = inputs.BaseSha, Iteration = walk.Iteration.Iteration, Kind = ReviewerKind, PromptVersion = ReviewDeckBuilder.PromptVersion,
+            BaseSha = inputs.BaseSha, Iteration = walk.Iteration.Iteration, Kind = kind, PromptVersion = ReviewDeckKinds.PromptVersionOf(kind),
             InputTokens = calls.Sum(c => c.InputTokens), OutputTokens = calls.Sum(c => c.OutputTokens),
-            Title = $"{inputs.Repo}{(inputs.Number is { } n ? $"#{n}" : "")} at {Short(head)}", FocusFile = draft.FocusFile, Source = source,
+            Title = TitleOf(kind, inputs, head), FocusFile = draft.FocusFile, Source = source,
             CreatedBy = createdBy, Slides = story.Slides.Count,
             StoryJson = JsonSerializer.Serialize(story, ReviewWalk.Json), HunksJson = JsonSerializer.Serialize(result.Hunks, ReviewWalk.Json),
             ProblemsJson = JsonSerializer.Serialize(problems, ReviewWalk.Json), Model = last?.ServedBy.ResolvedModel, CostUsd = cost,
@@ -262,17 +276,33 @@ public static class ReviewDeckSteps
     internal static async Task<NodeResult> AfterPublishAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, NodeResult result,
         CancellationToken ct)
     {
-        if (node.Run != "Publish" || result.Kind != NodeResultKind.Succeeded || walk.Workflow.Nodes.Any(n => n.Run == Step))
+        if (node.Run != "Publish" || result.Kind != NodeResultKind.Succeeded)
             return result;
-        var setting = SettingOf(walk);
+        // GitHub #219: each per-PR kind whose setting is auto (the reviewer deck by deck.generation or deck.kinds.reviewer; the release deck
+        // and summary card only by their own deck.kinds entry). A graph with the deck node decides the reviewer deck itself.
+        var hasNode = walk.Workflow.Nodes.Any(n => n.Run == Step);
+        foreach (var kind in ReviewDeckKinds.PerPr.Select(k => k.Id))
+        {
+            if (kind == ReviewerKind && hasNode)
+                continue;
+            result = await AutoKindAsync(walk, execution, result, kind, ct);
+        }
+
+        return result;
+    }
+
+    private static async Task<NodeResult> AutoKindAsync(ReviewWalk walk, ReviewNodeExecution execution, NodeResult result, string kind, CancellationToken ct)
+    {
+        var setting = SettingOf(walk, kind);
         if (setting.Mode != ReviewDeckGenerationMode.Auto)
             return result;
 
         var head = walk.WholeRange.HeadSha;
+        var label = kind == ReviewerKind ? "Deck" : ReviewDeckKinds.LabelOf(kind);
         await using (var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope())
         {
             var cached = await scope.ServiceProvider.GetRequiredService<IReviewDeckStore>().FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo,
-                walk.Run.Subject.PrNumber, head, ReviewerKind, ReviewDeckBuilder.PromptVersion, ct);
+                walk.Run.Subject.PrNumber, head, kind, ReviewDeckKinds.PromptVersionOf(kind), ct);
             if (cached.Any(d => d.RunId == walk.Run.Id))
                 return result;
         }
@@ -280,25 +310,88 @@ public static class ReviewDeckSteps
         try
         {
             var made = await GenerateAsync(walk, ReviewCompletionSettings.DefaultChain, null, AutoSource, execution.Id, null, ct,
-                await PreviousAsync(walk, null, ct));
+                await PreviousAsync(walk, null, ct, kind), kind: kind);
             return result with
             {
-                Summary = $"{result.Summary}\nDeck written: {made.Deck.Slides} slides at {Short(head)} (deck.generation auto, set by {setting.Source}).",
+                Summary = $"{result.Summary}\n{label} written: {made.Deck.Slides} slides at {Short(head)} ("
+                    + (kind == ReviewerKind ? "deck.generation" : $"deck.kinds.{kind}") + $" auto, set by {setting.Source}).",
                 Usage = NodeUsage.Add(result.Usage, made.Usage),
             };
         }
         catch (DecisionChainException ex)
         {
-            walk.Warnings.Add($"Deck not written (deck.generation auto): {DecisionChainException.SummarizeCalls(ex.Calls)}");
+            walk.Warnings.Add($"{label} not written (auto): {DecisionChainException.SummarizeCalls(ex.Calls)}");
             return ex.Calls.Any(c => c.ResolvedModel is not null)
                 ? result with { Usage = NodeUsage.Add(result.Usage, NodeUsage.From(ex.Calls, ex.Calls.Sum(c => c.CostUsd))) }
                 : result;
         }
         catch (Exception ex) when (ex is CodeHostException or FormatException)
         {
-            walk.Warnings.Add($"Deck not written (deck.generation auto): {ex.Message}");
+            walk.Warnings.Add($"{label} not written (auto): {ex.Message}");
             return result;
         }
+    }
+
+    /// <summary>
+    /// GitHub #219: the PR comment's link to the run's summary card, with a short text preview: the card's headline and risk when one is
+    /// stored at this head, else code's own risk line. Only with <c>deck.commentCard: true</c> and a valid <c>Review:PublicBaseUrl</c>, and
+    /// never when the summary card's generation is <c>never</c>; null otherwise (the comment is unchanged). The link opens the card
+    /// lazily (<c>/reviews/{run}/decks/current?kind=summary</c>), so posting the comment makes no model call.
+    /// </summary>
+    internal static async Task<string?> SummaryCardLinkAsync(ReviewWalk walk, CancellationToken ct)
+    {
+        var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
+        if (policy.Deck?.CommentCard != true || SettingOf(walk, ReviewDeckKinds.Summary).Disabled)
+            return null;
+        var baseUrl = walk.Services.GetService<Microsoft.Extensions.Options.IOptions<ReviewSettings>>()?.Value.PublicBaseUrl;
+        if (ReviewRunUrl.Root(baseUrl) is not { } root)
+            return null;
+
+        string? preview = null;
+        await using (var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<IReviewDeckStore>();
+            var cached = await store.FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.WholeRange.HeadSha,
+                ReviewDeckKinds.Summary, ReviewDeckKinds.PromptVersionOf(ReviewDeckKinds.Summary), ct);
+            if (cached.FirstOrDefault() is { } card && await store.FindAsync(card.Id, ct) is { } deck)
+                preview = PreviewOf(deck.StoryJson);
+        }
+
+        if (preview is null)
+        {
+            var collate = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings));
+            var verify = ReviewWalk.Output<VerifyOutput>(walk.LatestOf("VerifyFindings"));
+            var kept = verify?.Kept.ToHashSet(StringComparer.Ordinal);
+            var findings = (collate?.Candidates ?? []).Where(c => c is not null && (kept is null || kept.Contains(c.Cid))).ToList();
+            var inputs = new ReviewDeckInputs("", walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.Run.Subject.Title, "", "", null, null, null, null, [],
+                ReviewWalk.Output<CategorisationOutcome>(walk.LatestOf("Categorise")), null, findings, null, null, null);
+            var (level, reason) = ReviewDeckBuilder.CodeRisk(inputs);
+            preview = $"{level} risk. {reason}";
+        }
+
+        return $"[Summary card](<{root}/reviews/{walk.Run.Id:D}/decks/current?kind={ReviewDeckKinds.Summary}>): {Preview(preview)}";
+    }
+
+    /// <summary>The summary card's headline and risk, from its story JSON; null when it has none.</summary>
+    internal static string? PreviewOf(string storyJson)
+    {
+        try
+        {
+            var story = JsonSerializer.Deserialize<DeckStory>(storyJson, ReviewWalk.Json);
+            return story?.Slides.SelectMany(s => s.Columns.SelectMany(c => c)).OfType<DeckSummaryBlock>().FirstOrDefault() is { } summary
+                ? $"{summary.Headline.Text} ({summary.Risk.Level} risk)"
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string Preview(string text)
+    {
+        var line = text.Replace('\n', ' ').Replace('\r', ' ').Trim();
+        return line.Length <= 160 ? line : line[..157] + "...";
     }
 
     /// <summary>
@@ -309,6 +402,8 @@ public static class ReviewDeckSteps
     internal static async Task<(ReviewDeck Deck, ReviewDeckSlideVersion Version)> RegenerateSlideAsync(ReviewWalk walk, ReviewDeck deck, int index,
         string chain, string? createdBy, CancellationToken ct)
     {
+        if (ReviewDeckKinds.IsMulti(deck.Kind))
+            throw new InvalidOperationException("A deck over several pull requests is regenerated whole (Update deck), not slide by slide.");
         var story = JsonSerializer.Deserialize<DeckStory>(deck.StoryJson, ReviewWalk.Json)
             ?? throw new InvalidOperationException("The deck's story cannot be read.");
         if (index < 0 || index >= story.Slides.Count)
@@ -319,7 +414,7 @@ public static class ReviewDeckSteps
         var flowIndex = story.Slides.Take(index).Count(s => s.Kicker == "Call path");
 
         var inputs = await InputsAsync(walk, deck.FocusFile, ct);
-        var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>());
+        var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), deck.Kind);
         var request = ReviewDeckBuilder.SlideRequest(draft, deck.StoryJson, index, slide, section);
         var answered = await walk.Services.GetRequiredService<CompletionChain>().CompleteAsync(chain,
             request with { CorrelationId = $"deck-slide-{deck.Id:N}-{index + 1}" }, ReviewDeckBuilder.RejectSlideAnswer(section), 0, ct);

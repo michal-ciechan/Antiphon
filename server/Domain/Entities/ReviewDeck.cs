@@ -20,7 +20,11 @@ public sealed class ReviewDeck
     public string BaseSha { get; set; } = "";
     public int Iteration { get; set; }
 
-    /// <summary>The deck kind; <c>reviewer</c> today (GitHub #219 adds others).</summary>
+    /// <summary>
+    /// The deck kind: <c>reviewer</c>, <c>release</c> or <c>summary</c> for one PR; GitHub #219 <c>linked</c> and <c>release-range</c> for a
+    /// deck over several PRs (its members in <c>ReviewDeckMembers</c>; this row's repo, PR and SHAs are the run it was made from, or for a
+    /// release range the two refs in <see cref="BaseSha"/> and <see cref="HeadSha"/>).
+    /// </summary>
     public string Kind { get; set; } = "reviewer";
 
     public string Title { get; set; } = "";
@@ -87,6 +91,22 @@ public sealed class ReviewDeck
     /// <see cref="StoryJson"/> and <see cref="HunksJson"/>; the store assembles them on read.
     /// </summary>
     public bool StoredInParts { get; set; }
+}
+
+/// <summary>
+/// GitHub #219: one pull request of a deck over several (a linked change or a release over a ref range), at the head SHA the deck pinned.
+/// <see cref="RunId"/> is the review run the deck read it from, or null for a PR in a release range with no review run. A later head of
+/// the same repo and PR (a push) marks the deck stale; the run page of every member PR lists the deck.
+/// </summary>
+public sealed class ReviewDeckMember
+{
+    public Guid DeckId { get; set; }
+    public int Ordinal { get; set; }
+    public string Repo { get; set; } = "";
+    public int PrNumber { get; set; }
+    public Guid? RunId { get; set; }
+    public string HeadSha { get; set; } = "";
+    public string Title { get; set; } = "";
 }
 
 /// <summary>

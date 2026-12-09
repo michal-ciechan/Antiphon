@@ -31,7 +31,7 @@ public sealed record ReviewDeckSeed(string Id, string Level, string Body, string
 
 /// <summary>The code-written half of a deck and the request for the model-written half.</summary>
 public sealed record ReviewDeckDraft(ReviewDeckInputs Inputs, DeckHunks Hunks, IReadOnlyList<DeckTestRow> Tests, string? FocusFile,
-    string FocusReason, IReadOnlyList<ReviewDeckSeed> Seeds, CompletionRequest Request);
+    string FocusReason, IReadOnlyList<ReviewDeckSeed> Seeds, CompletionRequest Request, string Kind = ReviewDeckKinds.Reviewer);
 
 /// <summary>An assembled deck and the engine's notes on what it dropped or downgraded from the model's answer.</summary>
 public sealed record ReviewDeckResult(DeckStory Story, DeckHunks Hunks, IReadOnlyList<string> Problems);
@@ -78,6 +78,61 @@ public static class ReviewDeckBuilder
         {AnswerShape}
         """;
 
+    internal const string ReleaseShape = """
+        {"summary":{"headline":"","why":"","whyLabel":"documented","points":[{"text":"","label":"inferred"}],"risk":{"level":"low|medium|high","reason":""}},
+         "rollout":[{"text":"","label":"inferred"}],
+         "config":[{"text":"","label":"verified"}],
+         "rollback":[{"text":"","label":"inferred"}],
+         "watch":[{"text":"","label":"inferred"}],
+         "contracts":[{"text":"","refs":[{"path":"","line":1}]}]}
+        """;
+
+    internal const string SummaryShape = """
+        {"summary":{"headline":"","why":"","whyLabel":"documented","points":[{"text":"","label":"inferred"}],"risk":{"level":"low|medium|high","reason":""}}}
+        """;
+
+    /// <summary>GitHub #219: the release (operations) deck's prompt: what on-call and the release manager ask about the same change.</summary>
+    private static readonly string ReleaseInstructions = $"""
+        You write the model half of a {RequestMarker} of kind release (an operations deck): what an on-call engineer and a release
+        manager need before this pull request ships. Code already wrote the PR block, the file list, the hunks and the test rows; you
+        write the summary, the rollout order (what ships first and what depends on what), the configuration and deployment changes
+        (settings, flags, migrations, infrastructure), the rollback plan, what to watch after release (metrics, logs, alerts, callers)
+        and contracts other repos or callers rely on. Up to 3 summary points.
+        {Rules}
+        Answer with exactly one JSON object and nothing else:
+        {ReleaseShape}
+        """;
+
+    /// <summary>GitHub #219: the summary card's prompt: one slide, a headline and a short why, small enough to link from the PR comment.</summary>
+    private static readonly string SummaryInstructions = $"""
+        You write the model half of a {RequestMarker} of kind summary card: ONE slide a person reads from a link in the pull request
+        comment. Write a headline of at most 12 words, a why of one or two sentences, at most 3 short points and the risk.
+        {Rules}
+        Answer with exactly one JSON object and nothing else:
+        {SummaryShape}
+        """;
+
+    private static string InstructionsOf(string kind) => kind switch
+    {
+        ReviewDeckKinds.Release => ReleaseInstructions,
+        ReviewDeckKinds.Summary => SummaryInstructions,
+        _ => Instructions,
+    };
+
+    /// <summary>GitHub #219: a per-PR kind's prompt version (the reviewer deck's is <see cref="PromptVersion"/>).</summary>
+    public static string PromptVersionFor(string kind) => kind is ReviewDeckKinds.Release or ReviewDeckKinds.Summary
+        ? $"v{ReviewDeckSchema.Version}-{kind}-{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(InstructionsOf(kind))))[..12]}"
+        : PromptVersion;
+
+    /// <summary>GitHub #219: the fields a per-PR kind's slides are made from, for an incremental update's <c>deck.kind</c> input.</summary>
+    internal static string KindHint(string kind) => kind switch
+    {
+        ReviewDeckKinds.Release => $"This is a release (operations) deck. Its slides: change (summary), rollout (rollout and contracts), config "
+            + $"(config), rollback (rollback), watch (watch), post-release (code-written). Fields have this shape:\n{ReleaseShape}",
+        ReviewDeckKinds.Summary => $"This is a one-slide summary card. Its slide: card (summary). Fields have this shape:\n{SummaryShape}",
+        _ => "This is a reviewer deck.",
+    };
+
     /// <summary>
     /// GitHub #218: marks a single-slide regeneration request (it does not contain <see cref="RequestMarker"/>, so a whole-deck call and a
     /// slide call can be told apart).
@@ -107,7 +162,23 @@ public static class ReviewDeckBuilder
         "Call path" => "flows",
         "Questions" => "questions",
         "Rollout" => "rollout",
+        "Summary card" => "summary",
+        "Configuration" => "config",
+        "Rollback" => "rollback",
+        "Watch after release" => "watch",
         _ => null,
+    };
+
+    /// <summary>GitHub #219: the kicker of the slide a section is made into, in a deck of <paramref name="kind"/>.</summary>
+    private static string KickerOf(string section, string kind) => section switch
+    {
+        "summary" => kind == ReviewDeckKinds.Summary ? "Summary card" : "The change",
+        "flows" => "Call path",
+        "questions" => "Questions",
+        "config" => "Configuration",
+        "rollback" => "Rollback",
+        "watch" => "Watch after release",
+        _ => "Rollout",
     };
 
     private static string Seeded(IReadOnlyList<ReviewDeckSeed> seeds) => string.Join("\n", seeds.Select(s => $"{s.Id} [{s.Level}, {s.Source}] {s.Body}"
@@ -124,6 +195,9 @@ public static class ReviewDeckBuilder
             "summary" => "summary",
             "flows" => "flows (exactly one flow)",
             "questions" => "asks and questions",
+            "config" => "config (the configuration and deployment changes)",
+            "rollback" => "rollback (the rollback plan)",
+            "watch" => "watch (what to watch after release)",
             _ => "rollout and contracts",
         };
         var files = string.Join("\n", draft.Hunks.Files.Select(f =>
@@ -169,6 +243,9 @@ public static class ReviewDeckBuilder
             "flows" when answer?.Flows is not { Count: > 0 } flows || (flows[0].Nodes?.Count ?? 0) == 0 => "flows needs one flow with nodes.",
             "questions" when answer?.Asks is null && answer?.Questions is null => "asks or questions are required.",
             "rollout" when answer?.Rollout is null => "rollout is required.",
+            "config" when answer?.Config is null => "config is required.",
+            "rollback" when answer?.Rollback is null => "rollback is required.",
+            "watch" when answer?.Watch is null => "watch is required.",
             _ => "",
         };
         return reason.Length == 0;
@@ -192,28 +269,30 @@ public static class ReviewDeckBuilder
             Questions = section == "questions" ? answer.Questions ?? [] : [],
             Rollout = section == "rollout" ? answer.Rollout : [],
             Contracts = section == "rollout" ? answer.Contracts : [],
+            Config = section == "config" ? answer.Config : [],
+            Rollback = section == "rollback" ? answer.Rollback : [],
+            Watch = section == "watch" ? answer.Watch : [],
         };
         var result = await AssembleAsync(draft, filled, readFile, ct);
         var slide = section switch
         {
-            "summary" => result.Story.Slides.FirstOrDefault(s => s.Kicker == "The change"),
             "flows" => result.Story.Slides.FirstOrDefault(s => s.Kicker == "Call path") is { } call
                 && call.Columns.SelectMany(c => c).OfType<DeckFlowBlock>().FirstOrDefault() is { } flow
                 ? call with { Columns = [[flow with { Id = $"flow{flowIndex + 1}" }]] }
                 : null,
-            "questions" => result.Story.Slides.FirstOrDefault(s => s.Kicker == "Questions"),
-            _ => result.Story.Slides.FirstOrDefault(s => s.Kicker == "Rollout"),
+            _ => result.Story.Slides.FirstOrDefault(s => s.Kicker == KickerOf(section, draft.Kind)),
         };
         return (slide, result.Problems);
     }
 
-    public static ReviewDeckDraft Prepare(ReviewDeckInputs inputs, ReviewFileClassifier classifier)
+    /// <summary>The code-written half and the model request of a deck of <paramref name="kind"/> (GitHub #219; reviewer by default).</summary>
+    public static ReviewDeckDraft Prepare(ReviewDeckInputs inputs, ReviewFileClassifier classifier, string kind = ReviewDeckKinds.Reviewer)
     {
         var hunks = ReviewDeckHunksBuilder.Build(inputs.Diff, inputs.Files, classifier, inputs.HeadSha);
         var tests = ReviewDeckTestPlan.Build(hunks, inputs.Body);
         var (focus, reason) = Focus(inputs, hunks);
         var seeds = Seeds(inputs, hunks);
-        return new ReviewDeckDraft(inputs, hunks, tests, focus, reason, seeds, Request(inputs, hunks, tests, focus, seeds));
+        return new ReviewDeckDraft(inputs, hunks, tests, focus, reason, seeds, Request(inputs, hunks, tests, focus, seeds, kind), kind);
     }
 
     /// <summary>
@@ -276,7 +355,7 @@ public static class ReviewDeckBuilder
     }
 
     private static CompletionRequest Request(ReviewDeckInputs inputs, DeckHunks hunks, IReadOnlyList<DeckTestRow> tests, string? focus,
-        IReadOnlyList<ReviewDeckSeed> seeds)
+        IReadOnlyList<ReviewDeckSeed> seeds, string kind)
     {
         var files = new StringBuilder();
         foreach (var file in hunks.Files)
@@ -292,7 +371,7 @@ public static class ReviewDeckBuilder
             : ReviewPromptInputs.Unavailable;
         var selected = string.Join("\n", (inputs.Selection?.Candidates ?? []).Where(x => x.Selected).Select(x => $"{x.Id} [{x.Severity}] {x.Title}"));
         var testRows = string.Join("\n", tests.Select(t => $"{t.Layer} {t.Status}: {t.Name}"));
-        return new CompletionRequest(Instructions,
+        return new CompletionRequest(InstructionsOf(kind),
         [
             new("deck.pr", $"{inputs.Repo}#{inputs.Number} {inputs.Title}\nauthor {inputs.Author}\nbase {inputs.BaseSha} head {inputs.HeadSha}\nfocus {focus}"),
             new("deck.body", string.IsNullOrWhiteSpace(inputs.Body) ? ReviewPromptInputs.Unavailable : ReviewPromptContext.CapLines(inputs.Body, 6_000)),
@@ -301,14 +380,18 @@ public static class ReviewDeckBuilder
             new("deck.checks", selected.Length == 0 ? ReviewPromptInputs.Unavailable : selected),
             new("deck.seeded-questions", seeded.Length == 0 ? "none" : seeded),
             new("deck.tests", testRows),
-            new("deck.diff", inputs.Diff is null ? ReviewPromptInputs.Unavailable : ReviewPromptContext.CapLines(inputs.Diff, MaxDiffChars)),
+            new("deck.diff", inputs.Diff is null ? ReviewPromptInputs.Unavailable
+                : ReviewPromptContext.CapLines(inputs.Diff, kind == ReviewDeckKinds.Summary ? MaxDiffChars / 3 : MaxDiffChars)),
         ], "text");
     }
 
     /// <summary>Null when <paramref name="text"/> is an answer the schema admits; otherwise why it is not.</summary>
     public static string? RejectAnswer(string text) => TryParse(text, out _, out var reason) ? null : reason;
 
-    internal static bool TryParse(string text, out DeckAnswer answer, out string reason)
+    /// <summary>GitHub #219: <see cref="RejectAnswer"/> for a deck of <paramref name="kind"/>.</summary>
+    public static Func<string, string?> RejectAnswerFor(string kind) => text => TryParse(text, out _, out var reason, kind) ? null : reason;
+
+    internal static bool TryParse(string text, out DeckAnswer answer, out string reason, string kind = ReviewDeckKinds.Reviewer)
     {
         answer = null!;
         var start = text.IndexOf('{');
@@ -335,9 +418,15 @@ public static class ReviewDeckBuilder
             return false;
         }
 
-        if (answer.Flows is null || answer.Questions is null || answer.Rollout is null)
+        if (kind == ReviewDeckKinds.Reviewer && (answer.Flows is null || answer.Questions is null || answer.Rollout is null))
         {
             reason = "flows, questions and rollout are required.";
+            return false;
+        }
+
+        if (kind == ReviewDeckKinds.Release && answer.Rollout is null)
+        {
+            reason = "rollout is required.";
             return false;
         }
 
@@ -352,7 +441,7 @@ public static class ReviewDeckBuilder
     public static async Task<ReviewDeckResult> AssembleAsync(ReviewDeckDraft draft, string answerText,
         Func<string, CancellationToken, Task<string?>> readFile, CancellationToken ct)
     {
-        if (!TryParse(answerText, out var answer, out var reason))
+        if (!TryParse(answerText, out var answer, out var reason, draft.Kind))
             throw new FormatException(reason);
         return await AssembleAsync(draft, answer, readFile, ct);
     }
@@ -410,7 +499,7 @@ public static class ReviewDeckBuilder
 
         // Flows: identifiers, hunk ids and lines checked against the diff.
         var flows = new List<DeckFlowBlock>();
-        foreach (var (flow, index) in answer.Flows!.Take(2).Select((f, i) => (f, i)))
+        foreach (var (flow, index) in (answer.Flows ?? []).Take(2).Select((f, i) => (f, i)))
         {
             var nodes = new List<DeckFlowNode>();
             var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -459,7 +548,7 @@ public static class ReviewDeckBuilder
         var questions = draft.Seeds.Select(s => new DeckQuestionBlock(s.Level,
             new DeckText(s.Body, s.Source == "finding" ? "verified" : "missing"),
             Clip(asks.GetValueOrDefault(s.Id), 400) is { Length: > 0 } ask ? ask : s.DefaultAsk, s.Refs, s.Source, s.CheckId)).ToList();
-        foreach (var (question, index) in answer.Questions!.Select((q, i) => (q, i)))
+        foreach (var (question, index) in (answer.Questions ?? []).Select((q, i) => (q, i)))
         {
             if (questions.Count >= MaxQuestions || string.IsNullOrWhiteSpace(question.Body))
                 break;
@@ -487,9 +576,7 @@ public static class ReviewDeckBuilder
             (answer.Summary.Points ?? []).Take(6).Select(p => Text(p.Text ?? "", p.Label, false)).Where(p => p.Text.Length > 0).ToList(),
             totals, risk);
 
-        var rollout = answer.Rollout!.Where(s => !string.IsNullOrWhiteSpace(s.Text)).Take(8).Select(s => Text(s.Text!, s.Label, false)).ToList();
-        if (rollout.Count == 0)
-            rollout.Add(new DeckText("No rollout plan in the PR body or the diff.", "missing"));
+        var rollout = Steps(answer.Rollout, "No rollout plan in the PR body or the diff.");
 
         var contracts = new List<string>();
         foreach (var contract in (answer.Contracts ?? []).Where(c => !string.IsNullOrWhiteSpace(c.Text)).Take(4))
@@ -501,8 +588,69 @@ public static class ReviewDeckBuilder
             contracts.Add(Clip(contract.Text, 300) + (at.Count > 0 ? $" ({string.Join(", ", at)})" : ""));
         }
 
-        var story = new DeckStory(ReviewDeckSchema.Version, PrBlock(inputs, draft.FocusFile), Slides(draft, summary, flows, questions, rollout, contracts));
+        var slides = draft.Kind switch
+        {
+            ReviewDeckKinds.Summary => [new DeckSlide("Summary card", summary.Headline.Text, "single", [[summary]])],
+            ReviewDeckKinds.Release => ReleaseSlides(draft, summary, rollout, contracts, answer),
+            _ => Slides(draft, summary, flows, questions, rollout, contracts),
+        };
+        var story = new DeckStory(ReviewDeckSchema.Version, PrBlock(inputs, draft.FocusFile), slides)
+        {
+            Kind = draft.Kind == ReviewDeckKinds.Reviewer ? null : draft.Kind,
+        };
         return new ReviewDeckResult(story, hunks, problems);
+    }
+
+    /// <summary>Model-written steps (at most eight), or one <c>missing</c> line saying there are none.</summary>
+    internal static List<DeckText> Steps(IReadOnlyList<AnswerText>? steps, string none)
+    {
+        var list = (steps ?? []).Where(s => !string.IsNullOrWhiteSpace(s.Text)).Take(8).Select(s => Text(s.Text!, s.Label, false)).ToList();
+        if (list.Count == 0)
+            list.Add(new DeckText(none, "missing"));
+        return list;
+    }
+
+    /// <summary>A path that configures or deploys the service rather than being its code.</summary>
+    internal static bool IsDeployPath(string path)
+    {
+        var p = path.Replace('\\', '/').ToLowerInvariant();
+        return p.Contains("deploy") || p.Contains("helm") || p.Contains("k8s/") || p.Contains("kubernetes") || p.Contains("terraform")
+            || p.EndsWith("dockerfile", StringComparison.Ordinal) || p.Contains("docker-compose") || p.StartsWith(".github/workflows/", StringComparison.Ordinal)
+            || p.Contains("appsettings") || p.Contains("/migrations/") || p.StartsWith("migrations/", StringComparison.Ordinal) || p.EndsWith(".env", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// GitHub #219: the release (operations) deck: the change, the rollout order, the configuration and deployment changes (code lists
+    /// the config and deployment files; the model says what they change), the rollback plan, what to watch after release, and the
+    /// post-release test rows code found (a <c>missing</c> row when there are none).
+    /// </summary>
+    private static List<DeckSlide> ReleaseSlides(ReviewDeckDraft draft, DeckSummaryBlock summary, List<DeckText> rollout, List<string> contracts,
+        DeckAnswer answer)
+    {
+        var slides = new List<DeckSlide>
+        {
+            new("The change", summary.Headline.Text, "two", [[summary], [new DeckFilesBlock(draft.Hunks.Files.Select(f => f.Path).ToList())]]),
+        };
+        List<DeckBlock> plan = [new DeckPlanBlock(rollout)];
+        if (contracts.Count > 0)
+            plan.Add(new DeckCardBlock("Contracts a person should check", new DeckText(string.Join("\n", contracts), "inferred")));
+        slides.Add(new("Rollout", "Rollout order", "single", [plan]));
+
+        var configFiles = draft.Hunks.Files.Where(f => f.Kind == "config" || IsDeployPath(f.Path)).Select(f => f.Path).ToList();
+        List<DeckBlock> config = [new DeckPlanBlock(Steps(answer.Config, configFiles.Count == 0
+            ? "No configuration or deployment change in the diff."
+            : "The model said nothing about these configuration and deployment files."))];
+        if (configFiles.Count > 0)
+            config.Insert(0, new DeckFilesBlock(configFiles));
+        slides.Add(new("Configuration", "Configuration and deployment changes", "single", [config]));
+        slides.Add(new("Rollback", "How to roll back", "single", [[new DeckPlanBlock(Steps(answer.Rollback, "No rollback plan in the PR body or the diff."))]]));
+        slides.Add(new("Watch after release", "What to watch after release", "single",
+            [[new DeckPlanBlock(Steps(answer.Watch, "Nothing to watch named in the PR body or the diff."))]]));
+        var postRelease = draft.Tests.Where(t => t.Layer == "post-release").ToList();
+        if (postRelease.Count == 0)
+            postRelease.Add(new DeckTestRow("post-release", "missing", "No post-release check named in the PR body or the diff.", null, null));
+        slides.Add(new("Post-release tests", "Post-release test rows", "single", [[new DeckTestsBlock(postRelease)]]));
+        return slides;
     }
 
     private static List<DeckSlide> Slides(ReviewDeckDraft draft, DeckSummaryBlock summary, List<DeckFlowBlock> flows,
@@ -536,7 +684,7 @@ public static class ReviewDeckBuilder
         return slides;
     }
 
-    private static DeckPr PrBlock(ReviewDeckInputs inputs, string? focus)
+    internal static DeckPr PrBlock(ReviewDeckInputs inputs, string? focus)
     {
         var chips = new List<DeckChip>();
         if (inputs.SizeBucket is { Length: > 0 } size)
@@ -564,7 +712,7 @@ public static class ReviewDeckBuilder
         return new DeckPr(inputs.Host, inputs.Repo, inputs.Number, inputs.Title, inputs.BaseSha, inputs.HeadSha, inputs.Author, inputs.Url, focus, chips);
     }
 
-    private static (string Level, string Reason) CodeRisk(ReviewDeckInputs inputs)
+    internal static (string Level, string Reason) CodeRisk(ReviewDeckInputs inputs)
     {
         var c = inputs.Categorisation;
         var blast = c is null ? 0 : new[] { c.Reach, c.ExternalContract, c.Data, c.RollbackAtRelease, c.ReversalAfterMonths, c.Exposure }.Max();
@@ -576,21 +724,22 @@ public static class ReviewDeckBuilder
         return (level, reason);
     }
 
-    private static int Rank(string level) => level switch { "high" => 2, "medium" => 1, _ => 0 };
+    internal static int Rank(string level) => level switch { "high" => 2, "medium" => 1, _ => 0 };
 
     /// <summary>A model-written prose field: its own label, with <c>verified</c> kept only when its references checked out.</summary>
-    private static DeckText Text(string text, string? label, bool referenced)
+    internal static DeckText Text(string text, string? label, bool referenced)
     {
         var known = ReviewDeckSchema.Labels.Contains(label ?? "") ? label! : "inferred";
         return new DeckText(Clip(text, 600) ?? "", known == "verified" && !referenced ? "inferred" : known);
     }
 
-    private static string? Clip(string? text, int max) =>
+    internal static string? Clip(string? text, int max) =>
         text is null ? null : text.Trim() is var t && t.Length <= max ? t : t[..(max - 3)] + "...";
 
-    // The model's answer ($defs/answer).
+    // The model's answer ($defs/answer). GitHub #219: the release deck adds config, rollback and watch.
     internal sealed record DeckAnswer(AnswerSummary? Summary, IReadOnlyList<AnswerFlow>? Flows, IReadOnlyList<AnswerAsk>? Asks,
-        IReadOnlyList<AnswerQuestion>? Questions, IReadOnlyList<AnswerText>? Rollout, IReadOnlyList<AnswerContract>? Contracts);
+        IReadOnlyList<AnswerQuestion>? Questions, IReadOnlyList<AnswerText>? Rollout, IReadOnlyList<AnswerContract>? Contracts,
+        IReadOnlyList<AnswerText>? Config = null, IReadOnlyList<AnswerText>? Rollback = null, IReadOnlyList<AnswerText>? Watch = null);
 
     internal sealed record AnswerSummary(string? Headline, string? Why, string? WhyLabel, IReadOnlyList<AnswerText>? Points, AnswerRisk? Risk);
 

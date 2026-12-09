@@ -53,10 +53,53 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
 
     public async Task<IReadOnlyList<ReviewDeckHeader>> ListAsync(Guid runId, string repo, int? prNumber, CancellationToken ct) =>
         await Headers(db.ReviewDecks.AsNoTracking()
-            .Where(d => d.RunId == runId || prNumber != null && d.Repo == repo && d.PrNumber == prNumber)
+            .Where(d => d.RunId == runId || prNumber != null && d.Repo == repo && d.PrNumber == prNumber
+                || prNumber != null && db.ReviewDeckMembers.Any(m => m.DeckId == d.Id && m.Repo == repo && m.PrNumber == prNumber))
             .OrderByDescending(d => d.CreatedAt)
             .Take(200))
             .ToListAsync(ct);
+
+    public async Task AddMembersAsync(IReadOnlyList<ReviewDeckMember> members, CancellationToken ct)
+    {
+        if (members.Count == 0)
+            return;
+        db.ReviewDeckMembers.AddRange(members);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<ReviewDeckMember>> ListMembersAsync(IReadOnlyCollection<Guid> deckIds, CancellationToken ct) =>
+        deckIds.Count == 0
+            ? []
+            : await db.ReviewDeckMembers.AsNoTracking().Where(m => deckIds.Contains(m.DeckId)).OrderBy(m => m.DeckId).ThenBy(m => m.Ordinal).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<ReviewDeckPrRun>> FindPrRunsAsync(IReadOnlyCollection<(string Repo, int PrNumber)> prs, CancellationToken ct)
+    {
+        if (prs.Count == 0)
+            return [];
+        var repos = prs.Select(p => p.Repo).Distinct().ToList();
+        var numbers = prs.Select(p => (int?)p.PrNumber).Distinct().ToList();
+        var wanted = prs.ToHashSet();
+        var rows = await PrRuns(db.ReviewRuns.AsNoTracking().Where(r => repos.Contains(r.Subject.Repo) && numbers.Contains(r.Subject.PrNumber)))
+            .Take(500).ToListAsync(ct);
+        return rows.Where(r => wanted.Contains((r.Repo, r.PrNumber))).ToList();
+    }
+
+    public async Task<IReadOnlyList<ReviewDeckPrRun>> FindRunsMentioningAsync(string text, int take, CancellationToken ct)
+    {
+        var needle = text.Trim().ToLowerInvariant();
+        if (needle.Length == 0)
+            return [];
+        return await PrRuns(db.ReviewRuns.AsNoTracking().Where(r => r.Subject.PrNumber != null
+                && (r.Subject.Title.ToLower().Contains(needle) || r.Subject.HeadRef.ToLower().Contains(needle))))
+            .Take(Math.Clamp(take, 1, 100)).ToListAsync(ct);
+    }
+
+    private static IQueryable<ReviewDeckPrRun> PrRuns(IQueryable<ReviewRun> runs) =>
+        runs.OrderByDescending(r => r.StartedAt)
+            .Select(r => new ReviewDeckPrRun(r.Id, r.Subject.Repo, r.Subject.PrNumber ?? 0, r.Subject.Title,
+                r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.HeadSha).FirstOrDefault() ?? r.Subject.HeadSha,
+                r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.BaseSha).FirstOrDefault() ?? r.Subject.BaseSha,
+                r.Subject.Url, r.StartedAt));
 
     public async Task<IReadOnlyList<ReviewDeckHeader>> FindCachedAsync(Guid runId, string repo, int? prNumber, string headSha, string kind,
         string promptVersion, CancellationToken ct) =>
@@ -107,7 +150,7 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
     private static IQueryable<ReviewDeckHeader> Headers(IQueryable<ReviewDeck> decks) =>
         decks.Select(d => new ReviewDeckHeader(d.Id, d.RunId, d.Repo, d.PrNumber, d.HeadSha, d.Iteration, d.Kind, d.Title, d.FocusFile, d.Source,
             d.CreatedBy, d.Slides, d.Model, d.CostUsd, d.CreatedAt, d.PromptVersion, d.InputTokens, d.OutputTokens, d.RegenerationCostUsd,
-            d.PreviousDeckId, d.PreviousHeadSha, d.UpdateMode));
+            d.PreviousDeckId, d.PreviousHeadSha, d.UpdateMode, d.BaseSha));
 
     private static List<ReviewDeckPart> Parts(Guid id, string story, string hunks) =>
         [.. Split(id, story, "story", "slide/", "slides", 0), .. Split(id, hunks, "hunks", "hunks/", "hunks", 100_000, byPath: true)];
