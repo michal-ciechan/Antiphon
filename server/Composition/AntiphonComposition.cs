@@ -1056,6 +1056,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<WorkspaceUseAdmission>();
         builder.Services.AddScoped<ITaskWorktreeRetirementStore, TaskWorktreeRetirementStore>();
         builder.Services.AddScoped<TaskWorktreeRetirementService>();
+        builder.Services.AddScoped<IAgentSupervisorStore, AgentSupervisorStore>();
         builder.Services.AddScoped<AgentSupervisorService>();
         builder.Services.AddScoped<IHerdrSupervisionStateStore, HerdrSupervisionStateStore>();
         builder.Services.AddScoped<HerdrSupervisionStateService>();

@@ -723,6 +723,17 @@ public class AgentAttachHerdrTests
             sp.GetRequiredService<AgentSessionLaunchQueue>(),
             sp.GetRequiredService<IEventBus>(),
             attachContext: sp.GetRequiredService<HerdrLaunchContextResolver>()));
+        // CARD-1729 Phase 9: the supervisor reads and writes through its store on the caller's context.
+        services.TryAddScoped<IAgentSupervisorStore, AgentSupervisorStore>();
+        services.TryAddScoped<IStandingSpecialistSeatPolicyStore, StandingSpecialistSeatPolicyStore>();
+        services.TryAddScoped<IStandingContinuityStore, StandingContinuityStore>();
+        services.TryAddScoped<ICapacityRecoveryStore, CapacityRecoveryStore>();
+        services.TryAddScoped<IStandingBootAttentionStore, StandingBootAttentionStore>();
+        services.TryAddScoped<IBootReplyStore, BootReplyStore>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
+        services.TryAddScoped<IHerdrSupervisionStateStore, HerdrSupervisionStateStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
         services.AddScoped<AgentSupervisorService>();
         // CARD-0664 A8: admission is live in this harness; CleanupAsync removes its temp-root rows.
         services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
