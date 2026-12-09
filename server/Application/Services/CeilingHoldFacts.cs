@@ -52,13 +52,25 @@ internal static class CeilingHoldFacts
 
     internal static void Resolve(AgentTask task, DelegationSettings settings, StageOutcome? prior = null)
     {
-        // CARD-2149 red witness. The prior is accepted so the short-round assertion can fail
-        // against the role ceiling. Short mode does not replace that ceiling yet.
-        _ = prior;
         ValidateInitial(task.RequestedCeilingMinutes, task.RequestedCeilingReason);
-        task.ResolvedCeilingMinutes = task.RequestedCeilingMinutes ?? TaskDeadlinePolicy.CeilingMinutes(settings, task.Role);
-        task.ResolvedCeilingSource = task.RequestedCeilingMinutes is not null ? "requested"
-            : settings.RolePolicy.ContainsKey(task.Role.ToString()) ? "rolePolicy" : "default";
+        if (task.RequestedCeilingMinutes is not null)
+        {
+            task.ResolvedCeilingMinutes = task.RequestedCeilingMinutes;
+            task.ResolvedCeilingSource = "requested";
+        }
+        else if (ReviewShortMode.Applies(task.Role, task.Goal, prior)
+            && settings.RolePolicy.TryGetValue(task.Role.ToString(), out var policy)
+            && policy.ShortTimeoutMinutes > 0)
+        {
+            task.ResolvedCeilingMinutes = policy.ShortTimeoutMinutes;
+            task.ResolvedCeilingSource = "shortReview";
+        }
+        else
+        {
+            task.ResolvedCeilingMinutes = TaskDeadlinePolicy.CeilingMinutes(settings, task.Role);
+            task.ResolvedCeilingSource = settings.RolePolicy.ContainsKey(task.Role.ToString()) ? "rolePolicy" : "default";
+        }
+
         task.NextCeilingMinutes = Math.Max(0, task.ResolvedCeilingMinutes.Value);
     }
 

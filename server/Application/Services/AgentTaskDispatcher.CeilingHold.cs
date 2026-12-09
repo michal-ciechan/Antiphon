@@ -102,4 +102,31 @@ public sealed partial class AgentTaskDispatcher
         }
         finally { gate.Release(); }
     }
+
+    /// <summary>
+    /// CARD-2149. Resolves the ceiling at every dispatch site. A Review round 2 or 3 with no
+    /// requested ceiling loads the latest active prior Found or Clean verdict on the same card.
+    /// Every other dispatch passes no prior and keeps the role ceiling.
+    /// </summary>
+    private async Task ResolveCeilingAsync(AgentTask task, CancellationToken ct)
+    {
+        StageOutcome? prior = null;
+        if (task.Role == AgentTaskRole.Review
+            && task.RequestedCeilingMinutes is null
+            && task.CardId is Guid cardId
+            && ReviewRoundGuard.DeclaredRound(task.Goal) is 2 or 3)
+        {
+            prior = await StageOutcomeStore.ActiveQuery(_db.StageOutcomes.AsNoTracking(), _db)
+                .Where(outcome => outcome.CardId == cardId
+                    && outcome.Stage == OrchestrationStage.Review
+                    && outcome.StageTaskId != null
+                    && outcome.StageTaskId != task.Id
+                    && (outcome.Outcome == StageOutcomeKind.Found || outcome.Outcome == StageOutcomeKind.Clean))
+                .OrderByDescending(outcome => outcome.RecordedAt)
+                .ThenByDescending(outcome => outcome.Id)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        CeilingHoldFacts.Resolve(task, _settings, prior);
+    }
 }
