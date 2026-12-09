@@ -287,6 +287,13 @@ public sealed class CardGrillApiTests(CardGrillApiTests.GrillWebAppFactory facto
         skill.ShouldStartWith("# grill-with-ui on an Antiphon card (adapter notes)");
         skill.ShouldContain("Review happens on the grill page.");
         skill.ShouldContain("At Finish post the final proposal");
+        // #182 follow-up (2026-12-09): fewer rounds, and a revise is answered with the revised proposal and its questions at once.
+        skill.ShouldContain("Ask every question you can ask now in one round");
+        skill.ShouldContain("up to **8** per round");
+        skill.ShouldContain("overrides SKILL.md's \"up to three per round\"");
+        skill.ShouldContain("\"Other\" text on a review question is an instruction to revise.");
+        skill.ShouldContain("revises: \"<proposal id>\"");
+        skill.ShouldContain("patch in any follow-up questions the revision raises");
         skill.ShouldContain(Antiphon.Server.Application.Core.GrillUpstream.ReadText("SKILL.md"));
     }
 
@@ -384,7 +391,7 @@ public sealed class CardGrillApiTests(CardGrillApiTests.GrillWebAppFactory facto
         ((string)review["kind"]!).ShouldBe("review");
         ((string)review["review"]!["proposal"]!).ShouldBe((string)proposal["id"]!);
         ((string)review["body"]!).ShouldContain("+## Requirements");
-        review["options"]!.AsArray().Select(o => (string)o!["k"]!).ShouldBe(["A", "B"]);
+        review["options"]!.AsArray().Select(o => (string)o!["k"]!).ShouldBe(["A", "B", "C"], "Accept, Reject, Edit");
 
         // Alice's answer is an opinion: the proposal stays pending.
         await Send(alice, pageUrl, """{"actions":[{"q":"review-1","type":"answer","kind":"option","option":"A"}]}""");
@@ -404,6 +411,110 @@ public sealed class CardGrillApiTests(CardGrillApiTests.GrillWebAppFactory facto
         ((string)settled["review"]!["status"]!).ShouldBe("accepted");
         status["proposals"]!.AsArray().ShouldContain(p => (string)p!["id"]! == (string)proposal["id"]! && (string)p["status"]! == "accepted",
             "the card's Grill tab keeps the history");
+    }
+
+    // ---- #182 follow-up (2026-12-09): Other text is a revise instruction; the revised proposal replaces it; Edit is deliberate ----
+
+    [Test]
+    public async Task Other_text_on_a_review_question_asks_the_agent_to_revise_and_the_revised_proposal_replaces_it_on_the_same_question()
+    {
+        var card = await SeedAsync();
+        using var agent = Client("agent-bot");
+        var started = await StartAsync(agent, card.Id.ToString(), new { topic = "Draft storage", decider = "carol", patch = JsonNode.Parse(RoundOne) });
+        var sessionId = (string)started["sessionId"]!;
+        var pageUrl = (string)started["pageUrl"]!;
+        var first = await ProposeAsync(agent, card.Id, sessionId, "midway");
+        var firstId = (string)first["id"]!;
+        var revisions = await RevisionCountAsync(card.Id);
+
+        using var carol = Client("carol");
+        await Send(carol, pageUrl, """{"actions":[{"q":"review-1","type":"answer","kind":"text","text":"Say who backs the files up."}]}""");
+
+        // The proposal stays pending and the card is unchanged: the short text is not the new description.
+        ((string)(await agent.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/proposals/{firstId}"))!["status"]!).ShouldBe("proposed");
+        (await RevisionCountAsync(card.Id)).ShouldBe(revisions);
+        ((string)(await carol.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}"))!["description"]!).ShouldBe("Body");
+        var page = JsonNode.Parse(await carol.GetStringAsync($"{pageUrl}/state"))!;
+        var asked = Question(page, "review-1");
+        ((string)asked["status"]!).ShouldBe("open", "a revise instruction is not an answer to the proposal");
+        asked["thread"]!.AsArray().ShouldContain(m => (string)m!["text"]! == "revision requested: Say who backs the files up." && (string)m["by"]! == "carol");
+        ((string)asked["review"]!["revision"]!["instruction"]!).ShouldBe("Say who backs the files up.");
+
+        // The agent gets a `revise` action: the proposal, the instruction and who asked.
+        var pending = (await agent.GetFromJsonAsync<JsonArray>($"/api/cards/{card.Id}/grill/{sessionId}/pending"))!;
+        pending.SelectMany(e => e!["actions"]!.AsArray()).ShouldContain(a => (string)a!["type"]! == "revise" && (string)a["proposal"]! == firstId
+            && (string)a["instruction"]! == "Say who backs the files up." && (string)a["by"]! == "carol" && (string)a["q"]! == "review-1");
+
+        // The revised proposal replaces the pending one on the same question; the old one is superseded in the history.
+        var response = await agent.PostAsJsonAsync($"/api/cards/{card.Id}/proposals", new
+        {
+            sessionId, checkpoint = "midway", revises = firstId, reason = "Backups named",
+            description = "Body\n\n## Requirements\n- Drafts live in files.\n- A nightly job backs them up.\n",
+        });
+        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var revised = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        ((string)revised["status"]!).ShouldBe("proposed");
+        var old = (await agent.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/proposals/{firstId}"))!;
+        ((string)old["status"]!).ShouldBe("superseded");
+        ((string)old["resolutionNote"]!).ShouldContain((string)revised["id"]!);
+
+        page = JsonNode.Parse(await carol.GetStringAsync($"{pageUrl}/state"))!;
+        Ids(page).Count(id => id.StartsWith("review-")).ShouldBe(1, "the revision is shown in place, not as a second question");
+        var replaced = Question(page, "review-1");
+        ((string)replaced["review"]!["proposal"]!).ShouldBe((string)revised["id"]!);
+        ((string)replaced["status"]!).ShouldBe("open");
+        ((string)replaced["body"]!).ShouldContain("+- A nightly job backs them up.");
+        replaced["review"]!["history"]!.AsArray().ShouldContain(h => (string)h!["proposal"]! == firstId && (string)h["status"]! == "superseded"
+            && (string)h["revision"]!["instruction"]! == "Say who backs the files up.");
+        replaced["options"]!.AsArray().Select(o => (string)o!["k"]!).ShouldBe(["A", "B", "C"]);
+
+        // The person can Accept the new one there.
+        await Send(carol, pageUrl, """{"actions":[{"q":"review-1","type":"answer","kind":"accept"}]}""");
+        ((string)(await agent.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/proposals/{revised["id"]}"))!["status"]!).ShouldBe("accepted");
+        ((string)(await carol.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}"))!["description"]!).ShouldContain("A nightly job backs them up.");
+    }
+
+    [Test]
+    public async Task Edit_on_a_review_question_shows_the_text_to_change_and_accepting_the_edited_text_is_a_deliberate_edited_accept()
+    {
+        var card = await SeedAsync();
+        using var agent = Client("agent-bot");
+        var started = await StartAsync(agent, card.Id.ToString(), new { topic = "Draft storage", decider = "carol", patch = JsonNode.Parse(RoundOne) });
+        var sessionId = (string)started["sessionId"]!;
+        var pageUrl = (string)started["pageUrl"]!;
+        var proposal = await ProposeAsync(agent, card.Id, sessionId, "midway");
+        var id = (string)proposal["id"]!;
+
+        // Edit without text: the proposed description goes to the thread to copy; nothing is decided.
+        using var carol = Client("carol");
+        await Send(carol, pageUrl, """{"actions":[{"q":"review-1","type":"answer","kind":"option","option":"C"}]}""");
+        ((string)(await agent.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/proposals/{id}"))!["status"]!).ShouldBe("proposed");
+        var page = JsonNode.Parse(await carol.GetStringAsync($"{pageUrl}/state"))!;
+        Question(page, "review-1")["thread"]!.AsArray().ShouldContain(m => ((string)m!["text"]!).Contains("- Drafts live in files.") && ((string)m["text"]!).Contains("Edit:"));
+
+        // "Other" starting with Edit: is the edited description, accepted as written.
+        var before = await RevisionCountAsync(card.Id);
+        await Send(carol, pageUrl, """{"actions":[{"q":"review-1","type":"answer","kind":"text","text":"Edit:\nBody\n\n## Requirements\n- Drafts live in Postgres.\n"}]}""");
+        var decided = (await agent.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/proposals/{id}"))!;
+        ((string)decided["status"]!).ShouldBe("accepted");
+        ((string)decided["resolutionNote"]!).ShouldBe("accepted with edits");
+        (await RevisionCountAsync(card.Id)).ShouldBe(before + 1);
+        var description = (string)(await carol.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}"))!["description"]!;
+        description.ShouldContain("Drafts live in Postgres.");
+        description.ShouldNotContain("Edit:");
+        var told = (await agent.GetFromJsonAsync<JsonArray>($"/api/cards/{card.Id}/grill/{sessionId}/pending"))!;
+        told.SelectMany(e => e!["actions"]!.AsArray()).ShouldContain(a => (string)a!["type"]! == "proposal" && (string)a["status"]! == "accepted" && (bool)a["edited"]!);
+        told.SelectMany(e => e!["actions"]!.AsArray()).ShouldNotContain(a => (string)a!["type"]! == "revise", "an Edit is not a revise");
+        var status = (await carol.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/grill/{sessionId}"))!;
+        ((string)Question(status["state"]!, "review-1")["answer"]!["option"]!).ShouldBe("C");
+
+        // Through the API, Edit (C) carries the edited text in the same answer.
+        var second = await ProposeAsync(agent, card.Id, sessionId, "requested");
+        var answered = await carol.PostAsJsonAsync($"/api/cards/{card.Id}/grill/{sessionId}/answers",
+            new { question = "review-2", option = "C", text = "Body\n\n- Edited through the API.\n" });
+        answered.StatusCode.ShouldBe(HttpStatusCode.OK, await answered.Content.ReadAsStringAsync());
+        ((string)(await agent.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/proposals/{second["id"]}"))!["status"]!).ShouldBe("accepted");
+        ((string)(await carol.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}"))!["description"]!).ShouldContain("Edited through the API.");
     }
 
     private static async Task<JsonObject> ProposeAsync(HttpClient agent, Guid cardId, string sessionId, string checkpoint)

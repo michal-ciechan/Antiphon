@@ -35,7 +35,21 @@ public static class GrillAdapterNotes
         - `draft` (send #1 when a person started the grill): draft round 1 from the card (title, description, plan, linked
           material) and patch it in.
         - `info` (from an agent page's bridge) asks for more information; `propose` asks for a card change proposal now.
+        - `revise` (`{q, proposal, instruction, by}`): the owner or decider asked you to change a pending proposal (see Finish
+          and card changes).
         - Any action type you do not know comes from a newer page: handle what you can, acknowledge it with `handled`.
+
+        ## Rounds: fewer, fuller (overrides SKILL.md's "up to three per round" on Antiphon)
+
+        People answer on a shared page, often on a phone, and each round costs them a wait for you. So:
+        - **Ask every question you can ask now in one round**: all independent frontier questions whose dependencies are
+          settled, not just three, up to **8** per round. Keep SKILL.md's order (most consequential first) and levels.
+        - **Group dependent follow-ups into the same round** with `showIf` / `skipIf` (below) instead of waiting for the answer:
+          a follow-up shown only when q2 is B goes in now with `showIf: {"q":"q2","in":["B"]}`, so a person answers the whole
+          round in one Send.
+        - **One patch per reply.** When a send needs several things from you (thread replies, a revised proposal, new
+          questions), do them all before the next send: post the revised proposal and patch in its follow-up questions in the
+          same turn.
 
         ## Branching (Antiphon fields on a question, additive)
 
@@ -57,14 +71,21 @@ public static class GrillAdapterNotes
 
         On `finish` (and at checkpoints, or on `propose`), write the design doc as SKILL.md says, then propose the card's new
         description (requirements and plan) as a whole text: `POST /api/cards/{card}/proposals`
-        `{sessionId, description, reason, checkpoint:"final"|"midway"|"checkpoint"|"requested", designDoc, final?}`.
+        `{sessionId, description, reason, checkpoint:"final"|"midway"|"checkpoint"|"requested", designDoc, final?, revises?}`.
 
         - **Review happens on the grill page.** Put everything you want reviewed before Finish on the page, not elsewhere. A
           proposal you post before Finish (midway, at a checkpoint, on request) appears there by itself as a question of kind
-          `review` (`review-1`, `review-2`, ...: the diff in the body and `preview`, options A Accept / B Reject, "Other" =
-          the description the person wants, accepted as written, and a thread). The owner's or decider's answer decides it
-          (a card revision, or rejected); you get a `proposal` action either way, and other people's answers arrive as
-          ordinary answers for you to weigh. For anything else to review (a design-doc section, a plan, a visual), patch in a
+          `review` (`review-1`, `review-2`, ...: the diff in the body and `preview`, options A Accept / B Reject / C Edit, and
+          a thread). The owner's or decider's Accept, Reject or Edit (their own edited text, an edited accept) decides it (a
+          card revision, or rejected); you get a `proposal` action either way, and other people's answers arrive as ordinary
+          answers for you to weigh.
+        - **"Other" text on a review question is an instruction to revise.** The proposal stays pending, the thread shows
+          "revision requested: ..." and you get `revise` `{q, proposal, instruction, by}`. Answer it by posting the revised
+          proposal with `revises: "<proposal id>"` (same `sessionId`): it replaces the pending one on the same review question
+          (the old one becomes `superseded`), so the person sees the new diff in place and can Accept, Reject, Edit or ask
+          again. In the same turn, patch in any follow-up questions the revision raises and reply in the thread; do not send
+          the revision and the questions in separate rounds.
+        - For anything else to review (a design-doc section, a plan, a visual), patch in a
           question with `kind: "review"`, the thing to review in `body` (or `preview: {"code","lang"}` / `{"page"}`) and
           options such as A Approve / B Change; its answers and thread reach you like any question.
         - **At Finish post the final proposal** (`checkpoint: "final"` or `final: true`, with `designDoc`). When the person who

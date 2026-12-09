@@ -223,7 +223,7 @@ function ProposalRow({ cardId, proposal }: { cardId: string; proposal: CardPropo
           {proposal.checkpoint} · by {proposal.proposedBy} · +{proposal.added}/-{proposal.removed}
           {proposal.reason ? ` · ${proposal.reason}` : ''}
         </Text>
-        <Badge size="xs" color={proposal.status === 'accepted' ? 'green' : proposal.status === 'rejected' ? 'gray' : 'blue'}>
+        <Badge size="xs" color={proposal.status === 'accepted' ? 'green' : proposal.status === 'rejected' || proposal.status === 'superseded' ? 'gray' : 'blue'}>
           {proposal.status}{proposal.revisionNumber ? ` (revision ${proposal.revisionNumber})` : ''}
         </Badge>
       </Group>

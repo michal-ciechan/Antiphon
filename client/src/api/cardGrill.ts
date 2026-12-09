@@ -69,7 +69,7 @@ export interface CardProposalDto {
   id: string
   cardId: string
   sessionId: string | null
-  status: 'proposed' | 'accepted' | 'rejected'
+  status: 'proposed' | 'accepted' | 'rejected' | 'superseded'
   checkpoint: string
   proposedTitle: string | null
   baseDescription: string

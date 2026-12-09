@@ -114,13 +114,34 @@ puts up; see Card updates).
 - **Review on the grill page.** A proposal that is not applied at once (midway, at a checkpoint, on request, or a final one
   not auto-accepted) is added to the grill's state as a question of kind `review` (`review-1`, `review-2`, ...) with
   `review: {proposal, target: "card-description", status}`: the diff in its body and in `preview: {code, lang: "diff"}`,
-  options A Accept / B Reject, "Other" text = accept with that text as the description, and a thread to discuss it. People
-  answer it in the page's usual Send flow. The owner's or decider's answer (or settlement) decides the proposal (accept as
-  is, accept edited, or reject) once the send is stored; anyone else's answer is recorded as an opinion and reaches the
-  agent like any answer, and does not settle the question. Whichever way it is decided (the page or the card's Grill tab,
-  which keeps the history and can still decide), the review question becomes `answered` with the outcome. Anything else
-  an agent wants reviewed before Finish (a design-doc section, a plan) it patches in as its own `kind: "review"` question;
-  the adapter notes say so.
+  options A Accept / B Reject / C Edit, and a thread to discuss it. People answer it in the page's usual Send flow. The
+  owner's or decider's answer (or settlement) decides the proposal once the send is stored: A accepts it as is, B rejects
+  it, and Edit is a deliberate edited accept (as on the Grill tab). Anyone else's answer is recorded as an opinion and
+  reaches the agent like any answer, and does not settle the question. Whichever way it is decided (the page or the card's
+  Grill tab, which keeps the history and can still decide), the review question becomes `answered` with the outcome.
+  Anything else an agent wants reviewed before Finish (a design-doc section, a plan) it patches in as its own
+  `kind: "review"` question; the adapter notes say so.
+- **"Other" text is a revise instruction** (#182 follow-up, owner request 2026-12-09: "revise it like this should be the
+  instruction and indeed revised proposal should come back"). The owner's or decider's free text on a review question is
+  not the new description: the proposal stays pending, the question's thread shows "revision requested: <text>" (by them),
+  `review.revision` holds `{instruction, by, at}`, and the agent gets a `revise` action `{q, proposal, instruction, by}`.
+  The agent answers with `POST /api/cards/{card}/proposals` `{sessionId, revises: "<proposal id>", description, ...}` (or
+  without `revises`, the grill's pending proposal with an outstanding revision request is the one revised). The revised
+  proposal replaces the pending one **on the same review question**: the old one becomes `superseded` (`resolutionNote`
+  "superseded by the revised proposal <id>", still listed on the Grill tab), the question shows the new diff, is `open`
+  again with `updated: true`, and `review.history` keeps `{proposal, status: "superseded", revision}`; the person can
+  Accept, Reject, Edit or ask again. The page does not show a person's own revise text (or an answer to a superseded
+  proposal, given before `review.since`) as their answer.
+- **Edit.** The pinned page sends an option or a text, never both, and is served unmodified, so Edit works without an
+  editor on the page: picking C alone puts the whole proposed description in the question's thread to copy; an "Other"
+  answer starting with `Edit:` is the edited description (everything after `Edit:`), accepted as written
+  (`resolutionNote` "accepted with edits", the agent's `proposal` action has `edited: true`, the question's answer is C).
+  Through the API (`POST .../grill/{session}/answers` `{question, option: "C", text}`), C carries the edited text in one
+  answer. The card's Grill tab keeps its own editor.
+- **Fewer rounds.** The adapter notes tell agents to ask every question that can be asked now in one round (all
+  independent frontier questions, up to 8, overriding upstream SKILL.md's "up to three per round" for Antiphon grills),
+  to group dependent follow-ups in the same round with `showIf`/`skipIf` so a person answers the whole round in one Send,
+  and to answer a `revise` with the revised proposal and any follow-up questions in the same turn.
 
 ### Agent UI surface
 
@@ -158,7 +179,9 @@ scripts/antiphon card grill patch  CARD-0042 --session <id> --file patch.json
 `GET /api/card-grill/skill` serves the adapter notes (`GrillAdapterNotes`: the command mapping, `by`/`recorded`, the
 Antiphon actions `draft`, `settle`, `question-added`, `option-added`, `info`, `propose`, `checkpoint`, `proposal`, branching
 fields, publishing the visual, proposals; and, since the #182 follow-up: put everything to review before Finish on the grill
-page as `kind: "review"` questions, and at Finish post the final proposal, which auto-applies when allowed) followed by
+page as `kind: "review"` questions, and at Finish post the final proposal, which auto-applies when allowed; since
+2026-12-09: the `revise` action, answered with a revised proposal (`revises`) plus its follow-up questions in the same turn,
+and fuller rounds: every independent question that can be asked now, up to 8, overriding SKILL.md's three) followed by
 upstream's SKILL.md and visual brief, unmodified.
 
 ## Stay in sync with upstream
@@ -214,8 +237,10 @@ stay on one version.
 
 - A final proposal that was already pending when Finish is pressed is not auto-accepted; Finish only applies proposals
   posted after it (the agent posts the final one in reply to `finish`).
-- A review answer of "Other" text is taken as the whole new description; there is no separate "request changes" option on
-  the page (the thread asks the agent to revise).
+- Edit has no in-page editor (the pinned page is served unmodified): the text to change is posted in the thread and the
+  edited text comes back as an `Edit:` answer. An in-page editor needs an upstream page change (offered upstream) or an
+  Antiphon-side page script.
+- The 8-per-round cap is guidance in the adapter notes; the patch route does not enforce it.
 
 - Messaging channels for the inbox items (needs #183's login-to-channel identity router).
 - The agent-drafted adapter change as a pull request (#174's re-merge flow is for layer bundles; for this source the watcher's
