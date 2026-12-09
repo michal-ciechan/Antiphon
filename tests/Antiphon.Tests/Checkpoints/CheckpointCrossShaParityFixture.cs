@@ -201,6 +201,18 @@ internal static class ParityComparator
         return mismatches;
     }
 
+    /// <summary>
+    /// G-1 for the seed: A's own build and probe captures name pinned commit A, clean and stable, before A's
+    /// output is used as the warm root's seed.
+    /// </summary>
+    public static IReadOnlyList<ParityMismatch> SeedSource(ParityLeg seed, string pinnedCommit)
+    {
+        var mismatches = new List<ParityMismatch>();
+        if (seed.Lineage != "seed" || seed.ExpectedCommit != pinnedCommit)
+            mismatches.Add(new(C2378Guard.SourceBinding, $"{seed.Role} lineage={seed.Lineage} expected={seed.ExpectedCommit} pinned={pinnedCommit}"));
+        return mismatches;
+    }
+
     /// <summary>G-8: <c>equal</c> only when the comparison found nothing; any mismatch holds adoption.</summary>
     public static string Classify(IReadOnlyList<ParityMismatch> mismatches) =>
         mismatches.Count == 0 ? C2378Status.Equal : C2378Status.Held;
@@ -628,21 +640,43 @@ internal sealed class CheckpointCrossShaParityFixture
 
     // ---- restore audit -----------------------------------------------------------------------------
 
-    /// <summary>Intermediate audit: project keys, frameworks and resolved libraries of both project.assets.json
-    /// graphs, with only the owned physical prefixes normalised. Recorded, not a parity guard.</summary>
-    public Dictionary<string, object?> RestoreAudit()
+    public static readonly string[] AuditedProjects = ["Parity.App", "Parity.Lib"];
+
+    public static string AssetsPath(string root, string project) => Path.Combine(root, "obj", project, "project.assets.json");
+
+    /// <summary>Intermediate audit of both project.assets.json graphs, warm root against the fresh oracle, with
+    /// only the owned physical prefixes normalised. The comparison is recorded, not a parity guard; a missing
+    /// input makes the audit incomplete, and an incomplete audit never credits the receipt.</summary>
+    public RestoreAuditResult RestoreAudit() => RestoreAudit(CandidateRoot, OracleRoot);
+
+    public RestoreAuditResult RestoreAudit(string candidateRoot, string oracleRoot)
     {
-        var audit = new Dictionary<string, object?>(StringComparer.Ordinal);
-        foreach (var project in new[] { "Parity.App", "Parity.Lib" })
+        var projects = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var missing = new List<string>();
+        foreach (var project in AuditedProjects)
         {
-            var warm = Path.Combine(CandidateRoot, "obj", project, "project.assets.json");
-            var fresh = Path.Combine(OracleRoot, "obj", project, "project.assets.json");
-            if (!File.Exists(warm) || !File.Exists(fresh)) { audit[project] = "missing"; continue; }
-            var w = Normalise(File.ReadAllText(warm), CandidateRoot);
-            var f = Normalise(File.ReadAllText(fresh), OracleRoot);
-            audit[project] = JsonNode.DeepEquals(w, f) ? "equal" : "differs";
+            var warm = AssetsPath(candidateRoot, project);
+            var fresh = AssetsPath(oracleRoot, project);
+            foreach (var input in new[] { warm, fresh })
+                if (!File.Exists(input))
+                    missing.Add(Path.GetRelativePath(Scratch, input).Replace('\\', '/'));
+            projects[project] = File.Exists(warm) && File.Exists(fresh)
+                ? CompareAssets(File.ReadAllText(warm), candidateRoot, File.ReadAllText(fresh), oracleRoot)
+                : "missing";
         }
-        return audit;
+        return new RestoreAuditResult(missing.Count == 0, projects, missing);
+    }
+
+    /// <summary>"equal" or "differs: k1,k2" (the differing top-level sections) after owned-prefix normalisation.</summary>
+    public string CompareAssets(string warmText, string warmRoot, string freshText, string freshRoot)
+    {
+        var w = Normalise(warmText, warmRoot) as JsonObject;
+        var f = Normalise(freshText, freshRoot) as JsonObject;
+        if (w is null || f is null)
+            return "differs: unparsed";
+        var keys = w.Select(p => p.Key).Union(f.Select(p => p.Key), StringComparer.Ordinal).Order(StringComparer.Ordinal)
+            .Where(k => !JsonNode.DeepEquals(w[k], f[k])).ToArray();
+        return keys.Length == 0 ? "equal" : "differs: " + string.Join(",", keys);
 
         JsonNode? Normalise(string text, string root)
         {
@@ -678,3 +712,6 @@ internal sealed class CheckpointCrossShaParityFixture
         }
     }
 }
+
+/// <summary>The restore audit: per-project verdicts and every missing input (relative to the scratch).</summary>
+internal sealed record RestoreAuditResult(bool Complete, IReadOnlyDictionary<string, string> Projects, IReadOnlyList<string> Missing);

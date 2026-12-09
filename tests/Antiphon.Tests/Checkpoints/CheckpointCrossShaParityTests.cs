@@ -79,6 +79,11 @@ public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
         var seedA = Leg(fixture, "seed-A", CheckpointCrossShaParityFixture.CommitA, "seed", fixture.CandidateRoot, seedIdentity,
             emptyBefore: true, seedObserved: false, token);
         fixture.MeasureDisk("after-A");
+        // A's own captures, retained, and verified against pinned commit A before its output seeds the warm root.
+        record["seedSource"] = Captures(seedA);
+        var seedSource = ParityComparator.SeedSource(seedA, CheckpointCrossShaParityFixture.CommitA);
+        seedSource.ShouldBeEmpty("seed-source: A's build and probe captures must name pinned commit A, clean and stable: "
+            + string.Join("; ", seedSource));
 
         // Same physical checkout moves to B. The warm root must still hold A's graph before B builds into it.
         fixture.CheckoutB();
@@ -134,8 +139,9 @@ public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
         };
         var stale = ParityComparator.Evaluate(seedA, aAsB, freshB, verdict);
         record["staleControl"] = stale.Describe();
-        stale.Guards.ToArray().ShouldBe(new[] { C2378Guard.CaseOutcome, C2378Guard.RuntimeBytes, C2378Guard.RuntimePaths },
-            "stale-binding: a verified B stamp over A's executed result and bytes must be rejected: " + stale.Describe());
+        // The rejection itself is decided here; its exact guard list is checked after the isolated controls, so a
+        // single disabled guard (PC-4, PC-5, PC-6) is reported by its own isolated assertion, not by this aggregate.
+        stale.Guards.ShouldNotBeEmpty("stale-binding: a verified B stamp over A's executed result and bytes must be rejected: " + stale.Describe());
         stale.Status.ShouldBe(C2378Status.Held, "parity-status: a rejected comparison must hold adoption: " + stale.Describe());
 
         // G-9 calibration: A and fresh B are different executables at all.
@@ -159,6 +165,21 @@ public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
 
         // R-2: isolated one-field controls, each from the valid pair, each rejected by exactly its own guard.
         var good0 = knownGood.Cases.Single();
+        // Seed A: a dirty, unknown or changed capture of A's own build or probe refuses before A seeds anything.
+        var seedVariants = new (string Name, ParityLeg Leg)[]
+        {
+            ("dirty", seedA with { BuildEnd = seedA.BuildEnd with { DirtyFiles = 1 } }),
+            ("unknown", seedA with { ProbeStart = SourceObservation.Unknown("c2378-control") }),
+            ("changed", seedA with { ProbeEnd = seedA.ProbeEnd with { Commit = CheckpointCrossShaParityFixture.CommitB, Fingerprint = freshB.ProbeEnd.Fingerprint } }),
+        };
+        foreach (var (name, variant) in seedVariants)
+        {
+            ParityComparator.SeedSource(variant, CheckpointCrossShaParityFixture.CommitA).Select(m => m.Guard).Distinct().ToArray()
+                .ShouldBe(new[] { C2378Guard.SourceBinding }, "seed-source: a " + name + " A capture must refuse the seed");
+            Control(C2378Guard.SourceBinding, knownGood, seed: variant);
+            ParityComparator.Calibrate(variant, freshB).Select(m => m.Guard).Distinct().ToArray().ShouldBe(new[] { C2378Guard.DistinctFixtureBytes },
+                "calibration-source: a " + name + " A capture must fail calibration, not only its declared commit");
+        }
         Control(C2378Guard.SourceBinding, knownGood with
         {
             BuildStart = seedA.BuildStart, BuildEnd = seedA.BuildEnd, ProbeStart = seedA.ProbeStart, ProbeEnd = seedA.ProbeEnd,
@@ -182,19 +203,43 @@ public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
         });
         Control(C2378Guard.LoadedAssemblyOrigin, knownGood with { Cases = [good0 with { LibPath = freshB.Cases.Single().LibPath }] });
 
+        // R-1 aggregate, after every isolated control has reached its own assertion.
+        stale.Guards.ToArray().ShouldBe(new[] { C2378Guard.CaseOutcome, C2378Guard.RuntimeBytes, C2378Guard.RuntimePaths },
+            "stale-binding-guards: the stale pair must be rejected by exactly the result and byte guards: " + stale.Describe());
+
+        // Restore audit: both projects' warm and fresh inputs are required before anything is credited; owned
+        // root prefixes are the only normalisation, so a config file or project-reference difference survives.
+        var audit = fixture.RestoreAudit();
+        record["restoreAudit"] = audit;
+        audit.Missing.ShouldBeEmpty("restore-audit-inputs: every project.assets.json input must exist");
+        audit.Complete.ShouldBeTrue("restore-audit-inputs");
+        fixture.RestoreAudit(fixture.CandidateRoot, Path.Combine(fixture.Scratch, "c2378-absent-oracle")).Complete
+            .ShouldBeFalse("restore-audit-inputs: a missing oracle input must leave the audit incomplete");
+        var freshApp = File.ReadAllText(CheckpointCrossShaParityFixture.AssetsPath(fixture.OracleRoot, "Parity.App"));
+        fixture.CompareAssets(MoveRoot(freshApp, fixture.OracleRoot, fixture.CandidateRoot), fixture.CandidateRoot, freshApp, fixture.OracleRoot)
+            .ShouldBe("equal", "restore-audit-prefix: the same graph under the other owned root must normalise equal");
+        fixture.CompareAssets(EditAssets(freshApp, n => n["project"]!["restore"]!["configFilePaths"]!.AsArray()
+                .Add(Path.Combine(fixture.Repo, "Other", "NuGet.Config"))), fixture.OracleRoot, freshApp, fixture.OracleRoot)
+            .ShouldStartWith("differs", "restore-audit-config: a different config file must not normalise away");
+        fixture.CompareAssets(EditAssets(freshApp, n =>
+            {
+                foreach (var (_, framework) in n["project"]!["restore"]!["frameworks"]!.AsObject())
+                    framework!["projectReferences"] = new System.Text.Json.Nodes.JsonObject();
+            }), fixture.OracleRoot, freshApp, fixture.OracleRoot)
+            .ShouldStartWith("differs", "restore-audit-references: a dropped project reference must not normalise away");
+
         // V-2: the real warm pair, through the same verdict. Invalid observations fail the witness; a real
         // byte or result difference is reported as held with its diff.
         var real = ParityComparator.Evaluate(seedA, warmB, freshB, verdict);
         record["parity"] = real.Status;
         record["mismatches"] = real.Mismatches.Select(m => m.ToString()).ToArray();
-        record["restoreAudit"] = fixture.RestoreAudit();
         real.Guards.Intersect(InvalidWitnessGuards).ShouldBeEmpty("witness-validity: " + real.Describe());
         real.Status.ShouldBeOneOf(new[] { C2378Status.Equal, C2378Status.Held }, "parity-status");
         Console.WriteLine("C2378 real warm pair: " + real.Describe());
 
-        void Control(string guard, ParityLeg candidate, ParityLeg? reference = null)
+        void Control(string guard, ParityLeg candidate, ParityLeg? reference = null, ParityLeg? seed = null)
         {
-            var comparison = ParityComparator.Evaluate(seedA, candidate, reference ?? freshB, verdict);
+            var comparison = ParityComparator.Evaluate(seed ?? seedA, candidate, reference ?? freshB, verdict);
             comparison.Guards.ToArray().ShouldBe(new[] { guard }, guard + ": the isolated control must be rejected by exactly this guard: " + comparison.Describe());
         }
     }
@@ -222,6 +267,34 @@ public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
             BuildExit = build.Exit, ProbeExit = probe.Exit, RuntimeDirectory = runtimeDirectory,
             Cases = cases, MalformedCaseLines = malformed, Runtime = runtime, AsBuilt = asBuilt, PostHost = postHost,
         };
+    }
+
+    private static Dictionary<string, SourceObservation> Captures(ParityLeg leg) => new(StringComparer.Ordinal)
+    {
+        ["buildStart"] = leg.BuildStart, ["buildEnd"] = leg.BuildEnd, ["probeStart"] = leg.ProbeStart, ["probeEnd"] = leg.ProbeEnd,
+    };
+
+    private static string EditAssets(string text, Action<System.Text.Json.Nodes.JsonNode> edit)
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse(text)!;
+        edit(node);
+        return node.ToJsonString();
+    }
+
+    // Re-roots every string and property name that starts with one owned root under another (JSON-level, so
+    // Windows separators need no escaping).
+    private static string MoveRoot(string text, string from, string to)
+    {
+        System.Text.Json.Nodes.JsonNode? Walk(System.Text.Json.Nodes.JsonNode? node) => node switch
+        {
+            System.Text.Json.Nodes.JsonObject o => new System.Text.Json.Nodes.JsonObject(o.Select(p =>
+                KeyValuePair.Create(Move(p.Key), Walk(p.Value)))),
+            System.Text.Json.Nodes.JsonArray a => new System.Text.Json.Nodes.JsonArray(a.Select(Walk).ToArray()),
+            System.Text.Json.Nodes.JsonValue v when v.TryGetValue<string>(out var s) => System.Text.Json.Nodes.JsonValue.Create(Move(s)),
+            _ => node?.DeepClone(),
+        };
+        string Move(string s) => s.StartsWith(from, StringComparison.Ordinal) ? to + s[from.Length..] : s;
+        return Walk(System.Text.Json.Nodes.JsonNode.Parse(text))!.ToJsonString();
     }
 
     private static IReadOnlyList<ParityFile> Replace(IReadOnlyList<ParityFile> files, string path, string digest) =>
