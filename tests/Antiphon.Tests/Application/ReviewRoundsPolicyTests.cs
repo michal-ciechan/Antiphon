@@ -199,6 +199,9 @@ public sealed class ReviewRoundsPolicyTests
             "Every fix has a red-first witness",
         })
             section.ShouldContain(rule, Case.Sensitive, $"review-rounds keeps: {rule}");
+        section.ShouldContain("409", Case.Sensitive);
+        section.ShouldContain("review_round_limit", Case.Sensitive);
+        section.ShouldContain("operator-decision: review-round-limit", Case.Sensitive);
 
         Collapse(Read("AGENTS.md")).ShouldContain("Review rounds: at most three per subject; round 1 full, rounds 2 and 3 only the diff from the previous reviewed SHA (round 3 blockers only)");
         var orchestrator = Collapse(Read(".claude", "skills", "antiphon-orchestrator", "SKILL.md"));
