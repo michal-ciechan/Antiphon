@@ -1,8 +1,11 @@
+using System.Security.Cryptography;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Tests.AgentTui;
 using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
@@ -49,12 +52,62 @@ public class ApiKeyEnvResolverTests
         var sut = NewResolver(db);
         var project = await AddProjectAsync(db);
         var name = NewName();
-        await AddKeyAsync(db, projectId: null, value: "sk-global", name: name);
-        await AddKeyAsync(db, projectId: project.Id, value: "sk-project", name: name);
+        var projectIdentity = AgentTuiConversionEvidence.Identity("resolver-project");
+        await AddKeyAsync(db, projectId: null, value: AgentTuiConversionEvidence.Identity("resolver-global"), name: name);
+        await AddKeyAsync(db, projectId: project.Id, value: projectIdentity, name: name);
 
         var resolved = await sut.ResolveAsync(Env(("K", $"{{{{key:{name}}}}}")), project.Id, "test", Ct);
 
-        resolved["K"].ShouldBe("sk-project");
+        string.Equals(resolved["K"], projectIdentity, StringComparison.Ordinal)
+            .ShouldBeTrue("ordinary reference did not select the project credential");
+    }
+
+    [Test]
+    public async Task qualified_and_ordinary_tokens_keep_distinct_values_and_redaction_inputs()
+    {
+        var db = new InMemoryApiKeyEnvironmentReader();
+        var project = await AddProjectAsync(db);
+        var name = NewName();
+        var globalIdentity = AgentTuiConversionEvidence.Identity("resolver-global");
+        var projectIdentity = AgentTuiConversionEvidence.Identity("resolver-project");
+        await AddKeyAsync(db, null, globalIdentity, name);
+        await AddKeyAsync(db, project.Id, projectIdentity, name);
+        var ordinary = $"{{{{key:{name}}}}}";
+        var qualified = $"{{{{key:global:{name}}}}}";
+        var env = AgentLaunchEnv.Validate(Env(("ORDINARY_KEY", ordinary), ("GLOBAL_KEY", qualified),
+            ("MIXED", $"{ordinary}/{qualified}"), ("REPEAT_GLOBAL", qualified)));
+
+        var result = await NewResolver(db).ResolveWithSecretValuesAsync(env, project.Id, "mixed scope", Ct);
+
+        string.Equals(result.Environment["ORDINARY_KEY"], projectIdentity, StringComparison.Ordinal)
+            .ShouldBeTrue("ordinary slot did not resolve the project credential");
+        string.Equals(result.Environment["GLOBAL_KEY"], globalIdentity, StringComparison.Ordinal)
+            .ShouldBeTrue("qualified slot did not resolve the global credential");
+        string.Equals(result.Environment["MIXED"], $"{projectIdentity}/{globalIdentity}", StringComparison.Ordinal)
+            .ShouldBeTrue("mixed slot did not preserve the independent scope of each reference");
+        string.Equals(result.Environment["REPEAT_GLOBAL"], globalIdentity, StringComparison.Ordinal)
+            .ShouldBeTrue("repeated qualified slot did not resolve the global credential");
+        (result.SecretValues.Count == 2
+            && result.SecretValues.ToHashSet(StringComparer.Ordinal).SetEquals([projectIdentity, globalIdentity]))
+            .ShouldBeTrue("probe redaction inputs did not contain both distinct resolved credentials");
+    }
+
+    [Test]
+    public async Task qualified_token_with_only_a_project_row_fails_safely()
+    {
+        var db = new InMemoryApiKeyEnvironmentReader();
+        var project = await AddProjectAsync(db);
+        var name = await AddKeyAsync(db, project.Id, AgentTuiConversionEvidence.Identity("resolver-project"));
+        var ciphertext = db.ApiKeys.Snapshot().Single().Ciphertext;
+
+        var ex = await CaptureAsync<ConflictException>(() => NewResolver(db).ResolveAsync(
+            Env(("K", $"{{{{key:global:{name}}}}}")), project.Id, "qualified scope", Ct));
+
+        ex.Code.ShouldBe("api_key_not_found");
+        ex.Message.Contains("searched the global scope", StringComparison.Ordinal)
+            .ShouldBeTrue("qualified lookup did not report its global search scope");
+        AgentTuiConversionEvidence.ContainsCredential(ex.ToString(), ciphertext)
+            .ShouldBeFalse("qualified lookup error contained protected material");
     }
 
     [Test]
@@ -184,11 +237,15 @@ public class ApiKeyEnvResolverTests
         var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
 
-        var ex = await Should.ThrowAsync<ConflictException>(
-            sut.ResolveAsync(Env(("BROKEN", "{{key:has space}}")), null, "test", Ct));
-
-        ex.Code.ShouldBe("api_key_placeholder_malformed");
-        ex.Message.ShouldContain("BROKEN");
+        foreach (var token in new[] { "{{key:has space}}", "{{key:global:has space}}" })
+        {
+            var env = Env(("BROKEN", token + AgentTuiConversionEvidence.Identity("resolver-global")));
+            var ex = await CaptureAsync<ConflictException>(() => sut.ResolveAsync(env, null, "test", Ct));
+            ex.Code.ShouldBe("api_key_placeholder_malformed");
+            ex.Message.Contains("BROKEN", StringComparison.Ordinal).ShouldBeTrue("malformed error lost the variable name");
+            AgentTuiConversionEvidence.ContainsCredential(ex.ToString())
+                .ShouldBeFalse("malformed token error contained protected material");
+        }
     }
 
     [Test]
@@ -196,14 +253,27 @@ public class ApiKeyEnvResolverTests
     {
         var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
-        var name = await AddKeyAsync(db, null, "sk-should-never-reach-argv");
-        var spec = NewSpec(args: ["--header", $"Bearer {{{{key:{name}}}}}"]);
+        var name = await AddKeyAsync(db, null, AgentTuiConversionEvidence.Identity("resolver-global"));
+        var qualified = $"{{{{key:global:{name}}}}}";
+        foreach (var token in new[] { $"{{{{key:{name}}}}}", qualified })
+        {
+            var spec = NewSpec(args: ["--header", $"Bearer {token}"]);
+            var ex = await CaptureAsync<InvalidOperationException>(
+                () => sut.ResolveSpecAsync(spec, projectId: null, "agent 'x'", Ct));
+            ex.Message.Contains("environment VALUES only", StringComparison.Ordinal)
+                .ShouldBeTrue("argument refusal did not explain permitted placement");
+            AgentTuiConversionEvidence.ContainsCredential(ex.ToString())
+                .ShouldBeFalse("argument refusal contained protected material");
+        }
 
-        var ex = await Should.ThrowAsync<InvalidOperationException>(
-            sut.ResolveSpecAsync(spec, projectId: null, "agent 'x'", Ct));
-
-        ex.Message.ShouldContain("environment VALUES only");
-        ex.Message.ShouldNotContain("sk-should-never-reach-argv");
+        var unresolved = NewSpec(env: Env(("UNRESOLVED", qualified)));
+        var tripwireError = await CaptureAsync<InvalidOperationException>(() =>
+        {
+            ApiKeyPlaceholder.EnsureResolved(unresolved, null);
+            return Task.CompletedTask;
+        });
+        tripwireError.Message.Contains("UNRESOLVED", StringComparison.Ordinal)
+            .ShouldBeTrue("final environment refusal lost the variable name");
     }
 
     [Test]
@@ -240,23 +310,26 @@ public class ApiKeyEnvResolverTests
     {
         var db = new InMemoryApiKeyEnvironmentReader();
         var name = NewName();
-        // Ciphertext this protector cannot read: written under a different row id.
+        var ciphertext = new FakeApiKeyProtector().Protect(Guid.NewGuid(), AgentTuiConversionEvidence.Identity("unreadable"));
         db.ApiKeys.Insert(new ApiKey
         {
             Id = Guid.NewGuid(),
             Name = name,
-            Ciphertext = $"{Guid.NewGuid():N}:c2stbm90LW1pbmU=",
+            Ciphertext = ciphertext,
             ProtectionVersion = "v1",
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
         });
 
-        var ex = await Should.ThrowAsync<ServiceUnavailableException>(
-            NewResolver(db).ResolveAsync(Env(("K", $"{{{{key:{name}}}}}")), null, "agent 'x'", Ct));
+        var ex = await CaptureAsync<ServiceUnavailableException>(
+            () => new ApiKeyEnvResolver(db, new UnreadableKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance)
+                .ResolveAsync(Env(("K", $"{{{{key:{name}}}}}")), null, "agent 'x'", Ct));
 
         ex.StatusCode.ShouldBe(503);
         ex.Code.ShouldBe("api_key_protection_unavailable");
-        ex.Message.ShouldContain(name);
+        ex.Message.Contains(name, StringComparison.Ordinal).ShouldBeTrue("key protection error lost the key name");
+        AgentTuiConversionEvidence.ContainsCredential(ex.ToString(), ciphertext)
+            .ShouldBeFalse("key protection exception chain contained protected material");
     }
 
     [Test]
@@ -280,6 +353,23 @@ public class ApiKeyEnvResolverTests
 
     private static ApiKeyEnvResolver NewResolver(InMemoryApiKeyEnvironmentReader db) =>
         new(db, new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
+
+    private static async Task<T> CaptureAsync<T>(Func<Task> operation) where T : Exception
+    {
+        Exception? exception = null;
+        try { await operation(); }
+        catch (Exception caught) { exception = caught; }
+        (exception is T).ShouldBeTrue($"expected a value-free {typeof(T).Name} refusal");
+        return (T)exception!;
+    }
+
+    private sealed class UnreadableKeyProtector : IApiKeyProtector
+    {
+        public string Protect(Guid keyId, string plaintext) => throw new NotSupportedException();
+
+        public string Unprotect(Guid keyId, string protectedValue) =>
+            throw new CryptographicException(AgentTuiConversionEvidence.Identity("unreadable"));
+    }
 
     private static IReadOnlyDictionary<string, string> Env(params (string Name, string Value)[] pairs) =>
         pairs.ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);

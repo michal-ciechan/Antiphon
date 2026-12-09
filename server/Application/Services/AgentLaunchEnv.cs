@@ -106,7 +106,7 @@ public static class AgentLaunchEnv
                 throw new ValidationException(
                     field,
                     $"Environment variable '{name}' contains a malformed API key placeholder. The "
-                    + "form is {{key:NAME}}, where NAME may contain only letters, digits, '_', '.' "
+                    + $"allowed forms are {ApiKeyPlaceholder.Syntax}, where NAME may contain only letters, digits, '_', '.' "
                     + "and '-'.");
             }
 
