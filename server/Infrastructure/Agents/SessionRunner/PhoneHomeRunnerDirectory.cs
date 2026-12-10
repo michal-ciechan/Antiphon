@@ -41,6 +41,7 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
     private readonly IRunnerEligibilityObserver? _observer;
     private readonly IAgentKindIntegrations _kindIntegrations;
     private readonly bool _desktopRunnerOff;
+    private readonly HostStatsCache? _hostStats;
     private int _desktopRunnerOffLogged;
     public DateTimeOffset CodexCliEvidenceNow => _clock.GetUtcNow();
 
@@ -59,7 +60,7 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
         bool desktopRunnerOff = false,
         HostStatsCache? hostStats = null)
     {
-        _ = hostStats;
+        _hostStats = hostStats;
         _desktopRunnerOff = desktopRunnerOff;
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _observer = observer;
@@ -467,7 +468,8 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
                 ticket.Capacity, ticket.Platform, ticket.Capabilities, slot.Entry.MaxCapacity,
                 RecordHeartbeatCapacityChangeAsync, ObserveCodexCli, ticket.EventWindow, ObserveRepositoryMaintenance,
                 closeLogger: _logger,
-                heartbeatDeadline: deadline);
+                heartbeatDeadline: deadline,
+                hostStatsObserved: _hostStats is null ? null : ObserveHeartbeatHostStats);
             slot.Live = connection;
             slot.LeaseUntil = _clock.GetUtcNow().AddSeconds(_settings.LeaseSeconds);
             slot.Reconnects++;
@@ -1129,6 +1131,17 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
             if (slot.CodexCli?.CodexCliVersionCheckedAtUtc is { } previous && completed < previous) return;
             slot.CodexCli = sample;
         }
+    }
+
+    internal void ObserveHeartbeatHostStats(PhoneHomeLiveConnection connection, RunnerHostStatsDto sample)
+    {
+        if (sample.At is null || sample.Current is null)
+            return;
+        var cache = _hostStats;
+        if (cache is null)
+            return;
+        TryApplyHostPollResult(connection.RunnerId, connection.Epoch,
+            () => cache.Record(connection.RunnerId, sample));
     }
 
     private void ObserveRepositoryMaintenance(PhoneHomeLiveConnection connection, RunnerRepositoryMaintenanceStatus sample)

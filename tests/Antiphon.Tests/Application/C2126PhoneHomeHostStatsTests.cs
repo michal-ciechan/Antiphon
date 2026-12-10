@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
@@ -38,6 +39,48 @@ public sealed class C2126PhoneHomeHostStatsTests
         pressure.Read("server2")!.Hold.ShouldBeTrue();
         socket.Sent.ShouldNotContain(frame => frame.Operation == PhoneHomeOperation.HostStats);
     }
+
+    [Test]
+    public async Task epoch_mismatch_heartbeat_records_nothing()
+    {
+        var world = Open();
+        var cache = world.Cache;
+        var boot = Guid.NewGuid();
+        var store = Guid.NewGuid();
+        var first = world.Directory.Register(Registration(boot, store));
+        var superseded = await world.Directory.AcceptConnectAsync(
+            "server2", first.Ticket, new PhoneHomeTestWebSocket());
+        var second = world.Directory.Register(Registration(boot, store));
+        await using var live = await world.Directory.AcceptConnectAsync(
+            "server2", second.Ticket, new PhoneHomeTestWebSocket());
+        world.Directory.ObserveHeartbeatHostStats(superseded, DiskSample(Frozen));
+        cache.Latest("server2").ShouldBeNull();
+    }
+
+    [Test]
+    public async Task null_at_heartbeat_does_not_hold()
+    {
+        var world = Open();
+        var pressure = world.Pressure;
+        var cache = world.Cache;
+        await using var connection = await world.ConnectAsync();
+        var socket = world.Socket;
+        var loop = connection.ReceiveLoopAsync(CancellationToken.None);
+        socket.Enqueue(Heartbeat(connection.Epoch, DiskSample(null)));
+        socket.CompleteIncoming();
+        await loop;
+
+        cache.Latest("server2").ShouldBeNull();
+        pressure.Read("server2").ShouldBeNull();
+        var row = cache.Project([Catalogue(world.Clock.GetUtcNow())]).Single();
+        row.State.ShouldBe("offline");
+    }
+
+    private static PhoneHomeRegistrationRequest Registration(Guid boot, Guid store) =>
+        new(PhoneHomeProtocol.Version, "server2", boot, store, "linux", 1, null);
+
+    private static SessionRunnerCatalogueEntryDto Catalogue(DateTimeOffset now) =>
+        new("server2", "server2", "linux", now, true, true, null, 10, 0, "sessions", now, false, []);
 
     private static PhoneHomeFrame Heartbeat(long epoch, RunnerHostStatsDto sample)
     {

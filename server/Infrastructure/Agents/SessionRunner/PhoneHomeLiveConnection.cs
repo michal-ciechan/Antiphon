@@ -80,11 +80,13 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
         PhoneHomeEventWindowOptions? eventWindow = null,
         Action<PhoneHomeLiveConnection, RunnerRepositoryMaintenanceStatus>? repositoryMaintenanceObserved = null,
         ILogger? closeLogger = null,
-        TimeSpan? heartbeatDeadline = null)
+        TimeSpan? heartbeatDeadline = null,
+        Action<PhoneHomeLiveConnection, RunnerHostStatsDto>? hostStatsObserved = null)
     {
         eventWindow?.Validate();
         EventWindow = eventWindow;
         HeartbeatDeadline = heartbeatDeadline;
+        _hostStatsObserved = hostStatsObserved;
         RunnerId = runnerId;
         RunnerStoreId = runnerStoreId;
         ProcessBootId = processBootId;
@@ -128,6 +130,7 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
     internal PhoneHomePtyReads PtyReads { get; } = new();
     private readonly Action<PhoneHomeLiveConnection, RunnerCodexCliVersionDto>? _codexCliObserved;
     private readonly Action<PhoneHomeLiveConnection, RunnerRepositoryMaintenanceStatus>? _repositoryMaintenanceObserved;
+    private readonly Action<PhoneHomeLiveConnection, RunnerHostStatsDto>? _hostStatsObserved;
     public TimeProvider Clock { get; }
 
     /// <summary>CARD-2398. Positive values arm the server watchdog and the heartbeat ack.</summary>
@@ -645,6 +648,8 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
                     if (reported?.CodexCli is { } cli) _codexCliObserved?.Invoke(this, cli);
                     if (reported?.RepositoryMaintenance is { } maintenance)
                         _repositoryMaintenanceObserved?.Invoke(this, maintenance);
+                    if (reported?.HostStats is { } stats)
+                        _hostStatsObserved?.Invoke(this, stats);
                     if (reported is { Capacity: >= 1 } && reported.Capacity <= _maxCapacity
                         && reported.Capacity != Capacity)
                     {
