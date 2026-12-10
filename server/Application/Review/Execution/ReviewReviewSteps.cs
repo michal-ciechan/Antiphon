@@ -957,7 +957,9 @@ public static class ReviewReviewSteps
             new AbfQuestion(WorthName(c.Cid), "noul", $"Assuming the facts hold, is {c.Cid} worth raising?", []),
         }).ToList();
         var templateSelections = new List<ReviewFindingContext>();
-        var templateContext = await ReviewStateTemplate.TryBuildAsync(walk, "verify", ct, findingContexts: templateSelections);
+        var templateUsages = new List<NodeUsage>();
+        var templateContext = await ReviewStateTemplate.TryBuildAsync(walk, "verify", ct, findingContexts: templateSelections,
+            usages: templateUsages);
         var prDescription = templateContext is not null || walk.Run.Subject.PrNumber is null
             ? null : await walk.PullRequestDescriptionAsync(ct);
         var settings = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value;
@@ -1130,11 +1132,11 @@ public static class ReviewReviewSteps
             firstEntry = answered.Entry + 1;
         }
 
-        var usage = NodeUsage.Add(NodeUsage.From(calls, calls.Sum(c => c.CostUsd)) with
+        var usage = NodeUsage.Add(NodeUsage.Add(NodeUsage.From(calls, calls.Sum(c => c.CostUsd)) with
         {
             // GitHub #151 with #104: when verify fell back, each answer records which entry gave it and why earlier ones did not.
             AnswerTraces = calls.Count > 1 ? VerifyAnswerTraces(candidates, asks, answers) : [],
-        }, selectionUsage);
+        }, selectionUsage), templateUsages.Aggregate((NodeUsage?)null, NodeUsage.Add));
         if (!answers.Values.Any(a => a.Answered))
             // The correlation id stays on the calls' records; the message is cut to fit a status, so the chain's
             // reason (e.g. a CLI exit code) comes first.

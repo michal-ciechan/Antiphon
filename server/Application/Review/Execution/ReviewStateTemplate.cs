@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -20,9 +21,9 @@ internal static class ReviewStateTemplate
     private const int MaxSections = 32;
 
     internal static async Task<string> BuildAsync(ReviewWalk walk, string name, DeltaScope scope,
-        Func<CancellationToken, Task<string>> defaultState, CancellationToken ct)
+        Func<CancellationToken, Task<string>> defaultState, CancellationToken ct, List<NodeUsage>? usages = null)
     {
-        return await TryBuildAsync(walk, name, ct, scope) ?? await defaultState(ct);
+        return await TryBuildAsync(walk, name, ct, scope, usages: usages) ?? await defaultState(ct);
     }
 
     internal static async Task<(string? Text, string Source)> LoadAsync(ReviewWalk walk, string name, CancellationToken ct)
@@ -147,7 +148,7 @@ internal static class ReviewStateTemplate
 
     internal static async Task<string?> TryBuildAsync(ReviewWalk walk, string name, CancellationToken ct, DeltaScope? scope = null,
         List<ReviewFindingContext>? findingContexts = null, string? preview = null,
-        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null)
+        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null, List<NodeUsage>? usages = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
@@ -389,10 +390,20 @@ internal static class ReviewStateTemplate
                             if (candidate is null && check is null)
                                 return Data(function, null, 5_000);
                             var limit = Math.Clamp(budgets?.GetValueOrDefault(function, 5_000) ?? 5_000, 32, 5_000);
+                            // File reads stay on the render token. A configured decision uses the caller's token.
+                            ReviewRankScoring? scoring = candidate is null ? null : new(
+                                walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Verify.Scorers ?? [],
+                                walk.Services.GetService<DecisionChain>(), ct);
                             var ranked = await ReviewVerifyUnits.RankAsync(walk, await ScopeAsync(token), check, candidate,
-                                options with { BudgetTokens = Math.Min(options.BudgetTokens, limit) }, token, quoted: true);
+                                options with { BudgetTokens = Math.Min(options.BudgetTokens, limit) }, token, quoted: true, scoring);
                             if (candidate is not null && ranked.Units.Count > 0)
-                                findingContexts?.Add(new(candidate.Cid, "template-heuristic", ranked.Units));
+                                findingContexts?.Add(new(candidate.Cid, ranked.Scorer, ranked.Units)
+                                {
+                                    Fallback = ranked.Fallback,
+                                    UnscoredUnits = ranked.UnscoredUnits,
+                                });
+                            if (ranked.Usage is not null)
+                                usages?.Add(ranked.Usage);
                             return Data(function, ranked.Text.Length == 0 ? null : ranked.Text, limit);
                         };
                     }
