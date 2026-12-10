@@ -647,6 +647,81 @@ public partial class SessionMessageQueueDeliveryVerificationTests
         incident.Message.ShouldContain("never became a transcript record");
     }
 
+    // CARD-2399. The confirm loop re-presses Enter after the first submit moved the runner
+    // sequence. The fence refuses that re-Enter and writes zero bytes. OnSubmitted must not
+    // insert the UserPrompt: a row from the first Enter confirms before the refusal and the
+    // test never reaches the kill. The TurnEnd keeps the server transcript idle; an open
+    // UserPrompt reads as working and withholds the kill for the wrong reason.
+    [Test]
+    public async Task Stale_observation_after_the_confirm_sequence_advanced_does_not_kill()
+    {
+        await using var h = await ObservableHarnessAsync(alwaysOn: true, rePressMargin: true);
+        const string body = "stale confirm reenter body";
+        string? remembered = null;
+        h.Adapter.OnSubmitted = submitted =>
+        {
+            remembered = submitted;
+            return Task.CompletedTask;
+        };
+        var carriageReturns = 0;
+        h.Adapter.BeforeConditionalAdmission = async (request, _) =>
+        {
+            if (request.Input != "\r" || ++carriageReturns != 2)
+                return;
+            var at = h.Clock.GetUtcNow().UtcDateTime;
+            await BridgeQueueHarness.InsertEntryAsync(
+                h.SessionId, TranscriptKinds.UserPrompt, body,
+                timestamp: at, connectionString: h.ConnectionString, createdAtUtc: at);
+            await BridgeQueueHarness.InsertEntryAsync(
+                h.SessionId, TranscriptKinds.TurnEnd, stopReason: "end_turn",
+                connectionString: h.ConnectionString, createdAtUtc: at);
+            h.Adapter.SnapshotSequence++;
+        };
+
+        await h.Queue.EnqueueAsync(h.SessionId, body, MessageSendMode.WhenIdle, CancellationToken.None);
+
+        remembered.ShouldBe(body);
+        h.Adapter.SubmittedBodies.ShouldBe([body]);
+        h.Adapter.ConditionalInputs.ShouldBe([body, "\r"]);
+        h.Adapter.Inputs.ShouldBe([body, "\r"]);
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+
+        await using var db = CreateContext();
+        (await IncidentsOfAsync(db, h.AgentId)).ShouldNotContain(
+            message => message.Contains("required composer evidence was not observed", StringComparison.Ordinal));
+        (await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == h.SessionId))
+            .Status.ShouldBe(QueuedMessageStatus.Sent);
+    }
+
+    // Positive control for a StaleObservation whose runtime sequence did not move past the
+    // pre-Enter baseline. SubmitAck="" keeps the first Enter from emitting. Re-observing every
+    // stale refusal would reach the confirm deadline and say the body never became a record.
+    [Test]
+    public async Task Stale_observation_without_a_sequence_advance_still_kills()
+    {
+        await using var h = await ObservableHarnessAsync(alwaysOn: true, rePressMargin: true);
+        const string body = "stale confirm without advance";
+        h.Adapter.SubmitAck = "";
+        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        var carriageReturns = 0;
+        h.Adapter.BeforeConditionalAdmission = (request, _) =>
+        {
+            if (request.Input == "\r" && ++carriageReturns == 2)
+                h.Adapter.SnapshotSequence++;
+            return Task.CompletedTask;
+        };
+
+        await h.Queue.EnqueueAsync(h.SessionId, body, MessageSendMode.WhenIdle, CancellationToken.None);
+
+        await using var db = CreateContext();
+        var incident = await db.AgentIncidents.SingleAsync(
+            i => i.AgentId == h.AgentId && i.Kind == AgentIncidentKind.DeliveryVerificationFailed);
+        incident.Message.ShouldContain("required composer evidence was not observed");
+        incident.Message.ShouldContain("Restarting the session");
+        h.Adapter.Killed.ShouldBeTrue();
+        h.Adapter.KillGenerationCalls.ShouldHaveSingleItem();
+    }
+
     // Degrade, never fail, when ground truth is absent (the echo-probe lesson). A session with NO
     // transcript rows is either not bound yet — a fresh session's launch note is queued before its
     // JSONL exists (CARD-0006) — or its bind failed. Those keep the legacy screen-only verdict.
