@@ -218,11 +218,13 @@ Derived total is `max(30, 2 × 23 + 10)` = 56 minutes. No `totalTimeoutOverrideR
 
 Rows run on server2, where the checkpoint tool runs. No method is `[LinuxOnly]` or `[WindowsOnly]`. V-3's oracle is the English SDK skip sentence plus DLL hashes, measured on Linux SDK 10.0.404. A Windows placement that skips the method fails `Expect` at 0 skipped. There is no Windows row and no `EstimatedMinutesWindows` column. The plan's provisional Windows figures (18 and 3) are not a measured Windows distribution.
 
+CP-1 builds `tests/Antiphon.Tests.Checkpoints`. CARD-1729 already removes `Checkpoints/**/*.cs` from `tests/Antiphon.Tests` at this plan's base, so that project executes none of these filters. The filters, counts, and 15-minute ceiling stay as written.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 | --- | --- | --- | --- | --- | --- | --- | --- | ---: | --- |
-| CP-1 | S3 | `tests/Antiphon.Tests -> bin-c2378-cache/` | incremental-cache | `/*/Antiphon.Tests.Checkpoints/CheckpointWarmBuildTests/(C2378_StandaloneRow_attaches_intermediate_cache*)\|(C2378_ReferencingProject_second_fresh_bin_skips_core_compile*)` | V-1, V-2, V-3 | 2 executed, 2 passed, 0 failed, 0 skipped | 2 | 15 | true |
+| CP-1 | S3 | `tests/Antiphon.Tests.Checkpoints -> bin-c2378-cache/` | incremental-cache | `/*/Antiphon.Tests.Checkpoints/CheckpointWarmBuildTests/(C2378_StandaloneRow_attaches_intermediate_cache*)\|(C2378_ReferencingProject_second_fresh_bin_skips_core_compile*)` | V-1, V-2, V-3 | 2 executed, 2 passed, 0 failed, 0 skipped | 2 | 15 | true |
 | CP-2 | S3 | CP-1 | after-group-reuse | `/*/Antiphon.Tests.Checkpoints/RunSchedulerTests/C2378_SameAfterGroup_second_row_reuses_the_first_bin` | V-4, G-5, G-6 | 1 executed, 1 passed, 0 failed, 0 skipped | 1 | 2 | true |
 | CP-3 | S3 | CP-1 | cache-token | `/*/Antiphon.Tests.Checkpoints/RowVerbTests/C585_line_format_is_pinned_between_the_slot_line_and_the_trailer` | V-5, R-4 | 1 executed, 1 passed, 0 failed, 0 skipped | 1 | 2 | true |
 | CP-4 | S3 | CP-1 | source-proof | `/*/Antiphon.Tests.Checkpoints/CheckpointWarmBuildTests/(unlaunched_build_preserves_partition*)\|(unqualified_build_keeps_invalid_seal*)\|(intermediate_cache_is_shared_by_matching_builds_and_survives_bin_cleanup*)` | R-1, R-2, R-3, G-1, G-3, G-4 | 14 executed, 14 passed, 0 failed, 0 skipped | 14 | 4 | true |
