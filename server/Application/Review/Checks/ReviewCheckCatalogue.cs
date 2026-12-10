@@ -261,25 +261,12 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
                     if (ReviewCheckParser.Parse(patched, check.Source, check.Category).Check is { } reparsed)
                     {
                         var what = patch.Extends ? "extends" : string.Join(", ", patch.Ops.Select(o => $"{o.Op} {o.Anchor}"));
-                        // A new check, not `with`: omitted init properties would keep the pre-patch values, so Kind, Pattern
-                        // and CompiledPattern are assigned from the reparse explicitly.
-                        byId[check.Id] = new ReviewCheck(
-                            reparsed.Id,
-                            reparsed.Title,
-                            reparsed.Category,
-                            reparsed.Severity,
-                            reparsed.Flags,
-                            reparsed.Status,
-                            reparsed.RequiresHuman,
-                            reparsed.Triggers,
-                            reparsed.RelatedFiles,
-                            reparsed.Sections,
-                            reparsed.PromptHash,
-                            check.Source,
-                            reparsed.OwnGroup)
+                        // Field patches are on the record, not in the reparsed text. Keep them.
+                        // The reparse supplies the prompt body and the compiled kind pattern.
+                        byId[check.Id] = check with
                         {
-                            DerivedFrom = check.DerivedFrom,
-                            Model = reparsed.Model,
+                            Sections = reparsed.Sections,
+                            PromptHash = reparsed.PromptHash,
                             PatchedBy = [.. check.PatchedBy ?? [], $"prompt patched by {patch.Layer} ({what})"],
                             Text = patched,
                             Kind = reparsed.Kind,
