@@ -145,6 +145,7 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
             WorkingDirectory = "/",
             UseShellExecute = false,
             RedirectStandardOutput = true,
+            RedirectStandardError = true,
         };
         start.Environment.Clear();
         start.ArgumentList.Add(path);
@@ -159,7 +160,8 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
                 return new(false, []);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
             deadline.CancelAfter(_budget);
-            var stdout = process.StandardOutput.ReadToEndAsync(deadline.Token);
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
             try
             {
                 process.WaitForExitAsync(deadline.Token).GetAwaiter().GetResult();
@@ -175,22 +177,36 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
                     }
                     holders.Add(new(pid, Argv0(Path.Combine(_procRoot, number)), fields[1] == "c" ? "cwd" : "fd"));
                 }
-                return new(complete, holders);
+                return new(complete, holders, ProbeObservation(process.ExitCode, timedOut: false, stderr.GetAwaiter().GetResult()));
             }
             catch (OperationCanceledException)
             {
                 try { process.Kill(); } catch (InvalidOperationException) { }
                 // The observer has a native alarm as well and does not fork.
                 process.WaitForExit(1000);
-                try { stdout.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
+                var errorText = "";
+                try { errorText = stderr.GetAwaiter().GetResult(); }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException) { }
+                try { stdout.GetAwaiter().GetResult(); }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException) { }
                 ct.ThrowIfCancellationRequested();
-                return new(false, []);
+                int? exit = process.HasExited ? process.ExitCode : null;
+                return new(false, [], ProbeObservation(exit, timedOut: true, errorText));
             }
         }
         catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException)
         {
-            return new(false, []);
+            return new(false, [], ProbeObservation(null, timedOut: false, ex.GetType().Name + ": " + ex.Message));
         }
+    }
+
+    private HolderScanObservation ProbeObservation(int? exitCode, bool timedOut, string stderr) =>
+        new((int)_budget.TotalMilliseconds, exitCode, timedOut, BoundProbeStderr(stderr));
+
+    private static string BoundProbeStderr(string text)
+    {
+        var normalized = text.Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal);
+        return normalized.Length <= 200 ? normalized : normalized[..200];
     }
 
     private sealed record OpenPath(int Pid, string Process, string Kind, string Path);
