@@ -172,6 +172,20 @@ public class ReviewCliProfileTests
     }
 
     [Test]
+    public void The_grok_profile_arguments_are_permission_mode_dontAsk()
+    {
+        var adapter = CliProfileAdapters.For(ReviewCliProfiles.Grok);
+        var request = new ClaudeCliRequest("the prompt", "grok-4.6", ["Read", "Grep", "Glob"], "/repo", TimeSpan.FromMinutes(1), "grok");
+        adapter.Arguments(request).ShouldBe([
+            "--output-format", "streaming-json",
+            "--cwd", "/repo",
+            "--permission-mode", "dontAsk",
+            "--no-subagents",
+            "--disable-web-search",
+            "--model", "grok-4.6"]);
+    }
+
+    [Test]
     public void The_grok_profile_has_the_documented_headless_shape_and_reads_text_and_its_error_line()
     {
         var adapter = CliProfileAdapters.For(ReviewCliProfiles.Grok);
