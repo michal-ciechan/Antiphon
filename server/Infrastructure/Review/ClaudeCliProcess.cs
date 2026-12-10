@@ -22,7 +22,8 @@ namespace Antiphon.Server.Infrastructure.Review;
 /// sign-in. The Claude Code nesting markers are removed from the child's environment so a server started
 /// from a Claude session can still run it. The prompt is never logged and never put in an exception.
 /// GitHub #120: that is the <c>claude-code</c> CLI profile; a request may name another profile, whose argument
-/// template and parser are its <see cref="ICliProfileAdapter"/> (<c>codex exec</c>; <c>grok</c> is refused).
+/// template and parser are its <see cref="ICliProfileAdapter"/> (<c>codex exec</c>; <c>grok</c> uses
+/// <c>--permission-mode dontAsk</c> and a prompt file). The prompt is never logged.
 /// </summary>
 public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> settings, ILogger<ClaudeCliProcess> logger)
     : IClaudeCli, IClaudeCliVersionProbe
@@ -78,9 +79,22 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
         if (ReviewModelCallCapture.Current is { } capture
             && (credential.Environment.GetValueOrDefault("ANTHROPIC_API_KEY") ?? credential.Environment.GetValueOrDefault("OPENAI_API_KEY")) is { } launchedKey)
             capture.Credential ??= launchedKey;
+        string? promptFile = null;
         try
         {
-            outcome = await ReviewChildProcess.RunAsync(command, adapter.Arguments(request), adapter.Stdin(request), request.WorkingDirectory,
+            var arguments = adapter.Arguments(request);
+            string? stdin = adapter.Stdin(request);
+            if (adapter.PromptFromFile)
+            {
+                promptFile = Path.Combine(Path.GetTempPath(), "antiphon-review-grok-" + Guid.NewGuid().ToString("N") + ".txt");
+                File.WriteAllText(promptFile, request.Prompt, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                var launched = new List<string> { "--prompt-file", promptFile };
+                launched.AddRange(arguments);
+                arguments = launched;
+                stdin = null;
+            }
+
+            outcome = await ReviewChildProcess.RunAsync(command, arguments, stdin, request.WorkingDirectory,
                 request.Timeout, LaunchEnvironment(adapter, request, credential.Environment), ct,
                 native is null ? request.CaptureEventLineAsync : CaptureEventAsync, request.Stop);
         }
@@ -98,6 +112,20 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
 
         finally
         {
+            if (promptFile is not null)
+            {
+                try
+                {
+                    File.Delete(promptFile);
+                }
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+            }
+
             if (native is not null)
                 await native.CollectAsync();
         }

@@ -253,7 +253,7 @@ public class ReviewModelRoutingTests
                 ["a"] = new(),
                 ["b"] = new() { Tier = "cheap", Profile = "codex" },
                 ["c"] = new() { Tier = "standard" },
-                ["d"] = new() { Profile = "grok" },
+                ["d"] = new() { Profile = "gemini" },
             },
         };
         var problems = ReviewReviewerSettingsValidator.Problems(bad, agents);
@@ -261,7 +261,7 @@ public class ReviewModelRoutingTests
         problems[0].ShouldBe("Review:Reviewers:Categories:a: set exactly one of Tier, Chain or Profile.");
         problems[1].ShouldBe("Review:Reviewers:Categories:b: sets Tier and Profile; set exactly one of Tier, Chain or Profile.");
         problems[2].ShouldBe("Review:Reviewers:Categories:c:Tier 'standard' is not a configured tier; use one of cheap, deep (Review:Agents:Tiers).");
-        problems[3].ShouldStartWith("Review:Reviewers:Categories:d:Profile: CLI profile 'grok' cannot enforce the read-only reviewer contract");
+        problems[3].ShouldStartWith("Review:Reviewers:Categories:d:Profile: CLI profile 'gemini' is not a built-in profile");
     }
 
     [Test]

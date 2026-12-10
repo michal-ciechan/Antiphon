@@ -724,7 +724,7 @@ list, environment and parsing are unchanged.
 |---|---|---|---|---|
 | `claude-code` (default) | `claude` (`Cli:Command`) | `claude -p --model <m> --output-format json --tools Read,Grep,Glob --allowedTools Read,Grep,Glob --setting-sources "" --no-session-persistence --strict-mcp-config`, prompt on stdin | One JSON result | Enforced by the exact tool allowlist (no tools for a decision or completion). |
 | `codex` | `codex` | `codex exec --json --skip-git-repo-check -c sandbox_mode="read-only" [-m <m>] -`, prompt on stdin | JSON lines: the last `agent_message` is the answer, `turn.completed` the usage | Enforced by Codex's read-only sandbox, which refuses every write. Codex has no tool list, so the reviewer reads with the shell commands that sandbox allows (for example `rg` and `cat`), not with named Read, Grep and Glob tools. |
-| `grok` | `grok` | `grok -p <prompt> [--model <m>] --no-subagents --disable-web-search` | Plain text; a pre-session error is a `{"type":"error"}` line | **Refused.** See below. |
+| `grok` | `grok` | `grok --prompt-file <file> --output-format streaming-json --cwd <dir> --permission-mode dontAsk --no-subagents --disable-web-search [--model <m>] [--max-turns <n>]` | `streaming-json` lines: concatenated `text` data is the answer; `end.usage` is the token split. `total_cost_usd` is ignored | The only read-only enforcement is `--permission-mode dontAsk`. The launch passes no `--sandbox` and no `--tools`. |
 
 The reviewer's answer must be the `review-findings/1` document in every profile. The brief asks for
 it, and the engine parses it whatever CLI produced it.
@@ -735,15 +735,14 @@ it, and the engine parses it whatever CLI produced it.
   requested (`unknown` when none is configured). No documented flag isolates the user's Codex
   configuration (`CODEX_HOME`) or keeps out the checkout's `AGENTS.md`. Its usage is recorded under
   provider `codex-cli`.
-- `grok`: the repository documents only part of Grok's headless mode
-  ([docs/agent-kinds.md](../../agent-kinds.md) and the 2026-09-06 and 2026-08-19 investigations). It
-  documents `-p` with the prompt as an argument, `--model`, `--no-subagents`,
-  `--disable-web-search`, the reply on stdout, and the pre-session error line. It documents no tool
-  allowlist, read-only sandbox, settings isolation, stdin prompt or JSON result for a successful
-  turn, so a Grok one-shot call cannot be kept read-only. Choosing `grok` anywhere is refused: at
-  startup for configuration, with a 422 for a run or eval case, and before launch at run start. The
-  profile and its template are kept so that the refusal can be lifted once those flags are measured.
-  A prompt on the command line is also bounded by the operating system's command-line length.
+- `grok`: the only read-only enforcement is `--permission-mode dontAsk`. That mode denies actions
+  that need approval and does not prompt. Read tools and Grok's built-in read-only shell commands
+  still run. The launch passes no `--sandbox` and no `--tools`. `--no-subagents` and
+  `--disable-web-search` are set; they are not a tool allowlist and not a sandbox. The prompt is a
+  temporary file passed with `--prompt-file` (a prompt on the command line is bounded by the
+  operating system's command-line length) and the file is deleted after the child returns. Nothing
+  isolates `GROK_HOME` or the checkout's instructions. `ReportsCost` stays false, so a price row may
+  use the token split and the CLI's own `total_cost_usd` is not the recorded cost.
 - A profile's flags are fixed in code. A custom argument template from configuration is not
   supported, because Antiphon could not check that it keeps the call read-only.
 
@@ -769,7 +768,7 @@ CLI's own default. A decision or completion provider of dialect `claude-cli` pic
 **The read-only refusal.** A profile that is unknown or cannot enforce read-only is refused:
 
 - **At startup**: the server stops, and the message names each bad key, for example
-  `Review:Agents:Cli:GroupProfiles:security: CLI profile 'grok' cannot enforce the read-only reviewer contract: ...`.
+  `Review:Agents:Cli:GroupProfiles:security: CLI profile 'gemini' is not a built-in profile: ...`.
 - **When a run or eval starts**: a 422 on `cliProfile`. An eval checks every case before it creates
   any run.
 - **When a reviewer starts**: the reviewer node fails with
@@ -793,7 +792,7 @@ lowering its severity (which also decides whether its findings block approval).
 ```yaml
 model: { tier: cheap }                # a named tier (Review:Agents:Tiers)
 model: { chain: completions-cheap }   # a completion chain (Review:Completions:Chains)
-model: { profile: codex }             # a CLI reviewer profile (claude-code or codex)
+model: { profile: codex }             # a CLI reviewer profile (claude-code, codex, or grok)
 ```
 
 A `model` value that is not a mapping, names two choices, has another key, has an empty or
@@ -3954,7 +3953,7 @@ softExpect:                  # any expectation, all soft (for fields with no ite
 - A soft expectation (GitHub #207: `soft: true` on a `mustFind`, `mustNotPost`, `mustNotSuggest` or `verify` item, or any
   field under `softExpect`) is scored and listed with its check labelled `soft: `, but it does not fail the case and does
   not count in recall, placement accuracy or the learn and layer-candidate A/B gates; each case counts `softFailed`.
-- `POST /api/review-evals/suites/{suite}/import { runId, case }` writes a case from a past run: findings the author fixed or accepted, and other reviewers' findings, become `mustFind`; dismissed ones become `mustNotPost`. Review the file before relying on it. A case may also set `workflowRevisionId` to run on a saved workflow revision, and `cliProfile` (`claude-code` or `codex`) to run its reviewers on that CLI profile (GitHub #120, [CLI profiles](#cli-profiles)).
+- `POST /api/review-evals/suites/{suite}/import { runId, case }` writes a case from a past run: findings the author fixed or accepted, and other reviewers' findings, become `mustFind`; dismissed ones become `mustNotPost`. Review the file before relying on it. A case may also set `workflowRevisionId` to run on a saved workflow revision, and `cliProfile` (`claude-code`, `codex`, or `grok`) to run its reviewers on that CLI profile (GitHub #120, [CLI profiles](#cli-profiles)).
 - A GitHub case can pin `baseSha` and `headSha` (GitHub #212), as a Local case does. Its runs review that range instead of the
   pull request's current head, so the case keeps its meaning after the author pushes a fix (and after the PR merges); the intake
   step says the range was pinned and names the PR's head when it has moved. Without `headSha` the run reviews the PR's head as

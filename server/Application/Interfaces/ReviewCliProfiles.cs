@@ -25,6 +25,12 @@ public enum CliReadOnlyEnforcement
     /// </summary>
     ReadOnlySandbox,
 
+    /// <summary>
+    /// The CLI denies actions that need approval and does not prompt (<c>--permission-mode dontAsk</c>).
+    /// Read tools and the CLI's built-in read-only shell commands still run. This is not a sandbox and not a tool allowlist.
+    /// </summary>
+    PermissionMode,
+
     /// <summary>No documented way to keep the CLI read-only: the profile is refused for every one-shot call.</summary>
     None,
 }
@@ -72,9 +78,7 @@ public static class ReviewCliProfiles
         CliOutputMode.StreamJson, CliReadOnlyEnforcement.ReadOnlySandbox);
 
     public static readonly ReviewCliProfile Grok = new(GrokName, "grok -p", "grok-cli", "grok",
-        CliOutputMode.Text, CliReadOnlyEnforcement.None,
-        "Grok's headless mode has no documented tool allowlist or read-only sandbox flag (docs/agent-kinds.md, " +
-        "docs/features/012-review-engine/getting-started.md#cli-profiles), so Antiphon cannot keep a Grok reviewer read-only");
+        CliOutputMode.StreamJson, CliReadOnlyEnforcement.PermissionMode);
 
     public static readonly ReviewCliProfile Default = ClaudeCode;
 

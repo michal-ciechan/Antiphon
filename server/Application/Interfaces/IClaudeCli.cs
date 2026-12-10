@@ -94,8 +94,8 @@ public sealed record ClaudeCliResult(string Text, string Model, long InputTokens
 {
     /// <summary>
     /// GitHub #152: the call's tokens per model, split the way a price table prices them (<c>Review:Providers:&lt;id&gt;:Prices</c>):
-    /// Claude Code's <c>modelUsage</c> (or its <c>usage</c> when there is none), Codex's <c>turn.completed</c> usage. Null when
-    /// the CLI reported no token split (Grok).
+    /// Claude Code's <c>modelUsage</c> (or its <c>usage</c> when there is none), Codex's <c>turn.completed</c> usage,
+    /// and Grok's <c>end</c> usage. Null when the CLI reported no token split.
     /// </summary>
     public IReadOnlyList<ClaudeCliModelUsage>? Models { get; init; }
 

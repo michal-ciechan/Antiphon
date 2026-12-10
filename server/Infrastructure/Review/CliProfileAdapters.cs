@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -18,8 +20,14 @@ public interface ICliProfileAdapter
 
     IReadOnlyList<string> Arguments(ClaudeCliRequest request);
 
-    /// <summary>The text written to stdin; null when the prompt travels on the command line.</summary>
+    /// <summary>The text written to stdin; null when the prompt travels on the command line or in a file.</summary>
     string? Stdin(ClaudeCliRequest request);
+
+    /// <summary>
+    /// True when <see cref="ClaudeCliProcess"/> writes the prompt to a file and prepends <c>--prompt-file</c>.
+    /// The adapter's own argument list stays free of that path.
+    /// </summary>
+    bool PromptFromFile { get; }
 
     /// <summary>Variables to set; a null value removes one.</summary>
     IReadOnlyDictionary<string, string?> Environment { get; }
@@ -103,6 +111,8 @@ internal sealed class ClaudeCodeCliAdapter : ICliProfileAdapter
 
     public string? Stdin(ClaudeCliRequest request) => request.Prompt;
 
+    public bool PromptFromFile => false;
+
     public IReadOnlyDictionary<string, string?> Environment => NoNesting;
 
     public ClaudeCliResult Parse(int exitCode, string stdout, string stderr, ClaudeCliRequest request) => ClaudeCliProcess.Parse(exitCode, stdout, stderr);
@@ -135,6 +145,8 @@ internal sealed class CodexCliAdapter : ICliProfileAdapter
     }
 
     public string? Stdin(ClaudeCliRequest request) => request.Prompt;
+
+    public bool PromptFromFile => false;
 
     public IReadOnlyDictionary<string, string?> Environment { get; } = new Dictionary<string, string?>();
 
@@ -197,22 +209,34 @@ internal sealed class CodexCliAdapter : ICliProfileAdapter
 }
 
 /// <summary>
-/// Grok: what the repo documents of the headless CLI (grok 1.0.13, docs/investigations 2026-09-06 and 2026-08-19):
-/// <c>grok -p &lt;prompt&gt; [--model &lt;m&gt;] --no-subagents --disable-web-search</c>, the prompt as an argument (no
-/// documented stdin form), the reply on stdout, and a pre-session failure as one <c>{"type":"error","message":...}</c>
-/// line. No tool allowlist, read-only sandbox, settings-isolation or JSON result flag is documented, so the profile's
-/// <see cref="CliReadOnlyEnforcement.None"/> refuses it before launch; this template is what a run would use once one is.
+/// Grok one-shot review (grok 1.0.41): <c>--output-format streaming-json --cwd --permission-mode dontAsk
+/// --no-subagents --disable-web-search</c>, plus <c>--model</c> and <c>--max-turns</c> when set. The only read-only
+/// enforcement is <c>--permission-mode dontAsk</c>: the CLI denies actions that need approval and does not prompt.
+/// Read tools and Grok's built-in read-only shell commands still run. The launch passes no <c>--sandbox</c> and no
+/// <c>--tools</c>. <see cref="ClaudeCliProcess"/> writes the prompt to a file and prepends <c>--prompt-file</c>.
+/// The parser reads <c>streaming-json</c> in the shape <c>GrokStreamEvent</c> already records. It is not a capture
+/// from grok 1.0.41.
 /// </summary>
 internal sealed class GrokCliAdapter : ICliProfileAdapter
 {
     public ReviewCliProfile Profile => ReviewCliProfiles.Grok;
 
+    public bool PromptFromFile => true;
+
     public IReadOnlyList<string> Arguments(ClaudeCliRequest request)
     {
-        var arguments = new List<string> { "-p", request.Prompt };
+        var arguments = new List<string>
+        {
+            "--output-format", "streaming-json",
+            "--cwd", request.WorkingDirectory,
+            "--permission-mode", "dontAsk",
+            "--no-subagents",
+            "--disable-web-search",
+        };
         if (!string.IsNullOrWhiteSpace(request.Model))
             arguments.AddRange(["--model", request.Model.Trim()]);
-        arguments.AddRange(["--no-subagents", "--disable-web-search"]);
+        if (request.MaxTurns is > 0 and var turns)
+            arguments.AddRange(["--max-turns", turns.ToString(CultureInfo.InvariantCulture)]);
         return arguments;
     }
 
@@ -224,18 +248,55 @@ internal sealed class GrokCliAdapter : ICliProfileAdapter
 
     public ClaudeCliResult Parse(int exitCode, string stdout, string stderr, ClaudeCliRequest request)
     {
-        var error = stdout.Split('\n').Select(CliProfileAdapters.TryObject)
-            .FirstOrDefault(o => o is not null && CliProfileAdapters.Text(o["type"]) == "error");
-        if (error is not null || exitCode != 0)
+        var text = new StringBuilder();
+        JsonObject? usage = null;
+        string? failure = null;
+        var completed = false;
+        foreach (var line in stdout.Split('\n'))
         {
-            var detail = error is not null ? CliProfileAdapters.Text(error["message"]) : stderr;
-            throw new ClaudeCliException($"grok -p reported an error{CliProfileAdapters.Exit(exitCode)}: {ClaudeCliProcess.SafeDiagnostic(detail)}",
+            if (CliProfileAdapters.TryObject(line) is not { } root || CliProfileAdapters.Text(root["type"]) is not { } type)
+                continue;
+            switch (type)
+            {
+                case "text" when root["data"] is JsonValue data && data.TryGetValue<string>(out var chunk):
+                    text.Append(chunk);
+                    break;
+                case "error":
+                    failure ??= CliProfileAdapters.Text(root["message"]) ?? "Grok reported an error.";
+                    break;
+                case "end":
+                    completed = true;
+                    usage = root["usage"] as JsonObject;
+                    break;
+            }
+        }
+
+        if (failure is not null || !completed || exitCode != 0)
+        {
+            var exit = CliProfileAdapters.Exit(exitCode);
+            if (IsAuthentication(failure) || IsAuthentication(stderr))
+                throw new ClaudeCliException($"grok -p authentication failed{exit}. Sign in on the server with grok login.",
+                    ClaudeCliFailureKind.Authentication);
+            var what = failure is not null ? "reported an error" : completed ? "exited after the turn completed" : "did not complete the turn";
+            throw new ClaudeCliException($"grok -p {what}{exit}: {ClaudeCliProcess.SafeDiagnostic(failure ?? stderr)}",
                 exitCode == 0 ? ClaudeCliFailureKind.Unavailable : ClaudeCliFailureKind.Exit);
         }
 
-        var text = stdout.Trim();
-        if (text.Length == 0)
+        var answer = text.ToString();
+        if (string.IsNullOrWhiteSpace(answer))
             throw new ClaudeCliException("grok -p answered with no text.");
-        return new ClaudeCliResult(text, string.IsNullOrWhiteSpace(request.Model) ? "unknown" : request.Model.Trim(), 0, 0, 0m);
+        var model = string.IsNullOrWhiteSpace(request.Model) ? "unknown" : request.Model.Trim();
+        var input = CliProfileAdapters.Long(usage, "input_tokens");
+        var output = CliProfileAdapters.Long(usage, "output_tokens");
+        var cacheRead = CliProfileAdapters.Long(usage, "cache_read_input_tokens");
+        var cacheWrite = CliProfileAdapters.Long(usage, "cache_creation_input_tokens");
+        var split = new ClaudeCliModelUsage(model, Math.Max(0, input - cacheRead - cacheWrite), output, cacheRead, cacheWrite);
+        return new ClaudeCliResult(answer, model, input, output, 0m) { Models = [split] };
     }
+
+    private static bool IsAuthentication(string? text) => text is not null
+        && (text.Contains("grok login", StringComparison.Ordinal)
+            || text.Contains("Not signed in", StringComparison.Ordinal)
+            || text.Contains("Not logged in", StringComparison.Ordinal)
+            || text.Contains("No cached credentials", StringComparison.Ordinal));
 }
