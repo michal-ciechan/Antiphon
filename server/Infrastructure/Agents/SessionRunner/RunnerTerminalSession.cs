@@ -458,8 +458,8 @@ internal sealed class RunnerTerminalSession
 
     /// <summary>
     /// Ends the exit watcher: the adapter that owns this session was disposed, so nothing reads its
-    /// exit any more and no further Get is sent. <see cref="Exited"/> then completes with -1, as it
-    /// does when the watcher loses the runner.
+    /// exit any more and no further Get is sent. Cancellation completes <see cref="Exited"/> with -1.
+    /// A failed runner read does not.
     /// </summary>
     public void StopWatching() => _watcher.Cancel();
 

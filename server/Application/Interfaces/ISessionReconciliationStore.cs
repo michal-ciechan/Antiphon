@@ -40,4 +40,10 @@ public interface ISessionReconciliationStore
     Task<List<Guid>> ListKnownIdsAsync(List<Guid> runningIds, CancellationToken ct);
 
     Task<int> CountLiveAsync(SessionStatus[] liveStatuses, CancellationToken ct);
+
+    /// <summary>Latest Dispatched task on the session that still has a dispatch timestamp.</summary>
+    Task<(Guid TaskId, DateTime DispatchedAt)?> FindUndeliveredDispatchAsync(Guid sessionId, CancellationToken ct);
+
+    /// <summary>Cancels a Dispatched Check on this session when its subject is already settled.</summary>
+    Task<bool> CancelSettledSubjectCheckAsync(Guid sessionId, DateTime utcNow, CancellationToken ct);
 }

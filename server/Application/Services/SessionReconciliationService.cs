@@ -58,6 +58,7 @@ public sealed class SessionReconciliationService
     private readonly ILaunchOwnership? _ownership;
     private readonly ISessionRunnerDirectory? _directory;
     private readonly WorkspaceUseAdmission? _workspaceAdmission;
+    private readonly DispatchBriefRecoveryAdmission? _admission;
     private readonly IHerdrLane _herdr;
 
     public SessionReconciliationService(
@@ -78,7 +79,8 @@ public sealed class SessionReconciliationService
         ILogger<SessionReconciliationService> logger,
         ILaunchOwnership? ownership = null,
         ISessionRunnerDirectory? directory = null,
-        WorkspaceUseAdmission? workspaceAdmission = null)
+        WorkspaceUseAdmission? workspaceAdmission = null,
+        DispatchBriefRecoveryAdmission? admission = null)
     {
         _store = store;
         _unitOfWork = unitOfWork;
@@ -97,6 +99,7 @@ public sealed class SessionReconciliationService
         _ownership = ownership;
         _directory = directory;
         _workspaceAdmission = workspaceAdmission;
+        _admission = admission;
         _herdr = herdrLane;
     }
 
@@ -416,6 +419,30 @@ public sealed class SessionReconciliationService
                     "Interrupted brief: session {SessionId} is Running with dispatch brief debt; "
                     + "the runner still serves it and this process does not own the launch (runner {RunnerId})",
                     session.Id, owner ?? "local");
+            }
+
+            if (await _store.CancelSettledSubjectCheckAsync(session.Id, now, ct))
+            {
+                _logger.LogInformation(
+                    "Interrupted brief: session {SessionId} check subject is already settled; not resuming",
+                    session.Id);
+                continue;
+            }
+
+            if (_admission is not null)
+            {
+                var debt = await _store.FindUndeliveredDispatchAsync(session.Id, ct);
+                if (debt is { } owed)
+                {
+                    var decision = _admission.Decide(session.Id, owed.TaskId, owed.DispatchedAt, now);
+                    if (decision is DispatchBriefRecoveryDecision.Backoff or DispatchBriefRecoveryDecision.Capped)
+                    {
+                        _logger.LogInformation(
+                            "Interrupted brief: session {SessionId} handoff is {Decision}; the watchdog owns the delivery deadline",
+                            session.Id, decision);
+                        continue;
+                    }
+                }
             }
 
             var agent = await FindOwningAgentAsync(session.Id, ct);

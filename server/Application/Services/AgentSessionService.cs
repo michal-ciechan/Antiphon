@@ -56,6 +56,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     private readonly ChannelInboundWakeSignal? _channelInboundWake;
     private readonly IHerdrLane _herdr;
     private readonly IAgentKindIntegrations _kindIntegrations;
+    private readonly DispatchBriefRecoveryAdmission? _briefRecovery;
 
     /// <summary>
     /// Provenance of the kill <see cref="LaunchInteractiveProcessAsync"/> just issued for the
@@ -102,10 +103,12 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         // Herdr boundary: optional for hand-built harnesses, which get a lane over this service's own context.
         IHerdrLane? herdrLane = null,
         // Codex boundary: optional for hand-built harnesses, which get the launch-only default.
-        IAgentKindIntegrations? kindIntegrations = null)
+        IAgentKindIntegrations? kindIntegrations = null,
+        DispatchBriefRecoveryAdmission? briefRecovery = null)
     {
         _db = db;
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
+        _briefRecovery = briefRecovery;
         _worktreeManager = worktreeManager;
         _hookService = hookService;
         _adapterFactory = adapterFactory;
@@ -1408,10 +1411,14 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             }
 
             if (ensured.InputDelivered)
+            {
+                _briefRecovery?.RecordDelivered(session.Id, task.Id, dispatchedAt);
                 return;
+            }
             try
             {
                 await _messageQueue.FlushIfIdleAsync(session.Id, ct);
+                _briefRecovery?.RecordDelivered(session.Id, task.Id, dispatchedAt);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {

@@ -14,43 +14,73 @@ namespace Antiphon.Tests.Application;
 
 public partial class DelegationDispatchRecoveryBoundaryTests
 {
-    // CARD-2400 S3. The red witness calls OpenSweep with today's signature. The fourth
-    // spaced sweep stays Dispatched until the shared gate exists.
+    // CARD-2400 S3. One shared gate on the sweep clock. The fourth spaced sweep blocks;
+    // a sweep one second after an admit does not, and neither does the reconciler.
     [Test]
     public async Task C2400_Recovery_handoff_backs_off_and_caps()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var seeded = await SeedCurrentAsync(schema.ConnectionString, "Cap the undelivered handoff.");
         await AgeDispatchAsync(schema.ConnectionString, seeded.TaskId, 11);
+        var aged = await ReadDispatchedAtAsync(schema.ConnectionString, seeded.TaskId);
         var runner = new CountingRunner();
         runner.Sessions.Add(Listed(
             seeded.SessionId, "Running", seeded.StartedAt, pending: null, accepted: seeded.StartedAt));
         var stopper = new RecordingSessionStopper();
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var admission = new DispatchBriefRecoveryAdmission();
         await using var host = OpenSweep(
-            schema.ConnectionString, runner, stopper, clock, new DeadSessionFirstSeenState());
+            schema.ConnectionString, runner, stopper, clock, new DeadSessionFirstSeenState(), admission: admission);
 
         var listsBefore = runner.Lists;
         (await host.NeverStartedAsync()).ShouldBe(0, "sweepReturnsZero");
         runner.Lists.ShouldBeGreaterThan(listsBefore, "listsIncreased");
         stopper.Killed.ShouldBeEmpty("killCountStaysZero");
         await AssertCapRowAsync(schema.ConnectionString, seeded, AgentTaskStatus.Dispatched, "customRoleStaysDispatched");
+        admission.AdmitCount.ShouldBe(1, "spacingStaysOne");
 
         clock.Advance(TimeSpan.FromSeconds(1));
         (await host.NeverStartedAsync()).ShouldBe(0, "spacingSweepReturnsZero");
         await AssertCapRowAsync(schema.ConnectionString, seeded, AgentTaskStatus.Dispatched, "spacingSweepStaysDispatched");
+        admission.AdmitCount.ShouldBe(1, "spacingStaysOne");
+        await ScanCapAsync(schema.ConnectionString, runner, clock, host.Queue, admission);
+        admission.AdmitCount.ShouldBe(1, "reconcilerAdmitUnchanged");
+        await AssertCapRowAsync(schema.ConnectionString, seeded, AgentTaskStatus.Dispatched, "reconcilerStaysDispatched");
+        (await ReadFailureReasonAsync(schema.ConnectionString, seeded.TaskId)).ShouldBeNull("reconcilerReasonStaysNull");
 
         clock.Advance(TimeSpan.FromSeconds(60));
         (await host.NeverStartedAsync()).ShouldBe(0, "secondSweepReturnsZero");
         await AssertCapRowAsync(schema.ConnectionString, seeded, AgentTaskStatus.Dispatched, "secondSweepStaysDispatched");
+        admission.AdmitCount.ShouldBe(2, "secondAdmit");
 
         clock.Advance(TimeSpan.FromSeconds(61));
         (await host.NeverStartedAsync()).ShouldBe(0, "thirdSweepReturnsZero");
         await AssertCapRowAsync(schema.ConnectionString, seeded, AgentTaskStatus.Dispatched, "thirdSweepStaysDispatched");
+        admission.AdmitCount.ShouldBe(3, "thirdAdmit");
 
         clock.Advance(TimeSpan.FromSeconds(61));
         (await host.NeverStartedAsync()).ShouldBe(0, "fourthSweepReturnsZero");
         await AssertCapRowAsync(schema.ConnectionString, seeded, AgentTaskStatus.Blocked, "fourthSweepBlocked");
+        admission.AdmitCount.ShouldBe(3, "cappedAdmitStaysThree");
+        stopper.Killed.ShouldBeEmpty("cappedKillCountStaysZero");
+        (await ReadFailureReasonAsync(schema.ConnectionString, seeded.TaskId))
+            .ShouldBe(AgentTaskDispatcher.DispatchBriefRecoveryHeldReason, "heldReason");
+
+        await ScanCapAsync(schema.ConnectionString, runner, clock, host.Queue, admission);
+        await AssertCapRowAsync(schema.ConnectionString, seeded, AgentTaskStatus.Blocked, "reconcilerLeavesBlocked");
+        (await ReadFailureReasonAsync(schema.ConnectionString, seeded.TaskId))
+            .ShouldBe(AgentTaskDispatcher.DispatchBriefRecoveryHeldReason, "reconcilerLeavesHeldReason");
+        admission.AdmitCount.ShouldBe(3, "reconcilerLeavesAdmitCount");
+
+        await ResetDispatchedAsync(schema.ConnectionString, seeded.TaskId, aged);
+        (await host.NeverStartedAsync()).ShouldBe(0, "stillCappedSweepReturnsZero");
+        admission.AdmitCount.ShouldBe(3, "stillCappedAdmitStaysThree");
+
+        admission.RecordDelivered(seeded.SessionId, seeded.TaskId, aged);
+        await ResetDispatchedAsync(schema.ConnectionString, seeded.TaskId, aged);
+        (await host.NeverStartedAsync()).ShouldBe(0, "deliveredSweepReturnsZero");
+        admission.AdmitCount.ShouldBe(4, "deliveredAdmit");
+        await AssertCapRowAsync(schema.ConnectionString, seeded, AgentTaskStatus.Dispatched, "deliveredStaysDispatched");
     }
 
     // CARD-2400 S3. One method, three settled subject statuses. The watchdog cancel is the
@@ -143,6 +173,42 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         request.Status.ShouldBe(SpecialistRequestStatus.Running, "requestStaysRunning");
         request.Outcome.ShouldBeNull("requestOutcomeStaysNull");
         pairStopper.Killed.ShouldBeEmpty("pairKillCountStaysZero");
+    }
+
+    private static async Task ScanCapAsync(
+        string connection,
+        CountingRunner runner,
+        FakeTimeProvider clock,
+        AgentSessionLaunchQueue queue,
+        DispatchBriefRecoveryAdmission admission)
+    {
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
+        var service = SessionReconciliationServiceTests.BuildService(
+            db, runner, new MockEventBus(), ownership: queue, time: clock, admission: admission);
+        await service.ScanAsync(CancellationToken.None);
+    }
+
+    private static async Task<DateTime> ReadDispatchedAtAsync(string connection, Guid taskId)
+    {
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
+        return (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId)).DispatchedAt!.Value;
+    }
+
+    private static async Task<string?> ReadFailureReasonAsync(string connection, Guid taskId)
+    {
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
+        return (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId)).FailureReason;
+    }
+
+    private static async Task ResetDispatchedAsync(string connection, Guid taskId, DateTime dispatchedAt)
+    {
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
+        var updated = await db.AgentTasks.Where(t => t.Id == taskId).ExecuteUpdateAsync(s => s
+            .SetProperty(t => t.Status, AgentTaskStatus.Dispatched)
+            .SetProperty(t => t.DispatchedAt, dispatchedAt)
+            .SetProperty(t => t.FailureReason, (string?)null)
+            .SetProperty(t => t.CompletedAt, (DateTime?)null));
+        updated.ShouldBe(1, "resetDispatched");
     }
 
     private static async Task AssertCapRowAsync(

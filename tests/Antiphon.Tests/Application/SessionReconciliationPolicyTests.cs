@@ -187,5 +187,11 @@ public sealed class SessionReconciliationPolicyTests
         public Task<List<Guid>> ListKnownIdsAsync(List<Guid> runningIds, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<int> CountLiveAsync(SessionStatus[] liveStatuses, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<(Guid TaskId, DateTime DispatchedAt)?> FindUndeliveredDispatchAsync(Guid sessionId, CancellationToken ct) =>
+            Task.FromResult<(Guid TaskId, DateTime DispatchedAt)?>(null);
+
+        public Task<bool> CancelSettledSubjectCheckAsync(Guid sessionId, DateTime utcNow, CancellationToken ct) =>
+            Task.FromResult(false);
     }
 }
