@@ -2887,7 +2887,13 @@ public sealed partial class AgentTaskDispatcher
             // Arm 2 already committed inside the settle lock; kill and delivery stay outside it.
             var notificationId = arm2Committed ? arm2NotificationId : Guid.NewGuid();
             if (!arm2Committed)
+            {
+                // CARD-2145: after the evidence reads, before the write. The hook must not
+                // reload this tracked task. Production leaves it null.
+                if (DelayBeforeNeverStartedConditionalWriteAsync is { } beforeNeverStartedWrite)
+                    await beforeNeverStartedWrite(task.Id, ct);
                 await FailAsync(task, reason, ct, deliveryFailureNotificationId: notificationId);
+            }
             else
                 await _db.Entry(task).ReloadAsync(ct);
 
@@ -4403,6 +4409,13 @@ public sealed partial class AgentTaskDispatcher
     /// arm-2 conditional update (CARD-0714). Null in production.
     /// </summary>
     internal Func<Guid, CancellationToken, Task>? DelayBeforeArm2ConditionalWriteAsync { get; set; }
+
+    /// <summary>
+    /// Test hook: after the never-started evidence reads, before the non-arm-2 write captures
+    /// status, token, session, and attempt (CARD-2145). The argument is the task id. Null in
+    /// production. The hook must not reload the sweep's tracked task.
+    /// </summary>
+    internal Func<Guid, CancellationToken, Task>? DelayBeforeNeverStartedConditionalWriteAsync { get; set; }
 
     /// <summary>
     /// CARD-1150 test seam. Runs after a never-started failure commits and before cleanup
