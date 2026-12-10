@@ -130,10 +130,14 @@ public class LaunchHandoffDeadlineTests
         var root = dir?.FullName ?? throw new DirectoryNotFoundException("Could not locate repo root (Antiphon.sln).");
         var text = File.ReadAllText(Path.Combine(
             root, "server", "Application", "Services", "SessionMessageQueueService.DispatchBrief.cs"));
-        var methodAt = text.IndexOf("EnsureDispatchBriefUnderLockAsync", StringComparison.Ordinal);
-        var nextMethod = text.IndexOf("InsertAbsentBriefAsync", methodAt, StringComparison.Ordinal);
+        // The call inside EnsureDispatchBriefAsync and the InsertAbsentBriefAsync call inside
+        // this method both precede the deadline. Slice the declaration through the next method.
+        // A missing task commits and returns before any insert; the brief commit is the later one.
+        var methodAt = text.IndexOf(
+            "Task<DispatchBriefEnsureResult> EnsureDispatchBriefUnderLockAsync", StringComparison.Ordinal);
+        var nextMethod = text.IndexOf("Task<(SessionQueuedMessage", methodAt + 1, StringComparison.Ordinal);
         var method = text[methodAt..nextMethod];
-        var commit = method.IndexOf("tx.CommitAsync", StringComparison.Ordinal);
+        var commit = method.LastIndexOf("tx.CommitAsync", StringComparison.Ordinal);
         var source = method.IndexOf("new CancellationTokenSource", StringComparison.Ordinal);
         (commit >= 0 && source > commit).ShouldBeTrue(
             "the first new CancellationTokenSource is textually after tx.CommitAsync");
