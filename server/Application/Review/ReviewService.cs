@@ -2058,6 +2058,18 @@ public sealed class ReviewService(
             && node.Outcome == ReviewRoundsPolicy.RouteBotRoundLimit);
 
     /// <summary>
+    /// Test-only seam. Runs after <see cref="DecideAsync"/> has read <c>BehindHeadSha</c> and before it
+    /// takes the run write lock. Production leaves this null.
+    /// </summary>
+    internal static Func<Guid, CancellationToken, Task>? BeforeDecideWriteLockAsync { get; set; }
+
+    /// <summary>
+    /// Test-only seam. Runs after a hold has appended its <c>head now</c> reason and before that reason
+    /// is saved. Production leaves this null.
+    /// </summary>
+    internal static Func<Guid, CancellationToken, Task>? BeforeHoldReasonSaveAsync { get; set; }
+
+    /// <summary>
     /// Records the new head on an open bot-round-limit gate and leaves the gate open. Returns false when
     /// this run has no such gate, so the caller keeps today's supersede or <see cref="AnnounceBehindAsync"/>.
     /// The status and the one comment are best-effort, as the behind announcement already is.
@@ -2075,6 +2087,8 @@ public sealed class ReviewService(
         var reason = $"head now {ReviewIntake.Short(pr.HeadSha)}";
         if (!gate.Reasons.Contains(reason))
             gate.Reasons = [.. gate.Reasons, reason];
+        if (BeforeHoldReasonSaveAsync is { } beforeHoldSave)
+            await beforeHoldSave(run.Id, ct);
         await db.SaveChangesAsync(ct);
 
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, pr.HeadSha);
@@ -2751,6 +2765,10 @@ public sealed class ReviewService(
             throw new ConflictException(
                 $"The PR head has moved to {ReviewIntake.Short(run.BehindHeadSha)}; Approve cannot accept the reviewed head. Ask for another round or close the review.",
                 "review_gate_head_moved");
+
+        // Test-only: a push-hold commits in the gap after this read and before the run write lock.
+        if (BeforeDecideWriteLockAsync is { } beforeDecideLock)
+            await beforeDecideLock(gate.Id, ct);
 
         var now = Now();
         var steer = string.IsNullOrWhiteSpace(request.SteerPrompt) ? null : request.SteerPrompt.Trim();
