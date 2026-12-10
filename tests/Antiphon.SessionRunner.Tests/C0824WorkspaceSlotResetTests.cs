@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
@@ -718,7 +719,7 @@ public sealed class C0824WorkspaceSlotResetTests
         if (linkLogsDirectory)
         {
             if (Directory.Exists(logs) && (File.GetAttributes(logs) & FileAttributes.ReparsePoint) == 0)
-                Directory.Delete(logs, recursive: true);
+                ReadOnlyDirectory.Delete(logs);
             link = logs;
             File.CreateSymbolicLink(link, outside);
             var show = GitExit(kept, "reflog", "show", "--format=%H", "HEAD");
