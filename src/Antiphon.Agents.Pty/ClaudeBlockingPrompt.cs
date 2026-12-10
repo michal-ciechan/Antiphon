@@ -190,6 +190,14 @@ public static partial class ClaudeBlockingPromptDetector
                 ClaudeBlockingPromptKind.ToolPermission, FindTitle(screen, "proceed"), "1");
         }
 
+        if (IsBypassPermissionsWarning(compact))
+        {
+            return new ClaudeBlockingPrompt(
+                ClaudeBlockingPromptKind.BypassPermissionsWarning,
+                FindTitle(screen, "Bypass Permissions mode"),
+                ClaudeTrustDialogKeys.Enter);
+        }
+
         return new ClaudeBlockingPrompt(ClaudeBlockingPromptKind.Choice, FindTitle(screen, "?"), "1");
     }
 
@@ -229,8 +237,20 @@ public static partial class ClaudeBlockingPromptDetector
     /// </summary>
     public static ClaudeTrustDialogHighlight ReadHighlight(string screen)
     {
-        if (string.IsNullOrEmpty(screen))
+        if (HighlightedLineCompact(screen) is not { } compact)
             return ClaudeTrustDialogHighlight.Unknown;
+        if (compact.Contains("yesitrustthisfolder"))
+            return ClaudeTrustDialogHighlight.Yes;
+        if (compact.Contains("noexit") || compact.Contains("nocontinuewithout"))
+            return ClaudeTrustDialogHighlight.No;
+        return ClaudeTrustDialogHighlight.Unknown;
+    }
+
+    /// <summary>Compact form of the first line led by <c>&gt;</c> or <c>❯</c>, or null.</summary>
+    private static string? HighlightedLineCompact(string screen)
+    {
+        if (string.IsNullOrEmpty(screen))
+            return null;
 
         foreach (var raw in screen.ReplaceLineEndings("\n").Split('\n'))
         {
@@ -241,16 +261,10 @@ public static partial class ClaudeBlockingPromptDetector
                 continue;
             if (raw[i] is not ('>' or '❯'))
                 continue;
-
-            var compact = Compact(raw);
-            if (compact.Contains("yesitrustthisfolder"))
-                return ClaudeTrustDialogHighlight.Yes;
-            if (compact.Contains("noexit") || compact.Contains("nocontinuewithout"))
-                return ClaudeTrustDialogHighlight.No;
-            return ClaudeTrustDialogHighlight.Unknown;
+            return Compact(raw);
         }
 
-        return ClaudeTrustDialogHighlight.Unknown;
+        return null;
     }
 
     /// <summary>

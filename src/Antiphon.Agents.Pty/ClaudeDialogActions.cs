@@ -48,8 +48,22 @@ public static class ClaudeDialogActions
         };
     }
 
-    /// <summary>CARD-2402 D-6: the only keys <c>StartupBypassAccept</c> may write.</summary>
-    public static bool AllowsBypassKey(string screen, string key) => false;
+    /// <summary>
+    /// CARD-2402 D-6: the only keys <c>StartupBypassAccept</c> may write.
+    /// Blocked screen, the exact bypass kind, Enter only while Yes is highlighted, and a
+    /// highlight-next candidate only while No is highlighted. Everything else is refused.
+    /// </summary>
+    public static bool AllowsBypassKey(string screen, string key)
+    {
+        if (ClaudeDialogObservation.Observe(screen).State != ClaudeDialogState.Blocked
+            || ClaudeBlockingPromptDetector.Detect(screen)?.Kind != ClaudeBlockingPromptKind.BypassPermissionsWarning)
+            return false;
+        var highlight = ClaudeBlockingPromptDetector.ReadBypassHighlight(screen);
+        return key == ClaudeTrustDialogKeys.Enter
+            ? highlight == ClaudeTrustDialogHighlight.Yes
+            : highlight == ClaudeTrustDialogHighlight.No
+                && ClaudeBlockingPromptDetector.BypassHighlightNextCandidates.Contains(key);
+    }
 
     public static bool AllowsEffortKey(string screen, string key, ClaudeEffortOption target)
     {
