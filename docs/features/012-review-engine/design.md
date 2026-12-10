@@ -504,11 +504,16 @@ iteration after the first, so route counts findings only after it.
    the last reviewed head is used, limited to the findings' files. Each finding sees only the commits
    after the head it was raised at.
 2. **Evidence per finding.** Hunks touching its anchor, near its original place, elsewhere in its
-   file, and in related files (its test file and files its body names), each with its commit SHA and
-   message; where its anchor is now (same line, moved, reformatted, gone, file deleted, unknown); its
-   original hunk; and the thread replies (#64). Callers and callees of the anchored symbol come with
-   structural context selection (#107). A file deleted at the head makes the finding `Outdated` with no
-   model call; a finding whose files the author did not touch is `untouched` and keeps its status.
+   file, and in related files (its test file, files its body names, and a changed test file whose
+   added lines name a symbol from the finding), each with its commit SHA and message; where its
+   anchor is now (same line, moved, reformatted, gone, file deleted, unknown); its original hunk;
+   and the thread replies (#64). A finding is not `untouched` when such a symbol-test hunk exists,
+   or when a non-bot thread reply or this PR's conversation comment claims a fix and names a 7-40
+   hex SHA. Callers and callees of the anchored symbol come with structural context selection
+   (#107); that ranking is not used on this path. The range fallback stays limited to the findings'
+   files. A file deleted at the head makes the finding `Outdated` with no model call; a finding
+   whose files the author did not touch, and that has no such claim, is `untouched` and keeps its
+   status.
 3. **Cheap model first.** One batched call through `Review:Policy:FixVerify:Chain` (the node's
    `chain` param overrides it) asks, per finding, `fixed`, `partly`, `not-fixed` or `outdated`, and
    which listed line at the head shows it. At or above `Threshold` (0.8): `fixed` sets `Fixed` with a
