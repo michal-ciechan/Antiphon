@@ -135,6 +135,7 @@ public static class ReviewIntakeSteps
                 throw new TimeoutException("The categorise review policy exceeded its read deadline.");
             }
         }
+        var templateUsages = new List<NodeUsage>();
         var state = await ReviewStateTemplate.BuildAsync(walk, "categorise", scope, async token =>
         {
             var pr = await walk.Host.GetPullRequestAsync(walk.Binding.Target, token);
@@ -142,7 +143,7 @@ public static class ReviewIntakeSteps
             var note = diff is null ? "The code host will not render this diff (too large); judge from the file list." : null;
             window = diff is null ? null : ReviewDiffWindow.Build(diff, walk.Policy.DiffWindowChars, walk.Services.GetService<ReviewFileClassifier>());
             return ReviewCategorisation.BuildState(walk.Run.Subject.Title, pr.Description, scope.Description, scope.Files, window, note, settings);
-        }, ct);
+        }, ct, templateUsages);
         var chain = walk.ChainName(node);
         var chains = walk.Services.GetRequiredService<DecisionChain>();
         var request = new DecisionRequest(state, ReviewCategorisation.BuildQuestions(settings));
@@ -160,6 +161,8 @@ public static class ReviewIntakeSteps
         var gated = await ReviewCategoriseCutoff.ApplyAsync(chains, chain, request, sampled.Result, settings, gatePolicy, ct);
         var decided = gated.Result;
         var usage = NodeUsage.From(decided);
+        foreach (var extra in templateUsages)
+            usage = NodeUsage.Add(usage, extra) ?? usage;
         var outcome = ReviewCategorisation.Read(decided.Answers, out var unanswered, settings);
         if (outcome is null)
             return NodeResult.Fail($"Chain '{chain}' gave no answer for {string.Join(", ", unanswered)} (refused by every entry).", usage);

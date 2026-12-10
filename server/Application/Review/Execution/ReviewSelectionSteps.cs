@@ -149,6 +149,7 @@ public static class ReviewSelectionSteps
         }
 
         NodeUsage? usage = null;
+        var templateUsages = new List<NodeUsage>();
         string? degraded = null;
         DiffWindow? window = null;
         if (candidates.Count + shadowCandidates.Count > 0)
@@ -161,7 +162,7 @@ public static class ReviewSelectionSteps
                 window = ReviewDiffWindow.Build(diff, policy.DiffWindowChars, walk.Services.GetService<ReviewFileClassifier>());
                 return ReviewCategorisation.BuildState(walk.Run.Subject.Title, await walk.PullRequestDescriptionAsync(token),
                     scope.Description, scope.Files, window, null) + $"\nCategories: {string.Join(", ", walk.Run.Categories)}\n";
-            }, ct);
+            }, ct, templateUsages);
             var decisions = walk.Services.GetRequiredService<DecisionChain>();
             async Task DecideAsync(IReadOnlyList<ReviewCheck> asked)
             {
@@ -230,6 +231,8 @@ public static class ReviewSelectionSteps
             // GitHub #179: each change to a check a guard refused (the run keeps the check as the layers above set it).
             + (set.Guards.Count > 0 ? $"\nGuards: {string.Join(" | ", set.Guards.Select(g => g.Describe()))}" : "")
             + (window is { Complete: false } ? $"\nSaw {window.DescribeByClass()}" : "");
+        foreach (var extra in templateUsages)
+            usage = NodeUsage.Add(usage, extra);
         var result = NodeResult.Ok(null, summary, output, usage);
         return degraded is null ? result : result.AsDegraded(degraded);
     }
@@ -376,7 +379,8 @@ public static class ReviewSelectionSteps
         var mode = grouping?.PackMode ?? ReviewPackContextMode.Diff;
         var perCheck = mode == ReviewPackContextMode.UnitsPerCheck;
         var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
-        var prefix = perCheck ? null : await ReviewStateTemplate.TryBuildAsync(walk, "packs", ct);
+        var templateUsages = new List<NodeUsage>();
+        var prefix = perCheck ? null : await ReviewStateTemplate.TryBuildAsync(walk, "packs", ct, usages: templateUsages);
         DeltaScope? scope = null;
         List<ReviewPackLedgerEntry> ledger = [];
         List<ReviewPromptSpan> spans = [];
@@ -521,6 +525,9 @@ public static class ReviewSelectionSteps
             summary += $"\n{driftStamp.DriftLine()}";
             walk.Warnings.AddRange(drift.Where(d => !walk.Warnings.Contains(d)).ToList());
         }
+        NodeUsage? packUsage = null;
+        foreach (var extra in templateUsages)
+            packUsage = NodeUsage.Add(packUsage, extra);
         return NodeResult.Ok(null, summary, new PacksOutput(prefixHash, refs, included, ledger.Count - included)
         {
             InstructionsHash = instructions.Hash,
@@ -532,7 +539,7 @@ public static class ReviewSelectionSteps
             ContextPlanTokens = planPack is null ? null : planPack.Shared.Length / 4,
             Coverage = coverage,
             DependencyGraph = dependency.Section.Length == 0 ? null : dependency.Section,
-        });
+        }, packUsage);
     }
 
     /// <summary>
