@@ -85,16 +85,17 @@ Files:
 | `docs/features/012-review-engine/getting-started.md` | Chain at `:1617-1635`. |
 | `docs/features/012-review-engine/api.md` | The review-me paragraph at `:514`, plus the two routes. |
 | `tests/Antiphon.Tests/Review/ReviewIdentityMapperTests.cs` | Four methods. |
-| `tests/Antiphon.Tests/Review/ReviewViewerIdentityServiceTests.cs` | New. Six methods. `[Category("Unit")]`. |
-| `tests/Antiphon.Tests/Review/ReviewViewerIdentityApiTests.cs` | New. Three methods. `[Category("Integration")]`. Own `AntiphonWebAppFactory` subclass with `AllowViewerHeader` and `DefaultViewerLogin` `ops`. Not `ReviewEndToEndApiTests.Factory`. |
+| `tests/Antiphon.Tests/Review/ReviewViewerIdentityServiceTests.cs` | New. Seven methods. `[Category("Unit")]`. |
+| `tests/Antiphon.Tests/Review/ReviewViewerIdentityCatalogTests.cs` | New. Two methods. `[Category("Unit")]`. |
+| `tests/Antiphon.Tests/Review/ReviewViewerIdentityApiTests.cs` | New. Three methods. `[Category("Integration")]`. Own `AntiphonWebAppFactory` subclass with `AllowViewerHeader` and `DefaultViewerLogin` `ops`. Not `ReviewEndToEndApiTests.Factory`. `[ClassDataSource(..., Shared = SharedType.PerClass)]`, one factory and one clone for the class. |
 | `tests/Antiphon.Server.Persistence.Tests/Migrations/ReviewViewerIdentitySchemaTests.cs` | New. One method. `[Category("Integration")]`. Namespace `Antiphon.Tests.Migrations`. |
 
 Mapper tests, all on `ReviewIdentityMapperTests`. The catalog fake records whether `TryGet` was called.
 
-- `A_user_set_login_beats_an_override`. Override `first.last` / `github` = `flast-gh`. Resolver URL set, handler would return `from-resolver`. Catalog returns `flast-mine`. Assertion: `mapper.Map("first.last").ShouldBe(new ReviewMappedLogin("flast-mine", "user"))`. Resolver `Calls` stays empty.
+- `A_user_set_login_beats_an_override`. Override `first.last` / `github` = `flast-gh`. Resolver URL set, handler would return `from-resolver`. Catalog returns `flast-mine`. The first assertion is `mapper.Map("first.last").ShouldBe(new ReviewMappedLogin("flast-mine", "user"))`. Resolver `Calls` stays empty and is the second assertion.
 - `A_cleared_user_login_uses_the_override`. Same override. First `Map` caches `flast-gh` / `override`. Catalog then answers `flast-mine`; `Map` is `user`. Catalog then misses; `Map` is `flast-gh` / `override` with no resolver call.
-- `An_empty_identity_does_not_read_a_user_login`. Catalog would answer. `Map("   ")` is `("", "identity")` and `TryGet` was not called.
-- `A_user_login_matches_ignoring_case`. Catalog stored under `first.last` / `github`. `Map("First.Last")` is `flast-mine` / `user`.
+- `An_empty_identity_does_not_read_a_user_login`. Catalog would answer. The first assertion is `Map("   ")` equals `("", "identity")`. The second is that `TryGet` was not called.
+- `A_user_login_matches_ignoring_case`. Catalog stored under `first.last` / `github`. No override and no rule. `Map("First.Last")` is `flast-mine` / `user`. A case-sensitive miss is `("First.Last", "identity")`.
 
 Service tests:
 
@@ -103,15 +104,21 @@ Service tests:
 - `A_login_with_a_dot_is_refused`. `{ login: "first.last" }` throws `BadRequestException` with code `identity_login_invalid`. The store is not written. Also `"-ab"`, `"ab-"`, `"a--b"`, and a 40-character login.
 - `A_code_host_sign_in_cannot_store_a_login`. Source `code-host sign-in` throws `ConflictException` code `identity_login_from_code_host`. `GET` has `canEdit` false and empty `items`.
 - `A_byoa_viewer_cannot_store_a_login`. Source `byoa key` throws `ForbiddenException` code `identity_login_not_for_byoa`.
-- `A_byoa_key_is_kept_off_the_route`. `ByoaRouteScopes.Resolve("GET", "/api/me/identities").Denied` and the same for `PUT` are true.
+- `A_byoa_key_is_kept_off_the_route`. `ByoaRouteScopes.Resolve("GET", "/api/me/identities").Denied` and the same for `PUT` are true. `Mapped` is also true. An unmatched `/api` path is `Mapped` false and `Denied` false (`ByoaRouteScopes.cs:258-259`), so the assertion is the explicit deny, not merely fail-closed.
+- `An_unsupported_host_is_refused`. `{ host: "gitlab", login: "flast-mine" }` throws `BadRequestException` code `identity_host_unsupported` and the store is not written. The same call with the host omitted, while `Review:Identity:DefaultHost` is `gitlab`, throws that same code.
+
+Catalog tests, `ReviewViewerIdentityCatalogTests`, namespace `Antiphon.Tests.Review`. The hosted loop calls one synchronous reload iteration. Tests call that iteration. They do not wait `RefreshInterval`. A fake store returns rows or throws. `Set` bumps the generation the in-flight iteration captured.
+
+- `A_reload_that_started_before_set_does_not_drop_it`. The read returns `first.last` / `github` / `flast-old`. After that read and before the swap, `Set` publishes `flast-new`. `TryGet("FIRST.LAST", "GitHub")` is `flast-new`.
+- `A_failed_reload_keeps_the_previous_snapshot`. `Set` has published `flast-mine`. The reload read throws. `TryGet` is still `flast-mine`. The log line has no login text.
 
 API tests. Each test uses its own identity and its own override key, so a parallel run inside the class does not share a row. The header is `X-Review-Viewer`.
 
-- `A_saved_login_beats_the_override_and_a_clear_restores_it`. Viewer `c2187.first`. Override `c2187.first` / `github` = `flast-gh`. `PUT` `{ login: "flast-mine" }` is 200. `GET /api/review-me` has login `flast-mine` and `loginSource` `user`. `GET /api/me/identities` has that item and `canEdit` true. `PUT` `{ login: null }` then review-me is `flast-gh` / `override` and `items` is empty.
+- `A_saved_login_beats_the_override_and_a_clear_restores_it`. Viewer `c2187.first`. Override `c2187.first` / `github` = `flast-gh`. `PUT` `{ login: "flast-mine" }` is 200. `GET /api/review-me` has login `flast-mine` and `loginSource` `user`. `GET /api/me/identities` has that item and `canEdit` true. That identities response, and the empty one after the clear, send `Cache-Control: no-store`. The header assertion is last. `PUT` `{ login: null }` then review-me is `flast-gh` / `override` and `items` is empty.
 - `A_login_with_a_dot_is_refused_and_the_override_stands`. Viewer `c2187.second`. Override `c2187.second` / `github` = `flast-gh`. `PUT` `{ login: "first.last" }` is 400 and the problem code is `identity_login_invalid`. review-me stays `flast-gh` / `override`.
-- `Another_viewers_identity_is_not_visible`. Viewer `c2187.third` saves `flast-mine`. `GET /api/me/identities` with `X-Review-Viewer: c2187.other` has identity `c2187.other` and empty `items`.
+- `Another_viewers_identity_is_not_visible`. Viewer `c2187.third` saves `flast-mine`. `GET /api/me/identities` with `X-Review-Viewer: c2187.other` has identity `c2187.other` first, then empty `items`, then `Cache-Control: no-store`.
 
-Schema test `Review_viewer_identities_round_trip_and_collapse_case`. After the isolated schema migrates, the applied ids contain `_AddReviewViewerIdentities`. `information_schema.columns` contains `ReviewViewerIdentities.Identity:character varying:NO`, `Host`, `Login`, and `UpdatedAt:timestamp with time zone:NO`. Upsert `First.Last` / `GitHub` / `flast-mine`, then upsert `first.last` / `github` / `flast-two`. One row remains, identity `first.last`, host `github`, login `flast-two`. Delete removes it.
+Schema test `Review_viewer_identities_round_trip_and_collapse_case`. After the isolated schema migrates, the applied ids contain `_AddReviewViewerIdentities`. The column query is the concatenation `table_name || ':' || column_name || ':' || data_type || ':' || is_nullable` used by `ReviewStoredCredentialSchemaTests`, and it contains `ReviewViewerIdentities:Identity:character varying:NO`, `ReviewViewerIdentities:Host:character varying:NO`, `ReviewViewerIdentities:Login:character varying:NO`, and `ReviewViewerIdentities:UpdatedAt:timestamp with time zone:NO`. Upsert through the store: `First.Last` / `GitHub` / `flast-mine`, then `first.last` / `github` / `flast-two`. One row remains, identity `first.last`, host `github`, login `flast-two`. Delete removes it. After that round trip, and without executing `Down`, `IMigrationsAssembly` for the id ending `_AddReviewViewerIdentities` has `DownOperations` equal to one `DropTableOperation` whose name is `ReviewViewerIdentities`.
 
 Client tests in `UserMenu.test.tsx`, `forceReviewApiMode('http')` the way `ReviewCheckPage.test.tsx:77` does, MSW, `renderWithProviders`.
 
@@ -122,7 +129,7 @@ Client tests in `UserMenu.test.tsx`, `forceReviewApiMode('http')` the way `Revie
 Red witness, committed in S1 commit 1, run before commit 2. Unlisted because the checkpoint `Expect` column has no expected-failure value for TUnit. Reason: that red witness. Native `bin/` and `obj/`. No `-o`, `--output`, or `OutputPath`.
 
 ```text
-scripts/antiphon build-slot --label c2187-identity-red -- dotnet run --project tests/Antiphon.Tests -- --treenode-filter "/*/*/ReviewIdentityMapperTests/A_user_set_login_beats_an_override"
+scripts/antiphon build-slot --label c2187-identity-red -- dotnet run --project tests/Antiphon.Tests '-p:UseAppHost=false' -- --treenode-filter "/*/*/ReviewIdentityMapperTests/A_user_set_login_beats_an_override"
 ```
 
 Exact failing assertion:
@@ -143,19 +150,19 @@ Actual on that commit: `ReviewMappedLogin { Login = flast-gh, Source = override 
 
 [CARD-1782](../../testing-and-build.md#impacted-classes-card-1782). A migration selects `migrations` and `persistence-model-checks`. `server/Api/Endpoints/ReviewRunEndpoints.cs` and `client/src/api/**` select `contracts` (`ContractSnapshotTests`). No operation-label catalogue entry: these routes are ordinary review reads and writes, and the preference route is the neighbor. No remote script and no statement budget. No public field is added to `ReviewViewerDto`.
 
-`ReviewIdentityMapperTests` has eight `[Test]` methods at this base and no `[Arguments]`. `AppDbContextModelTests` has ten `[Test]` methods. `ReviewTrustedProxyViewerTests` constructs the mapper without the new argument and stays green because the parameter is optional.
+`ReviewIdentityMapperTests` has eight `[Test]` methods at this base and no `[Arguments]`. `AppDbContextModelTests` has ten `[Test]` methods. `Legacy_optional_columns_remain_nullable` has twelve `[Arguments]` rows, so the class executes 21 results (9 unparameterized methods plus those 12). `ReviewTrustedProxyViewerTests` has six `[Test]` methods and constructs the mapper without the new argument. It stays green because the parameter is optional.
 
 Under the 2026-11-30 rule, Code runs the checkpoint table, not the migrations lane and not `ContractSnapshotTests`. The persistence row includes `AppDbContextModelTests` because `Current_model_matches_migration_snapshot` is the check that the scaffolded snapshot matches the model (`AppDbContextModelTests.cs:18-22`). Code still runs `scripts/antiphon impacted-classes --path <touched paths> --json` and quotes the kinds it returns.
 
-Suffix check at this base: the only class ending in `ReviewIdentityMapperTests` is that class. `ReviewViewerIdentityServiceTests`, `ReviewViewerIdentityApiTests`, and `ReviewViewerIdentitySchemaTests` are new names.
+Suffix check at this base: the only class ending in `ReviewIdentityMapperTests` is that class. `ReviewViewerIdentityServiceTests`, `ReviewViewerIdentityCatalogTests`, `ReviewViewerIdentityApiTests`, and `ReviewViewerIdentitySchemaTests` are new names.
 
 ## Performance budget
 
 Apply [performance standards](../../testing-and-build.md#performance-standards). No duration here is a measured p95. There is no timing sample for these classes at `06d0378ad0e666143dc58b9ee6f07f88174c3f8b`. The figures are provisional. The first green receipt replaces them. A row whose wall time exceeds 30 minutes is a Debug timing task with the receipt. It is not a reason to rerun unleased or to widen a timeout.
 
-Selection is the new mapper and service methods, the eight existing mapper methods, the three new API methods, the ten model methods, the one schema method, and the three Vitest tests. Projects: `tests/Antiphon.Tests`, `tests/Antiphon.Server.Persistence.Tests`, and the client via `scripts/antiphon test-client`. No messaging batch and no git batch. `Antiphon.Tests` and `Antiphon.Agents.Pty.Tests` are not paired in this table.
+Selection is 12 mapper methods (8 existing plus 4 new), 7 service methods, 2 catalog methods, 3 API methods, 21 model results, 1 schema method, and 3 Vitest tests. Projects: `tests/Antiphon.Tests`, `tests/Antiphon.Server.Persistence.Tests`, and the client via `scripts/antiphon test-client`. No messaging batch and no git batch. `Antiphon.Tests` and `Antiphon.Agents.Pty.Tests` are not paired in this table.
 
-Phases. CP-1 has no container, no migration, and no host. Its cost is the `Antiphon.Tests` build; the eighteen methods are in-memory. CP-2 starts one `AntiphonWebAppFactory` for the class and one `TestDbFixture` clone. CP-3 is the persistence project build and in-memory model checks (`NewContext`, no database). CP-4 is one clone and a handful of queries. CP-5 is typecheck, lint of `client/src/shared`, then Vitest. `npm ci` is once per worktree when `client/node_modules` is missing, reported separately, and is not part of `EstimatedMinutes`. Build and slot wait are recorded apart from the test body. Unavailable phases stay unknown, not zero. Recording is the checkpoint TRX, the tool's phase lines, and for CP-5 `logs/client-tests.log` (`CLIENT TESTS EXIT CODE`).
+Phases. CP-1 has no container, no migration, and no host. Its cost is the `Antiphon.Tests` build; the 21 methods are in-memory. CP-2 starts one `AntiphonWebAppFactory` for the class and one `TestDbFixture` clone. CP-3 is the persistence project build and in-memory model checks (`NewContext`, no database). CP-4 is one clone and a handful of queries. CP-5 is typecheck, lint of `client/src/shared`, then Vitest. `npm ci` is once per worktree when `client/node_modules` is missing, reported separately, and is not part of `EstimatedMinutes`. Build and slot wait are recorded apart from the test body. Unavailable phases stay unknown, not zero. Recording is the checkpoint TRX, the tool's phase lines, and for CP-5 `logs/client-tests.log` (`CLIENT TESTS EXIT CODE`).
 
 Timeouts. Add no `[Timeout]` and no per-file Vitest override. The client budget stays `testTimeout: 20_000` in `client/vite.config.ts`. Do not pass `--row-timeout`. Do not emit `totalTimeoutMinutes`. The importer's 15-minute floor and 3× estimate are CARD-1720 facts, not this budget.
 
@@ -165,38 +172,166 @@ R10. CP-1, CP-3, and CP-5 start no child process beyond the test host and Vitest
 
 ## Verification design
 
-Closed list. One row per build and filter. Run each row once through `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-10-card-2187-identity-login-slice-plan.md --expected-source-sha <committed HEAD> --rows CP-n`, after S1 commit 4. A red row is fixed and that same row is rerun. The unlisted red command above is the only command outside the table, and only at S1 commit 1. Direct builds use native output. Checkpoint builds use the isolated directories below, each ending in a forward slash.
+Closed list. One `### Checkpoints` table. Run each row once through `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-10-card-2187-identity-login-slice-plan.md --expected-source-sha <committed HEAD> --rows CP-n`, after S1 commit 4. Head mode. The checkpoint tool takes its own slot; do not wrap that command in `build-slot`. Start a row only when the one-minute load is below 16. A row already admitted keeps running if the load later rises. Exit 75 means wait. Exit 4 means the row did not run. A red row is fixed and that same row is rerun. The unlisted red command above is the only command outside the table, and only at S1 commit 1. On this Linux runner that command keeps `'-p:UseAppHost=false'`. Direct builds use native `bin/` and `obj/`. Checkpoint builds use `bin-c2187-identity/` and `bin-c2187-model/`, each ending in a forward slash.
 
-| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
-|---|---|---|---|---|---|---|---|---|---|
-| CP-1 | S1 | tests/Antiphon.Tests -> bin-c2187-identity/ | user-login-unit | `/*/Antiphon.Tests.Review/(ReviewIdentityMapperTests*)\|(ReviewViewerIdentityServiceTests*)/*` | V-1, V-2, R-1 | all listed, 0 failed | 18 | 12 | true |
-| CP-2 | S1 | CP-1 | user-login-api | `/*/*/ReviewViewerIdentityApiTests/*` | V-3 | all listed, 0 failed | 3 | 15 | true |
-| CP-3 | S1 | tests/Antiphon.Server.Persistence.Tests -> bin-c2187-model/ | identity-model | `/*/*/AppDbContextModelTests/*` | R-2 | all listed, 0 failed | 10 | 8 | true |
-| CP-4 | S1 | CP-3 | identity-schema | `/*/*/ReviewViewerIdentitySchemaTests/*` | V-4 | all listed, 0 failed | 1 | 8 | true |
-| CP-5 | S1 | n/a | user-menu | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/shared src/shared/UserMenu.test.tsx` | V-5 | `CLIENT TESTS EXIT CODE: 0`; 3 passed, 0 failed | n/a | 6 | true |
+Classification. Mapper, service, catalog, and `AppDbContextModelTests` are `Unit`. API and schema tests are `Integration`. None are `Slow`. The client row is Vitest. No new `[Timeout]`.
 
-Vitest paths are relative to `client/`. `--typecheck-project` is the app project (`client/tsconfig.app.json` includes `src`, so the API and fake edits are typechecked). `--lint-path` is one path, so lint is `client/src/shared` (the menu and its test). Flags are `--flag value`.
+### Inspection
 
-Coverage:
+| Body | Boundary |
+|---|---|
+| `ReviewIdentityMapper.cs:60-95`, cache `:70-72`, `Override` `:110-113`, constructor `:49-58` | V-1, V-2, V-3, V-4, R-1, PC-1, PC-2, PC-4, PC-5. Red witness confirmed below. |
+| `ReviewIdentitySettings.cs:10-13` | Default host `github`. Override lookup is already ordinal ignore-case. |
+| `ReviewViewer.cs:46-64` | BYOA returns before `Map` with source `byoa key`. Code-host sign-in returns before `Map`. The header path calls `Map`. V-7. |
+| `ByoaRouteScopes.cs:36-41`, `:136`, `:239-259` | No rule matches `/api/me/identities`. An unmatched `/api` path is `Mapped` false and `Denied` false. V-5, PC-8. |
+| `ByoaGuideTests.cs:95-110` | `Every_route_the_scope_table_names_is_registered` skips `Denied` rows. Excluded from the table. |
+| `ReviewEngineModel.cs:312-318` | Preference entity stays keyed by login. The new entity is configured beside it. R-2, V-8. |
+| `AppDbContextModelTests.cs:18-94` | Ten `[Test]` methods. Twelve `[Arguments]` on `Legacy_optional_columns_remain_nullable`. R-2 floor is 21 results. |
+| `LegacyMigrationChain.cs:33-36`, `Program.cs:264-265` | Rollback conclusion below. Not a V row. |
+| `layers.txt:19-21` and `:27`, `C1729LayeringGuardTests` | Placement exclusion below. |
+| `SessionTranscriptSummaryMigrationInvariantTests` | Reads the summary entity and the baseline only. Excluded. |
+| `ContractSnapshotTests` | No `review-me` snapshot. Excluded. |
+| `UserMenu.tsx:37-75`, `reviewEngine.ts:983`, `fakeReviewApi.ts:364-368` | V-9. The menu does not read `review-me` today. The union has no `'user'`. |
+| `ReviewStoredCredentialSchemaTests.cs:30-35`, `20261210083750_AddSessionCompactionFacts.cs:68-72` | Column concatenation and a `Down` that is one `DropTable`. V-8, PC-13. |
+| `ReviewIdentityMapperTests` (eight methods), `ReviewTrustedProxyViewerTests` (six) | R-1 covers the mapper class. The proxy class is excluded. |
 
-- **V-1.** A catalog login beats an override, is not cached, ignores an empty identity, and matches ignore-case. Red assertion is the `ShouldBe` quoted above.
-- **V-2.** The service stores, clears, refuses a dotted login, refuses code-host sign-in, refuses a BYOA viewer, and the route table denies both methods.
-- **V-3.** Through the host, `PUT` changes the next `GET /api/review-me`, a clear restores the override, a dotted login does not, and another identity does not see the row.
-- **V-4.** The new table round-trips and two casings are one row.
-- **V-5.** The menu shows identity and loginSource, GitHub sign-in has no editor, and Save sends the typed login.
-- **R-1.** The eight existing mapper tests still pass with a null catalog.
-- **R-2.** The EF snapshot matches the model after the scaffold.
+Red witness, confirmed. `Map("first.last")` with override `first.last` / `github` = `flast-gh` returns `ReviewMappedLogin { Login = flast-gh, Source = override }` while the catalog is stored and unread. `Override` returns before `Resolve`, so the resolver `Calls` list stays empty on that red commit too. The expected value stays `new ReviewMappedLogin("flast-mine", "user")`. The `ShouldBe` is the first assertion so the red witness fails there.
+
+### Delivery inventory
+
+No message queue, no session input, and no Sent or ack. Two in-process paths replace a queue.
+
+The request path: `PUT /api/me/identities` writes the row, then `Set` or `Remove` on the catalog. The recipient is the next `GET /api/review-me` for that same `X-Review-Viewer` identity. V-7 is that producer-to-recipient proof on the real host. The durable identity is the viewer header. The receipt is `login` plus `loginSource` on that response. A second `PUT` while a row exists is the already-eligible case (the schema double upsert and the API clear). There is no enqueue.
+
+The reload path: `StartAsync` and the 10-second iteration read the store and swap the snapshot. V-6 drives one iteration with a fake store. That fake is the declared substitute for a second process. The in-flight iteration against `Set` is the busy case. A store read that throws is the crash case. V-6 requires the previous snapshot to remain and the log to omit the login. A missing `TryGet` after that iteration is missing recipient evidence.
+
+### Migration and rollback
+
+The model snapshot is `AppDbContextModelTests.Current_model_matches_migration_snapshot` (`HasPendingModelChanges` is false). That method is one of the 21 results in CP-3. The scaffolded migration, designer, and `AppDbContextModelSnapshot.cs` stay together. The id sorts after `20261210083750_AddSessionCompactionFacts`. Do not hand-write the migration. Do not add a file under `tests/Antiphon.Migrations.Tests`.
+
+`Down` drops only `ReviewViewerIdentities`. It does not throw. A throw fails every test that rewinds a tip clone past this id. Production never runs `Down`. V-8 reads `DownOperations` and does not execute them. The nearest generated shape is `AddSessionCompactionFacts`, whose `Down` is one `DropTable` of the table that `Up` created.
+
+A rollback to the previous build leaves the new table in place. `EnsureBaselineRecorded` returns as soon as the baseline id is already in `__EFMigrationsHistory` (`LegacyMigrationChain.cs:33-36`), so a later id does not raise `legacy-chain-incomplete`. `Database.Migrate` (`Program.cs:265`) applies only migrations that are in the old assembly and absent from history. It does not unapply `AddReviewViewerIdentities`. The old model has no `ReviewViewerIdentity` entity, so the old process does not read or drop the table. The old build ignores it. No test in this slice boots the old assembly. That conclusion is from those two methods.
+
+Whole-history empty-to-tip and tip-to-tip live in `WholeMigrationHistoryTests` and are the nightly and rc migrations lane. This migration adds a table and transforms no existing rows, so it gets no predecessor data test. `MigrationWindowGuardTests` will name the id while it is inside the recent window. There is no per-migration test in `Antiphon.Migrations.Tests` to delete when it leaves the window.
+
+### Test recipe
+
+Categories are on the classes above. CP-1 constructs the mapper and the catalog in process. The resolver double is the existing `HttpMessageHandler`. It opens no socket. Catalog tests call the reload iteration once. They do not wait 10 seconds and they do not start PostgreSQL. CP-2 shares one factory and one clone for the class. Each test uses its own viewer identity and its own override key. CP-3 calls `NewContext` and does not open a database. CP-4 takes one isolated clone. CP-5 uses `forceReviewApiMode('http')`, MSW, and `renderWithProviders`. It starts no browser.
+
+Arrangements inside one method count as one executed result. `Min` counts TUnit results, including each `[Arguments]` row, and does not count assertions.
+
+These payloads are unbound: **binding required after Code**. Every positive control is `higher-tier-required` with reason `binding-missing`. Bind file, context, preimage, and the assertion text at the landed sources. Local inherited phases only.
+
+### Proves it works now
+
+- V-1 | `A_user_set_login_beats_an_override` | unit. First assertion `ShouldBe(new ReviewMappedLogin("flast-mine", "user"))`. Second: resolver `Calls` is empty.
+- V-2 | `A_cleared_user_login_uses_the_override` | unit. After the catalog miss, `Map` is `("flast-gh", "override")` and the resolver was not called. The user hit that preceded the miss is not what the clear returns.
+- V-3 | `An_empty_identity_does_not_read_a_user_login` | unit. First assertion `("", "identity")`. Second: `TryGet` was not called.
+- V-4 | `A_user_login_matches_ignoring_case` | unit. `Map("First.Last")` is `("flast-mine", "user")`. A miss would be `("First.Last", "identity")`.
+- V-5 | the seven service methods | unit. Store and `TryGet("FIRST.LAST", "GitHub")` return `flast-mine` with `canEdit` true. Whitespace and `{}` delete the row. A dotted login, `"-ab"`, `"ab-"`, `"a--b"`, and a 40-character login throw `identity_login_invalid` and do not write. Code-host throws `identity_login_from_code_host`. A BYOA viewer throws `identity_login_not_for_byoa`. Both route methods are `Mapped` and `Denied`. Host `gitlab`, and an omitted host while the default host is `gitlab`, throw `identity_host_unsupported` and do not write.
+- V-6 | the two catalog methods | unit. A reload that read `flast-old` before `Set` of `flast-new` leaves `TryGet("FIRST.LAST", "GitHub")` at `flast-new`. A read that throws leaves `flast-mine` in place and logs no login text.
+- V-7 | the three API methods | integration. `PUT` makes the next review-me `flast-mine` / `user`. `PUT` null restores `flast-gh` / `override` and empty items. A dotted login is 400 `identity_login_invalid` and review-me stays on the override. Viewer `c2187.other` sees identity `c2187.other` and empty items. Both identities responses send `Cache-Control: no-store`.
+- V-8 | `Review_viewer_identities_round_trip_and_collapse_case` | integration. Applied ids contain the new suffix. The four column rows match the concatenation above. Two casings are one row, `first.last` / `github` / `flast-two`. Delete removes it. `DownOperations` is one `DropTableOperation` named `ReviewViewerIdentities`.
+- V-9 | the three Vitest tests | client. The menu shows `first.last`, `user`, and `flast-mine`. GitHub sign-in shows `flast` and `code-host sign-in` and has no `user-menu-identity-login`. Save sends `{ login: 'flast-other' }`.
+
+### Guards the regression
+
+- R-1 | The eight existing mapper methods still pass with the catalog argument omitted. CP-1.
+- R-2 | `Current_model_matches_migration_snapshot` is false for pending model changes, and the other 20 model results stay green. CP-3. Floor 21.
+
+`canEdit` for sources `user`, `override`, `resolver`, and `rule` is the same predicate as the tested source `identity`. A mutant that drops `identity` fails V-5's `canEdit` true. Those four sources are not separate guards. If Code splits the predicate per source, binding adds one variant per branch before Mutation.
+
+### Guard inventory
+
+| Guard | Plan invariant | Control |
+|---|---|---|
+| G-1 | D-2. A catalog hit is returned before the cache and the override, and the resolver is not called. | PC-1 |
+| G-2 | D-2. Source `user` is not stored in `_cache`, so a later miss sees the override. | PC-2 |
+| G-3 | D-2. An empty identity returns `("", "identity")` and does not adopt a catalog login. | PC-4 |
+| G-4 | D-2. Catalog lookup is ordinal ignore-case on identity and host. | PC-5 |
+| G-5 | D-4. A non-empty login must match the GitHub shape. A dotted login is not stored. | PC-3 |
+| G-6 | D-4 and D-5. Whitespace, missing, and null clear the row. | PC-16 |
+| G-7 | D-4. A host other than `github`, including a changed default, is not stored. | PC-15 |
+| G-8 | D-5. Source `code-host sign-in` cannot write. | PC-6 |
+| G-9 | D-5. Source `byoa key` cannot write. | PC-7 |
+| G-10 | D-9. `GET` and `PUT /api/me/identities` are explicit deny rows, `Mapped` and `Denied`. | PC-8 |
+| G-11 | D-4. `GET /api/me/identities` returns only the caller's identity. | PC-9 |
+| G-12 | D-4. The identities response is `Cache-Control: no-store`. | PC-14 |
+| G-13 | D-1. The store lowercases identity and host, so two casings are one row. | PC-10 |
+| G-14 | D-3. A reload that started before `Set` does not swap away the `Set`. | PC-11 |
+| G-15 | D-3. A failed reload leaves the previous snapshot and does not log the login. | PC-12 |
+| G-16 | D-1. `Down` drops only `ReviewViewerIdentities`. | PC-13 |
+
+16 guards, 16 controls, none missing, no control mapped twice. PC-1 and PC-2 edit `Map`. They cannot be batched. The other controls run one at a time as well, including a different file, so a red names one mutant. PC-10 and PC-13 share the schema method and still run as separate cycles.
+
+### Positive controls
+
+Code runs V/R only. Review judges these recipes before land. SourceLanding Mutation runs them after land, method-scoped, one variant at a time, on the landed SHA. Each cycle is a green baseline, a compiling edit, a red run, a restore, and a green run. Zero executed tests, a compile error, or an extra failed assertion is not a red result. Restore every edit.
+
+The filter is `/*/*/<Class>/<method>`. `Antiphon.Tests` controls use `scripts/antiphon build-slot --label c2187-pc-n -- dotnet run --project tests/Antiphon.Tests '-p:UseAppHost=false' -- --treenode-filter "<filter>"`. PC-10 and PC-13 use `tests/Antiphon.Server.Persistence.Tests` in that same shape. Native output. One lease per build. No `-o`, `--output`, or `OutputPath`.
+
+| PC | Variant | Case | Compiling defect | Oracle and reachability |
+|---|---|---|---|---|
+| PC-1 | v1 | `A_user_set_login_beats_an_override` | Delete the `TryGet` branch so the override runs. | First assertion fails: `ShouldBe(new ReviewMappedLogin("flast-mine", "user"))` was `("flast-gh", "override")`. |
+| PC-2 | v1 | `A_cleared_user_login_uses_the_override` | On the user hit, `Store` the `user` answer in `_cache` before returning. | The user hit still passes. After the miss, the result is still `("flast-mine", "user")` instead of `("flast-gh", "override")`. |
+| PC-3 | v1 | `A_login_with_a_dot_is_refused` | Accept any non-empty trimmed login and skip the regex. | No `BadRequestException`. The dotted login is stored. The other four shapes share that site. |
+| PC-4 | v1 | `An_empty_identity_does_not_read_a_user_login` | Remove the empty-identity return and return the catalog login. | First assertion fails: expected `("", "identity")`, actual the catalog login with source `user`. |
+| PC-5 | v1 | `A_user_login_matches_ignoring_case` | Compare the catalog key with ordinal case-sensitive equality. | `Map("First.Last")` is `("First.Last", "identity")` instead of `("flast-mine", "user")`. |
+| PC-6 | v1 | `A_code_host_sign_in_cannot_store_a_login` | Treat `code-host sign-in` as allowed to write. | The first assertion, `ConflictException` code `identity_login_from_code_host`, does not throw. |
+| PC-7 | v1 | `A_byoa_viewer_cannot_store_a_login` | Treat `byoa key` as allowed to write. | `ForbiddenException` code `identity_login_not_for_byoa` does not throw. |
+| PC-8 | v1 | `A_byoa_key_is_kept_off_the_route` | Delete the two deny rows. | `Denied` is false. `Mapped` is false. Fail-closed still refuses `Allows`, and that is not this oracle. |
+| PC-9 | v1 | `Another_viewers_identity_is_not_visible` | Return every stored item, ignoring `viewer.Identity`. | Identity `c2187.other` still passes. `items` is not empty. |
+| PC-10 | v1 | `Review_viewer_identities_round_trip_and_collapse_case` | Store identity and host without `ToLowerInvariant`. | Column and applied-id assertions still pass. The one-row assertion fails. |
+| PC-11 | v1 | `A_reload_that_started_before_set_does_not_drop_it` | Swap the snapshot even when the generation changed. | `TryGet` is `flast-old` instead of `flast-new`. |
+| PC-12 | v1 | `A_failed_reload_keeps_the_previous_snapshot` | On a read exception, replace the snapshot with empty. | `TryGet` misses instead of returning `flast-mine`. |
+| PC-13 | v1 | `Review_viewer_identities_round_trip_and_collapse_case` | Add `DropTable("ReviewUserPreferences")` to `Down`. | The round trip still passes. `DownOperations` is not one `DropTable` of `ReviewViewerIdentities`. `Down` is not executed. |
+| PC-14 | v1 | `A_saved_login_beats_the_override_and_a_clear_restores_it` | Omit `Cache-Control` on the identities responses. | Login, source, and items still pass. The last assertion, `no-store`, fails. |
+| PC-15 | v1 | `An_unsupported_host_is_refused` | Accept any host. | `identity_host_unsupported` does not throw, and the gitlab login is stored. The changed-default arrangement shares that site. |
+| PC-16 | v1 | `An_empty_login_clears_the_row` | Store a whitespace login instead of deleting the row. | `TryGet` still hits. The `{}` arrangement shares that site. |
+
+16 variants. Each baseline and each restored phase: 1 executed, 1 passed, 0 failed, 0 skipped, exit 0. Each mutant phase: 1 executed, 0 passed, 1 failed, 0 skipped, exit 1, at the assertion named for that variant.
+
+### Out of scope
+
+S2 reverse lookup, S3 admin view, and S4 script rule. GitHub OAuth or a posted code that proves the caller owns the login (D-6). A nested `logins.{host}` document on `ReviewViewerDto`. A new profile page. Editing `RunnerTerminalSession`, `AgentSessionService`, `AgentTaskDispatcher`, `PhoneHome`, `HostStats`, `ReviewLayer`, or `CliProfile`. A live GitHub call. A headed browser. Booting the previous server binary. Executing `Down` against the isolated schema. The nightly migrations lane: `WholeMigrationHistoryTests`, `MigrationWindowGuardTests`, `BaselineEquivalenceTests`, `LegacyMigrationChainTests`, and `RunnerDefaultMigrationTests`.
+
+### Existing tests affected
+
+[CARD-1782](../../testing-and-build.md#impacted-classes-card-1782). `server/Migrations/**`, `server/Infrastructure/Data/**`, and `server/Domain/**` select `migrations` and `persistence-model-checks`. `server/Api/Endpoints/ReviewRunEndpoints.cs` and `client/src/api/**` select `contracts`. No operation-label entry: these routes are ordinary review reads and writes, and `PUT /api/review-preferences` is the neighbor. No remote script and no statement budget. No public field is added to `ReviewViewerDto`. `identity` and `loginSource` are already on that DTO.
+
+In the checkpoint table: `ReviewIdentityMapperTests`, `ReviewViewerIdentityServiceTests`, `ReviewViewerIdentityCatalogTests`, `ReviewViewerIdentityApiTests`, `AppDbContextModelTests`, `ReviewViewerIdentitySchemaTests`, and `UserMenu.test.tsx`.
+
+Selected by the globs and not in the table. Code quotes `scripts/antiphon impacted-classes --path <touched paths> --json` and does not run these under the 2026-11-30 rule:
+
+- `WholeMigrationHistoryTests`, `MigrationWindowGuardTests`, `BaselineEquivalenceTests`, `LegacyMigrationChainTests`, `RunnerDefaultMigrationTests`. The migrations lane. Ordinary Code does not run it.
+- `SessionTranscriptSummaryMigrationInvariantTests`. Persistence-model glob. Its two methods do not read `ReviewViewerIdentities`.
+- `ContractSnapshotTests`. Opt-in E2E. No fixture reads `GET /api/review-me` or `/api/me/identities`.
+- `ByoaGuideTests`. `Every_route_the_scope_table_names_is_registered` ignores `Denied` rows, so the new rows do not require a guide mention or a registered-route hit. `Every_route_a_guide_names_is_registered` is unchanged because the guide does not name the route.
+- `C1729LayeringGuardTests`. The historical layering batch is not ordinary scope. New files stay on existing rules: `server/Application/Review/**` is Application, `server/Application/Interfaces/**` and `server/Domain/**` are Core, `server/Infrastructure/Data/**` and `server/Migrations/**` are Persistence, `server/Api/**` and `server/Composition/**` are Host. Application may name Core and Persistence. Persistence may name Core. Core may name nothing outside Core, so `IReviewViewerIdentityStore` must not name the catalog or the service. The catalog interface stays in `ReviewIdentityMapper.cs`.
+- `ReviewTrustedProxyViewerTests`. Six methods. Both mapper constructors omit the new argument. CP-1 already compiles that optional argument. This class is not in the filter.
+- `AdditiveMigrationRuleWitnessTests`. Pins the written rule. This slice does not edit those sentences.
 
 ### Cost
 
-Ordinary floor is 12 + 15 + 8 + 8 + 6 = 49 minutes. No row is over 30 minutes. No Debug task.
+Ordinary Code floor is the table sum: 12 + 15 + 8 + 8 + 6 = 49 minutes. No row is over 30 minutes. No Debug task. No measured p95. The first green receipt replaces the provisional minutes. Derived total is `max(30, 2 * 49 + 10)` = 108 minutes. No `totalTimeoutOverrideReason`. Do not emit `totalTimeoutMinutes`. The importer's per-row deadline `max(15, 3 * EstimatedMinutes)` is a CARD-1720 fact: 36, 45, 24, 24, and 18 minutes. It is not a budget this plan sets.
 
-## Mutation pack
+R10. CP-1 starts 0 child processes per test (in-process handler, fake store, no timer, no database). CP-2 starts one host and one PostgreSQL clone for the class, and 0 git, dotnet, or shell processes per test. CP-3 starts 0. CP-4 uses the one clone and its queries, and 0 git or shell processes per test. CP-5 starts Vitest, typecheck, and lint, and 0 browser processes. `npm ci` is outside `EstimatedMinutes` when `client/node_modules` is missing. No real GitHub CLI. No assertion on command text. Nothing in the new tests passes or fails by host speed. The 10-second refresh is not waited on. That is the seam this plan already describes. A catalog that can be tested only by sleeping is a seam gap and returns to Plan.
 
-SourceLanding, after Review. Not part of the checkpoint table. Method-scoped. One at a time, restored between them. A build or fixture failure is not a red. Each red and each green is one `scripts/antiphon build-slot` around `dotnet run --project tests/Antiphon.Tests -- --treenode-filter "<filter>"`, native output.
+The S1 red witness is one extra native `build-slot` of the single mapper method, provisional 12 minutes, unlisted with the reason above. It is not part of the 49.
 
-- **PC-1, catalog skipped.** In `ReviewIdentityMapper.Map`, delete the `TryGet` branch so the override runs. Filter `/*/*/ReviewIdentityMapperTests/A_user_set_login_beats_an_override`. Red: `ShouldBe(new ReviewMappedLogin("flast-mine", "user"))` was `("flast-gh", "override")`. Restore. Green: that record, exit 0.
-- **PC-2, user answer cached.** On the user hit, `Store` the `user` answer in `_cache` before returning. Filter `/*/*/ReviewIdentityMapperTests/A_cleared_user_login_uses_the_override`. Red: after the clear, the result is still `("flast-mine", "user")` instead of `("flast-gh", "override")`. Restore. Green: the override record, exit 0.
-- **PC-3, shape check skipped.** In the service, accept any non-empty trimmed login and skip the regex. Filter `/*/*/ReviewViewerIdentityServiceTests/A_login_with_a_dot_is_refused`. Red: no `BadRequestException`, the dotted login is stored. Restore. Green: code `identity_login_invalid`, exit 0.
+Positive-control floor. No measured phase p95. A unit phase is build-dominated, provisional 10 minutes. An API phase reuses the CP-2 shape, provisional 15 minutes. A schema phase reuses the CP-4 shape, provisional 8 minutes. Twelve unit controls (PC-1, PC-2, PC-3, PC-4, PC-5, PC-6, PC-7, PC-8, PC-11, PC-12, PC-15, PC-16) times 3 phases times 10 minutes = 360. Two API controls (PC-9, PC-14) times 3 times 15 = 90. Two schema controls (PC-10, PC-13) times 3 times 8 = 48. PC floor = 498 minutes. Each phase runs one method instead of `Antiphon.Tests` (about 25.5 minutes), so the twelve unit controls skip about 12 * 3 * 25.5 = 918 minutes of assembly tests. The build is not skipped. One build at a time. Exit 4 ends that phase as not run.
 
-PC-1 and PC-2 edit the same method, so they cannot be batched. PC-3 is a different file and still runs alone.
+Code floor 49 minutes. S1 witness 12 minutes. PC floor 498 minutes. Total verification time 559 minutes before authoring and before slot queue time. Authoring stays about 90 minutes, so `--expect-about` for Code stays 139 minutes. All 16 variants run at Mutation. guards=16, mapped=16, missing=0, duplicate PC maps=0.
+
+### Checkpoints
+
+Vitest paths are relative to `client/`. `--typecheck-project` is `client/tsconfig.app.json` (it includes `src`, so the API and fake edits are typechecked). `--lint-path` is one path, so lint is `client/src/shared`. Flags are `--flag value`. CP-1 `Min` is 21: 12 mapper methods, 7 service methods, and 2 catalog methods, with no `[Arguments]`. CP-3 `Min` is 21 results, not 10 methods. CP-2 reuses the CP-1 build. CP-4 reuses the CP-3 build. Both reused builds share `After` S1.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
+|---|---|---|---|---|---|---|---|---|---|
+| CP-1 | S1 | tests/Antiphon.Tests -> bin-c2187-identity/ | user-login-unit | `/*/Antiphon.Tests.Review/(ReviewIdentityMapperTests*)\|(ReviewViewerIdentityServiceTests*)\|(ReviewViewerIdentityCatalogTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-6, R-1 | all listed, 0 failed | 21 | 12 | true |
+| CP-2 | S1 | CP-1 | user-login-api | `/*/*/ReviewViewerIdentityApiTests/*` | V-7 | all listed, 0 failed | 3 | 15 | true |
+| CP-3 | S1 | tests/Antiphon.Server.Persistence.Tests -> bin-c2187-model/ | identity-model | `/*/*/AppDbContextModelTests/*` | R-2 | all listed, 0 failed | 21 | 8 | true |
+| CP-4 | S1 | CP-3 | identity-schema | `/*/*/ReviewViewerIdentitySchemaTests/*` | V-8 | all listed, 0 failed | 1 | 8 | true |
+| CP-5 | S1 | n/a | user-menu | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/shared src/shared/UserMenu.test.tsx` | V-9 | `CLIENT TESTS EXIT CODE: 0`; 3 passed, 0 failed | n/a | 6 | true |
