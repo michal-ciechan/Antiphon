@@ -20,13 +20,21 @@ public interface IReviewViewerIdentityCatalog
 {
     /// <summary>The login saved for this identity and host, or false when this identity has saved none.</summary>
     bool TryGet(string identity, string host, out string login);
+
+    /// <summary>Publish a saved login into the memory the mapper reads. A reload that already started must not drop it.</summary>
+    void Set(string identity, string host, string login);
+
+    /// <summary>Drop a saved login. The next map misses and the override, resolver or rule applies.</summary>
+    void Remove(string identity, string host);
 }
 
 /// <summary>
 /// Maps a signed-in identity (an identity-provider username such as <c>first.last</c>) to a code-host login (such as
 /// GitHub <c>first-last</c>), so author checks, the Mine queue, gate assignment and owners match the right person
-/// (GitHub #97). Steps, first answer wins, cached per identity and host: <c>Review:Identity:Overrides</c>, the
+/// (GitHub #97). Steps, first answer wins: a login the viewer saved (<c>user</c>, read before the cache and never
+/// stored in it), then <c>Review:Identity:Overrides</c>, the
 /// <c>ResolverUrl</c> (a failure falls through and is logged), the declarative <c>Rule</c>, then the identity unchanged.
+/// The later steps are cached per identity and host.
 /// CARD-2195: an answer reached because the resolver failed is never cached; the last good resolver answer is kept
 /// instead when there is one, and a failed resolver is not asked again for <see cref="ResolverFailureBackoff"/>. The
 /// cache holds at most <see cref="MaxCacheEntries"/> identities and is cleared when the settings change.
@@ -76,6 +84,10 @@ public sealed class ReviewIdentityMapper
         host = string.IsNullOrWhiteSpace(host) ? settings.DefaultHost : host.Trim();
         if (identity.Length == 0)
             return new(identity, "identity");
+
+        // A saved login is not cached: clearing it must show the override on the next call, including one cached earlier.
+        if (_catalog is not null && _catalog.TryGet(identity, host, out var userLogin))
+            return new ReviewMappedLogin(userLogin, "user");
 
         var now = _time.GetUtcNow();
         var key = (identity, host);

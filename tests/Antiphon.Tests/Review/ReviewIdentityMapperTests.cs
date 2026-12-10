@@ -97,6 +97,51 @@ public class ReviewIdentityMapperTests
     }
 
     [Test]
+    public void A_cleared_user_login_uses_the_override()
+    {
+        // GitHub #97 (CARD-2187): source user is not cached, so a later miss returns the override that was cached before it.
+        var resolver = new Resolver(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"login":"from-resolver"}"""),
+        });
+        var settings = Settings(i =>
+        {
+            i.Overrides["first.last"] = new(StringComparer.OrdinalIgnoreCase) { ["github"] = "flast-gh" };
+            i.ResolverUrl = "https://directory.example/logins";
+        });
+        var catalog = new SwitchingCatalog();
+        var mapper = new ReviewIdentityMapper(new Monitor(settings), NullLogger<ReviewIdentityMapper>.Instance, resolver, catalog: catalog);
+
+        mapper.Map("first.last").ShouldBe(new ReviewMappedLogin("flast-gh", "override"));
+        catalog.Login = "flast-mine";
+        mapper.Map("first.last").ShouldBe(new ReviewMappedLogin("flast-mine", "user"));
+        catalog.Login = null;
+        mapper.Map("first.last").ShouldBe(new ReviewMappedLogin("flast-gh", "override"));
+        resolver.Calls.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void An_empty_identity_does_not_read_a_user_login()
+    {
+        var catalog = new SwitchingCatalog { Login = "flast-mine" };
+        var mapper = new ReviewIdentityMapper(new Monitor(new ReviewSettings()), NullLogger<ReviewIdentityMapper>.Instance, catalog: catalog);
+
+        mapper.Map("   ").ShouldBe(new ReviewMappedLogin("", "identity"));
+        catalog.Calls.ShouldBe(0);
+    }
+
+    [Test]
+    public void A_user_login_matches_ignoring_case()
+    {
+        // A case-sensitive catalog miss would return ("First.Last", "identity").
+        var catalog = new ReviewViewerIdentityCatalog(NullLogger<ReviewViewerIdentityCatalog>.Instance);
+        catalog.Set("first.last", "github", "flast-mine");
+        var mapper = new ReviewIdentityMapper(new Monitor(new ReviewSettings()), NullLogger<ReviewIdentityMapper>.Instance, catalog: catalog);
+
+        mapper.Map("First.Last").ShouldBe(new ReviewMappedLogin("flast-mine", "user"));
+    }
+
+    [Test]
     public void A_resolver_failure_falls_through_uncached_and_backs_off_then_a_later_answer_is_cached()
     {
         // GitHub #97 (CARD-2195): a fallback reached because the resolver failed is never cached, so a resolver-mapped author
@@ -239,6 +284,32 @@ public class ReviewIdentityMapperTests
             found = login;
             return true;
         }
+
+        public void Set(string identity, string host, string saved) { }
+        public void Remove(string identity, string host) { }
+    }
+
+    /// <summary>A catalog whose answer changes between calls, and which counts reads.</summary>
+    private sealed class SwitchingCatalog : IReviewViewerIdentityCatalog
+    {
+        public string? Login { get; set; }
+        public int Calls { get; private set; }
+
+        public bool TryGet(string identity, string host, out string found)
+        {
+            Calls++;
+            if (Login is null)
+            {
+                found = "";
+                return false;
+            }
+
+            found = Login;
+            return true;
+        }
+
+        public void Set(string identity, string host, string saved) => Login = saved;
+        public void Remove(string identity, string host) => Login = null;
     }
 
     private sealed class ChangingMonitor(ReviewSettings value) : IOptionsMonitor<ReviewSettings>

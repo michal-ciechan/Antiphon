@@ -2,7 +2,7 @@ namespace Antiphon.Server.Application.Settings;
 
 /// <summary>
 /// <c>Review:Identity</c> (GitHub #97): how a signed-in identity maps to a code-host login. Steps in order:
-/// <see cref="Overrides"/>, <see cref="ResolverUrl"/>, <see cref="Rule"/>, then the identity unchanged.
+/// a login the viewer saved, <see cref="Overrides"/>, <see cref="ResolverUrl"/>, <see cref="Rule"/>, then the identity unchanged.
 /// </summary>
 public sealed class ReviewIdentitySettings
 {
