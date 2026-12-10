@@ -204,9 +204,14 @@ public sealed class PhoneHomeConnectionService : BackgroundService
     /// heartbeat and event loops ends. Split from <see cref="RunConnectionAsync"/> so a scripted
     /// socket can drive a connection's end without a registration round trip.
     /// </summary>
-    internal Task RunConnectedAsync(WebSocket ws, long epoch, CancellationToken ct) => RunConnectedAsync(ws, epoch, null, ct);
+    internal Task RunConnectedAsync(WebSocket ws, long epoch, CancellationToken ct) =>
+        RunConnectedAsync(ws, epoch, null, ct);
 
-    internal async Task RunConnectedAsync(WebSocket ws, long epoch, PhoneHomeEventWindowOptions? options, CancellationToken ct)
+    internal Task RunConnectedAsync(WebSocket ws, long epoch, PhoneHomeEventWindowOptions? options, CancellationToken ct) =>
+        RunConnectedAsync(ws, epoch, options, heartbeatDeadline: null, ct);
+
+    internal async Task RunConnectedAsync(
+        WebSocket ws, long epoch, PhoneHomeEventWindowOptions? options, TimeSpan? heartbeatDeadline, CancellationToken ct)
     {
         if (BeforeEventSubscriptionForTest is { } subscriptionGate)
             await subscriptionGate.WaitAsync(ct);
