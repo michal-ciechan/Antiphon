@@ -234,7 +234,7 @@ public sealed class RowVerbTests : CheckpointTestBase
     {
         var row = await Row(New(), "--no-slot");
         row.Lines[0].ShouldBe("BUILD SLOT skipped by -NoSlot");
-        Regex.IsMatch(row.Line, @"^CHECKPOINT CP-1 commit=[0-9a-f]{40} build=(ok|reused) filter=.+ executed=\d+ passed=\d+ failed=\d+ skipped=\d+ trx=.+ slot=(granted|unleased|unlimited|skipped) waited=\d+s dirty=\d+ source=[0-9a-f]{40}(\+dirty:[0-9a-f]{64})? sourceState=(clean|dirty) buildSource=(verified|unknown|mismatch) sourceMode=head$")
+        Regex.IsMatch(row.Line, @"^CHECKPOINT CP-1 commit=[0-9a-f]{40} build=(ok|reused) cache=(attached|cold) filter=.+ executed=\d+ passed=\d+ failed=\d+ skipped=\d+ trx=.+ slot=(granted|unleased|unlimited|skipped) waited=\d+s dirty=\d+ source=[0-9a-f]{40}(\+dirty:[0-9a-f]{64})? sourceState=(clean|dirty) buildSource=(verified|unknown|mismatch) sourceMode=head$")
             .ShouldBeTrue(row.Line);
         Regex.IsMatch(row.Lines[^1], @"^CHECKPOINT CP-1 EXIT CODE: \d$").ShouldBeTrue(row.Lines[^1]);
     }

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Antiphon.Checkpoints;
 using Antiphon.HostCleanup.Checkpoints;
 using Antiphon.Tests.TestHelpers;
@@ -1259,4 +1260,226 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
 
     [DllImport("libc", EntryPoint = "mkfifo", SetLastError = true)]
     private static extern int MkFifo(string path, uint mode);
+
+    [Test]
+    public async Task C2378_StandaloneRow_attaches_intermediate_cache()
+    {
+        var sha = new string('a', 40);
+        var clean = CheckpointFixtures.CleanSource();
+        var repo = TempDir();
+        var first = await ProduceRow(repo, "bin-c2378-a/", clean, "--expected-source-sha", sha);
+        first.Exit.ShouldBe(0, first.Text);
+        var partition = IntermediateRoot(first.Build);
+        partition.ShouldNotBeNull("a clean producing row passes AntiphonCheckpointIntermediateRoot");
+        new FileInfo(partition + ".seal").Length.ShouldBe(32);
+        var second = await ProduceRow(repo, "bin-c2378-b/", clean, "--expected-source-sha", sha);
+        second.Exit.ShouldBe(0, second.Text);
+        IntermediateRoot(second.Build).ShouldBe(partition, "the second fresh bin prepares the same partition");
+
+        var occupied = TempDir();
+        Directory.CreateDirectory(Path.Combine(occupied, "tests", "Antiphon.Tests", "bin-c2378-pre"));
+        var refused = await ProduceRow(occupied, "bin-c2378-pre/", clean, "--expected-source-sha", sha);
+        refused.Text.ShouldContain("pre-existing-output");
+        refused.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(0);
+        SealFiles(occupied).ShouldBeEmpty();
+
+        var noSha = await ProduceRow(TempDir(), "bin-c2378-cold/", clean);
+        noSha.Exit.ShouldBe(0, noSha.Text);
+        noSha.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(1);
+        IntermediateRoot(noSha.Build).ShouldBeNull();
+        SealFiles(noSha.Repo).ShouldBeEmpty();
+
+        var dirty = clean with { DirtyFiles = 1 };
+        var dirtyRun = await ProduceRow(TempDir(), "bin-c2378-dirty/", dirty);
+        dirtyRun.Exit.ShouldBe(0, dirtyRun.Text);
+        dirtyRun.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(1);
+        IntermediateRoot(dirtyRun.Build).ShouldBeNull();
+        SealFiles(dirtyRun.Repo).ShouldBeEmpty();
+
+        var blocked = await ProduceRow(TempDir(), "bin-c2378-block/", dirty, "--expected-source-sha", sha);
+        blocked.Text.ShouldContain("source_dirty");
+        blocked.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(0);
+
+        var layout = await ProduceRow(TempDir(), "bin-c2378-layout/", clean, "--expected-source-sha", sha,
+            "--msbuild-property", "BaseIntermediateOutputPath=obj-layout/");
+        layout.Exit.ShouldBe(0, layout.Text);
+        layout.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(1);
+        IntermediateRoot(layout.Build).ShouldBeNull();
+        SealFiles(layout.Repo).ShouldBeEmpty();
+    }
+
+    [Test]
+    public void C2378_ReferencingProject_second_fresh_bin_skips_core_compile()
+    {
+        const string skip = "Skipping target \"CoreCompile\" because all output files are up-to-date with respect to the input files.";
+        var root = TempDir();
+        var graph = Path.Combine(root, "graph");
+        Directory.CreateDirectory(Path.Combine(graph, "Lib"));
+        Directory.CreateDirectory(Path.Combine(graph, "App"));
+        File.WriteAllText(Path.Combine(graph, "nuget.config"), """
+            <?xml version="1.0" encoding="utf-8"?>
+            <configuration>
+              <packageSources>
+                <clear />
+              </packageSources>
+            </configuration>
+            """);
+        File.WriteAllText(Path.Combine(graph, "Lib", "Lib.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <ImplicitUsings>disable</ImplicitUsings>
+                <Nullable>disable</Nullable>
+              </PropertyGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(graph, "Lib", "Marker.cs"), "namespace Lib; public static class Marker { public static int Value => 7; }\n");
+        File.WriteAllText(Path.Combine(graph, "App", "App.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <ImplicitUsings>disable</ImplicitUsings>
+                <Nullable>disable</Nullable>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="..\Lib\Lib.csproj" />
+              </ItemGroup>
+            </Project>
+            """);
+        var appSource = Path.Combine(graph, "App", "Marker.cs");
+        File.WriteAllText(appSource, "namespace App; public static class Marker { public static int Use() => Lib.Marker.Value; }\n");
+
+        var source = CheckpointFixtures.CleanSource();
+        using var cache = CheckpointIntermediateCache.TryOpen(graph, source, source.Commit);
+        cache.ShouldNotBeNull();
+        var properties = BuildStep.PropertyArguments(new Dictionary<string, string> { ["UseAppHost"] = "false" }, OperatingSystem.IsWindows()).ToList();
+        var partition = cache.Prepare("App/App.csproj", properties);
+        partition.ShouldNotBeNull();
+        partition.Invalidate().ShouldBeTrue();
+
+        var first = BuildGraph(graph, "App/App.csproj", "bin-c2378-one/", partition.Path);
+        first.Exit.ShouldBe(0, first.Stdout + first.Stderr);
+        var firstApp = DllHash(Path.Combine(graph, "App", "bin-c2378-one"), "App.dll");
+        var firstLib = DllHash(Path.Combine(graph, "App", "bin-c2378-one"), "Lib.dll");
+        var secondStarted = Stopwatch.StartNew();
+        var second = BuildGraph(graph, "App/App.csproj", "bin-c2378-two/", partition.Path);
+        secondStarted.Stop();
+        Console.WriteLine(FormattableString.Invariant($"C2378 second bin wallSeconds={secondStarted.Elapsed.TotalSeconds:F3}"));
+        second.Exit.ShouldBe(0, second.Stdout + second.Stderr);
+        var secondLog = second.Stdout + "\n" + second.Stderr;
+        var skipped = SkippedProjects(secondLog, skip);
+        skipped.ShouldContain("App.csproj", CoreCompileLines(secondLog));
+        skipped.ShouldContain("Lib.csproj", CoreCompileLines(secondLog));
+        DllHash(Path.Combine(graph, "App", "bin-c2378-two"), "App.dll").ShouldBe(firstApp);
+        DllHash(Path.Combine(graph, "App", "bin-c2378-two"), "Lib.dll").ShouldBe(firstLib);
+
+        File.WriteAllText(appSource, "namespace App; public static class Marker { public static int Use() => Lib.Marker.Value + 1; }\n");
+        File.SetLastWriteTimeUtc(appSource, DateTime.UtcNow);
+        var editedStarted = Stopwatch.StartNew();
+        var edited = BuildGraph(graph, "App/App.csproj", "bin-c2378-three/", partition.Path);
+        editedStarted.Stop();
+        Console.WriteLine(FormattableString.Invariant($"C2378 edited bin wallSeconds={editedStarted.Elapsed.TotalSeconds:F3}"));
+        edited.Exit.ShouldBe(0, edited.Stdout + edited.Stderr);
+        var editedLog = edited.Stdout + "\n" + edited.Stderr;
+        var editedSkips = SkippedProjects(editedLog, skip);
+        editedSkips.ShouldNotContain("App.csproj", CoreCompileLines(editedLog));
+        editedSkips.ShouldContain("Lib.csproj", CoreCompileLines(editedLog));
+        DllHash(Path.Combine(graph, "App", "bin-c2378-three"), "App.dll").ShouldNotBe(firstApp);
+        DllHash(Path.Combine(graph, "App", "bin-c2378-three"), "Lib.dll").ShouldBe(firstLib);
+    }
+
+    private async Task<ProducedRow> ProduceRow(string repo, string output, SourceObservation source, params string[] flags)
+    {
+        Directory.CreateDirectory(Path.Combine(repo, "tests", "Antiphon.Tests"));
+        var driver = new FakeDriver();
+        driver.When(CheckpointFixtures.IsRun, (request, _) =>
+        {
+            CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), ("Antiphon.Tests.Sample.alpha", "Passed"));
+            return Task.FromResult(new DriverResult(0, "", ""));
+        });
+        var writer = new StringWriter();
+        var arguments = new List<string>
+        {
+            "row", "--repo-root", repo, "--name", "CP-1", "--project", "tests/Antiphon.Tests", "--output-path", output,
+            "--filter", "/*/*/Sample/*", "--results-root", "results-" + Guid.NewGuid().ToString("N")[..8], "--no-slot",
+        };
+        arguments.AddRange(flags);
+        var exit = await Program.RunAsync(arguments.ToArray(), new CheckpointApp.Runtime
+        {
+            Output = writer,
+            Driver = driver,
+            Platform = new FakePlatform { IsWindows = OperatingSystem.IsWindows() },
+            SourceCapture = _ => source,
+            EnvironmentLookup = _ => null,
+        });
+        return new ProducedRow(exit, writer.ToString().Replace("\r\n", "\n"), driver, repo);
+    }
+
+    private static string? IntermediateRoot(DriverRequest? request)
+    {
+        const string prefix = "--property:" + CheckpointIntermediateCache.RootProperty + "=";
+        var argument = request?.Arguments.SingleOrDefault(arg => arg.StartsWith(prefix, StringComparison.Ordinal));
+        return argument is null ? null : argument[prefix.Length..];
+    }
+
+    private static string[] SealFiles(string repo) =>
+        Directory.Exists(repo) ? Directory.EnumerateFiles(repo, "*.seal", SearchOption.AllDirectories).ToArray() : [];
+
+    private static CheckpointFixtureProcess.Output BuildGraph(string root, string project, string output, string partition)
+    {
+        var properties = BuildStep.PropertyArguments(new Dictionary<string, string> { ["UseAppHost"] = "false" }, OperatingSystem.IsWindows()).ToList();
+        BuildStep.AppendSharedLayout(properties, root, project, output, partition);
+        var arguments = BuildStep.BuildArguments(project, output, properties, 1);
+        arguments.Add("-v:d");
+        var start = new ProcessStartInfo("dotnet") { WorkingDirectory = root };
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
+        start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+        start.Environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
+        CheckpointWarmCompiler.Apply(start);
+        return CheckpointFixtureProcess.Run(start, 60_000);
+    }
+
+    private static string DllHash(string output, string name)
+    {
+        var matches = Directory.EnumerateFiles(output, name, SearchOption.AllDirectories)
+            .Where(path => path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .All(segment => !segment.Equals("ref", StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+        matches.ShouldNotBeEmpty("implementation " + name + " under " + output);
+        var hashes = matches.Select(path => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))).Distinct(StringComparer.Ordinal).ToArray();
+        hashes.Length.ShouldBe(1, string.Join("\n", matches));
+        return hashes[0];
+    }
+
+    private static HashSet<string> SkippedProjects(string log, string skip)
+    {
+        var names = new Dictionary<int, string>();
+        var skipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in log.Split('\n'))
+        {
+            var line = raw.Trim();
+            var building = Regex.Match(line, @"Project ""([^""]+\.csproj)"" \((\d+)(?::\d+)?\) is building ""([^""]+\.csproj)"" \((\d+)");
+            if (building.Success)
+            {
+                names[int.Parse(building.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)] = Path.GetFileName(building.Groups[1].Value);
+                names[int.Parse(building.Groups[4].Value, System.Globalization.CultureInfo.InvariantCulture)] = Path.GetFileName(building.Groups[3].Value);
+            }
+            var self = Regex.Match(line, @"^(\d+)>Project ""([^""]+\.csproj)""");
+            if (self.Success)
+                names[int.Parse(self.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)] = Path.GetFileName(self.Groups[2].Value);
+            var skippedLine = Regex.Match(line, @"^(\d+)>" + Regex.Escape(skip));
+            if (skippedLine.Success && names.TryGetValue(int.Parse(skippedLine.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), out var project))
+                skipped.Add(project);
+        }
+        return skipped;
+    }
+
+    private static string CoreCompileLines(string log) =>
+        string.Join("\n", log.Split('\n').Where(line => line.Contains("CoreCompile", StringComparison.Ordinal)).Take(30));
+
+    private sealed record ProducedRow(int Exit, string Text, FakeDriver Driver, string Repo)
+    {
+        public DriverRequest? Build => Driver.Calls.SingleOrDefault(CheckpointFixtures.IsBuild);
+    }
 }
