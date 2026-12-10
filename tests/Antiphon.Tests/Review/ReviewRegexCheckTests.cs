@@ -375,6 +375,7 @@ public class ReviewRegexCheckTests
 
         var unavailable = await StepAsync(new CodeHostException(CodeHostFailureKind.Unavailable, "regex-diff-unavailable"));
         unavailable.Result.Kind.ShouldBe(NodeResultKind.Succeeded);
+        unavailable.Result.Outcome.ShouldBeNull();
         var unavailableOutput = unavailable.Result.Output.ShouldBeOfType<ReviewerOutput>();
         unavailableOutput.Findings.ShouldBeEmpty();
         unavailableOutput.Warnings.ShouldContain("regex-diff-unavailable");
@@ -382,6 +383,7 @@ public class ReviewRegexCheckTests
 
         var tooLarge = await StepAsync(new CodeHostException(CodeHostFailureKind.TooLarge, "diff too large"));
         tooLarge.Result.Kind.ShouldBe(NodeResultKind.Succeeded);
+        tooLarge.Result.Outcome.ShouldBeNull();
         tooLarge.Result.Summary.ShouldContain("too large");
         tooLarge.Result.Output.ShouldBeOfType<ReviewerOutput>().Findings.ShouldBeEmpty();
     }
