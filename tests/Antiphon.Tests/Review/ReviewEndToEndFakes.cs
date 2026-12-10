@@ -78,14 +78,40 @@ public sealed class ScriptedCodeHost : ICodeHost
     public Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
         Task.FromResult(RepositoryIdentity?.Invoke(target));
 
-    /// <summary>A conversation comment on PR <paramref name="pr"/>, created now; the polling listing returns it.</summary>
-    public CodeHostConversationComment Comment(int pr, string id, string author, string association, string body)
+    /// <summary>A conversation comment on PR <paramref name="pr"/>, created now unless <paramref name="createdAt"/> is set; the polling listing returns it.</summary>
+    public CodeHostConversationComment Comment(int pr, string id, string author, string association, string body, DateTime? createdAt = null)
     {
-        var comment = new CodeHostConversationComment(id, pr, author, association, body, DateTime.UtcNow);
+        var comment = new CodeHostConversationComment(id, pr, author, association, body, createdAt ?? DateTime.UtcNow);
         lock (_comments)
             _comments.Add(comment);
         return comment;
     }
+
+    /// <summary>CARD-2412: a submitted review body the listing returns. Unset failure hooks keep today's answer.</summary>
+    public CodeHostSubmittedReview SubmittedReview(int pr, string id, string author, string association, string body, string state, DateTime? submittedAt = null)
+    {
+        var review = new CodeHostSubmittedReview(id, pr, author, association, body, state, submittedAt ?? DateTime.UtcNow);
+        lock (_reviews)
+            _reviews.Add(review);
+        return review;
+    }
+
+    private readonly List<CodeHostSubmittedReview> _reviews = [];
+
+    /// <summary>CARD-2412: thrown by the thread listing when set.</summary>
+    public CodeHostException? ListReviewThreadsFailure { get; set; }
+
+    /// <summary>CARD-2412: thrown by the posting-login read when set.</summary>
+    public CodeHostException? PostingLoginFailure { get; set; }
+
+    /// <summary>CARD-2412: thrown by the pull-request read when set, before <see cref="BeforeGetPullRequest"/>.</summary>
+    public CodeHostException? PullRequestFailure { get; set; }
+
+    /// <summary>CARD-2412: thrown by the conversation-comment listing when set.</summary>
+    public CodeHostException? ListConversationCommentsFailure { get; set; }
+
+    /// <summary>CARD-2412: thrown by the submitted-review listing when set.</summary>
+    public CodeHostException? ListSubmittedReviewsFailure { get; set; }
 
     /// <summary>Every listing call's <c>since</c>, in order.</summary>
     public List<DateTime> CommentListings { get; } = [];
@@ -100,6 +126,8 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public async Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct)
     {
+        if (PullRequestFailure is { } failure)
+            throw failure;
         if (BeforeGetPullRequest is { } before)
             await before(target, ct);
         var pr = Of(target);
@@ -162,8 +190,12 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>Review threads per PR number (GitHub #64); none when not scripted.</summary>
     public ConcurrentDictionary<int, IReadOnlyList<CodeHostReviewThread>> Threads { get; } = new();
 
-    public Task<IReadOnlyList<CodeHostReviewThread>> ListReviewThreadsAsync(CodeHostTarget target, CancellationToken ct) =>
-        Task.FromResult(target.PrNumber is { } n && Threads.TryGetValue(n, out var threads) ? threads : (IReadOnlyList<CodeHostReviewThread>)[]);
+    public Task<IReadOnlyList<CodeHostReviewThread>> ListReviewThreadsAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        if (ListReviewThreadsFailure is { } failure)
+            throw failure;
+        return Task.FromResult(target.PrNumber is { } n && Threads.TryGetValue(n, out var threads) ? threads : (IReadOnlyList<CodeHostReviewThread>)[]);
+    }
 
     /// <summary>Comparisons of a repo's refs with no PR (GitHub #68), keyed by (repo, from, to).</summary>
     public ConcurrentDictionary<(string Repo, string From, string To), CodeHostComparison> RefComparisons { get; } = new();
@@ -276,7 +308,12 @@ public sealed class ScriptedCodeHost : ICodeHost
     public Task<IReadOnlyList<string>?> ReadTemplateEvidenceAsync(CodeHostTarget target, CodeHostTemplateEvidence kind,
         string sha, CancellationToken ct) => Task.FromResult(TemplateEvidence?.Invoke(target, kind, sha));
 
-    public Task<string?> GetPostingLoginAsync(CodeHostTarget target, CancellationToken ct) => Task.FromResult(PostingLogin?.Invoke(target));
+    public Task<string?> GetPostingLoginAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        if (PostingLoginFailure is { } failure)
+            throw failure;
+        return Task.FromResult(PostingLogin?.Invoke(target));
+    }
 
     public async Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct)
     {
@@ -414,6 +451,8 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>Comments created at or after <paramref name="since"/> (they are never edited), oldest first.</summary>
     public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct)
     {
+        if (ListConversationCommentsFailure is { } failure)
+            throw failure;
         lock (_comments)
         {
             CommentListings.Add(since);
@@ -421,6 +460,16 @@ public sealed class ScriptedCodeHost : ICodeHost
                 .Where(c => c.CreatedAt >= since && ContainsPullRequest?.Invoke(target, c.PrNumber) != false)
                 .OrderBy(c => c.CreatedAt).ToList());
         }
+    }
+
+    /// <summary>CARD-2412: submitted review bodies, in the order they were scripted.</summary>
+    public Task<IReadOnlyList<CodeHostSubmittedReview>> ListSubmittedReviewsAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        _ = (target, ct);
+        if (ListSubmittedReviewsFailure is { } failure)
+            throw failure;
+        lock (_reviews)
+            return Task.FromResult<IReadOnlyList<CodeHostSubmittedReview>>(_reviews.ToList());
     }
 
     /// <summary>Runs before a conversation reply is recorded; throwing loses the reply.</summary>
