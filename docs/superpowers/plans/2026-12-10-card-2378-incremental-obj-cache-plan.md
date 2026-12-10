@@ -100,7 +100,7 @@ Apply [performance standards](../../testing-and-build.md#performance-standards) 
 
 ## Verification shape
 
-TestDesign writes the V/R matrix and recounts executions against the tip, including argument expansion. The behaviors:
+Verification design binds these behaviors. Argument counts and minutes are only in that section's checkpoint table.
 
 - A producing standalone row with a matching expected SHA attaches the cache, seals it, and a second fresh bin of that commit prepares the same partition.
 - A producing standalone row without an expected SHA, or with a dirty tree, does not attach the cache.
@@ -109,15 +109,120 @@ TestDesign writes the V/R matrix and recounts executions against the tip, includ
 - A pre-existing bin or a pre-existing stamp still refuses (`unlaunched_build_preserves_partition` argument `output-exists`, `unqualified_build_keeps_invalid_seal` argument `receipt-refused`).
 - Two equivalent build ids in one `After` group produce one SDK build and a later `build=reused` row on the first bin. A different `After` produces a second fresh bin.
 
-One checkpoint group after S3, so Code pays the `Antiphon.Tests` build once. CP-2 reuses CP-1 through the existing `CP-n` build cell (that path already works; S3 is what makes an unreused duplicate do the same).
-
-| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | EstimatedMinutesWindows | Serial |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| CP-1 | S3 | `tests/Antiphon.Tests -> bin-c2378-cache/` | incremental-cache | `/*/Antiphon.Tests.Checkpoints/CheckpointWarmBuildTests/(C2378_StandaloneRow_attaches_intermediate_cache*)\|(C2378_ReferencingProject_second_fresh_bin_skips_core_compile*)` | S1, S2, fresh bin still sealed | 2 executed, 2 passed, 0 failed, 0 skipped | 2 | 15 | 18 | true |
-| CP-2 | S3 | CP-1 | after-group-reuse | `/*/Antiphon.Tests.Checkpoints/RunSchedulerTests/C2378_SameAfterGroup_second_row_reuses_the_first_bin` | S3 | 1 executed, 1 passed, 0 failed, 0 skipped | 1 | 2 | 3 | true |
-
-`C2378_` is the prefix. TestDesign checks the tip for a suffix collision before import. Windows minutes are provisional: the census host was Linux. Omit `--runner` and `--platform`. `GET /api/runner-defaults` at plan time was revision 2 with a null global default and an empty kind list. `GET /api/session-runners` showed two available dispatch-eligible Linux runners and one available dispatch-eligible Windows runner. Re-read both when dispatching. Code and Review are portable.
+One `tests/Antiphon.Tests` build after S3. Later rows reuse that bin. Omit `--runner` and `--platform`. `GET /api/runner-defaults` at plan time was revision 2 with a null global default and an empty kind list. `GET /api/session-runners` showed two available dispatch-eligible Linux runners and one available dispatch-eligible Windows runner. Re-read both when dispatching. Code and Review are portable.
 
 ## Out of scope
 
 Cross-commit partition keys, the persistent head-mode root, slot keep-list changes, the removed CI parity workflow, and a second full `Antiphon.Tests` build used only as a benchmark.
+
+## Verification design
+
+Tip checked: `cd1c6ecc8966c55b65cd5fa2e6f97598e2e5aaee`. `origin/master` at this design is `4170e7165a64ec1c6509231a3ff36ecd42f94fd1` (merge-base `90cc09eb9e9aafab4589996e617bd0e1657ec76b`). `git diff` of `tools/Antiphon.Checkpoints` and `tests/Antiphon.Tests/Checkpoints` between the plan commit and that master is empty. No method on this tip is named `C2378_StandaloneRow_attaches_intermediate_cache`, `C2378_ReferencingProject_second_fresh_bin_skips_core_compile`, or `C2378_SameAfterGroup_second_row_reuses_the_first_bin`. `CheckpointCrossShaParityTests.C2378_Warm_candidate_agrees_with_the_fresh_oracle` already exists. The new filters name the class and the full method stem. A bare `C2378_*` prefix is a collision and is not used.
+
+### Inspection
+
+- `CheckpointIntermediateCache.TryOpen`, `PathFor`, `Prepare`, `PropsText`, `OverridesLayout` | V-1, V-2, R-3, G-4, G-7, G-8
+- `CheckpointBuildBinding.Invalidate` and `Write` (`SourceRunGuard.cs`) | R-1, R-2, G-1, G-2, G-3
+- `RunScheduler.BuildOneAsync` invalidate/publish and `reportedBuilds` reuse (`build=reused` only when the build id repeats) | V-4, G-5, G-6
+- `RowCommand.ExecuteAsync` producing path (cache opens only in `ResolveReplay` for `--no-build`) and the `source_dirty` return | V-1, G-7
+- `RowRunner` producing `AppendSharedLayout` with no intermediate root, then `binding.Invalidate` | V-1, G-1
+- `CheckpointLine.Format` and `RowVerbTests.C585_line_format_is_pinned_between_the_slot_line_and_the_trailer` | V-5, R-4
+- `CheckpointLineTests.tunit_line_matches_the_pinned_regex_with_slot_suffix` (`trx=.+$`, and `build=(ok|reused) filter=` with nothing between) | R-4
+- `CheckpointWarmBuildTests.intermediate_cache_is_shared_by_matching_builds_and_survives_bin_cleanup`, `unlaunched_build_preserves_partition`, `unqualified_build_keeps_invalid_seal` | R-1, R-2, R-3
+- `CheckpointShapeConflictTests.shape_existing_stamp` (`note.ShouldBe("ok")`, helper note `collision-not-refused-with-reason`) | G-2
+- `SourceSnapshot.HeadObservation` (fingerprint is SHA-256 of the literal `head`, the commit, and status) | exclusion: removing only the commit field still separates two clean commits
+- `C2368CheckpointSlotLayoutTests.C2368_WarmProjectPathIsSafe` | exclusion below: path witness, unchanged unless the relative path changes
+- `PlanTableImporter` duplicate-build warning (`C1493_*`) | exclusion below: stays advisory
+- Census `docs/investigations/2026-12-10-task-bbee02b0-checkpoint-warm-builds.md` at `dc4452da2c` | Cost. Scheduled `tests/Antiphon.Tests`: n=22, min 194 s, median 415 s, max 739 s. That note has no p90 of 784 s.
+
+### Delivery inventory
+
+No queue, session, or UserPrompt delivery is added. Two local observables:
+
+- CHECKPOINT line. Producer: `CheckpointLine.Format`. Destination: row stdout and the row's `Line` in `report.json`. Persistence: the result file. Recovery: none. Receipt: the line text for that row id. Substitute for the new tests: the in-process `StringWriter` (`RowVerbTests`) or the scheduler row `Line`. A line without `cache=` stays valid.
+- Seal file. Producer: `Publish` after the fresh bin is stamped and the owned ledger accepts it. Destination: `.antiphon/checkpoint-obj/obj/<partition>.seal`. Persistence: the file survives `bin-<id>/` cleanup. Recovery: the next `Prepare` requires a 32-byte seal that matches the partition. Receipt: length 32 and `Prepare` returning that same path. Substitute: the seal fixture's `FileInfo.Length` and `Prepare` result. Request, queue, and `Sent` are not this receipt.
+
+### Proves it works now
+
+The three new methods take no `[Arguments]`. Cold cases, the second `After`, the second `Repeat`, a different project, and producer failure are ordered arrangements inside the one method. One TUnit result per method. A green run of a new method before the slice that makes it pass is a stub: Code stops and says so. That red witness is a `build-slot` run of the new tests at the parent of the first production edit, committed before the fix. It is not a checkpoint row. A checkpoint `Expect` of zero failures would reject the red.
+
+- V-1: A clean producing standalone row with `--expected-source-sha` passes `AntiphonCheckpointIntermediateRoot`, publishes a 32-byte seal, and a second fresh `bin-<id>` of that commit prepares the same partition. A pre-existing output directory is refused with `pre-existing-output`, the driver build count stays 0, and no seal is published. | in-process row, `FakeDriver` or `SealDriver` | `CheckpointWarmBuildTests.C2378_StandaloneRow_attaches_intermediate_cache` | 1 executed, 1 passed. 0 dotnet and 0 git processes. Source capture is injected, as in `RowVerbTests`.
+- V-2: The same method's later arrangements leave the root unset and publish no seal: expected SHA absent on a clean tree (the build runs); dirty tree with no expected SHA (the build runs); dirty tree with an expected SHA (existing `source_dirty`, build count 0); a layout override (`ArtifactsPath` or `BaseIntermediateOutputPath`) with an expected SHA (the build runs). | same method | root property absent and no seal file
+- V-3: Two package-free SDK projects, two fresh bins, one partition. The second bin's detailed build log skips `CoreCompile` for the leaf and the referencing project, and each implementation DLL's SHA-256 matches the first bin. A source edit of the referencing project, written and given a current UTC mtime, is a third build on that partition: that project's log does not skip `CoreCompile` and its DLL hash changes; the leaf still skips and its hash stays. | real `dotnet build -v:d` | `CheckpointWarmBuildTests.C2378_ReferencingProject_second_fresh_bin_skips_core_compile` | The skip sentence is `Skipping target "CoreCompile" because all output files are up-to-date with respect to the input files.` Default verbosity still prints `-> dll` when the target is skipped, so the log level is part of the oracle. Wall seconds are recorded and are not an assertion. Three serial builds, 60 s hang deadline each, no per-assertion process. No `PackageReference`. A local `nuget.config` with a cleared package source makes a network restore fail closed.
+- V-4: Two build ids, same normalized project, same `After`, same `Repeat`: one driver build, the second row `build=reused` on the first bin, `buildSource=verified`. A different `After` builds a second fresh bin. A different `Repeat` builds a second fresh bin. A different project builds its own bin. Producer failure does not launch the alias and does not mark it `build=reused`. | in-process scheduler | `RunSchedulerTests.C2378_SameAfterGroup_second_row_reuses_the_first_bin` | The build count is driver calls. This class has no `CheckpointToolSpawnLimit`; the method starts no process.
+- V-5: A producing line carries `cache=attached` when the build properties include the intermediate root and `cache=cold` when they do not, immediately after `build=` and before `filter=`. | `CheckpointLine.Format` and the `C585` row | `RowVerbTests.C585_line_format_is_pinned_between_the_slot_line_and_the_trailer` | The fixture row has no expected SHA, so its token is `cache=cold`.
+
+### Guards the regression
+
+- R-1: A producing build still refuses a directory that already exists. | `unlaunched_build_preserves_partition` argument `output-exists`: `refused.ExitCode.ShouldBe(expectedExit)` then `driver.Builds.ShouldBeEmpty()` and `build.SlotReason.ShouldBe("refused: pre-existing-output")`. 8 arguments, so the method is 8 results.
+- R-2: A stamp that appears before publish still refuses. | `unqualified_build_keeps_invalid_seal` argument `receipt-refused`: `result.ExitCode.ShouldBe(expectedExit)` and `SlotReason` `refused: pre-existing-build-source`. 5 arguments, so the method is 5 results. This hits `Write`, not the pre-start `Invalidate` check.
+- R-3: A different commit is a different partition. | `intermediate_cache_is_shared_by_matching_builds_and_survives_bin_cleanup`: `first.Cache.ShouldNotBe(otherSource.Cache)` after `source with { Commit = new string('b', 40) }`. One result.
+- R-4: A line with no cache token still matches the pinned regex. | `CheckpointLineTests.tunit_line_matches_the_pinned_regex_with_slot_suffix`: `Pinned.IsMatch(line)` on a model that does not set the token. `Format` omits `cache=` unless the token is set. Inserting it on every line fails this match because the regex requires `build=(ok|reused) filter=`.
+- R-5: The importer still warns and still imports two equivalent build ids. | `C1493_DuplicateBuild_second_equivalent_build_warns_once` expectations stay. Code does not edit `PlanTableImporter`. This class is outside the closed rows.
+
+### Guard inventory
+
+The fresh-output proof is these eight guards. The `cache=` token is receipt compatibility (V-5, R-4). It does not certify source bytes, so it has no PC.
+
+- G-1: `Invalidate` returns `pre-existing-output` when the output path exists (`SourceRunGuard.Invalidate`). | PC-1
+- G-2: `Invalidate` returns `pre-existing-build-source` when the stamp exists before the SDK starts. | PC-2
+- G-3: `Write` returns `pre-existing-build-source` when the stamp exists at publish. | PC-3
+- G-4: `PathFor` hashes `source.Commit` and `source.Fingerprint`. Removing only the commit still separates two clean head captures, because `HeadObservation` hashes the commit into the fingerprint. Removing both joins commits. | PC-4
+- G-5: Inside one run, `build=reused` points only at the bin that run just sealed for the same normalized project, `After`, and `Repeat`. | PC-5
+- G-6: A failed producer does not alias a later row onto that bin. | PC-6
+- G-7: `TryOpen` returns null when the expected SHA is absent or `DirtyFiles != 0`, and the standalone row does not attach. | PC-7
+- G-8: A layout override (`OverridesLayout`) leaves the root unset and publishes no seal. | PC-8
+
+8 guards, 8 controls, none missing, no control mapped twice. G-7's null-expected and dirty clauses are one `TryOpen` condition. G-5's `After` and `Repeat` are one reuse key. If Code splits either site, binding adds one variant per branch before Mutation. That split is an adequacy gap until the extra variant exists. S1 calls the same `Invalidate` as the scheduler. A second copy of the refusal in `RowRunner` is the same gap.
+
+### Positive controls
+
+Code runs V/R only. Review judges these recipes before land. SourceLanding Mutation runs them after land, method-scoped, one variant at a time, on the landed SHA. Each variant is a baseline, a compiling edit, a red run, a restore, and a green run. Zero executed tests, a compile error, or an extra failed assertion is not a red result. Restore every edit. Local inherited phases only.
+
+PC-1, PC-3, and PC-4 quote assertions that exist at `cd1c6ecc`. PC-2 quotes `shape_existing_stamp`'s helper. PC-5 through PC-8 name arrangements Code adds in V-1 and V-4. Those four payloads are unbound: binding required after Code (file, context, preimage, and the assertion text at the landed sources). Their classification is `higher-tier-required` with reason `binding-missing`.
+
+| PC | Variant | Case | Compiling defect | Oracle and reachability |
+| --- | --- | --- | --- | --- |
+| PC-1 | v1 | `unlaunched_build_preserves_partition` | Delete the `pre-existing-output` return in `Invalidate`. | Argument `output-exists` fails first at `refused.ExitCode.ShouldBe(expectedExit)`. `Builds.ShouldBeEmpty()` and `refused: pre-existing-output` are the next assertions. The other seven arguments stay green. Filter `/*/*/CheckpointWarmBuildTests/unlaunched_build_preserves_partition`. Mutant: 8 executed, 7 passed, 1 failed, 0 skipped. |
+| PC-2 | v1 | `shape_existing_stamp` | Delete the pre-start `pre-existing-build-source` return in `Invalidate`. | `note.ShouldBe("ok")` fails with helper note `collision-not-refused-with-reason pre-existing-build-source`. Filter `/*/*/CheckpointShapeConflictTests/shape_existing_stamp`. Mutant: 1 executed, 0 passed, 1 failed, 0 skipped. This method starts MSBuild. It is a PC case, not a checkpoint row. |
+| PC-3 | v1 | `unqualified_build_keeps_invalid_seal` | Delete the `pre-existing-build-source` return in `Write`. | Argument `receipt-refused` fails first at `result.ExitCode.ShouldBe(expectedExit)`. The `SlotReason` assertion is next if the exit stays invalid. The other four arguments stay green. Filter `/*/*/CheckpointWarmBuildTests/unqualified_build_keeps_invalid_seal`. Mutant: 5 executed, 4 passed, 1 failed, 0 skipped. |
+| PC-4 | v1 | `intermediate_cache_is_shared_by_matching_builds_and_survives_bin_cleanup` | Remove `source.Commit` and `source.Fingerprint` from the `PathFor` payload. | The same-commit `ShouldBe`, the `UseAppHost` difference, and the other-project difference stay green. `first.Cache.ShouldNotBe(otherSource.Cache)` fails. Filter `/*/*/CheckpointWarmBuildTests/intermediate_cache_is_shared_by_matching_builds_and_survives_bin_cleanup`. Mutant: 1 executed, 0 passed, 1 failed, 0 skipped. |
+| PC-5 | v1 | `C2378_SameAfterGroup_second_row_reuses_the_first_bin` | Drop `After` and `Repeat` from the reuse key. Project stays in the key. | The same-group arrangement stays one build and `build=reused` on the first bin with `buildSource=verified`. The different-`After` arrangement fails at "second fresh bin". The different-`Repeat` arrangement shares that key and would fail next. A different project still builds. Filter `/*/*/RunSchedulerTests/C2378_SameAfterGroup_second_row_reuses_the_first_bin`. Mutant: 1 executed, 0 passed, 1 failed, 0 skipped. |
+| PC-6 | v1 | `C2378_SameAfterGroup_second_row_reuses_the_first_bin` | After a failed producer, still mark the later row `build=reused` on that bin. | The success arrangements stay green. The producer-failure arrangement, ordered last, fails at "alias not launched". Filter as PC-5. Mutant: 1 executed, 0 passed, 1 failed, 0 skipped. |
+| PC-7 | v1 | `C2378_StandaloneRow_attaches_intermediate_cache` | In `TryOpen`, use `expected ??= source.Commit` and delete the `DirtyFiles != 0` clause. | The warm arrangements stay green. The SHA-less clean arrangement fails at "root unset". The dirty arrangement with no expected SHA shares that condition and would fail next. Dirty plus an expected SHA still returns `source_dirty` before `TryOpen`, so that arrangement stays green and cannot mask the SHA-less failure. Filter `/*/*/CheckpointWarmBuildTests/C2378_StandaloneRow_attaches_intermediate_cache`. Mutant: 1 executed, 0 passed, 1 failed, 0 skipped. |
+| PC-8 | v1 | `C2378_StandaloneRow_attaches_intermediate_cache` | `OverridesLayout` returns false. | SHA-less, dirty, and the warm path stay as they are. The layout-override arrangement fails at "root unset" and "no seal". Filter as PC-7. Mutant: 1 executed, 0 passed, 1 failed, 0 skipped. |
+
+8 variants. Each baseline and restored phase uses the same executed count as the mutant phase, with failed=0 and exit 0. Each mutant phase exits 1.
+
+### Out of scope
+
+Cross-commit key reuse and the restored-mtime probe. A shared partition copies the previous compile's bytes into a fresh bin; that stays behind the landed parity witness. The persistent head-mode root, the slot keep-list, and a second full `Antiphon.Tests` build used only as a benchmark. `C2378_Warm_candidate_agrees_with_the_fresh_oracle`. `C2368_WarmProjectPathIsSafe` unless the evaluated relative path changes: it stays `<project>/apphost-<bool>/`. `C1493_*`. `shape_existing_output_directory` reaches the same `Invalidate` return as PC-1 and is not a second control. Desktop and Windows checkpoint rows.
+
+### Existing tests affected
+
+`CheckpointWarmBuildTests` gains V-1 and V-3 and already holds R-1, R-2, and R-3. `RunSchedulerTests` gains V-4. `RowVerbTests` updates the `C585` regex in the S4 commit. `CheckpointLineTests` stays as it is while `Format` omits an unset token. `C2368CheckpointSlotLayoutTests` is unchanged while the relative path stays. No migration, public DTO, route, operation label, remote script function, or statement budget. CARD-1782 names `CheckpointReceiptSafetyTests`, `CheckpointTerminalReceiptTests`, and `HostCleanupCheckpointReceiptTests`; none of them require `build=(ok|reused) filter=` with the token absent. They are rc impact, not closed rows. `ProcessSpawnLimitTests` is the spawn roster. The real `dotnet` starts sit in `CheckpointWarmBuildTests`, which already has `CheckpointToolSpawnLimit`.
+
+### Cost
+
+Ordinary Code floor is the table sum, 23 minutes. The red witness is one extra native `build-slot` build of `tests/Antiphon.Tests` before the first production edit, 15 minutes, unlisted: a checkpoint row that expects zero failures would reject that red. A sliced Code that commits one failing test at a time pays one rebuild per slice. A green red-witness method is a stub.
+
+No p95 exists for the new methods. The census at `dc4452da2c` gives scheduled `tests/Antiphon.Tests` n=22, min 194 s, median 415 s, max 739 s. It does not record a p90 of 784 s, and neither does this plan. CP-1's 15 minutes covers that max (739 s) plus the three inner builds at the measured 2–4 s. The 60 s deadlines are hang bounds. 739 s plus three 60 s hangs is 919 s, inside the derived row timeout of 45 minutes. `3 × 15` equals the 45-minute advisory and does not warn. Two times the median is 830 s, inside the 15-minute estimate. Two times the max would be about 25 minutes and would warn, so the row keeps the plan's ceiling over the measured max.
+
+CP-1 has three `dotnet build` starts in V-3 and none in V-1. CP-2, CP-3, and CP-4 start no dotnet, git, or shell. Pass and fail read the log sentence, the DLL hashes, the seal length, and the driver call count. R10 is met. There is no seam or budget gap to return to Plan.
+
+Each PC phase rebuilds `tests/Antiphon.Tests` through its own slot and runs one method. Provisional 9 minutes per phase: census median build about 7 minutes, plus at most the 120 s `shape_existing_stamp` timeout. No measured phase p95. 8 variants × 3 phases × 9 minutes = 216 minutes. The variants edit shared production files, so they run one at a time. The saving against a class-wide phase is the unrun remainder of `CheckpointWarmBuildTests` and of `Antiphon.Tests` (about 25.5 minutes). The build remains.
+
+Code floor 23 minutes. Red witness 15 minutes. PC floor 216 minutes. Total verification time 254 minutes before authoring and before slot queue time. All 8 variants run at Mutation. guards=8, mapped=8, missing=0, duplicate PC maps=0.
+
+Derived total is `max(30, 2 × 23 + 10)` = 56 minutes. No `totalTimeoutOverrideReason`. Derived row timeouts are 45, 15, 15, and 15 minutes. Start every build and every CP-1 only when the one-minute load is below 16. One build at a time in this worktree. Exit 4 ends that phase as not run.
+
+Rows run on server2, where the checkpoint tool runs. No method is `[LinuxOnly]` or `[WindowsOnly]`. V-3's oracle is the English SDK skip sentence plus DLL hashes, measured on Linux SDK 10.0.404. A Windows placement that skips the method fails `Expect` at 0 skipped. There is no Windows row and no `EstimatedMinutesWindows` column. The plan's provisional Windows figures (18 and 3) are not a measured Windows distribution.
+
+### Checkpoints
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
+| --- | --- | --- | --- | --- | --- | --- | --- | ---: | --- |
+| CP-1 | S3 | `tests/Antiphon.Tests -> bin-c2378-cache/` | incremental-cache | `/*/Antiphon.Tests.Checkpoints/CheckpointWarmBuildTests/(C2378_StandaloneRow_attaches_intermediate_cache*)\|(C2378_ReferencingProject_second_fresh_bin_skips_core_compile*)` | V-1, V-2, V-3 | 2 executed, 2 passed, 0 failed, 0 skipped | 2 | 15 | true |
+| CP-2 | S3 | CP-1 | after-group-reuse | `/*/Antiphon.Tests.Checkpoints/RunSchedulerTests/C2378_SameAfterGroup_second_row_reuses_the_first_bin` | V-4, G-5, G-6 | 1 executed, 1 passed, 0 failed, 0 skipped | 1 | 2 | true |
+| CP-3 | S3 | CP-1 | cache-token | `/*/Antiphon.Tests.Checkpoints/RowVerbTests/C585_line_format_is_pinned_between_the_slot_line_and_the_trailer` | V-5, R-4 | 1 executed, 1 passed, 0 failed, 0 skipped | 1 | 2 | true |
+| CP-4 | S3 | CP-1 | source-proof | `/*/Antiphon.Tests.Checkpoints/CheckpointWarmBuildTests/(unlaunched_build_preserves_partition*)\|(unqualified_build_keeps_invalid_seal*)\|(intermediate_cache_is_shared_by_matching_builds_and_survives_bin_cleanup*)` | R-1, R-2, R-3, G-1, G-3, G-4 | 14 executed, 14 passed, 0 failed, 0 skipped | 14 | 4 | true |
