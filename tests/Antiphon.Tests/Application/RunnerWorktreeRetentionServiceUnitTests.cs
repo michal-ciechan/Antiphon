@@ -1,4 +1,5 @@
 using System.Data;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -115,18 +116,59 @@ public sealed class RunnerWorktreeRetentionServiceUnitTests
         store.Calls.ShouldBeEmpty();
     }
 
+    [Test]
+    [Timeout(10_000)]
+    public async Task live_owner_query_sets_or_withholds_the_list()
+    {
+        var one = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        var answers = new Queue<Func<Task<List<Guid>>>>();
+        answers.Enqueue(() => Task.FromResult(new List<Guid> { one }));
+        answers.Enqueue(() => Task.FromResult(new List<Guid>()));
+        answers.Enqueue(() => Task.FromResult(Enumerable.Range(0, 1001).Select(_ => Guid.NewGuid()).ToList()));
+        answers.Enqueue(() => Task.FromException<List<Guid>>(new InvalidOperationException("live owners down")));
+
+        var requests = new List<PhoneHomeTempSweepRequest>();
+        var store = new Store
+        {
+            AnswerCensus = true,
+            LiveOwners = (_, _) => answers.Dequeue()(),
+        };
+        var logger = new ListLogger<RunnerWorktreeRetentionService>();
+        var directory = new Directory { Client = new SweepClient(request =>
+        {
+            requests.Add(request);
+            return Task.FromResult(new PhoneHomeTempSweepResponse(request.Mode, [], []));
+        }) };
+        var settings = Settings();
+        settings.TempSweep.Enabled = true;
+        settings.TempSweep.EvidenceEnabled = true;
+        var service = Build(store, new Work(), settings, logger, directory);
+
+        await service.RunTickAsync(default);
+        await service.RunTickAsync(default);
+        await service.RunTickAsync(default);
+        await service.RunTickAsync(default);
+
+        requests.Count.ShouldBe(4);
+        requests[0].Evidence.ShouldNotBeNull().LiveOwners.ShouldBe([one]);
+        requests[1].Evidence.ShouldNotBeNull().LiveOwners.ShouldNotBeNull().ShouldBeEmpty();
+        requests[2].Evidence.ShouldNotBeNull().LiveOwners.ShouldBeNull();
+        requests[3].Evidence.ShouldNotBeNull().LiveOwners.ShouldBeNull();
+        logger.Entries.ShouldContain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("live owners down"));
+    }
+
     private static RunnerWorktreeRetentionSettings Settings() => new()
     {
         Enabled = true, Execute = false, Runners = ["server2"], PauseBetweenSeconds = 0,
     };
 
     private static RunnerWorktreeRetentionService Build(Store store, Work work, RunnerWorktreeRetentionSettings? settings = null,
-        ListLogger<RunnerWorktreeRetentionService>? logger = null)
+        ListLogger<RunnerWorktreeRetentionService>? logger = null, Directory? directory = null)
     {
         var monitor = new Monitor(settings ?? Settings());
         var ticks = new RunnerWorktreeRetentionTicks(new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             monitor, NullLogger<RunnerWorktreeRetentionTicks>.Instance);
-        return new RunnerWorktreeRetentionService(store, work, new Directory(), monitor, new FakeTimeProvider(T0),
+        return new RunnerWorktreeRetentionService(store, work, directory ?? new Directory(), monitor, new FakeTimeProvider(T0),
             logger ?? new ListLogger<RunnerWorktreeRetentionService>(), ticks);
     }
 
@@ -134,6 +176,8 @@ public sealed class RunnerWorktreeRetentionServiceUnitTests
     {
         public bool LockFree { get; init; } = true;
         public bool UnlockFails { get; init; }
+        public bool AnswerCensus { get; init; }
+        public Func<string, CancellationToken, Task<List<Guid>>>? LiveOwners { get; init; }
         public (string?, string?) BreakResult { get; init; }
         public List<string> Calls { get; } = [];
         public List<WorktreeResidueRun> Runs { get; } = [];
@@ -182,7 +226,8 @@ public sealed class RunnerWorktreeRetentionServiceUnitTests
             CancellationToken ct) => throw new NotSupportedException();
         public Task<AgentTask> GetTaskForUpdateAsync(Guid taskId, CancellationToken ct) => throw new NotSupportedException();
         public void AddTaskEvent(AgentTaskEvent taskEvent) => throw new NotSupportedException();
-        public Task<List<AgentTask>> ListMirrorPopulationAsync(string runnerId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<AgentTask>> ListMirrorPopulationAsync(string runnerId, CancellationToken ct) =>
+            AnswerCensus ? Task.FromResult(new List<AgentTask>()) : throw new NotSupportedException();
         public Task<AgentTask?> FindTaskAsync(Guid taskId, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> HasPendingLandRequestAsync(Guid taskId, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> HasUnpaidSyncDebtAsync(Guid taskId, CancellationToken ct) => throw new NotSupportedException();
@@ -190,7 +235,9 @@ public sealed class RunnerWorktreeRetentionServiceUnitTests
         public Task<List<Guid>> ListEventSessionIdsAsync(Guid taskId, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> AnyLiveSessionAsync(List<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<(Guid Id, Guid ConcurrencyToken)>> ListEvidenceOwnersAsync(string runnerId, DateTime cutoff, CancellationToken ct) =>
-            throw new NotSupportedException();
+            AnswerCensus ? Task.FromResult(new List<(Guid Id, Guid ConcurrencyToken)>()) : throw new NotSupportedException();
+        public Task<List<Guid>> ListLiveOwnerIdsAsync(string runnerId, CancellationToken ct) =>
+            LiveOwners is { } answer ? answer(runnerId, ct) : throw new NotSupportedException();
         public Task<Guid?> FindEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct) =>
             throw new NotSupportedException();
         public Task<bool> IsEvidenceOwnerAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct) => throw new NotSupportedException();
@@ -220,17 +267,57 @@ public sealed class RunnerWorktreeRetentionServiceUnitTests
         public IDisposable? OnChange(Action<RunnerWorktreeRetentionSettings, string?> listener) => null;
     }
 
-    /// <summary>No runner resolves, so every runner is ineligible.</summary>
+    /// <summary>No runner resolves, so every runner is ineligible, unless <see cref="Client"/> is set.</summary>
     private sealed class Directory : ISessionRunnerDirectory
     {
+        public IPhoneHomeRunnerClient? Client { get; init; }
         public IReadOnlyList<string> KnownRunnerIds => [];
         public ISessionRunnerClient Local => throw new NotSupportedException();
-        public ISessionRunnerClient Resolve(string? runnerId) => throw new InvalidOperationException("runner unavailable");
-        public Task<RunnerDescriptor?> DescribeAsync(string? runnerId, CancellationToken ct) => throw new NotSupportedException();
+        public ISessionRunnerClient Resolve(string? runnerId) => Client ?? throw new InvalidOperationException("runner unavailable");
+        public Task<RunnerDescriptor?> DescribeAsync(string? runnerId, CancellationToken ct) =>
+            Client is null
+                ? throw new NotSupportedException()
+                : Task.FromResult<RunnerDescriptor?>(new(
+                    runnerId ?? "server2", runnerId ?? "server2", "linux", null, true, true, false, null,
+                    new RunnerCapabilitiesDto("InboxConhost", "inbox", "test", false, Features:
+                    [
+                        RunnerCapabilityFeatures.WorkspaceRetentionV1,
+                        RunnerCapabilityFeatures.TempSweepV1,
+                        RunnerCapabilityFeatures.EvidenceRetentionV1,
+                    ])));
         public int? DeclaredCapacity(string runnerId) => throw new NotSupportedException();
         public Task<SessionRunnerOwner?> GetOwnerAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<SessionRunnerBinding> GetBindingAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct) => throw new NotSupportedException();
         public Guid? GetLiveStoreId(string? runnerId) => throw new NotSupportedException();
+    }
+
+    private sealed class SweepClient(Func<PhoneHomeTempSweepRequest, Task<PhoneHomeTempSweepResponse>> sweep) : IPhoneHomeRunnerClient
+    {
+        public Task<PhoneHomeTempSweepResponse> TempSweepAsync(PhoneHomeTempSweepRequest request, CancellationToken ct) => sweep(request);
+        public Task<PhoneHomeWorkspaceRetentionInventoryResponse> GetWorkspaceRetentionInventoryAsync(CancellationToken ct) =>
+            throw new InvalidOperationException("inventory unavailable");
+        public Task<RunnerRetireResult> RetireAsync(bool force, string reason, CancellationToken ct) => throw new NotSupportedException();
+        public Task<PhoneHomeWorkspaceMirrorResponse> MirrorWorkspaceAsync(PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<PhoneHomeWorkspacePublishResponse> PublishWorkspaceAsync(PhoneHomeWorkspacePublishRequest request, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseWorkspaceSlotAsync(PhoneHomeWorkspaceSlotReleaseRequest request, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<PhoneHomeWorkspaceRetainResponse> RetainWorkspaceAsync(PhoneHomeWorkspaceRetainRequest request, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<PhoneHomeWorkspaceRemoveResponse> RemoveWorkspaceAsync(PhoneHomeWorkspaceRemoveRequest request, CancellationToken ct,
+            Func<CancellationToken, ValueTask<string?>>? beforeSend = null) => throw new NotSupportedException();
+        public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<SessionRunnerBufferDto> GetBufferAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
+        public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) => throw new NotSupportedException();
+        public Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
+        public Task ResizeAsync(Guid sessionId, int cols, int rows, CancellationToken ct) => throw new NotSupportedException();
+        public Task<SessionRunnerSessionDto> KillAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
+        public IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 }

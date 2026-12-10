@@ -30,19 +30,28 @@ public sealed class C1677TempFamilyRegistryTests
     public async Task Every_family_producer_still_contains_its_prefix()
     {
         // V-48 (G-108). The CLI-harness family (D-12) and the SDK empty-directory family
-        // (CARD-1981) have no repository producer. Both stay off unless flagged.
+        // (CARD-1981) have no repository producer and stay off unless flagged. CARD-2126 adds
+        // four historical families with no producer; those stay on.
         var root = RepoRoot();
         var families = RunnerTempSweep.RegisteredFamilies;
         // CARD-1981 S2 replay: master already had 20 families (slice 1). This slice adds
         // dotnet-sdk-empty, so the shipped table was 21. Unit 62 of the 2026-11-22 remaining-ps1 plan removed "c487"
-        // with its producer (scripts/lib/c487-harness.ps1): 20.
-        families.Count.ShouldBe(20);
+        // with its producer (scripts/lib/c487-harness.ps1): 20. CARD-2126 adds four historical families: 24.
+        families.Count.ShouldBe(24);
         foreach (var family in families)
         {
             if (family.Id is RunnerTempSweep.ClaudeScratch or RunnerTempSweep.DotnetSdkEmpty)
             {
                 family.Producer.ShouldBeNull();
                 family.DefaultEnabled.ShouldBeFalse();
+                continue;
+            }
+            if (family.Id is RunnerTempSweep.LandClone or RunnerTempSweep.MasterClone
+                or RunnerTempSweep.RcCheckout or RunnerTempSweep.CardWt)
+            {
+                family.Producer.ShouldBeNull();
+                family.Literal.ShouldBeNull();
+                family.DefaultEnabled.ShouldBeTrue();
                 continue;
             }
             var producer = family.Producer.ShouldNotBeNull(family.Id);
