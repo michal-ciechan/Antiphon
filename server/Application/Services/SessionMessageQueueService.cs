@@ -4667,8 +4667,11 @@ public sealed partial class SessionMessageQueueService
         }
         catch (ProviderDialogInputRefusedException)
         {
-            // The body has custody even when Enter/retry wrote zero bytes. Never refund,
-            // Esc or retype it; the existing receipt/composer reconciliation owns the hold.
+            // A refused first Enter, and a confirm-loop re-Enter whose sequence has not
+            // moved past the pre-Enter baseline, can still leave the body unsubmitted.
+            // A StaleObservation re-Enter after that sequence moved stays in the confirm
+            // loop and does not reach here. The body has custody even when the refused
+            // write wrote zero bytes. Never refund, Esc or retype it.
             return DeliveryOutcome.Of(DeliveryVerdict.NoComposerEvidence);
         }
         catch (Exception ex) when (IsPreBodyPhoneHomeUnavailable(ex))
@@ -4730,6 +4733,22 @@ public sealed partial class SessionMessageQueueService
         // SyncTranscriptAsync (turn-boundary flush re-enters the queue under the caller's lock).
         var pullEvery = TimeSpan.FromMilliseconds(Math.Max(1000, _verification.PollIntervalMs));
         var lastPull = DateTime.MinValue;
+
+        // CARD-2399. "Sequence advanced" is the flag already set by this loop, or a fresh
+        // metadata read whose LastSequence is past the pre-Enter baseline. A metadata miss
+        // while the flag is still false is not advanced.
+        async Task<bool> ConfirmSequenceAdvancedAsync()
+        {
+            if (sawSequenceAdvance)
+                return true;
+            if (sequenceBeforeSubmit is not long from)
+                return false;
+            if (await _runtime.TryGetLiveMetadataAsync(sessionId, ct) is not { } meta
+                || meta.LastSequence <= from)
+                return false;
+            sawSequenceAdvance = true;
+            return true;
+        }
 
         while (true)
         {
@@ -4934,9 +4953,23 @@ public sealed partial class SessionMessageQueueService
                         sessionId, entersSent + 1, _verification.SubmitAttempts);
                     // CARD-0693: never the attempt's first write (the caller's Enter went first), so
                     // an unreachable runner propagates rather than refunding the attempt.
-                    await _runtime.SendInputAsync(sessionId, "\r", ct);
-                    entersSent++;
-                    lastEnter = UtcNow();
+                    // CARD-2399: a StaleObservation after the sequence moved wrote zero bytes.
+                    // Stay in the loop, do not spend SubmitAttempts on it, and wait out the
+                    // re-Enter interval before another press. Every other refusal, including a
+                    // stale refusal whose sequence has not moved, still leaves this method.
+                    try
+                    {
+                        await _runtime.SendInputAsync(sessionId, "\r", ct);
+                        entersSent++;
+                        lastEnter = UtcNow();
+                    }
+                    catch (ProviderDialogInputRefusedException ex)
+                        when (ex.Reason == ConditionalInputOutcomes.StaleObservation)
+                    {
+                        if (!await ConfirmSequenceAdvancedAsync())
+                            throw;
+                        lastEnter = UtcNow();
+                    }
                 }
             }
 
