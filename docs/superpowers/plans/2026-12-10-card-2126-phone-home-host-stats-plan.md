@@ -150,17 +150,114 @@ Method-scoped, after land. Five variants, one method each. 5 × 3 phases × 12 m
 
 A new server image must accept and record the field, and a new runner image must send it. Until the runner image rolls, the rows stay without a sample. Roll the temp runner first. The standing runner can follow on its next image. A sample of the current free space does not hold and does not warn. The gate can see the volume once the field arrives. `TempSweep.Execute` stays false. The Postgres volume split stays a later card.
 
-## Ordinary scope
+## Verification design
 
-TestDesign adds `## Verification design` around this scope and keeps this file's single `### Checkpoints` heading.
+Appended by TestDesign `3db0f0a3`. The fix design above is unchanged. This section is the ordinary scope. The file keeps one `### Checkpoints` heading, the table at the end of this section. TestDesign ran zero builds, zero tests, and zero positive controls. Payloads below are bound. Head mode, `--expected-source-sha` the commit under test.
 
-- V-1. A heartbeat with `at` and `current` stores disks and `WorkspaceDiskPressure.Read("server2").Hold` is true for 10 GiB free of 100 GiB.
-- V-2. The same sample on a superseded connection stores nothing.
-- V-3. A heartbeat with `at` null stores nothing and an available catalogue row stays `offline`.
-- V-4. The runner's sent heartbeat JSON includes `/work` when the snapshot has `At` and `Current`.
-- V-5. The runner's sent heartbeat JSON omits `hostStats` when `At` is null.
-- R-1. `C2126HostStatsSampleTests` stays green and unedited. It is not a row here. Add it only if Code touches `HostStatsPollService`.
-- R-2. `Concurrent_reply_and_heartbeat_never_drop_a_reply` keeps `.Capacity.ShouldBe(1)` because a null `HostStats` is omitted. It is not a row here.
+### Inspection
+
+- `WorkspaceDiskPressure.cs` (55 lines). `Read` returns null when `Latest` is null. A volume counts when its path equals the runners-map value, or when `IncludeRootAndTemp` is true and the path is `/` or `/tmp`. `Hold` is `Below(disk, HoldFreeGiB)`. The freshness filter is `now - ObservedAt <= TimeSpan.FromMinutes(SampleFreshMinutes)`, inclusive, with the extra `retainStaleHold && Hold` arm. | V-1, V-3, freshness bound below. This slice does not edit the file.
+- `HostStatsCache.Record` / `Latest` / `Project` (`HostStatsCache.cs`). `Record` stores the dto even when `At` is null. `ObservedAt` moves only when `At` changes. `Latest` returns that stored dto whenever the snapshot object and `ObservedAt` are both set; it does not look at `At`. `Project` is `offline` when the snapshot is null, `live` when `ObservedAt` is inside `StaleAfterMs` (15000), and `stale` after that. A fresh `Record` of a null-`At` body therefore makes `Latest` non-null and projects `live`, not `stale`. | V-1, V-2, V-3, PC-3
+- `HostStatsPollService.PollHostAsync` (this tip, lines 181–239). A body with null `At` or null `Current` does not call `Record`. It calls `RecordFailure(Transient)` inside `TryApplyHostPollResult`. `RequestTimeoutMs` is 3000. `PollIntervalMs` is 5000. | R-1. Unchanged. Not a row.
+- `PhoneHomeLiveConnection` heartbeat arm. On this tip (`c3fcbf387`) the arm is lines 569–591: `NoteHeartbeat`, then deserialize, then the Codex and repository callbacks. There is no ack write. On plan ground truth `4b8d42918` the same arm is lines 634–660 and, when `HeartbeatDeadline` is greater than zero, awaits `WriteHeartbeatAckAsync` after `NoteHeartbeat` and before the callbacks. `NoteHeartbeat` moves `LastHeartbeatUtc` before either the ack or the new callback. | V-1 reachability. Code on this tip inserts the callback beside the repository callback. The plan's 634–660 citation is the same arm after landing rebases. This task does not rebase.
+- `PhoneHomeRunnerDirectory.TryApplyHostPollResult` (lines 199–216) returns false, stores nothing, and logs nothing when `slot.Epoch` or `slot.Live.Epoch` disagrees. `AcceptConnectAsync` publishes the new socket before the caller returns. | V-2
+- `PhoneHomeCapacityHeartbeat` (lines 182–185) and `PhoneHomeFraming.Json` (`JsonSerializerDefaults.Web`). The record has no `HostStats` member on this tip. Web defaults skip unknown members. | V-1 red base, deploy order
+- `PhoneHomeCommandDispatcher` constructor already takes `IHostStatsSource?`. `Capabilities` adds `hostStatsV1` only when that field is non-null (lines 177–181). `HostStatsResult` (lines 1299–1304) is the operation-29 pull and errors when the source is null. `SendHeartbeatAsync` (lines 447–451) sends one frame and does not call `Snapshot`. | V-4, V-5
+- `PhoneHomeDirectoryTests.Directory` (lines 310–330) and `NoScopeFactory`. `PhoneHomeConnectionServiceTests.Service` (lines 802–859) builds the dispatcher without a host-stats source. `PhoneHomeTestWebSocket` is compiled into `Antiphon.Tests` by the csproj link. `HostStatsCacheTests.Sample` is the disk-sample helper the landed pull tests use. `C2126HostStatsSampleTests` on ground truth `4b8d42918`: four methods, fake directory, no socket. The class is absent on this tip. | recipe for V-1..V-5, R-1
+- `AgentTaskDispatcher.cs:1590` calls `Read(runnerId, retainStaleHold: true)`. | exclusion, avoid range
+
+### Delivery inventory
+
+One new delivery. Producer: the runner's `SendHeartbeatAsync`, one `PhoneHomeFrame` of kind Heartbeat, no request and no wait. Destination: the server receive loop's new callback, then `ObserveHeartbeatHostStats`, then `TryApplyHostPollResult`, then `HostStatsCache.Record`. Persistence boundary: the in-memory cache only. No database write, no outbox, no replay log. A process restart drops the sample. Recovery is the next heartbeat (`PhoneHomeProtocol.DefaultHeartbeatSeconds`, 15), which stores again when `At` and `Current` are set. Observable receipt is `HostStatsCache.Latest("server2")` and `WorkspaceDiskPressure.Read("server2")`, identity the runner id, plus `Project` state for the null-`At` case.
+
+The tests substitute `PhoneHomeTestWebSocket` for the real socket. That substitute is declared here. It is not a session transcript, and no `UserPrompt` applies. Busy / already eligible is V-1 (the live epoch owns the slot). Already superseded is V-2 (apply returns false, nothing stored). There is no durable enqueue to crash. A failed apply stores nothing. The witness does not start `HostStatsPollService` and does not write an operation-29 request.
+
+### Proves it works now
+
+Shared server recipe for V-1..V-3. Class `C2126PhoneHomeHostStatsTests`, `[Category("Unit")]`, `[Timeout(10_000)]`, project `tests/Antiphon.Tests`. Construct `PhoneHomeRunnerDirectory` as `PhoneHomeDirectoryTests.Directory` does, with one `FakeTimeProvider` frozen at `2026-12-10T12:00:00Z` passed to the directory, the cache, and `WorkspaceDiskPressure`. Runners map is `server2` = `/work`. `HoldFreeGiB` stays 20. `IncludeRootAndTemp` is true. `SampleFreshMinutes` stays 15. Do not advance the clock. Do not construct `HostStatsPollService`. Pass the cache as the directory's last argument. On a tree whose `PhoneHomeRunnerSettings` has `HeartbeatDeadlineSeconds` (ground truth `4b8d42918`, line 60, default 60), set it to 0 before register so the receive arm does not await an ack. That member is absent on this tip. Do not add it. On this tip the arm has no ack write, so the red test omits the assignment.
+
+Disk sample, bound: `HostStatsCacheTests.Sample(at)` with `Current.Disks` replaced by three `RunnerHostDiskDto` values, paths `/`, `/tmp`, and `/work`, each `freeBytes` `10L << 30` and `totalBytes` `100L << 30`. Heartbeat payload, bound: a `JsonObject` with `capacity` 1 and `hostStats` set to `JsonSerializer.SerializeToNode(sample, PhoneHomeFraming.Json)`. Frame epoch equals the live connection's epoch. Register `server2`, `AcceptConnectAsync` on a `PhoneHomeTestWebSocket`, start `ReceiveLoopAsync`. After the frame, `CompleteIncoming` and await the loop. `LastHeartbeatUtc` moving is the plan's consume signal and happens before the callback, so the assertions run only after the loop task has returned.
+
+V-1: `C2126PhoneHomeHostStatsTests.heartbeat_sample_is_stored_and_the_hold_reads_it`. A live heartbeat stores the disks and the gate holds. First failing assertion `pressure.Read("server2").ShouldNotBeNull()`.
+
+Layer: server receive loop into the cache and WorkspaceDiskPressure. Variant: At and Current both set, connection is slot.Live. Case: one frame, then the loop returns. Today the extra member is ignored, Latest stays null, and Read returns null. The test must not throw before that assertion. The next assertion is Hold true (10 GiB is under the 20 GiB floor). Also assert socket.Sent has no frame whose operation is PhoneHomeOperation.HostStats (29). Reachability: the callback runs in the heartbeat arm, synchronously, with no TickOnceAsync, no PollHostStatsAsync, and no clock advance. Classification: unit, in-memory socket substitute. This method is the S1 red witness. It is not a checkpoint row. Red run: scripts/antiphon build-slot, project tests/Antiphon.Tests, filter `/*/*/C2126PhoneHomeHostStatsTests/heartbeat_sample_is_stored_and_the_hold_reads_it`, Min 1. Threading the cache into the directory without reading hostStats stays red at that assertion.
+
+V-2: `C2126PhoneHomeHostStatsTests.epoch_mismatch_heartbeat_records_nothing`. A superseded connection stores nothing. First red assertion `cache.Latest("server2").ShouldBeNull()`.
+
+Layer: TryApplyHostPollResult. Variant: accept A, accept B, B is slot.Live, call ObserveHeartbeatHostStats on A with the full disk sample. Do not enqueue on A. Case: one direct call. On the unfixed base this method does not exist, so it is not the red witness. The unfixed server already stores nothing. The first red is this assertion under PC-2. Reachability: apply returns false before Record. Classification: unit, no socket read.
+
+V-3: `C2126PhoneHomeHostStatsTests.null_at_heartbeat_does_not_hold`. A heartbeat with no At stores nothing and an available catalogue row stays offline. First red assertion `cache.Latest("server2").ShouldBeNull()`.
+
+Layer: the callback's early return, then Project. Variant: the same heartbeat JSON with at null and the three disks populated. The loop still invokes the callback. Case: one frame, loop returns. Oracle order after the Latest assertion: pressure.Read("server2") is null, then cache.Project of one SessionRunnerCatalogueEntryDto for server2 with Available true has State offline, written `row.State.ShouldBe("offline")`. Catalogue shape matches the private Host helper in HostStatsCacheTests: display name server2, platform linux, available true, dispatch-eligible true, capacity kind sessions, stale false, empty features. On the unfixed base the member is ignored, so this method is green and is not the red witness. Under PC-3 the first red is the Latest assertion, because Record stores the dto. The offline assertion fails too if reached: a fresh Record projects live, not stale, while ObservedAt is inside StaleAfterMs. Reachability: callback invoked, Record not called. Classification: unit.
+
+V-4: `C2126HeartbeatHostStatsTests.heartbeat_carries_disks_when_the_snapshot_has_at_and_current`. The runner's sent heartbeat JSON includes /work when the snapshot has At and Current. First failing assertion `payload["hostStats"].ShouldNotBeNull()`.
+
+Layer: SendHeartbeatAsync. Same category and timeout, project tests/Antiphon.SessionRunner.Tests. Build PhoneHomeConnectionService the way Service does, with a PhoneHomeCommandDispatcher whose IHostStatsSource returns one snapshot: At set, Current set, one disk path /work. Do not edit Service. Drive SendHeartbeatAsync through PhoneHomeConnectionWriter and PhoneHomeTestWebSocket. Read the sent payload with JsonNode. The property is absent today. Then hostStats.current.disks contains path /work. Reachability: one Snapshot call inside the accessor, one SendAsync, no operation-29 round trip. Classification: unit. The accessor returns null when At or Current is missing, and returns null without calling Snapshot when the source is null.
+
+V-5: `C2126HeartbeatHostStatsTests.heartbeat_omits_host_stats_when_the_snapshot_has_no_at`. The runner omits hostStats when At is missing, and a runner with no hostStatsV1 sends nothing. First red assertion `payload["hostStats"].ShouldBeNull()`.
+
+Same class. Two arrangements, one executed method. First: the source's At is null and Current.Disks contains /work. Second: the dispatcher is constructed with a null IHostStatsSource, which is the runner that does not advertise hostStatsV1 (Capabilities leaves the feature off). On the unfixed base the property is already absent, so it is not a red witness. The first red is this assertion under PC-5. Reachability: accessor returns null, WhenWritingNull omits the member, SendHeartbeatAsync still sends capacity. Classification: unit.
+
+Deploy order, both witnessed by the same methods. A new runner against an old server sends the extra member. `PhoneHomeFraming.Json` skips unknown members, the old record has no `HostStats` property, and the receive arm does not throw. V-1's red base is that order: `Read` stays null. A new server against an old runner, or against a runner with no `hostStatsV1`, receives no member. The callback is not registered for a null `HostStats`. The cache stays empty. V-5 is the sender half of that order.
+
+Freshness bound. A sample older than the limit is not current, and this slice does not add a witness for that. `SampleFreshMinutes` stays 15 (`server/appsettings.json` and the settings default). `Read` excludes an `ObservedAt` older than that window unless the caller passes `retainStaleHold` and the reading is a Hold. `Record` stamps `ObservedAt` from the server clock when `At` changes, and keeps the old stamp when `At` is unchanged, so a repeated runner `at` does not refresh the gate. A 15-second heartbeat that carries a new `At` stays inside the 15-minute window. `StaleAfterMs` stays 15000, so the hosts page can still show `stale` when a heartbeat is slightly late. The new tests freeze the clock at the sample and do not advance it, so V-1's Hold is the 10 GiB floor, not an aged clock. `C1677DiskAlarmTests` already pins the inclusive 15-minute bound, the 16-minute exclusion, and the skewed runner clock. Those methods are not rows and are not edited. The dispatcher `Read` at line 1590 keeps `retainStaleHold: true`, so an already-stale Hold can still hold dispatch. That call stays untouched. Missing and null-`At` samples take the other path: `Read` returns null, so the gate does not hold (V-2, V-3).
+
+Push path. The callback is a direct call on the receive arm. It does not start the pull timer, does not call operation 29, and does not add a wait. V-1's empty operation-29 check is that oracle. The class timeout of 10 seconds is the hang cap if a poll or an ack wait is inserted. It is not a host-speed result. The pull poll is not widened: `HostStatsPollService`, `RequestTimeoutMs` 3000, and `PollIntervalMs` 5000 stay as they are.
+
+### Guards the regression
+
+R-1: the four pull-shaped methods on C2126HostStatsSampleTests stay green and the file stays unedited. The class is on ground truth 4b8d42918 and absent on this tip. Do not port it and do not add a row. Add the class to a run only if Code touches HostStatsPollService. The 3000 ms cancel method is what pins the pull deadline.
+
+R-2: `PhoneHomeConnectionServiceTests.Concurrent_reply_and_heartbeat_never_drop_a_reply` keeps Capacity equal to 1. A null HostStats is omitted, so the Capacity-only read stays valid. The class is not in either checkpoint filter.
+
+### Guard inventory
+
+- G-1: D-1 / D-5. A heartbeat whose `HostStats` has `At` and `Current` is stored from the receive arm, and `Read("server2").Hold` is true for the 10 GiB sample. The arm does not send operation 29. | PC-1
+- G-2: D-2 epoch fence. `TryApplyHostPollResult` stores nothing when the connection is not `slot.Live`. | PC-2
+- G-3: D-5 early return. Null `At` does not call `Record`, so `Latest` is null, `Read` is null, and an available row stays `offline`. | PC-3
+- G-4: S3 accessor. `Snapshot()` is attached only when `At` and `Current` are both set. | PC-4
+- G-5: D-3. The sent heartbeat has no `hostStats` member when `At` is null or the source is null (no `hostStatsV1`). | PC-5
+
+Five guards, five controls, each control used once. The freshness filter, the `retainStaleHold` dispatcher read, and the 3000 ms pull deadline are existing guards in files this slice does not edit. They are not given a new control. Zero new controls for them is the closed pack below, which has five variants and does not mutate `RequestTimeoutMs`.
+
+### Positive controls
+
+Method-scoped, after land. One method each. Break, observe red, restore, observe green. Code runs V/R only. Review judges the pre-land pack.
+
+| PC | Defect | Filter | Expect |
+|---|---|---|---|
+| PC-1 | break G-1 by returning from the heartbeat arm without storing when HostStats is present | `/*/*/C2126PhoneHomeHostStatsTests/heartbeat_sample_is_stored_and_the_hold_reads_it` | `C2126PhoneHomeHostStatsTests.heartbeat_sample_is_stored_and_the_hold_reads_it` assertion `pressure.Read("server2").ShouldNotBeNull()` |
+| PC-2 | break G-2 by calling Record without TryApplyHostPollResult | `/*/*/C2126PhoneHomeHostStatsTests/epoch_mismatch_heartbeat_records_nothing` | `C2126PhoneHomeHostStatsTests.epoch_mismatch_heartbeat_records_nothing` assertion `cache.Latest("server2").ShouldBeNull()` |
+| PC-3 | break G-3 by calling Record when At is null | `/*/*/C2126PhoneHomeHostStatsTests/null_at_heartbeat_does_not_hold` | `C2126PhoneHomeHostStatsTests.null_at_heartbeat_does_not_hold` assertion `cache.Latest("server2").ShouldBeNull()` |
+| PC-4 | break G-4 by omitting hostStats when At and Current are set | `/*/*/C2126HeartbeatHostStatsTests/heartbeat_carries_disks_when_the_snapshot_has_at_and_current` | `C2126HeartbeatHostStatsTests.heartbeat_carries_disks_when_the_snapshot_has_at_and_current` assertion `payload["hostStats"].ShouldNotBeNull()` |
+| PC-5 | break G-5 by attaching hostStats when At is null | `/*/*/C2126HeartbeatHostStatsTests/heartbeat_omits_host_stats_when_the_snapshot_has_no_at` | `C2126HeartbeatHostStatsTests.heartbeat_omits_host_stats_when_the_snapshot_has_no_at` assertion `payload["hostStats"].ShouldBeNull()` |
+
+PC-3's later State assertion is `row.State.ShouldBe("offline")`. It fails with live if execution reaches it. The first red is the Latest assertion.
+
+### Out of scope
+
+- Editing `WorkspaceDiskPressure`, `HostStatsCache`, `HostStatsPollService`, `RequestTimeoutMs`, `StaleAfterMs`, `PollIntervalMs`, `Program.cs`, `TempSweep.Execute`, the temp-family registrations, Postgres compose, and the CARD-2269 disk-census command. The pull-shaped sample class stays the previous slice's row (`bin-c2126-host-stats/`).
+- A new witness that ages the clock past `SampleFreshMinutes`. The bound is the existing `Read` filter, described above.
+- CARD-2400 ranges, whole files left untouched: `RunnerTerminalSession.cs` (527 lines; `StopWatching` at 461; `WaitForExitAsync` at 463) and `AgentSessionService.cs` (`RecoverRunningDispatchBriefAsync` at 1305). Also `GrokStartupReadiness.cs` and `GrokStartupCaptureStore.cs`.
+- CARD-2145 and CARD-2291 dispatcher ranges, whole files left untouched: `AgentTaskDispatcher.cs` (10438 lines; disk hold at 1590–1591 with `retainStaleHold: true`; `DescribeAgentWaitAsync` at 1828; `withholdKill` at 2877–2880; `TryFailArm2ConditionalAsync` at 8504; `PlaceOnStandingAgentAsync` at 9387), `AgentTaskDispatcher.Admission.cs` (391 lines), and `SessionMessageQueueService.DispatchBrief.cs` (321 lines). Line numbers are plan ground truth `4b8d42918`.
+
+### Touch
+
+Only the Files table above. `PhoneHomeContracts.cs` 183–186. `PhoneHomeCommandDispatcher.cs` 1299–1303 and the new accessor beside it. `PhoneHomeConnectionService.cs` 500–504 on the plan's ground-truth numbering; on this tip the send is lines 447–451. `PhoneHomeLiveConnection.cs` optional callback after `heartbeatDeadline`, invoked when `HostStats` is non-null. `PhoneHomeRunnerDirectory.cs` optional `HostStatsCache?` last, `ObserveHeartbeatHostStats`, and the callback passed at the `new PhoneHomeLiveConnection` site. `AntiphonComposition.cs` 586–596 passes the existing cache. The two new test files.
+
+### Existing tests affected
+
+No migration, no public HTTP route, no operation label, no remote script, and no statement budget. CARD-1782 impacted-classes table: none.
+
+Classes named for the compatibility note: `PhoneHomeDirectoryTests`, `PhoneHomeServerHeartbeatDeadlineTests`, and `PhoneHomeConnectionServiceTests` stay source-compatible because the new parameters are optional and at the end, and a null `HostStats` is omitted. They are not checkpoint rows. `C2126HostStatsSampleTests` is not edited. The new classes are `C2126PhoneHomeHostStatsTests` and `C2126HeartbeatHostStatsTests`.
+
+### Cost
+
+Standards: `docs/test-performance-standards.md` R1–R5 and R10. Both new classes are in-memory. Process starts per test, setup and code under test: 0. No git, dotnet, or shell child. The runner construction creates one temp directory and a secret file, the same way `Service` does. No AppHost, no Postgres, no real socket. The frozen `FakeTimeProvider` is not advanced, so pass/fail does not depend on host speed. The 10-second class timeout is a hang cap, about the plan's provisional row and not a measured p95. No seam or budget gap. Do not route back to Plan.
+
+`EstimatedMinutes` 12 on each row stays the plan's build wall. It is not a measured test p95, and this design does not invent one. Each row is under the 15-minute advisory. Derived row timeout `max(15, 3 * 12)` = 36 minutes. Do not set `totalTimeoutMinutes`. `DeriveTotalMinutes` is `max(30, 2 * 24 + 10)` = 58.
+
+Per-row floors, ordinary Code, sum of the checkpoint column: CP-1 12 minutes, CP-2 12 minutes, ordinary V/R floor 24 minutes. The S1 red run is the same shape of build, another 12 minutes, and is not a third row. PC floor is the closed pack: 5 controls × 3 phases × 12 minutes = 180 minutes. Total = 12 + 24 + 180 = 216 minutes. Leaving the four pull-shaped methods out of the table saves that class's 12-minute build. The poller and the class are unchanged, so the saving is the whole row.
 
 ### Checkpoints
 
