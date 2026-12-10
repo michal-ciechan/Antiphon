@@ -980,7 +980,7 @@ export interface ReviewViewerDto {
   maySaveInstanceWorkflow?: boolean
   /** GitHub #97: the identity before mapping to the code-host login, and the step that produced it */
   identity?: string | null
-  loginSource?: 'code-host sign-in' | 'override' | 'resolver' | 'rule' | 'identity' | (string & {}) | null
+  loginSource?: 'user' | 'code-host sign-in' | 'override' | 'resolver' | 'rule' | 'identity' | 'byoa key' | (string & {}) | null
   /** GitHub #96: the e-mail a trusted proxy sent */
   email?: string | null
   /**
@@ -988,6 +988,26 @@ export interface ReviewViewerDto {
    * `{traceId}` placeholder the Trace tab fills; absent or null when none is configured.
    */
   traceViewerUrl?: string | null
+}
+
+/** One saved code-host login on `GET` and `PUT /api/me/identities`. */
+export interface ReviewViewerIdentityItemDto {
+  host: string
+  login: string
+  updatedAt: string
+}
+
+/** The signed-in viewer's own saved logins. `canEdit` is false for GitHub sign-in and a BYOA key. */
+export interface ReviewViewerIdentitiesDto {
+  identity: string
+  canEdit: boolean
+  items: ReviewViewerIdentityItemDto[]
+}
+
+/** `PUT /api/me/identities`. A null or empty `login` clears the row. An omitted `host` is the default host. */
+export interface ReviewViewerIdentityUpdate {
+  host?: string | null
+  login?: string | null
 }
 
 export interface ModelUsageDto {
@@ -1455,6 +1475,10 @@ export interface ReviewApi {
   listWorkflowRevisions(scope: WorkflowScope, repositoryKey: string | null, page: number, pageSize: number): Promise<ListResult<WorkflowRevisionSummaryDto>>
   /** Who the server acts as; mutations record this viewer as the actor. */
   getMe(): Promise<ReviewViewerDto>
+  /** The signed-in viewer's own saved code-host logins (`GET /api/me/identities`). */
+  getIdentities(): Promise<ReviewViewerIdentitiesDto>
+  /** Saves or clears this viewer's login (`PUT /api/me/identities`). An empty login clears the row. */
+  putIdentity(update: ReviewViewerIdentityUpdate): Promise<ReviewViewerIdentitiesDto>
   /**
    * `POST /api/review-runs/demo`: seeds the demo runs and returns their summaries. A 404 means the
    * server has seeding off (`Review:DemoSeedEnabled`). Not in contract v0.2's route table yet.
@@ -1548,6 +1572,8 @@ export const httpReviewApi: ReviewApi = {
   listWorkflowRevisions: (scope, repositoryKey, page, pageSize) =>
     apiGet('/review-workflows/revisions' + query({ scope, repositoryKey: repositoryKey ?? undefined, page: String(page), pageSize: String(pageSize) })),
   getMe: () => apiGet('/review-me'),
+  getIdentities: () => apiGet('/me/identities'),
+  putIdentity: (update) => apiPut('/me/identities', update),
   seedDemo: () => apiPost('/review-runs/demo', {}),
 }
 
@@ -1616,6 +1642,8 @@ export const reviewEngineKeys = {
   savedRevisionPage: (scope: WorkflowScope, repositoryKey: string | null, page: number) => ['reviewWorkflows', 'saved', scope, repositoryKey, page] as const,
   /** not in the SignalR list: the viewer changes only with identity (or the fake's viewer switch) */
   me: ['reviewMe'] as const,
+  /** not in the SignalR list: the viewer's own saved code-host logins */
+  identities: ['reviewIdentities'] as const,
   /** not in the SignalR list: polled, and replaced by the poll-now result */
   polling: ['reviewPolling'] as const,
   triggers: ['reviewTriggers'] as const,

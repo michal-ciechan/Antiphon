@@ -364,7 +364,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
   function viewer(): ReviewViewerDto {
     const login = actor()
     const person = FAKE_PEOPLE.find((p) => p.login === login)
-    return { login, displayName: person?.name ?? null, teams: person?.teams ?? [] }
+    return { login, identity: login, loginSource: 'identity', displayName: person?.name ?? null, teams: person?.teams ?? [] }
   }
 
   const who = (login: string) => personName(login) ?? `@${login}`
@@ -1235,6 +1235,10 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
       }),
 
     getMe: () => respond(viewer),
+
+    getIdentities: () => respond(() => ({ identity: actor(), canEdit: false as const, items: [] })),
+
+    putIdentity: () => respond(() => ({ identity: actor(), canEdit: false as const, items: [] })),
 
     seedDemo: async () => {
       api.reset()

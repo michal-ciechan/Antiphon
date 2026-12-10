@@ -1615,24 +1615,26 @@ In both modes:
 viewer is known by an identity-provider name such as `first.last`. That rarely equals the GitHub
 login, so the author check, the Mine queue and owners would not match. `Review:Identity` maps the
 name. The steps run in order, and the first answer wins:
-1. `Overrides:<identity>:github`, an alias table, for example `Overrides:first.last:github = flast-gh`.
-2. `ResolverUrl`, called as `GET <url>?identity=first.last&host=github`, with `ResolverToken` as a
+1. A login this viewer saved for the host, source `user`. It is read before the cache and before the
+   later steps, and it is not cached, so clearing it shows the next step on the following request.
+2. `Overrides:<identity>:github`, an alias table, for example `Overrides:first.last:github = flast-gh`.
+3. `ResolverUrl`, called as `GET <url>?identity=first.last&host=github`, with `ResolverToken` as a
    bearer token when it is set. It answers `{ "login": "first-last" }`, or 404 for an unknown identity.
    A 200 with no `login` counts as no answer, like a 404. A failure (a 5xx, an error, or a timeout after
    `ResolverTimeoutSeconds` (2), capped at 5 because the viewer is resolved on the request) is logged,
    without the URL or the token, and the next step runs.
-3. `Rule`, a declarative transform. It applies `Lowercase`, then `Replace` (for example `{ ".": "-" }`),
+4. `Rule`, a declarative transform. It applies `Lowercase`, then `Replace` (for example `{ ".": "-" }`),
    then a `Pattern`/`Replacement` regex, then `Prefix` and `Suffix`.
-4. Otherwise the identity is used unchanged.
+5. Otherwise the identity is used unchanged.
 
 Answers are cached for `CacheMinutes` (10), at most 4096 identities, and the cache is cleared when the
 settings change. An answer reached because the resolver failed is never cached (CARD-2195): the last good
 resolver answer for that identity is used instead when there is one, and otherwise the rule answers for
 that request only. After a failure the resolver is not asked again for 30 seconds, so a dead resolver
 does not slow every request. `GET /api/review-me` shows the `identity`, the mapped
-`login` and its `loginSource` (`override`, `resolver`, `rule`, `identity`, or `code-host sign-in` when
-GitHub sign-in already gives the login), so a mismatch is visible. Not built yet: a login set by
-each user, the reverse mapping, a C# script rule, and an admin view of the identities seen.
+`login` and its `loginSource` (`user`, `override`, `resolver`, `rule`, `identity`, `code-host sign-in` when
+GitHub sign-in already gives the login, or `byoa key` when a BYOA key supplies it), so a mismatch is visible.
+Not built yet: the reverse mapping, a C# script rule, and an admin view of the identities seen.
 
 **Behind an authenticating proxy (GitHub #96).** A gateway that signs people in, for example Envoy
 doing OIDC against Keycloak, can name the viewer in a header:
@@ -1642,7 +1644,9 @@ doing OIDC against Keycloak, can name the viewer in a header:
 - Map the identity to a GitHub login with `Review:Identity` (above), not a rewrite at the gateway.
 - Set `Review:HeaderViewerRequiredRepoPermission` (for example `write`) to check repo access as GitHub
   sign-in does. A header or default viewer then decides a repo's gates only when the code host reports
-  that permission for their mapped login (`Review:Identity`, below the proxy's own name). The check
+  that permission for their mapped login (`Review:Identity`, below the proxy's own name). A login the
+  viewer saved is trusted the way an override is. The check asks GitHub whether that login may decide;
+  it does not check that this identity owns the login. The check
   uses the instance's GitHub token. Without it, any viewer may decide any gate. The check fails closed
   (CARD-2196):
   - The value must be `read`, `triage`, `write`, `maintain` or `admin`, which rank in that order, so
