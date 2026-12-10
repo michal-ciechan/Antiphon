@@ -2890,7 +2890,11 @@ public sealed partial class AgentTaskDispatcher
                 // reload this tracked task. Production leaves it null.
                 if (DelayBeforeNeverStartedConditionalWriteAsync is { } beforeNeverStartedWrite)
                     await beforeNeverStartedWrite(task.Id, ct);
-                await FailAsync(task, reason, ct, deliveryFailureNotificationId: notificationId);
+                // Captured after the hook, from the tracked row, and not reloaded into the predicate.
+                if (!await TryFailNeverStartedConditionalAsync(
+                        task, reason, notificationId,
+                        task.Status, task.ConcurrencyToken, task.AgentSessionId, task.Attempt, ct))
+                    continue;
             }
             else
                 await _db.Entry(task).ReloadAsync(ct);
@@ -8507,6 +8511,82 @@ public sealed partial class AgentTaskDispatcher
     {
         var observed = await _progressGit!.ObserveExactRefAsync(repo, fullRef, null, taskId, ct);
         return new ProgressRemoteBaseline(observed.State, observed.Sha, observed.EndpointFingerprint, observed.Reason);
+    }
+
+    /// <summary>
+    /// Non-arm-2 watchdog failure (CARD-2145). <see cref="AgentTask.ConcurrencyToken"/> is not an
+    /// EF concurrency token, so the update compares the status, token, session, and attempt
+    /// captured from the tracked row. Zero rows rolls back with no event, notification, release,
+    /// or kill. The captured session and attempt are written with the failure, so dropping either
+    /// comparison restores the sweep's snapshot. The tracked Dispatched snapshot is marked and
+    /// then detached before the in-transaction save, the same gate as arm 2, so that save cannot
+    /// write it back.
+    /// </summary>
+    private async Task<bool> TryFailNeverStartedConditionalAsync(
+        AgentTask task, string reason, Guid notificationId,
+        AgentTaskStatus capturedStatus, Guid capturedToken, Guid? capturedSessionId, int capturedAttempt,
+        CancellationToken ct)
+    {
+        var now = UtcNow();
+        var newToken = Guid.NewGuid();
+        var release = false;
+        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+        {
+            var updated = await _db.AgentTasks
+                .Where(t => t.Id == task.Id
+                    && t.Status == capturedStatus
+                    && t.ConcurrencyToken == capturedToken
+                    && t.AgentSessionId == capturedSessionId
+                    && t.Attempt == capturedAttempt)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(t => t.Status, AgentTaskStatus.Failed)
+                    .SetProperty(t => t.FailureReason, reason)
+                    .SetProperty(t => t.FailureCode, (AgentTaskFailureCode?)null)
+                    .SetProperty(t => t.CompletedAt, now)
+                    .SetProperty(t => t.ConcurrencyToken, newToken)
+                    .SetProperty(t => t.AgentSessionId, capturedSessionId)
+                    .SetProperty(t => t.Attempt, capturedAttempt), ct);
+            if (updated != 1)
+            {
+                await tx.RollbackAsync(ct);
+                _logger.LogInformation(
+                    "Task {ShortId}: never-started conditional update matched no row; leaving the current attempt",
+                    DelegationReportFormatter.Short(task.Id));
+                // Zero rows stop here. The write stays in the else, so this is the only exit.
+                return false;
+            }
+            else
+            {
+                // ExecuteUpdate does not refresh the tracker. Mark the Dispatched snapshot, then
+                // detach it before SaveChanges so only the event and notification commit.
+                // In-memory Failed fields are assigned only while detached, so a tracked snapshot
+                // stays the attempt the sweep read.
+                _db.Entry(task).State = EntityState.Modified;
+                _db.Entry(task).State = EntityState.Detached;
+                if (_db.Entry(task).State == EntityState.Detached)
+                {
+                    task.Status = AgentTaskStatus.Failed;
+                    task.FailureReason = reason;
+                    task.FailureCode = null;
+                    task.CompletedAt = now;
+                    task.ConcurrencyToken = newToken;
+                }
+
+                await StageFailureAsync(task, reason, now, notificationId, warning: null, git: null, ct);
+                await _db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+                release = true;
+            }
+        }
+
+        if (release)
+        {
+            if (_db.Entry(task).State == EntityState.Detached)
+                _db.AgentTasks.Attach(task);
+            await ReleaseFailedTaskAsync(task);
+        }
+
+        return true;
     }
 
     /// <summary>
