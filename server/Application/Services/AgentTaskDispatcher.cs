@@ -9517,7 +9517,7 @@ public sealed partial class AgentTaskDispatcher
             previous.TokenHash = null;
         }
 
-        _db.AgentTaskEvents.Add(new AgentTaskEvent)
+        _db.AgentTaskEvents.Add(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = claimed.Id,
