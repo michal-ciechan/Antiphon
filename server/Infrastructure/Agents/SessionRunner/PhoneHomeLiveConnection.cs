@@ -79,10 +79,12 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
         Action<PhoneHomeLiveConnection, RunnerCodexCliVersionDto>? codexCliObserved = null,
         PhoneHomeEventWindowOptions? eventWindow = null,
         Action<PhoneHomeLiveConnection, RunnerRepositoryMaintenanceStatus>? repositoryMaintenanceObserved = null,
-        ILogger? closeLogger = null)
+        ILogger? closeLogger = null,
+        TimeSpan? heartbeatDeadline = null)
     {
         eventWindow?.Validate();
         EventWindow = eventWindow;
+        HeartbeatDeadline = heartbeatDeadline;
         RunnerId = runnerId;
         RunnerStoreId = runnerStoreId;
         ProcessBootId = processBootId;
@@ -127,6 +129,10 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
     private readonly Action<PhoneHomeLiveConnection, RunnerCodexCliVersionDto>? _codexCliObserved;
     private readonly Action<PhoneHomeLiveConnection, RunnerRepositoryMaintenanceStatus>? _repositoryMaintenanceObserved;
     public TimeProvider Clock { get; }
+
+    /// <summary>CARD-2398. The registration deadline, stored and not yet acted on.</summary>
+    internal TimeSpan? HeartbeatDeadline { get; }
+
     public DateTimeOffset LastHeartbeatUtc { get; private set; }
     public bool DispatchEligible { get; set; }
 
