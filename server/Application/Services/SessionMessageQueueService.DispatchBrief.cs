@@ -42,6 +42,8 @@ public sealed partial class SessionMessageQueueService
         }
     }
 
+    private static readonly TimeSpan DispatchBriefHandoffDeadline = TimeSpan.FromSeconds(60);
+
     private async Task<DispatchBriefEnsureResult> EnsureDispatchBriefUnderLockAsync(
         DispatchBriefEnsureRequest request, CancellationToken ct)
     {
@@ -169,7 +171,9 @@ public sealed partial class SessionMessageQueueService
             _remoteSpills?.Ack(request.SessionId, staged);
         if (probe is not null && await _runtime.IsLiveOrUnknownAsync(probe, ct) && !await ReadWorkingAsync(db, probe.Id, ct))
         {
-            var delivery = await DeliverNextLockedAsync(db, request.SessionId, ct);
+            using var deadline = new CancellationTokenSource(DispatchBriefHandoffDeadline, _timeProvider);
+            using var send = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+            var delivery = await DeliverNextLockedAsync(db, request.SessionId, send.Token);
             result = result with { InputDelivered = CompletedInput(delivery) };
         }
         return result;
