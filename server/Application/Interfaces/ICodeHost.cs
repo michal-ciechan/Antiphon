@@ -156,6 +156,13 @@ public interface ICodeHost
     Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct);
 
     /// <summary>
+    /// CARD-2412: submitted pull-request reviews on this PR (<c>COMMENTED</c>, <c>CHANGES_REQUESTED</c>, <c>APPROVED</c>).
+    /// Pending reviews and empty bodies are left out. A host that cannot list them returns none.
+    /// </summary>
+    Task<IReadOnlyList<CodeHostSubmittedReview>> ListSubmittedReviewsAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostSubmittedReview>>([]);
+
+    /// <summary>
     /// Posts a comment on the conversation of the PR <see cref="CodeHostTarget.PrNumber"/>. Needs
     /// <see cref="CodeHostCapabilities.CanPostConversation"/>.
     /// </summary>

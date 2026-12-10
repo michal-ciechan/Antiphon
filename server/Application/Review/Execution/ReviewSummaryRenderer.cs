@@ -258,7 +258,9 @@ internal static class ReviewSummaryRenderer
     {
         var text = new StringBuilder();
         var inlineCount = AppendGroup(inline, $"Findings:{newline}", includeLine: false);
-        var summaryOnlyCount = AppendGroup(summaryOnly, $"{newline}Listed here only:{newline}", includeLine: true);
+        var hint = ReviewConversationReplies.AnswerHint(summaryOnly);
+        var summaryLabel = hint is null ? $"{newline}Listed here only:{newline}" : $"{newline}{hint}{newline}Listed here only:{newline}";
+        var summaryOnlyCount = AppendGroup(summaryOnly, summaryLabel, includeLine: true);
         return (text.ToString(), summaryOnlyCount, inlineCount < inline.Count || summaryOnlyCount < summaryOnly.Count);
 
         int AppendGroup(IReadOnlyList<ReviewFinding> findings, string label, bool includeLine)

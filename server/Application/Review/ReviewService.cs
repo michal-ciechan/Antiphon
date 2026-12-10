@@ -1941,8 +1941,9 @@ public sealed class ReviewService(
 
     /// <summary>
     /// GitHub #64: reads every review thread on the PR and applies it to the run's findings (<see cref="ReviewThreadSync"/>).
-    /// Best effort: a code host that cannot list threads, or fails, leaves the findings as they are. Not for a dry run, whose
-    /// findings have no threads.
+    /// CARD-2412: a PR comment or submitted review body that names a finding is recorded too. An empty thread list or a failed
+    /// thread read still ingests those replies after a successful posting-login read; a posting-login failure records nothing.
+    /// A comment-list or review-list failure leaves thread events already added and adds no conversation reply. Not for a dry run.
     /// </summary>
     internal async Task<ReviewThreadSyncResult?> SyncThreadsAsync(ReviewRun run, DateTime now, CancellationToken ct)
     {
@@ -1952,20 +1953,29 @@ public sealed class ReviewService(
         // for threads it has just posted, so a sync now would import them, or take their keys, before the walk saves.
         if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
             return null;
-        IReadOnlyList<CodeHostReviewThread> threads;
         CodeHostBinding binding;
         try
         {
             binding = router.Resolve(run.Subject);
-            threads = await binding.Host.ListReviewThreadsAsync(binding.Target, ct);
         }
         catch (CodeHostException)
         {
             return null;
         }
 
-        if (threads.Count == 0)
-            return new ReviewThreadSyncResult(0, 0, 0, 0);
+        IReadOnlyList<CodeHostReviewThread> threads;
+        var threadsListed = true;
+        try
+        {
+            threads = await binding.Host.ListReviewThreadsAsync(binding.Target, ct);
+        }
+        catch (CodeHostException)
+        {
+            // A failed thread read is not an empty list: skip thread apply and still ingest conversation replies.
+            threads = [];
+            threadsListed = false;
+        }
+
         string? postingLogin;
         try
         {
@@ -1979,12 +1989,50 @@ public sealed class ReviewService(
 
         var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == run.Id).ToListAsync(ct);
         var repoPolicy = PolicyFor(run).ForRepo(run.Subject.Repo).Policy;
-        // GitHub #190: the new replies on Antiphon's own threads are classified first (the fast path, else one batched decision
-        // call, else the regexes), then recorded with their classification and a learn signal each.
-        var classified = await ReviewReplyIntents.ClassifyAsync(ReviewThreadSync.PendingReplies(findings, threads), repoPolicy.ReplyIntent ?? new(),
-            decisions, completions, ct);
-        return ReviewThreadSync.Apply(run, findings, threads, now, f => db.ReviewFindings.Add(f), e => db.ReviewFindingEvents.Add(e), postingLogin,
-            repoPolicy.FixVerify.TrustAuthorFixed, classified, s => db.ReviewLearnSignals.Add(s));
+        ReviewThreadSyncResult? threadResult = null;
+        if (threadsListed)
+        {
+            // GitHub #190: the new replies on Antiphon's own threads are classified first (the fast path, else one batched decision
+            // call, else the regexes), then recorded with their classification and a learn signal each.
+            var classified = await ReviewReplyIntents.ClassifyAsync(ReviewThreadSync.PendingReplies(findings, threads), repoPolicy.ReplyIntent ?? new(),
+                decisions, completions, ct);
+            threadResult = ReviewThreadSync.Apply(run, findings, threads, now, f => db.ReviewFindings.Add(f), e => db.ReviewFindingEvents.Add(e), postingLogin,
+                repoPolicy.FixVerify.TrustAuthorFixed, classified, s => db.ReviewLearnSignals.Add(s));
+        }
+
+        string? pullRequestAuthor = null;
+        var pullRequestKnown = false;
+        try
+        {
+            pullRequestAuthor = (await binding.Host.GetPullRequestAsync(binding.Target, ct)).AuthorLogin;
+            pullRequestKnown = true;
+        }
+        catch (CodeHostException)
+        {
+            // A failed pull-request read keeps the association rule and does not treat the commenter as the author.
+        }
+
+        try
+        {
+            var since = findings.Count == 0 ? DateTime.UnixEpoch : findings.Min(f => f.CreatedAt);
+            var comments = await binding.Host.ListConversationCommentsAsync(binding.Target, since, ct);
+            var reviews = await binding.Host.ListSubmittedReviewsAsync(binding.Target, ct);
+            var prNumber = run.Subject.PrNumber.Value;
+            await ReviewConversationReplies.ApplyAsync(run, findings, comments.Where(c => c.PrNumber == prNumber).ToList(), reviews, postingLogin,
+                pullRequestAuthor, pullRequestKnown, repoPolicy.ReplyIntent ?? new(), decisions, completions, now, evt =>
+                {
+                    db.ReviewFindingEvents.Add(evt);
+                    var finding = findings.FirstOrDefault(f => f.Id == evt.FindingId);
+                    if (finding is not null && !finding.Events.Contains(evt))
+                        finding.Events.Add(evt);
+                }, s => db.ReviewLearnSignals.Add(s), ct);
+        }
+        catch (CodeHostException)
+        {
+            // A comment or review listing that fails leaves thread events already added and records no conversation reply.
+        }
+
+        return threadResult ?? new ReviewThreadSyncResult(threadsListed ? threads.Count : 0, 0, 0, 0);
     }
 
     internal const string BehindDescription = "New commits since the review; comment /antiphon recheck";
