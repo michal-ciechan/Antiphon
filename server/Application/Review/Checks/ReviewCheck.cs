@@ -48,6 +48,20 @@ public sealed record ReviewCheck(
     /// </summary>
     public ReviewModelChoice? Model { get; init; }
 
+    /// <summary>CARD-2280: a check a model answers. The default, including a check that names no <c>kind</c>.</summary>
+    public const string ModelKind = "model";
+
+    /// <summary>CARD-2280: a check matched in code over the raw added lines of the diff. No model call.</summary>
+    public const string RegexKind = "regex";
+
+    /// <summary>
+    /// CARD-2280: <c>kind</c> from the check front matter, stored lowercase. Absent or <c>model</c> is <see cref="ModelKind"/>.
+    /// </summary>
+    public string Kind { get; init; } = ModelKind;
+
+    /// <summary>CARD-2280: the .NET pattern for <see cref="RegexKind"/>; null for a model check.</summary>
+    public string? Pattern { get; init; }
+
     /// <summary>
     /// GitHub #174: the layers whose <c>checks.patch.yaml</c> disabled this check or changed its fields (<c>changed by team x@sha</c>);
     /// null for a check no layer patched.
