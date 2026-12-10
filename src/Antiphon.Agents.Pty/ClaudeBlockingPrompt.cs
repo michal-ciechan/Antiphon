@@ -292,6 +292,8 @@ public static partial class ClaudeBlockingPromptDetector
     ///
     /// For a numbered trust menu this sends the digit. For the 2.1.258 highlighted list it moves
     /// the highlight onto Yes and only then sends Enter — never Enter while No is highlighted.
+    /// A bypass-permissions warning is not answered here: its affirmative key is Enter, and Enter
+    /// on the default highlight is "No, exit". Only the flagged readiness arm may accept it.
     /// Returns false if the modal is still up, so a caller can escalate instead of carrying on
     /// into a session that is silently swallowing input.
     /// </summary>
@@ -353,6 +355,10 @@ public static partial class ClaudeBlockingPromptDetector
             return (false, "effort confirmation requires resolved launch intent; nothing typed");
         if (prompt.Kind == ClaudeBlockingPromptKind.TrustFolder)
             return await AnswerTrustAsync(snapshotScreen, write, prompt, settleTimeout, ct);
+        // Enter is the affirmative key, and the default highlight is "No, exit". AcceptBypassPermissionsAsync
+        // is the only writer, and only the flagged readiness arm calls it.
+        if (prompt.Kind == ClaudeBlockingPromptKind.BypassPermissionsWarning)
+            return (false, "bypass-permissions warning requires the flagged readiness arm; nothing typed");
 
         await write(prompt.AffirmativeKey, ct);
         var cleared = await PollScreenAsync(
