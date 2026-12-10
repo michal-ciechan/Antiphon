@@ -4,7 +4,7 @@ Task: Plan `cf2d30d2`. Branch: `feat/card-task-cf2d30d2`, fast-forward only from
 Line numbers below are that commit. Investigation: `c2e8f36ec72ccd2f60f6449606cb86d576dcd1f9:docs/investigations/2026-12-10-card-2164-workflow-overlay.md` (points 1 and 2 are met on this base).
 This plan is the first remaining slice: card points 3 and 5. The custom command node (point 4) is a later slice named at the end and is not in this roster.
 
-Next stage is test-design. This file already has the closed `### Checkpoints` table. TestDesign edits that table in place and does not add a second `### Checkpoints` heading.
+Verification design is closed in this file (TestDesign `ee908fba`). Code runs the single `### Checkpoints` table under `## Verification design`. There is one `### Checkpoints` heading.
 
 ## Decisions
 
@@ -102,13 +102,13 @@ Do not edit:
 
 `ReviewService.cs` is also in flight elsewhere. This slice's hunks are the constructor's two new trailing parameters, `SelectIntakeRevisionAsync` at `:2134-2140`, and `EnsureEffectiveRevisionAsync` at `:2162-2185`.
 
-CARD-2410's Code edits `RefreshAsync`, `RequestRoundAsync`, and `DecideAsync`. Those methods do not include the line ranges above. CARD-2412's plan edits `SyncThreadsAsync` (`:1947`), which ends before `ReadIntakeAsync` (`:2055`) and before `SelectIntakeRevisionAsync`. Land either order. On a merge conflict, keep this slice's re-merge lines in the two intake methods and leave the four named methods to those cards. If CARD-2410 also appends optional constructor parameters, keep both parameter lists; do not drop theirs and do not insert ours in front of an existing parameter.
+CARD-2410's Code edits `RefreshAsync`, `RequestRoundAsync`, and `DecideAsync`. Those methods do not include the line ranges above. CARD-2412's plan edits `SyncThreadsAsync` (`:1947`), which ends before `ReadIntakeAsync` (`:2055`) and before `SelectIntakeRevisionAsync`. Serialisation order: this slice's Code is last. Rebase onto CARD-2412 and onto CARD-2410's repair before the green commit so those hunks are already in the file. On a merge conflict, keep this slice's re-merge lines in the two intake methods and leave the four named methods to those cards. If CARD-2410 also appends optional constructor parameters, keep both parameter lists; append `overlayMergeAgent` and `overlayLayers` after every parameter already present. Do not drop theirs and do not insert ours in front of an existing parameter.
 
 CARD-2185 (`ReviewSelectionSteps`, `ReviewIntakeSteps`, `pr-review.yaml`) and CARD-2280 (regex checks on `ReviewIntakeSteps` and `pr-review.yaml`) are different files. This slice does not touch them.
 
 ### Red witness
 
-Commit the tests before the production behaviour. The red commit may add `ReviewWorkflowOverlayReMerge.Classify` as a one-line forward to `ReviewWorkflowOverlay.Apply(newBase, overlayYaml)` that ignores `oldBase`. That forward is the bug. The green commit replaces it and wires intake.
+The closed red witnesses, filters, and decisive assertions are in `## Verification design`. Commit the tests before the production behaviour. The red commit may add `ReviewWorkflowOverlayReMerge.Classify` as a one-line forward to `ReviewWorkflowOverlay.Apply(newBase, overlayYaml)` that ignores `oldBase`. That forward is the bug. The green commit replaces it and wires intake. The gate method and the signature method are added in the green commit.
 
 Exact failing assertion, first in `ReviewWorkflowOverlayReMergeTests.C2164_Override_both_sides_is_a_conflict`:
 
@@ -141,46 +141,211 @@ No p95 was measured for this plan. The figures are provisional. The importer flo
 
 Phases, unknown until that receipt: slot wait, build, discovery, test body, teardown. CP-1 has no database and no AppHost. CP-2 pays the existing `ReviewEndToEndApiTests` factory once per process (one cloned database, shared host). It does not start that host per assertion and does not call a completion provider. The merge agent takes the unconfigured-chain branch (`CompletionReviewLayerMergeAgent` returns confidence 0 and does not call `CompleteAsync`). No sleeps.
 
-Ordinary Code floor is the sum of `EstimatedMinutes`: 6 + 8 = 14 minutes. Mutation floor is separate: about 2 minutes per control after one build of `tests/Antiphon.Tests`, about 16 minutes for the eight controls. Not measured. Not run in this Plan task.
+Ordinary Code floor is the sum of `EstimatedMinutes` in the closed table: 12 + 8 = 20 minutes. The mutation floor is the `### Cost` block under `## Verification design`. Not measured. Not run in this Plan task.
 
-## Checkpoints
+## Verification design
 
-Closed list for this slice. Lane: the Linux runner mirror. No `--runner` and no `--platform`. One build of `tests/Antiphon.Tests`. CP-2 reuses it because both rows are `After` S1. `Serial` true keeps the rows from overlapping. Custom output paths end with a forward slash. Direct builds, if any, use the worktree's native output and `scripts/antiphon build-slot`, with no `-o` / `--output` / `OutputPath`.
+Closed roster for the one Code slice. No production code in this dispatch. Strings below are the sentences in Exact behaviour and D-6. Code binds each assertion to the landed file and line. No `[Arguments]`. A method counts as one executed test. `C2164_` is unused under `tests/` on this base. The three new method names do not suffix-match each other.
+
+Payloads are bound to those sentences. Classification of every positive control is `higher-tier-required` until that file-and-line binding is in the green commit; after binding, SourceLanding runs the variants below.
+
+### Inspection
+
+| Bodies read | Boundary |
+|---|---|
+| This plan at `6f3341f3895814bf3908cf216bef906eff71fdaf`, and CARD-2164 | V-1 through V-16 and R-1 through R-12. Custom command node stays out. |
+| `ReviewService` constructor (`ReviewService.cs:26-53`), `SelectIntakeRevisionAsync` (`:2102-2154`), `EnsureEffectiveRevisionAsync` (`:2162-2185`), `EnsureRevisionAsync` (`:2193-2217`) | V-8, V-9, V-14, R-7, R-8. Two optional parameters append after `completions`. |
+| `ReviewWorkflowService.ResolveEffective` (`:84-121`) and `Report` (`:169-173`) | V-7, V-10. The rebased success log moves; the conflict log stays. |
+| `ReviewWorkflowOverlay.Rebased` (`:18-19`), `ApplySet` (`:405-460`), `ApplyOverride` (`:595-634`) | V-1, V-2, R-1. `Apply` stays a blind replace. |
+| `ReviewWorkflowValidator` unknown-step diagnostic (`ReviewWorkflowValidator.cs:125`) | V-11, R-9. |
+| `ReviewSourcePinEvent` (`ReviewEngine.cs:712-757`); index is only `(SourceName, At)` (`ReviewEngineModel.cs:333-351`) | V-4, V-13, R-2, R-10. No unique key and no migration. |
+| `ReviewOutboxCapture` Accepted arm (`ReviewOutboxCapture.cs:83-86`); `ReviewOutboxEvent` | V-15. Same `SaveChanges` as the pin row. |
+| `ReviewLayerReMerge` gate contract (`:103-119`); `CompletionReviewLayerMergeAgent.MergeAsync` (`:569-574`) | V-5, V-6. Unconfigured `completions-deep` returns confidence 0 and does not call `CompleteAsync`. |
+| `AntiphonComposition` `AddScoped<ReviewService>()` and `AddScoped<IReviewLayerMergeAgent, ...>` | V-14. DI supplies the registered agent. Existing positional calls stop at `completions`. |
+| `getting-started.md:4711-4715` | V-16, R-12. `:4712` stays the UI-save bullet. |
+| `ReviewWorkflowOverlayTests` rebased Apply witness (`:80-90`); `ReviewEndToEndApiTests.Overlay.cs` (`:16-140`); factory (`ReviewEndToEndApiTests.cs:25-28`, `:464-525`) | V-9, R-7. Those tests use `extends: pr-review` with no hash, so `Rebased` is false. The factory configures `completions-cheap` and not `completions-deep`. |
+
+No `new ReviewService(` call site exists on this base. Hand construction that passes arguments through `completions` keeps compiling because the two new parameters are optional and last. Excluded from V/R: `Apply` itself, `ReviewLayerReMerge.DraftAsync`, `ReviewSourceWatcher`, `ReviewSourcePinService.DecideAsync`, `RefreshAsync`, `RequestRoundAsync`, `DecideAsync`, `SyncThreadsAsync`, and the custom command node.
+
+### Delivery inventory
+
+One new delivery. It is not a new queue and not a user prompt. There is no `UserPrompt` transcript.
+
+The producer is an inserted `ReviewSourcePinEvent` with `Action` `Accepted` and `SourceName` `workflow-overlay`. The destination is the existing `ReviewOutboxCapture` arm, which enqueues `review.source.pin_moved` with partition `review:source:workflow-overlay`. The persistence boundary is that same `SaveChanges`: the pin row and the outbox row commit together. Recovery is the existing outbox drainer. This slice does not edit it and does not start it. The durable receipt is the outbox row: `Type` `review.source.pin_moved`, `PartitionKey` `review:source:workflow-overlay`, and `Data` carrying `SourceName`, `FromSha`, `ToSha`, `ConfigSha`, and `Actor`, correlated to the pin `Id`. A pin insert alone is not the receipt. `Pending` and `Rejected` enqueue nothing.
+
+Substitutes, because there is no second consumer process. Already eligible: a second intake of the same `(SourceName, ConfigSha, FromSha, ToSha)` reuses the row and enqueues nothing more. Busy: two intakes in one server process at once (V-13). Enqueue failure: a 422 accept does not save, so the `Pending` row remains and the outbox count stays 0. A crash between the two inserts is the same database transaction; this slice does not kill the process.
+
+### Test recipe
+
+Classifier, `C2164_Override_both_sides_is_a_conflict`. Copy `ReviewWorkflowYaml.LoadDefault()`. Old base sets `publish.description` to `old upstream`. New base sets it to `new upstream`. Overlay extends `pr-review@` plus the old hash's first 12 hex and overrides `publish.description` to `instance`. Then the same method, in this order: the `set: "publish.description": instance` message; a null old base; two stored `pr-review` rows with that hash prefix; a prefix shorter than 12; a non-hex prefix; an upstream change of `publish.run` only, with descriptions equal and the overlay setting only `description`; `replace` of `publish`. No database, no AppHost, no child process.
+
+Gate, `C2164_ReMerge_gate_records_method_confidence_and_approver`. Construct `ReviewWorkflowOverlayReMerge` with a fake `IReviewLayerMergeAgent`, `ReviewLayerSettings` (bar 0.8), an in-memory revision and pin ledger, and the recording lock below. No Postgres and no child process. Order: mechanical clean accept; the same key again; confidence 0.5; confidence 0.95 with a `workflow-overlay.yaml` proposal that applies; a proposal whose only file is `pr-review.yaml`; a person accept of an edited draft that applies; a 422 draft; reject; a non-rebased anchor conflict (`override` of `renamed-upstream`); a matching `extends` hash, called twice; an overlay whose `override` sets `publish.run` to `NotARegisteredStep`; an agent that throws; a null agent; accept after the stored default hash no longer equals `ToSha`; accept with no row; two overlapping intakes.
+
+The recording lock delegates to `SemaphoreSlim(1, 1)`, counts `WaitAsync`, and sets `Inside` for the duration of the returned release. The ledger's find increments `outsideReads` when `Inside` is false. Production code takes that lock (the private semaphore when the test passes none) before the read and releases it after the save. The overlap arrangement starts both intakes with `Task.WhenAll`.
+
+Signature and doc, `C2164_ReviewService_trailing_parameters_and_getting_started_sentences`. Reflection only, plus one file read. Walk up from `AppContext.BaseDirectory` to `Antiphon.sln`, then read `docs/features/012-review-engine/getting-started.md`. No child process. The single constructor's last two parameters are `overlayMergeAgent` and `overlayLayers`, both with a null default. `completions` still has a default and sits before them. The parameter count is not pinned, because CARD-2410 may already have appended parameters. The doc contains the replacement sentences from the Files section (`workflow.yaml` read when `Review:Layers` is on; the re-merge gate with approve, edit, or reject; `ReviewSourcePinEvent`; no pull request; a custom command node is still not built). `Saving workflow edits from the UI` remains. `only checks/ is read` does not.
+
+Intake, `C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_accepted`, on the existing factory. `Decisions.Offline = true`. Do not add a `completions-deep` chain. Write the overlay beside the existing tests, and clear `WorkflowOverlayPath` and delete the file in `finally`. First file: `extends: pr-review` and `override` of `publish.description` to `First overlay.`; create a run. Insert one unscoped `pr-review` revision whose graph is the default with `publish.description` `old upstream`, `Hash` that graph's hash, `GraphJson` via `ToDto`. Point the file at `extends: pr-review@<that full hash>` and `override` `publish.description` to `instance tune`. Create a second run. Then create a third that also posts `workflowOverlay` `extends: pr-review\nskip: [context-plan]\n`. Read pins and outbox rows from the factory's `AppDbContext`. GET `/api/review-workflow-overlay/remerge`. POST accept with the applying overlay text as an edited draft. Create one more run. The method does not poll and does not call a live model. Two of the creates that open the gate are started together with `Task.WhenAll`.
+
+### Proves it works now
+
+- V-1 | `C2164_Override_both_sides_is_a_conflict` | override and set both contain the Exact behaviour sentences and yield no graph.
+- V-2 | same method | an upstream `publish.run` change is not a conflict when the overlay only sets `description` and the descriptions match; `replace` of `publish` is not a both-sides conflict.
+- V-3 | same method | a missing base, two matching rows, a short prefix, and a non-hex prefix each produce the "not stored" sentence and no graph.
+- V-4 | `C2164_ReMerge_gate_records_method_confidence_and_approver` | one `Accepted` row, `MergeMethod` `mechanical`, confidence 1, actor `antiphon:workflow-overlay`, `SourceName` `workflow-overlay`, `NewHash` set, `MergeAsync` count 0. The second call stays at one row and does not apply again.
+- V-5 | same method | confidence 0.5 stays `Pending` with no graph. Confidence 0.95 and a proposal that applies writes `Accepted`, actor `antiphon:agent-remerge`, and `NewHash`. A `pr-review.yaml` proposal stays `Pending` and its conflict says the proposal must be an overlay, not a copy of the default.
+- V-6 | same method | an edited applying draft is `Accepted` with `DraftOrigin` `edited`. A draft that does not apply throws 422 `review_overlay_remerge_invalid` and leaves `Pending`. Reject leaves no graph and does not call the agent again. A moved base is 409 `review_overlay_remerge_base_moved` and leaves the row. No open row is 409 `review_overlay_remerge_not_open`.
+- V-7 | same method | a non-rebased anchor conflict writes no pin row. A matching `extends` writes no pin row; the second call inserts no second revision.
+- V-8 | same method | `publish.run: NotARegisteredStep` stays `Pending` and does not activate. A thrown merge and a null agent each leave `Pending` and do not throw out of intake.
+- V-9 | `C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_accepted` | while the gate is open, `publish.description` is `First overlay.` on the run with no run overlay and on the run that skips `context-plan`. `context-plan` is absent from that second graph.
+- V-10 | same method | GET is open, the override conflict is present, and the result is not auto-approved. One `Pending` row. Zero `review.source.pin_moved` rows.
+- V-11 | same method | after accept, the next run's `publish.description` is `instance tune`. One `Accepted` row.
+- V-12 | same method | `GetRequiredService<ReviewService>()` returns. The host registered `IReviewLayerMergeAgent` and did not add `completions-deep`.
+- V-13 | gate method, and the two `Task.WhenAll` creates in the intake method | two in-flight intakes write one pin row. The unit ledger reports `Entries` 2 and `outsideReads` 0.
+- V-14 | `C2164_ReviewService_trailing_parameters_and_getting_started_sentences` | the two new parameters are last, optional, and default null, and `completions` still precedes them and has a default.
+- V-15 | intake method, after accept | exactly one outbox row of type `review.source.pin_moved` and partition `review:source:workflow-overlay`. The 422 path adds none.
+- V-16 | signature method | the replacement sentences are present, the UI-save bullet remains, and `only checks/ is read` is absent.
+
+### Guards the regression
+
+- R-1 | The three Exact behaviour sentences, and `Apply`'s existing anchor messages, stay the conflict text. V-1, V-2, V-3.
+- R-2 | The audit row uses the `ReviewSourcePinEvent` columns in D-6, including `SourceName` `workflow-overlay`. V-4.
+- R-3 | A second intake of the same key does not insert a row, call the agent, or apply again. V-4.
+- R-4 | Below the 0.8 bar, or a proposal that is not an overlay, stays `Pending`. V-5.
+- R-5 | A non-applying accept is 422 and leaves `Pending`. Reject does not activate. V-6.
+- R-6 | A matching or missing `extends` hash does not open this gate. V-7.
+- R-7 | The newest good description stays the run pin while the gate is open, including under a run overlay that skips `context-plan`. V-9.
+- R-8 | Accept after the default hash moves is 409 `review_overlay_remerge_base_moved` and leaves the row. No open row is 409 `review_overlay_remerge_not_open`. V-6.
+- R-9 | A validator error does not activate. V-8.
+- R-10 | `Pending` publishes no `review.source.pin_moved`. One `Accepted` publishes one. V-10, V-15.
+- R-11 | The two constructor parameters stay optional and trailing. V-12, V-14.
+- R-12 | The not-built list no longer says the instance file has no re-merge gate. V-16.
+
+### Guard inventory
+
+| Guard | Plan invariant | Control |
+|---|---|---|
+| G-1 | D-1. A both-sides `override` is a conflict and yields no graph. | PC-1 |
+| G-2 | D-1. A both-sides `set` is a conflict and yields no graph. | PC-2 |
+| G-3 | D-3. Zero stored old bases do not activate. | PC-3 |
+| G-4 | D-3. Two stored old bases do not activate. | PC-4 |
+| G-5 | D-3. A prefix that is not 12 to 64 hex digits is not a stored base. | PC-5 |
+| G-6 | D-1. A key the overlay does not name is not a conflict. | PC-6 |
+| G-7 | D-1. `replace` is not a both-sides conflict. | PC-7 |
+| G-8 | D-4. A clean rebase is mechanical: confidence 1, no `MergeAsync`. | PC-8 |
+| G-9 | D-5. Confidence 0.5 does not auto-approve. | PC-9 |
+| G-10 | D-5. Confidence 0.95 and a proposal that applies does auto-approve. | PC-10 |
+| G-11 | D-5. A `pr-review.yaml` proposal is a conflict. | PC-11 |
+| G-12 | D-7. The second intake reuses the row. | PC-12 |
+| G-13 | D-7. A draft that does not apply is 422 and stays `Pending`. | PC-13 |
+| G-14 | D-7. Reject does not activate and does not call the agent again. | PC-14 |
+| G-15 | D-2. A non-rebased conflict writes no pin row. | PC-15 |
+| G-16 | D-2. A matching `extends` writes no pin row and a repeat inserts no revision. | PC-16 |
+| G-17 | D-4. A validator error does not activate. | PC-17 |
+| G-18 | D-6. `SourceName` is `workflow-overlay`. | PC-18 |
+| G-19 | D-8. `EnsureEffectiveRevisionAsync` keeps the last good graph while the gate is open. | PC-19 |
+| G-20 | D-8. `SelectIntakeRevisionAsync` stacks on that graph, not on a second `ResolveEffective()`. | PC-20 |
+| G-21 | D-7. Two in-flight intakes take one lock around the read and the insert. | PC-21 |
+| G-22 | Architecture. The two new `ReviewService` parameters are optional and last. | PC-22 |
+| G-23 | Files. The stale not-built sentences are replaced. | PC-23 |
+| G-24 | D-5. A thrown merge or a null agent stays `Pending` and does not fail intake. | PC-24 |
+| G-25 | D-7. A moved base is 409 and leaves the row. | PC-25 |
+| G-26 | D-7. An edited draft sets `DraftOrigin` to `edited`. | PC-26 |
+| G-27 | D-7. No open row is 409. | PC-27 |
+| G-28 | D-6. A valid accept is `Accepted`, so the existing capture enqueues one outbox row. | PC-28 |
+
+28 guards, 28 controls, none missing, no control mapped to two guards.
+
+### Positive controls
+
+Code runs V/R only. Review judges these recipes before land. SourceLanding Mutation runs every variant after land, method-scoped, one variant at a time, on the landed SHA. Filter `/*/*/Class/ExactMethod`. Each variant is baseline, compiling edit, red, restore, green. A fresh build for each phase. Local inherited execution only. Zero executed tests, a compile error, or an extra failed assertion is not a red result. Restore every edit before the next variant.
+
+Baseline and restored: exit 0, executed 1, passed 1, failed 0, skipped 0. Mutant: exit 1, executed 1, passed 0, failed 1, skipped 0, and the failed assertion is the one named here.
+
+| PC | Variant | Case | Compiling defect and reachability | Oracle |
+|---|---|---|---|---|
+| PC-1 | v1 | `C2164_Override_both_sides_is_a_conflict` | `Classify` ignores the old base and returns `Apply` on the new base. | The override `ShouldContain` fails. Later assertions are not reached. |
+| PC-2 | v1 | same | `Classify` ignores `set`. The override arrangement still passes. | The `set:` `ShouldContain` fails. |
+| PC-3 | v1 | same | A missing old base still activates `Apply`. | The "not stored" assertion fails. |
+| PC-4 | v1 | same | Two matching rows pick the first and apply. The zero-row arrangement still passes. | The two-row "not stored" assertion fails. |
+| PC-5 | v1 | same | A prefix shorter than 12 is treated as stored. | That arrangement's "not stored" assertion fails. |
+| PC-5 | v2 | same | A non-hex prefix is treated as stored. The short-prefix arrangement still passes. | The non-hex "not stored" assertion fails. |
+| PC-6 | v1 | same | Any upstream field change is a conflict. | The `publish.run` arrangement's empty-conflict assertion fails. |
+| PC-7 | v1 | same | `replace` is classified as both-sides. | The replace assertion fails. |
+| PC-8 | v1 | `C2164_ReMerge_gate_records_method_confidence_and_approver` | The mechanical path calls `MergeAsync`. | The call count is not 0. |
+| PC-9 | v1 | same | Confidence 0.5 auto-approves. | The row is `Accepted` instead of `Pending`. |
+| PC-10 | v1 | same | Confidence 0.95 stays `Pending`. | The `Accepted` assertion fails. |
+| PC-11 | v1 | same | A `pr-review.yaml` proposal is accepted. | The `Pending` assertion, or the "must be an overlay" assertion, fails. |
+| PC-12 | v1 | same | The existing-row return is skipped. | The second call's pin count is not 1. |
+| PC-13 | v1 | same | Accept stores a graph the draft did not apply cleanly. | No 422, or `Pending` was replaced. |
+| PC-14 | v1 | same | Reject activates the proposal. | The graph-null assertion fails. |
+| PC-15 | v1 | same | A non-rebased anchor conflict writes a pin row. | The zero-row assertion fails. |
+| PC-16 | v1 | same | A matching `extends` takes the re-merge path. | The zero-pin assertion fails, or the second call inserts a revision. |
+| PC-17 | v1 | same | Validator diagnostics are ignored and the graph activates. | The `NotARegisteredStep` arrangement activates. |
+| PC-18 | v1 | same | `SourceName` is `workflow` instead of `workflow-overlay`. | The `SourceName` assertion fails. |
+| PC-19 | v1 | `C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_accepted` | `EnsureEffectiveRevisionAsync` ignores `IntakeAsync` and stores the mechanical graph. | `publish.description` is `instance tune`. |
+| PC-20 | v1 | same | `SelectIntakeRevisionAsync` stacks on `ResolveEffective()` again. The no-overlay run still shows `First overlay.` | The run that skips `context-plan` carries `instance tune`. |
+| PC-21 | v1 | `C2164_ReMerge_gate_records_method_confidence_and_approver` | `WaitAsync` is not called. The field can stay so the file compiles. | `Entries` is not 2. |
+| PC-21 | v2 | same | The read and the insert run before `WaitAsync`. `Entries` is still 2. | `outsideReads` is not 0. |
+| PC-22 | v1 | `C2164_ReviewService_trailing_parameters_and_getting_started_sentences` | Remove `= null` from `overlayMergeAgent`. | `HasDefaultValue` fails. The e2e resolve can stay green: `IReviewLayerMergeAgent` is registered. This reflection assertion is the red. |
+| PC-23 | v1 | same | Leave the stale `only checks/ is read` bullet in place. | The replacement-sentence `ShouldContain` fails. |
+| PC-24 | v1 | `C2164_ReMerge_gate_records_method_confidence_and_approver` | A thrown `MergeAsync` escapes `IntakeAsync`. | `Should.NotThrow` fails, so the `Pending` row is not reached. |
+| PC-24 | v2 | same | A null agent throws. The throw arrangement still passes. | The null-agent `Pending` assertion fails. |
+| PC-25 | v1 | same | Accept after the default hash moves returns 200 and stores the graph. | The 409 assertion fails, or the row is no longer `Pending`. |
+| PC-26 | v1 | same | An edited body is stored as `proposed`. | `DraftOrigin` is not `edited`. |
+| PC-27 | v1 | same | Accept with no row returns 200. | The 409 `review_overlay_remerge_not_open` assertion fails. |
+| PC-28 | v1 | same | A valid accept leaves `Action` as `Pending`. | The `Accepted` assertion fails. The e2e outbox count is the same defect's recipient check, not a second control. |
+
+31 variants. guards=28, mapped=28, missing=0, duplicate PC maps=0.
+
+### Out of scope
+
+The custom command node. `ReviewWorkflowOverlay.Apply`, `ApplyOverride`, `ApplySet`, and `ApplyStack`. `ReviewLayerReMerge.DraftAsync`, `ReviewSourceWatcher`, and `ReviewSourcePinService.DecideAsync`. `RefreshAsync`, `RequestRoundAsync`, `DecideAsync`, and `SyncThreadsAsync` (CARD-2410's repair and CARD-2412; this Code is last and does not edit them). `ReviewEffectiveConfigService` and `ReviewLayerDrift`. A new table, column, migration, or unique index. A pull request, a write of the overlay file, and a live model call. A second server process: the admission lock is in-process because D-6 forbids a migration. Parking stays disabled (CARD-1083). No runner restart. `ReviewWorkflowOverlayTests` and the whole `ReviewEndToEndApiTests` class are not checkpoint rows.
+
+### Existing tests affected
+
+New class `ReviewWorkflowOverlayReMergeTests`. Edited partial `ReviewEndToEndApiTests` (method on `ReviewEndToEndApiTests.Overlay.cs`).
+
+No migration, new public DTO, operation label, remote script, or statement budget. The three routes are new. `tests/impacted-classes.json` has no row for `ReviewRunEndpoints.cs`, `ReviewService.cs`, or `ReviewWorkflowOverlayReMerge`. CARD-1782 for this plan: none. The existing methods `An_overlay_written_against_an_older_default_is_reapplied_and_marked_rebased`, `An_overlay_reapplied_to_a_changed_default_keeps_the_upstream_change_and_its_own`, `A_run_pins_the_overlaid_workflow_and_a_conflicting_overlay_keeps_the_last_good_one`, and `A_conflicting_overlay_keeps_the_newest_of_two_good_overlay_graphs` stay green because they are not rebased. They are not extra rows.
+
+### Cost
+
+No measured p95 exists for these methods. The figures stay provisional until the first green checkpoint receipt (per-test duration, row wall, slot wait, SHA, lane). R5's 2× p95 is not available. The importer floor `max(15, 3 × EstimatedMinutes)` is not this budget. No `totalTimeoutMinutes`, no `totalTimeoutOverrideReason`, and no `--row-timeout`. CP-1 is 12 because it builds `tests/Antiphon.Tests`; that matches the build-dominated provisional used for a one-method row of the same project. CP-2 reuses the build, pays the class factory once (one cloned database, shared host), and does not poll or call a completion provider. 8 minutes is the provisional wall for that one method.
+
+Ordinary Code floor is the table sum, 20 minutes. Derived total for both rows is `max(30, 2×20+10) = 50` minutes. A measured wall over 30 minutes on that invocation is a Debug timing task with the receipt, the SHA, the host, and the load.
+
+R10 process starts. All three unit methods start zero child processes. Setup is in-memory graphs, an in-memory ledger, reflection, and one doc file read. The intake method starts zero git, dotnet, or shell processes. The factory's Postgres clone is the existing per-class template, once, not per assertion. No sleep and no poll. The overlap arrangement is `Task.WhenAll` on the recording semaphore. Pass and fail do not depend on host speed.
+
+PC floor: 31 variants × 3 phases × 12 minutes = 1116 minutes. Twelve minutes is the same provisional build-dominated method run. The variants edit overlapping sites in one new type and in `ReviewService`, so they run one at a time. The saving against a class-wide or assembly phase is the unrun methods (the assembly is about 25.5 minutes of tests). The build remains. That saving is not zero.
+
+Slot-queue time is unknown. It is not counted as zero. Build and slot wait stay off the test-body clock. Recording is the checkpoint TRX, the `CHECKPOINT` line, and the `BUILD SLOT` line.
+
+Code floor 20 minutes. PC floor 1116. Total 1136 minutes before authoring and before slot queue time. All 31 variants run at Mutation.
+
+Red witnesses are unlisted. A checkpoint `Expect` cannot record an expected failure. Reason: `CARD-2164 red witness before the production edit`. Native `bin/` and `obj/`. No `-o`, `--output`, or `OutputPath`. Two leases each: one `scripts/antiphon build-slot` around `dotnet build -p:UseAppHost=false`, then one around `dotnet run --no-build -p:UseAppHost=false`. `TEMP=/tmp` and `ANTIPHON_LINUX_COMPILER_POLICY=0`. Exit 4 means that witness did not run. Do not retry it unleased or with `--no-slot`. Each witness is provisional 12 minutes, 24 together, outside the 20.
+
+The classifier witness is committed with the one-line `Classify` forwarder and before the other two methods exist. Filter `/*/*/ReviewWorkflowOverlayReMergeTests/C2164_Override_both_sides_is_a_conflict`. Decisive failure: `result.Conflicts.ShouldContain("override: 'publish.description' changed on the default and in the overlay")`. The intake witness is the same red commit. Filter `/*/*/ReviewEndToEndApiTests/C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_accepted`. Decisive failure: `publish.GetProperty("description").GetString().ShouldBe("First overlay.", "a both-sides re-merge keeps the newest good graph while the gate is open")`. The closed CP-1 row is the first run whose Min of 3 can pass, after the green commit adds the gate method and the signature method.
+
+Lane: the Linux runner mirror. No `--runner` and no `--platform`. One fresh build directory `bin-c2164-s1/` (no `ref` substring). CP-2's `Build` is `CP-1` because both rows are `After` S1 and the same project; that is the schema's reuse form, and each row still has its own TRX. `Serial` true keeps the rows from overlapping. Direct builds, if any, use the worktree's native output and `scripts/antiphon build-slot`.
+
+`scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-10-card-2164-workflow-overlay-remerge-plan.md --expected-source-sha <full HEAD> --rows CP-1,CP-2`
+
+Head mode. The checkpoint tool takes its own slot. Do not wrap it in `build-slot`. Exit 75 means wait. Exit 4 means the row did not run.
 
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
-|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2164-s1/` | overlay-remerge-unit | `/*/*/ReviewWorkflowOverlayReMergeTests/(C2164_Override_both_sides_is_a_conflict*)\|(C2164_ReMerge_gate_records_method_confidence_and_approver*)` | V-1, V-2, V-3, V-4, R-1, R-2 | both methods, 0 failed | 2 | 6 | true |
-| CP-2 | S1 | `CP-1` | overlay-remerge-intake | `/*/*/ReviewEndToEndApiTests/C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_accepted` | V-5, V-6, R-3 | C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_accepted, 0 failed | 1 | 8 | true |
-
-CP-1's second method is the fake-agent gate: mechanical accept writes `MergeMethod` `mechanical`, confidence 1, actor `antiphon:workflow-overlay`, and zero `MergeAsync` calls; a both-sides conflict with confidence 0.5 stays `Pending` and returns no graph; confidence 0.95 with a proposal that applies writes `Accepted`, actor `antiphon:agent-remerge`, and `NewHash`; a second call does not call the agent again; reject keeps the graph null; accept of a draft that does not apply throws the 422 and leaves `Pending`; a non-rebased conflict writes no row. No `[Arguments]`. Min is 2. The two method names do not suffix-match each other. No current test method uses either prefix (grep of `C2164_` under `tests/` is empty on this base).
-
-CP-2 is category Integration on the existing factory, not Slow. Min is 1. Its class timeout stays the class's current timeout. The new method must not poll.
-
-Red assertions, which fail on this base:
-
-- CP-1: `result.Conflicts.ShouldContain("override: 'publish.description' changed on the default and in the overlay")`.
-- CP-2: `publish.GetProperty("description").GetString().ShouldBe("First overlay.", "a both-sides re-merge keeps the newest good graph while the gate is open")`.
-
-Run a committed slice with `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-10-card-2164-workflow-overlay-remerge-plan.md --expected-source-sha <full HEAD> --rows CP-n`. The red run of CP-1 is that row after the red commit (the forwarder is in place, so the override assertion fails and the gate method is not in the red commit). Add `C2164_ReMerge_gate_records_method_confidence_and_approver` in the green commit; the green CP-1 row is the first run whose Min of 2 can pass. The red run of CP-2 is the same filter after the red commit and fails the description assertion before the new route is called.
+|---|---|---|---|---|---|---|---:|---:|---|
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2164-s1/` | overlay-remerge-unit | `/*/*/ReviewWorkflowOverlayReMergeTests/(C2164_Override_both_sides_is_a_conflict*)\|(C2164_ReMerge_gate_records_method_confidence_and_approver*)\|(C2164_ReviewService_trailing_parameters_and_getting_started_sentences*)` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, V-13, V-14, V-16, R-1, R-2, R-3, R-4, R-5, R-6, R-8, R-9, R-11, R-12 | all listed, 0 failed | 3 | 12 | true |
+| CP-2 | S1 | `CP-1` | overlay-remerge-intake | `/*/*/ReviewEndToEndApiTests/C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_accepted` | V-9, V-10, V-11, V-12, V-13, V-15, R-7, R-10 | all listed, 0 failed | 1 | 8 | true |
 
 ## Mutation pack
 
-Pending. SourceLanding runs each control method-scoped with `--treenode-filter "/*/*/ClassName/ExactTestMethod"`. A zero-test result or a build error is not red. Restore every mutation before the next control.
-
-- PC-1. `Classify` ignores the old base and returns `Apply` on the new base. Detecting: `C2164_Override_both_sides_is_a_conflict` (the override `ShouldContain` fails). Filter `/*/*/ReviewWorkflowOverlayReMergeTests/C2164_Override_both_sides_is_a_conflict`.
-- PC-2. `Classify` ignores `set`. Same detecting method (the `set:` message fails).
-- PC-3. A missing old base still activates `Apply`. Same detecting method (the "not stored" assertion fails).
-- PC-4. The mechanical path calls `MergeAsync`. Detecting: `C2164_ReMerge_gate_records_method_confidence_and_approver` (call count is not 0). Filter `/*/*/ReviewWorkflowOverlayReMergeTests/C2164_ReMerge_gate_records_method_confidence_and_approver`.
-- PC-5. Confidence 0.5 auto-approves. Same detecting method (the row is `Accepted` instead of `Pending`).
-- PC-6. Accept stores a graph the proposal did not `Apply` cleanly. Same detecting method (no 422, or `Pending` was replaced).
-- PC-7. `EnsureEffectiveRevisionAsync` ignores `IntakeAsync` and stores the mechanical graph. Detecting: `C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_accepted` (description is `instance tune`). Filter `/*/*/ReviewEndToEndApiTests/C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_accepted`.
-- PC-8. `SelectIntakeRevisionAsync` stacks on `ResolveEffective()` again. Same detecting method: the run overlay skips `context-plan`, and a mechanical baseline still carries `instance tune` into the pinned revision.
+The closed pack is `### Positive controls` above. SourceLanding runs each variant method-scoped with `--treenode-filter "/*/*/ClassName/ExactTestMethod"`. A zero-test result or a build error is not red. Restore every mutation before the next variant.
 
 ## Existing tests and CARD-1782
 
-No migration. No new public DTO (`ReviewSourceDecisionRequest` is reused). The three routes are new. `tests/impacted-classes.json` has no row for `ReviewRunEndpoints.cs`, `ReviewService.cs`, or `ReviewWorkflowOverlayReMerge`. CARD-1782 for this plan: none. Do not add the historical guard union, `ReviewWorkflowOverlayTests`, or `ReviewEndToEndApiTests` as a whole class to the checkpoint table. The existing overlay methods named above stay green and are not extra rows.
+The closed class list is `### Existing tests affected`. No migration. No new public DTO (`ReviewSourceDecisionRequest` is reused). The three routes are new. `tests/impacted-classes.json` has no row for `ReviewRunEndpoints.cs`, `ReviewService.cs`, or `ReviewWorkflowOverlayReMerge`. CARD-1782 for this plan: none. Do not add the historical guard union, `ReviewWorkflowOverlayTests`, or `ReviewEndToEndApiTests` as a whole class to the checkpoint table. The existing overlay methods named above stay green and are not extra rows.
 
 ## Platform, restart, migration
 
@@ -192,12 +357,4 @@ This plan does not add or change a session that waits for input. The person gate
 
 ## Coverage names
 
-- V-1. Both-sides `override` and `set` are conflicts and yield no graph.
-- V-2. An upstream edit of a key the overlay does not set stays mechanical. `replace` is not a both-sides conflict.
-- V-3. A missing or ambiguous old base is a conflict and does not activate.
-- V-4. A clean rebase writes one `Accepted` row: `mechanical`, confidence 1, actor `antiphon:workflow-overlay`, no model call.
-- V-5. A conflict calls the agent once. Low confidence, a proposal conflict, a missing agent, or an agent exception leaves `Pending` and the newest good graph.
-- V-6. Accept of a validating draft pins that graph and records the approver. A draft that does not apply is refused. Reject leaves the last good graph and does not call the agent again. A non-rebased conflict writes no row.
-- R-1. The conflict lines are the three sentences in Exact behaviour, plus `Apply`'s existing anchor messages.
-- R-2. The audit row uses the existing `ReviewSourcePinEvent` columns named in D-6.
-- R-3. Intake pins the last good description while the gate is open, including when a run overlay is stacked on that graph.
+The closed V and R list is `### Proves it works now` and `### Guards the regression`.
