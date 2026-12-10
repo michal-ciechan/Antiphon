@@ -233,7 +233,7 @@ internal static class ReviewStateTemplate
                 ["checks.selected()"] = _ => ChecksAsync("checks.selected()", selectedOnly: true),
                 ["checks.candidates()"] = _ => ChecksAsync("checks.candidates()", selectedOnly: false),
                 ["files.changed()"] = async token => Data("files.changed()",
-                    string.Join("\n", (await ScopeAsync(token)).Files.Take(100).Select(ReviewIntake.FileLine)), 2_000),
+                    string.Join("\n", (await ScopeAsync(token)).Files.Take(100).Select(ChangedFileLine)), 2_000),
                 ["diff.summary()"] = async token => Data("diff.summary()",
                     string.Join("\n", (await ScopeAsync(token)).Files.Take(100).Select(f => $"{f.Path}: +{f.Additions} -{f.Deletions}")), 2_000),
                 ["diff.stat()"] = async token => Data("diff.stat()", DiffStat((await ScopeAsync(token)).Files), 250),
@@ -586,6 +586,21 @@ internal static class ReviewStateTemplate
             }
         }
         return true;
+    }
+
+    /// <summary>
+    /// <see cref="ReviewIntake.FileLine"/> plus the selection language when the path extension is known.
+    /// An unknown extension keeps that line with no language token. A rename uses the new path.
+    /// </summary>
+    private static string ChangedFileLine(CodeHostChangedFile file)
+    {
+        var line = ReviewIntake.FileLine(file);
+        if (ReviewSelectionSteps.LanguageOf(file.Path) is not { } language)
+            return line;
+        var suffix = $" (+{file.Additions} -{file.Deletions})";
+        return line.EndsWith(suffix, StringComparison.Ordinal)
+            ? string.Concat(line.AsSpan(0, line.Length - suffix.Length), " ", language, suffix)
+            : line + " " + language;
     }
 
     private static string DiffStat(IReadOnlyList<CodeHostChangedFile> files) =>
