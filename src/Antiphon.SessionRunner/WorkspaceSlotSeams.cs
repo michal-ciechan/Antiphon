@@ -24,10 +24,13 @@ public interface IWorkspaceSlotProcessProbe
     IReadOnlyList<WorkspaceSlotHolder> Holders(string path);
 }
 
+/// <summary>CARD-2403. Budget, exit, timeout and bounded stderr from one holder-probe invocation.</summary>
+public sealed record HolderScanObservation(int BudgetMilliseconds, int? ExitCode, bool TimedOut, string Stderr);
+
 /// <summary>
 /// Complete means every visible process was observed or proven unable to hold the path.
 /// </summary>
-public sealed record HolderScan(bool Complete, IReadOnlyList<WorkspaceSlotHolder> Holders);
+public sealed record HolderScan(bool Complete, IReadOnlyList<WorkspaceSlotHolder> Holders, HolderScanObservation? Observation = null);
 
 /// <summary>
 /// CARD-1677 S1. The fail-closed holder scan. Retention uses it, and the slot pool uses it when the
@@ -81,6 +84,7 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
 {
     private const string Observer = "/usr/local/lib/antiphon-workspace-holder-probe";
     private readonly string _procRoot;
+    private readonly string _observer;
     private readonly bool _isLinux;
     private readonly TimeProvider _time;
     private readonly TimeSpan _budget;
@@ -90,14 +94,19 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
     }
 
     /// <summary>CARD-1677 S-3 test seam: an unreadable proc root makes <see cref="Scan"/> incomplete.</summary>
+    /// <remarks>CARD-2403: <paramref name="observer"/> replaces the production probe path. The default stays <c>/usr/local/lib/antiphon-workspace-holder-probe</c>.</remarks>
     internal ProcWorkspaceSlotProcessProbe(string procRoot = "/proc", bool? isLinux = null,
-        TimeProvider? time = null, TimeSpan? budget = null)
+        TimeProvider? time = null, TimeSpan? budget = null, string? observer = null)
     {
         _procRoot = procRoot;
         _isLinux = isLinux ?? OperatingSystem.IsLinux();
         _time = time ?? TimeProvider.System;
         _budget = budget ?? TimeSpan.FromSeconds(5);
+        _observer = string.IsNullOrEmpty(observer) ? Observer : observer;
     }
+
+    /// <summary>The child from the latest capability observe. Production disposes the previous child on the next scan.</summary>
+    internal Process? LastChild { get; private set; }
 
     /// <summary>CARD-0824 S1 slot path: unchanged fail-open result (an unreadable table reports no holders).</summary>
     public IReadOnlyList<WorkspaceSlotHolder> Holders(string path) => Scan(path).Holders;
@@ -125,12 +134,13 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
         return path => snapshot.For(Normalize(path));
     }
 
-    private bool HasObserver => _isLinux && _procRoot == "/proc" && File.Exists(Observer);
+    private bool HasObserver => _isLinux && File.Exists(_observer)
+        && (_observer != Observer || _procRoot == "/proc");
 
     private HolderScan ObserveWithCapabilities(string path, CancellationToken ct, bool excludeOwnDescriptors)
     {
         ct.ThrowIfCancellationRequested();
-        var start = new ProcessStartInfo(Observer)
+        var start = new ProcessStartInfo(_observer)
         {
             WorkingDirectory = "/",
             UseShellExecute = false,
@@ -142,7 +152,9 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
         start.ArgumentList.Add(excludeOwnDescriptors ? "1" : "0");
         try
         {
-            using var process = Process.Start(start);
+            LastChild?.Dispose();
+            var process = Process.Start(start);
+            LastChild = process;
             if (process is null)
                 return new(false, []);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);

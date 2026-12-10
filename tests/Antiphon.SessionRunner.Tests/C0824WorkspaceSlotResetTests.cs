@@ -899,6 +899,88 @@ public sealed class C0824WorkspaceSlotResetTests
         scans.UnlinkScans.ShouldBe(0);
     }
 
+    [Test]
+    public async Task C2403_ExhaustedIncompleteScanRecordsProbeDetail(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ScriptedResetScan();
+        var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var observed = new HolderScan(false, [], new HolderScanObservation(5000, 142, false, "probe-stderr"));
+        scans.ArmExhausted(observed);
+
+        var outcome = await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct);
+
+        outcome.Outcome.ShouldBe("quarantined");
+        Directory.Exists(lease.Path).ShouldBeTrue();
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Error.ShouldContain("scan incomplete");
+        entry.Error.ShouldContain("exit=142");
+        entry.Error.ShouldContain("budgetMs=5000");
+        entry.Error.ShouldContain("timedOut=false");
+        entry.Error.ShouldContain("stderr=probe-stderr");
+        entry.Error.ShouldNotContain("pid=");
+        scans.UnlinkScans.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task C2403_ProbeCapturesExitAndStderr(CancellationToken ct)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "c2403-probe-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var script = Path.Combine(root, "probe");
+        try
+        {
+            File.WriteAllText(script, "#!/bin/sh\nprintf 'probe-stderr' >&2\nexit 1\n");
+            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            var probe = new ProcWorkspaceSlotProcessProbe(budget: TimeSpan.FromSeconds(2), observer: script);
+            var scan = probe.Scan(root, ct);
+            scan.Observation.ShouldNotBeNull();
+            scan.Complete.ShouldBeFalse();
+            scan.Holders.ShouldBeEmpty();
+            scan.Observation.ExitCode.ShouldBe(1);
+            scan.Observation.TimedOut.ShouldBeFalse();
+            scan.Observation.Stderr.ShouldContain("probe-stderr");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    [Test]
+    public async Task C2403_ProbeTimeoutIsIncomplete(CancellationToken ct)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "c2403-probe-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var script = Path.Combine(root, "probe");
+        ProcWorkspaceSlotProcessProbe? probe = null;
+        try
+        {
+            File.WriteAllText(script, "#!/bin/sh\nexec /bin/sleep 30\n");
+            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            probe = new ProcWorkspaceSlotProcessProbe(budget: TimeSpan.FromMilliseconds(200), observer: script);
+            var scan = probe.Scan(root, ct);
+            scan.Observation.ShouldNotBeNull();
+            scan.Observation.TimedOut.ShouldBeTrue();
+            scan.Complete.ShouldBeFalse();
+            probe.LastChild.ShouldNotBeNull().HasExited.ShouldBeTrue();
+        }
+        finally
+        {
+            var child = probe?.LastChild;
+            if (child is { HasExited: false })
+            {
+                try { child.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) { }
+            }
+
+            try { Directory.Delete(root, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
     /// <summary>Post-lease holder results. Scans before <see cref="ScriptedResetScan.Arm"/> stay complete and empty.</summary>
     private sealed class ScriptedResetScan : IWorkspaceSlotProcessProbe, IWorkspaceHolderScan
     {
