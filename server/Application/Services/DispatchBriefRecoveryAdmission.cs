@@ -5,17 +5,17 @@ namespace Antiphon.Server.Application.Services;
 /// (session, task, dispatched-at). A null reference at either producer keeps
 /// today's unconditional handoff. The caller supplies the clock.
 /// </summary>
-internal enum DispatchBriefRecoveryDecision
+public enum DispatchBriefRecoveryDecision
 {
     Admit,
     Backoff,
     Capped,
 }
 
-internal sealed class DispatchBriefRecoveryAdmission
+public sealed class DispatchBriefRecoveryAdmission
 {
-    internal static readonly TimeSpan MinimumSpacing = TimeSpan.FromSeconds(60);
-    internal const int UndeliveredHandoffCap = 3;
+    public static readonly TimeSpan MinimumSpacing = TimeSpan.FromSeconds(60);
+    public const int UndeliveredHandoffCap = 3;
 
     private readonly Lock _gate = new();
     private readonly Dictionary<RecoveryKey, Entry> _entries = [];
