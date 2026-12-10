@@ -56,8 +56,10 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
         DesktopRunnerHostPollClient? desktopHostPoll = null,
         IAgentKindIntegrations? kindIntegrations = null,
         // GitHub #184: a review-only host has no session runner; the desktop row is absent and never probed.
-        bool desktopRunnerOff = false)
+        bool desktopRunnerOff = false,
+        HostStatsCache? hostStats = null)
     {
+        _ = hostStats;
         _desktopRunnerOff = desktopRunnerOff;
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _observer = observer;
