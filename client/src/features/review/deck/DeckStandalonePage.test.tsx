@@ -68,4 +68,29 @@ describe('the deck standalone page (GitHub #217)', () => {
     expect(screen.getByRole('link', { name: /ccccccc/ })).toHaveAttribute('href', `/reviews/${runId}/decks/33333333-3333-3333-3333-333333333333`)
     expect(screen.getByRole('link', { name: /Download HTML/ })).toHaveAttribute('href', `/api/review-runs/${runId}/decks/${deckId}/download`)
   })
+
+  test('perSlide true or omitted says one outline, not that the open writes every slide', async () => {
+    for (const perSlide of [true, undefined] as const) {
+      server.use(
+        http.get('/api/review-runs/:id/decks', () =>
+          HttpResponse.json({ runId, decks: [], ...(perSlide === undefined ? {} : { perSlide }) }),
+        ),
+        http.post('/api/review-runs/:id/decks/open', () => new Promise(() => {})),
+      )
+      const { unmount } = renderAt(`/reviews/${runId}/decks/current`)
+      const generating = await screen.findByTestId('deck-page-generating')
+      expect(generating).not.toHaveTextContent('writes every slide')
+      expect(generating).toHaveTextContent('one outline')
+      unmount()
+    }
+  })
+
+  test('perSlide false still says one model call writes every slide', async () => {
+    server.use(
+      http.get('/api/review-runs/:id/decks', () => HttpResponse.json({ runId, decks: [], perSlide: false })),
+      http.post('/api/review-runs/:id/decks/open', () => new Promise(() => {})),
+    )
+    renderAt(`/reviews/${runId}/decks/current`)
+    expect(await screen.findByTestId('deck-page-generating')).toHaveTextContent('one model call that writes every slide')
+  })
 })
