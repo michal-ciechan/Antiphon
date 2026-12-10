@@ -126,20 +126,152 @@ Recording: the checkpoint TRX under the row's run directory. Phase times are the
 
 ## Verification design
 
-V-1. An old, unheld, canonical eight-hex clone is the only delete-list line when the run is complete.
-V-2. A holder, a symlink, a too-young tree, or an evidence child without proof is a known refusal and is not on the delete list.
-V-3. A missing probe, an unclassified `antiphon-*` name, or an entry cap yields `complete=false`, exit 1, and an empty delete list.
-V-4. Known-keep names do not become candidates and do not hide an eligible sibling.
-V-5. The command source does not reference `RunnerWorktreeRetentionService`, the residue execute route, or an unlink API. The tests do not create files under the real `/tmp` or `/work`.
+This section replaces the plan-stage sketch. There is one `### Checkpoints` table. CP-1 is the eight methods named in Slices, on `tests/Antiphon.Tests.Scripts`, filter `/*/*/Card2269DiskCensusCommandTests/*`, Min 8, EstimatedMinutes 12, portable. Omit `--runner` and `--platform`. The 20 GiB `HoldFreeGiB` hold stays as shipped. CARD-2290 and CARD-2291 stay out of this slice. Ordinary scope is this class. S1's red compile is an unlisted witness with a reason; it is not a checkpoint row.
+
+### Inspection
+
+| Bodies read | Boundary |
+|---|---|
+| This plan at `ff9b9830398f74a3b7c04643d9330ed0c895271c`: D-1 through D-8, Census contract, Slices, Performance budget | V-1 through V-9 and R-1 through R-5. The sketch that stood here is replaced by this section. |
+| `src/Antiphon.SessionRunner/WorkspaceSlotSeams.cs` `ObserveWithCapabilities`: argv `(path, caller pid, "0")`; exit 0; a line is `pid c` or `pid f` with pid > 0; anything else is an incomplete scan | Probe grammar for V-2, V-3, R-2, G-14. This card does not edit that file. |
+| `tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj`: the `Antiphon.Scripts` reference is `ReferenceOutputAssembly="false"`, and `ServerTestsCommand.cs` is compiled in by a `Compile Include` link. `TestDataPruneCommandTests.Run` is the in-process command shape. `C849SavedDonorImportTests` is the in-memory filesystem shape. `DelegateScriptRunner.RepoRoot` is the checkout locator. | Type reachability for S1 and S2. No `DiskCensus` source and no census tests exist at this commit. |
+| `docs/docker-stack.md` "Runner temp sweep" | Excluded. The S2 paragraph is documentation Code adds. CP-1 does not execute the sweep. |
+
+Excluded from V/R: `AgentTaskDispatcher`, `WorkspaceDiskAlarmSettings`, `RunnerWorktreeRetentionService`, `RunnerTempSweep`, the residue journal, the preview and execute routes, `server/appsettings.json`, and the image probe binary. They stay as shipped.
+
+### Delivery inventory
+
+The census has no queue, no session input, and no async handoff. The producer is `DiskCensusCommand.Execute` in this process. The destination is the stdout writer and the report writer the caller passes. The persistence boundary is those two writers; a later housekeeping delegate reads a `complete=true` stdout list and is outside this slice. Recovery is fail-closed: `complete=false` leaves stdout empty and returns exit 1. The receipt is the text those writers hold after `Execute` returns, matched by the fixture path strings. The test's `StringWriter` pair is the declared substitute for a cross-process recipient. Request text, a queued row, and an ack are not the receipt. There is no `UserPrompt` transcript.
+
+Stdout is only the delete list. The report writer receives `complete=true` or `complete=false` on the first line, then one verdict line per considered path. Verdict lines use `\n` on every platform. A verdict line is `eligible <path>`, `refused:<reason> <path>`, `keep <path>`, or `unclassified <path>`. The path is the canonical fixture string, ordinal-equal, with no trailing separator and no glob. When `complete=false`, stdout has zero path lines and the exit is 1. When `complete=true`, the exit is 0 and stdout is one canonical path per line. Tests strip one trailing newline and compare the remaining lines.
+
+### Red before green
+
+S1 adds `tests/Antiphon.Tests.Scripts/Scripts/Card2269DiskCensusCommandTests.cs` only. The class references `Antiphon.Scripts.DiskCensusCommand`. The scripts assembly is not a compile reference, and the two production files are absent, so the test project fails to compile. That compile is the red witness. It is unlisted because the checkpoint table starts at S2 and its Expect is green. Reason to report: `S1 red witness: DiskCensus is absent, so Card2269DiskCensusCommandTests does not compile`.
+
+Run it through the host slot, native output, one build, only when `/proc/loadavg`'s first field is below 16:
+
+`TEMP=/tmp ANTIPHON_LINUX_COMPILER_POLICY=0 scripts/antiphon build-slot --label c2269-s1-red -- dotnet build tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj -p:UseAppHost=false --nologo`
+
+Pass no `-o`, `--output`, or `OutputPath`. The build exits non-zero and the log names `DiskCensus` or `DiskCensusCommand`. Exit 4 is a slot timeout: report the witness as not run. Do not retry it unleased or with `--no-slot`.
+
+S2 adds `DiskCensus.cs` and `DiskCensusCommand.cs`, registers `disk-census` in `Program.cs`, adds the usage sentence, adds the docker-stack paragraph, and links the two new files into `Antiphon.Tests.Scripts.csproj` the way `ServerTestsCommand.cs` is linked:
+
+`Compile Include="../../scripts/lib/Antiphon.Scripts/DiskCensus.cs"` and the matching line for `DiskCensusCommand.cs`, both `Link`ed under `Scripts/`.
+
+Leave `ReferenceOutputAssembly="false"`. Do not link `Program.cs` (a second entry point). After that commit, CP-1 is the green witness: 8 executed, 0 failed, 0 skipped.
+
+`scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-10-card-2269-disk-census-plan.md --expected-source-sha <full HEAD> --rows CP-1`
+
+Head mode. Omit `--runner` and `--platform`. The checkpoint tool takes its own slot; do not wrap this command in `build-slot`. Start it only when the one-minute load is below 16. A row already admitted keeps running if the load later rises. Exit 75 means wait. Exit 4 means the row did not run.
+
+Each of the eight methods asserts an outcome the missing type cannot satisfy. S1 is red because the production type is absent. A compile that succeeded at S1 would mean the tests do not name that type.
+
+### Test recipe
+
+Call `DiskCensusCommand.Execute` in process. Pass a read-only IO double, a `TimeProvider` fixed at `2026-12-10T12:00:00Z`, a probe double, `ExpectedUid` 1654, and the production limits unless a cap arrangement overrides them. The production CLI parses `disk-census --root --temp [--probe] [--proof] [--report]`, uses real disk IO, `TimeProvider.System`, uid 1654, limits 10000 direct children per root, 100000 walked entries per candidate, and depth 8, and starts the probe binary only when that path exists. Tests pass writers and doubles, so CP-1 starts zero child processes and creates zero files under the live `/tmp` or `/work`. Fixture path strings use the prefixes `/fixture/work` and `/fixture/tmp`.
+
+The IO double records every call and has no write method. `Stat` can throw `IOException` for one path. A node is a directory, a regular file, or a symlink whose target path is recorded and whose children are not walked. Age is the newest regular-file `LastWriteTimeUtc` at or after the clock minus 48 hours. A directory mtime is not an age. A symlink is not a regular file. Exactly 48 hours is eligible. 47 hours is `refused:too_young`. A candidate with no regular file is `refused:too_young` because the age is unproven, and that refusal leaves `complete=true`.
+
+Temp population is the direct children of `--temp` whose names start with `antiphon-`. The candidate grammar is `antiphon-` plus eight hex digits plus `-`. Every other `antiphon-*` temp name is unclassified. `antiphon-pwsh-cache-*`, `antiphon-checkpoint-libgit2-noconfig-*`, `antiphon-git-config-probe`, `antiphon-libgit2-noconfig`, `antiphon-pty-hosts`, and `antiphon-pty-*` are `keep`. A temp name that does not start with `antiphon-` is outside the population: it is absent from the report and from stdout, and it leaves `complete` alone. Evidence population is every direct child of `evidence`, `review-evidence`, `code-evidence`, `merge-evidence`, and `test-evidence` under `--root`. Evidence children do not use the hex grammar. An evidence child is eligible only when the other eligible conditions hold and a proof line is ordinal-equal to that path. Any other proof line, including a proper prefix, a trailing slash, or a path outside those five roots, leaves `refused:owner_unproven`. An absent evidence root is an empty complete root.
+
+A clear probe observation is: the probe path existed, the start was not cancelled, the exit is 0, and every stdout line is `pid c` or `pid f` with pid > 0, and there are zero such lines. A holder line is `refused:holder` and leaves `complete=true`. A missing path, a non-zero exit, a timeout result, or a malformed line (`42 x`, `0 f`) is unknown: `complete=false`, exit 1, stdout empty. Unknown, unclassified, a cap, and an unreadable stat are run-wide: one of them withholds every path, including an otherwise eligible sibling. A known refusal withholds only that path.
+
+`DiskCensusProbe.StartArguments(path, callerPid)` returns `(path, callerPid.ToString(), "0")`. The real start uses that triple and does not start a process when the probe path is absent. Tests assert the triple. They do not start `/usr/local/lib/antiphon-workspace-holder-probe`.
+
+Cap arrangements pass a limit override of 2 and plant 3 entries. Production constants stay 10000, 100000, and 8. An override is how the row stays in seconds. Unreadable stat and every cap set one incomplete flag before stdout is built. Catching the `IOException` and continuing is a defect.
+
+The class has eight `[Test]` methods and zero `[Arguments]` rows. Arrangements inside a method count as one executed result. `Min` is 8. Shouldly fails on the first assertion, so the order below is the positive-control reachability order.
+
+### Proves it works now
+
+- V-1 | `eligible_clone_is_listed_only_when_old_unheld_and_complete`. One temp child `antiphon-0123abcd-master.suffix`, uid 1654, one regular file at 49 hours (`2026-12-08T11:00:00Z`), probe clear. `complete=true`, exit 0, stdout is exactly `/fixture/tmp/antiphon-0123abcd-master.suffix`. The same shape at exactly 48 hours is the same single line. At 47 hours the verdict is `refused:too_young`, `complete=true`, stdout empty. A candidate with no regular file is `refused:too_young` and stdout is empty. Uid 1655 is `refused:wrong_uid`, `complete=true`, stdout empty.
+- V-2 | `a_holder_line_refuses_the_candidate`. The V-1 tree with probe stdout `42 f` and exit 0, then again with `42 c`. Verdict `refused:holder`, `complete=true`, exit 0, stdout empty. `StartArguments("/fixture/tmp/antiphon-0123abcd-master.suffix", 4242)` is that path, `4242`, and `0`.
+- V-3 | `missing_probe_is_unknown_and_prints_no_delete_list`. The V-1 tree is present. Four observations, each run-wide: probe path absent; exit 1 and empty stdout; timeout; malformed `42 x` and malformed `0 f`. Each ends `complete=false`, exit 1, stdout empty, and the eligible path is absent from stdout.
+- V-4 | `unclassified_antiphon_name_blocks_the_delete_list`. World A is the plan's pair: `antiphon-rc25-abcdef12` beside the V-1 clone. `complete=false`, exit 1, stdout empty, report contains `unclassified /fixture/tmp/antiphon-rc25-abcdef12`. World B: `antiphon-0123abcd` (eight hex and no following hyphen) is unclassified and stdout is empty. World C: `antiphon-pty` (the keep globs do not cover it) is unclassified and stdout is empty.
+- V-5 | `known_keep_names_are_not_candidates`. `antiphon-pwsh-cache-x`, `antiphon-checkpoint-libgit2-noconfig-1`, `antiphon-git-config-probe`, `antiphon-libgit2-noconfig`, `antiphon-pty-hosts`, and `antiphon-pty-1` are `keep`. They are absent from stdout. The V-1 sibling is the only stdout line and `complete=true`. `c2152-red-wt` is absent from the report and from stdout. A regular file nested under the eligible clone is not its own stdout line.
+- V-6 | `evidence_child_without_proof_is_owner_unproven`. `/fixture/work/evidence/task-0123abcd` is old, uid 1654, unheld, and a directory. With no proof line: `refused:owner_unproven`, `complete=true`, stdout empty. A proof line that is a proper prefix of that path, the path plus a trailing slash, or `/fixture/work/retained/task-0123abcd` leaves the same refusal. The exact path as a proof line makes stdout that one path and `complete=true`. The other four evidence roots are absent and `complete` stays true.
+- V-7 | `a_symlink_candidate_is_refused_and_not_followed`. The candidate name is a symlink to `/fixture/outside/secret`, which holds an old regular file. Verdict `refused:symlink`. The IO log has no stat or child listing of `/fixture/outside/secret`. `complete=true`. The symlink path is absent from stdout. A V-1 sibling on the temp root is the only stdout line. A second arrangement is a regular file whose name is the V-1 grammar: `refused:not_directory`, absent from stdout, `complete=true`.
+- V-8 | `an_entry_cap_is_incomplete`. Production limits are 10000 children, 100000 entries, and depth 8. With the children limit overridden to 2, three in-population temp children yield `complete=false`, exit 1, stdout empty. The same outcome for an entry-count override of 2 with three nested regular files, and for a depth override of 2 with a regular file deeper than 2. A stat that throws `IOException` on one candidate, beside a V-1 sibling, yields `complete=false`, exit 1, and stdout that omits both paths.
+- V-9 | The read-only snapshot of the IO double is equal before and after every method. `DiskCensus.cs` and `DiskCensusCommand.cs`, read from `DelegateScriptRunner.RepoRoot`, are free of the substrings `Directory.Delete`, `File.Delete`, `Directory.Move`, `File.Move`, `RunnerWorktreeRetention`, and `runner-retention`. `Program.cs` contains the command key `disk-census` and the usage sentence names `disk-census`. V-9's source assertions run inside the eligible-clone method after that method's age and uid arrangements.
+
+### Guards the regression
+
+- R-1 | `complete=false` yields exit 1 and zero stdout paths, including when an otherwise eligible sibling exists. Methods for V-3, V-4, and V-8.
+- R-2 | A probe observation that is not a clear empty scan is unknown. A holder line stays a known refusal. Methods for V-2 and V-3.
+- R-3 | Too young, wrong uid, holder, symlink, non-directory, and missing exact proof each withhold that path and leave a completed run's other eligible path on stdout. Methods for V-1, V-2, V-6, and V-7.
+- R-4 | An unclassified `antiphon-*` name withholds the whole stdout list. A temp name outside `antiphon-*`, and a nested path, stay off the report and off stdout. Methods for V-4 and V-5.
+- R-5 | The IO snapshot is unchanged and the two new source files are free of unlink and retention tokens. V-9.
+
+### Guard inventory
+
+| Guard | Plan invariant | Control |
+|---|---|---|
+| G-1 | D-3. Stdout is empty unless the report's first line is `complete=true`. `complete=false` returns exit 1. | PC-1 |
+| G-2 | D-6. Missing probe, non-zero exit, timeout, and a malformed line are one unknown predicate, not a clear scan. | PC-2 |
+| G-3 | D-3 and D-6. A `pid c` or `pid f` line with pid > 0 is `refused:holder` and leaves `complete=true`. | PC-3 |
+| G-4 | D-3 and D-4. Any other in-population `antiphon-*` name is unclassified and withholds stdout. | PC-4 |
+| G-5 | D-4. The six keep patterns are `keep` and leave an eligible sibling listable. | PC-5 |
+| G-6 | D-4. An evidence child is eligible only when a proof line is ordinal-equal to that path. | PC-6 |
+| G-7 | D-3. A symlink candidate is `refused:symlink` and the target is not walked. | PC-7 |
+| G-8 | D-3. A child cap, an entry cap, a depth cap, or an unreadable stat sets one incomplete flag and withholds stdout. Production limits stay 10000, 100000, and 8. | PC-8 |
+| G-9 | D-4. A temp child outside `antiphon-*`, and a path that is not a direct child of an allowed root, is absent from the report and from stdout. | PC-9 |
+| G-10 | D-5. Eligible age is at least 48 hours on the newest regular file. 47 hours and a missing regular file are `refused:too_young`. | PC-10 |
+| G-11 | Census contract. Eligible uid is 1654. Any other uid is `refused:wrong_uid`. | PC-11 |
+| G-12 | D-2 and D-7. The command deletes nothing: the IO snapshot is unchanged, and the two new files are free of unlink and retention tokens. | PC-12 |
+| G-13 | D-3. A candidate that is a regular file is `refused:not_directory`. | PC-13 |
+| G-14 | D-6. Probe start arguments are `(path, caller pid, "0")`. | PC-14 |
+
+14 guards, 14 controls, none missing, no control mapped twice. The four unknown observations share G-2's predicate. The three caps and the unreadable stat share G-8's flag. Code keeps those shared sites so one defect reaches every arrangement of that guard. If Code splits a shared site, binding adds one variant per branch before Mutation; that split is `adequacy-gap` until the extra variant exists.
+
+### Positive controls
+
+Code runs V/R only. Review judges these recipes before land. SourceLanding Mutation runs them after land, method-scoped, one variant at a time, on the landed SHA. The filter for a variant is `/*/*/Card2269DiskCensusCommandTests/<method>`. Each variant is a baseline, a compiling edit, a red run, a restore, and a green run. Zero executed tests, a compile error, or an extra failed assertion is not a red result. Restore every edit. These payloads are unbound: **binding required after Code**. Classification of every row is `higher-tier-required` with reason `binding-missing`. Bind file, context, preimage, and the assertion text at the landed sources. Local inherited phases only.
+
+| PC | Variant | Case | Compiling defect | Oracle and reachability |
+|---|---|---|---|---|
+| PC-1 | v1 | `unclassified_antiphon_name_blocks_the_delete_list` | After the report is `complete=false`, still write the eligible sibling to stdout. | World A step "stdout empty" fails. `complete=false` and the unclassified line still hold, so the earlier assertions pass. |
+| PC-2 | v1 | `missing_probe_is_unknown_and_prints_no_delete_list` | The shared clear predicate returns clear when there are zero holder lines, ignoring missing, exit, timeout, and malformed lines. | The missing-probe arrangement fails at `complete=false`. The other three share that predicate and would fail next. A clear-scan arrangement is not in this method, so a holder line cannot mask it. |
+| PC-3 | v1 | `a_holder_line_refuses_the_candidate` | Ignore holder lines and treat that observation as clear. | The `42 f` arrangement fails at `refused:holder`. `42 c` is the same site. |
+| PC-4 | v1 | `unclassified_antiphon_name_blocks_the_delete_list` | Skip names that would be unclassified, as if they were outside the population. | World A fails at `complete=false` because the rc25 name was skipped and the sibling stayed eligible. |
+| PC-5 | v1 | `known_keep_names_are_not_candidates` | Empty the keep matcher so every former keep name is unclassified. | The first keep name fails at verdict `keep`. |
+| PC-6 | v1 | `evidence_child_without_proof_is_owner_unproven` | Treat a missing proof line as a match. | The no-proof arrangement fails at `refused:owner_unproven`. |
+| PC-6 | v2 | `evidence_child_without_proof_is_owner_unproven` | Replace ordinal equality with `candidate.StartsWith(proofLine)`. | The no-proof arrangement still refuses. The proper-prefix proof line then fails at `refused:owner_unproven`. |
+| PC-7 | v1 | `a_symlink_candidate_is_refused_and_not_followed` | Follow the symlink and classify the target as the candidate directory. | Fails at `refused:symlink`. The target-open log is the next assertion if a mutant labels the link and still walks. |
+| PC-8 | v1 | `an_entry_cap_is_incomplete` | Ignore the shared incomplete flag and write eligible paths. | The children-limit arrangement fails at `complete=false`. Entry cap, depth, and unreadable stat set that same flag. |
+| PC-8 | v2 | `an_entry_cap_is_incomplete` | Catch `IOException` from stat and continue the run. | The cap arrangements still withhold stdout. The unreadable arrangement fails at `complete=false`. |
+| PC-8 | v3 | `an_entry_cap_is_incomplete` | Change the production children constant from 10000 to 100000. | Fails at the production-limit assertion. The override-2 arrangements still withhold stdout. |
+| PC-9 | v1 | `known_keep_names_are_not_candidates` | Treat every direct temp child as in population. | The six keep assertions still pass. `c2152-red-wt` then fails the absence assertion. |
+| PC-10 | v1 | `eligible_clone_is_listed_only_when_old_unheld_and_complete` | Set the minimum age to zero. | The 49-hour and exact-48-hour arrangements stay eligible. The 47-hour arrangement fails at `refused:too_young`. |
+| PC-11 | v1 | `eligible_clone_is_listed_only_when_old_unheld_and_complete` | Skip the uid comparison. | The age arrangements stay as they are. Uid 1655 fails at `refused:wrong_uid`. |
+| PC-12 | v1 | `eligible_clone_is_listed_only_when_old_unheld_and_complete` | In `DiskCensus.cs`, add a private const whose text contains `Directory.Delete`, referenced by a condition that is never true. | Age and uid assertions pass. The source scan fails on `Directory.Delete`. A live `Directory.Delete` of a `/fixture` path throws and is not this variant. A concatenated token is an equivalent mutant the scan does not see; binding records that limit. |
+| PC-12 | v2 | `eligible_clone_is_listed_only_when_old_unheld_and_complete` | The same shape with text `RunnerWorktreeRetentionService`. | The unlink scan still passes. The retention scan fails. |
+| PC-13 | v1 | `a_symlink_candidate_is_refused_and_not_followed` | Treat a regular file as a directory and apply the eligible rules. | The symlink arrangement still refuses. The file arrangement fails at `refused:not_directory`. |
+| PC-14 | v1 | `a_holder_line_refuses_the_candidate` | Return `"1"` as the probe's third argument. | The `42 f` and `42 c` refusals still hold. `StartArguments` fails at the third value `0`. |
+
+18 variants. Each baseline and restored phase: 1 executed, 1 passed, 0 failed, 0 skipped, exit 0. Each mutant phase: 1 executed, 0 passed, 1 failed, 0 skipped, exit 1, and the failed assertion is the one named for that variant.
+
+### Out of scope
+
+A live walk of today's `/tmp` and `/work`. Those trees contain unclassified `antiphon-rc25-*` and `antiphon-review-*` names, so a live `disk-census` is expected to print `complete=false` and an empty delete list. That walk is the contract applied to the measured tree. It is not CP-1, and it is not a delete. Exit 2 usage parsing beyond the registered command key, the image probe process, a real uid lookup, `HoldFreeGiB`, CARD-2290, CARD-2291, retention Execute, and the housekeeping delete that may later consume a `complete=true` list.
+
+### Existing tests affected
+
+None. No migration, public DTO, route, operation label, remote script function, or statement budget. The new class is `Card2269DiskCensusCommandTests`. `Program.cs` and the new files are not rows in `tests/impacted-classes.json`.
+
+### Cost
+
+Ordinary Code floor is the table sum, 12 minutes, plus authoring S1 and S2. The S1 red witness is one extra native `build-slot` build of `tests/Antiphon.Tests.Scripts`, provisional 8 minutes, unlisted with the reason above. It is not part of the 12. No second test project. No live `du` of `/tmp` (measured 42G) or `/work` (measured 69G): that omission saves the whole unbounded walk, counted here as zero checkpoint minutes.
+
+CP-1 has no measured p95. EstimatedMinutes 12 stays. It is a build-dominated ceiling under the importer's 15-minute advisory. The derived row timeout is `max(15, 3 * 12)` = 36 minutes. The derived total is `max(30, 2 * 12 + 10)` = 34 minutes. No `totalTimeoutOverrideReason`. The 34-minute total is the tighter deadline, and a build plus a seconds-long body fits in it. The test body is in process: 0 git, dotnet, shell, or probe starts per test; per-test setup is the IO double and the fixed clock; there is no shared host and no new `[Timeout]`. R10 is met by that double. A real directory, a real symlink, a chmod, or a 100000-entry tree would make the row depend on host speed and privileges, so those are not the fixture.
+
+Each PC phase rebuilds through its own slot and runs one method. Provisional 10 minutes per phase, same build-dominated shape as the 12-minute row, with no measured phase p95. 18 variants × 3 phases × 10 minutes = 540 minutes. The variants edit one classifier, so they run one at a time. The saving against a class-wide or full-suite phase is the unrun remainder of `Antiphon.Tests` (about 25.5 minutes) and of this class's other seven methods; the build remains. Start every build and every CP-1 only when the one-minute load is below 16. One build at a time in this worktree. Exit 4 ends that phase as not run.
+
+Code floor 12 minutes. S1 witness 8 minutes. PC floor 540 minutes. Total verification time 560 minutes before authoring and before slot queue time. All 18 variants run at Mutation. guards=14, mapped=14, missing=0, duplicate PC maps=0.
 
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2 | `tests/Antiphon.Tests.Scripts -> bin-c2269-census/` | disk-census | `/*/*/Card2269DiskCensusCommandTests/*` | V-1, V-2, V-3, V-4, V-5 | all 8 methods, 0 failed | 8 | 12 |
+| CP-1 | S2 | `tests/Antiphon.Tests.Scripts -> bin-c2269-census/` | disk-census | `/*/*/Card2269DiskCensusCommandTests/*` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, V-9, R-1, R-2, R-3, R-4, R-5 | all 8 methods, 0 failed, 0 skipped | 8 | 12 |
 
-`Min` is 8 executed tests. `EstimatedMinutes` is the provisional 12 minute wall, including the build. Cost's ordinary floor for Code is 12 minutes plus authoring. One build, native output, this worktree, head mode, `--expected-source-sha` the committed HEAD. Omit `--runner` and `--platform`.
-
-### Cost
-
-Code floor: 12 minutes from the table, plus authoring the two commits. No second project. No live `du` of `/work` or `/tmp` in the checkpoint.
