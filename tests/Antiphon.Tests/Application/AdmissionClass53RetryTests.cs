@@ -70,6 +70,8 @@ public class AdmissionClass53RetryTests
     public async Task Postgres_53300_after_claim_commit_is_not_retried()
     {
         await using var arranged = await AdmissionCase.OpenAsync();
+        // A live warm session is reused and returns before the post-claim attachment read.
+        await arranged.DeclineWarmReuseAsync();
         var fault = new Class53Fault(arranged.Task.Id, "53300", afterCommit: true);
         await arranged.TickAsync(fault);
         fault.Throws.ShouldBe(1);
@@ -186,6 +188,13 @@ public class AdmissionClass53RetryTests
                 holdAlreadyCleared: true), CancellationToken.None);
             (await service.GrantReadyAsync(CancellationToken.None)).ShouldBe(1);
             return opened;
+        }
+
+        public async Task DeclineWarmReuseAsync()
+        {
+            await using var db = CreateContext(_schema);
+            await db.AgentTasks.Where(t => t.Id == Task.Id).ExecuteUpdateAsync(s =>
+                s.SetProperty(t => t.LaunchEnvOverrideJson, "{\"ANTIPHON_CLASS53\":\"spawn\"}"));
         }
 
         public async Task TickAsync(IInterceptor? interceptor)
