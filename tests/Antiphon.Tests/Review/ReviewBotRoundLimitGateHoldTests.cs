@@ -1,0 +1,358 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+/// <summary>
+/// CARD-2410: a push must not close an open bot-round-limit human-review gate.
+/// The executor stays off, so a decision only records the transition.
+/// </summary>
+[Category("Integration")]
+[ClassDataSource<ReviewBotRoundLimitGateHoldTests.Factory>(Shared = SharedType.PerClass)]
+public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHoldTests.Factory factory)
+{
+    private const string Repo = "acme/hold";
+    private const string HoldDescription = "Human review is still required; a push does not close this gate";
+    private static readonly string BaseSha = new('a', 40);
+    private static readonly string ReviewedHead = new('b', 40);
+    private static readonly string PushedHead = new('c', 40);
+    private static readonly string SecondHead = new('d', 40);
+    private static readonly DateTime SeedTime = new(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc);
+    private static int _nextPr = 241000;
+    private static readonly SemaphoreSlim RevisionGate = new(1, 1);
+
+    [Test]
+    public async Task Push_while_the_bot_round_limit_gate_is_open_leaves_it_open(CancellationToken ct)
+    {
+        using var client = factory.CreateClient();
+        var seeded = await SeedAsync(ct);
+        seeded.Pr.Push(PushedHead, [], "");
+        using var response = await client.PostAsync($"/api/review-runs/{seeded.RunId}/refresh", null, ct);
+        var refreshBody = await response.Content.ReadAsStringAsync(ct);
+        if (response.StatusCode != HttpStatusCode.Accepted)
+            throw new InvalidOperationException(refreshBody);
+
+        var gate = await GateAsync(seeded.RunId, ct);
+        gate.Status.ShouldBe(ReviewQueueItemStatus.Unassigned);
+        gate.Decision.ShouldBeNull();
+        gate.DecidedBy.ShouldBeNull();
+        gate.Reasons.ShouldNotContain(reason => reason.StartsWith("superseded:", StringComparison.Ordinal));
+        var run = await RunAsync(seeded.RunId, ct);
+        run.Nodes.Single(node => node.NodeId == "human-review" && node.ItemKey == null).Status.ShouldBe(ReviewNodeStatus.Waiting);
+        run.Round.ShouldBe(3);
+        run.BotOnlyRounds.ShouldBe(3);
+        run.Iterations.Count.ShouldBe(1);
+        run.Status.ShouldBe(ReviewRunStatus.AtGate);
+        run.BehindHeadSha.ShouldBe(PushedHead);
+        run.BehindSince.ShouldNotBeNull();
+        run.Subject.HeadSha.ShouldBe(ReviewedHead);
+        var shortHead = ReviewIntake.Short(PushedHead);
+        shortHead.ShouldBe("ccccccc");
+        gate.Reasons.ShouldContain($"head now {shortHead}");
+        var status = seeded.Pr.Status(ReviewWalk.ApprovalStatusContext, PushedHead).ShouldNotBeNull();
+        status.Description.ShouldBe(HoldDescription);
+        status.State.ShouldBe(CodeHostStatusState.Pending);
+        AnnouncesBehind(seeded.Pr).ShouldBeFalse();
+        var replies = seeded.Pr.Read(pr => pr.ConversationReplies.Count);
+        replies.ShouldBe(1);
+
+        seeded.Pr.Push(SecondHead, [], "");
+        using var again = await client.PostAsync($"/api/review-runs/{seeded.RunId}/refresh", null, ct);
+        again.StatusCode.ShouldBe(HttpStatusCode.Accepted, await again.Content.ReadAsStringAsync(ct));
+        var after = await RunAsync(seeded.RunId, ct);
+        after.Iterations.Count.ShouldBe(1);
+        after.Round.ShouldBe(3);
+        after.BotOnlyRounds.ShouldBe(3);
+        after.BehindHeadSha.ShouldBe(SecondHead);
+        after.Status.ShouldBe(ReviewRunStatus.AtGate);
+        (await GateAsync(seeded.RunId, ct)).Status.ShouldBe(ReviewQueueItemStatus.Unassigned);
+        seeded.Pr.Read(pr => pr.ConversationReplies.Count).ShouldBe(replies);
+        seeded.Pr.Status(ReviewWalk.ApprovalStatusContext, SecondHead).ShouldNotBeNull().Description.ShouldBe(HoldDescription);
+
+        var updateOnly = await SeedAsync(ct);
+        updateOnly.Pr.Push(PushedHead, [], "");
+        var fresh = await factory.Host.GetPullRequestAsync(new CodeHostTarget("github", ReviewHost.GitHub, Repo, updateOnly.Number), ct);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var service = scope.ServiceProvider.GetRequiredService<ReviewService>();
+            await service.RefreshAsync(updateOnly.RunId, null, ct, fresh: fresh, updateOnly: true);
+        }
+
+        (await GateAsync(updateOnly.RunId, ct)).Status.ShouldBe(ReviewQueueItemStatus.Unassigned);
+        AnnouncesBehind(updateOnly.Pr).ShouldBeFalse();
+        (await RunAsync(updateOnly.RunId, ct)).BehindHeadSha.ShouldBe(PushedHead);
+    }
+
+    [Test]
+    public async Task Request_round_after_a_push_on_the_bot_round_limit_gate_stays_review_run_at_gate(CancellationToken ct)
+    {
+        using var client = factory.CreateClient();
+        var seeded = await SeedAsync(ct);
+        seeded.Pr.Push(PushedHead, [], "");
+        using var refresh = await client.PostAsync($"/api/review-runs/{seeded.RunId}/refresh", null, ct);
+        refresh.StatusCode.ShouldBe(HttpStatusCode.Accepted, await refresh.Content.ReadAsStringAsync(ct));
+
+        using var response = await client.PostAsJsonAsync($"/api/review-runs/{seeded.RunId}/rounds", new { }, ct);
+        await AssertProblemAsync(response, HttpStatusCode.Conflict, "review_run_at_gate");
+        (await GateAsync(seeded.RunId, ct)).Status.ShouldBe(ReviewQueueItemStatus.Unassigned);
+    }
+
+    [Test]
+    public async Task Approve_after_a_push_on_the_bot_round_limit_gate_is_review_gate_head_moved(CancellationToken ct)
+    {
+        using var client = factory.CreateClient();
+        var seeded = await SeedAsync(ct);
+        seeded.Pr.Push(PushedHead, [], "");
+        using var refresh = await client.PostAsync($"/api/review-runs/{seeded.RunId}/refresh", null, ct);
+        refresh.StatusCode.ShouldBe(HttpStatusCode.Accepted, await refresh.Content.ReadAsStringAsync(ct));
+
+        using var response = await client.PostAsJsonAsync($"/api/review-gates/{seeded.GateId}/decision", new { decision = "Approve" }, ct);
+        await AssertProblemAsync(response, HttpStatusCode.Conflict, "review_gate_head_moved");
+    }
+
+    [Test]
+    public async Task Another_round_after_a_push_starts_intake_and_resets_bot_only_rounds(CancellationToken ct)
+    {
+        using var client = factory.CreateClient();
+        var seeded = await SeedAsync(ct);
+        seeded.Pr.Push(PushedHead, [], "");
+        using (var refresh = await client.PostAsync($"/api/review-runs/{seeded.RunId}/refresh", null, ct))
+            refresh.StatusCode.ShouldBe(HttpStatusCode.Accepted, await refresh.Content.ReadAsStringAsync(ct));
+
+        using var another = await client.PostAsJsonAsync($"/api/review-gates/{seeded.GateId}/decision", new { decision = "AnotherRound" }, ct);
+        another.StatusCode.ShouldBe(HttpStatusCode.OK, await another.Content.ReadAsStringAsync(ct));
+        var run = await RunAsync(seeded.RunId, ct);
+        (await GateAsync(seeded.RunId, ct)).Decision.ShouldBe(ReviewGateDecision.AnotherRound);
+        run.BotOnlyRounds.ShouldBe(0);
+        run.BehindHeadSha.ShouldBeNull();
+        run.BehindSince.ShouldBeNull();
+        run.Iterations.ShouldContain(iteration => iteration.Trigger == "another-round");
+        run.Status.ShouldBe(ReviewRunStatus.Queued);
+
+        var closing = await SeedAsync(ct);
+        closing.Pr.Push(PushedHead, [], "");
+        using (var refresh = await client.PostAsync($"/api/review-runs/{closing.RunId}/refresh", null, ct))
+            refresh.StatusCode.ShouldBe(HttpStatusCode.Accepted, await refresh.Content.ReadAsStringAsync(ct));
+        var before = (await RunAsync(closing.RunId, ct)).Iterations.Count;
+        using var close = await client.PostAsJsonAsync($"/api/review-gates/{closing.GateId}/decision", new { decision = "Close" }, ct);
+        close.StatusCode.ShouldBe(HttpStatusCode.OK, await close.Content.ReadAsStringAsync(ct));
+        var closed = await RunAsync(closing.RunId, ct);
+        (await GateAsync(closing.RunId, ct)).Decision.ShouldBe(ReviewGateDecision.Close);
+        closed.Status.ShouldBe(ReviewRunStatus.Closed);
+        closed.BehindHeadSha.ShouldBeNull();
+        closed.BehindSince.ShouldBeNull();
+        closed.Iterations.Count.ShouldBe(before);
+    }
+
+    [Test]
+    public async Task Push_while_an_approval_gate_is_open_still_supersedes_it(CancellationToken ct)
+    {
+        using var client = factory.CreateClient();
+        var approval = await SeedAsync(ct, "human-approve", ReviewGateKind.ApprovalGate, "clean");
+        approval.Pr.Push(PushedHead, [], "");
+        using var response = await client.PostAsync($"/api/review-runs/{approval.RunId}/refresh", null, ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync(ct));
+        await AssertSupersededAsync(approval.RunId, "superseded: a push moved the head", ct);
+
+        var overflow = await SeedAsync(ct, "human-review", ReviewGateKind.ReviewGate, "findings");
+        overflow.Pr.Push(PushedHead, [], "");
+        using var overflowResponse = await client.PostAsync($"/api/review-runs/{overflow.RunId}/refresh", null, ct);
+        overflowResponse.StatusCode.ShouldBe(HttpStatusCode.Accepted, await overflowResponse.Content.ReadAsStringAsync(ct));
+        await AssertSupersededAsync(overflow.RunId, "superseded: a push moved the head", ct);
+    }
+
+    [Test]
+    public async Task A_closed_pull_request_still_supersedes_the_bot_round_limit_gate(CancellationToken ct)
+    {
+        using var client = factory.CreateClient();
+        var closed = await SeedAsync(ct);
+        closed.Pr.Close();
+        using var response = await client.PostAsync($"/api/review-runs/{closed.RunId}/refresh", null, ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync(ct));
+        (await GateAsync(closed.RunId, ct)).Status.ShouldBe(ReviewQueueItemStatus.Done);
+        (await GateAsync(closed.RunId, ct)).Reasons.ShouldContain(reason => reason.StartsWith("superseded: the PR was closed", StringComparison.Ordinal));
+        (await RunAsync(closed.RunId, ct)).Status.ShouldBe(ReviewRunStatus.Closed);
+
+        var merged = await SeedAsync(ct);
+        merged.Pr.Merge();
+        using var mergeResponse = await client.PostAsync($"/api/review-runs/{merged.RunId}/refresh", null, ct);
+        mergeResponse.StatusCode.ShouldBe(HttpStatusCode.Accepted, await mergeResponse.Content.ReadAsStringAsync(ct));
+        (await GateAsync(merged.RunId, ct)).Status.ShouldBe(ReviewQueueItemStatus.Done);
+        (await GateAsync(merged.RunId, ct)).Reasons.ShouldContain(reason => reason.StartsWith("superseded: the PR was merged", StringComparison.Ordinal));
+        (await RunAsync(merged.RunId, ct)).Status.ShouldBe(ReviewRunStatus.Merged);
+    }
+
+    [Test]
+    public async Task Approve_with_no_new_head_still_accepts(CancellationToken ct)
+    {
+        using var client = factory.CreateClient();
+        var seeded = await SeedAsync(ct);
+        using var response = await client.PostAsJsonAsync($"/api/review-gates/{seeded.GateId}/decision", new { decision = "Approve" }, ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+        var run = await RunAsync(seeded.RunId, ct);
+        run.BotOnlyRounds.ShouldBe(0);
+        run.Status.ShouldBe(ReviewRunStatus.Queued);
+    }
+
+    /// <summary>
+    /// <see cref="ReviewService.BehindDescription"/> is not a substring of the recheck comment
+    /// (that comment wraps the command in backticks). Either text is the behind announcement.
+    /// </summary>
+    private static bool AnnouncesBehind(ScriptedPr pr) => pr.Read(item => item.ConversationReplies.Any(reply =>
+        reply.Contains(ReviewService.BehindDescription, StringComparison.Ordinal)
+        || reply.Contains("/antiphon recheck", StringComparison.Ordinal)));
+
+    private async Task AssertSupersededAsync(Guid runId, string reasonPrefix, CancellationToken ct)
+    {
+        var gate = await GateAsync(runId, ct);
+        gate.Status.ShouldBe(ReviewQueueItemStatus.Done);
+        gate.Reasons.ShouldContain(reason => reason.StartsWith(reasonPrefix, StringComparison.Ordinal));
+        var run = await RunAsync(runId, ct);
+        run.Round.ShouldBe(4);
+        run.Iterations.ShouldContain(iteration => iteration.Trigger == "push");
+    }
+
+    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(status, body);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+        var problem = JsonSerializer.Deserialize<JsonElement>(body);
+        problem.GetProperty("code").GetString().ShouldBe(code);
+    }
+
+    private async Task<Seeded> SeedAsync(CancellationToken ct, string nodeId = "human-review",
+        ReviewGateKind kind = ReviewGateKind.ReviewGate, string routeOutcome = ReviewRoundsPolicy.RouteBotRoundLimit)
+    {
+        var number = Interlocked.Increment(ref _nextPr);
+        var pr = factory.Host.Open(number, "Hold gate", "author", BaseSha, ReviewedHead, [], "");
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var definition = ReviewWorkflowYaml.LoadDefault();
+        var hash = definition.Hash();
+        await RevisionGate.WaitAsync(ct);
+        ReviewWorkflowRevision revision;
+        try
+        {
+            revision = await db.ReviewWorkflowRevisions.SingleOrDefaultAsync(row => row.Hash == hash, ct);
+            if (revision is null)
+            {
+                revision = new ReviewWorkflowRevision
+                {
+                    Id = Guid.NewGuid(), Name = definition.Name, Hash = hash, CreatedAt = SeedTime,
+                    GraphJson = JsonSerializer.SerializeToNode(ReviewWorkflowService.ToDto(definition, null), ReviewWorkflowService.GraphJsonOptions)!.ToJsonString(),
+                };
+                db.ReviewWorkflowRevisions.Add(revision);
+                await db.SaveChangesAsync(ct);
+            }
+        }
+        finally
+        {
+            RevisionGate.Release();
+        }
+
+        var runId = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        var subject = new ReviewSubject
+        {
+            Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = Repo, PrNumber = number, Title = "Hold gate",
+            AuthorLogin = "author", BaseRef = "main", HeadRef = $"fix/pr-{number}", BaseSha = BaseSha, HeadSha = ReviewedHead,
+            CreatedAt = SeedTime,
+        };
+        var run = new ReviewRun
+        {
+            Id = runId, Subject = subject, SubjectId = subject.Id, Status = ReviewRunStatus.AtGate, Stage = ReviewStage.HumanGate,
+            WaitingOn = ReviewWaitingOn.Humans, Round = 3, BotOnlyRounds = 3, BehindHeadSha = null,
+            WorkflowRevisionId = revision.Id, WorkflowHash = hash, WorkflowName = definition.Name,
+            StartedAt = SeedTime, UpdatedAt = SeedTime,
+            Iterations =
+            [
+                new ReviewIteration
+                {
+                    Id = Guid.NewGuid(), RunId = runId, Iteration = 1, Round = 3, Trigger = "push",
+                    HeadSha = ReviewedHead, BaseSha = BaseSha, StartedAt = SeedTime,
+                },
+            ],
+            Nodes =
+            [
+                new ReviewNodeExecution
+                {
+                    Id = Guid.NewGuid(), RunId = runId, NodeId = ReviewIntake.NodeId, Kind = ReviewNodeKind.Code, Iteration = 1,
+                    Sequence = 1, Status = ReviewNodeStatus.Succeeded, StartedAt = SeedTime, CompletedAt = SeedTime,
+                },
+                new ReviewNodeExecution
+                {
+                    Id = Guid.NewGuid(), RunId = runId, NodeId = "route", Kind = ReviewNodeKind.Code, Iteration = 1, Sequence = 2,
+                    Status = ReviewNodeStatus.Succeeded, Outcome = routeOutcome, StartedAt = SeedTime, CompletedAt = SeedTime,
+                },
+                new ReviewNodeExecution
+                {
+                    Id = Guid.NewGuid(), RunId = runId, NodeId = nodeId, Kind = ReviewNodeKind.Gate, Iteration = 1, Sequence = 3,
+                    Status = ReviewNodeStatus.Waiting, StartedAt = SeedTime,
+                },
+            ],
+        };
+        db.ReviewRuns.Add(run);
+        db.ReviewGates.Add(new ReviewGate
+        {
+            Id = gateId, RunId = runId, Kind = kind, NodeId = nodeId, Iteration = 1,
+            Status = ReviewQueueItemStatus.Unassigned, OpenedAt = SeedTime,
+        });
+        await db.SaveChangesAsync(ct);
+        return new Seeded(runId, gateId, number, pr);
+    }
+
+    private async Task<ReviewGate> GateAsync(Guid runId, CancellationToken ct)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.ReviewGates.AsNoTracking().SingleAsync(gate => gate.RunId == runId, ct);
+    }
+
+    private async Task<ReviewRun> RunAsync(Guid runId, CancellationToken ct)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.ReviewRuns.AsNoTracking()
+            .Include(run => run.Subject)
+            .Include(run => run.Iterations)
+            .Include(run => run.Nodes)
+            .SingleAsync(run => run.Id == runId, ct);
+    }
+
+    private sealed record Seeded(Guid RunId, Guid GateId, int Number, ScriptedPr Pr);
+
+    public sealed class Factory : AntiphonWebAppFactory
+    {
+        internal ScriptedCodeHost Host { get; } = new() { RefuseReusedNumbers = true };
+
+        protected override void ApplyTestOverrides(IServiceCollection services)
+        {
+            services.RemoveAll<ICodeHost>();
+            services.AddSingleton<ICodeHost>(Host);
+            services.PostConfigure<ReviewExecutorSettings>(options => options.Enabled = false);
+            services.PostConfigure<ReviewPollingSettings>(options => options.Enabled = false);
+            services.PostConfigure<ReviewSettings>(options =>
+            {
+                options.AllowViewerHeader = true;
+                options.DefaultViewerLogin = "ops";
+            });
+        }
+    }
+}
