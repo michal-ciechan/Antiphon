@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Net;
 using System.Text.Json;
+using Npgsql;
 using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -1158,6 +1159,118 @@ public class AgentTaskPoolTests
             File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointTool.CheckpointApp.Json)!;
         pinned.OwnerTaskId.ShouldBe(delivered.Id.ToString("D"));
         pinned.OwnerAttempt.ShouldBe(delivered.Attempt);
+    }
+
+    /// <summary>
+    /// The settled bearer is locked before the session KEY SHARE. While placement
+    /// waits on that session row, the previous owner's FOR UPDATE is already held
+    /// and the agent row is not.
+    /// </summary>
+    [Test]
+    [Timeout(180_000)]
+    public async Task standing_placement_locks_the_previous_owner_before_the_session(CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var cs = schema.ConnectionString;
+        var standing = await SeedSettledStandingAsync(workspace.Path, cs);
+        await SeedStandingFollowUpAsync(workspace.Path, standing.AgentId, cs, AgentTaskRole.Check);
+        var (dispatcher, _, provider) = CreateHarness(connectionString: cs);
+        await using var services = provider;
+        await using var holder = await CapacityLockProbe.OpenAsync(cs, ct);
+        await using var transaction = await holder.BeginTransactionAsync(ct);
+        var holderPid = await CapacityLockProbe.BackendPidAsync(holder, ct);
+        Task<AgentTaskDispatcher.TickResult>? tick = null;
+        try
+        {
+            await CapacityLockProbe.HoldRowAsync(holder, transaction, "AgentSessions", standing.SessionId, ct);
+            tick = dispatcher.TickAsync(ct);
+            var waiter = await CapacityLockProbe.PollBlockedByAsync(
+                cs, holderPid, tick, TimeSpan.FromSeconds(60), ct);
+            var described = await CapacityLockProbe.DescribePidAsync(cs, waiter, ct);
+            described.ShouldContain("FOR KEY SHARE");
+            var acquired = await CapacityLockProbe.TryNowaitAsync(cs, "AgentTasks", standing.Occupant.Id, ct);
+            acquired.ShouldBeFalse(
+                "standing placement must already hold the previous token owner while blocked on the session KEY SHARE");
+            var agentFree = await CapacityLockProbe.TryNowaitAsync(cs, "Agents", standing.AgentId, ct);
+            agentFree.ShouldBeTrue("the agent row is locked only after the session KEY SHARE");
+        }
+        finally
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            if (tick is not null)
+            {
+                try { await tick.WaitAsync(TimeSpan.FromSeconds(60), CancellationToken.None); }
+                catch (Exception) { }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Two Check placers both pass the unlocked occupancy read. After the first
+    /// commits, the second stays queued and does not take the bearer.
+    /// </summary>
+    [Test]
+    [Timeout(180_000)]
+    public async Task second_specialist_placer_stays_queued_after_the_first_commits(CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var cs = schema.ConnectionString;
+        var standing = await SeedSettledStandingAsync(workspace.Path, cs);
+        var first = await SeedStandingFollowUpAsync(workspace.Path, standing.AgentId, cs, AgentTaskRole.Check);
+        var second = await SeedStandingFollowUpAsync(workspace.Path, standing.AgentId, cs, AgentTaskRole.Check);
+        var (leftDispatcher, _, leftProvider) = CreateHarness(connectionString: cs);
+        var (rightDispatcher, _, rightProvider) = CreateHarness(connectionString: cs);
+        await using var leftServices = leftProvider;
+        await using var rightServices = rightProvider;
+        await using var holder = await CapacityLockProbe.OpenAsync(cs, ct);
+        await using var transaction = await holder.BeginTransactionAsync(ct);
+        var holderPid = await CapacityLockProbe.BackendPidAsync(holder, ct);
+        Task<AgentTaskDispatcher.TickResult>? left = null;
+        Task<AgentTaskDispatcher.TickResult>? right = null;
+        try
+        {
+            await CapacityLockProbe.HoldRowAsync(holder, transaction, "AgentSessions", standing.SessionId, ct);
+            left = leftDispatcher.TickAsync(ct);
+            right = rightDispatcher.TickAsync(ct);
+            await WaitForPlacementOverlapAsync(cs, holderPid, left, right, ct);
+        }
+        finally
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+        }
+
+        Exception? tickError = null;
+        try
+        {
+            if (left is not null) await left.WaitAsync(TimeSpan.FromSeconds(60), CancellationToken.None);
+            if (right is not null) await right.WaitAsync(TimeSpan.FromSeconds(60), CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            tickError = ex;
+        }
+
+        await using var verify = CreateContext(cs);
+        var rows = await verify.AgentTasks.AsNoTracking()
+            .Where(t => t.Id == first.Id || t.Id == second.Id)
+            .ToListAsync(ct);
+        var dispatched = rows.Where(t => t.Status == AgentTaskStatus.Dispatched).ToList();
+        var queued = rows.Where(t => t.Status == AgentTaskStatus.Queued).ToList();
+        dispatched.Count.ShouldBe(1,
+            "a second placer must stay queued after the first standing placement commits");
+        queued.Count.ShouldBe(1);
+        dispatched[0].TokenHash.ShouldBe(standing.Hash);
+        queued[0].TokenHash.ShouldBeNull();
+        (await verify.AgentTasks.AsNoTracking().CountAsync(t => t.TokenHash == standing.Hash, ct)).ShouldBe(1);
+        (await verify.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == standing.Occupant.Id, ct)).TokenHash
+            .ShouldBeNull();
+        var held = await HeldAsync(verify, queued[0].Id);
+        held.ShouldContain(e => e.Detail == DispatchHoldDetails.StandingAgentBusy(
+            standing.AgentName, DelegationReportFormatter.Short(dispatched[0].Id), AgentTaskStatus.Dispatched));
+        if (tickError is not null)
+            throw new InvalidOperationException("a placer tick failed after the refusal was recorded", tickError);
     }
 
     [Test]
@@ -2644,6 +2757,112 @@ public class AgentTaskPoolTests
     {
         var now = DateTime.UtcNow;
         return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond));
+    }
+
+    private static async Task<(Guid AgentId, Guid SessionId, string AgentName, AgentTask Occupant, string Hash)>
+        SeedSettledStandingAsync(string directory, string connectionString)
+    {
+        var (agentId, sessionId) = await SeedWarmAgentAsync(
+            directory, AgentModelLevel.Medium, idleMinutes: 0, connectionString: connectionString);
+        var (_, hash) = AgentTaskService.NewToken();
+        AgentTask occupant;
+        string agentName;
+        await using (var db = CreateContext(connectionString))
+        {
+            var agent = await db.Agents.SingleAsync(a => a.Id == agentId);
+            agent.IsPoolDelegate = false;
+            agent.AlwaysOn = true;
+            agent.Status = AgentStatus.Running;
+            agent.PoolIdleSince = null;
+            agentName = agent.Name;
+            occupant = new AgentTask
+            {
+                Id = Guid.NewGuid(),
+                Title = "standing occupant",
+                Goal = "standing occupant",
+                Role = AgentTaskRole.Docs,
+                AgentKind = AgentKind.ClaudeCode,
+                ModelLevel = AgentModelLevel.Medium,
+                Workspace = WorkspaceMode.ReadOnly,
+                WorkingDirectory = directory,
+                AgentId = agentId,
+                AgentSessionId = sessionId,
+                Status = AgentTaskStatus.Succeeded,
+                TokenHash = hash,
+                DispatchedAt = DateTime.UtcNow.AddMinutes(-5),
+                CompletedAt = DateTime.UtcNow.AddMinutes(-1),
+                CreatedAt = DateTime.UtcNow.AddMinutes(-6),
+            };
+            occupant.RootTaskId = occupant.Id;
+            db.AgentTasks.Add(occupant);
+            await db.SaveChangesAsync();
+        }
+
+        return (agentId, sessionId, agentName, occupant, hash);
+    }
+
+    private static async Task<AgentTask> SeedStandingFollowUpAsync(
+        string directory, Guid agentId, string connectionString, AgentTaskRole role)
+    {
+        var followUp = await SeedQueuedTaskAsync(
+            directory, AgentModelLevel.Medium, pinnedAgentId: agentId, connectionString: connectionString);
+        await using var db = CreateContext(connectionString);
+        var row = await db.AgentTasks.SingleAsync(t => t.Id == followUp.Id);
+        row.Role = role;
+        row.SpecialistInputPolicyJson = null;
+        await db.SaveChangesAsync();
+        followUp.Role = role;
+        return followUp;
+    }
+
+    private static async Task WaitForPlacementOverlapAsync(
+        string connectionString, int holderPid, Task left, Task right, CancellationToken ct)
+    {
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(60);
+        while (DateTime.UtcNow < until)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (left.IsCompleted && right.IsCompleted)
+                throw new InvalidOperationException(
+                    "both placers finished before the session lock overlap: "
+                    + await CapacityLockProbe.DescribeAsync(left) + " | "
+                    + await CapacityLockProbe.DescribeAsync(right));
+            var (sessionWaiters, chained) = await CountPlacementOverlapAsync(connectionString, holderPid, ct);
+            if (sessionWaiters >= 2 || (sessionWaiters >= 1 && chained >= 1))
+                return;
+            await Task.Delay(20, ct);
+        }
+
+        throw new TimeoutException("the two standing placers did not overlap inside the session lock");
+    }
+
+    private static async Task<(int SessionWaiters, int Chained)> CountPlacementOverlapAsync(
+        string connectionString, int holderPid, CancellationToken ct)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(ct);
+        await using var command = new NpgsqlCommand(
+            """
+            WITH waits AS (
+                SELECT pid, pg_blocking_pids(pid) AS blockers
+                FROM pg_stat_activity
+                WHERE datname = current_database()
+                  AND pid <> pg_backend_pid()
+                  AND wait_event_type = 'Lock'
+            )
+            SELECT
+                (SELECT count(*) FROM waits WHERE @holder = ANY (blockers))::int,
+                (SELECT count(*) FROM waits follower
+                  WHERE NOT (@holder = ANY (follower.blockers))
+                    AND EXISTS (
+                        SELECT 1 FROM waits leader
+                        WHERE @holder = ANY (leader.blockers)
+                          AND leader.pid = ANY (follower.blockers)))::int
+            """, connection);
+        command.Parameters.AddWithValue("holder", holderPid);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        await reader.ReadAsync(ct);
+        return (reader.GetInt32(0), reader.GetInt32(1));
     }
 
     private static AppDbContext CreateContext(string? connectionString = null) =>
