@@ -11,8 +11,9 @@ namespace Antiphon.Tests.Review;
 
 /// <summary>
 /// GitHub #120: <see cref="ClaudeCliProcess"/> runs a CLI profile end to end against a fake executable (a batch file on
-/// Windows, a shell script elsewhere) that prints recorded <c>codex exec --json</c> events and answers <c>--version</c>:
-/// the answer is parsed by the profile's parser and the result carries the profile name and the reported version.
+/// Windows, a shell script elsewhere) that prints recorded events and answers <c>--version</c>: the answer is parsed
+/// by the profile's parser and the result carries the profile name and the reported version. The Grok fixture also
+/// copies the <c>--prompt-file</c> bytes. It does not prove that grok 1.0.41 honors <c>dontAsk</c>.
 /// </summary>
 [Category("Unit")]
 [ParallelLimiter<ProcessSpawnLimit>]
@@ -67,6 +68,113 @@ public sealed class ReviewCliProfileProcessTests
             {
             }
         }
+    }
+
+    [Test]
+    public async Task A_grok_profile_runs_its_executable_with_permission_mode_dontAsk()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "antiphon-review-cli-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var command = WriteFakeGrok(directory);
+            var settings = new ReviewAgentSettings();
+            settings.Cli.Profiles["grok"] = new ReviewCliProfileSettings { Command = command };
+            var cli = new ClaudeCliProcess(Options.Create(settings), NullLogger<ClaudeCliProcess>.Instance);
+            var request = new ClaudeCliRequest("ping", "grok-4.6", ["Read", "Grep", "Glob"], directory, TimeSpan.FromMinutes(1), "grok");
+
+            var result = await cli.RunAsync(request, CancellationToken.None);
+            var again = await cli.RunAsync(request, CancellationToken.None);
+
+            result.ShouldBe(new ClaudeCliResult("pong", "grok-4.6", 3, 1, 0m, "grok", "1.0.41") { Models = result.Models });
+            result.Models.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(new ClaudeCliModelUsage("grok-4.6", 3, 1, 0, 0));
+            again.CliName.ShouldBe("grok");
+            again.CliVersion.ShouldBe("1.0.41");
+            again.Text.ShouldBe("pong");
+            again.InputTokens.ShouldBe(3);
+            again.OutputTokens.ShouldBe(1);
+            again.CostUsd.ShouldBe(0m);
+            File.ReadAllLines(Path.Combine(directory, "calls.txt")).Count(l => l.Trim() == "version").ShouldBe(1,
+                "the version is read once per command");
+
+            var argv = File.ReadAllLines(Path.Combine(directory, "argv.txt"));
+            argv[0].ShouldBe("--prompt-file");
+            File.ReadAllText(Path.Combine(directory, "prompt-copy.txt")).ShouldBe("ping");
+            argv.Skip(2).ShouldBe([
+                "--output-format", "streaming-json",
+                "--cwd", directory,
+                "--permission-mode", "dontAsk",
+                "--no-subagents",
+                "--disable-web-search",
+                "--model", "grok-4.6"]);
+            argv.ShouldNotContain("ping");
+            argv.ShouldNotContain("-p");
+            argv.ShouldNotContain("--sandbox");
+            argv.ShouldNotContain("--tools");
+            argv.ShouldNotContain("--always-approve");
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    private static string WriteFakeGrok(string directory)
+    {
+        File.WriteAllText(Path.Combine(directory, "events.jsonl"),
+            "{\"type\":\"text\",\"data\":\"pong\"}\n{\"type\":\"end\",\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}\n");
+        if (OperatingSystem.IsWindows())
+        {
+            var batch = Path.Combine(directory, "fake-grok.cmd");
+            File.WriteAllText(batch, string.Join("\r\n",
+                "@echo off",
+                "if \"%~1\"==\"--version\" (",
+                "  echo version>>\"%~dp0calls.txt\"",
+                "  echo grok 1.0.41 ^(4220f3b224a6^) [stable]",
+                "  exit /b 0",
+                ")",
+                "break>\"%~dp0argv.txt\"",
+                "set \"NEXTPROMPT=\"",
+                ":loop",
+                "if \"%~1\"==\"\" goto done",
+                ">>\"%~dp0argv.txt\" echo(%~1",
+                "if defined NEXTPROMPT (",
+                "  copy /y \"%~1\" \"%~dp0prompt-copy.txt\" >nul",
+                "  set \"NEXTPROMPT=\"",
+                ") else if \"%~1\"==\"--prompt-file\" (",
+                "  set \"NEXTPROMPT=1\"",
+                ")",
+                "shift",
+                "goto loop",
+                ":done",
+                "type \"%~dp0events.jsonl\"",
+                "exit /b 0",
+                ""));
+            return batch;
+        }
+
+        var script = Path.Combine(directory, "fake-grok");
+        File.WriteAllText(script, string.Join("\n",
+            "#!/bin/sh",
+            "here=$(CDPATH= cd -- \"$(dirname \"$0\")\" && pwd)",
+            "if [ \"$1\" = \"--version\" ]; then echo version >> \"$here/calls.txt\"; echo 'grok 1.0.41 (4220f3b224a6) [stable]'; exit 0; fi",
+            ": > \"$here/argv.txt\"",
+            "next=0",
+            "for arg in \"$@\"; do",
+            "  printf '%s\\n' \"$arg\" >> \"$here/argv.txt\"",
+            "  if [ \"$next\" -eq 1 ]; then cp \"$arg\" \"$here/prompt-copy.txt\"; next=0;",
+            "  elif [ \"$arg\" = \"--prompt-file\" ]; then next=1; fi",
+            "done",
+            "cat \"$here/events.jsonl\"",
+            ""));
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return script;
     }
 
     private static string WriteFakeCodex(string directory)

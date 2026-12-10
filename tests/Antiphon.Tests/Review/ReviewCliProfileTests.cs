@@ -48,10 +48,10 @@ public class ReviewCliProfileTests
 
         var unknown = Should.Throw<CliProfileRefusedException>(() => ReviewCliProfiles.RequireReadOnly("gemini"));
         unknown.Message.ShouldBe("CLI profile 'gemini' is not a built-in profile; use one of 'claude-code', 'codex', 'grok'.");
-        var grok = Should.Throw<CliProfileRefusedException>(() => ReviewCliProfiles.RequireReadOnly("grok"));
-        grok.Profile.ShouldBe("grok");
-        grok.Message.ShouldStartWith("CLI profile 'grok' cannot enforce the read-only reviewer contract: Grok's headless mode has no documented tool allowlist");
-        grok.Message.ShouldEndWith("Choose claude-code or codex.");
+        var grok = ReviewCliProfiles.RequireReadOnly("grok");
+        grok.ReadOnly.ShouldBe(CliReadOnlyEnforcement.PermissionMode);
+        grok.OutputMode.ShouldBe(CliOutputMode.StreamJson);
+        grok.CanRun.ShouldBeTrue();
     }
 
     [Test]
@@ -80,7 +80,9 @@ public class ReviewCliProfileTests
         parsed.CliProfile.ShouldBe("codex");
         ReviewEvals.Write(parsed).ShouldContain("cliProfile: codex");
         ReviewEvals.Write(ReviewEvals.Parse("host: GitHub\nrepo: acme/widgets\nprNumber: 412\n")).ShouldNotContain("cliProfile");
-        ReviewCliProfiles.Problem("Case 'grok-412' cliProfile", "grok")!.ShouldStartWith("Case 'grok-412' cliProfile: CLI profile 'grok' cannot enforce");
+        ReviewCliProfiles.Problem("Case 'grok-412' cliProfile", "grok").ShouldBeNull();
+        ReviewCliProfiles.Problem("Case 'gemini-412' cliProfile", "gemini")!.ShouldStartWith(
+            "Case 'gemini-412' cliProfile: CLI profile 'gemini' is not a built-in profile");
         ReviewCliProfiles.Problem("Case 'x' cliProfile", null).ShouldBeNull();
     }
 
@@ -92,11 +94,20 @@ public class ReviewCliProfileTests
         {
             Cli = { Profile = "codex", GroupProfiles = { ["security"] = "claude-code" }, Profiles = { ["codex"] = new() { Command = "codex" } } },
         }).Succeeded.ShouldBeTrue();
+        new ReviewAgentCliProfileValidator().Validate(null, new ReviewAgentSettings
+        {
+            Cli = { Profile = "grok", GroupProfiles = { ["security"] = "grok" } },
+            Repos = [new ReviewAgentRepo { Repo = "acme/widgets", CliProfile = "grok" }],
+        }).Succeeded.ShouldBeTrue();
+        new ReviewDecisionCliProfileValidator().Validate(null, new ReviewDecisionSettings
+        {
+            Providers = { ["grok-cli"] = new ReviewDecisionProvider { Dialect = "claude-cli", Model = "grok-4.6", CliProfile = "grok" } },
+        }).Succeeded.ShouldBeTrue();
 
         var settings = new ReviewAgentSettings
         {
-            Cli = { Profile = "gemini", GroupProfiles = { ["security"] = "grok" }, Profiles = { ["opencode"] = new() } },
-            Repos = [new ReviewAgentRepo { Repo = "acme/widgets", CliProfile = "Grok" }],
+            Cli = { Profile = "gemini", GroupProfiles = { ["security"] = "gemini" }, Profiles = { ["opencode"] = new() } },
+            Repos = [new ReviewAgentRepo { Repo = "acme/widgets", CliProfile = "gemini" }],
         };
         var result = new ReviewAgentCliProfileValidator().Validate(null, settings);
 
@@ -104,15 +115,15 @@ public class ReviewCliProfileTests
         var failures = result.Failures!.ToList();
         failures.Count.ShouldBe(4);
         failures[0].ShouldStartWith("Review:Agents:Cli:Profile: CLI profile 'gemini' is not a built-in profile");
-        failures[1].ShouldStartWith("Review:Agents:Cli:GroupProfiles:security: CLI profile 'grok' cannot enforce the read-only reviewer contract");
-        failures[2].ShouldStartWith("Review:Agents:Repos:0 (acme/widgets): CLI profile 'grok' cannot enforce");
+        failures[1].ShouldStartWith("Review:Agents:Cli:GroupProfiles:security: CLI profile 'gemini' is not a built-in profile");
+        failures[2].ShouldStartWith("Review:Agents:Repos:0 (acme/widgets): CLI profile 'gemini' is not a built-in profile");
         failures[3].ShouldStartWith("Review:Agents:Cli:Profiles:opencode: 'opencode' is not a built-in CLI profile");
 
         var decisions = new ReviewDecisionCliProfileValidator().Validate(null, new ReviewDecisionSettings
         {
-            Providers = { ["haiku-cli"] = new ReviewDecisionProvider { Dialect = "claude-cli", Model = "haiku", CliProfile = "grok" } },
+            Providers = { ["haiku-cli"] = new ReviewDecisionProvider { Dialect = "claude-cli", Model = "haiku", CliProfile = "gemini" } },
         });
-        decisions.Failures!.ShouldHaveSingleItem().ShouldStartWith("Review:Decisions:Providers:haiku-cli:CliProfile: CLI profile 'grok' cannot enforce");
+        decisions.Failures!.ShouldHaveSingleItem().ShouldStartWith("Review:Decisions:Providers:haiku-cli:CliProfile: CLI profile 'gemini' is not a built-in profile");
         new ReviewCompletionCliProfileValidator().Validate(null, new ReviewCompletionSettings
         {
             Providers = { ["cli"] = new ReviewCompletionProvider { Dialect = "claude-cli", Model = "gpt-5.6", CliProfile = "codex" } },
@@ -183,6 +194,25 @@ public class ReviewCliProfileTests
             "--no-subagents",
             "--disable-web-search",
             "--model", "grok-4.6"]);
+        adapter.Arguments(request with { Model = "  " }).ShouldBe([
+            "--output-format", "streaming-json",
+            "--cwd", "/repo",
+            "--permission-mode", "dontAsk",
+            "--no-subagents",
+            "--disable-web-search"]);
+        adapter.Arguments(request with { MaxTurns = 40 }).ShouldBe([
+            "--output-format", "streaming-json",
+            "--cwd", "/repo",
+            "--permission-mode", "dontAsk",
+            "--no-subagents",
+            "--disable-web-search",
+            "--model", "grok-4.6",
+            "--max-turns", "40"]);
+        adapter.PromptFromFile.ShouldBeTrue();
+        adapter.Stdin(request).ShouldBeNull();
+        ReviewCliProfiles.RequireReadOnly("grok").ReadOnly.ShouldBe(CliReadOnlyEnforcement.PermissionMode);
+        ReviewCliProfiles.Grok.OutputMode.ShouldBe(CliOutputMode.StreamJson);
+        ReviewCliProfiles.Grok.CanRun.ShouldBeTrue();
     }
 
     [Test]
@@ -190,19 +220,53 @@ public class ReviewCliProfileTests
     {
         var adapter = CliProfileAdapters.For(ReviewCliProfiles.Grok);
         var request = new ClaudeCliRequest("the prompt", "grok-4.6", [], ".", TimeSpan.FromMinutes(1), "grok");
+        var stdout = string.Join("\n",
+            """{"type":"text","data":"SEED-0001 pass\n"}""",
+            """{"type":"thought","data":"hidden-thought"}""",
+            """{"type":"text","data":"=== end"}""",
+            """{"type":"usage","usage":{"input_tokens":999,"output_tokens":999,"total_cost_usd":9}}""",
+            """{"type":"end","usage":{"input_tokens":100,"output_tokens":7,"cache_read_input_tokens":40,"cache_creation_input_tokens":10},"total_cost_usd":1.25}""",
+            "not json",
+            """{"nope":true}""");
 
-        adapter.Arguments(request).ShouldBe(["-p", "the prompt", "--model", "grok-4.6", "--no-subagents", "--disable-web-search"]);
-        adapter.Stdin(request).ShouldBeNull("no stdin form is documented");
-        adapter.Parse(0, "PONG\n", "", request).ShouldBe(new ClaudeCliResult("PONG", "grok-4.6", 0, 0, 0m));
+        var parsed = adapter.Parse(0, stdout, "", request);
+        parsed.Text.ShouldBe("SEED-0001 pass\n=== end");
+        parsed.Text.ShouldNotContain("hidden-thought");
+        parsed.InputTokens.ShouldBe(100);
+        parsed.OutputTokens.ShouldBe(7);
+        parsed.Model.ShouldBe("grok-4.6");
+        parsed.Models.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(new ClaudeCliModelUsage("grok-4.6", 50, 7, 40, 10));
+        adapter.Parse(0, stdout, "", request with { Model = " " }).Model.ShouldBe("unknown");
+
+        var cut = Should.Throw<ClaudeCliException>(() => adapter.Parse(0, """{"type":"text","data":"partial"}""", "", request));
+        cut.Message.ShouldStartWith("grok -p did not complete the turn:");
+        cut.Kind.ShouldBe(ClaudeCliFailureKind.Unavailable);
+        Should.Throw<ClaudeCliException>(() => adapter.Parse(0, """{"type":"end","usage":{"input_tokens":1,"output_tokens":0}}""", "", request))
+            .Message.ShouldBe("grok -p answered with no text.");
+
         var error = Should.Throw<ClaudeCliException>(() => adapter.Parse(1,
-            """{"type":"error","message":"Couldn't set model 'card0083-does-not-exist': Invalid params: \"unknown model id\"."}""", "", request));
+            """{"type":"error","message":"Couldn't set model."}""" + "\n" + """{"type":"end","usage":{"input_tokens":1,"output_tokens":1}}""", "", request));
         error.Message.ShouldBe("grok -p reported an error (exit 1): CLI output contained no recognized public diagnostic.");
+        error.Kind.ShouldBe(ClaudeCliFailureKind.Exit);
+        var quiet = Should.Throw<ClaudeCliException>(() => adapter.Parse(0, """{"type":"error","message":"boom"}""", "", request));
+        quiet.Kind.ShouldBe(ClaudeCliFailureKind.Unavailable);
+        quiet.Message.ShouldStartWith("grok -p reported an error:");
+
+        var auth = Should.Throw<ClaudeCliException>(() => adapter.Parse(1, """{"type":"error","message":"Not signed in"}""", "", request));
+        auth.Kind.ShouldBe(ClaudeCliFailureKind.Authentication);
+        auth.Message.ShouldBe("grok -p authentication failed (exit 1). Sign in on the server with grok login.");
+        parsed.CostUsd.ShouldBe(0m);
+
+        var exited = Should.Throw<ClaudeCliException>(() => adapter.Parse(2, stdout, "", request));
+        exited.Message.ShouldStartWith("grok -p exited after the turn completed (exit 2):");
+        exited.Kind.ShouldBe(ClaudeCliFailureKind.Exit);
     }
 
     [Test]
     [Arguments("2.1.3 (Claude Code)", "2.1.3")]
     [Arguments("codex-cli 0.172.0\n", "0.172.0")]
     [Arguments("grok 1.0.13 (5e9a58528b76) [stable]", "1.0.13")]
+    [Arguments("grok 1.0.41 (4220f3b224a6) [stable]", "1.0.41")]
     [Arguments("codex-cli 0.173.0-alpha.2", "0.173.0-alpha.2")]
     [Arguments("dev build", "dev build")]
     [Arguments("  ", null)]
@@ -212,35 +276,17 @@ public class ReviewCliProfileTests
     }
 
     [Test]
-    public async Task A_grok_request_is_refused_before_anything_is_launched()
-    {
-        var settings = new ReviewAgentSettings();
-        settings.Cli.Profiles["grok"] = new ReviewCliProfileSettings
-        {
-            Command = Path.Combine(Path.GetTempPath(), $"missing-grok-{Guid.NewGuid():N}", "grok.exe"),
-        };
-        var cli = new ClaudeCliProcess(Options.Create(settings), NullLogger<ClaudeCliProcess>.Instance);
-
-        var refused = await Should.ThrowAsync<ClaudeCliException>(() =>
-            cli.RunAsync(new ClaudeCliRequest("p", "", [], Path.GetTempPath(), TimeSpan.FromSeconds(5), "grok"), CancellationToken.None));
-
-        refused.Kind.ShouldBe(ClaudeCliFailureKind.Refused);
-        refused.Message.ShouldContain("cannot enforce the read-only reviewer contract");
-        refused.Message.ShouldNotContain("could not be started", customMessage: "nothing was launched");
-    }
-
-    [Test]
     public async Task A_group_on_an_unsafe_profile_fails_at_run_start_without_a_checkout_or_a_call()
     {
         var cli = new RecordingCli(_ => throw new InvalidOperationException("not called"));
         var checkout = new RecordingCheckout();
-        var settings = new ReviewAgentSettings { Cli = { GroupProfiles = { ["correctness"] = "grok" } } };
+        var settings = new ReviewAgentSettings { Cli = { GroupProfiles = { ["correctness"] = "gemini" } } };
         using var runner = new CliReviewAgentRunner(cli, checkout, Options.Create(settings), TimeProvider.System,
             NullLogger<CliReviewAgentRunner>.Instance, NewRoot());
 
         var error = await Should.ThrowAsync<ReviewAgentRunnerException>(() => runner.RunAsync(Request(), CancellationToken.None));
 
-        error.Message.ShouldStartWith("Reviewer correctness was not started (Group CLI profile): CLI profile 'grok' cannot enforce the read-only reviewer contract");
+        error.Message.ShouldStartWith("Reviewer correctness was not started (Group CLI profile): CLI profile 'gemini' is not a built-in profile");
         cli.Requests.ShouldBeEmpty();
         checkout.Calls.ShouldBe(0);
     }
