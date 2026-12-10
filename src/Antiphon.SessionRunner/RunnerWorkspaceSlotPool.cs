@@ -1314,6 +1314,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         long bytes = 0;
         try { bytes = _disk.Measure(slot.Path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        var storedError = error.Length > ErrorLimit ? error[..ErrorLimit] : error;
         return new QuarantinedDirectoryRecord
         {
             DirId = Guid.NewGuid().ToString("N")[..12],
@@ -1323,11 +1324,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             DirectoryIdentity = _ledger.IsDirect ? ReadDirectoryIdentity(slot.Path) : null,
             Class = cls,
             Reason = reason,
-            Error = error.Length > ErrorLimit ? error[..ErrorLimit] : error,
+            Error = storedError,
             Branch = slot.SettledRelease ? slot.Branch ?? branch : branch ?? slot.Branch,
             Head = head,
             TaskId = slot.TaskId,
-            SettledLeaseGeneration = slot.SettledRelease && cls == "custody" && reason == "lingering"
+            SettledLeaseGeneration = slot.SettledRelease
+                && ((cls == "custody" && reason == "lingering") || IsSettledScanIncompleteReset(cls, reason, storedError))
                 ? slot.LeaseGeneration : null,
             Bytes = bytes,
             Locked = locked.ExitCode == 0,
@@ -1486,11 +1488,19 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 Attention(state, WorkspaceSlotCodes.QuarantineAutoReleased, entry.SlotId, entry.Path, entry.DirId);
         });
 
+    // CARD-2403. A settled filesystem/reset row whose detail is an incomplete holder scan, and names no
+    // process, can be proved the same way as a manual Pushed release once a later scan is complete and empty.
+    private static bool IsSettledScanIncompleteReset(string cls, string reason, string error) =>
+        cls == "filesystem" && reason == "reset"
+        && error.Contains("scan incomplete", StringComparison.Ordinal)
+        && !error.Contains("pid=", StringComparison.Ordinal);
+
     private async Task RecheckSettledQuarantinesAsync(CancellationToken ct)
     {
         var entries = _ledger.Read().QuarantinedDirectories
             .Where(entry => entry.IsOpen && entry.SettledLeaseGeneration > 0 && entry.TaskId.HasValue
-                && entry.Class == "custody" && entry.Reason == "lingering")
+                && ((entry.Class == "custody" && entry.Reason == "lingering")
+                    || IsSettledScanIncompleteReset(entry.Class, entry.Reason, entry.Error)))
             .OrderBy(entry => entry.LastAutoCheckAt).ThenBy(entry => entry.At)
             .Take(QuarantineChecksPerPass).ToList();
         foreach (var entry in entries)
