@@ -378,4 +378,29 @@ public class ClaudeStartupTrustPromptTests
                 """;
         }
     }
+
+    // CARD-2402 S1 / D-4: the bypass reader is separate from the trust reader.
+    [Test]
+    public void C2402_BypassHighlight_no_exit_is_no()
+    {
+        foreach (var marker in new[] { '❯', '>' })
+            ClaudeBlockingPromptDetector.ReadBypassHighlight(BypassPermissionsFixture.Screen(marker: marker))
+                .ShouldBe(ClaudeTrustDialogHighlight.No, $"marker {marker}");
+    }
+
+    [Test]
+    public void C2402_BypassHighlight_yes_i_accept_is_yes()
+    {
+        foreach (var marker in new[] { '❯', '>' })
+            ClaudeBlockingPromptDetector.ReadBypassHighlight(BypassPermissionsFixture.Screen(onYes: true, marker: marker))
+                .ShouldBe(ClaudeTrustDialogHighlight.Yes, $"marker {marker}");
+    }
+
+    [Test]
+    public void C2402_TrustHighlight_does_not_call_yes_i_accept_yes()
+    {
+        foreach (var marker in new[] { '❯', '>' })
+            ClaudeBlockingPromptDetector.ReadHighlight(BypassPermissionsFixture.Screen(onYes: true, marker: marker))
+                .ShouldBe(ClaudeTrustDialogHighlight.Unknown, $"marker {marker}");
+    }
 }

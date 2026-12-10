@@ -48,6 +48,9 @@ public static class ClaudeDialogActions
         };
     }
 
+    /// <summary>CARD-2402 D-6: the only keys <c>StartupBypassAccept</c> may write.</summary>
+    public static bool AllowsBypassKey(string screen, string key) => false;
+
     public static bool AllowsEffortKey(string screen, string key, ClaudeEffortOption target)
     {
         if (ClaudeDialogObservation.Observe(screen).State != ClaudeDialogState.Blocked
