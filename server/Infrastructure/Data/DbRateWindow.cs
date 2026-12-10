@@ -176,7 +176,12 @@ public sealed class DbRateWindow
             acc.Ms += ms;
             acc.Rows += rows;
         }
-        statements.Sort(static (a, b) => b.Calls != a.Calls ? b.Calls.CompareTo(a.Calls) : string.CompareOrdinal(a.Label, b.Label));
+        statements.Sort(static (a, b) =>
+        {
+            var byTime = b.TotalMs.CompareTo(a.TotalMs);
+            if (byTime != 0) return byTime;
+            return b.Calls != a.Calls ? b.Calls.CompareTo(a.Calls) : string.CompareOrdinal(a.Label, b.Label);
+        });
         if (statements.Count > MaxStatementsPerMinute)
             statements.RemoveRange(MaxStatementsPerMinute, statements.Count - MaxStatementsPerMinute);
         minute.Statements = statements;
