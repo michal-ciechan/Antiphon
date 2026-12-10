@@ -69,3 +69,52 @@ describe('the deck standalone page (GitHub #217)', () => {
     expect(screen.getByRole('link', { name: /Download HTML/ })).toHaveAttribute('href', `/api/review-runs/${runId}/decks/${deckId}/download`)
   })
 })
+
+describe('the current-deck sentence (GitHub #218)', () => {
+  function holdOpen() {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http.post('/api/review-runs/:id/decks/open', async () => {
+        await gate
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    return release
+  }
+
+  test('an outline-first open says one outline, including when perSlide is omitted', async () => {
+    for (const perSlide of [undefined, true] as const) {
+      const release = holdOpen()
+      const list = { runId, deckNode: null, decks: [], state: 'none', ...(perSlide === undefined ? {} : { perSlide }) }
+      server.use(http.get('/api/review-runs/:id/decks', () => HttpResponse.json(list)))
+      const view = renderAt(`/reviews/${runId}/decks/current`)
+      try {
+        const generating = await screen.findByTestId('deck-page-generating')
+        expect(generating).not.toHaveTextContent('writes every slide')
+        expect(generating).toHaveTextContent('one outline')
+      } finally {
+        release()
+        view.unmount()
+      }
+    }
+  })
+
+  test('perSlide false still says one model call writes every slide', async () => {
+    const release = holdOpen()
+    server.use(
+      http.get('/api/review-runs/:id/decks', () =>
+        HttpResponse.json({ runId, deckNode: null, decks: [], state: 'none', perSlide: false }),
+      ),
+    )
+    const view = renderAt(`/reviews/${runId}/decks/current`)
+    try {
+      expect(await screen.findByTestId('deck-page-generating')).toHaveTextContent('one model call that writes every slide')
+    } finally {
+      release()
+      view.unmount()
+    }
+  })
+})
