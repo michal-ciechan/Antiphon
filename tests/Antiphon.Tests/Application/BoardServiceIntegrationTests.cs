@@ -513,6 +513,9 @@ public class BoardServiceIntegrationTests
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();
         services.AddScoped<CardWorkflowRunFactory>();
+        services.TryAddScoped<IAgentStore, AgentStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
         services.AddScoped<AgentService>();
         services.AddSingleton<Antiphon.Server.Application.Interfaces.IDirectoryWriter>(
             new Antiphon.Server.Infrastructure.FileSystem.FileSystemDirectoryWriter(new System.IO.Abstractions.FileSystem()));

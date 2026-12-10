@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Microsoft.AspNetCore.Authentication;
@@ -10,8 +11,13 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Api.Endpoints;
 
-/// <summary><c>GET /api/review-auth/status</c>: whether sign-in is on, and who is acting.</summary>
-public sealed record ReviewAuthStatusDto(string Mode, bool SignedIn, string? Login, string? DisplayName);
+/// <summary>
+/// <c>GET /api/review-auth/status</c>. <paramref name="GatewayMode"/> is the resolved
+/// <c>Byoa:Gateway:Mode</c> (<c>direct</c>, <c>sign-in</c> or <c>header-identity</c>). GitHub #223: the UI
+/// treats a 401 that is not <c>sign_in_required</c> as an expired gateway session only when this is
+/// <c>header-identity</c>.
+/// </summary>
+public sealed record ReviewAuthStatusDto(string Mode, bool SignedIn, string? Login, string? DisplayName, string GatewayMode);
 
 /// <summary>
 /// Sign-in with GitHub (<c>Review:Auth</c>, getting-started section 7.1). <c>login</c> sends the browser to
@@ -32,12 +38,18 @@ public static class ReviewAuthEndpoints
     {
         var auth = app.MapGroup(Prefix).WithTags("Review sign-in");
 
-        auth.MapGet("/status", (HttpContext http, IOptions<ReviewSettings> settings, ReviewViewer viewer) =>
+        auth.MapGet("/status", (HttpContext http, IOptions<ReviewSettings> settings, IOptions<ByoaSettings> byoa, ReviewViewer viewer) =>
         {
-            var gitHub = settings.Value.Auth.IsGitHub;
+            var review = settings.Value;
+            var gitHub = review.Auth.IsGitHub;
             var signedIn = gitHub && http.User.Identity is { IsAuthenticated: true, AuthenticationType: ReviewViewer.AuthScheme };
+            // Same rule as GET /api/byoa/auth (GitHub #96 / #208): an explicit Byoa:Gateway:Mode wins, else
+            // header-identity when the trusted viewer header is on this request.
+            var headerName = string.IsNullOrWhiteSpace(review.ViewerHeaderName) ? ReviewViewer.HeaderName : review.ViewerHeaderName.Trim();
+            var headerPresent = !string.IsNullOrWhiteSpace(http.Request.Headers[headerName].ToString());
+            var gatewayMode = ByoaAuth.ResolveMode(byoa.Value.Gateway.Mode, gitHub, review.AllowViewerHeader && !gitHub, headerPresent);
             return Results.Ok(new ReviewAuthStatusDto(gitHub ? ReviewAuthModes.GitHub : ReviewAuthModes.None, signedIn,
-                !gitHub || signedIn ? viewer.Login : null, !gitHub || signedIn ? viewer.DisplayName : null));
+                !gitHub || signedIn ? viewer.Login : null, !gitHub || signedIn ? viewer.DisplayName : null, gatewayMode));
         });
 
         auth.MapGet("/login", (string? returnUrl, HttpContext http, IOptions<ReviewSettings> settings, IGitHubSignIn gitHub,

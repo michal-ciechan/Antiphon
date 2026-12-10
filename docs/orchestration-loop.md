@@ -923,17 +923,32 @@ Apply the [threat model](project-context.md#threat-model-operator-decision-2026-
 3. **Round 3 has the same diff-only scope (`<round-2 reviewed SHA>..<new tip>`, the diff since the previous reviewed SHA) and reports blockers only.** The operator's "diff from the first review" is read as the diff since the previous reviewed SHA, as the audit and the card's item 1 say. Round 3 confirms closure of the blockers round 2 reported.
 4. **After round 3 with a remaining blocker, the orchestrator surfaces it to the operator.** Report the open blockers and the delta since the last reviewed SHA. There is no round 4. Dispatch refuses that create with 409 `review_round_limit` unless the goal carries its own line `operator-decision: review-round-limit`. Before the next handoff the author self-reviews against the blocker rubric (data loss, integrity, availability, secrets). Under the 2026-11-30 standing rule, the orchestrator lands the slice with a fail-closed or subtractive repair and includes it in Windows Full rc qualification. Record the repair's red witness and narrow green row in the handoff.
 
+Rounds 2 and 3 are short mode: diff only, blockers only, and the dispatch ceiling is `shortReview` at 60 minutes when the brief omits `ceilingMinutes` and the card already has a prior Review verdict of Found or Clean. A `shortReview` ceiling hold is `next: decide`, not permission to run the Final roster, a base replay, or a pre-fix replay. Round 1 keeps the full ordinary profile and the 240-minute role ceiling. An explicit `ceilingMinutes` remains the operator override.
+
 Every round applies the blocker and test scope in standing rule 8, and in every round lows and advisories become cards and never hold the land (D-2). Attribute defects introduced by a fix round to that round and name its commit range. A fix brief states the invariant the fix protects, and the fix report names it. Every fix has a red-first witness committed at the pre-fix SHA, followed by a narrow green row. Final Review still requires complete evidence for its assigned scope before reporting `ordinaryScopeCompleted: Full`. A combination of parallel branches is reviewed as the diff from each branch's reviewed tip to the merged tree.
 
 Every round applies the [Review test-quality checklist](testing-and-build.md#review-test-quality-checklist) (CARD-1809 R1-R5: a poll's done-predicate covers every later assertion, generated-text assertions are line-ending neutral, a terminal-state change runs the test class of every caller, a limiter change runs `ProcessSpawnLimitTests`, and a passes-alone red seen twice gets a Debug card) to the tests in its range. Use the available evidence and the test scope in standing rule 8. In particular, round 3 reports a breach only when it is a blocker.
 
-The Review brief carries the round: the round number, the previous reviewed SHA, the exact range and the stringency; round 1 states the full candidate range. The `stage-review` bundle's `--- review evidence ---` block asks for `reviewRound:` and `reviewedRange:` beside `reviewedSourceSha:`, which the evidence parser ignores; to carry them that bundle alone is capped at 2,600 characters instead of 2,500, because its other lines are pinned verbatim (CARD-1647). Brief lines for round 2:
+The Review brief carries the round: the round number, the previous reviewed SHA, the exact range and the stringency; round 1 states the full candidate range and the 240-minute role ceiling. The `stage-review` bundle's `--- review evidence ---` block asks for `reviewRound:` and `reviewedRange:` beside `reviewedSourceSha:`, which the evidence parser ignores; to carry them that bundle alone is capped at 2,600 characters instead of 2,500, because its other lines are pinned verbatim (CARD-1647). Brief lines for rounds 2 and 3:
 
 ```
-round: 2 of 3; stringency: diff only; confirm closure of round-1 blockers; report blockers in scope; no new attack classes
-previous reviewed SHA: <full SHA from the round-1 evidence>
+round: 2 of 3; stringency: short mode; diff only; blockers only (data loss, integrity, availability, secrets); no new attack classes
+previous reviewed SHA: <full SHA from the previous round's evidence>
 range: <previous reviewed SHA>..<full tip SHA>
+scope: one red witness and one narrow row; no Final roster, no base replay, no pre-fix replay
+ceiling: omit ceilingMinutes so dispatch resolves shortReview at 60 minutes; an explicit ceilingMinutes is an operator override
+on the ceiling: stop new rosters and emit next: decide with the blockers already found. The hold's next=decide is that same choice. Do not Extend into a roster or a replay.
 evidence: add reviewRound: 2 and reviewedRange: <range actually reviewed> to the review evidence block
+```
+
+```
+round: 3 of 3; stringency: short mode; diff only; blockers only (data loss, integrity, availability, secrets); no new attack classes
+previous reviewed SHA: <full SHA from the previous round's evidence>
+range: <previous reviewed SHA>..<full tip SHA>
+scope: one red witness and one narrow row; no Final roster, no base replay, no pre-fix replay
+ceiling: omit ceilingMinutes so dispatch resolves shortReview at 60 minutes; an explicit ceilingMinutes is an operator override
+on the ceiling: stop new rosters and emit next: decide with the blockers already found. The hold's next=decide is that same choice. Do not Extend into a roster or a replay.
+evidence: add reviewRound: 3 and reviewedRange: <range actually reviewed> to the review evidence block
 ```
 
 Standing rule 4 applies inside this limit, and `repeat-proof` (3 normal + 2 loaded repetitions) counts test executions, not Review rounds. CARD-1647 warned and still created the task. CARD-2152 refuses that create (`ReviewRoundGuard`): a brief that declares round 4 or more, or a brief that declares no round on a card that already has three Succeeded Review tasks, is not created and the caller gets 409 `review_round_limit`. A goal that carries its own line `operator-decision: review-round-limit` is admitted, and the `review_round_limit` warning is stored at creation and on the task timeline. The guard reads the first `round N` or `round: N` (any case, `of 3` optional) at the start of a line or after `REVIEW `, so `round: 2 of 3`, `REVIEW ROUND 2 OF 3 (...)`, `Review round 2 (diff-only)` and `Round 2 of 3` all declare round 2 (CARD-1676); the number must be ASCII digits on the same line as the label. The server cannot tell which subject a Review covers, so a card with several reviewed slices can see the second form; read it as a prompt to check the subject's round, and stop for the operator when it is the fourth. A plan review is a Review task like any other (no subject task, role or field marks it), so the count includes plan reviews; declare the round in a code Review brief to rely on the declared form instead.

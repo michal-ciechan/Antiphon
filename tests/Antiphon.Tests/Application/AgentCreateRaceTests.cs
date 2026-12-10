@@ -73,7 +73,7 @@ public class AgentCreateRaceTests
         var postgres = BuildUniqueViolation("IX_Agents_Slug", "Agents");
         var ex = new DbUpdateException("save failed", postgres);
 
-        var described = AgentService.DescribeDbFailure(ex);
+        var described = TranscriptBindingIncidentStore.DescribeDbFailure(ex);
 
         described.ShouldContain("duplicate value");
         described.ShouldContain("IX_Agents_Slug");
@@ -84,7 +84,7 @@ public class AgentCreateRaceTests
     {
         var ex = new DbUpdateException("save failed", new InvalidOperationException("disk on fire"));
 
-        AgentService.DescribeDbFailure(ex).ShouldBe("disk on fire");
+        TranscriptBindingIncidentStore.DescribeDbFailure(ex).ShouldBe("disk on fire");
     }
 
     [Test]
@@ -144,7 +144,9 @@ public class AgentCreateRaceTests
 
     private static AgentService CreateService(AppDbContext db, string tempRoot) =>
         new(
-            db,
+            new AgentStore(db),
+            new EfUnitOfWork(db),
+            new HerdrLaneStore(db),
             new CardWorkflowRunFactory(TimeProvider.System),
             new MockEventBus(),
             TimeProvider.System,

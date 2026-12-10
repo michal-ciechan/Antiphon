@@ -1633,6 +1633,13 @@ doing OIDC against Keycloak, can name the viewer in a header:
 - The proxy must strip a client-sent copy of the header at the edge. Restrict the server's ingress to
   the proxy, because anyone who can reach the server directly can send the header. API clients go
   through the proxy with their bearer token like a browser does.
+- An open browser tab whose gateway session expires sees a plain-text 401 (`OAuth flow failed.`) on
+  each `/api` call, because the gateway answers before Antiphon can return `sign_in_required`.
+  `GET /api/review-auth/status` reports the resolved mode as `gatewayMode`. While that is
+  `header-identity` (`Byoa:Gateway:Mode`, or `auto` once this request carries the viewer header),
+  the UI reloads the same path, query and hash once so the gateway can run its login redirect. If
+  that reload does not help, it shows "Your session expired, sign in again" with a button. Any other
+  mode keeps today's behaviour: a non-JSON 401 stays an error on the page (GitHub #223).
 
 Not built yet: a generic OIDC sign-in mode in Antiphon itself, and using the header identity for
 actions outside the review engine, which still run as the default user.
@@ -2433,6 +2440,35 @@ rules accept skips the packs step, so it gets no shipped-changes review: keep `S
 out of simple-change rules when the shipped code should be reviewed. Not built
 yet: resolvers from OCI image labels or a CI build lookup, a separate check catalogue selection for
 the range, and deployment-specific checks.
+
+### Dependency graph (GitHub #222)
+
+A pull request that bumps a package is otherwise one line of the project file. The packs step reads
+the changed dependency manifests (a .NET project and `packages.lock.json`, `package-lock.json`,
+`poetry.lock`, `requirements.txt`, `go.mod`, and the declared ranges in `package.json` or
+`Directory.Packages.props` when that is all the tree has). When a .NET project has no lock file, the
+engine restores that project in a private directory: its own package cache, a nuget.config that
+clears every inherited source, and a 45 second timeout that kills the process tree. Remote feeds are
+the sources the repository's nuget.config names, or nuget.org when it names none. The restore never
+runs in a test that turns remote feeds off and points at a local folder.
+
+Every pack then gets a "Dependency graph" section, and the verifier gets the same text as a
+`dependency-graph` input. For each project and target framework it lists:
+
+- resolved version changes, with major-version jumps called out;
+- every shared dependency, the range each package declares for it, and the version that was resolved;
+- a diamond split when two of those lower bounds need different major versions, with the note that
+  the assemblies load at start-up even if the diff calls only part of the old package;
+- a package whose restored compile asset does not cover the target framework (`_._`, or a package
+  that only ships a `net4x` lib to a `net5+` project);
+- the dependency group of every direct package, bumped and unbumped.
+
+The packs summary counts projects, major jumps, diamond splits and framework gaps. A project the
+graph could not resolve is named in the section and the review continues on the diff. At most eight
+projects and four restores are read; the rest are counted. A pull request that changes no dependency
+manifest gets no section, so its packs stay as they were. Not in this cut: sandboxed `npm`, `pip`
+and `go mod graph` restores when those ecosystems have no lock file, and `pnpm-lock.yaml`,
+`yarn.lock` and `Pipfile.lock` parsers. A change to one of those locks is named as unread.
 
 ## 9. Tuning the review: checks and prompts
 
@@ -3280,9 +3316,9 @@ supplies the content.
 
 - `categorise` and `select` replace the decision state. Decision questions and check triggers
   keep their existing configuration.
-- `packs` replaces the shared context prefix. Shipped changes, analyzer findings, group checks,
-  and reviewer instructions are still appended. The default prefix's file inclusion ledger
-  applies only when the default prefix is used.
+- `packs` replaces the shared context prefix. Shipped changes, the dependency graph, analyzer
+  findings, group checks, and reviewer instructions are still appended. The default prefix's file
+  inclusion ledger applies only when the default prefix is used.
 - `verify` replaces the evidence context supplied alongside the candidate findings. The
   findings and ABF response contract are still supplied by the verifier.
 - `publish` overrides the workflow's `summaryTemplate`. It uses the same Markdown slots and

@@ -961,8 +961,12 @@ public class SessionReconciliationServiceTests
         var marker = NewMarker();
         try
         {
-            var (_, sessionId, startedAt) = await SeedWorkingAgentWithSessionAsync(
+            var (_, sessionId, seeded) = await SeedWorkingAgentWithSessionAsync(
                 marker, SessionStatus.Stopped, staleAgent: true, agentStatus: AgentStatus.Stopped);
+            var startedAt = SessionGeneration.Normalize(seeded);
+            await using (var seed = CreateContext())
+                await seed.AgentSessions.Where(s => s.Id == sessionId).ExecuteUpdateAsync(u =>
+                    u.SetProperty(s => s.StartedAt, startedAt));
 
             await using var db = CreateContext();
             var runner = RunnerRunning(sessionId, startedAt);
@@ -970,8 +974,8 @@ public class SessionReconciliationServiceTests
 
             await service.ScanAsync(CancellationToken.None);
 
-            runner.Killed.ShouldBe([sessionId]);
-            runner.KillGenerationCalls.ShouldBeEmpty();
+            runner.Killed.ShouldBeEmpty();
+            runner.KillGenerationCalls.ShouldBe([(sessionId, startedAt)]);
             await using var verify = CreateContext();
             (await verify.AgentSessions.SingleAsync(s => s.Id == sessionId)).Status
                 .ShouldBe(SessionStatus.Stopped);
@@ -994,8 +998,12 @@ public class SessionReconciliationServiceTests
         try
         {
             // LastSeenAt is the seed's StartedAt, an hour ago: far past the 60 s default window.
-            var (_, sessionId, startedAt) = await SeedWorkingAgentWithSessionAsync(
+            var (_, sessionId, seeded) = await SeedWorkingAgentWithSessionAsync(
                 marker, SessionStatus.Stopping, staleAgent: true, agentStatus: AgentStatus.Stopped);
+            var startedAt = SessionGeneration.Normalize(seeded);
+            await using (var seed = CreateContext())
+                await seed.AgentSessions.Where(s => s.Id == sessionId).ExecuteUpdateAsync(u =>
+                    u.SetProperty(s => s.StartedAt, startedAt));
 
             await using var db = CreateContext();
             var runner = RunnerRunning(sessionId, startedAt);
@@ -1003,8 +1011,8 @@ public class SessionReconciliationServiceTests
 
             await service.ScanAsync(CancellationToken.None);
 
-            runner.Killed.ShouldBe([sessionId]);
-            runner.KillGenerationCalls.ShouldBeEmpty();
+            runner.Killed.ShouldBeEmpty();
+            runner.KillGenerationCalls.ShouldBe([(sessionId, startedAt)]);
             await using var verify = CreateContext();
             (await verify.AgentSessions.SingleAsync(s => s.Id == sessionId)).Status
                 .ShouldBe(SessionStatus.Stopping, "the runner's exit, not this pass, closes the row");
@@ -1034,9 +1042,148 @@ public class SessionReconciliationServiceTests
             await service.ScanAsync(CancellationToken.None);
 
             runner.Killed.ShouldBeEmpty("a kill issued seconds ago may still be landing");
+            runner.KillGenerationCalls.ShouldBeEmpty();
             await using var verify = CreateContext();
             (await verify.AgentSessions.SingleAsync(s => s.Id == sessionId)).Status
                 .ShouldBe(SessionStatus.Stopping);
+        }
+        finally
+        {
+            await CleanupAsync(marker);
+        }
+    }
+
+    /// <summary>
+    /// CARD-2144: the list already shows a replacement generation. The retry must not send that
+    /// generation and must not fall back to an id kill.
+    /// </summary>
+    [Test]
+    public async Task C2144_Stale_list_generation_is_not_killed()
+    {
+        var marker = NewMarker();
+        try
+        {
+            var (_, sessionId, seeded) = await SeedWorkingAgentWithSessionAsync(
+                marker, SessionStatus.Stopped, staleAgent: true, agentStatus: AgentStatus.Stopped);
+            var g1 = SessionGeneration.Normalize(seeded);
+            var g2 = SessionGeneration.Next(g1, DateTime.UtcNow);
+            await using (var seed = CreateContext())
+                await seed.AgentSessions.Where(s => s.Id == sessionId).ExecuteUpdateAsync(u =>
+                    u.SetProperty(s => s.StartedAt, g1));
+
+            await using var db = CreateContext();
+            var runner = RunnerRunning(sessionId, g2);
+            var service = BuildService(db, runner, new MockEventBus(), new RecordingAlertService());
+
+            await service.ScanAsync(CancellationToken.None);
+
+            runner.Killed.ShouldBeEmpty();
+            runner.KillGenerationCalls.ShouldBeEmpty();
+            await using var verify = CreateContext();
+            var row = await verify.AgentSessions.SingleAsync(s => s.Id == sessionId);
+            row.Status.ShouldBe(SessionStatus.Stopped);
+            row.StartedAt.ShouldBe(g1);
+        }
+        finally
+        {
+            await CleanupAsync(marker);
+        }
+    }
+
+    /// <summary>
+    /// CARD-2144: the runner refuses the observed generation. The retry records that call and
+    /// must not post an id kill. The audit is once per session per service, which is how the
+    /// production singleton latch behaves across two sweeps.
+    /// </summary>
+    [Test]
+    public async Task C2144_Mismatch_does_not_fall_back_to_an_id_kill()
+    {
+        var marker = NewMarker();
+        try
+        {
+            var (_, sessionId, seeded) = await SeedWorkingAgentWithSessionAsync(
+                marker, SessionStatus.Stopped, staleAgent: true, agentStatus: AgentStatus.Stopped);
+            var g1 = SessionGeneration.Normalize(seeded);
+            var g2 = SessionGeneration.Next(g1, DateTime.UtcNow);
+            await using (var seed = CreateContext())
+                await seed.AgentSessions.Where(s => s.Id == sessionId).ExecuteUpdateAsync(u =>
+                    u.SetProperty(s => s.StartedAt, g1));
+
+            await using var db = CreateContext();
+            var runner = RunnerRunning(sessionId, g1);
+            runner.KillGenerationResult = new RunnerKillGenerationResult(
+                sessionId, false, KillGenerationOutcomes.Mismatch, g2);
+            var alerts = new RecordingAlertService();
+            var service = BuildService(
+                db, runner, new MockEventBus(), alerts, generationCompat: new SessionGenerationCompatState());
+
+            await service.ScanAsync(CancellationToken.None);
+
+            runner.Killed.ShouldBeEmpty();
+            runner.KillGenerationCalls.ShouldBe([(sessionId, g1)]);
+            await using var verify = CreateContext();
+            var row = await verify.AgentSessions.SingleAsync(s => s.Id == sessionId);
+            row.Status.ShouldBe(SessionStatus.Stopped);
+            row.StartedAt.ShouldBe(g1);
+
+            await service.ScanAsync(CancellationToken.None);
+
+            runner.Killed.ShouldBeEmpty();
+            runner.KillGenerationCalls.ShouldAllBe(c => c.SessionId == sessionId && c.Expected == g1);
+            alerts.Raised.Count(a =>
+                a.Severity == AlertSeverity.Warning
+                && a.DedupKey == $"reconciler:kill-superseded:{sessionId:D}").ShouldBe(1);
+        }
+        finally
+        {
+            await CleanupAsync(marker);
+        }
+    }
+
+    /// <summary>
+    /// CARD-2144: a due Stopping row whose generation still matches is not killed when the runner
+    /// does not advertise sessionGenerationV1, including the interface's null default. The legacy
+    /// latch does not block a later sweep on the same service once the token is advertised.
+    /// </summary>
+    [Test]
+    public async Task C2144_Unadvertised_generation_refuses_the_retry()
+    {
+        var marker = NewMarker();
+        try
+        {
+            var (_, sessionId, seeded) = await SeedWorkingAgentWithSessionAsync(
+                marker, SessionStatus.Stopping, staleAgent: true, agentStatus: AgentStatus.Stopped);
+            var g1 = SessionGeneration.Normalize(seeded);
+            await using (var seed = CreateContext())
+                await seed.AgentSessions.Where(s => s.Id == sessionId).ExecuteUpdateAsync(u =>
+                    u.SetProperty(s => s.StartedAt, g1));
+
+            await using var db = CreateContext();
+            var runner = RunnerRunning(sessionId, g1);
+            runner.Features = ["herdr-attach"];
+            var alerts = new RecordingAlertService();
+            var service = BuildService(db, runner, new MockEventBus(), alerts);
+
+            await service.ScanAsync(CancellationToken.None);
+            await service.ScanAsync(CancellationToken.None);
+
+            runner.Killed.ShouldBeEmpty();
+            runner.KillGenerationCalls.ShouldBeEmpty();
+            alerts.Raised.Count(a =>
+                a.Severity == AlertSeverity.Warning
+                && a.DedupKey == $"reconciler:kill-legacy:{sessionId:D}").ShouldBe(1);
+
+            runner.Features = null;
+            await using var db2 = CreateContext();
+            var service2 = BuildService(db2, runner, new MockEventBus(), new RecordingAlertService());
+            await service2.ScanAsync(CancellationToken.None);
+            runner.Killed.ShouldBeEmpty();
+            runner.KillGenerationCalls.ShouldBeEmpty();
+
+            runner.Features = [RunnerCapabilityFeatures.SessionGenerationV1];
+            await service.ScanAsync(CancellationToken.None);
+            runner.Killed.ShouldBeEmpty();
+            runner.KillGenerationCalls.ShouldBe([(sessionId, g1)]);
         }
         finally
         {
@@ -2563,6 +2710,26 @@ public class SessionReconciliationServiceTests
         public List<Guid> Probed { get; } = [];
         public List<Guid> Killed { get; } = [];
         public List<(Guid SessionId, DateTime Expected)> KillGenerationCalls { get; } = [];
+
+        /// <summary>
+        /// CARD-2144. Unset advertises <c>sessionGenerationV1</c>. Null is the interface default
+        /// (no evidence). A list is returned as that feature set.
+        /// </summary>
+        public IReadOnlyList<string>? Features
+        {
+            get => _features;
+            set
+            {
+                _featuresAssigned = true;
+                _features = value;
+            }
+        }
+
+        /// <summary>When set, <see cref="KillGenerationAsync"/> returns this instead of inferring from the list.</summary>
+        public RunnerKillGenerationResult? KillGenerationResult { get; set; }
+
+        private bool _featuresAssigned;
+        private IReadOnlyList<string>? _features;
         public Func<CancellationToken, Task>? OnList { get; set; }
         public Func<Guid, CancellationToken, Task>? OnProbe { get; set; }
 
@@ -2599,13 +2766,36 @@ public class SessionReconciliationServiceTests
             return new SessionRunnerBufferDto(sessionId, "> ", 10);
         }
 
+        public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct)
+        {
+            if (!_featuresAssigned)
+                return Task.FromResult<RunnerCapabilitiesDto?>(Capabilities(
+                    [RunnerCapabilityFeatures.SessionGenerationV1]));
+            if (_features is null)
+                return Task.FromResult<RunnerCapabilitiesDto?>(null);
+            return Task.FromResult<RunnerCapabilitiesDto?>(Capabilities(_features));
+        }
+
         public Task<RunnerKillGenerationResult> KillGenerationAsync(
             Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
         {
             KillGenerationCalls.Add((sessionId, expectedAcceptedStartedAt));
+            if (KillGenerationResult is { } forced)
+                return Task.FromResult(forced);
+
+            var listed = Sessions.FirstOrDefault(s => s.SessionId == sessionId)?.AcceptedStartedAt;
+            if (SessionGeneration.Equal(listed, expectedAcceptedStartedAt))
+            {
+                return Task.FromResult(new RunnerKillGenerationResult(
+                    sessionId, true, KillGenerationOutcomes.Killed, expectedAcceptedStartedAt));
+            }
+
             return Task.FromResult(new RunnerKillGenerationResult(
-                sessionId, false, KillGenerationOutcomes.Mismatch, expectedAcceptedStartedAt));
+                sessionId, false, KillGenerationOutcomes.Mismatch, listed));
         }
+
+        private static RunnerCapabilitiesDto Capabilities(IReadOnlyList<string> features) =>
+            new("ModernConPty", "modern", "test", false, Features: features);
 
         public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct) =>
             throw new NotSupportedException();

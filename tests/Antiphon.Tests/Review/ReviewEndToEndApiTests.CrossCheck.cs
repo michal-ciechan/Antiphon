@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -174,6 +177,224 @@ public partial class ReviewEndToEndApiTests
             .ToList();
         dropped.ShouldBe([("SEED-0001", $"duplicate of open finding {keyOf["SEED-0001"]}"), ("SEED-0004", $"duplicate of open finding {keyOf["SEED-0004"]}")],
             ignoreOrder: true, "each repeat names its own check's open finding");
+    }
+
+    /// <summary>
+    /// GitHub #224: two reviewer groups report one defect in one method, on anchors more than three lines apart, at different
+    /// severities and checks. Collate posts one inline comment at major, notes both checks, and records the fold.
+    /// </summary>
+    [Test]
+    public async Task Two_groups_on_one_defect_more_than_three_lines_apart_post_one_major_comment()
+    {
+        const int number = 2345;
+        const string loop = "while (await timer.WaitForNextTickAsync(ct))";
+        const string clear = "metrics.Clear(caches);";
+        var pr = factory.Host.Open(number, "Keep the monitor alive when one cache fails", "dana", BaseSha, HeadSha, MonitorFiles, MonitorDiff);
+        factory.Decisions.Categorise(externalContract: 0.2);
+        Applies(seed0001: 0.9, seed0002: 0.6, seed0004: 0.8, seed0006: 0.7);
+        factory.Reviewer.Script(number, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Monitor.cs", loop,
+                "An exception outside the per-cache try ends the hosted monitor", "The timer loop has no catch."));
+        factory.Reviewer.Script(number, 1, "security",
+            new ScriptedFinding("SEED-0002", "minor", 0.8, "src/Monitor.cs", clear,
+                "Per-cache cleanup outside the try ends the hosted monitor", "metrics.Clear sits outside the try."));
+        using var client = factory.CreateClient();
+
+        using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        await WaitForAsync(client, id, "AwaitingFixes");
+
+        var finding = (await FindingsAsync(client, id)).Values.ShouldHaveSingleItem();
+        finding.GetProperty("checkId").GetString().ShouldBe("SEED-0004");
+        finding.GetProperty("severity").GetString().ShouldBe("Major");
+        finding.GetProperty("placement").GetString().ShouldBe("inline");
+        finding.GetProperty("body").GetString()!.ShouldEndWith("_Also raised by: SEED-0002._");
+        pr.Read(p => p.Reviews.ShouldHaveSingleItem().Comments.ShouldHaveSingleItem()).Body.ShouldContain("Also raised by: SEED-0002");
+
+        var dropped = (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/findings/dropped")).GetProperty("items")
+            .EnumerateArray().ToList().ShouldHaveSingleItem();
+        dropped.GetProperty("checkId").GetString().ShouldBe("SEED-0002");
+        dropped.GetProperty("stage").GetString().ShouldBe("collate");
+        dropped.GetProperty("reason").GetString()!.ShouldContain("merged into SEED-0004");
+        Math.Abs(finding.GetProperty("lineStart").GetInt32() - dropped.GetProperty("line").GetInt32()).ShouldBeGreaterThan(3);
+    }
+
+    /// <summary>
+    /// GitHub #224: titles that share few words stay separate at the same distance. A check-less finding from another group
+    /// merges with a checked one when the titles do overlap. A scripted semantic answer folds a pair the title rule left apart,
+    /// and a verifier that names the other candidate folds it instead of posting both.
+    /// </summary>
+    [Test]
+    public async Task Semantic_and_verifier_folds_post_one_comment_and_unrelated_titles_stay_apart()
+    {
+        const int unrelated = 2346;
+        const string loop = "while (await timer.WaitForNextTickAsync(ct))";
+        const string clear = "metrics.Clear(caches);";
+        factory.Host.Open(unrelated, "Keep the monitor alive when one cache fails", "dana", BaseSha, HeadSha, MonitorFiles, MonitorDiff);
+        factory.Decisions.Categorise(externalContract: 0.2);
+        Applies(seed0001: 0.9, seed0002: 0.6, seed0004: 0.8, seed0006: 0.7);
+        factory.Reviewer.Script(unrelated, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Monitor.cs", loop, "Rename the local counter", "The name is unclear."));
+        factory.Reviewer.Script(unrelated, 1, "security",
+            new ScriptedFinding("SEED-0002", "minor", 0.8, "src/Monitor.cs", clear, "The lock is released before the flush completes", "The flush is still running."));
+        using var client = factory.CreateClient();
+        using (var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = unrelated }))
+        {
+            created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+            var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            await WaitForAsync(client, id, "AwaitingFixes");
+            (await FindingsAsync(client, id)).Count.ShouldBe(2, "few shared title words, so the wide window does not merge them");
+        }
+
+        const int checkLess = 2347;
+        factory.Host.Open(checkLess, "Keep the monitor alive when one cache fails", "dana", BaseSha, HeadSha, MonitorFiles, MonitorDiff);
+        factory.Decisions.Categorise(externalContract: 0.2);
+        Applies(seed0001: 0.9, seed0002: 0.6, seed0004: 0.8, seed0006: 0.7);
+        factory.Reviewer.Script(checkLess, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Monitor.cs", loop,
+                "An exception outside the per-cache try ends the hosted monitor", "The timer loop has no catch."));
+        factory.Reviewer.Script(checkLess, 1, "security",
+            new ScriptedFinding("none", "minor", 0.8, "src/Monitor.cs", clear,
+                "Per-cache cleanup outside the try ends the hosted monitor", "metrics.Clear sits outside the try."));
+        using (var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = checkLess }))
+        {
+            created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+            var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            await WaitForAsync(client, id, "AwaitingFixes");
+            var finding = (await FindingsAsync(client, id)).Values.ShouldHaveSingleItem();
+            finding.GetProperty("checkId").GetString().ShouldBe("SEED-0004");
+            finding.GetProperty("severity").GetString().ShouldBe("Major");
+            finding.GetProperty("body").GetString()!.ShouldContain("security (no check)");
+            var dropped = (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/findings/dropped")).GetProperty("items")
+                .EnumerateArray().ToList().ShouldHaveSingleItem();
+            dropped.GetProperty("reason").GetString()!.ShouldContain("merged into SEED-0004");
+        }
+
+        const int semantic = 2348;
+        var semanticPr = factory.Host.Open(semantic, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.2);
+        Applies(seed0001: 0.9, seed0002: 0.6, seed0004: 0.8, seed0006: 0.7);
+        factory.Reviewer.Script(semantic, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Rename the local counter", "The name is unclear."));
+        factory.Reviewer.Script(semantic, 1, "security",
+            new ScriptedFinding("SEED-0002", "minor", 0.8, "src/Lease.cs", TryAnchor, "A timer callback can observe a disposed cache", "The cache is closed."));
+        factory.Completions.Prompted = (request, options, _) =>
+        {
+            if (!request.Instructions.Contains(ReviewCrossCheckDedupe.SemanticMarker))
+                return Task.FromResult<CompletionResult?>(null);
+            var text = new StringBuilder("@abf 1 decision-response/1.0\n=== response ")
+                .Append(ReviewCrossCheckDedupe.SemanticRequestId).Append('\n');
+            foreach (Match name in SameQuestion().Matches(request.Instructions))
+                text.Append("=== answer ").Append(name.Value).Append("\nvalue: 0.90\nconfidence: 0.8\nreason: same defect\n");
+            text.Append("=== end\n");
+            return Task.FromResult<CompletionResult?>(new CompletionResult(text.ToString(), new DecisionUsage(40, 20), 0.001m, "actual",
+                new DecisionServedBy(options.ProviderId, "Http", ScriptedCompletions.Model)));
+        };
+        try
+        {
+            using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = semantic });
+            created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+            var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            await WaitForAsync(client, id, "AwaitingFixes");
+            var finding = (await FindingsAsync(client, id)).Values.ShouldHaveSingleItem();
+            finding.GetProperty("severity").GetString().ShouldBe("Major");
+            finding.GetProperty("body").GetString()!.ShouldContain("Also raised by:");
+            semanticPr.Read(p => p.Reviews.Sum(r => r.Comments.Count)).ShouldBe(1);
+            var dropped = (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/findings/dropped")).GetProperty("items")
+                .EnumerateArray().ToList().ShouldHaveSingleItem();
+            dropped.GetProperty("reason").GetString()!.ShouldContain("semantic similarity");
+        }
+        finally
+        {
+            factory.Completions.Prompted = null;
+        }
+
+        const int verifier = 2349;
+        const string majorTitle = "Rename the local counter";
+        const string minorTitle = "A timer callback can observe a disposed cache";
+        var verifierPr = factory.Host.Open(verifier, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.2);
+        Applies(seed0001: 0.9, seed0002: 0.6, seed0004: 0.8, seed0006: 0.7);
+        factory.Reviewer.Script(verifier, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, majorTitle, "The name is unclear."));
+        factory.Reviewer.Script(verifier, 1, "security",
+            new ScriptedFinding("SEED-0002", "minor", 0.8, "src/Lease.cs", TryAnchor, minorTitle, "The cache is closed."));
+        factory.Completions.Prompted = (request, options, _) =>
+        {
+            if (!request.Instructions.Contains("facts_"))
+                return Task.FromResult<CompletionResult?>(null);
+            var findings = request.Inputs.First(i => i.Name == "findings").Body;
+            var majorCid = CidBefore(findings, majorTitle);
+            var minorCid = CidBefore(findings, minorTitle);
+            var text = new StringBuilder("@abf 1 decision-response/1.0\n=== response verify\n");
+            text.Append("=== answer facts_").Append(minorCid.ToLowerInvariant()).Append("\nvalue: 0.90\nconfidence: 0.8\nreason: The behaviour holds.\n");
+            text.Append("=== answer worth_").Append(minorCid.ToLowerInvariant()).Append("\nvalue: 0.80\nconfidence: 0.8\nreason: Worth raising.\n");
+            text.Append("=== answer facts_").Append(majorCid.ToLowerInvariant()).Append("\nvalue: 0.90\nconfidence: 0.8\nreason: Same facts as ").Append(minorCid).Append(".\n");
+            text.Append("=== answer worth_").Append(majorCid.ToLowerInvariant()).Append("\nvalue: 0.40\nconfidence: 0.8\nreason: The finding duplicates ").Append(minorCid).Append(", and Major is overstated.\n");
+            text.Append("=== end\n");
+            return Task.FromResult<CompletionResult?>(new CompletionResult(text.ToString(), new DecisionUsage(40, 20), 0.001m, "actual",
+                new DecisionServedBy(options.ProviderId, "Http", ScriptedCompletions.Model)));
+        };
+        try
+        {
+            using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = verifier });
+            created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+            var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            await WaitForAsync(client, id, "AwaitingFixes");
+            var finding = (await FindingsAsync(client, id)).Values.ShouldHaveSingleItem();
+            finding.GetProperty("severity").GetString().ShouldBe("Major");
+            finding.GetProperty("placement").GetString().ShouldBe("inline");
+            finding.GetProperty("body").GetString()!.ShouldContain("Also raised by:");
+            verifierPr.Read(p => p.Reviews.Sum(r => r.Comments.Count)).ShouldBe(1);
+            var dropped = (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/findings/dropped")).GetProperty("items")
+                .EnumerateArray().Single(d => d.GetProperty("stage").GetString() == "verify");
+            dropped.GetProperty("reason").GetString()!.ShouldContain("merged into");
+        }
+        finally
+        {
+            factory.Completions.Prompted = null;
+        }
+    }
+
+    private static readonly IReadOnlyList<CodeHostChangedFile> MonitorFiles = [new("src/Monitor.cs", CodeHostFileStatus.Modified, 15, 1)];
+
+    private const string MonitorDiff = """
+        diff --git a/src/Monitor.cs b/src/Monitor.cs
+        --- a/src/Monitor.cs
+        +++ b/src/Monitor.cs
+        @@ -20,4 +20,18 @@ public sealed class MonitorService
+             protected override async Task ExecuteAsync(CancellationToken ct)
+             {
+        -        await Task.Delay(1, ct);
+        +        while (await timer.WaitForNextTickAsync(ct))
+        +        {
+        +            foreach (var cache in caches)
+        +            {
+        +                try { await cache.RefreshAsync(ct); }
+        +                catch (Exception ex) { log.LogError(ex, "refresh failed"); }
+        +            }
+        +            metrics.Clear(caches);
+        +        }
+             }
+        """;
+
+    [GeneratedRegex(@"same_c\d+_c\d+")]
+    private static partial Regex SameQuestion();
+
+    [GeneratedRegex(@"(?<cid>C\d+) \[")]
+    private static partial Regex FindingCid();
+
+    /// <summary>The candidate id of the finding whose title is <paramref name="title"/> in a verify findings input.</summary>
+    private static string CidBefore(string findings, string title)
+    {
+        var at = findings.IndexOf(title, StringComparison.Ordinal);
+        if (at < 0)
+            throw new InvalidOperationException($"Verifier findings input has no title '{title}'.");
+        var matches = FindingCid().Matches(findings[..at]);
+        if (matches.Count == 0)
+            throw new InvalidOperationException($"Verifier findings input has no candidate id before '{title}'.");
+        return matches[^1].Groups["cid"].Value;
     }
 
     /// <summary>Polls the run until node <paramref name="nodeId"/> of <paramref name="iteration"/> has succeeded.</summary>

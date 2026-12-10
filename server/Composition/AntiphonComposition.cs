@@ -990,11 +990,13 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ICardThreadStore, CardThreadStore>();
         builder.Services.AddScoped<CardThreadService>();
         builder.Services.AddScoped<CardWorkflowRunFactory>();
+        builder.Services.AddScoped<IAgentStore, AgentStore>();
         builder.Services.AddScoped<AgentService>();
         builder.Services.AddScoped<IAgentPinnedInstructionReconciler, NoOpAgentPinnedInstructionReconciler>();
         builder.Services.AddScoped<IAgentPinnedInstructionStore, AgentPinnedInstructionStore>();
         builder.Services.AddScoped<IAgentPinSnapshotLoaderStore, AgentPinSnapshotLoaderStore>();
         builder.Services.AddScoped<AgentPinnedInstructionService>();
+        builder.Services.AddScoped<IAgentControlStore, AgentControlStore>();
         builder.Services.AddScoped<AgentControlService>();
         builder.Services.AddSingleton<CheckCompactionContinuationGate>();
         builder.Services.AddScoped<CheckCompactionBoundary>();
@@ -1056,6 +1058,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<WorkspaceUseAdmission>();
         builder.Services.AddScoped<ITaskWorktreeRetirementStore, TaskWorktreeRetirementStore>();
         builder.Services.AddScoped<TaskWorktreeRetirementService>();
+        builder.Services.AddScoped<IAgentSupervisorStore, AgentSupervisorStore>();
         builder.Services.AddScoped<AgentSupervisorService>();
         builder.Services.AddScoped<IHerdrSupervisionStateStore, HerdrSupervisionStateStore>();
         builder.Services.AddScoped<HerdrSupervisionStateService>();

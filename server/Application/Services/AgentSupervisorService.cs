@@ -6,8 +6,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -33,7 +31,13 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
     private static readonly TimeSpan DailyTier = TimeSpan.FromDays(1);
 
     private readonly IServiceScopeFactory? _scopeFactory;
-    private readonly AppDbContext _db;
+    private readonly IAgentSupervisorStore _store;
+    private readonly IUnitOfWork _work;
+    private readonly IStandingSpecialistSeatPolicyStore _seats;
+    private readonly IStandingContinuityStore _continuity;
+    private readonly ICapacityRecoveryStore _capacityStore;
+    private readonly IStandingBootAttentionStore _bootAttention;
+    private readonly IBootReplyStore _bootReplies;
     private readonly AgentControlService _control;
     private readonly ISessionRunnerClient _runnerClient;
     private readonly IEventBus _eventBus;
@@ -49,7 +53,16 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
     private readonly ServerBootClock? _boot;
 
     public AgentSupervisorService(
-        AppDbContext db,
+        IAgentSupervisorStore store,
+        IUnitOfWork work,
+        IStandingSpecialistSeatPolicyStore seats,
+        IStandingContinuityStore continuity,
+        ICapacityRecoveryStore capacityStore,
+        IStandingBootAttentionStore bootAttention,
+        IBootReplyStore bootReplies,
+        IHerdrLaneStore herdrStore,
+        IHerdrSupervisionStateStore supervisionStore,
+        IRowLocks rowLocks,
         AgentControlService control,
         ISessionRunnerClient runnerClient,
         IEventBus eventBus,
@@ -68,7 +81,13 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         _boot = boot;
         _landBoundary = landBoundary;
         _scopeFactory = scopeFactory;
-        _db = db;
+        _store = store;
+        _work = work;
+        _seats = seats;
+        _continuity = continuity;
+        _capacityStore = capacityStore;
+        _bootAttention = bootAttention;
+        _bootReplies = bootReplies;
         _control = control;
         _runnerClient = runnerClient;
         _eventBus = eventBus;
@@ -77,8 +96,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         _timeProvider = timeProvider;
         _logger = logger;
         _launchQueue = launchQueue;
-        _herdr = herdrLane ?? HerdrLane.Create(new HerdrLaneStore(db), new HerdrSupervisionStateStore(db), new EfUnitOfWork(db),
-            new EfRowLocks(db), settings, timeProvider, launchQueue, eventBus);
+        _herdr = herdrLane ?? HerdrLane.Create(herdrStore, supervisionStore, work, rowLocks, settings, timeProvider, launchQueue, eventBus);
         _capacityRecovery = capacityRecovery;
         _delegation = delegation?.Value ?? new();
     }
@@ -107,8 +125,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             _logger.LogTrace(ex, "Supervision runner probe failed non-transport; continuing");
         }
 
-        var agents = await _db.Agents.Where(a => a.AlwaysOn)
-            .OrderBy(a => a.CreatedAt).ThenBy(a => a.Id).ToListAsync(ct);
+        var agents = await _store.ListAlwaysOnAsync(ct);
         if (agents.Count == 0)
             return 0;
 
@@ -124,7 +141,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             {
                 // Rollback leaves the failed entities Modified. Detach them so the next
                 // AlwaysOn agent's SaveChanges does not retry this agent's bookkeeping.
-                _db.ChangeTracker.Clear();
+                _work.Discard();
                 _logger.LogWarning(ex, "Supervision failed for agent {AgentId} ({AgentName})", agent.Id, agent.Name);
             }
         }
@@ -134,23 +151,20 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
 
     private async Task<bool> SuperviseAsync(Agent agent, CancellationToken ct)
     {
-        if (await StandingSpecialistSeatPolicy.StartRefusalAsync(new StandingSpecialistSeatPolicyStore(_db), agent, _delegation, automatic: true, ct) is not null)
+        if (await StandingSpecialistSeatPolicy.StartRefusalAsync(_seats, agent, _delegation, automatic: true, ct) is not null)
             return false;
         // Keep the scheduling decision and evidence consumption under the same agent lock.
         // Commit before Start: composition and runner RPCs never run under this transaction.
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await _work.BeginAsync(ct);
         var now = UtcNow();
-        var previouslyHeld = await _db.AgentSupervisionStates.AsNoTracking()
-            .Where(s => s.AgentId == agent.Id).Select(s => s.HerdrFailureHeldAt).FirstOrDefaultAsync(ct);
+        var previouslyHeld = await _store.ReadHerdrFailureHeldAtAsync(agent.Id, ct);
         var state = await _herdr.ObserveSupervisionAsync(agent.Id, false, true, ct);
-        await _db.Entry(agent).ReloadAsync(ct);
+        await _store.ReloadAgentAsync(agent, ct);
         if (state.HerdrFailureHeldAt is not null)
         {
             // T-5: retain the terminal observation on the tripping tick, without scheduling.
             if (previouslyHeld is null && state.LastHerdrObservedSessionId is { } failedId
-                && !await _db.AgentIncidents.AnyAsync(i => i.AgentId == agent.Id
-                    && i.Kind == AgentIncidentKind.Crash && i.SessionId == failedId
-                    && i.CreatedAt >= state.LastHerdrObservedStartedAt, ct))
+                && !await _store.HasCrashSinceAsync(agent.Id, failedId, state.LastHerdrObservedStartedAt, ct))
             {
                 await RecordIncidentAsync(agent.Id, failedId, AgentIncidentKind.Crash, AlertSeverity.Warning,
                     $"Session died ({state.LastHerdrFailureKind}); Herdr retries paused.", ct: ct);
@@ -204,14 +218,14 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                 _logger.LogInformation(
                     "Agent {AgentName} recovered after {Failures} failure(s); supervision backoff reset",
                     agent.Name, failures);
-                await _db.SaveChangesAsync(ct);
+                await _work.SaveAsync(ct);
                 await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
             }
             else if (state.LastHealthyAt is null || liveSession.Status == SessionStatus.Running)
             {
                 state.LastHealthyAt = now;
                 state.UpdatedAt = now;
-                await _db.SaveChangesAsync(ct);
+                await _work.SaveAsync(ct);
             }
 
             return await CompleteAsync(false);
@@ -220,16 +234,13 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         // A provider redemption takes the global/provider locks. Release the consumer lock
         // before entering that lane, and before any launch I/O. The redemption and Start each
         // recheck ownership; this observation itself grants no authority.
-        if (_capacityRecovery is { IsEnabled: true } && await _db.CapacityRecoveryWaits.AnyAsync(
-            w => (w.AgentId == agent.Id || w.ConsumerKey == $"agent:{agent.Id:N}")
-                && w.State != CapacityRecoveryWaitState.Progressed && w.State != CapacityRecoveryWaitState.Canceled
-                && w.State != CapacityRecoveryWaitState.Superseded && w.State != CapacityRecoveryWaitState.Exhausted, ct))
+        if (_capacityRecovery is { IsEnabled: true } && await _store.HasOpenCapacityWaitAsync(agent.Id, ct))
         {
             // Capacity waits also consume the admitted terminal generation before choosing
             // recovery. The shared generation stamp keeps ordinary observation idempotent.
             if (current?.RestartFailureKind == RestartFailureKind.ContinuityUnavailable)
             {
-                await new StandingContinuityState(new StandingContinuityStore(_db), new EfUnitOfWork(_db), _timeProvider).HoldAsync(agent.Id, current.Id,
+                await new StandingContinuityState(_continuity, _work, _timeProvider).HoldAsync(agent.Id, current.Id,
                     StandingContinuityReason.NativeSessionMissing, ct);
                 return await CompleteAsync(false);
             }
@@ -246,7 +257,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             }
             catch (ConflictException ex) when (ex.Code == "capacity_consume_refused")
             {
-                _db.ChangeTracker.Clear();
+                _work.Discard();
                 return false;
             }
             catch (ConflictException ex) when (ex.Code is IHerdrLane.HeldCode
@@ -254,7 +265,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             {
                 // Same observation as the ordinary restart path: a hold that lands
                 // during the handoff is not a crash and must not climb the ladder.
-                _db.ChangeTracker.Clear();
+                _work.Discard();
                 await _herdr.ObserveSupervisionAsync(agent.Id, false, false, ct);
                 if (admission.Value is { } held)
                     await ReleaseCapacityAdmissionAsync(agent.Id, held, "start-held", ct);
@@ -268,7 +279,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                 or "standing_automatic_fresh_ineligible"
                 or "specialist_start_refused")
             {
-                _db.ChangeTracker.Clear();
+                _work.Discard();
                 if (admission.Value is { } refused)
                     await ReleaseCapacityAdmissionAsync(agent.Id, refused, "start-refused", ct);
                 return false;
@@ -280,12 +291,12 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                     "Agent {AgentId}: capacity start hit transient SQLSTATE {SqlState}; the grant stays reserved and the next tick retries",
                     agent.Id,
                     CapacityTransientSqlState(ex));
-                _db.ChangeTracker.Clear();
+                _work.Discard();
                 return false;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                _db.ChangeTracker.Clear();
+                _work.Discard();
                 var recorded = await RecordStartFailureInFreshScopeAsync(agent.Id, ex, now,
                     Math.Min(state.RestartBackoffFailures, int.MaxValue - 1) + 1,
                     current?.Id, current?.StartedAt, ct);
@@ -304,7 +315,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             // counts as a failure — this is what grows the ladder for fast crash-loops.
             if (dead?.RestartFailureKind == RestartFailureKind.ContinuityUnavailable)
             {
-                await new StandingContinuityState(new StandingContinuityStore(_db), new EfUnitOfWork(_db), _timeProvider).HoldAsync(agent.Id, dead.Id,
+                await new StandingContinuityState(_continuity, _work, _timeProvider).HoldAsync(agent.Id, dead.Id,
                     StandingContinuityReason.NativeSessionMissing, ct);
                 return await CompleteAsync(false);
             }
@@ -344,7 +355,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                 "Agent {AgentName}: not running; restart attempt {Attempt} scheduled for {NextRestartAt:u} (backoff {Delay})",
                 agent.Name, attempt, state.NextRestartAt, Describe(delay));
 
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
             await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
             return await CompleteAsync(true);
         }
@@ -359,7 +370,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         var beforeStartedAt = beforeAttempt?.StartedAt;
         state.LastAttemptAt = now;
         state.UpdatedAt = now;
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
 
         // Admission rechecks the bounded exception under the queue/session/agent locks.
         await transaction.CommitAsync(ct);
@@ -370,7 +381,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             return false;
         try
         {
-            if (await CheckCompactionAdmission.BlocksAutomaticRestartAsync(_db, agent.Id, ct))
+            if (await _store.BlocksAutomaticRestartAsync(agent.Id, ct))
                 return false;
             _logger.LogInformation(
                 "Agent {AgentName}: supervised restart attempt {Attempt}",
@@ -385,7 +396,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             var refreshed = await GetOrCreateStateAsync(agent.Id, ct);
             refreshed.NextRestartAt = null;
             refreshed.UpdatedAt = UtcNow();
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
             return true;
         }
         catch (ConflictException ex) when (ex.Code is IHerdrLane.HeldCode or StandingContinuityState.HeldCode)
@@ -401,7 +412,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
 
         async Task<bool> CompleteAsync(bool result)
         {
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
             await transaction.CommitAsync(ct);
             if (previouslyHeld != state.HerdrFailureHeldAt)
                 await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
@@ -420,14 +431,14 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             return await failureScope.ServiceProvider.GetRequiredService<AgentSupervisorService>()
                 .RecordStartFailureAsync(agentId, ex, now, attemptNumber, beforeId, beforeStartedAt, ct);
         }
-        _db.ChangeTracker.Clear();
+        _work.Discard();
         return await RecordStartFailureAsync(agentId, ex, now, attemptNumber, beforeId, beforeStartedAt, ct);
     }
 
     private async Task<bool> RecordStartFailureAsync(Guid agentId, Exception ex, DateTime now, int attemptNumber,
         Guid? beforeId, DateTime? beforeStartedAt, CancellationToken ct)
     {
-        var agent = await _db.Agents.SingleAsync(a => a.Id == agentId, ct);
+        var agent = await _store.RequireAgentAsync(agentId, ct);
         var refreshed = await GetOrCreateStateAsync(agent.Id, ct);
         var current = await FindPersistentSessionAsync(agent, statuses: null, ct);
         if (refreshed.Suspended || refreshed.ContinuityHeldAt is not null
@@ -439,7 +450,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         {
             if (_capacityRecovery is not null)
             {
-                await _capacityRecovery.EnsureWaitOnAsync(new CapacityRecoveryStore(_db), new CapacityWaitRegistration
+                await _capacityRecovery.EnsureWaitOnAsync(_capacityStore, new CapacityWaitRegistration
                 {
                     ConsumerKey = $"agent:{agent.Id:N}",
                     ConsumerKind = CapacityWaitConsumerKind.StandingStart,
@@ -455,7 +466,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                 // here would refuse that grant (CARD-0412).
                 refreshed.LastAttemptAt = now;
                 refreshed.UpdatedAt = UtcNow();
-                await _db.SaveChangesAsync(ct);
+                await _work.SaveAsync(ct);
                 return true;
             }
 
@@ -465,10 +476,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             refreshed.LastAttemptAt = now;
             refreshed.UpdatedAt = UtcNow();
             var holdKey = held.Hold.Id.ToString("D");
-            var already = await _db.AgentIncidents.AsNoTracking().AnyAsync(
-                i => i.AgentId == agent.Id
-                    && i.Kind == AgentIncidentKind.StartFailure
-                    && i.FailureReason == holdKey, ct);
+            var already = await _store.HasStartFailureAsync(agent.Id, holdKey, ct);
             if (!already)
             {
                 await RecordIncidentAsync(
@@ -508,7 +516,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             agent.Name, attemptNumber, refreshed.NextRestartAt,
             refreshed.NextRestartAt is { } next ? Describe(next - UtcNow()) : "none");
 
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
         await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
         return true;
     }
@@ -523,24 +531,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         if (_capacityRecovery is null || !_capacityRecovery.IsEnabled)
             return null;
 
-        var wait = await _db.CapacityRecoveryWaits.FirstOrDefaultAsync(
-            w => w.AgentId == agent.Id
-                && w.State != CapacityRecoveryWaitState.Progressed
-                && w.State != CapacityRecoveryWaitState.Canceled
-                && w.State != CapacityRecoveryWaitState.Superseded
-                && w.State != CapacityRecoveryWaitState.Exhausted,
-            ct);
-        if (wait is null)
-        {
-            wait = await _db.CapacityRecoveryWaits.FirstOrDefaultAsync(
-                w => w.ConsumerKey == $"agent:{agent.Id:N}"
-                    && w.State != CapacityRecoveryWaitState.Progressed
-                    && w.State != CapacityRecoveryWaitState.Canceled
-                    && w.State != CapacityRecoveryWaitState.Superseded
-                    && w.State != CapacityRecoveryWaitState.Exhausted,
-                ct);
-        }
-
+        var wait = await _store.FindOpenCapacityWaitAsync(agent.Id, ct);
         if (wait is null)
             return null;
 
@@ -550,8 +541,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         if (!CapacityRecoveryPolicy.IsGrantCandidate(wait) && wait.State != CapacityRecoveryWaitState.ActionPending)
             return false;
 
-        var provider = await _db.Set<CapacityRecoveryProviderState>()
-            .FirstOrDefaultAsync(s => s.Kind == wait.ExecutionKind, ct);
+        var provider = await _store.FindProviderAsync(wait.ExecutionKind, ct);
         if (provider is null
             || provider.GrantedWaitId != wait.Id
             || provider.GrantedActionKey != wait.ActionKey)
@@ -560,12 +550,12 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         admission.Value = new CapacityStartAdmission(wait.Id, wait.ActionKey, wait.ExecutionKind);
         if (Guid.TryParse(agent.PersistentSessionId, out var sessionId))
         {
-            var session = await _db.AgentSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+            var session = await _store.FindSessionUntrackedAsync(sessionId, ct);
             if (session is not null && session.CapacityRecoveryActionKey == wait.ActionKey)
                 return false;
         }
 
-        if (await CheckCompactionAdmission.BlocksAutomaticRestartAsync(_db, agent.Id, ct))
+        if (await _store.BlocksAutomaticRestartAsync(agent.Id, ct))
             return false;
         if (_landBoundary is not null)
             await _landBoundary.ReachedAsync("capacity-supervisor-before-start", agent.Id, wait.Id, ct);
@@ -615,11 +605,11 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                 _logger.LogWarning(ex, "Agent {AgentName}: automatic fresh reservation refused; continuity held", agent.Name);
                 if (admission is not null)
                     await scoped.ReleaseCapacityAdmissionAsync(agent.Id, admission, "start-refused", ct);
-                _db.ChangeTracker.Clear();
+                _work.Discard();
                 return false;
             }
 
-            _db.ChangeTracker.Clear();
+            _work.Discard();
             held = await HoldRefusedFreshAsync(agent.Id, current!.Id, current.StartedAt, ct);
             if (!held) throw;
             _logger.LogWarning(ex, "Agent {AgentName}: automatic fresh reservation refused; continuity held", agent.Name);
@@ -651,9 +641,9 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
     private async Task<bool> HoldRefusedFreshAsync(
         Guid agentId, Guid expectedSessionId, DateTime expectedStartedAt, CancellationToken ct)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await _work.BeginAsync(ct);
         var state = await _herdr.ObserveSupervisionAsync(agentId, false, false, ct);
-        var agent = await _db.Agents.SingleAsync(a => a.Id == agentId, ct);
+        var agent = await _store.RequireAgentAsync(agentId, ct);
         var current = await FindPersistentSessionAsync(agent, statuses: null, ct);
         if (current?.Id != expectedSessionId || current.StartedAt != expectedStartedAt
             || !new StandingRestartEscalationPolicy(_settings, _delegation)
@@ -662,10 +652,10 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
 
         // Keep the unused allowance, but distinguish refusal from the repeated-resume hold
         // which permits one reservation. Only committed acceptance clears this decision.
-        await new StandingContinuityState(new StandingContinuityStore(_db), new EfUnitOfWork(_db), _timeProvider).HoldAsync(agentId, current.Id,
+        await new StandingContinuityState(_continuity, _work, _timeProvider).HoldAsync(agentId, current.Id,
             StandingContinuityReason.AutomaticFreshRefused,
             "Automatic fresh reservation was refused before commit; inspect pending input and work before explicit recovery.", ct);
-        var heldState = await _db.AgentSupervisionStates.SingleAsync(s => s.AgentId == agentId, ct);
+        var heldState = await _store.RequireStateAsync(agentId, ct);
         var staged = await TryStageFreshHoldAlertAsync(heldState, ct);
         await transaction.CommitAsync(ct);
         await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agentId), ct);
@@ -689,8 +679,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             && state.ContinuityReason == StandingContinuityReason.RepeatedResumeFailure;
         if (!refused && !exhausted)
             return null;
-        var transaction = _db.Database.CurrentTransaction;
-        if (transaction is null || !transaction.SupportsSavepoints)
+        if (!_store.CurrentTransactionSupportsSavepoints)
         {
             _logger.LogWarning("Agent {AgentId}: fresh-hold alert skipped; no savepoint in the supervision transaction", state.AgentId);
             return null;
@@ -698,17 +687,11 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
 
         try
         {
-            await transaction.CreateSavepointAsync("c510_fresh_alert", ct);
+            await _store.CreateSavepointAsync("c510_fresh_alert", ct);
             var queues = "none";
             if (state.ContinuitySessionId is Guid sessionId)
             {
-                var ids = await _db.SessionQueuedMessages.AsNoTracking()
-                    .Where(m => m.AgentSessionId == sessionId
-                        && m.Status == QueuedMessageStatus.Pending
-                        && m.RulesRefreshKey == null)
-                    .OrderBy(m => m.Sequence).ThenBy(m => m.Id)
-                    .Select(m => m.Id)
-                    .ToListAsync(ct);
+                var ids = await _store.ListPendingQueueIdsAsync(sessionId, ct);
                 if (ids.Count > 0)
                     queues = string.Join(",", ids.Select(id => id.ToString("D")));
             }
@@ -718,7 +701,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             var message = ColumnText.Clip(
                 $"StandingAutomaticFreshRefused agent {state.AgentId:D} session {session} queues {queues} reason {reason}; prior conversation retained.",
                 AgentIncident.MessageMaxLength);
-            _db.AgentIncidents.Add(new AgentIncident
+            _store.AddIncident(new AgentIncident
             {
                 Id = Guid.NewGuid(),
                 AgentId = state.AgentId,
@@ -730,7 +713,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             });
             state.AutomaticFreshAlertedHoldAt = heldAt;
             state.UpdatedAt = UtcNow();
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
             return new FreshHoldAlert(state.AgentId, state.ContinuitySessionId, message, heldAt);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -740,32 +723,26 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Agent {AgentId}: fresh-hold alert incident was not stored; the hold remains", state.AgentId);
-            await ForgetFreshHoldAlertAttemptAsync(transaction, state, ct);
+            await ForgetFreshHoldAlertAttemptAsync(state, ct);
             return null;
         }
     }
 
-    private async Task ForgetFreshHoldAlertAttemptAsync(
-        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction,
-        AgentSupervisionState state, CancellationToken ct)
+    private async Task ForgetFreshHoldAlertAttemptAsync(AgentSupervisionState state, CancellationToken ct)
     {
         try
         {
-            await transaction.RollbackToSavepointAsync("c510_fresh_alert", ct);
+            await _store.RollbackToSavepointAsync("c510_fresh_alert", ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Agent {AgentId}: fresh-hold alert savepoint rollback failed", state.AgentId);
         }
 
-        foreach (var entry in _db.ChangeTracker.Entries<AgentIncident>()
-            .Where(entry => entry.State == EntityState.Added).ToList())
-            entry.State = EntityState.Detached;
-        if (_db.Entry(state).State == EntityState.Detached)
-            return;
+        _store.DetachAddedIncidents();
         try
         {
-            await _db.Entry(state).ReloadAsync(ct);
+            await _store.ReloadStateIfTrackedAsync(state, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -802,17 +779,13 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
     {
         try
         {
-            var incident = await _db.AgentIncidents.AsNoTracking()
-                .Where(i => i.AgentId == agentId && i.Kind == AgentIncidentKind.StandingAutomaticFreshStarted)
-                .OrderByDescending(i => i.CreatedAt).ThenByDescending(i => i.Id)
-                .FirstOrDefaultAsync(ct);
+            var incident = await _store.LatestFreshStartedAsync(agentId, ct);
             if (incident is null)
                 return;
             // Alerts stay for the retention window. Match this reservation's incident only,
             // so a later episode still notifies and a replay of this one does not.
             var dedupKey = $"supervisor:StandingAutomaticFreshStarted:{agentId:N}:{incident.Id:N}";
-            var already = await _db.Alerts.AsNoTracking().AnyAsync(
-                a => a.AgentId == agentId && a.DedupKey == dedupKey, ct);
+            var already = await _store.HasAlertAsync(agentId, dedupKey, ct);
             if (already)
                 return;
             await _alerts.RaiseAsync(
@@ -850,7 +823,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
 
         var detail =
             $"{state.ContinuityResumeFailures} consecutive supervised resumes ended before healthy uptime; last outcome {lastStatus}/{lastKind}; see the Crash incidents on this agent.";
-        await new StandingContinuityState(new StandingContinuityStore(_db), new EfUnitOfWork(_db), _timeProvider).HoldAsync(
+        await new StandingContinuityState(_continuity, _work, _timeProvider).HoldAsync(
             agent.Id, sessionId, StandingContinuityReason.RepeatedResumeFailure, detail, ct);
         return true;
     }
@@ -880,19 +853,8 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             agent.Name, cadence, state.RestartBackoffFailures);
     }
 
-    public async Task<AgentSupervisionState> GetOrCreateStateAsync(Guid agentId, CancellationToken ct)
-    {
-        var state = await _db.AgentSupervisionStates.FirstOrDefaultAsync(s => s.AgentId == agentId, ct);
-        if (state is not null && _db.Entry(state).State != EntityState.Added)
-            await _db.Entry(state).ReloadAsync(ct);
-        if (state is null)
-        {
-            state = new AgentSupervisionState { AgentId = agentId, UpdatedAt = UtcNow() };
-            _db.AgentSupervisionStates.Add(state);
-        }
-
-        return state;
-    }
+    public Task<AgentSupervisionState> GetOrCreateStateAsync(Guid agentId, CancellationToken ct) =>
+        _store.GetOrCreateStateAsync(agentId, UtcNow(), ct);
 
     public Task RecordIncidentAsync(
         Guid? agentId, Guid? sessionId, AgentIncidentKind kind, AlertSeverity severity, string message,
@@ -920,7 +882,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         Guid? incidentId = null,
         CancellationToken ct = default)
     {
-        _db.AgentIncidents.Add(new AgentIncident
+        _store.AddIncident(new AgentIncident
         {
             Id = incidentId ?? Guid.NewGuid(),
             AgentId = agentId,
@@ -975,7 +937,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         try
         {
             protectedKeys = await StandingBootAttentionProjection.CurrentEpisodeKeysAsync(
-                new StandingBootAttentionStore(_db), new BootReplyStore(_db), ct);
+                _bootAttention, _bootReplies, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -985,40 +947,11 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                 StandingBootWatchPolicy.KeyPrefix);
         }
 
-        var prunable = retainAllStanding
-            ? _db.AgentIncidents.Where(i => i.FailureReason == null
-                || !i.FailureReason.StartsWith(StandingBootWatchPolicy.KeyPrefix))
-            : _db.AgentIncidents.Where(i => i.FailureReason == null || !protectedKeys.Contains(i.FailureReason));
-
-        // Pending release intents are durable obligations until reconciled or closed by an operator.
+        // Pending release intents and current resume-note refusals stay exempt inside the store.
         // They still count toward the number of kept rows in their AgentId bucket.
-        prunable = prunable.Where(i => i.Kind != AgentIncidentKind.RunnerSlotReleaseIntent
-            || i.FailureReason == null
-            || !i.FailureReason.StartsWith(RunnerSlotService.PendingIntentPrefix));
-        var resumeNotes = StandingResumeNote.CurrentUnresolved(_db);
-        prunable = prunable.Where(i => i.FailureReason != StandingResumeNote.RefusalReason
-            || !resumeNotes.Any(m => m.AgentSessionId == i.SessionId && m.Id == i.Id));
         var cutoff = UtcNow().AddDays(-_settings.IncidentRetentionDays);
-        var removed = await prunable.Where(i => i.CreatedAt < cutoff).ExecuteDeleteAsync(ct);
-
-        var overCap = await _db.AgentIncidents
-            .GroupBy(i => i.AgentId)
-            .Where(g => g.Count() > _settings.IncidentCapPerAgent)
-            .Select(g => g.Key)
-            .ToListAsync(ct);
-        foreach (var agentId in overCap)
-        {
-            var keepIds = _db.AgentIncidents
-                .Where(i => i.AgentId == agentId)
-                .OrderByDescending(i => i.CreatedAt)
-                .Take(_settings.IncidentCapPerAgent)
-                .Select(i => i.Id);
-            removed += await prunable
-                .Where(i => i.AgentId == agentId && !keepIds.Contains(i.Id))
-                .ExecuteDeleteAsync(ct);
-        }
-
-        return removed;
+        return await _store.PruneIncidentsAsync(
+            retainAllStanding, protectedKeys, cutoff, _settings.IncidentCapPerAgent, ct);
     }
 
     /// <summary>
@@ -1035,10 +968,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         if (!Guid.TryParse(agent.PersistentSessionId, out var sessionId))
             return null;
 
-        var query = _db.AgentSessions.Where(s => s.Id == sessionId);
-        if (statuses is not null)
-            query = query.Where(s => statuses.Contains(s.Status));
-        return await query.FirstOrDefaultAsync(ct);
+        return await _store.FindSessionAsync(sessionId, statuses, ct);
     }
 
     private static string Describe(TimeSpan delay) =>

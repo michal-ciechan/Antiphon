@@ -719,8 +719,9 @@ public sealed partial class AgentTaskDispatcher
         var waiterKeys = new Dictionary<string, string>(StringComparer.Ordinal);
         var desktopMemoryPass = new DesktopLaunchMemoryAdmission.Pass();
 
+        // CARD-2121: demote only an inspection-gate row with no retained result; every other row stays on CreatedAt then Id.
         foreach (var task in ready is null
-                     ? queued.OrderBy(t => _siblingInspections?.Attempted(t.Id) == true)
+                     ? queued.OrderBy(DemoteResultlessInspection).ThenBy(t => t.CreatedAt).ThenBy(t => t.Id)
                      : queued.AsEnumerable())
         {
             ct.ThrowIfCancellationRequested();
@@ -1532,6 +1533,19 @@ public sealed partial class AgentTaskDispatcher
             return false;
         }
     }
+
+    /// <summary>
+    /// CARD-2121. True only for an inspection-gate row with no retained result, so that row sorts
+    /// last. A cached result, and every row that is not the gate, stays on CreatedAt then Id.
+    /// </summary>
+    private bool DemoteResultlessInspection(AgentTask task) =>
+        _siblingInspections is not null
+        && task.Workspace == WorkspaceMode.Worktree
+        && task.CardId is not null
+        && task.WorktreePath is null
+        && task.RepairSourceTaskId is null
+        && task.SourceLandingOperationId is null
+        && !_siblingInspections.HasRetainedResult(task.Id);
 
     /// <summary>
     /// CARD-0633 D-5 gates (a)-(c) for a runner-bound task, in that order. Null means claim as
@@ -4091,7 +4105,10 @@ public sealed partial class AgentTaskDispatcher
     /// about: it was declared, defaulted to 60, and read NOWHERE, so a task that got its brief and
     /// then ran forever had no deadline at all. 240 rather than the shipped 60 because 5 of 247
     /// successful tasks (2.0%) ran past 60 minutes and the longest ran 2 732 — enabling the old
-    /// default would have killed real work on day one.</item>
+    /// default would have killed real work on day one. A Review round 2 or 3 with a prior Found or
+    /// Clean verdict uses <c>RolePolicyEntry.ShortTimeoutMinutes</c> (60, source <c>shortReview</c>)
+    /// instead, and only when create passed no ceiling. The 240 role value stays the full-review
+    /// ceiling.</item>
     /// <item><b>The phase-aware deadline</b> — 20 minutes waiting on the model, 90 running a local
     /// tool, and only while the session is MID-TURN. A tightening of the ceiling, not a
     /// replacement.</item>
@@ -6635,7 +6652,7 @@ public sealed partial class AgentTaskDispatcher
                 return await FinishParallelHoldAsync(claimed, ct);
             claimed.Status = AgentTaskStatus.Dispatched;
             claimed.DispatchedAt = now;
-            CeilingHoldFacts.Resolve(claimed, _settings);
+            await ResolveCeilingAsync(claimed, ct);
             claimed.ConcurrencyToken = Guid.NewGuid();
             ArmFirstCheck(claimed, now);
 
@@ -7123,7 +7140,7 @@ public sealed partial class AgentTaskDispatcher
 
         task.AgentSessionId = session.Id;
         task.DispatchedAt = now;
-        CeilingHoldFacts.Resolve(task, _settings);
+        await ResolveCeilingAsync(task, ct);
         task.BootWedgeRelaunchCount++;
         task.ConcurrencyToken = Guid.NewGuid();
         agent.PersistentSessionId = session.Id.ToString("D");
@@ -8061,14 +8078,14 @@ public sealed partial class AgentTaskDispatcher
     /// <summary>
     /// CARD-1471: a failed dispatch save names what broke (constraint or table and SQLSTATE) in
     /// the persisted reason. Provider detail, statement parameters and connection strings are
-    /// never copied; <see cref="AgentService.DescribeDbFailure"/> reads only the error identity.
+    /// never copied; <see cref="TranscriptBindingIncidentStore.DescribeDbFailure"/> reads only the error identity.
     /// </summary>
     private static string DispatchFailureDetail(Exception ex)
     {
         if (AdmissionPostgresFailure(ex) is { } postgres)
         {
             var update = new DbUpdateException("Database rejected dispatcher work.", postgres);
-            return $"{AgentService.DescribeDbFailure(update)} (SQLSTATE {postgres.SqlState})";
+            return $"{TranscriptBindingIncidentStore.DescribeDbFailure(update)} (SQLSTATE {postgres.SqlState})";
         }
         return IsAdmissionStorageFailure(ex) ? $"Storage operation failed ({ex.GetBaseException().GetType().Name})" : ex.Message;
     }
@@ -9215,7 +9232,7 @@ public sealed partial class AgentTaskDispatcher
             return await FinishParallelReuseAsync(claimed, ct);
         claimed.Status = AgentTaskStatus.Dispatched;
         claimed.DispatchedAt = now;
-            CeilingHoldFacts.Resolve(claimed, _settings);
+            await ResolveCeilingAsync(claimed, ct);
         claimed.ConcurrencyToken = Guid.NewGuid();
         ArmFirstCheck(claimed, now);
 
@@ -9474,7 +9491,7 @@ public sealed partial class AgentTaskDispatcher
         }
         claimed.Status = AgentTaskStatus.Dispatched;
         claimed.DispatchedAt = now;
-            CeilingHoldFacts.Resolve(claimed, _settings);
+            await ResolveCeilingAsync(claimed, ct);
         claimed.ConcurrencyToken = Guid.NewGuid();
         ArmFirstCheck(claimed, now);
 

@@ -1,4 +1,5 @@
 import { apiGet, apiPost } from './client'
+import { HEADER_IDENTITY_GATEWAY, rememberGatewayMode } from './gatewaySession'
 
 /**
  * GitHub #113: BYOA (bring your own agent). Personal keys, the scope catalogue, the auth mode, a run's BYOA activity
@@ -167,8 +168,11 @@ export function listByoaScopes(): Promise<ByoaScopeDto[]> {
   return apiGet<ByoaScopeDto[]>('/byoa/scopes')
 }
 
-export function getByoaAuthMode(): Promise<ByoaAuthModeDto> {
-  return apiGet<ByoaAuthModeDto>('/byoa/auth')
+export async function getByoaAuthMode(): Promise<ByoaAuthModeDto> {
+  const auth = await apiGet<ByoaAuthModeDto>('/byoa/auth')
+  // GitHub #208: header-identity, or a forwarded access token (set-ups A–C), means the browser is behind the gateway.
+  if (auth.mode === HEADER_IDENTITY_GATEWAY || auth.forwardedAccessToken) rememberGatewayMode(HEADER_IDENTITY_GATEWAY)
+  return auth
 }
 
 export function createByoaGatewayCredential(access: 'read' | 'change'): Promise<ByoaGatewayCredentialDto> {

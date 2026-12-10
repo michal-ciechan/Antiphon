@@ -71,17 +71,17 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/AgedQueueRowExpiry.cs` | done: dc80ef9fd6 (bottom z14) |
 | `server/Application/Services/AgentBundleAttachments.cs` | done: d0f39db2fd (bottom z15) |
 | `server/Application/Services/AgentChannelService.cs` | done: ae32ffce6c (bottom z14) |
-| `server/Application/Services/AgentControlService.cs` | open |
+| `server/Application/Services/AgentControlService.cs` | done: 3ce3a904ba (grok g02) |
 | `server/Application/Services/AgentFilesService.cs` | done: 91d1fa2a39 (bottom z18) |
 | `server/Application/Services/AgentPinSnapshotLoader.cs` | done: f7358e1706 (bottom z14) |
 | `server/Application/Services/AgentReviewCheckpointService.cs` | done: af87f50c23 (bottom z17) |
-| `server/Application/Services/AgentService.cs` | open |
+| `server/Application/Services/AgentService.cs` | done: 4ac8e778df (grok g03) |
 | `server/Application/Services/AgentSessionLaunchComposer.cs` | done: 49cc830551 (bottom z18) |
 | `server/Application/Services/AgentSessionLaunchQueue.cs` | done: c22b847c01 (bottom z18) |
 | `server/Application/Services/AgentSessionRuntime.cs` | open |
 | `server/Application/Services/AgentSessionRuntime.ReceiptReadiness.cs` | open |
 | `server/Application/Services/AgentSessionService.cs` | open |
-| `server/Application/Services/AgentSupervisorService.cs` | open |
+| `server/Application/Services/AgentSupervisorService.cs` | done: 1d61b46b0c (grok g01) |
 | `server/Application/Services/AgentTaskCardBinder.cs` | done: 1fdefe5edb (bottom z14) |
 | `server/Application/Services/AgentTaskCheckService.cs` | done: e5c945d049 (bottom z15) |
 | `server/Application/Services/AgentTaskDispatcher.Admission.cs` | open |

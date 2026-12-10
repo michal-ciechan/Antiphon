@@ -124,7 +124,9 @@ public class DiagnosticsBundleServiceTests
         AppDbContext db, FakeRunner runner, LogDirs logs)
     {
         var agents = new AgentService(
-            db,
+            new AgentStore(db),
+            new EfUnitOfWork(db),
+            new HerdrLaneStore(db),
             new CardWorkflowRunFactory(TimeProvider.System),
             new MockEventBus(),
             TimeProvider.System,

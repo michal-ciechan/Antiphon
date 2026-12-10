@@ -2474,7 +2474,9 @@ public class AgentTaskPoolTests
         new(TestDbFixture.CreateDbContextOptions(connectionString));
 
     private static AgentService CreateAgentService(AppDbContext db) => new(
-        db,
+        new AgentStore(db),
+        new EfUnitOfWork(db),
+        new HerdrLaneStore(db),
         new CardWorkflowRunFactory(TimeProvider.System),
         new MockEventBus(),
         TimeProvider.System,

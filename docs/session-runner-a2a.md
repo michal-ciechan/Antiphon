@@ -33,11 +33,12 @@ job object, access guard) are also in [docker-stack.md](docker-stack.md#standalo
 - **Failures** are `failed` with the reason: Grok's `error` line, a stop reason other than `end_turn` (`Grok stopped the
   turn: max_turn_requests.`), a non-zero exit, no `end` line, or the timeout; the stderr tail is bounded to 1,000 characters
   for the caller (4 KB in the runner log).
-- **Grok sign-in.** Before each turn the runner checks that the Grok home holds `auth.json` (presence only, through
-  `GrokAuthProbe`; the file is never opened). Missing, or Grok saying `Not signed in` / `Token expired ... grok login`, the
-  task fails with: "Grok is not signed in on this runner. Run `grok login` as the runner's user (or
-  `grok login --device-auth` without a browser), then send the message again." Headless Grok would otherwise start its
-  interactive sign-in and wait.
+- **Grok sign-in.** Before each turn `GrokAuthProbe` reads `expires_at` in the Grok home's `auth.json` (grok 1.0.67 has
+  no auth-status command). Missing, or every `expires_at` in the past, the task fails before grok starts. A file with no
+  `expires_at` stays a presence check. A signed-in answer is cached for five minutes. Grok saying `Not signed in` /
+  `Token expired ... grok login` drops that cache and the task fails with: "Grok is not signed in on this runner. Run
+  `grok login` as the runner's user (or `grok login --device-auth` without a browser), then send the message again."
+  Headless Grok would otherwise start its interactive sign-in and wait. See [Troubleshooting](#troubleshooting).
 - **Cancel and timeout.** `CancelTask` kills the turn's process tree (a kill-on-close Windows Job Object, as for Codex);
   `TurnTimeoutMinutes` kills and fails it. A second turn in a busy context, or over `MaxConcurrentTurns` (shared by both
   agents), is `rejected`.
@@ -159,3 +160,28 @@ Console.WriteLine((await agent.RunAsync("Summarise the README in two lines.", se
 - Grok's streaming-json shapes come from grok 1.0.67's built-in headless documentation; the tests use a fake grok process,
   and no live Grok turn was run when this was built.
 - Grok sessions are stored per working directory, so a context keeps its `antiphon.cwd` for life.
+
+## Troubleshooting
+
+The task fails at once with the `grok login` message and grok never starts when the probe says signed out. grok 1.0.67
+(`grok --help`, `grok help`, `grok agent --help`, `grok login --help`) has no `auth`, `whoami` or `status` subcommand, and
+`grok login` itself starts a sign-in, so the probe does not run it. It reads `GROK_HOME/auth.json` (or
+`SessionRunner:A2A:GrokHome`, else `~/.grok`) and interprets only `expires_at` (ISO-8601, including the nine-digit fraction
+grok writes). No other field is logged or returned.
+
+| What the file shows | Probe | What the turn does |
+|---|---|---|
+| No `auth.json` | signed out | Fails before grok starts |
+| Every `expires_at` at or before now | signed out (`expired`) | Fails before grok starts |
+| Any `expires_at` still in the future | signed in, cached for 5 minutes | Runs grok |
+| File present, no `expires_at`, or not JSON | signed in (presence, same as phone-home) | Runs grok |
+| Home missing or the file unreadable | cannot tell | Runs grok; a probe must not block a launch it could not judge |
+
+A signed-in answer is not re-read for five minutes, so a logout in that window is still treated as signed in. When a turn
+then fails because grok said `Not signed in`, `Not logged in`, `No cached credentials` or `grok login`, the runner drops
+the cache and answers with the same message. The next turn reads the file again and, once it is missing or expired, fails
+before starting grok.
+
+To sign in again, as the same Windows user and with the same `GROK_HOME` the runner uses: `grok login`, or
+`grok login --device-code` where there is no browser (`--device-code` is the alias of `--device-auth`). Then send the
+message again. Do not copy `auth.json` from another machine.

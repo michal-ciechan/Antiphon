@@ -218,6 +218,9 @@ public class RemoteExecutableLaunchTests
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();
         services.AddScoped<CardWorkflowRunFactory>();
+        services.TryAddScoped<IAgentStore, AgentStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
         services.AddScoped<AgentService>();
         if (verifyExecutablesOnServer is bool verify)
         {
@@ -236,6 +239,17 @@ public class RemoteExecutableLaunchTests
         if (runnerDirectory is not null)
             services.AddSingleton(runnerDirectory);
 
+        // CARD-1729 Phase 9: AgentControlService reads and writes through its store on the caller's context.
+        services.TryAddScoped<IAgentControlStore, AgentControlStore>();
+        services.TryAddScoped<IStandingSpecialistSeatPolicyStore, StandingSpecialistSeatPolicyStore>();
+        services.TryAddScoped<IStandingSessionOwnershipStore, StandingSessionOwnershipStore>();
+        services.TryAddScoped<IStandingContinuityStore, StandingContinuityStore>();
+        services.TryAddScoped<ICapacityRecoveryStore, CapacityRecoveryStore>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
+        services.TryAddScoped<IHerdrSupervisionStateStore, HerdrSupervisionStateStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
+        services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddScoped<AgentControlService>();
         services.AddSingleton<Antiphon.Server.Application.Interfaces.IDirectoryWriter>(
             new Antiphon.Server.Infrastructure.FileSystem.FileSystemDirectoryWriter(new System.IO.Abstractions.FileSystem()));

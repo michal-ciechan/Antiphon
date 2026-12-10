@@ -263,6 +263,17 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
                 cursor: sp.GetRequiredService<ChannelOutboundWorkCursor>());
         });
         services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
+        // CARD-1729 Phase 9: the supervisor reads and writes through its store on the caller's context.
+        services.TryAddScoped<IAgentSupervisorStore, AgentSupervisorStore>();
+        services.TryAddScoped<IStandingSpecialistSeatPolicyStore, StandingSpecialistSeatPolicyStore>();
+        services.TryAddScoped<IStandingContinuityStore, StandingContinuityStore>();
+        services.TryAddScoped<ICapacityRecoveryStore, CapacityRecoveryStore>();
+        services.TryAddScoped<IStandingBootAttentionStore, StandingBootAttentionStore>();
+        services.TryAddScoped<IBootReplyStore, BootReplyStore>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
+        services.TryAddScoped<IHerdrSupervisionStateStore, HerdrSupervisionStateStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
         services.AddScoped<AgentSupervisorService>();
         services.TryAddScoped<IAgentIncidentRecorder>(sp => sp.GetRequiredService<AgentSupervisorService>());
         services.TryAddScoped<ITranscriptBindingIncidentStore, TranscriptBindingIncidentStore>();
@@ -281,7 +292,21 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddScoped<ICompactionRecoveryRuntime, CompactionRecoveryRuntime>();
         services.AddScoped<IAlertService, AlertService>();
         services.AddScoped<IAlertRouter, NullAlertRouter>();
+        // CARD-1729 Phase 9: AgentControlService reads and writes through its store on the caller's context.
+        services.TryAddScoped<IAgentControlStore, AgentControlStore>();
+        services.TryAddScoped<IStandingSpecialistSeatPolicyStore, StandingSpecialistSeatPolicyStore>();
+        services.TryAddScoped<IStandingSessionOwnershipStore, StandingSessionOwnershipStore>();
+        services.TryAddScoped<IStandingContinuityStore, StandingContinuityStore>();
+        services.TryAddScoped<ICapacityRecoveryStore, CapacityRecoveryStore>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
+        services.TryAddScoped<IHerdrSupervisionStateStore, HerdrSupervisionStateStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
+        services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddScoped<AgentControlService>();
+        services.TryAddScoped<IAgentStore, AgentStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
         services.AddScoped<AgentService>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();

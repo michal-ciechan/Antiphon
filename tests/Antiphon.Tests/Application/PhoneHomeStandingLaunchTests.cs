@@ -751,7 +751,7 @@ public class PhoneHomeStandingLaunchTests
         {
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
             var service = new AgentService(
-                db, new CardWorkflowRunFactory(TimeProvider.System), new MockEventBus(),
+                new AgentStore(db), new EfUnitOfWork(db), new HerdrLaneStore(db), new CardWorkflowRunFactory(TimeProvider.System), new MockEventBus(),
                 TimeProvider.System, new StubDirectoryWriter(),
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<AgentService>.Instance,
                 phoneHome: PoolPolicy());

@@ -116,7 +116,7 @@ public class HerdrLabelFollowConcurrencyTests
         // The actual manual writer must acquire the same owner-before-seat pair. A managed
         // alternate's permitted backend is PtyHost; this edit corrects the seeded old backend.
         var agent = await observed.Agents.SingleAsync(a => a.Id == f.AgentId);
-        var manual = new AgentService(observed, new CardWorkflowRunFactory(TimeProvider.System), new MockEventBus(),
+        var manual = new AgentService(new AgentStore(observed), new EfUnitOfWork(observed), new HerdrLaneStore(observed), new CardWorkflowRunFactory(TimeProvider.System), new MockEventBus(),
             TimeProvider.System, new NoDirectories(), NullLogger<AgentService>.Instance);
         await manual.UpdateAsync(f.AgentId, new(agent.Name, agent.WorkingDirectory, agent.Details, null, agent.AssignmentPolicy,
             SessionBackend: SessionBackend.PtyHost, HerdrTabLabel: "Manual"), CancellationToken.None);
@@ -130,7 +130,7 @@ public class HerdrLabelFollowConcurrencyTests
         { if (command.CommandText.Contains("FOR UPDATE", StringComparison.Ordinal)) Ids.Add((Guid)command.Parameters[0].Value!); return ValueTask.FromResult(result); }
     }
     private sealed class NoDirectories : Antiphon.Server.Application.Interfaces.IDirectoryWriter { public void CreateDirectory(string path) { } }
-    private static AgentService Manual(AppDbContext db) => new(db, new CardWorkflowRunFactory(TimeProvider.System), new MockEventBus(),
+    private static AgentService Manual(AppDbContext db) => new(new AgentStore(db), new EfUnitOfWork(db), new HerdrLaneStore(db), new CardWorkflowRunFactory(TimeProvider.System), new MockEventBus(),
         TimeProvider.System, new NoDirectories(), NullLogger<AgentService>.Instance);
     private static async Task AssertBlockedAsync(HerdrLabelFollowDbFixture f, AppDbContext waiting, AppDbContext holding)
     {

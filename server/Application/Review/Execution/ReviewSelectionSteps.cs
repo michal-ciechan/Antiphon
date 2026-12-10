@@ -83,6 +83,12 @@ public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs
     /// the context plan placed them; the <c>api</c> reviewers' tool loop turns on per call from it. Null when no plan ran.
     /// </summary>
     public ReviewPackCoverage? Coverage { get; init; }
+
+    /// <summary>
+    /// GitHub #222: the dependency-graph section in the shared prefix (resolved versions, shared ranges, diamond splits), which the
+    /// verifier reads again. Null when the pull request changes no dependency manifest.
+    /// </summary>
+    public string? DependencyGraph { get; init; }
 }
 
 /// <summary>Check selection, grouping and context packs (design 4.4 to 4.6).</summary>
@@ -410,6 +416,14 @@ public static class ReviewSelectionSteps
         var shippedSection = ReviewShippedChanges.Section(shipped, walk.Policy.DiffWindowChars);
         spans.Add(new("shipped-diff", prefix.Length, shippedSection.Length));
         prefix += shippedSection;
+        // GitHub #222: resolved versions, shared ranges and diamond splits. Empty unless a dependency manifest changed, so other
+        // packs stay byte-identical. A failure here is a warning: the review still runs on the diff.
+        var dependency = groups.Count == 0 ? DependencyGraphReport.Empty : await DependencySectionAsync(walk, ct);
+        if (dependency.Section.Length > 0)
+        {
+            spans.Add(new("dependency-graph", prefix.Length, dependency.Section.Length));
+            prefix += dependency.Section;
+        }
         // GitHub #80: what the analyzers already reported, so reviewers do not repeat it.
         var sarif = ReviewSarif.PackSection(ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewSarif.Step))?.Findings ?? []);
         spans.Add(new("analyzer-output", prefix.Length, sarif.Length));
@@ -492,6 +506,7 @@ public static class ReviewSelectionSteps
             summary += $"\nPack coverage: {(coverage.Sufficient ? "sufficient" : "insufficient")}: {coverage.Reason}";
         summary += $"\nPack mode: {mode}";
         summary += ReviewShippedChanges.Notes(shipped);
+        summary += dependency.Notes;
         if (instructions.Hash is { } instructionsHash)
             summary += $"\nReviewer instructions {instructionsHash[..12]} ({string.Join(" + ", instructions.Layers)})";
         // GitHub #176: what the layers' anchored prompt patches did; a conflict flags the run (its stamp and this summary).
@@ -513,6 +528,7 @@ public static class ReviewSelectionSteps
             PromptConflicts = promptConflicts,
             ContextPlanTokens = planPack is null ? null : planPack.Shared.Length / 4,
             Coverage = coverage,
+            DependencyGraph = dependency.Section.Length == 0 ? null : dependency.Section,
         });
     }
 
@@ -658,6 +674,29 @@ public static class ReviewSelectionSteps
         if (diff.Length > room)
             diff = diff[..(room - truncation.Length)] + truncation;
         return ranked with { Text = context + diff + "\n\n" };
+    }
+
+    /// <summary>GitHub #222: the whole pull request's dependency graph, or empty when the host reads no files. Failures are warnings.</summary>
+    private static async Task<DependencyGraphReport> DependencySectionAsync(ReviewWalk walk, CancellationToken ct)
+    {
+        if (!walk.Host.Capabilities.CanReadFiles)
+            return DependencyGraphReport.Empty;
+        try
+        {
+            var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, walk.WholeRange, ct);
+            var restore = walk.Services.GetService<IDependencyGraphRestore>() ?? NuGetSandboxRestore.Shared;
+            return await ReviewDependencyGraph.CollectAsync(walk.Host, walk.Binding.Target, walk.WholeRange, files, restore, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // A bad manifest or a restore that throws must not fail the review. The diff is still reviewed.
+            walk.Warnings.Add("Dependency graph: " + ex.Message);
+            return DependencyGraphReport.Empty;
+        }
     }
 
     /// <summary>GitHub #95: the repo's ShippedSources bumps in the whole PR, resolved to their source ranges; none when not configured.</summary>

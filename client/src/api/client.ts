@@ -1,4 +1,13 @@
 import { pushConsoleEntry } from '../shared/consoleRing'
+import {
+  GATEWAY_SESSION_EXPIRED_MESSAGE,
+  currentPageUrl,
+  followBrowserUrl,
+  gatewaySessionExpired,
+  noteGatewaySessionStillValid,
+  recoverExpiredGatewaySession,
+  resetGatewaySessionForTests,
+} from './gatewaySession'
 
 const BASE_URL = '/api'
 const CLIENT_SHA_HEADER = 'X-Antiphon-Client-Sha'
@@ -18,6 +27,9 @@ export class ApiError extends Error {
 }
 
 export function getApiErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError && error.status === 401 && gatewaySessionExpired()) {
+    return GATEWAY_SESSION_EXPIRED_MESSAGE
+  }
   if (error instanceof ApiError) {
     const body = error.body
     if (body && typeof body === 'object') {
@@ -98,25 +110,35 @@ let signInRedirectStarted = false
 /**
  * With sign-in on (`Review:Auth:Mode` GitHub) and no session, every `/api` call answers 401
  * `{ error: 'sign_in_required' }`: send the browser to sign in, once, and back to this page.
- * Returns true when it did.
+ * GitHub #223: any other 401, once this tab has learned it is behind a header-identity gateway,
+ * reloads the current page once so that gateway can sign the browser in again.
+ * Returns true when it handled the 401.
  */
 export async function redirectToSignInIfRequired(
   response: Response,
-  navigate: (url: string) => void = (url) => window.location.assign(url),
+  navigate: (url: string) => void = followBrowserUrl,
 ): Promise<boolean> {
   if (response.status !== 401) return false
   let body: unknown
   try {
     body = await response.clone().json()
   } catch {
-    return false
+    body = undefined
   }
-  if (!body || typeof body !== 'object' || (body as { error?: unknown }).error !== 'sign_in_required') return false
-  if (!signInRedirectStarted) {
-    signInRedirectStarted = true
-    navigate(signInUrl(`${window.location.pathname}${window.location.search}${window.location.hash}`))
+  if (body && typeof body === 'object' && (body as { error?: unknown }).error === 'sign_in_required') {
+    if (!signInRedirectStarted) {
+      signInRedirectStarted = true
+      navigate(signInUrl(currentPageUrl()))
+    }
+    return true
   }
-  return true
+  return recoverExpiredGatewaySession(navigate)
+}
+
+/** Test seam: the sign-in redirect flag and the gateway-session memory. */
+export function resetApiClientForTests(): void {
+  signInRedirectStarted = false
+  resetGatewaySessionForTests()
 }
 
 async function apiFetch(path: string, init: RequestInit): Promise<Response> {
@@ -126,6 +148,7 @@ async function apiFetch(path: string, init: RequestInit): Promise<Response> {
     headers: withClientSha(init.headers),
   })
   await redirectToSignInIfRequired(response)
+  if (response.ok) noteGatewaySessionStillValid()
   if (!response.ok) {
     pushConsoleEntry({
       level: 'fetch',

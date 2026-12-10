@@ -690,7 +690,21 @@ public class AgentAttachHerdrTests
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();
         services.AddScoped<CardWorkflowRunFactory>();
+        services.TryAddScoped<IAgentStore, AgentStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
         services.AddScoped<AgentService>();
+        // CARD-1729 Phase 9: AgentControlService reads and writes through its store on the caller's context.
+        services.TryAddScoped<IAgentControlStore, AgentControlStore>();
+        services.TryAddScoped<IStandingSpecialistSeatPolicyStore, StandingSpecialistSeatPolicyStore>();
+        services.TryAddScoped<IStandingSessionOwnershipStore, StandingSessionOwnershipStore>();
+        services.TryAddScoped<IStandingContinuityStore, StandingContinuityStore>();
+        services.TryAddScoped<ICapacityRecoveryStore, CapacityRecoveryStore>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
+        services.TryAddScoped<IHerdrSupervisionStateStore, HerdrSupervisionStateStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
+        services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddScoped<AgentControlService>();
         services.AddScoped<IAlertStore, AlertStore>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
@@ -723,6 +737,17 @@ public class AgentAttachHerdrTests
             sp.GetRequiredService<AgentSessionLaunchQueue>(),
             sp.GetRequiredService<IEventBus>(),
             attachContext: sp.GetRequiredService<HerdrLaunchContextResolver>()));
+        // CARD-1729 Phase 9: the supervisor reads and writes through its store on the caller's context.
+        services.TryAddScoped<IAgentSupervisorStore, AgentSupervisorStore>();
+        services.TryAddScoped<IStandingSpecialistSeatPolicyStore, StandingSpecialistSeatPolicyStore>();
+        services.TryAddScoped<IStandingContinuityStore, StandingContinuityStore>();
+        services.TryAddScoped<ICapacityRecoveryStore, CapacityRecoveryStore>();
+        services.TryAddScoped<IStandingBootAttentionStore, StandingBootAttentionStore>();
+        services.TryAddScoped<IBootReplyStore, BootReplyStore>();
+        services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
+        services.TryAddScoped<IHerdrSupervisionStateStore, HerdrSupervisionStateStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
         services.AddScoped<AgentSupervisorService>();
         // CARD-0664 A8: admission is live in this harness; CleanupAsync removes its temp-root rows.
         services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();

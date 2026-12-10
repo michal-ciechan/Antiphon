@@ -851,6 +851,10 @@ Release notes name the commits since the prior published tag, card references wh
 test counts, profile and exclusions, evidence identities and the previous release. The first
 release says there is no earlier release.
 
+## RC admission counters (CARD-1891)
+
+Historical carry admission is inert. A sealed TRX is eligible only when `total`, `executed` and `passed` equal the case count, and when `failed`, `error`, `timeout`, `aborted`, `notExecuted`, `inconclusive`, `passedButRunAborted` and `disconnected` are each the text `0`. A missing attribute is not zero. The reason is `admission-trx-counters`. Each result outcome must still be `Passed`. A planner pass label is not admission evidence.
+
 ## Tag and promotion backing (CARD-1820 S5, decision D-5)
 
 A human tag or promotion is backed only by an answer from `Antiphon.Nightly.RcTagBacking.Test` over an admission envelope chain (`antiphon-rc-tag-chain-v1`):

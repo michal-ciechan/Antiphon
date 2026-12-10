@@ -142,8 +142,132 @@ public class ReviewCrossCheckDedupeTests
             .Kept.Count.ShouldBe(2, "different defects");
     }
 
+    /// <summary>
+    /// GitHub #224: two checks on one defect inside one method (one diff hunk, more than three lines apart) fold into the
+    /// major finding. The same distance with titles that share few words stays two findings. -1 still turns the pass off.
+    /// </summary>
+    [Test]
+    public void Same_hunk_beyond_the_three_line_window_merges_and_unrelated_titles_do_not()
+    {
+        const string hunk = "@@ -20,4 +20,18 @@ void ExecuteAsync(CancellationToken ct)\n+        while (await timer.WaitForNextTickAsync(ct))";
+        const string majorTitle = "An exception outside the per-cache try ends the hosted monitor";
+        const string minorTitle = "Per-cache cleanup outside the try ends the hosted monitor";
+        var major = Candidate("SEED-0004", ReviewSeverity.Major, 0.9, 22, majorTitle, hunk: hunk);
+        var minor = Candidate("SEED-0002", ReviewSeverity.Minor, 0.8, 29, minorTitle, hunk: hunk);
+
+        var (kept, merged) = ReviewCrossCheckDedupe.Merge([minor, major], window: 3, minOverlap: 0.5);
+        var one = kept.ShouldHaveSingleItem();
+        one.Check.ShouldBe("SEED-0004");
+        one.Severity.ShouldBe(ReviewSeverity.Major);
+        one.AlsoChecks.ShouldBe(["SEED-0002"]);
+        one.Body.ShouldEndWith("_Also raised by: SEED-0002._");
+        merged.ShouldHaveSingleItem().Reason.ShouldContain("merged into SEED-0004");
+        Math.Abs(major.Line - minor.Line).ShouldBeGreaterThan(3);
+
+        ReviewCrossCheckDedupe.Merge([
+            major with { Title = "Rename the local counter" },
+            minor with { Title = "The lock is released before the flush completes" }], 3, 0.5)
+            .Kept.Count.ShouldBe(2, "same hunk and the same distance, but the titles share few words");
+        ReviewCrossCheckDedupe.Merge([major, minor], -1, 0.5, wideWindow: 80, highOverlap: 0.6)
+            .Kept.Count.ShouldBe(2, "-1 turns the hunk rule off too");
+    }
+
+    /// <summary>GitHub #224: a high title overlap merges across a method-sized window even when the hunks differ.</summary>
+    [Test]
+    public void A_high_title_overlap_uses_the_wide_window_and_a_low_one_does_not()
+    {
+        const string title = "An exception outside the per-cache try ends the hosted monitor";
+        var head = Candidate("SEED-0004", ReviewSeverity.Major, 0.9, 25, title, hunk: "@@ -20,8 +20,12 @@ void Run()\n+        while (true)");
+        var tail = Candidate("SEED-0002", ReviewSeverity.Minor, 0.8, 52, title, hunk: "@@ -40,8 +48,12 @@ void Run()\n+            metrics.Clear(caches);");
+
+        ReviewCrossCheckDedupe.Merge([head, tail], 3, 0.5).Kept.Count.ShouldBe(2, "different hunks and outside the 3-line window");
+        var (kept, merged) = ReviewCrossCheckDedupe.Merge([head, tail], 3, 0.5, wideWindow: 80, highOverlap: 0.6);
+        kept.ShouldHaveSingleItem().Severity.ShouldBe(ReviewSeverity.Major);
+        merged.ShouldHaveSingleItem().Reason.ShouldContain("merged into SEED-0004");
+
+        ReviewCrossCheckDedupe.Merge([
+            head with { Title = "Rename the local counter" },
+            tail with { Title = "The lock is released before the flush completes" }], 3, 0.5, wideWindow: 80, highOverlap: 0.6)
+            .Kept.Count.ShouldBe(2, "the wide window still requires a high title overlap");
+    }
+
+    /// <summary>GitHub #224: a check-less finding and a checked one from another group merge under the same wide rule.</summary>
+    [Test]
+    public void A_check_less_finding_merges_with_a_checked_one_from_another_group()
+    {
+        const string title = "Pane state is never dropped so a reopened pane reuses stale outage state";
+        var check = Candidate("SEED-0001", ReviewSeverity.Major, 0.9, 92, title, group: "correctness");
+        var checkLess = Candidate("none", ReviewSeverity.Minor, 0.8, 114, "Pane state is never dropped so a reopened pane gets no log", group: "reliability");
+
+        var (kept, merged) = ReviewCrossCheckDedupe.Merge([checkLess, check], 3, 0.5, wideWindow: 80, highOverlap: 0.6);
+        var one = kept.ShouldHaveSingleItem();
+        one.Check.ShouldBe("SEED-0001");
+        one.Severity.ShouldBe(ReviewSeverity.Major);
+        one.Body.ShouldEndWith("_Also raised by: reliability (no check)._");
+        merged.ShouldHaveSingleItem().Reason.ShouldContain("merged into SEED-0001");
+    }
+
+    /// <summary>GitHub #224: a semantic answer folds a same-file pair the title rule left apart, keeping the higher severity.</summary>
+    [Test]
+    public void A_semantic_same_answer_folds_titles_that_share_few_words()
+    {
+        var minor = Candidate("SEED-0001", ReviewSeverity.Minor, 0.8, 22, "Rename the local counter", cid: "C1");
+        var major = Candidate("SEED-0004", ReviewSeverity.Major, 0.9, 49, "A timer callback can observe a disposed cache", cid: "C2");
+        const string answer = """
+            @abf 1 decision-response/1.0
+            === response cross-check-semantic
+            === answer same_c1_c2
+            value: 0.90
+            confidence: 0.8
+            reason: same defect
+            === end
+            """;
+
+        var pairs = ReviewCrossCheckDedupe.UnmergedPairs([minor, major]);
+        ReviewCrossCheckDedupe.ReadSamePairs(answer, pairs).ShouldBe([("C1", "C2")]);
+        var (kept, merged) = ReviewCrossCheckDedupe.FoldSame([minor, major], [("C1", "C2")]);
+        var one = kept.ShouldHaveSingleItem();
+        one.Check.ShouldBe("SEED-0004");
+        one.Severity.ShouldBe(ReviewSeverity.Major);
+        one.AlsoChecks.ShouldBe(["SEED-0001"]);
+        one.Body.ShouldEndWith("_Also raised by: SEED-0001._");
+        merged.ShouldHaveSingleItem().Reason.ShouldContain("semantic similarity");
+        ReviewCrossCheckDedupe.ReadSamePairs("@abf 1 decision-response/1.0\n=== response cross-check-semantic\n=== end\n", pairs)
+            .ShouldBeEmpty();
+    }
+
+    /// <summary>GitHub #224: when the verifier names another candidate, that one is kept and takes the higher severity.</summary>
+    [Test]
+    public void A_verifier_duplicate_verdict_folds_into_the_named_candidate()
+    {
+        var minor = Candidate("SEED-0001", ReviewSeverity.Minor, 0.8, 92, "Pane state is never dropped", cid: "C1");
+        var major = Candidate("SEED-0004", ReviewSeverity.Major, 0.9, 25, "A timer callback can observe a disposed cache", cid: "C2");
+        var assessments = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal)
+        {
+            ["C1"] = new(0.9, 0.8, "The behaviour holds.", "Worth raising."),
+            ["C2"] = new(0.85, 0.4, "Same facts as C1.", "The finding duplicates C1, and Major is overstated."),
+        };
+
+        ReviewCrossCheckDedupe.NamedDuplicate(assessments["C2"].WorthReason).ShouldBe("C1");
+        ReviewCrossCheckDedupe.NamedDuplicate(assessments["C2"].FactsReason).ShouldBe("C1");
+        var (kept, merged) = ReviewCrossCheckDedupe.FoldVerifierDuplicates([minor, major], assessments);
+        var one = kept.ShouldHaveSingleItem();
+        one.Cid.ShouldBe("C1");
+        one.Check.ShouldBe("SEED-0001");
+        one.Severity.ShouldBe(ReviewSeverity.Major, "the folded finding was major");
+        one.AlsoChecks.ShouldBe(["SEED-0004"]);
+        one.Body.ShouldEndWith("_Also raised by: SEED-0004._");
+        merged.ShouldHaveSingleItem().Reason.ShouldBe(
+            "merged into SEED-0001 at src/Sync.cs:92 (same file, 67 lines apart, verifier: duplicate of C2)");
+
+        ReviewCrossCheckDedupe.FoldVerifierDuplicates([minor, major], new Dictionary<string, ReviewVerification>
+        {
+            ["C2"] = new(0.85, 0.4, "Different defect.", "Worth raising on its own."),
+        }).Kept.Count.ShouldBe(2);
+    }
+
     private static FindingCandidate Candidate(string check, ReviewSeverity severity, double confidence, int line, string title, string[]? flags = null,
-        string group = "group") =>
-        new("", group, check, severity, confidence, "src/Sync.cs", line, null, true, $"anchor {line}", title, $"Body from {check}.", null,
-            flags ?? [], null);
+        string group = "group", string? hunk = null, string cid = "") =>
+        new(cid, group, check, severity, confidence, "src/Sync.cs", line, null, true, $"anchor {line}", title, $"Body from {check}.", null,
+            flags ?? [], hunk);
 }

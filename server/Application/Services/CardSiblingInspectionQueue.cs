@@ -78,6 +78,9 @@ public sealed class CardSiblingInspectionQueue(IServiceScopeFactory scopes, Time
     /// <summary>CARD-1428 D-4: the retained result for this intent, not consumed by the read.</summary>
     public SiblingBaseGuard? Peek(CardSiblingInspectionIntent intent) => _results.Peek(intent);
 
+    /// <summary>CARD-2121: the non-consuming presence read. <see cref="Peek"/> still admits the row.</summary>
+    public bool HasRetainedResult(Guid taskId) => _results.HasRetainedResult(taskId);
+
     /// <summary>CARD-1428 D-4: the task's result is no longer reusable (claimed, left the queue, stale at claim, or a hold it caused).</summary>
     public void Invalidate(Guid taskId) => _results.Invalidate(taskId);
 

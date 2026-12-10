@@ -114,7 +114,7 @@ public class GrokA2AUnitTests
     }
 
     [Test]
-    public async Task Sign_in_check_reads_only_the_presence_of_auth_json_in_the_grok_home()
+    public async Task Sign_in_check_treats_a_file_without_expires_at_as_presence()
     {
         var home = Directory.CreateTempSubdirectory("antiphon-a2a-grok-home-");
         try
@@ -124,6 +124,87 @@ public class GrokA2AUnitTests
             await File.WriteAllTextAsync(Path.Combine(home.FullName, "auth.json"), "{}");
             (await check.IsSignedInAsync(CancellationToken.None)).ShouldBe(true);
             GrokAuthFileSignInCheck.Home(new RunnerA2ASettings { GrokHome = home.FullName }).ShouldBe(home.FullName);
+        }
+        finally { home.Delete(recursive: true); }
+    }
+
+    [Test]
+    public async Task An_expired_store_fails_the_turn_before_grok_starts_and_a_live_store_runs()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-09T12:00:00Z"));
+        var home = Directory.CreateTempSubdirectory("antiphon-a2a-grok-home-");
+        var launcher = new FakeTurnLauncher();
+        launcher.Script(GrokLines.Turn("ok"));
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(home.FullName, "auth.json"), Auth("2026-12-09T11:00:00.107571100Z"));
+            var expired = Check(home, clock);
+            var runner = new GrokTurnRunner(new RunnerA2ASettings { GrokHome = home.FullName }, launcher, expired, clock);
+            var refused = await runner.RunAsync(new("hi", home.FullName, "s", Resume: false), _ => ValueTask.CompletedTask,
+                CancellationToken.None);
+            refused.Error.ShouldBe(GrokTurnRunner.SignInRemedy);
+            launcher.Starts.ShouldBeEmpty();
+            (await expired.IsSignedInAsync(CancellationToken.None)).ShouldBe(false);
+
+            await File.WriteAllTextAsync(Path.Combine(home.FullName, "auth.json"), Auth("2026-12-09T13:00:00.107571100Z"));
+            var live = Check(home, clock);
+            var admitted = new GrokTurnRunner(new RunnerA2ASettings { GrokHome = home.FullName }, launcher, live, clock);
+            (await admitted.RunAsync(new("hi", home.FullName, "s", Resume: false), _ => ValueTask.CompletedTask,
+                CancellationToken.None)).Succeeded.ShouldBeTrue();
+            launcher.Starts.Count.ShouldBe(1);
+        }
+        finally { home.Delete(recursive: true); }
+    }
+
+    [Test]
+    public async Task A_signed_in_probe_is_cached_until_it_expires()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-09T12:00:00Z"));
+        var home = Directory.CreateTempSubdirectory("antiphon-a2a-grok-home-");
+        var auth = Path.Combine(home.FullName, "auth.json");
+        try
+        {
+            await File.WriteAllTextAsync(auth, Auth("2026-12-09T18:00:00Z"));
+            var check = Check(home, clock);
+            (await check.IsSignedInAsync(CancellationToken.None)).ShouldBe(true);
+
+            await File.WriteAllTextAsync(auth, Auth("2026-12-09T11:00:00Z"));
+            (await check.IsSignedInAsync(CancellationToken.None)).ShouldBe(true);
+
+            clock.Advance(GrokAuthProbe.DefaultSignedInCacheFor);
+            (await check.IsSignedInAsync(CancellationToken.None)).ShouldBe(false);
+        }
+        finally { home.Delete(recursive: true); }
+    }
+
+    [Test]
+    public async Task A_not_signed_in_turn_invalidates_the_probe_cache()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-09T12:00:00Z"));
+        var home = Directory.CreateTempSubdirectory("antiphon-a2a-grok-home-");
+        var auth = Path.Combine(home.FullName, "auth.json");
+        var launcher = new FakeTurnLauncher();
+        launcher.Script(new FakeTurn(
+            ["""{"type":"error","message":"Not signed in. To authenticate without a browser, run: grok login --device-code"}"""],
+            ExitCode: 1));
+        try
+        {
+            await File.WriteAllTextAsync(auth, Auth("2026-12-09T18:00:00Z"));
+            var check = Check(home, clock);
+            (await check.IsSignedInAsync(CancellationToken.None)).ShouldBe(true);
+            await File.WriteAllTextAsync(auth, Auth("2026-12-09T11:00:00Z"));
+
+            var runner = new GrokTurnRunner(new RunnerA2ASettings { GrokHome = home.FullName }, launcher, check, clock);
+            var failed = await runner.RunAsync(new("hi", home.FullName, "s", Resume: false), _ => ValueTask.CompletedTask,
+                CancellationToken.None);
+            failed.Error.ShouldBe(GrokTurnRunner.SignInRemedy);
+            launcher.Starts.Count.ShouldBe(1);
+
+            var again = await runner.RunAsync(new("hi", home.FullName, "s", Resume: false), _ => ValueTask.CompletedTask,
+                CancellationToken.None);
+            again.Error.ShouldBe(GrokTurnRunner.SignInRemedy);
+            launcher.Starts.Count.ShouldBe(1);
+            (await check.IsSignedInAsync(CancellationToken.None)).ShouldBe(false);
         }
         finally { home.Delete(recursive: true); }
     }
@@ -172,6 +253,13 @@ public class GrokA2AUnitTests
         (await unknown.RunAsync(new("hi", Path.GetTempPath(), "s", Resume: false), _ => ValueTask.CompletedTask,
             CancellationToken.None)).Succeeded.ShouldBeTrue();
     }
+
+    private static GrokAuthFileSignInCheck Check(DirectoryInfo home, FakeTimeProvider clock) =>
+        new(new RunnerA2ASettings { GrokHome = home.FullName }, NullLogger<GrokAuthProbe>.Instance, clock);
+
+    private static string Auth(string expiresAt) =>
+        "{\"https://auth.example/::00000000-0000-4000-8000-000000000001\":{\"key\":\"not-a-token\",\"expires_at\":\""
+        + expiresAt + "\"}}";
 
     private static string Summary(string kind, object rawInput) =>
         GrokStreamParser.Summarize((GrokStreamEvent.ToolCall)GrokStreamParser.Parse(GrokLines.ToolCall("c", "some_tool", kind, rawInput))!);

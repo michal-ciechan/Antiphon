@@ -20,6 +20,43 @@ internal static class TypedBodySpill
 {
     public const string PointerHeadline = "YOUR MESSAGE IS NOT IN THIS MESSAGE.";
 
+    /// <summary>
+    /// Claude Code collapses a bracketed paste above 800 UTF-16 units or above two newlines.
+    /// Two is the tall-terminal bound of <c>clamp(rows - 10, 0, 2)</c>. The server does not
+    /// read the live height (CARD-2133).
+    /// </summary>
+    internal static bool ClaudeChannelCollapses(string? marked)
+    {
+        var text = (marked ?? string.Empty).ReplaceLineEndings("\n");
+        if (text.Length > 800)
+            return true;
+        var newlines = 0;
+        foreach (var unit in text)
+        {
+            if (unit == '\n' && ++newlines > 2)
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool CarriesChannelMarker(string? body, string? channelMarker) =>
+        ChannelPromptCorrelation.OpeningMarker(channelMarker) is not null
+        || ChannelPromptCorrelation.OpeningMarker(body) is not null;
+
+    internal static string ClaudeChannelReference(Guid head) =>
+        $"[antiphon-channel:{head:N}] {PointerHeadline} Read {InboxRelativePath(head.ToString("D"))} in full before you do anything else.";
+
+    /// <summary>
+    /// A Claude channel paste that should have been spilled could not be. Callers type nothing.
+    /// </summary>
+    internal sealed class ClaudeChannelSpillRefusedException : Exception
+    {
+        public ClaudeChannelSpillRefusedException(string message, Exception? inner = null)
+            : base(message, inner)
+        {
+        }
+    }
+
     public readonly record struct Request(
         string Body,
         int CeilingBytes,

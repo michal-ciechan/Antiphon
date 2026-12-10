@@ -226,7 +226,11 @@ public sealed partial class SessionMessageQueueService
             return;
         row.RemoteSpillBody = staged.Spill.Body;
         row.RemoteSpillRelativePath = relative;
-        _remoteSpills.Ack(sessionId, staged);
+        // The one-line channel reference has to stay peekable: the flush witness reads the
+        // staged batch after turn end. A multi-line pointer still acks, so a leftover stage
+        // cannot be resent after the row releases its bytes.
+        if (!string.Equals(wire, TypedBodySpill.ClaudeChannelReference(row.Id), StringComparison.Ordinal))
+            _remoteSpills.Ack(sessionId, staged);
     }
 
     private static void HoldGeneratedSpillBytes(SessionQueuedMessage row, string source, string wire)
@@ -366,6 +370,72 @@ public sealed partial class SessionMessageQueueService
         !string.IsNullOrEmpty(body)
         && body.Contains(TypedBodySpill.InboxRelativePath(messageId.ToString("D")), StringComparison.Ordinal);
 
+    private async Task<(string? Cwd, string? RunnerCwd, AgentKind Kind)> LoadSpillPlacementAsync(
+        Guid sessionId, AppDbContext? db, CancellationToken ct)
+    {
+        if (db is null)
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            return await ReadPlacementAsync(db);
+        }
+
+        return await ReadPlacementAsync(db);
+
+        async Task<(string? Cwd, string? RunnerCwd, AgentKind Kind)> ReadPlacementAsync(AppDbContext store)
+        {
+            var session = await store.AgentSessions.AsNoTracking()
+                .Where(s => s.Id == sessionId)
+                .Select(s => new { s.Cwd, s.AgentKind, s.RunnerCwd })
+                .FirstOrDefaultAsync(ct);
+            return (session?.Cwd, session?.RunnerCwd, session?.AgentKind ?? AgentKind.ClaudeCode);
+        }
+    }
+
+    /// <summary>
+    /// Write or stage the composed batch and return the one-line reference. A missing cwd,
+    /// a blocked write, a missing courier, or a file stem that is not a queue id throws
+    /// and types nothing.
+    /// </summary>
+    private string CollapseClaudeChannel(
+        Guid sessionId, string body, string fileStem, string? cwd, string? runnerCwd)
+    {
+        if (!Guid.TryParse(fileStem, out var headId))
+            throw new TypedBodySpill.ClaudeChannelSpillRefusedException(
+                "Claude channel paste collapse needs a queue-id file stem.");
+
+        var line = TypedBodySpill.ClaudeChannelReference(headId);
+        var relative = TypedBodySpill.InboxRelativePath(headId.ToString("D"));
+        if (!string.IsNullOrWhiteSpace(runnerCwd))
+        {
+            if (_remoteSpills is null)
+                throw new TypedBodySpill.ClaudeChannelSpillRefusedException(
+                    "Claude channel paste collapse has no phone-home courier.");
+            _remoteSpills.Stage(sessionId, runnerCwd, new PhoneHomeInputSpill(relative, body));
+            return line;
+        }
+
+        if (string.IsNullOrWhiteSpace(cwd))
+            throw new TypedBodySpill.ClaudeChannelSpillRefusedException(
+                "Claude channel paste collapse has no session cwd.");
+
+        var absolute = TypedBodySpill.InboxAbsolutePath(cwd, headId.ToString("D"));
+        try
+        {
+            var dir = Path.GetDirectoryName(absolute);
+            if (!string.IsNullOrWhiteSpace(dir))
+                Directory.CreateDirectory(dir);
+            File.WriteAllText(absolute, body);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new TypedBodySpill.ClaudeChannelSpillRefusedException(
+                "Claude channel paste collapse could not write the inbox file.", ex);
+        }
+
+        return line;
+    }
+
     internal async Task<string> SpillQueueBodyAsync(
         Guid sessionId,
         string body,
@@ -387,37 +457,32 @@ public sealed partial class SessionMessageQueueService
             inputPolicy.RequireSession(inputSession);
             return inputPolicy.Fit(body, inputSession.AgentKind, ceilings.Backend);
         }
+        // CARD-2133. Count length and newlines on the marked composed string, and do it
+        // before the byte return. An 801-unit Claude channel line is under the inbox ceiling.
+        string? cwd = null;
+        string? runnerCwd = null;
+        var kind = AgentKind.ClaudeCode;
+        var placementLoaded = false;
+        if (TypedBodySpill.CarriesChannelMarker(body, channelMarker))
+        {
+            (cwd, runnerCwd, kind) = await LoadSpillPlacementAsync(sessionId, db, ct);
+            placementLoaded = true;
+            // An existing pointer already names its file. Collapsing it again would
+            // replace the held bytes. Over the ceiling it falls through to the refusal.
+            if (kind == AgentKind.ClaudeCode
+                && TypedBodySpill.ClaudeChannelCollapses(body)
+                && !ChannelPromptCorrelation.IsSpillPointer(body))
+                return CollapseClaudeChannel(sessionId, body, fileStem, cwd, runnerCwd);
+        }
+
         if (System.Text.Encoding.UTF8.GetByteCount(body) <= ceilings.SingleWriteMaxBytes)
             return body;
         if (ChannelPromptCorrelation.IsSpillPointer(body))
             throw new ValidationException(nameof(body),
                 "The marked channel spill pointer exceeds this transport's single-write ceiling.");
 
-        string? cwd = null;
-        string? runnerCwd = null;
-        var kind = AgentKind.ClaudeCode;
-        if (db is not null)
-        {
-            var session = await db.AgentSessions.AsNoTracking()
-                .Where(s => s.Id == sessionId)
-                .Select(s => new { s.Cwd, s.AgentKind, s.RunnerCwd })
-                .FirstOrDefaultAsync(ct);
-            cwd = session?.Cwd;
-            runnerCwd = session?.RunnerCwd;
-            kind = session?.AgentKind ?? AgentKind.ClaudeCode;
-        }
-        else
-        {
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var scoped = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var session = await scoped.AgentSessions.AsNoTracking()
-                .Where(s => s.Id == sessionId)
-                .Select(s => new { s.Cwd, s.AgentKind, s.RunnerCwd })
-                .FirstOrDefaultAsync(ct);
-            cwd = session?.Cwd;
-            runnerCwd = session?.RunnerCwd;
-            kind = session?.AgentKind ?? AgentKind.ClaudeCode;
-        }
+        if (!placementLoaded)
+            (cwd, runnerCwd, kind) = await LoadSpillPlacementAsync(sessionId, db, ct);
 
         var relative = TypedBodySpill.InboxRelativePath(fileStem);
         channelMarker ??= ChannelPromptCorrelation.OpeningMarker(body);
@@ -2945,11 +3010,23 @@ public sealed partial class SessionMessageQueueService
             ? TaskCompletionNotification.TryReadDelivery(completionRows[0].CompletionDeliveryJson)!.WireText
             : null;
         var logicalBodies = run.ToDictionary(m => m.Id, m => m.Body);
-        var body = committedWire ?? await SpillQueueBodyAsync(
-            sessionId, composed, head.Id.ToString("D"), channelEnvelope, db, ct, ceilings,
-            head.SpecialistInputPolicyJson,
-            channelMarker: head.Origin == QueuedMessageOrigin.Channel
-                ? ChannelPromptCorrelation.OpeningMarker(head.Body) : null);
+        string body;
+        try
+        {
+            body = committedWire ?? await SpillQueueBodyAsync(
+                sessionId, composed, head.Id.ToString("D"), channelEnvelope, db, ct, ceilings,
+                head.SpecialistInputPolicyJson,
+                channelMarker: head.Origin == QueuedMessageOrigin.Channel
+                    ? ChannelPromptCorrelation.OpeningMarker(head.Body) : null);
+        }
+        catch (TypedBodySpill.ClaudeChannelSpillRefusedException ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Claude channel paste collapse refused for session {SessionId}; leaving the rows pending",
+                sessionId);
+            return FlushResult.Failed;
+        }
         HoldGeneratedSpillBytes(head, composed, body);
         BindGeneratedSpill(sessionId, head, body);
         if (!await HoldSpillBodyForDeliveryAsync(db, sessionId, head, body, ct))
@@ -4204,7 +4281,13 @@ public sealed partial class SessionMessageQueueService
         {
             message.DeliveryVerdict = verdict;
             message.DeliveryVerdictAt = at;
-            if (releaseSpillBody)
+            // The one-line channel reference is itself the confirming UserPrompt. The head
+            // row still has to keep the composed batch after that stamp.
+            if (releaseSpillBody
+                && !string.Equals(
+                    message.Body,
+                    TypedBodySpill.ClaudeChannelReference(message.Id),
+                    StringComparison.Ordinal))
                 message.RemoteSpillBody = null;
         }
     }
