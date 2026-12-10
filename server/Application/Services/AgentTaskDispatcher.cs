@@ -9470,18 +9470,32 @@ public sealed partial class AgentTaskDispatcher
 
         if (await ExpireClaimedOptionalWorkAsync(claimed, ct))
             return ReuseOutcome.Expired;
+        // Previous owner, then the live session, then the agent. The same order as warm
+        // reuse. Answer recovery locks that owner and then the session, so a KEY SHARE
+        // taken first deadlocks against it. The agent lock serialises two specialists:
+        // they skip the parallel key and the claim-start agent lock.
+        var previous = await LockPreviousTokenOwnerAsync(claimed, session, ct);
         await LockSessionKeyShareAsync(session, ct);
         if (!await SessionIsLiveAsync(session, ct))
             return standing.AlwaysOn ? ReuseOutcome.WaitForAgent : ReuseOutcome.SpawnFresh;
+        await LockPhysicalAgentAsync(standing.Id, ct);
         if (await RefuseParallelAsync(claimed, ct))
             return await FinishParallelReuseAsync(claimed, ct);
-        // The placement has decided to deliver. Lock the session's previous bearer before
-        // any write. A still-open owner keeps that hash and this task waits.
-        var previous = await LockPreviousTokenOwnerAsync(claimed, session, ct);
         if (previous is not null
             && (previous.Status == AgentTaskStatus.Dispatched
                 || previous.Status == AgentTaskStatus.Working
                 || previous.Status == AgentTaskStatus.Blocked))
+            return ReuseOutcome.WaitForAgent;
+        // The unlocked occupancy read above can admit both placers. Recheck after the
+        // locks and before the hash moves, so the loser sees the committed occupant.
+        if (await _db.AgentTasks.AnyAsync(
+            t => t.AgentId == standing.Id
+                && t.Id != claimed.Id
+                && t.AgentSessionId == session
+                && (t.Status == AgentTaskStatus.Dispatched
+                    || t.Status == AgentTaskStatus.Working
+                    || t.Status == AgentTaskStatus.Blocked),
+            ct))
             return ReuseOutcome.WaitForAgent;
         WarnIfStandingInheritedEnvDiffers(claimed, standing, now);
 
