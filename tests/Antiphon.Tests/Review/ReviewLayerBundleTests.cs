@@ -43,6 +43,19 @@ public class ReviewLayerBundleTests
         Flag float or double money amounts.
         """;
 
+    private const string RegexCheckFile = """
+        ---
+        id: no-cr
+        title: No CR on added lines
+        severity: minor
+        status: active
+        kind: regex
+        pattern: '\r$'
+        ---
+        # @humans: Why this check exists
+        A file CR stays.
+        """;
+
     [Test]
     public void The_workflow_overlay_stack_applies_set_skip_replace_and_a_sub_path_insert_in_layer_order_and_stops_at_a_conflict()
     {
@@ -148,6 +161,65 @@ public class ReviewLayerBundleTests
         set.Problems.ShouldContain(p => p.Contains("NOPE-0001") && p.Contains("no lower layer defines"));
         set.Sources.ShouldContain($"1 from org org@{OrgTip[..12]}");
         set.Sources.ShouldContain("4 patched by layers (1 disabled)");
+    }
+
+    [Test]
+    public async Task A_disable_stays_when_the_same_layer_appends_the_prompt()
+    {
+        var org = Bundle(ReviewLayerKinds.Org, "org", OrgTip, new()
+        {
+            ["checks/general/no-cr.md"] = RegexCheckFile,
+            ["checks.patch.yaml"] = "disable: [no-cr]\n",
+            ["prompts/no-cr.patch.md"] = "---\npatches: check:no-cr\n---\n@append why-this-check-exists\nStill a file CR.\n",
+        });
+
+        var patched = (await LoadBundles(org)).Checks.Single(c => c.Id == "no-cr");
+
+        patched.HumansWhy.ShouldContain("Still a file CR.");
+        patched.Status.ShouldBe(ReviewChecksPatch.DisabledStatus);
+        patched.IsActive.ShouldBeFalse();
+        patched.PatchedBy.ShouldNotBeNull().ShouldContain($"disabled by {org.Label}");
+        patched.PatchedBy.ShouldContain($"prompt patched by {org.Label} (append why-this-check-exists)");
+        patched.Kind.ShouldBe(ReviewCheck.RegexKind);
+        patched.Pattern.ShouldBe("\\r$");
+        patched.CompiledPattern.ShouldNotBeNull().IsMatch("x\r").ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task A_severity_change_stays_when_the_same_layer_appends_the_prompt()
+    {
+        var org = Bundle(ReviewLayerKinds.Org, "org", OrgTip, new()
+        {
+            ["checks.patch.yaml"] = "change:\n  SEED-0001: { severity: minor }\n",
+            ["prompts/seed.patch.md"] = "---\npatches: check:SEED-0001\n---\n@append prompt\nTeam money note.\n",
+        });
+
+        var seed = (await LoadBundles(org)).Checks.Single(c => c.Id == "SEED-0001");
+
+        seed.Section(ReviewCheck.ModelAudience, "Prompt")!.Body.ShouldContain("Team money note.");
+        seed.Severity.ShouldBe(ReviewSeverity.Minor);
+        seed.PatchedBy.ShouldNotBeNull().ShouldContain($"changed by {org.Label}");
+        seed.PatchedBy.ShouldContain($"prompt patched by {org.Label} (append prompt)");
+    }
+
+    [Test]
+    public async Task A_lower_layer_field_patch_stays_under_a_higher_layer_prompt_patch()
+    {
+        var org = Bundle(ReviewLayerKinds.Org, "org", OrgTip, new()
+        {
+            ["checks.patch.yaml"] = "change:\n  SEED-0004: { severity: nit }\n",
+        });
+        var team = Bundle(ReviewLayerKinds.Team, "acme/payments", TeamPin, new()
+        {
+            ["prompts/seed.patch.md"] = "---\npatches: check:SEED-0004\n---\n@append prompt\nHigher layer note.\n",
+        });
+
+        var seed = (await LoadBundles(org, team)).Checks.Single(c => c.Id == "SEED-0004");
+
+        seed.Section(ReviewCheck.ModelAudience, "Prompt")!.Body.ShouldContain("Higher layer note.");
+        seed.Severity.ShouldBe(ReviewSeverity.Nit);
+        seed.PatchedBy.ShouldNotBeNull().ShouldContain($"changed by {org.Label}");
+        seed.PatchedBy.ShouldContain($"prompt patched by {team.Label} (append prompt)");
     }
 
     [Test]
@@ -381,6 +453,13 @@ public class ReviewLayerBundleTests
 
     private static ReviewBundle Bundle(string kind, string name, string sha, Dictionary<string, string> files) =>
         new(kind, name, ReviewHost.GitHub, "acme/review-config", kind, sha, true, null, files, []);
+
+    private static Task<ReviewCheckSet> LoadBundles(params ReviewBundle[] bundles)
+    {
+        var catalogue = new ReviewCheckCatalogue(Options.Create(new ReviewSettings()), NullLogger<ReviewCheckCatalogue>.Instance);
+        var binding = new CodeHostBinding(new ScriptedCodeHost(), new CodeHostTarget("github", ReviewHost.GitHub, "acme/widgets", 7));
+        return catalogue.LoadAsync(binding, BaseSha, CancellationToken.None, bundles: bundles);
+    }
 
     private static ServiceProvider Services(ScriptedCodeHost host, IReviewLayerMergeAgent? agent = null, IReviewSourcePinStore? pins = null)
     {

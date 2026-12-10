@@ -383,4 +383,6 @@ CP-1 and CP-2 use different `After` groups, so each has its own build. The outpu
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2280-red/` | red | `/*/*/ReviewRegexCheckTests/cr_at_end_of_an_added_line_is_one_finding_on_that_line` | V-1 | 1 failed, 0 passed | 1 | 8 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2280-green/` | green | `/*/*/(ReviewRegexCheckTests*)\|(ReviewFileConventionsTests*)\|(ReviewWorkflowValidatorTests*)\|(ReviewWorkflowOverlayTests*)\|(ReviewLayerBundleTests*)/*` | V-1 through V-14, R-1 through R-7 | 97 passed, 0 failed, 0 skipped | 97 | 10 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2280-green/` | green | `/*/*/(ReviewRegexCheckTests*)\|(ReviewFileConventionsTests*)\|(ReviewWorkflowValidatorTests*)\|(ReviewWorkflowOverlayTests*)\|(ReviewLayerBundleTests*)/*` | V-1 through V-14, R-1 through R-7 | 108 passed, 0 failed, 0 skipped | 108 | 10 |
+
+The reviewed CP-2 receipt executed 105. Three field-patch witnesses in `ReviewLayerBundleTests` raise this row's Min to 108.
