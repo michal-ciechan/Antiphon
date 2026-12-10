@@ -13,6 +13,16 @@ namespace Antiphon.Server.Application.Review;
 public sealed record ReviewMappedLogin(string Login, string Source);
 
 /// <summary>
+/// A login a person saved for their own identity (GitHub #97). The mapper is a synchronous singleton, so this is a
+/// memory read filled from the table elsewhere.
+/// </summary>
+public interface IReviewViewerIdentityCatalog
+{
+    /// <summary>The login saved for this identity and host, or false when this identity has saved none.</summary>
+    bool TryGet(string identity, string host, out string login);
+}
+
+/// <summary>
 /// Maps a signed-in identity (an identity-provider username such as <c>first.last</c>) to a code-host login (such as
 /// GitHub <c>first-last</c>), so author checks, the Mine queue, gate assignment and owners match the right person
 /// (GitHub #97). Steps, first answer wins, cached per identity and host: <c>Review:Identity:Overrides</c>, the
@@ -27,6 +37,7 @@ public sealed class ReviewIdentityMapper
     private readonly IHttpClientFactory? _http;
     private readonly TimeProvider _time;
     private readonly ILogger<ReviewIdentityMapper> _logger;
+    private readonly IReviewViewerIdentityCatalog? _catalog;
     private readonly ConcurrentDictionary<(string Identity, string Host), (ReviewMappedLogin Answer, DateTimeOffset Until)> _cache = new();
     private long _resolverDownUntilTicks;
 
@@ -47,12 +58,13 @@ public sealed class ReviewIdentityMapper
     internal int CachedCount => _cache.Count;
 
     public ReviewIdentityMapper(IOptionsMonitor<ReviewSettings> settings, ILogger<ReviewIdentityMapper> logger,
-        IHttpClientFactory? http = null, TimeProvider? time = null)
+        IHttpClientFactory? http = null, TimeProvider? time = null, IReviewViewerIdentityCatalog? catalog = null)
     {
         _settings = settings;
         _logger = logger;
         _http = http;
         _time = time ?? TimeProvider.System;
+        _catalog = catalog;
         // A changed rule, override or resolver must not keep answering from the old settings for CacheMinutes.
         settings.OnChange((_, _) => _cache.Clear());
     }

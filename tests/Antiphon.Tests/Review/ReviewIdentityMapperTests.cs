@@ -77,6 +77,26 @@ public class ReviewIdentityMapperTests
     }
 
     [Test]
+    public void A_user_set_login_beats_an_override()
+    {
+        // GitHub #97 (CARD-2187): a login the viewer saved is read before the cache and the override.
+        var resolver = new Resolver(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"login":"from-resolver"}"""),
+        });
+        var settings = Settings(i =>
+        {
+            i.Overrides["first.last"] = new(StringComparer.OrdinalIgnoreCase) { ["github"] = "flast-gh" };
+            i.ResolverUrl = "https://directory.example/logins";
+        });
+        var mapper = new ReviewIdentityMapper(new Monitor(settings), NullLogger<ReviewIdentityMapper>.Instance, resolver,
+            catalog: new UserCatalog("flast-mine"));
+
+        mapper.Map("first.last").ShouldBe(new ReviewMappedLogin("flast-mine", "user"));
+        resolver.Calls.ShouldBeEmpty();
+    }
+
+    [Test]
     public void A_resolver_failure_falls_through_uncached_and_backs_off_then_a_later_answer_is_cached()
     {
         // GitHub #97 (CARD-2195): a fallback reached because the resolver failed is never cached, so a resolver-mapped author
@@ -209,6 +229,16 @@ public class ReviewIdentityMapperTests
 
         resolver.Clients.ShouldHaveSingleItem().Timeout.ShouldBe(ReviewIdentityMapper.MaxResolverTimeout);
         ReviewIdentityMapper.MaxResolverTimeout.ShouldBeLessThanOrEqualTo(TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>A saved login. The red witness stores this on the mapper and does not read it.</summary>
+    private sealed class UserCatalog(string login) : IReviewViewerIdentityCatalog
+    {
+        public bool TryGet(string identity, string host, out string found)
+        {
+            found = login;
+            return true;
+        }
     }
 
     private sealed class ChangingMonitor(ReviewSettings value) : IOptionsMonitor<ReviewSettings>
