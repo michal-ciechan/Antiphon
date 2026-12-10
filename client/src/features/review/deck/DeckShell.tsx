@@ -15,9 +15,9 @@ import {
   TestMatrix,
   type DeckContext,
 } from './DeckBlocks'
-import type { DeckBlock, DeckDetail, DeckFlowNode, DeckSlide } from './deckApi'
+import { deckSlideIndex, type DeckBlock, type DeckDetail, type DeckFlowNode, type DeckSlide } from './deckApi'
 import { FlowDiagram } from './FlowDiagram'
-import { slideFromHash, slideForKey } from './deckNav'
+import { slideForKey } from './deckNav'
 import { deckFileKey } from './deckLinks'
 
 const KEYS: [string, string][] = [
@@ -138,7 +138,7 @@ export function DeckShell({
   const count = story.slides.length
   const location = useLocation()
   const navigate = useNavigate()
-  const current = Math.min(count - 1, (slideFromHash(location.hash) ?? 1) - 1)
+  const current = deckSlideIndex(location.hash, count)
   const [after, setAfter] = useState(true)
   const [help, setHelp] = useState(false)
   const [drawer, setDrawer] = useState<DeckFlowNode | null>(null)
