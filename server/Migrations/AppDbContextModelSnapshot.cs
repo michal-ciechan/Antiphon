@@ -13739,6 +13739,20 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("TranscriptEntries", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.TranscriptNullUuidIdentity", b =>
+                {
+                    b.Property<Guid>("AgentSessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Identity")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("AgentSessionId", "Identity");
+
+                    b.ToTable("TranscriptNullUuidIdentities", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.User", b =>
                 {
                     b.Property<Guid>("Id")

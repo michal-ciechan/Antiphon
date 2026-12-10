@@ -77,6 +77,15 @@ internal static class TranscriptIngestPrelude
         WHERE t."AgentSessionId" = @sessionId AND t."Sequence" = ANY(@sequences)
         """;
 
+    // CARD-2395. Present only when the batch has a null-uuid queue identity. The hash rides in the
+    // text column; this branch reads the small identity table and does not scan TranscriptEntries.
+    private const string NullUuidIdentitySql = """
+        UNION ALL
+        SELECT 3, NULL, NULL, i."Identity", NULL, NULL::uuid, NULL::uuid, NULL::uuid, NULL::bigint, NULL::bigint
+        FROM "TranscriptNullUuidIdentities" AS i
+        WHERE i."AgentSessionId" = @sessionId AND i."Identity" = ANY(@nullUuidIdentities)
+        """;
+
     /// <param name="StartedAt">The session's start, or null when the session row does not exist.</param>
     /// <param name="MaxSequence">The session's stored maximum sequence, or null with no rows.</param>
     /// <param name="Identities">Stored (UUID, kind) pairs among the probed UUIDs.</param>
@@ -86,19 +95,23 @@ internal static class TranscriptIngestPrelude
     /// <param name="SessionCount">The session's row count, when a prefix record was asked for.</param>
     /// <param name="PrefixRowId">The row at the memo's stored max, when a prefix check was asked for.</param>
     /// <param name="PrefixCount">The rows at or below the memo's stored max, when a prefix check was asked for.</param>
+    /// <param name="NullUuidIdentities">Stored null-uuid queue identities among the probed hashes.</param>
     internal sealed record Result(
         DateTime? StartedAt, long? MaxSequence, HashSet<(string Uuid, string Kind)> Identities, HashSet<long> Sequences,
-        Guid? FirstRowId = null, Guid? TopRowId = null, long? SessionCount = null, Guid? PrefixRowId = null, long? PrefixCount = null);
+        Guid? FirstRowId = null, Guid? TopRowId = null, long? SessionCount = null, Guid? PrefixRowId = null, long? PrefixCount = null,
+        HashSet<string>? NullUuidIdentities = null);
 
     /// <param name="uuids">At most one 512-key chunk; the caller probes any further chunk itself.</param>
     /// <param name="sequences">The batch's null-UUID sequences.</param>
     /// <param name="recordPrefix">CARD-1888: read what a new prefix memo records.</param>
     /// <param name="memoPrefixMax">CARD-1888: the memo's stored max to check the stored prefix at, or null.</param>
+    /// <param name="nullUuidIdentities">At most one 512-hash chunk of null-uuid queue identities.</param>
     internal static async Task<Result> ReadAsync(AppDbContext db, Guid sessionId,
         IReadOnlyCollection<string> uuids, IReadOnlyCollection<long> sequences, bool recordPrefix, long? memoPrefixMax,
-        CancellationToken ct)
+        IReadOnlyCollection<string> nullUuidIdentities, CancellationToken ct)
     {
         if (uuids.Count > 512) throw new ArgumentOutOfRangeException(nameof(uuids));
+        if (nullUuidIdentities.Count > 512) throw new ArgumentOutOfRangeException(nameof(nullUuidIdentities));
         var sql = SessionSql(recordPrefix, memoPrefixMax is not null);
         var parameters = new List<object>
         {
@@ -118,6 +131,14 @@ internal static class TranscriptIngestPrelude
             sql += "\n" + SequenceSql;
             parameters.Add(new NpgsqlParameter("sequences", NpgsqlDbType.Array | NpgsqlDbType.Bigint) { Value = sequences.ToArray() });
         }
+        if (nullUuidIdentities.Count > 0)
+        {
+            sql += "\n" + NullUuidIdentitySql;
+            parameters.Add(new NpgsqlParameter("nullUuidIdentities", NpgsqlDbType.Array | NpgsqlDbType.Text)
+            {
+                Value = nullUuidIdentities.ToArray()
+            });
+        }
 
         var rows = await db.Database.SqlQueryRaw<Row>(sql, parameters.ToArray())
             .TagWith(uuids.Count > 0 ? IdentityTag : PreludeTag)
@@ -128,7 +149,8 @@ internal static class TranscriptIngestPrelude
             session?.Sequence,
             rows.Where(r => r.Part == 1).Select(r => (r.Uuid!, r.Kind!)).ToHashSet(),
             rows.Where(r => r.Part == 2).Select(r => r.Sequence!.Value).ToHashSet(),
-            session?.FirstRowId, session?.TopRowId, session?.SessionCount, session?.PrefixRowId, session?.PrefixCount);
+            session?.FirstRowId, session?.TopRowId, session?.SessionCount, session?.PrefixRowId, session?.PrefixCount,
+            rows.Where(r => r.Part == 3 && r.Uuid is not null).Select(r => r.Uuid!).ToHashSet(StringComparer.Ordinal));
     }
 
     private sealed class Row
