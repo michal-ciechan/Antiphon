@@ -43,6 +43,32 @@ public class CheckSpecialistLaunchPolicyTests
         spec.WorkingDirectory, 120, 30);
 
     [Test]
+    public void C2402_ArmedSettingsFileSetsSkipDangerousModePermissionPrompt()
+    {
+        // CARD-2402 S0: --setting-sources "" hides the operator's accepted bypass setting, so the
+        // armed check file carries it; a file without the key is not armed.
+        using var scratch = new TempWorkspace();
+        var spec = CheckInterpreterProvisioner.Spec(new()) with { WorkingDirectory = scratch.Path };
+        var protectedLaunch = CheckSpecialistLaunchPolicy.Apply(Launch(spec), spec, SessionBackend.PtyHost);
+        var path = protectedLaunch.Args[^1];
+        var settings = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        settings["skipDangerousModePermissionPrompt"]!.GetValue<bool>().ShouldBeTrue();
+
+        settings.Remove("skipDangerousModePermissionPrompt").ShouldBeTrue();
+        File.WriteAllText(path, settings.ToJsonString());
+        CheckSpecialistLaunchPolicy.IsArmed(scratch.Path).ShouldBeFalse();
+
+        CheckSpecialistLaunchPolicy.Apply(Launch(spec), spec, SessionBackend.PtyHost);
+        CheckSpecialistLaunchPolicy.IsArmed(scratch.Path).ShouldBeTrue();
+
+        // The deny-all hook document is the policy fingerprint input; it gains no key.
+        SpecialistSpec.BuildDenyAllToolsSettingsJson(CheckInterpretation.DenyHookStderr)
+            .ShouldNotContain("skipDangerousModePermissionPrompt");
+        CheckInterpretation.DenyAllToolsSettingsJson.ShouldNotContain("skipDangerousModePermissionPrompt");
+        spec.DenyAllToolsSettingsJson.ShouldNotContain("skipDangerousModePermissionPrompt");
+    }
+
+    [Test]
     public void Card0415_V05_launch_rearms_explicit_hooks_without_claiming_certification()
     {
         using var scratch = new TempWorkspace();
