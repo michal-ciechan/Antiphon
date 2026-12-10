@@ -42,6 +42,7 @@ public partial class AppDbContext : DbContext
     public DbSet<AgentSession> AgentSessions => Set<AgentSession>();
     public DbSet<TaskSupervisionNotice> TaskSupervisionNotices => Set<TaskSupervisionNotice>();
     public DbSet<TranscriptEntry> TranscriptEntries => Set<TranscriptEntry>();
+    public DbSet<TranscriptNullUuidIdentity> TranscriptNullUuidIdentities => Set<TranscriptNullUuidIdentity>();
     public DbSet<SessionTranscriptSummary> SessionTranscriptSummaries => Set<SessionTranscriptSummary>();
     public DbSet<SessionRuntimeAction> SessionRuntimeActions => Set<SessionRuntimeAction>();
     public DbSet<ApiErrorRecovery> ApiErrorRecoveries => Set<ApiErrorRecovery>();
@@ -1830,6 +1831,16 @@ public partial class AppDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(t => t.AgentSessionId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // CARD-2395. Primary key only. No foreign key: the identity must outlive a transcript
+        // delete, and creating the table must not lock or scan TranscriptEntries.
+        modelBuilder.Entity<TranscriptNullUuidIdentity>(entity =>
+        {
+            entity.ToTable("TranscriptNullUuidIdentities");
+            entity.HasKey(e => new { e.AgentSessionId, e.Identity });
+            entity.Property(e => e.AgentSessionId).IsRequired();
+            entity.Property(e => e.Identity).IsRequired().HasMaxLength(64);
         });
 
         modelBuilder.Entity<ApiErrorRecovery>(entity =>
