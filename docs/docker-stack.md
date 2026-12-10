@@ -1371,6 +1371,8 @@ a link at the deletion root keeps the path. The evidence lane verifies the runne
 inventoried entry metadata. Git directories, credentials and database directories keep an evidence candidate.
 Unregistered historical paths require their own disposition.
 
+Unregistered historical `antiphon-*` trees and the five evidence roots are listed by `scripts/antiphon disk-census`, which does not call retention and prints no delete list unless `complete=true`.
+
 Use `POST /api/agent-tasks/worktree-residue/runner-retention/server2/preview` for a one-shot dry run. Read its
 `runId` with `GET /api/agent-tasks/worktree-residue/runs/{runId}?page=n` and follow all pages. The
 `RunnerTemp` rows name each candidate and reason. The scheduled log reports removed and planned counts and
