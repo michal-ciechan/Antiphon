@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -96,6 +97,57 @@ public partial class ReviewEndToEndApiTests
             settings.Owners = original;
             settings.Viewers.Remove("gail226");
             settings.Viewers.Remove("hank226");
+        }
+    }
+
+    /// <summary>
+    /// CARD-2408: the code host claims it can read team membership and that read throws. The runs list must leave
+    /// <c>viewerTeams</c> null so the page shows every owner team. A thrown read is not an answer.
+    /// </summary>
+    [Test]
+    public async Task C2408_A_thrown_team_membership_read_keeps_the_every_owner_team_fallback()
+    {
+        const int number = 24081;
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        var original = settings.Owners;
+        var capabilities = factory.Host.Capabilities;
+        var membership = factory.Host.TeamMembership;
+        factory.Host.Open(number, "Thrown membership read", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.9);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
+        using var client = factory.CreateClient();
+        try
+        {
+            settings.Owners = new ReviewOwnerSettings
+            {
+                Fallbacks = [ReviewOwnerSettings.Fixed],
+                Repos = { ["acme/widgets"] = new() { Owners = ["@acme/sections-team"] } },
+            };
+            using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
+            created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+            var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            await WaitForGateAsync(client, id, "ApprovalGate");
+
+            var asked = 0;
+            factory.Host.Capabilities = capabilities with { CanReadTeamMembership = true };
+            factory.Host.TeamMembership = (_, _, _) =>
+            {
+                asked++;
+                throw new CodeHostException(CodeHostFailureKind.Unavailable, "team membership read failed");
+            };
+
+            var row = (await AsAsync(client, HttpMethod.Get, "/api/review-runs?repo=acme/widgets", "ivy2408"))
+                .GetProperty("items").EnumerateArray().Single(r => r.GetProperty("id").GetString() == id);
+            asked.ShouldBeGreaterThan(0, "the host claims it can read membership, so the runs list asks it");
+            var teams = row.GetProperty("viewerTeams");
+            teams.ValueKind.ShouldBe(JsonValueKind.Null,
+                "the host claims it can read team membership and that read throws, so viewerTeams stays null and every owner team is shown");
+        }
+        finally
+        {
+            settings.Owners = original;
+            factory.Host.Capabilities = capabilities;
+            factory.Host.TeamMembership = membership;
         }
     }
 
