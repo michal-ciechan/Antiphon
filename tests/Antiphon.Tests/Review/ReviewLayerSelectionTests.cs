@@ -240,6 +240,65 @@ public class ReviewLayerSelectionTests
         variant.ToJson().ShouldNotContain("narrowsReview");
     }
 
+    [Test]
+    public async Task A_changed_path_reads_one_repo_path_bundle_after_the_repo_root()
+    {
+        var host = new ScriptedCodeHost();
+        host.Capabilities = host.Capabilities with { CanReadFiles = true };
+        host.FileContents[(BaseSha, ".antiphon/review/layer.yaml")] = """
+            paths:
+              - name: services
+                match: ["services/**"]
+              - name: payments
+                match: ["services/payments/**"]
+            """;
+        host.FileContents[(BaseSha, ".antiphon/review/checks/pay/PAY-0001.md")] =
+            PayCheck.Replace("title: Money is never a float", "title: Root amounts", StringComparison.Ordinal);
+        host.FileContents[(BaseSha, ".antiphon/review/paths/payments/checks/pay/PAY-0001.md")] =
+            PayCheck.Replace("title: Money is never a float", "title: Path amounts", StringComparison.Ordinal);
+        host.FileContents[(BaseSha, ".antiphon/review/paths/payments/prompts/reviewer.md")] = "Payments path rule.";
+        host.FileContents[(BaseSha, ".antiphon/review/paths/services/prompts/reviewer.md")] = "Services path rule.";
+        var settings = new ReviewSettings { Layers = new ReviewLayerSettings { RepoBundle = true } };
+        using var services = Services(host);
+        await using var scope = services.CreateAsyncScope();
+        var resolver = new ReviewLayerResolver(Options.Create(settings), scope.ServiceProvider.GetRequiredService<CodeHostRouter>());
+        var context = new ReviewLayerResolver.Context(ReviewHost.GitHub, "acme/widgets", null, 7, null, null, BaseSha,
+            ["services/payments/Pay.cs"]);
+
+        var layers = await resolver.ResolveAsync(context, CancellationToken.None);
+
+        layers.Stamp!.Bundles.Select(b => (b.Kind, b.Path)).ShouldBe([
+            (ReviewLayerKinds.Repo, ReviewBundleLayout.RepoRoot),
+            ("path", ".antiphon/review/paths/payments"),
+        ]);
+        settings.Layers.Problems().ShouldBeEmpty();
+        var path = layers.Stamp.Bundles[1];
+        (path.Sha, path.Pinned, path.Ref, path.Selected).ShouldBe((
+            BaseSha, true, null, "path payments (owns 1 of 1 changed files (services/payments/**))"));
+        layers.Bundles.Single(b => b.Kind == "path").File(ReviewBundleLayout.ReviewerPrompt).ShouldBe("Payments path rule.");
+
+        var problems = new List<string>();
+        var again = await resolver.LoadAsync(layers.Stamp, scope.ServiceProvider.GetRequiredService<CodeHostRouter>()
+            .Resolve(ReviewHost.GitHub, "acme/widgets", 7, null, null), BaseSha, problems, CancellationToken.None);
+        problems.ShouldBeEmpty();
+        again.Single(b => b.Kind == "path").File(ReviewBundleLayout.ReviewerPrompt).ShouldBe("Payments path rule.");
+
+        var catalogue = new ReviewCheckCatalogue(Options.Create(new ReviewSettings()), NullLogger<ReviewCheckCatalogue>.Instance);
+        var binding = new CodeHostBinding(host, new CodeHostTarget("github", ReviewHost.GitHub, "acme/widgets", 7));
+        var checks = await catalogue.LoadAsync(binding, BaseSha, CancellationToken.None, bundles: layers.Bundles);
+        checks.Checks.Single(c => c.Id == "PAY-0001").Title.ShouldBe("Path amounts");
+
+        var tie = await resolver.ResolveAsync(context with
+        {
+            ChangedPaths = ["services/payments/Pay.cs", "services/search/Find.cs"],
+        }, CancellationToken.None);
+        tie.Stamp!.Bundles.Select(b => b.Path).ShouldBe([ReviewBundleLayout.RepoRoot, ".antiphon/review/paths/services"]);
+        tie.Bundles.Single(b => b.Kind == "path").File(ReviewBundleLayout.ReviewerPrompt).ShouldBe("Services path rule.");
+
+        var none = await resolver.ResolveAsync(context with { ChangedPaths = ["README.md"] }, CancellationToken.None);
+        none.Stamp!.Bundles.Select(b => (b.Kind, b.Path)).ShouldBe([(ReviewLayerKinds.Repo, ReviewBundleLayout.RepoRoot)]);
+    }
+
     /// <summary>A facets source (floating <c>main</c>) with csharp, k8s and a selector-less facet, and a pinned payments team bundle with its own csharp facet.</summary>
     private static ScriptedCodeHost FacetHost()
     {
