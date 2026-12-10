@@ -67,6 +67,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         gate.Reasons.ShouldContain($"head now {shortHead}");
         var status = seeded.Pr.Status(ReviewWalk.ApprovalStatusContext, PushedHead).ShouldNotBeNull();
         status.Description.ShouldBe(HoldDescription);
+        ReviewService.BotRoundLimitHoldDescription.ShouldBe(HoldDescription);
         status.State.ShouldBe(CodeHostStatusState.Pending);
         AnnouncesBehind(seeded.Pr).ShouldBeFalse();
         var replies = seeded.Pr.Read(pr => pr.ConversationReplies.Count);

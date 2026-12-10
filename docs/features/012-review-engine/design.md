@@ -983,7 +983,8 @@ afterApproval: { mode: leave-to-author, keepUpToDate: true, updateMethod: rebase
   - resolving or dismissing a finding
   - a gate decision
 
-  Author pushes and bot or agent activity don't reset it. People are told apart from bots by
+  Author pushes and bot or agent activity don't reset it, and an author push does not close an open
+  bot-round-limit `human-review` gate and does not start a round. People are told apart from bots by
   identity flags, `[bot]` logins and Antiphon delegate commit trailers.
 - **Steer prompts.** `another-round` takes an optional steer prompt. It is stored on the round and
   goes into the shared prefix of every pack ("Human steer from <name>: …"). A steer from a person
