@@ -62,6 +62,10 @@ public sealed record ReviewCheck(
     /// <summary>CARD-2280: the .NET pattern for <see cref="RegexKind"/>; null for a model check.</summary>
     public string? Pattern { get; init; }
 
+    /// <summary>CARD-2280: <see cref="Pattern"/> compiled at catalogue load. Not part of the positional record and not serialized.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public System.Text.RegularExpressions.Regex? CompiledPattern { get; init; }
+
     /// <summary>
     /// GitHub #174: the layers whose <c>checks.patch.yaml</c> disabled this check or changed its fields (<c>changed by team x@sha</c>);
     /// null for a check no layer patched.

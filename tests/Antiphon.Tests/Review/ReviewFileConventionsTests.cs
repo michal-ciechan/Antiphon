@@ -808,7 +808,8 @@ public class ReviewFileConventionsTests
         node.Run.ShouldBe(ReviewFileConventions.Step);
         node.StringParam("onFailure").ShouldBe("continue");
         workflow.Edges.ShouldContain(e => e.From == "fix-verify" && e.To == "conventions");
-        workflow.Edges.ShouldContain(e => e.From == "conventions" && e.To == "simple-change" && e.Label == null);
+        workflow.Edges.ShouldContain(e => e.From == "conventions" && e.To == "regex-checks" && e.Label == null);
+        workflow.Edges.ShouldContain(e => e.From == "regex-checks" && e.To == "simple-change" && e.Label == null);
         workflow.Edges.ShouldContain(e => e.From == "simple-change" && e.To == "needs-human-approval" && e.Label == "simple");
         workflow.Sections.Single(s => s.Id == "intake").NodeIds.ShouldContain("conventions");
         ReviewWorkflowValidator.Validate(workflow).Valid.ShouldBeTrue();

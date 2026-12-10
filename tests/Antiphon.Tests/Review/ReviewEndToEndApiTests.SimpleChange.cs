@@ -49,7 +49,7 @@ public partial class ReviewEndToEndApiTests
         var run = await WaitForGateAsync(client, id, "MergeGate");
         Outcomes(run, 1).Take(7).ShouldBe(
         [
-            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("conventions", "Succeeded", null), ("simple-change", "Succeeded", "simple"),
+            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("conventions", "Succeeded", null), ("regex-checks", "Succeeded", null), ("simple-change", "Succeeded", "simple"),
             ("needs-human-approval", "Succeeded", "no"), ("bot-approve", "Succeeded", null),
         ]);
         Node(run, 1, "simple-change").GetProperty("summary").GetString()!
@@ -106,7 +106,7 @@ public partial class ReviewEndToEndApiTests
 
         Outcomes(run, 1).Take(6).ShouldBe(
         [
-            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("conventions", "Succeeded", null), ("simple-change", "Succeeded", "simple"),
+            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("conventions", "Succeeded", null), ("regex-checks", "Succeeded", null), ("simple-change", "Succeeded", "simple"),
             ("needs-human-approval", "Succeeded", "yes"),
         ]);
         OpenGate(run, "ApprovalGate").GetProperty("reasons").EnumerateArray().Select(r => r.GetString())

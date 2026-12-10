@@ -323,7 +323,7 @@ public class ReviewWorkflowOverlayTests
 
         layered.StoppedAt.ShouldBeNull(string.Join("; ", layered.StopConflicts));
         layered.Skipped.Select(s => (s.Node, s.Layer, s.Next)).ShouldBe(
-            [("conventions", Team, "simple-change"), ("context-plan", ReviewGuardSet.RunLayer, "group")]);
+            [("conventions", Team, "regex-checks"), ("context-plan", ReviewGuardSet.RunLayer, "group")]);
         layered.Workflow.Node("conventions").ShouldBeNull();
         layered.Workflow.Node("context-plan").ShouldBeNull();
         layered.Workflow.Edges.ShouldContain(e => e.From == "select" && e.To == "group");
@@ -348,13 +348,13 @@ public class ReviewWorkflowOverlayTests
     {
         var stamp = ReviewConfigBundleStamp.ForGuards() with
         {
-            SkippedNodes = [new WorkflowSkippedNode("conventions", "simple-change", "team acme/payments@b1b1"), new WorkflowSkippedNode("context-plan", "group", "run")],
+            SkippedNodes = [new WorkflowSkippedNode("conventions", "regex-checks", "team acme/payments@b1b1"), new WorkflowSkippedNode("context-plan", "group", "run")],
         };
 
         var read = ReviewConfigBundleStamp.Read(stamp.ToJson()).ShouldNotBeNull();
 
         read.SkippedNodes.ShouldNotBeNull().ShouldBe(stamp.SkippedNodes!);
-        read.SkippedLine().ShouldBe("Skipped nodes: conventions (by team acme/payments@b1b1; edges go to simple-change); context-plan (by run; edges go to group).");
+        read.SkippedLine().ShouldBe("Skipped nodes: conventions (by team acme/payments@b1b1; edges go to regex-checks); context-plan (by run; edges go to group).");
         ReviewConfigBundleStamp.ForGuards().SkippedLine().ShouldBeEmpty();
         ReviewConfigBundleStamp.Read(ReviewConfigBundleStamp.ForGuards().ToJson())!.SkippedNodes.ShouldBeNull();
     }

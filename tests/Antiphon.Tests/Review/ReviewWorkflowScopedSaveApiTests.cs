@@ -138,16 +138,22 @@ public sealed partial class ReviewWorkflowScopedSaveApiTests(ReviewWorkflowScope
         nodes.Add(new JsonObject { ["id"] = "note-publish", ["kind"] = "Code", ["run"] = "RecordBaseDrift", ["description"] = "Notes the base after publishing." });
         edges.Single(e => Endpoint(e, "from") == "publish" && Endpoint(e, "to") == "route")!["to"] = "note-publish";
         edges.Add(new JsonObject { ["from"] = "note-publish", ["to"] = "route" });
-        // Remove simple-change and rewire conventions -> categorise (GitHub #142: conventions sits between fix-verify and simple-change).
-        nodes.Remove(nodes.Single(n => n!["id"]!.GetValue<string>() == "simple-change"));
-        foreach (var edge in edges.Where(e => Endpoint(e, "from") == "simple-change" || Endpoint(e, "to") == "simple-change").ToList())
-            edges.Remove(edge);
+        // Remove simple-change and regex-checks, then rewire conventions -> categorise.
+        // CARD-2280: regex-checks sits between conventions and simple-change, so dropping only simple-change leaves it with no outgoing edge.
+        foreach (var id in new[] { "simple-change", "regex-checks" })
+        {
+            nodes.Remove(nodes.Single(n => n!["id"]!.GetValue<string>() == id));
+            foreach (var edge in edges.Where(e => Endpoint(e, "from") == id || Endpoint(e, "to") == id).ToList())
+                edges.Remove(edge);
+        }
+
         edges.Add(new JsonObject { ["from"] = "conventions", ["to"] = "categorise" });
         foreach (var section in graph["sections"]!.AsArray())
         {
             var members = section!["nodeIds"]!.AsArray();
-            if (members.FirstOrDefault(m => m!.GetValue<string>() == "simple-change") is { } member)
-                members.Remove(member);
+            foreach (var id in new[] { "simple-change", "regex-checks" })
+                if (members.FirstOrDefault(m => m!.GetValue<string>() == id) is { } member)
+                    members.Remove(member);
         }
 
         var saved = await SaveAsync(client, "Repository", key, "topology edit", graph, ct);
@@ -155,6 +161,7 @@ public sealed partial class ReviewWorkflowScopedSaveApiTests(ReviewWorkflowScope
         var ids = stored.GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("id").GetString()).ToList();
         ids.ShouldContain("note-publish");
         ids.ShouldNotContain("simple-change");
+        ids.ShouldNotContain("regex-checks");
         stored.GetProperty("edges").EnumerateArray()
             .ShouldContain(e => e.GetProperty("from").GetString() == "conventions" && e.GetProperty("to").GetString() == "categorise");
 

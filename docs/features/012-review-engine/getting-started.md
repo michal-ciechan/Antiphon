@@ -2318,7 +2318,7 @@ the bytes), and are posted like any other finding, at `Severity` (default `minor
 so the normal review posts it. Set `Review:Policy:FileConventions:Enabled` to `false` (or in a
 `Repos` entry) to turn the node off.
 
-A check of `kind: regex` (a pattern over raw added lines, evaluated in code) is not built.
+A check of `kind: regex` is a .NET regular expression over the raw added lines of the diff, evaluated in code by the `regex-checks` step. There is no model call. `pattern` is required. YAML single quotes keep the backslash, so `pattern: '\r$'` matches a CR at the end of an added line. An invalid pattern (a backreference or lookaround) is omitted when the catalogue loads, and the problem names the check file. One finding per active check per file is anchored to the first matching added line, and its body counts the rest. A regex finding makes the change not simple, the same way a file-convention finding does. Tags alone cannot scope a regex check, because tags are known only after categorise. `pattern` on a model check, and `model:` together with `kind: regex`, are errors.
 
 ### Approval rationale and facts (GitHub #117)
 
@@ -2613,6 +2613,8 @@ How the fields are used:
 - **`category`** comes from the check's folder unless the front matter sets one.
 - **`model`** (optional) chooses the reviewer model for this check: exactly one of `tier`, `chain`
   or `profile`. See [Choosing the reviewer model per check](#choosing-the-reviewer-model-per-check-github-143).
+- **`kind`** is `model` (the default, including a check that names no kind) or `regex`. A regex check is matched in code over the raw added lines and is not sent to a model.
+- **`pattern`** is the .NET regular expression for a `kind: regex` check. It is required there and an error on a model check. YAML single quotes keep the backslash, so `pattern: '\r$'` matches a CR at the end of an added line.
 
 **Prompts.** The prompts around the checks are part of the server's code, not files you can edit
 today:
@@ -2870,7 +2872,7 @@ tiers and prompt anchors; a lower layer can only add guards, never drop or loose
   with `workflowRevisionId`, and an overlay that does not apply is a 422 naming its conflicts. Every node an applied
   overlay skipped (the instance overlay's, a bundle's or the run's) is recorded on the run in
   `configBundles.skippedNodes` (`node`, `layer`, `next`: where its incoming edges now go), listed on the intake step
-  (`Skipped nodes: conventions (by team acme/payments@b1b1b1b1b1b1; edges go to simple-change).`) and shown as skipped,
+  (`Skipped nodes: conventions (by team acme/payments@b1b1b1b1b1b1; edges go to regex-checks).`) and shown as skipped,
   with its layer, in the run's effective configuration.
 
 **On the run.** `GET /api/review-runs/{id}` returns `configBundles`: each bundle read (kind, name, repo, folder, commit,

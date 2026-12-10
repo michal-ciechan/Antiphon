@@ -82,7 +82,7 @@ public class ReviewLayerBundleTests
         verify.StringParam(ReviewWorkflowOverlay.LayerParam).ShouldBe("org org@a0a0");
         graph.Node("categorise")!.Description.ShouldBe("Categorise, as the org tunes it.");
         graph.Node("conventions").ShouldBeNull();
-        graph.Edges.ShouldContain(e => e.From == "fix-verify" && e.To == "simple-change");
+        graph.Edges.ShouldContain(e => e.From == "fix-verify" && e.To == "regex-checks");
         graph.Sections.SelectMany(s => s.NodeIds).ShouldNotContain("conventions");
 
         var publish = graph.Node("publish").ShouldNotBeNull();
