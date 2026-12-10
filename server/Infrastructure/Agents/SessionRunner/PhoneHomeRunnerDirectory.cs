@@ -414,8 +414,10 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
                 ? new(caps.CodexCliVersion, caps.CodexCliVersionCheckedAtUtc,
                     caps.CodexCliVersionError, caps.CodexCliLauncherFingerprint) : null;
             slot.RegisteredCapacity = request.Capacity;
+            int? advertisedDeadline = _settings.HeartbeatDeadlineSeconds > 0 ? _settings.HeartbeatDeadlineSeconds : null;
             return new PhoneHomeRegistrationResponse(
-                ticket, now.AddSeconds(_settings.TicketTtlSeconds), request.RunnerStoreId, request.ProcessBootId, epoch, window);
+                ticket, now.AddSeconds(_settings.TicketTtlSeconds), request.RunnerStoreId, request.ProcessBootId, epoch, window,
+                advertisedDeadline);
         }
         finally
         {
@@ -455,11 +457,15 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
             }
             // The ticket already carries the epoch the runner was told at registration.
             var epoch = ticket.Epoch;
+            var deadline = _settings.HeartbeatDeadlineSeconds > 0
+                ? TimeSpan.FromSeconds(_settings.HeartbeatDeadlineSeconds)
+                : (TimeSpan?)null;
             connection = new PhoneHomeLiveConnection(
                 runnerId, ticket.RunnerStoreId, ticket.ProcessBootId, epoch, socket, ticket.Limits, _clock,
                 ticket.Capacity, ticket.Platform, ticket.Capabilities, slot.Entry.MaxCapacity,
                 RecordHeartbeatCapacityChangeAsync, ObserveCodexCli, ticket.EventWindow, ObserveRepositoryMaintenance,
-                closeLogger: _logger);
+                closeLogger: _logger,
+                heartbeatDeadline: deadline);
             slot.Live = connection;
             slot.LeaseUntil = _clock.GetUtcNow().AddSeconds(_settings.LeaseSeconds);
             slot.Reconnects++;
