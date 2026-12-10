@@ -1058,7 +1058,7 @@ public class ReviewVerifyUnitsTests
         world.Host.FileContents[("base", ".antiphon/review/checks/lease.md")] = """
             ---
             id: lease
-            title: Lease
+            title: Release timing
             severity: major
             ---
             # @model: Check
