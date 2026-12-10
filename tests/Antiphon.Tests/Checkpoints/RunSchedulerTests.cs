@@ -670,7 +670,9 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         manifest.Builds.Add(new BuildSpec { Id = "bin-a", Project = "tests/Antiphon.Tests", OutputPath = "bin-a/" });
         manifest.Builds.Add(new BuildSpec { Id = "bin-b", Project = "tests/Antiphon.Tests", OutputPath = "bin-b/" });
         manifest.Checkpoints.Add(CheckpointFixtures.Row("CP-1", "bin-a"));
-        manifest.Checkpoints.Add(CheckpointFixtures.Row("CP-2", "bin-b"));
+        var second = CheckpointFixtures.Row("CP-2", "bin-b");
+        second.After = ["S2"];
+        manifest.Checkpoints.Add(second);
         return manifest;
     }
 
