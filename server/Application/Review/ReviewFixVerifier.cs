@@ -177,6 +177,8 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
     public const int MaxCitations = 12;
     private const int MaxHunkChars = 1500;
     private const int MaxReplies = 5;
+    private const int MaxSymbols = 24;
+    private const int MaxSymbolTests = 8;
 
     public static string VerdictName(string key) => $"fix_{key.ToLowerInvariant()}";
 
@@ -184,6 +186,15 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
 
     [GeneratedRegex(@"[\w./\\-]+\.[A-Za-z0-9]{1,8}\b", RegexOptions.CultureInvariant)]
     private static partial Regex PathLike();
+
+    [GeneratedRegex(@"`([A-Za-z_][A-Za-z0-9_]*)`", RegexOptions.CultureInvariant)]
+    private static partial Regex Backticked();
+
+    [GeneratedRegex(@"[A-Za-z_][A-Za-z0-9_]*", RegexOptions.CultureInvariant)]
+    private static partial Regex Ident();
+
+    [GeneratedRegex(@"(?<![0-9A-Za-z_])[0-9a-fA-F]{7,40}(?![0-9A-Za-z_])", RegexOptions.CultureInvariant)]
+    private static partial Regex ShaToken();
 
     public async Task<FixVerifyResult> VerifyAsync(ICodeHost host, CodeHostTarget target, FixVerifyScope scope, IReadOnlyList<ReviewFinding> findings,
         Func<string, Task<string?>> readAtHead, Action<ReviewFinding, ReviewFindingEvent> addEvent, string? chainOverride, CancellationToken ct)
@@ -202,18 +213,18 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             ?? scope.LastReviewedHead;
         var change = await ReviewAuthorChange.ComputeAsync(host, target, scope.BaseSha, scope.SinceBase, since, scope.Head, Math.Max(1, settings.MaxCommits),
             open.Select(f => f.FilePath).Where(p => p.Length > 0).Distinct().ToList(), ct);
-        var changedPaths = change.Commits.SelectMany(c => c.Sections.Keys).ToHashSet(StringComparer.Ordinal);
 
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var verdicts = new Dictionary<string, FixVerdict>(StringComparer.Ordinal);
         var asked = new List<(ReviewFinding Finding, FixEvidence Evidence, IReadOnlyList<string> Citations)>();
         var extensionCalls = new List<FixExtensionAudit>();
+        var rest = new List<(ReviewFinding Finding, FixEvidence Evidence, bool Bare)>();
         foreach (var finding in open)
         {
             var commits = change.After(raised[finding]?.Head);
             var isClaim = claimed.Contains(finding);
             var anchor = change.Commits.Count == 0 && !isClaim ? new FixAnchorLocation("unknown", null) : await LocateAsync(finding, readAtHead, files);
-            var evidence = Evidence(finding, commits, changedPaths, anchor);
+            var evidence = Evidence(finding, commits, anchor);
             if (isClaim && ClaimShortcut(finding, anchor, scope) is { } reason)
             {
                 // GitHub #146: deterministic, no model: the person said fixed and the flagged code is out of the PR or gone.
@@ -228,16 +239,44 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 continue;
             }
 
-            if (change.Commits.Count == 0 || (evidence.Hunks.Count == 0 && anchor.State is not "gone"))
+            rest.Add((finding, evidence, change.Commits.Count == 0 || (evidence.Hunks.Count == 0 && anchor.State is not "gone")));
+        }
+
+        // One listing, and only for findings that would otherwise be untouched and have no thread claim.
+        IReadOnlyList<CodeHostConversationComment> comments = [];
+        var unlistened = rest.Where(item => item.Bare && ThreadClaim(item.Finding) is null).ToList();
+        if (unlistened.Count > 0)
+        {
+            var listedSince = unlistened.Min(item => CommentSince(item.Finding.CreatedAt));
+            try
             {
-                verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Untouched, null, null, null, false, null, null,
-                    "the author's change touches none of its files", evidence);
-                continue;
+                comments = await host.ListConversationCommentsAsync(target, listedSince, ct);
+            }
+            catch (CodeHostException)
+            {
+                comments = [];
+            }
+        }
+
+        foreach (var (finding, evidence, bare) in rest)
+        {
+            var shown = evidence;
+            if (bare)
+            {
+                var claim = ThreadClaim(finding) ?? CommentClaim(finding, comments, target.PrNumber);
+                if (claim is null)
+                {
+                    verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Untouched, null, null, null, false, null, null,
+                        "the author's change touches none of its files", evidence);
+                    continue;
+                }
+
+                shown = WithClaim(evidence, claim);
             }
 
             if (CallExtension is not null && extensionCalls.Count < 64)
             {
-                var output = await CallExtension(finding, evidence, ct);
+                var output = await CallExtension(finding, shown, ct);
                 var verdict = output.Status == "ok" && output.Value is { ValueKind: JsonValueKind.String } value
                     ? value.GetString() : null;
                 var accepted = verdict is FixVerifyVerdicts.Fixed or FixVerifyVerdicts.NotFixed;
@@ -246,12 +285,12 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 if (accepted)
                 {
                     verdicts[finding.Key] = new(finding.Key, verdict!, null, "extension", output.Extension, false, null,
-                        null, $"verdict from extension {output.Extension}", evidence);
+                        null, $"verdict from extension {output.Extension}", shown);
                     continue;
                 }
             }
 
-            asked.Add((finding, evidence, Citations(finding, evidence)));
+            asked.Add((finding, shown, Citations(finding, shown)));
         }
 
         var calls = new List<DecisionCall>();
@@ -388,7 +427,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             });
             if (evidence.Replies.Count > 0)
             {
-                state.AppendLine("Thread replies:");
+                state.AppendLine("Replies:");
                 foreach (var reply in evidence.Replies)
                     state.Append("- ").AppendLine(reply);
             }
@@ -448,9 +487,9 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         return at >= 0 ? new("reformatted", at + 1) : new("gone", null);
     }
 
-    private FixEvidence Evidence(ReviewFinding finding, IReadOnlyList<AuthorCommitChange> commits, IReadOnlySet<string> changedPaths, FixAnchorLocation anchor)
+    private FixEvidence Evidence(ReviewFinding finding, IReadOnlyList<AuthorCommitChange> commits, FixAnchorLocation anchor)
     {
-        var related = RelatedFiles(finding, changedPaths);
+        var related = RelatedFiles(finding, commits);
         var squashedAnchor = ReviewAuthorChange.Squash(finding.Anchor.Trim());
         var from = (finding.LineStart ?? 0) - 15;
         var to = (finding.LineEnd ?? finding.LineStart ?? 0) + 15;
@@ -463,13 +502,14 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 var tag = squashedAnchor.Length > 0 && hunk.CodeLines().Any(l => ReviewAuthorChange.Squash(l).Contains(squashedAnchor, StringComparison.Ordinal))
                     ? "anchor"
                     : finding.LineStart is not null && hunk.OldStart <= to && hunk.OldStart + hunk.OldCount >= from ? "original" : "file";
-                candidates.Add((tag switch { "anchor" => 0, "original" => 1, _ => 2 }, order++, new(commit.Sha, finding.FilePath, tag, Clip(hunk.Text, MaxHunkChars))));
+                candidates.Add((tag switch { "anchor" => 0, "original" => 1, _ => 3 }, order++, new(commit.Sha, finding.FilePath, tag, Clip(hunk.Text, MaxHunkChars))));
             }
 
-            foreach (var path in related)
+            foreach (var path in related.Paths)
             {
+                var rank = related.SymbolTests.Contains(path) ? 2 : 4;
                 foreach (var hunk in commit.Hunks(path))
-                    candidates.Add((3, order++, new(commit.Sha, path, "related", Clip(hunk.Text, MaxHunkChars))));
+                    candidates.Add((rank, order++, new(commit.Sha, path, "related", Clip(hunk.Text, MaxHunkChars))));
             }
         }
 
@@ -496,15 +536,30 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             .Select(e => $"{e.ActorDisplayName ?? e.ActorLogin} ({e.Action}): {Clip(e.Text!.Trim(), 300)}")
             .ToList();
         return new FixEvidence(commits.Where(c => used.Contains(c.Sha)).Select(c => new FixEvidenceCommit(c.Sha, c.Subject, c.Merge)).ToList(),
-            hunks, anchor, related, replies, truncated);
+            hunks, anchor, related.Paths, replies, truncated || related.Truncated);
     }
 
-    /// <summary>Related files the author changed: the finding file's test file, and files its body or title names.</summary>
-    internal static IReadOnlyList<string> RelatedFiles(ReviewFinding finding, IReadOnlySet<string> changedPaths)
+    /// <summary>
+    /// Related files the author changed: the finding file's test file, files its body or title names, and up to
+    /// <see cref="MaxSymbolTests"/> test files whose added lines name a <see cref="SymbolIdentifiers"/> symbol.
+    /// A later symbol-test match sets <see cref="FixEvidence.Truncated"/>.
+    /// </summary>
+    internal static (IReadOnlyList<string> Paths, IReadOnlySet<string> SymbolTests, bool Truncated) RelatedFiles(
+        ReviewFinding finding, IReadOnlyList<AuthorCommitChange> commits)
     {
         var related = new List<string>();
+        var symbolTests = new HashSet<string>(StringComparer.Ordinal);
+        var truncated = false;
+        var symbols = SymbolIdentifiers(finding);
         var name = Path.GetFileNameWithoutExtension(finding.FilePath);
         var named = PathLike().Matches($"{finding.Title}\n{finding.Body}").Select(m => m.Value.Replace('\\', '/')).ToList();
+        var changedPaths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var commit in commits)
+        {
+            foreach (var path in commit.Sections.Keys)
+                changedPaths.Add(path);
+        }
+
         foreach (var path in changedPaths.Order(StringComparer.Ordinal))
         {
             if (string.Equals(path, finding.FilePath, StringComparison.Ordinal))
@@ -519,17 +574,85 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             var fileName = Path.GetFileName(path);
             var isNamed = named.Any(n => n.EndsWith(path, StringComparison.OrdinalIgnoreCase) || path.EndsWith(n, StringComparison.OrdinalIgnoreCase)
                 || (fileName.Length >= 5 && string.Equals(Path.GetFileName(n), fileName, StringComparison.OrdinalIgnoreCase)));
-            if (isTest || isNamed)
+            var symbolTest = false;
+            if (ReviewFileClassifier.Default.Classify(path) == ReviewFileClass.Test && AddedLineHasSymbol(commits, path, symbols))
+            {
+                if (symbolTests.Count >= MaxSymbolTests)
+                    truncated = true;
+                else
+                {
+                    symbolTests.Add(path);
+                    symbolTest = true;
+                }
+            }
+
+            if (isTest || isNamed || symbolTest)
                 related.Add(path);
         }
 
-        return related;
+        return (related, symbolTests, truncated);
     }
 
-    /// <summary>The lines a verdict may cite: added lines in the finding's own hunks, newest commit first, then its anchor's line now.</summary>
+    /// <summary>
+    /// Identifiers from the title, body and anchor. A backticked identifier counts at length 2. Any other identifier
+    /// counts at length 4 when it contains <c>_</c> or both a lower-case and an upper-case letter. At most
+    /// <see cref="MaxSymbols"/>, longest kept, earlier occurrence breaking a tie.
+    /// </summary>
+    internal static IReadOnlyList<string> SymbolIdentifiers(ReviewFinding finding)
+    {
+        var text = $"{finding.Title}\n{finding.Body}\n{finding.Anchor}";
+        var hits = new List<(string Id, int Index)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Match match in Backticked().Matches(text))
+        {
+            var id = match.Groups[1].Value;
+            if (id.Length >= 2 && seen.Add(id))
+                hits.Add((id, match.Index));
+        }
+
+        foreach (Match match in Ident().Matches(text))
+        {
+            var id = match.Value;
+            if (seen.Contains(id) || id.Length < 4 || (!id.Contains('_') && !IsMixedCase(id)))
+                continue;
+            seen.Add(id);
+            hits.Add((id, match.Index));
+        }
+
+        return hits.OrderByDescending(hit => hit.Id.Length).ThenBy(hit => hit.Index).Take(MaxSymbols).Select(hit => hit.Id).ToList();
+    }
+
+    /// <summary>
+    /// True when <paramref name="text"/>, with a trailing code-host comment marker removed, is a Fixed claim that
+    /// names a 7-40 hex SHA on an identifier boundary.
+    /// </summary>
+    internal static bool ClaimsFixWithSha(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        var body = Stripped(text);
+        return ReviewThreadSync.Classify(body) == ReviewFindingAction.Fixed && ShaToken().IsMatch(body);
+    }
+
+    /// <summary>The lines a verdict may cite: symbol-test added lines, then the finding file's added lines newest commit first, then its anchor.</summary>
     private static IReadOnlyList<string> Citations(ReviewFinding finding, FixEvidence evidence)
     {
         var lines = new List<string>();
+        var symbols = SymbolIdentifiers(finding);
+        foreach (var hunk in evidence.Hunks)
+        {
+            if (hunk.Path == finding.FilePath)
+                continue;
+            foreach (var (line, text) in Parse(hunk).AddedLines())
+            {
+                if (text.Trim().Length == 0 || !symbols.Any(symbol => HasToken(text, symbol)))
+                    continue;
+                var label = $"{hunk.Path}:{line}";
+                if (!lines.Contains(label))
+                    lines.Add(label);
+            }
+        }
+
         foreach (var hunk in evidence.Hunks.Where(h => h.Path == finding.FilePath).Reverse())
         {
             foreach (var (line, text) in Parse(hunk).AddedLines())
@@ -543,6 +666,129 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         if (evidence.Anchor.Line is { } at && !lines.Contains($"{finding.FilePath}:{at}"))
             lines.Add($"{finding.FilePath}:{at}");
         return lines.Take(MaxCitations).ToList();
+    }
+
+    private static bool AddedLineHasSymbol(IReadOnlyList<AuthorCommitChange> commits, string path, IReadOnlyList<string> symbols)
+    {
+        if (symbols.Count == 0)
+            return false;
+        foreach (var commit in commits)
+        {
+            foreach (var hunk in commit.Hunks(path))
+            {
+                foreach (var (_, text) in hunk.AddedLines())
+                {
+                    if (symbols.Any(symbol => HasToken(text, symbol)))
+                        return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static string? ThreadClaim(ReviewFinding finding)
+    {
+        foreach (var ev in finding.Events.OrderBy(e => e.CreatedAt))
+        {
+            if (IsBot(ev.ActorLogin) || string.IsNullOrWhiteSpace(ev.Text) || !ClaimsFixWithSha(ev.Text))
+                continue;
+            return Clip(Stripped(ev.Text), 300);
+        }
+
+        return null;
+    }
+
+    private static string? CommentClaim(ReviewFinding finding, IReadOnlyList<CodeHostConversationComment> comments, int? prNumber)
+    {
+        var symbols = SymbolIdentifiers(finding);
+        foreach (var comment in comments)
+        {
+            if (prNumber is not int pr || comment.PrNumber != pr)
+                continue;
+            if (IsBot(comment.AuthorLogin) || !ClaimsFixWithSha(comment.Body))
+                continue;
+            if (HasToken(comment.Body, finding.Key)
+                || (finding.FilePath.Length > 0 && comment.Body.Contains(finding.FilePath, StringComparison.Ordinal))
+                || symbols.Any(symbol => HasToken(comment.Body, symbol)))
+                return Clip(Stripped(comment.Body), 300);
+        }
+
+        return null;
+    }
+
+    private static FixEvidence WithClaim(FixEvidence evidence, string claim)
+    {
+        var replies = new List<string>(MaxReplies) { claim };
+        foreach (var reply in evidence.Replies)
+        {
+            if (replies.Count == MaxReplies)
+                break;
+            if (reply.Contains(claim, StringComparison.Ordinal))
+                continue;
+            replies.Add(reply);
+        }
+
+        return evidence with { Replies = replies };
+    }
+
+    private static string Stripped(string text)
+    {
+        var id = ReviewThreadSync.CommentIdOf(text);
+        return id is null ? text.Trim() : ReviewThreadSync.ReplyBody(text, id);
+    }
+
+    private static bool IsBot(string? login) =>
+        string.Equals(login, ReviewWalk.BotLogin, StringComparison.Ordinal)
+        || (login?.EndsWith("[bot]", StringComparison.Ordinal) ?? false);
+
+    private static DateTime CommentSince(DateTime created)
+    {
+        if (created == default)
+            return DateTime.UnixEpoch;
+        return created.Kind switch
+        {
+            DateTimeKind.Utc => created,
+            DateTimeKind.Local => created.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(created, DateTimeKind.Utc),
+        };
+    }
+
+    private static bool HasToken(string text, string token)
+    {
+        if (token.Length == 0 || text.Length < token.Length)
+            return false;
+        var index = 0;
+        while ((index = text.IndexOf(token, index, StringComparison.Ordinal)) >= 0)
+        {
+            var before = index == 0 || !IsIdentChar(text[index - 1]);
+            var end = index + token.Length;
+            var after = end >= text.Length || !IsIdentChar(text[end]);
+            if (before && after)
+                return true;
+            index++;
+        }
+
+        return false;
+    }
+
+    private static bool IsIdentChar(char c) => char.IsAsciiLetterOrDigit(c) || c == '_';
+
+    private static bool IsMixedCase(string id)
+    {
+        var lower = false;
+        var upper = false;
+        foreach (var c in id)
+        {
+            if (char.IsAsciiLetterLower(c))
+                lower = true;
+            else if (char.IsAsciiLetterUpper(c))
+                upper = true;
+            if (lower && upper)
+                return true;
+        }
+
+        return false;
     }
 
     private static AuthorHunk Parse(FixEvidenceHunk hunk) => ReviewAuthorChange.Hunks(hunk.Path, hunk.Text).FirstOrDefault()
