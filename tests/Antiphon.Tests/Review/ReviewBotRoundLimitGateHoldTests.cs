@@ -89,7 +89,8 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         var updateOnly = await SeedAsync(ct);
         updateOnly.Pr.Push(PushedHead, [], "");
         var fresh = await factory.Host.GetPullRequestAsync(new CodeHostTarget("github", ReviewHost.GitHub, Repo, updateOnly.Number), ct);
-        await using (var scope = factory.Services.CreateAsyncScope())
+        // The poller calls this outside a request. A raw scope has no HTTP user, so ReviewViewer cannot resolve.
+        await using (var scope = ReviewSystemViewer.CreateScope(factory.Services.GetRequiredService<IServiceScopeFactory>(), "antiphon"))
         {
             var service = scope.ServiceProvider.GetRequiredService<ReviewService>();
             await service.RefreshAsync(updateOnly.RunId, null, ct, fresh: fresh, updateOnly: true);
