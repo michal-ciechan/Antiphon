@@ -2,7 +2,7 @@
 
 ## Problem and evidence
 
-CARD-2145 (InProgress, High/Normal, rank 7, platform Any) names four inherited dispatcher hazards. Slice 1, the class-53 retry, is on `origin/master` as `4289f18e82`. Slice 2, the stalled handoff, is specified in [the S2 plan](2026-12-10-card-2145-dispatcher-hazards-s2-plan.md) and its reviewed tip is `e38d5268f03326ee040526d5a74424df8dc72d86`. This plan re-read `origin/master` `4170e7165a64ec1c6509231a3ff36ecd42f94fd1` on 2026-12-10.
+CARD-2145 (InProgress, High/Normal, rank 7, platform Any) names four inherited dispatcher hazards. Slice 1, the class-53 retry, is on `origin/master` as `4289f18e82`. Slice 2, the stalled handoff, is specified in [the S2 plan](2026-12-10-card-2145-dispatcher-hazards-s2-plan.md) and its reviewed tip is `e38d5268f03326ee040526d5a74424df8dc72d86`. This plan re-read `origin/master` `4170e7165a64ec1c6509231a3ff36ecd42f94fd1` on 2026-12-10. Before publication, `origin/master` advanced to `2a2a7340a9ac69477e07c9dacd28051f7fbbd4b9` (`docs: record the untracked 2026-09-30 Codex patches`). `git diff 4170e7165a64ec1c6509231a3ff36ecd42f94fd1 2a2a7340a9ac69477e07c9dacd28051f7fbbd4b9` is empty for `AgentTaskDispatcher.cs`, `AgentTaskDispatcher.Admission.cs`, `AgentTaskDispatcher.AdmissionFaults.cs`, `SessionMessageQueueService.DispatchBrief.cs`, and `DelegationSettings.cs`. The line numbers below are the lines on `2a2a7340a9`.
 
 S2 is not on `origin/master`. Merge task `6aa6f187` has a local commit `82ae03bd33ed9a386aea4920d1ccc612c9edb10e` whose parents are `4170e7165a` and `e38d5268f0`. `git ls-remote origin refs/heads/feat/card-task-6aa6f187` and `refs/heads/master` are both `4170e7165a64ec1c6509231a3ff36ecd42f94fd1`, so that merge is not published. `git diff 4170e7165a 82ae03bd33` for `AgentTaskDispatcher.cs` and `AgentTaskDispatcher.Admission.cs` is empty. The only dispatcher-area change in that merge is `SessionMessageQueueService.DispatchBrief.cs`. The line numbers below stay the line numbers after S2 lands.
 
@@ -10,7 +10,7 @@ Both remaining hazards are open. This plan specifies S3 (stale watchdog write) a
 
 Complexity is **medium**. Each cause is already diagnosed. Each slice stays inside the existing dispatcher. Neither adds an owner, a migration, or a settings field.
 
-Source base: `4170e7165a64ec1c6509231a3ff36ecd42f94fd1`.
+Source base: `2a2a7340a9ac69477e07c9dacd28051f7fbbd4b9`. The cited dispatcher files match `4170e7165a64ec1c6509231a3ff36ecd42f94fd1`.
 
 ## Ground truth
 
@@ -134,7 +134,7 @@ No migration, public DTO, route, operation label, remote script, or statement bu
 
 ## Performance budget
 
-No test was executed for this plan. The reading is source base `4170e7165a64ec1c6509231a3ff36ecd42f94fd1` on this Linux worktree. These classes do not exist yet, so there is no measured p95. The figures are provisional. `docs/investigations/2026-11-30-dev-loop-speed.md` measured granted `Antiphon.Tests` checkpoint builds at median 507 seconds and p90 784 seconds (n=105), flat from load 15 through 45+. That census is not this SHA and is not a p95 of either class. Each closed row uses `EstimatedMinutes` 14, which covers 784 seconds plus that census's 12-second startup median for a row of at most 20 tests. Two times 784 seconds is 26.2 minutes. The importer's row ceiling is `max(15, 3 * EstimatedMinutes)` = 42 minutes, wider than the R5 formula. CARD-1404 owns that gap. The product `3 * 14` is 42, which stays under the 45-minute advisory, so the row does not warn. Do not add an explicit row timeout above that derivation. Do not set a lower `--total-timeout`. No `totalTimeoutOverrideReason`.
+No test was executed for this plan. The reading is source base `2a2a7340a9ac69477e07c9dacd28051f7fbbd4b9` on this Linux worktree. The cited files match `4170e7165a64ec1c6509231a3ff36ecd42f94fd1`. These classes do not exist yet, so there is no measured p95. The figures are provisional. `docs/investigations/2026-11-30-dev-loop-speed.md` measured granted `Antiphon.Tests` checkpoint builds at median 507 seconds and p90 784 seconds (n=105), flat from load 15 through 45+. That census is not this SHA and is not a p95 of either class. Each closed row uses `EstimatedMinutes` 14, which covers 784 seconds plus that census's 12-second startup median for a row of at most 20 tests. Two times 784 seconds is 26.2 minutes. The importer's row ceiling is `max(15, 3 * EstimatedMinutes)` = 42 minutes, wider than the R5 formula. CARD-1404 owns that gap. The product `3 * 14` is 42, which stays under the 45-minute advisory, so the row does not warn. Do not add an explicit row timeout above that derivation. Do not set a lower `--total-timeout`. No `totalTimeoutOverrideReason`.
 
 A selection, row, batch, or run observed over 30 minutes gets a Debug task with that timing. Each checkpoint invocation is one row of one class. Fourteen minutes is under that line, so no Debug task is owed yet. The four rows are four commits. Code runs one `--after` per invocation. A whole-table invocation would sum to 56 minutes and would owe a Debug task; Code does not run that, because the red commit and the fix commit are not one tree, and S3 and S4 are not one land.
 
