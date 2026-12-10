@@ -8,6 +8,7 @@ using Antiphon.SessionRunner.Tests.TestHelpers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -59,7 +60,7 @@ public class PhoneHomeHeartbeatDeadlineTests
         await SilenceStillEnds(service, clock, epoch: 3, atSeconds: 30, new PhoneHomeFrame(
             PhoneHomeFrameKind.Event, 3, Guid.Empty, EventName: "session"));
         await SilenceStillEnds(service, clock, epoch: 5, atSeconds: 30, new PhoneHomeFrame(
-            PhoneHomeFrameKind.HeartbeatAck, epoch: 99, Guid.NewGuid()));
+            PhoneHomeFrameKind.HeartbeatAck, Epoch: 99, Guid.NewGuid()));
 
         var socket = new PhoneHomeTestWebSocket();
         var run = service.RunConnectedAsync(
