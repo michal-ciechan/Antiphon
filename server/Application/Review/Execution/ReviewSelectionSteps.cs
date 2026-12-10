@@ -106,6 +106,9 @@ public static class ReviewSelectionSteps
         [".sql"] = "sql", [".ps1"] = "powershell", [".sh"] = "shell", [".yaml"] = "yaml", [".yml"] = "yaml", [".md"] = "markdown",
     };
 
+    /// <summary>The selection language for a path, or null when its extension is outside the selection map.</summary>
+    internal static string? LanguageOf(string path) => Languages.GetValueOrDefault(Path.GetExtension(path));
+
     /// <summary>
     /// Select (design 4.4): a code prefilter by triggers, the round's bar dropping checks whose
     /// severity cannot clear it (bypass checks stay), then one <c>applies</c> question per candidate.
