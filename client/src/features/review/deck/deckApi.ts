@@ -514,6 +514,11 @@ export function slideFromHash(hash: string): number | undefined {
   return Number.isInteger(n) && n >= 1 ? n : undefined
 }
 
+/** The 0-based slide a hash shows, clamped to the deck: `#/3` in a four-slide deck is 2, and an empty hash is slide 1. */
+export function deckSlideIndex(hash: string, count: number): number {
+  return Math.min(count - 1, (slideFromHash(hash) ?? 1) - 1)
+}
+
 /** A deck's label in the deck picker: its head, source and focus file. */
 export function deckOptionLabel(deck: DeckSummary): string {
   const head = deck.headSha.slice(0, 7)
