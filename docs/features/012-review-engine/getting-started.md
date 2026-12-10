@@ -39,7 +39,7 @@ Read this table before you plan a rollout for more than one person:
 | Code hosts | GitHub: github.com, or GitHub Enterprise Server through `BaseUrl`. Not GitLab, Bitbucket or Azure DevOps. |
 | Triggers | Polling only. There is no webhook receiver. |
 | Users | Sign-in with GitHub (section 7.1), **off by default**. With it off, everyone who opens the UI acts as one viewer (`Review:DefaultViewerLogin`), so keep the UI on a private network. Turn it on only on a server that runs the review engine alone. |
-| Teams | Code owners come from CODEOWNERS, else configured fallbacks (section 7.6). GitHub team membership is not read: a team owner counts for "assign at random" only through `Review:Viewers` teams. |
+| Teams | Code owners come from CODEOWNERS, else configured fallbacks (section 7.6). The runs list reads GitHub team membership when the code host can (cached for six hours): a viewer's `Review:Viewers` teams answer first, and a team they do not list is asked of the host. When neither can answer, every owner team is shown. Assign at random still counts a team owner only through `Review:Viewers` teams. |
 | Workflow | One built-in workflow, compiled into the server. A deployment or a repo cannot supply its own yet. |
 | Per-repo tuning | A repo can add its own checks (`.antiphon/review/checks/`). A repo `policy.yaml`, repo prompts and a repo workflow are designed but not read yet. |
 | Policy | Server configuration (`Review:Policy`), shared by every repo, apart from two per-repo lists: gates switched off, and repos whose authors may decide their own gates. |
