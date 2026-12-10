@@ -6,7 +6,7 @@ CARD-2188 point 5 is open. Points 1, 2, 3 and 6 are already on `origin/master` `
 
 GitHub [#96](https://github.com/michal-ciechan/Antiphon/issues/96) was read from the public issue page. No comment, label, or close. The owner comment of 2026-11-30 says item 5 is unbuilt: actions outside the review engine still run as the fixed default user. The card `644be362-c15a-44a9-9ae5-29b7b0feec93` is InProgress on board Antiphon and repeats that sentence. getting-started says the same at `docs/features/012-review-engine/getting-started.md:1671-1672`.
 
-Complexity is **small**. One slice. No migration, no route, no new principal, no settings key. TestDesign is the next stage. This plan's `### Checkpoints` table is the closed row list TestDesign wraps. There is one slice.
+Complexity is **small**. One slice. No migration, no route, no new principal, no settings key. Verification design below adopts this plan's one `### Checkpoints` table. There is one slice.
 
 This is not a structural change. `ICurrentUser` stays the request user. `CurrentUserMiddleware` stays the only writer of `HttpContext.Items["CurrentUser"]`.
 
@@ -86,8 +86,8 @@ The other three red methods fail the same way (observed name is `admin`). They a
 
 Controls, green on this base and green after S1:
 
-- `Header_disabled_keeps_seeded_admin`. `AllowViewerHeader = false`, header `first.last`, rule would map. `UserName` is `admin`, `UserId` is the admin id.
-- `GitHub_mode_keeps_seeded_admin`. `AllowViewerHeader = true`, `Auth.Mode = GitHub`, header `first.last`, rule would add a suffix. `UserName` is `admin`.
+- `Header_disabled_keeps_seeded_admin`. `AllowViewerHeader = false`, header `first.last`, `Replace["."] = "-"`. `UserName` is `admin`, `UserId` is the admin id.
+- `GitHub_mode_keeps_seeded_admin`. `AllowViewerHeader = true`, `Auth.Mode = GitHub`, header `first.last`, rule suffix `-mapped` (mapped login `first.last-mapped`). `UserName` is `admin`.
 - `Missing_header_and_default_viewer_keep_seeded_admin`. Three requests on one host whose settings have `AllowViewerHeader = true` and `DefaultViewerLogin = "ops"`: no viewer header; header value `"   "`; no header again. Each `UserName` is `admin`, not `ops`. One executed test.
 - `Mapped_login_past_the_abandon_limit_keeps_seeded_admin`. Header value is `'a'` repeated 184 times. `UserName` is `admin`. This is what makes a missing cap fail after the fix.
 
@@ -139,50 +139,152 @@ The same census reports `Antiphon.Tests` slot-wait median 45 seconds and p90 421
 
 Ordinary Code floor is 28 minutes, the sum of `EstimatedMinutes`. `--expect-about` for a Code dispatch is that sum plus authoring time. `checkpoints: docs/superpowers/plans/2026-12-10-card-2188-trusted-proxy-current-user-plan.md@<full plan commit sha> section "### Checkpoints"`.
 
-## Checkpoints
+## Verification design
 
-The closed rows are the one `### Checkpoints` table. TestDesign adds the verification design around this table and does not add a second `### Checkpoints` heading. Red and green are different commits, so they do not share a build. `Min` is the executed count. Failed tests count as executed. The class filter is the parenthesized form. Neither class name is a prefix of the other.
+Appended by TestDesign. The fix decisions D-1 through D-9 and the S1 file list are unchanged. This section is the ordinary scope. The file has one `### Checkpoints` heading, the table at the end of this section. TestDesign ran zero builds, zero tests, and zero positive controls.
 
-### Checkpoints
+The trusted-proxy header only changes the recorded name, never an authorization decision. `ICurrentUser.UserId` stays `CurrentUserMiddleware.DefaultAdminId` (`a0000000-0000-0000-0000-000000000001`). `OperatorCredential.Require` runs in `SessionEndpoints` at 212–213 and 224–225 before either method interpolates `UserName` at 214 and 227, and `Require` is not passed the header or the name. A spoofed oversized header, 184 `a`s, which is more than 183, leaves the name `admin` (V-8). A spoofed empty header leaves the name `admin` (V-7): the absent header and the whitespace value `"   "`. `""` is the same `IsNullOrWhiteSpace` rejection as `"   "`. Neither request adopts `DefaultViewerLogin`.
 
-| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
-|---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-red | `tests/Antiphon.Tests -> bin-c2188-red/` | proxy-red | `/*/*/(TrustedProxyCurrentUserTests*)\|(ReviewTrustedProxyViewerTests*)/*` | four stamp assertions red; four admin controls and the viewer class green | 16 executed, 12 passed, 4 failed, 0 skipped, exit 1 | 16 | 14 |
-| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2188/` | proxy-green | `/*/*/(TrustedProxyCurrentUserTests*)\|(ReviewTrustedProxyViewerTests*)/*` | mapped login stamped; admin id, length cap, and viewer predicate stay | 16 executed, 16 passed, 0 failed, 0 skipped, exit 0 | 16 | 14 |
+### Inspection
 
-CP-1's four failed tests are `Header_rule_stamps_mapped_login_and_keeps_admin_id`, `Header_override_stamps_mapped_login_and_keeps_admin_id`, `Custom_viewer_header_name_stamps_mapped_login`, and `Mapped_login_at_the_abandon_limit_is_stamped`. The primary first failing assertion is `who.UserName.ShouldBe("first-last")` in the rule method. A green CP-1 is a stub and does not count. A zero-test TRX is not a red witness.
+- `CurrentUserMiddleware.cs` (64 lines). `DefaultAdminId` and `DefaultAdminUserName` at 19–20. `InvokeAsync` 28–45 always constructs `DefaultCurrentUser` at 35. No header read. | V-1 through V-8. The class comment at 6–8 is the S1 text edit, not a row.
+- `ReviewViewer.Resolve` 41–77. Header branch 60–62. `fromHeader` 69. BYOA return 46–54. GitHub return 56–58. `HeaderViewerLogin` is absent on this tip. `Map` of an empty trimmed identity returns an empty login (`ReviewIdentityMapper.Map` 65–66). | V-1, V-5, V-6, V-7, R-1. Display name, email, and teams stay on R-1.
+- `AntiphonComposition.cs` 630–636 reads `Items["CurrentUser"]`. The review factory at 1587–1594 passes `ICurrentUser.UserName` only as `Resolve`'s fallback, and it chooses `ViewerHeaderName` or `ReviewViewer.HeaderName` at 1589. | V-3. The factory is not edited.
+- `Program.cs` 190–197. `CurrentUserMiddleware` is before `UseAuthentication` and `ByoaKeyMiddleware`. | Exclusion. D-4. The pipeline is not moved.
+- `SessionEndpoints.cs` 202–228 and `SessionMessageQueueService.Abandon.cs` 20–21 (`abandonedBy.Length > 200`). The suffix `" (operator token)"` is 17 characters, so 183 is the longest name that still abandons. | V-4, V-8, G-2, G-6. These files are not edited.
+- `ExpectationHoldReleaseEndpointTests` 33–73 and `ReleaseHost` 237–274. Integration, `NotInParallel("MessageQueue")`, Postgres. The host does not register `IOptions<ReviewSettings>` and `PostAsync` sends no viewer header. Assertions at 66–72 pin `admin`. | R-2. Not a row.
+- `SessionQueueAbandonTests` 23–98. Integration, `NotInParallel("MessageQueue")`. The abandon client sends no viewer header. The summary assertion at 93 pins `admin (operator token)`. | R-2. Not a row.
+- `ReviewTrustedProxyViewerTests` (109 lines), `[Category("Unit")]`. Six methods. `An_unknown_required_header_permission_is_a_settings_problem` has three `[Arguments]` rows, so the class executes 8 results. No `[Category("Slow")]`. | R-1.
+- `tests/impacted-classes.json`. No row matches `CurrentUserMiddleware.cs` or `ReviewViewer.cs`. | Exclusion. CARD-1782 none.
+- `docs/testing-and-build.md` checkpoint schema (columns, parenthesized OR, fresh `bin-<name>/` at the build-output paragraph) and `docs/test-performance-standards.md` R10. | The checkpoint table and Cost.
 
-Code runs one invocation per commit:
+### Delivery inventory
 
-`dotnet run --project tools/Antiphon.Checkpoints -- run --plan docs/superpowers/plans/2026-12-10-card-2188-trusted-proxy-current-user-plan.md --after S1-red --expected-source-sha <test-commit sha>`
+No new or changed asynchronous delivery. No queue, no outbox, no session input, and no `UserPrompt` transcript. Producer: `CurrentUserMiddleware` writes `HttpContext.Items["CurrentUser"]` for one request. Destination: the scoped `ICurrentUser` factory, then any reader of `UserName` (`SessionEndpoints` audit strings and the Serilog `UserName` property). Persistence boundary: the request scope only. A later request stamps again. There is no crash recovery and no enqueue to fail.
 
-and the same command with `--after S1` on the fix commit. Head mode. Omit `--runner` and `--platform`. The tool takes its own build slot. Do not wrap it in `build-slot`. Exit 75 means wait. Exit 4 means the row did not run: report it, and do not retry unleased or with `--no-slot`.
+Observable receipt for this slice is `GET /who` returning `UserId` and `UserName` from that same `Items` key. The substitute is declared: an in-process `UseTestServer` host, not an audit row and not Postgres. The two integration tests remain the no-header audit recipients. A header-bearing audit row is not added. `SessionEndpoints` interpolates `UserName` with no other branch, so the `/who` name is the string those lines already write. Busy, already-eligible, and enqueue-failure cases do not apply.
 
-Direct `dotnet build` stays on native `bin/` and `obj/` and does not pass `OutputPath`. The paths above are the row outputs, each ending in a forward slash.
+### Proves it works now
 
-## Mutation pack
+Shared recipe for V-1 through V-8. New class `tests/Antiphon.Tests/Api/TrustedProxyCurrentUserTests.cs`, namespace `Antiphon.Tests.Api`, `[Category("Unit")]`. No `[Category("Integration")]`, no `[Category("Slow")]`, no `[NotInParallel]`, no Postgres. Each test builds one `WebApplication` with `UseTestServer`, environment `Testing`, logging cleared, `IOptions<ReviewSettings>` and `IOptionsMonitor<ReviewSettings>` for that test's settings, `ReviewIdentityMapper` with `NullLogger` and no HTTP client, the production factory shape (read `Items["CurrentUser"]` or throw), and `UseMiddleware<CurrentUserMiddleware>`. `GET /who` returns `UserId` and `UserName`. No `ResolverUrl`. The 183 and 184 tests hardcode those lengths and do not read `MaxRecordedProxyNameLength`.
 
-Method-scoped, on the fix commit, after CP-2 is green. Not checkpoint rows. One `--treenode-filter` per cycle, then restore before the next. The class filter above is not a mutation filter.
+Reachability: the middleware runs, then `/who` reads the item. Status 200 is arrange and passes on this base. The first failing assertion of each red method is the name assertion below. A throw, a status failure, or zero tests is not the witness. Classification of all eight: Unit. One executed result each. No `[Arguments]`.
 
-| PC | Mutation | Filter | Expected red assertion |
+- V-1: `Header_rule_stamps_mapped_login_and_keeps_admin_id`. Variant: `AllowViewerHeader` true, `Replace["."] = "-"`, header `X-Review-Viewer: first.last`. Case: one request. Oracle: `who.UserName.ShouldBe("first-last")`, then `who.UserId` equals `DefaultAdminId`. Unfixed red at the name assertion, actual `admin`. The id assertion passes on this base and stays after the name assertion.
+- V-2: `Header_override_stamps_mapped_login_and_keeps_admin_id`. Variant: override `first.last` / `github` = `flast`, no rule, header `first.last`. Case: one request. Oracle: `who.UserName.ShouldBe("flast")`, then the admin id. Unfixed red at the name assertion, actual `admin`. A fix that only applies the `.` to `-` rule stays red here.
+- V-3: `Custom_viewer_header_name_stamps_mapped_login`. Variant: `ViewerHeaderName = "X-Proxy-User"`, the same `.` to `-` rule, `X-Proxy-User: first.last` and `X-Review-Viewer: someone.else`. Case: one request. Oracle: `who.UserName.ShouldBe("first-last")`. Unfixed red, actual `admin`. After the fix, a middleware that always reads `X-Review-Viewer` returns `someone-else` and stays red.
+- V-4: `Mapped_login_at_the_abandon_limit_is_stamped`. Variant: no rule, header of `a` repeated 183 times. Case: one request. Oracle: `who.UserName.ShouldBe(new string('a', 183))`, then the admin id. Unfixed red at the name assertion, actual `admin`.
+- V-5: `Header_disabled_keeps_seeded_admin`. Variant: `AllowViewerHeader` false, header `first.last`, `Replace["."] = "-"`. Case: one request. Oracle: `UserName` is `admin` and `UserId` is the admin id. Unfixed green. This is the disabled-header control.
+- V-6: `GitHub_mode_keeps_seeded_admin`. Variant: `AllowViewerHeader` true, `Auth.Mode = GitHub`, header `first.last`, rule suffix `-mapped` (mapped login `first.last-mapped`). Case: one request. Oracle: `UserName` is `admin`. Unfixed green.
+- V-7: `Missing_header_and_default_viewer_keep_seeded_admin`. Variant: `AllowViewerHeader` true and `DefaultViewerLogin = "ops"`. Case: three requests on one host, one executed test: no viewer header; header `"   "`; no header again. Oracle: each `UserName` is `admin`, not `ops`. Unfixed green. This is the empty-header spoof.
+- V-8: `Mapped_login_past_the_abandon_limit_keeps_seeded_admin`. Variant: header of `a` repeated 184 times. Case: one request. Oracle: `UserName` is `admin`. Unfixed green. This is the oversized spoof. A missing cap fails here after the fix.
+
+The eight method names are not prefixes of one another. `Header_rule_`, `Header_override_`, and `Header_disabled_` differ after the shared stem. `Mapped_login_at_` and `Mapped_login_past_` differ after the shared stem.
+
+### Guards the regression
+
+- R-1: `ReviewTrustedProxyViewerTests` stays unedited and green on both commits. 8 executed results, 0 failed. Decisive assertions already in the file: `The_viewers_entry_is_found_by_the_unmapped_name_when_the_mapped_login_has_none` expects login `first-last`; `GitHub_sign_in_ignores_the_proxy_headers_and_is_never_mapped` expects login `Dev`; `Display_name_and_email_headers_count_only_for_a_header_named_viewer` expects the header display name and email only for a header-named viewer. Classification: Unit, not Slow.
+- R-2: the two no-header controls stay byte-for-byte and are not checkpoint rows. `ExpectationHoldReleaseEndpointTests.C650_Release_without_the_operator_token_is_refused_and_releases_nothing` keeps the three `admin` assertions at 66–72. `SessionQueueAbandonTests.Abandon_requires_operator_and_reason_and_is_idempotently_audited` keeps `audit.Summary.ShouldContain("admin (operator token)")` at 93. Classification: Integration, not Slow. A missing token is still refused. The recorded name stays `admin` because neither request sends the viewer header.
+
+### Guard inventory
+
+Seven safety-critical stamp guards. Each maps to one PC. Display name, email, and teams are R-1 inside both rows, not an eighth control: this slice does not decide from them. The operator-token check is not a new guard. `Require` does not read the header, and S1 does not edit `SessionEndpoints.cs`. G-2 is the authorization pin this slice does own: the id used for `DecidedBy`, pin reconcile, and CLI-profile audit stays the seeded admin.
+
+| ID | Decision and guard | V/R | Control |
 |---|---|---|---|
-| PC-1 | `HeaderViewerLogin` returns the trimmed header and does not call `Map` | `/*/*/TrustedProxyCurrentUserTests/Header_rule_stamps_mapped_login_and_keeps_admin_id` | `UserName` is `first.last`, not `first-last` |
-| PC-2 | Proxy stamp uses `Guid.NewGuid()` as `UserId` | `/*/*/TrustedProxyCurrentUserTests/Header_rule_stamps_mapped_login_and_keeps_admin_id` | `UserId` is not `DefaultAdminId` |
-| PC-3 | Drop the `AllowViewerHeader` conjunct | `/*/*/TrustedProxyCurrentUserTests/Header_disabled_keeps_seeded_admin` | `UserName` is `first-last` |
-| PC-4 | Drop the `!Auth.IsGitHub` conjunct | `/*/*/TrustedProxyCurrentUserTests/GitHub_mode_keeps_seeded_admin` | `UserName` is the mapped header |
-| PC-5 | Always read `X-Review-Viewer`, ignore `ViewerHeaderName` | `/*/*/TrustedProxyCurrentUserTests/Custom_viewer_header_name_stamps_mapped_login` | `UserName` is `someone-else` |
-| PC-6 | Adopt the login with no length cap | `/*/*/TrustedProxyCurrentUserTests/Mapped_login_past_the_abandon_limit_keeps_seeded_admin` | `UserName` is 184 `a`s |
+| G-1 | D-1, D-2. The recorded name is `Map` of the trimmed header, the same login `Resolve` would use. The raw header is not the name. | V-1 | PC-1 |
+| G-2 | D-1, D-6. A header that stamps a name still uses `DefaultAdminId`. The header does not become a principal. | V-1, and the id assertion on V-2 and V-4 | PC-2 |
+| G-3 | D-2. `AllowViewerHeader` false keeps `admin` even when the rule would map `first.last` to `first-last`. | V-5 | PC-3 |
+| G-4 | D-2, D-4. GitHub mode keeps `admin`. The header is not mapped onto `ICurrentUser`. | V-6 | PC-4 |
+| G-5 | D-5. Only `ViewerHeaderName` is read. A second `X-Review-Viewer` value does not become the name. | V-3 | PC-5 |
+| G-6 | D-3, D-6. A mapped login longer than 183 stays `admin`, so a token-authorized abandon is not turned into `ValidationException`. | V-8 | PC-6 |
+| G-7 | D-1, D-2, D-6. An empty or whitespace header stays `admin` and does not adopt `DefaultViewerLogin`. | V-7 | PC-7 |
 
-Zero tests or a build failure is not a red PC. Restore every mutation before the green re-run of that same method.
+guards=7, mapped=7, missing=0, duplicate PC maps=0.
 
-## Out of scope
+### Positive controls
+
+Code runs V/R only. Review judges this pack before land. SourceLanding Mutation runs it after land, on the fix commit, after CP-2 is green. One compiling defect, one method, one `--treenode-filter`, then restore before the next. The checkpoint class filter is not a mutation filter. Zero tests or a build failure is not red. Post-land cycle: break, red, restore, green.
+
+These payloads are unbound. `HeaderViewerLogin`, the middleware branch, and `TrustedProxyCurrentUserTests` do not exist at `6cd1ada8345a2e98e871214c17f56d3f0ade7654`. Binding required after Code. Classification of every row: `higher-tier-required`, reason `binding-missing`, until the binder records file, span, preimage, and the assertion text at the landed sources.
+
+Deleting only `IsNullOrWhiteSpace` is not PC-7. Trim of `"   "` is empty, and D-3 still refuses an empty login, so V-7 stays green. PC-7 writes the raw header when the helper returns null and the header is non-null.
+
+| PC | Compiling defect | Exact method and red assertion |
+|---|---|---|
+| PC-1 | Break G-1. `HeaderViewerLogin` returns the trimmed header and does not call `Map`. | `Header_rule_stamps_mapped_login_and_keeps_admin_id`. `who.UserName.ShouldBe("first-last")`, actual `first.last`. |
+| PC-2 | Break G-2. The proxy stamp uses `Guid.NewGuid()` as `UserId`. | `Header_rule_stamps_mapped_login_and_keeps_admin_id`. `UserId` is not `DefaultAdminId`. |
+| PC-3 | Break G-3. Drop the `AllowViewerHeader` conjunct. | `Header_disabled_keeps_seeded_admin`. `UserName` is `first-last`. |
+| PC-4 | Break G-4. Drop the `!Auth.IsGitHub` conjunct. | `GitHub_mode_keeps_seeded_admin`. `UserName` is `first.last-mapped`. |
+| PC-5 | Break G-5. Always read `X-Review-Viewer` and ignore `ViewerHeaderName`. | `Custom_viewer_header_name_stamps_mapped_login`. `UserName` is `someone-else`. |
+| PC-6 | Break G-6. Adopt the login with no length cap. | `Mapped_login_past_the_abandon_limit_keeps_seeded_admin`. `UserName` is 184 `a`s. |
+| PC-7 | Break G-7. When `HeaderViewerLogin` returns null and the header is non-null, set `UserName` to the raw header. | `Missing_header_and_default_viewer_keep_seeded_admin`. The whitespace request's `who.UserName.ShouldBe("admin")`, actual `"   "`. The no-header request stays `admin`. |
+
+| PC | Filter |
+|---|---|
+| PC-1 | `/*/*/TrustedProxyCurrentUserTests/Header_rule_stamps_mapped_login_and_keeps_admin_id` |
+| PC-2 | `/*/*/TrustedProxyCurrentUserTests/Header_rule_stamps_mapped_login_and_keeps_admin_id` |
+| PC-3 | `/*/*/TrustedProxyCurrentUserTests/Header_disabled_keeps_seeded_admin` |
+| PC-4 | `/*/*/TrustedProxyCurrentUserTests/GitHub_mode_keeps_seeded_admin` |
+| PC-5 | `/*/*/TrustedProxyCurrentUserTests/Custom_viewer_header_name_stamps_mapped_login` |
+| PC-6 | `/*/*/TrustedProxyCurrentUserTests/Mapped_login_past_the_abandon_limit_keeps_seeded_admin` |
+| PC-7 | `/*/*/TrustedProxyCurrentUserTests/Missing_header_and_default_viewer_keep_seeded_admin` |
+
+### Out of scope
 
 - Point 4, generic OIDC sign-in.
 - Creating `Users` rows, changing `ICurrentUser`, or moving `CurrentUserMiddleware` in the pipeline.
-- `SessionEndpoints.cs`, the abandon length check, `ReleaseAuthor`, review gate permission, BYOA scopes, pin principal, and CLI-profile audit.
-- Stamping `DefaultViewerLogin`, the display-name header, or the email header onto `ICurrentUser`.
+- `SessionEndpoints.cs`, the abandon length check, `ReleaseAuthor`, review gate permission, BYOA scopes, pin principal, and CLI-profile audit. The header is not an input to those decisions.
+- Stamping `DefaultViewerLogin`, the display-name header, or the email header onto `ICurrentUser`. V-7 pins that `ops` is not the name. R-1 pins display name and email on `ReviewViewer`.
 - A character filter beyond `Trim` and the 183 cap. The proxy strip remains the trust boundary.
-- The two integration tests that pin `admin` for a request with no viewer header.
+- A header case on either integration class. Both stay no-header controls (R-2).
+- `IpAddress`. D-1 keeps the remote address. No test reads it. It is not an authorization input.
+- An empty login produced by `Map` from a non-whitespace header. No planned header maps to empty. The empty spoof is V-7.
+
+### Existing tests affected
+
+No migration, public DTO, route, operation label, remote script, or statement budget. CARD-1782: none.
+
+The two tests that pin `admin` stay as no-header controls. They are not checkpoint rows.
+
+| Test | Classification | Why the assertion stays `admin` |
+|---|---|---|
+| `ExpectationHoldReleaseEndpointTests.C650_Release_without_the_operator_token_is_refused_and_releases_nothing` | Integration, not Slow | `ReleaseHost` does not register review settings and does not send a viewer header. The three assertions at 66–72 stay. |
+| `SessionQueueAbandonTests.Abandon_requires_operator_and_reason_and_is_idempotently_audited` | Integration, not Slow | The client does not send a viewer header. The summary assertion at 93 stays. |
+
+`ReviewTrustedProxyViewerTests` is Unit, not Slow, and is in both rows because S1 extracts the predicate `Resolve` already tests. Its six methods are not edited.
+
+### Cost
+
+- Ordinary V/R floor (Code) = 14 + 14 = **28 minutes** estimated. That is the sum of `EstimatedMinutes`. It is not a measured p95 of these methods. The plan's census (median 507 seconds, p90 784 seconds, n=105) is the build, not the case. Slot wait stays outside the 28.
+- PC floor (Mutation) = 7 controls × 2 sides × 14 minutes = **196 minutes** estimated. Each side re-leases its own build. Incremental time was not measured, so each side uses the same 14-minute build figure. Code does not pay this floor.
+- Total = 28 + 196 = **224 minutes** estimated.
+- Method-scoped filters save test time only. Fifteen other results are in-process and well under a second each, so one side saves under a minute against the 16-result filter, about 14 minutes across 14 sides. Build time is not saved. A mutant loop re-leases per build.
+- R10. Process starts per new test, setup and code under test: 0. No git, dotnet, shell, Postgres, AppHost, or resolver HTTP. V-7 uses one host and three requests, still in process. `ReviewTrustedProxyViewerTests` starts nothing. Pass or fail does not depend on host speed. `MaxResolverTimeout` is not in play. No seam or budget gap. Do not route back to Plan.
+- Per invocation the two commits cannot share a run. One row's derived total allowance is `max(30, 2 * 14 + 10)` = 38 minutes. The derived row timeout is `max(15, 3 * 14)` = 42 minutes. No `totalTimeoutOverrideReason`. No `--row-timeout` and no lower `--total-timeout`.
+
+### Checkpoints
+
+Closed list. One build per row. `After` differs (`S1-red` and `S1`), so the importer refuses a reused build, and the rows do not share one. Each build is a fresh `bin-<name>/` ending in a forward slash. Neither path contains `ref`. `Min` 16 is the executed-result floor. Failed tests count as executed. `EstimatedMinutes` 14 is the adopted provisional wall for the build plus these methods.
+
+The filter, copied as the tool argument, is `/*/*/(TrustedProxyCurrentUserTests*)|(ReviewTrustedProxyViewerTests*)/*`. Both operands have a trailing `*`. The pipe is escaped in the table. Neither class name is a prefix of the other. `TrustedProxyCurrentUserTests` is absent until S1-red, so CP-1's 16 results are that commit's eight new methods plus the viewer's eight. A zero-test TRX is not a red witness. A green CP-1 is a stub.
+
+CP-1's four failures are V-1, V-2, V-3, and V-4. The primary first failing assertion is `who.UserName.ShouldBe("first-last")` in `Header_rule_stamps_mapped_login_and_keeps_admin_id`. The other three fail first at `ShouldBe("flast")`, `ShouldBe("first-last")`, and `ShouldBe(new string('a', 183))`. V-5, V-6, V-7, V-8, and R-1 pass on CP-1. CP-2 is those same 16 results, 0 failed.
+
+Code runs one invocation per commit. Head mode. Omit `--runner` and `--platform`. The tool takes its own build slot. Do not wrap it in `build-slot`. Exit 75 means wait. Exit 4 means the row did not run: report it, and do not retry unleased or with `--no-slot`.
+
+`dotnet run --project tools/Antiphon.Checkpoints -- run --plan docs/superpowers/plans/2026-12-10-card-2188-trusted-proxy-current-user-plan.md --after S1-red --expected-source-sha <test-commit sha>`
+
+and the same command with `--after S1` on the fix commit. Direct `dotnet build` stays on native `bin/` and `obj/` and does not pass `OutputPath`.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-1 | S1-red | `tests/Antiphon.Tests -> bin-c2188-red/` | proxy-red | `/*/*/(TrustedProxyCurrentUserTests*)\|(ReviewTrustedProxyViewerTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, R-1 | 16 executed, 12 passed, 4 failed, 0 skipped, exit 1; first failure who.UserName.ShouldBe("first-last") | 16 | 14 |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2188/` | proxy-green | `/*/*/(TrustedProxyCurrentUserTests*)\|(ReviewTrustedProxyViewerTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, R-1 | 16 executed, 16 passed, 0 failed, 0 skipped, exit 0 | 16 | 14 |
+
+## Mutation pack
+
+The controls, filters, and red assertions are the Positive controls table above. Method-scoped, on the fix commit, after CP-2 is green. Not checkpoint rows. One filter per cycle, then restore. Zero tests or a build failure is not a red PC. Binding required after Code. Code does not run this pack.
 
 ## Rebase
 
