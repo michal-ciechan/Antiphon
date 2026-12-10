@@ -1671,8 +1671,9 @@ doing OIDC against Keycloak, can name the viewer in a header:
   that reload does not help, it shows "Your session expired, sign in again" with a button. Any other
   mode keeps today's behaviour: a non-JSON 401 stays an error on the page (GitHub #223).
 
-Not built yet: a generic OIDC sign-in mode in Antiphon itself, and using the header identity for
-actions outside the review engine, which still run as the default user.
+Not built yet: a generic OIDC sign-in mode in Antiphon itself. A request the trusted-proxy header
+authenticates records the mapped login on `ICurrentUser.UserName`. `UserId` stays the seeded admin.
+The header grants no rights.
 
 ### 7.2 Who may decide a gate
 
