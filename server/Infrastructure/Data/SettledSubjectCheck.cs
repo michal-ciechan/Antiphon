@@ -1,13 +1,13 @@
-using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
-namespace Antiphon.Server.Application.Services;
+namespace Antiphon.Server.Infrastructure.Data;
 
 /// <summary>
 /// Cancels a Dispatched Check whose subject is already settled. The reason names
-/// that status. An open sibling attempt leaves the request running.
+/// that status. An open sibling attempt leaves the request running. The settled
+/// statuses match <c>AgentTaskService.IsSettled</c>; this assembly cannot call it.
 /// </summary>
 internal static class SettledSubjectCheck
 {
@@ -42,7 +42,7 @@ internal static class SettledSubjectCheck
             .Where(t => t.Id == subjectId)
             .Select(t => (AgentTaskStatus?)t.Status)
             .FirstOrDefaultAsync(ct);
-        if (subjectStatus is not AgentTaskStatus status || !AgentTaskService.IsSettled(status))
+        if (subjectStatus is not AgentTaskStatus status || !IsSettled(status))
             return false;
 
         var otherOpen = await db.SpecialistAttempts.AnyAsync(a =>
@@ -68,4 +68,7 @@ internal static class SettledSubjectCheck
         await db.SaveChangesAsync(ct);
         return true;
     }
+
+    private static bool IsSettled(AgentTaskStatus status) =>
+        status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled;
 }
