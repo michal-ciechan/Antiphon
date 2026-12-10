@@ -465,11 +465,14 @@ internal sealed class RunnerTerminalSession
 
     private async Task<int> WaitForExitAsync(Guid sessionId, CancellationToken ct)
     {
+        var failureStreak = 0;
         while (!ct.IsCancellationRequested)
         {
+            TimeSpan delay;
             try
             {
                 var session = await _client.GetAsync(sessionId, ct);
+                failureStreak = 0;
                 if (_acceptedGeneration is { } mine
                     && session.AcceptedStartedAt is { } current
                     && !SessionGeneration.Equal(current, mine))
@@ -492,16 +495,24 @@ internal sealed class RunnerTerminalSession
                     _completion.TrySetResult(new(session.ExitCode, session.ExitSignal, session.ExitStopIntent));
                     return new AgentExitObservation(session.ExitCode, session.ExitSignal, session.ExitStopIntent).CompatibilityCode;
                 }
+
+                delay = TimeSpan.FromMilliseconds(250);
             }
-            catch
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 _completion.TrySetResult(new(null));
                 return -1;
             }
+            catch (Exception ex)
+            {
+                failureStreak++;
+                LogExitReadFailure(ex, failureStreak);
+                delay = ExitReadBackoff(failureStreak);
+            }
 
             try
             {
-                await Task.Delay(250, ct);
+                await ExitWatchDelayAsync(delay, ct);
             }
             catch (OperationCanceledException)
             {
@@ -521,6 +532,33 @@ internal sealed class RunnerTerminalSession
         ReferenceEquals(_time, TimeProvider.System)
             ? Task.Delay(50, ct)
             : Task.Delay(TimeSpan.FromMilliseconds(50), _time, ct);
+
+    private Task ExitWatchDelayAsync(TimeSpan delay, CancellationToken ct) =>
+        ReferenceEquals(_time, TimeProvider.System)
+            ? Task.Delay(delay, ct)
+            : Task.Delay(delay, _time, ct);
+
+    private static TimeSpan ExitReadBackoff(int streak) => streak switch
+    {
+        <= 1 => TimeSpan.FromMilliseconds(250),
+        2 => TimeSpan.FromMilliseconds(500),
+        3 => TimeSpan.FromSeconds(1),
+        4 => TimeSpan.FromSeconds(2),
+        _ => TimeSpan.FromSeconds(4),
+    };
+
+    private void LogExitReadFailure(Exception ex, int streak)
+    {
+        if (_logger is null)
+            return;
+        if (streak == 1)
+        {
+            _logger.LogWarning(ex, "Exit watcher read failed for session {SessionId}; polling continues", _sessionId);
+            return;
+        }
+
+        _logger.LogDebug(ex, "Exit watcher read failed again for session {SessionId}; polling continues", _sessionId);
+    }
 
     private void EnsureStarted()
     {
