@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
@@ -19,10 +20,16 @@ public static class ReviewLayerKinds
     public const string Facet = "facet";
     public const string Repo = "repo";
 
-    public static readonly IReadOnlyList<string> All = [Org, Team, Facet, Repo];
+    /// <summary>CARD-2337: one glob-selected bundle under the reviewed repo, applied after the repo root.</summary>
+    public const string Path = "path";
+
+    public static readonly IReadOnlyList<string> All = [Org, Team, Facet, Repo, Path];
 
     /// <summary>The layers an eval variant may point at a candidate ref (the repo layer is the case's own base SHA).</summary>
     public static readonly IReadOnlyList<string> Overridable = [Org, Team, Facet];
+
+    /// <summary>Org, team and facet. A path bundle is applied after the repo root, not with these.</summary>
+    public static bool AboveRepo(string? kind) => kind is Org or Team or Facet;
 }
 
 /// <summary>GitHub #174: one bundle's layout: the files a bundle folder may hold, relative to the folder.</summary>
@@ -41,6 +48,9 @@ public static class ReviewBundleLayout
 
     /// <summary>The repo layer's folder at the base SHA.</summary>
     public const string RepoRoot = ".antiphon/review";
+
+    /// <summary>CARD-2337: path bundles live at <c>.antiphon/review/paths/&lt;name&gt;/</c>.</summary>
+    public const string PathsFolder = "paths/";
 
     public static readonly IReadOnlyList<string> RootFiles = [LayerFile, PolicyFile, WorkflowFile, ModelsFile, ChecksPatchFile, LockFile];
 
@@ -71,10 +81,13 @@ public sealed record ReviewBundlePin(string? Repo, string? Path, string? Ref, st
     public string? Version { get; init; }
 }
 
+/// <summary>CARD-2337: one <c>paths:</c> entry in the repo <c>layer.yaml</c>: the bundle name and the globs that select it.</summary>
+public sealed record ReviewBundlePathEntry(string Name, IReadOnlyList<string> Match);
+
 /// <summary>
 /// GitHub #174: a bundle's <c>layer.yaml</c>: its name, the layer it overrides (<c>parent</c>), its selectors (globs and languages,
 /// read by facet selection in GitHub #175), its guards (GitHub #179: <see cref="Guards"/>), and its parent pins. GitHub #175:
-/// an org or team bundle's <c>facetOrder</c>, the order its facets apply in.
+/// an org or team bundle's <c>facetOrder</c>, the order its facets apply in. CARD-2337: the repo file's <c>paths:</c> list.
 /// </summary>
 public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOnlyList<string> Globs, IReadOnlyList<string> Languages,
     IReadOnlyDictionary<string, ReviewBundlePin> Pins, bool HasGuards)
@@ -99,6 +112,9 @@ public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOn
     /// <summary>GitHub #68 (owner steer 2026-12-08): <c>merge: { minConfidence, maxDiffLines }</c>, this layer's re-merge gate over the instance's.</summary>
     public ReviewLayerMergeOverrides Merge { get; init; } = ReviewLayerMergeOverrides.None;
 
+    /// <summary>CARD-2337: the repo <c>layer.yaml</c> <c>paths:</c> entries that parsed. Empty when the key is absent or not a sequence.</summary>
+    public IReadOnlyList<ReviewBundlePathEntry> Paths { get; init; } = [];
+
     public static ReviewBundleLayerFile Parse(string? text, string label, List<string>? problems)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -115,6 +131,7 @@ public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOn
                 FacetOrder = ReviewBundleYaml.List(root, "facetOrder"),
                 Guards = ReviewLayerGuards.Parse(ReviewBundleYaml.Child(root, "guards"), label, problems),
                 Merge = ReviewLayerMergeOverrides.Parse(root, label, problems),
+                Paths = ReadPaths(root, label, problems),
             };
         }
         catch (Exception ex) when (ex is YamlException or FormatException)
@@ -123,6 +140,56 @@ public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOn
             return Empty;
         }
     }
+
+    /// <summary>
+    /// CARD-2337: <c>paths:</c> as a sequence of <c>name</c> plus <c>match</c>. A value that is not a sequence is one problem and no
+    /// entries. An entry whose name is not a facet name, or whose match glob is blank, contains <c>\</c> or starts with <c>/</c>, is a
+    /// problem and is skipped.
+    /// </summary>
+    private static IReadOnlyList<ReviewBundlePathEntry> ReadPaths(YamlMappingNode root, string label, List<string>? problems)
+    {
+        if (ReviewBundleYaml.Child(root, "paths") is not { } node)
+            return [];
+        if (node is not YamlSequenceNode sequence)
+        {
+            problems?.Add($"{label}: {ReviewBundleLayout.LayerFile} paths is not a sequence; no path bundle was read.");
+            return [];
+        }
+
+        var entries = new List<ReviewBundlePathEntry>();
+        var index = 0;
+        foreach (var child in sequence.Children)
+        {
+            index++;
+            if (child is not YamlMappingNode map)
+            {
+                problems?.Add($"{label}: {ReviewBundleLayout.LayerFile} paths:{index} is not a mapping; it was left out.");
+                continue;
+            }
+
+            var name = ReviewBundleYaml.Scalar(map, "name");
+            var match = MatchGlobs(ReviewBundleYaml.Child(map, "match"));
+            if (name is not { } pathName || !ReviewLayerSettings.IsFacetName(pathName) || match.Count == 0
+                || match.Any(glob => glob.Length == 0 || glob.Contains('\\') || glob.StartsWith('/')))
+            {
+                problems?.Add($"{label}: {ReviewBundleLayout.LayerFile} paths:{index} '{name}' was left out"
+                    + " (the name must be a facet name, and each match glob must be a non-blank repo-relative path with no '\\').");
+                continue;
+            }
+
+            entries.Add(new ReviewBundlePathEntry(pathName, match));
+        }
+
+        return entries;
+    }
+
+    /// <summary>CARD-2337: <c>match</c> globs, including blanks. <see cref="ReviewBundleYaml.List"/> drops blanks, and a blank glob is a problem.</summary>
+    private static List<string> MatchGlobs(YamlNode? node) => node switch
+    {
+        YamlSequenceNode sequence => sequence.Children.OfType<YamlScalarNode>().Select(scalar => (scalar.Value ?? "").Trim()).ToList(),
+        YamlScalarNode { Value: { } single } => [single.Trim()],
+        _ => [],
+    };
 }
 
 /// <summary>
@@ -655,6 +722,8 @@ public sealed record ReviewConfigBundleStamp(
             parts.Add(TeamReason is { } why ? $"team {team} ({why})" : $"team {team}");
         parts.AddRange(Facets.Select(f => $"facet {f.Name} ({f.Reason})"));
         parts.AddRange(SkippedFacets.Select(f => $"not {f.Name} ({f.Reason})"));
+        if (Bundles.FirstOrDefault(b => b.Kind == ReviewLayerKinds.Path)?.Selected is { Length: > 0 } selected)
+            parts.Add(selected);
         return parts.Count == 0 ? "" : $"Layers: {string.Join("; ", parts)}.";
     }
 
