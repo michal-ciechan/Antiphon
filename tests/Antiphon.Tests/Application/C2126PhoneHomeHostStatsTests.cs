@@ -24,7 +24,7 @@ public sealed class C2126PhoneHomeHostStatsTests
     [Test]
     public async Task heartbeat_sample_is_stored_and_the_hold_reads_it()
     {
-        var world = World();
+        var world = Open();
         var pressure = world.Pressure;
         var sample = DiskSample(Frozen);
         await using var connection = await world.ConnectAsync();
@@ -67,7 +67,7 @@ public sealed class C2126PhoneHomeHostStatsTests
         };
     }
 
-    private static World World()
+    private static World Open()
     {
         var clock = new FakeTimeProvider(Frozen);
         var cache = new HostStatsCache(new HostStatsSettings(), clock);
