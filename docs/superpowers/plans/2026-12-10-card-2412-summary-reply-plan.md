@@ -55,15 +55,17 @@ The witness is `Pr_comment_that_names_a_summary_only_finding_is_recorded`. It bu
 
 `F8: the dependency this PR adds needs the new version, and the duplicate entries are gone.`
 
-Reply intent is disabled. The failing assertion on current behaviour is:
+The same run has a second finding, key `F80`, with a different title. Reply intent is disabled. On the S1 stub `ApplyAsync` records nothing, so the executed test fails at:
 
 ```csharp
 events.Count.ShouldBe(1);
 ```
 
-After S2 the same test also asserts `events[0].FindingId == finding.Id`, `ActorLogin` is `author`, `Text` contains `the dependency this PR adds needs the new version`, `Action` is `ReviewFindingAction.Reply`, and `finding.Status` stays `Open`.
+The actual value is 0. A compile error after the stubs exist, a throw before that line, or zero executed tests is not this witness.
 
-The red run is an unlisted `scripts/antiphon build-slot` of that one method. Report it with the reason "red witness before the fix". The closed checkpoint row below is the green run.
+After S2 the same test also asserts the single event's `FindingId` is the F8 finding (not F80), `ActorLogin` is `author`, `Text` contains `the dependency this PR adds needs the new version` and `(pr comment `, `Text` does not contain `code host comment`, `Action` is `ReviewFindingAction.Reply`, and `finding.Status` stays `Open`.
+
+The red run is an unlisted `scripts/antiphon build-slot` of that one method, native `bin/` and `obj/`, with no `-o`, `--output`, or `OutputPath`. Report it with the reason "red witness before the fix". The closed checkpoint rows below are the green runs.
 
 ### S2 — ingest
 
@@ -78,10 +80,12 @@ The red run is an unlisted `scripts/antiphon build-slot` of that one method. Rep
 | `server/Application/Review/Execution/ReviewSummaryRenderer.cs` | `Findings` | Insert `AnswerHint` immediately before the `Listed here only:` label when that group is non-empty. |
 | `docs/features/012-review-engine/getting-started.md` | `SummaryOnlyDetails` cell | One sentence, as in Behaviour change. |
 | `tests/Antiphon.Tests/Review/ReviewConversationRepliesTests.cs` | the roster below | Replace the stub expectations with the green assertions. |
+| `tests/Antiphon.Tests/Review/ReviewConversationReplySyncTests.cs` | the two methods in the sync roster | Call `SyncThreadsAsync` on an inserted `AwaitingFixes` run. |
+| `tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs` | `ScriptedCodeHost` hooks | Optional failure hooks. Unset, they keep today's answer. |
 
 Do not edit `ReviewThreadSync.cs`, `ReviewFixVerifier.cs`, `ReviewPoller.cs`, `ReviewGateSummary.cs`, `ReviewLayer*`, `ReviewIdentity*`, `CliProfile*`, `ReviewViewer.cs`, `CurrentUserMiddleware.cs`, `RunnerTerminalSession.cs`, `AgentSessionService.cs`, `AgentTaskDispatcher*`, `PhoneHome*`, or `HostStats*`.
 
-`LocalGitCodeHost` and the test fakes keep the interface default. They do not gain a throwing method.
+`LocalGitCodeHost` and the test fakes keep the interface default. `ScriptedCodeHost` grows optional failure hooks for the thread list, the posting login, the pull request, the comment list, and the review list. An unset hook keeps today's answer.
 
 Roster in `ReviewConversationRepliesTests`, each one `[Test]`, no `[Arguments]`:
 
@@ -94,7 +98,7 @@ Roster in `ReviewConversationRepliesTests`, each one `[Test]`, no `[Arguments]`:
 | `Unique_title_binds_without_a_decision_call` | The comment quotes the title and not the key. No decision request. One event. |
 | `Unique_file_and_line_binds_without_a_decision_call` | The comment quotes `src/App.csproj:12` and not the key. No decision request. One event. |
 | `Ambiguous_title_is_one_decision_call_and_none_records_nothing` | Two findings share a match by title. One `map_1` question whose choices are the two keys and `none`. The answer `none` records nothing. A second call that answers `F8` records one event on F8. |
-| `Bot_command_stranger_and_older_comment_record_nothing` | The posting login, association `NONE` who is not the PR author, and a comment timestamp before `CreatedAt` record nothing. A `/antiphon recheck` line followed by `F8: fixed in abc1234` still records the F8 statement. |
+| `Bot_command_stranger_and_older_comment_record_nothing` | The posting login, including the `[bot]` form, records nothing. Association `NONE` who is not the known PR author records nothing. A comment timestamp before `CreatedAt` records nothing. A trusted comment whose body names no key, no title of at least 16 characters, and no `path:line` records nothing. A `/antiphon recheck` line followed by `F8: fixed in abc1234` records only that F8 statement. |
 | `One_comment_that_names_two_findings_records_both` | One comment with `F2:` and `F8:` records two events. |
 | `A_second_apply_does_not_record_the_same_statement_again` | The same comment applied twice leaves one event. |
 | `Summary_list_tells_the_author_to_answer_with_the_finding_key` | A summary-only render contains the hint line before `Listed here only:` and uses the finding key when it is the only one. An inline-only render does not contain the hint. |
@@ -102,46 +106,200 @@ Roster in `ReviewConversationRepliesTests`, each one `[Test]`, no `[Arguments]`:
 
 The summary test builds the walk the way `ReviewSummaryDetailsTests.Walk` does and calls `ReviewSummaryRenderer.Render`. No database and no code host.
 
+`ReviewConversationReplySyncTests` is the call-site class. It is Integration, not Slow, and it is not part of the 12 unit methods. Two `[Test]` methods, no `[Arguments]`:
+
+| Method | Asserts |
+|---|---|
+| `Empty_thread_list_still_records_the_named_comment` | `SyncThreadsAsync` on an `AwaitingFixes` run whose thread list is empty records the F8 comment. The same method then repeats with `ListReviewThreadsAsync` throwing `CodeHostException` and records it again. A call where `GetPostingLoginAsync` throws leaves no new event. A call where `GetPullRequestAsync` throws records an `OWNER` comment and leaves a `NONE` comment and a `CONTRIBUTOR` comment unrecorded. |
+| `Review_list_failure_keeps_the_thread_reply` | Thread sync has already added one reply. `ListSubmittedReviewsAsync` throwing `CodeHostException` leaves that reply in place and adds no review event. A comment-list throw does the same for a comment event. |
+
+Commit this class before editing `SyncThreadsAsync`. Run `Empty_thread_list_still_records_the_named_comment` once, unlisted, and expect it red at `events.Count.ShouldBe(1)` with actual 0. Reason: "D-7 still returns when the thread list is empty". The failure method is green on today's code because today's method never lists reviews; its red is PC-23 after the call exists.
+
 ## Performance budget
 
 The new class matches `ReviewReplyIntentsTests`: one in-memory finding list, a fake decision delegate, no database, no code host, no clock wait, and no process start. There is no measured p95 for this class. The 12-minute row estimate is provisional (test-performance standard R5). It covers one `tests/Antiphon.Tests` compile plus the class. The case phase budget is 30 seconds. A case phase over 30 seconds is a defect, not a reason to raise the estimate. Do not add a `[Timeout]`.
 
-No fixture is shared or started. Each test builds its own findings. The fake model is a local delegate. Phases that do not exist (container, migration, HTTP, CLI) stay absent, not zero. The checkpoint TRX and the row's phase lines are the recording. Slot wait is unknown until the row runs and is reported separately from the case phase.
+No fixture is shared or started for `ReviewConversationRepliesTests`. Each of those tests builds its own findings. The fake model is a local delegate. Phases that do not exist for that class (container, migration, HTTP, CLI) stay absent, not zero. The checkpoint TRX and the row's phase lines are the recording. Slot wait is unknown until the row runs and is reported separately from the case phase. The sync class uses one shared web-factory fixture per run.
 
 The production reads this adds are one `GetPullRequestAsync`, the existing conversation-comment listing, and one paged review listing, all on the sync that already lists threads. The unit tests do not call them. `ParseSubmittedReview` is given a JSON string.
 
-Category is server. No new project. The row is under 30 minutes, so it does not need a Debug task. The green CP-1 receipt replaces this provisional estimate. If that receipt's case-phase p95 is over 15 seconds, file a follow-up rather than widening the row.
+Category is server. No new project. The row is under 30 minutes, so it does not need a Debug task. The green CP-1 receipt replaces this provisional estimate. If that receipt's case-phase p95 is over 15 seconds, file a follow-up rather than widening the row. CP-2 is the factory row in the verification cost. Its 12 minutes are provisional in the same way. Its case phase has the same 30-second defect line. Host startup is fixture time, not case time.
 
 ## Verification design
 
-Test-design confirms this table. It does not reopen D-1 through D-8.
+This section is the closed verification. It does not reopen D-1 through D-8.
 
-Coverage: V-1 is the red witness (a named PR comment becomes one reply). V-2 is the fast-path fix and the dispute status. V-3 is a submitted review body. V-4 is title and `path:line` binding. V-5 is the single ambiguous decision call. R-1 is bot, stranger, stale comment, and command-line splitting. R-2 is two keys, idempotency, and the empty or pending review. R-3 is the summary hint and the unchanged inline-only body. R-4 is `ReviewSummaryDetailsTests`, the existing exact summary bodies.
+### Inspection
+
+| Bodies and fixture read | Boundary |
+|---|---|
+| `ReviewService.SyncThreadsAsync` (`ReviewService.cs` 1947-1988) | A thread-list failure returns at the catch. An empty thread list returns at `threads.Count == 0` before the posting-login read and before findings load. V-6, R-4, PC-19, PC-20, PC-21, PC-22, PC-23 reach this method. |
+| `ReviewThreadSync.Apply` (62-119), `IsPostingIdentity` (219), `Marker` (196) | Status assignments at 94-97 are copied by D-5. The new marker is `(pr comment …)` or `(pr review …)`, not `(code host comment …)`. This file is not edited. |
+| `ReviewSummaryRenderer.Findings` (255-261) | The summary-only label is `Listed here only:`. V-7 and PC-18 insert the hint on the line before it. |
+| `ReviewSummaryDetailsTests` | Seven `[Test]` methods, `[Category("Unit")]`. Two of them pin the summary with `ShouldEndWith` on the last finding line (`:52`, `:56`). R-3. |
+| `ReviewReplyIntentsTests` | Nearest unit fixture: in-memory findings, a fake decision delegate, no database, no code host. The new unit class matches it. |
+| `ReviewEndToEndApiTests.ThreadSync` and `ScriptedCodeHost` | Nearest caller of thread sync. It waits out the workflow. The sync class does not use it. It uses a per-class `AntiphonWebAppFactory` of the same kind as `ReviewRunIntakeApiTests.Factory`, inserts an `AwaitingFixes` run, calls `SyncThreadsAsync`, saves, and re-reads. |
+| `GitHubCodeHost.ParseConversationComment` (1094-1107) | Shape for `ParseSubmittedReview`. V-3's parser case. |
+| `ICodeHost` | No submitted-review listing today. `ListConversationCommentsAsync` is the conversation read. `ReviewPoller.HandleCommentsAsync` stays command-only (D-1) and is excluded. |
+
+### Delivery inventory
+
+No new queue, bus, or session input. The producer is `ReviewConversationReplies.ApplyAsync`, called from `SyncThreadsAsync` after a successful posting-login read. The destination is a `ReviewFindingEvent` on that finding, saved by the existing caller (`RefreshAsync`, reconcile, or the poller). Recovery is the marker: a second sync of the same host id adds nothing. A comment-list or review-list failure leaves thread events already added on the context and adds no comment or review event.
+
+The unit class's substitute recipient is the event list passed to the same `addEvent` callback `ReviewThreadSync` uses. The sync class's recipient is the row re-read after `SaveChanges` on that context. `ReviewFixVerifier.Evidence` already copies the last five non-bot event texts and is not executed here; a stored event is the fix-check input. There is no UserPrompt transcript. Busy, already-eligible, and enqueue-failure queue cases do not apply. The list-failure case is the crash stand-in, and PC-23 is its control.
+
+### Proves it works now
+
+| ID | Recipe, variant, reachability | Oracle and classification |
+|---|---|---|
+| V-1 | `Pr_comment_that_names_a_summary_only_finding_is_recorded`. The S1 witness: F8 with no `ExternalCommentId`, plus F80, and the OWNER comment after `CreatedAt`. Calls `ApplyAsync` with reply intent off. | `events.Count.ShouldBe(1)`. The event's finding is F8, the actor is `author`, the action is `Reply`, the status stays `Open`, and the text contains the sentence and `(pr comment `. **Baseline red** at the count, actual 0. Unit. |
+| V-2 | `Fixed_sentence_in_a_pr_comment_is_will_fix_on_the_fast_path` and `By_design_in_a_pr_comment_disputes_the_finding`. Model enabled. Bodies `F8: fixed in abc1234` and `F8: by design`. | Fixed: action `Fixed`, status `WillFix`, one `reply-intent` signal, classifier `regex`, model not called. Dispute: action `Dispute`, status `Disputed`. **Baseline red** at the status. Unit. |
+| V-3 | `Submitted_review_body_that_names_the_finding_is_recorded` and `ParseSubmittedReview_keeps_a_submitted_body_and_skips_pending_and_empty`. Review body `F2: added exhaustive producer/consumer parity coverage (fixed in abc1234)` in state `COMMENTED`. Variants: `CHANGES_REQUESTED`, `APPROVED`, `PENDING`, empty body. | One `Fixed` event whose text contains `(pr review `. `PENDING` and an empty body add nothing. The parser keeps a submitted JSON body and returns null for pending and empty. **Baseline red** at the recorded event and at the parser returning null from the stub. Unit. |
+| V-4 | `Unique_title_binds_without_a_decision_call` quotes the 16-character title and not the key. `Unique_file_and_line_binds_without_a_decision_call` quotes `src/App.csproj:12` and not the key. | One event. The decision delegate's request list is empty. **Baseline red** at the count. Unit. |
+| V-5 | `Ambiguous_title_is_one_decision_call_and_none_records_nothing`. Two findings share a title of at least 16 characters. The comment has that title and no key. One call answers `none`; a later call answers `F8`. A `path:line` that matches two findings is the same `map_1` question (choices are the candidate keys plus `none`), so it is not a second test. | One request, question `map_1`. `none` leaves zero events. `F8` leaves one event on F8. **Baseline red** when `F8` should record. Unit. |
+| V-6 | `Empty_thread_list_still_records_the_named_comment`. Real `SyncThreadsAsync` on an inserted `AwaitingFixes` run with a PR number, not dry, not queued. First arrangement: thread list empty. Second: `ListReviewThreadsAsync` throws `CodeHostException`. | Each arrangement saves one F8 reply event. **Baseline red** at `events.Count.ShouldBe(1)`, actual 0, before the `SyncThreadsAsync` edit. Integration. |
+| V-7 | `Summary_list_tells_the_author_to_answer_with_the_finding_key`. Renders through `ReviewSummaryRenderer.Render` the way `ReviewSummaryDetailsTests.Walk` does. One summary-only finding, then several, then inline only. | The hint line is immediately before `Listed here only:`. Several findings use the literal `F8`. One finding uses that finding's key. An inline-only body has no hint line. **Baseline red** while `AnswerHint` returns null. Unit. |
+
+### Guards the regression
+
+| ID | Recipe and variant | Oracle and classification |
+|---|---|---|
+| R-1 | `Bot_command_stranger_and_older_comment_record_nothing`. Variants, each a separate comment on one apply: posting login `acme-reviewer[bot]`; `NONE` who is not the known PR author; timestamp before `CreatedAt`; OWNER body `thanks, looks good`; a `/antiphon recheck` line and then `F8: fixed in abc1234`. | The first four comments add no event. The command comment adds one event, the F8 statement, action `Fixed`. **Baseline red** at that F8 event, because the stub records nothing. Unit. |
+| R-2 | `One_comment_that_names_two_findings_records_both` and `A_second_apply_does_not_record_the_same_statement_again`. One comment carries `F2:` and `F8:`. The witness comment is applied twice. `Submitted_review_body_that_names_the_finding_is_recorded` also holds the pending and empty variants. | Two events for two keys. The second apply leaves one event. Pending and empty add none. **Baseline red** at the two-key count. The second apply is green on the stub (zero, then zero) and its red is PC-15. Unit. |
+| R-3 | The hint method's inline-only render, plus all seven `ReviewSummaryDetailsTests` methods. | The inline-only body has no hint. The existing summaries still end on the last finding line. **Baseline green** for the seven. The hint method is red until `AnswerHint` returns the line. Unit. |
+| R-4 | `Review_list_failure_keeps_the_thread_reply`. An inline finding whose thread reply `ReviewThreadSync` already added. Arrangement one: `ListSubmittedReviewsAsync` throws. Arrangement two: `ListConversationCommentsAsync` throws. Both listings share one handler. | The method returns. After save, the thread reply is the only event. No `(pr review ` event and no `(pr comment ` event. **Baseline green** before the new listing exists. Red is PC-23. Integration. |
+| R-5 | The empty-thread method's later arrangements. `GetPostingLoginAsync` throws. `GetPullRequestAsync` throws, then one `OWNER` comment and one `NONE` comment and one `CONTRIBUTOR` comment. | A login failure saves no new event. A failed pull-request read saves the `OWNER` comment only. **Baseline:** the login arrangement is green today because the empty return happens first. The OWNER-on-failed-read arrangement is red today (actual 0). Integration. |
+
+### Guard inventory
+
+| ID | Decision and guard | Control |
+|---|---|---|
+| G-1 | D-3. A whole-token finding key becomes one reply. | PC-1 |
+| G-2 | D-3. `F8` does not bind `F80`. | PC-2 |
+| G-3 | D-3. A statement that names nothing records nothing. | PC-3 |
+| G-4 | D-4. An ambiguous title or `path:line` is one decision call, and `none` records nothing. | PC-4 |
+| G-5 | D-5. `Fixed` sets `WillFix` while the finding is `Open`. | PC-5 |
+| G-6 | D-5. `Dispute` sets `Disputed` while the finding is `Open` or `WillFix`. | PC-6 |
+| G-7 | D-6. The posting identity, including the `[bot]` form, is not recorded. | PC-7 |
+| G-8 | D-6. Association `NONE` who is not the known PR author is not recorded. | PC-8 |
+| G-9 | D-6. A comment timestamp before the finding's `CreatedAt` is not recorded. | PC-9 |
+| G-10 | D-6. A command line leaves the following `F8:` statement to be recorded. | PC-10 |
+| G-11 | D-2. A submitted review body is a reply with the review marker. | PC-11 |
+| G-12 | D-3. One title of at least 16 characters binds with no decision call. | PC-12 |
+| G-13 | D-3. One `path:line` binds with no decision call. | PC-13 |
+| G-14 | D-3. Two keys in one comment record two events. | PC-14 |
+| G-15 | D-6. The same host id records one event. | PC-15 |
+| G-16 | D-5. Action `Reply` leaves status `Open`. | PC-16 |
+| G-17 | D-5. The stored marker is not a thread-reply marker. | PC-17 |
+| G-18 | D-8. The publish summary carries the answer hint before `Listed here only:`. | PC-18 |
+| G-19 | D-7. An empty thread list still ingests after a successful posting-login read. | PC-19 |
+| G-20 | D-7. A thread-list exception still ingests after a successful posting-login read. | PC-20 |
+| G-21 | D-7. A posting-login failure records nothing. | PC-21 |
+| G-22 | D-6. A failed pull-request read keeps the association rule. | PC-22 |
+| G-23 | D-7. A comment-list or review-list failure keeps thread events and adds none. | PC-23 |
+
+guards=23, mapped=23, missing=0, duplicate PC maps=0.
+
+### Positive controls
+
+Code runs V/R. Mutation runs these after the green rows, one compiling defect at a time, on a bound pack. Each cycle is one `--treenode-filter`, then restore before the next. A zero-test run or a build error is not red. The bot method and the empty-thread method hold several controls; the named assertion is the one that fails, and the earlier arrangements in that method still pass under that defect.
+
+| PC | Compiling defect | Exact method and red assertion |
+|---|---|---|
+| PC-1 | G-1. `Bind` ignores whole-token finding keys. | `Pr_comment_that_names_a_summary_only_finding_is_recorded`. `events.Count.ShouldBe(1)` actual 0. |
+| PC-2 | G-2. A key binds the longer key when it is a prefix of that key, so `F8:` selects F80. | Same method. `events.Single().FindingId.ShouldBe(f8.Id)` actual F80's id. |
+| PC-3 | G-3. A statement with no name binds the run's summary finding. | `Bot_command_stranger_and_older_comment_record_nothing`. The `thanks, looks good` comment has an event. |
+| PC-4 | G-4. An ambiguous title or `path:line` binds the first candidate and skips the decision call. | `Ambiguous_title_is_one_decision_call_and_none_records_nothing`. `events.Count.ShouldBe(0)` when the model answers `none`, actual 1. |
+| PC-5 | G-5. The `Fixed` assignment does not set `WillFix`. | `Fixed_sentence_in_a_pr_comment_is_will_fix_on_the_fast_path`. `finding.Status.ShouldBe(ReviewFindingStatus.WillFix)`. |
+| PC-6 | G-6. The `Dispute` assignment does not set `Disputed`. | `By_design_in_a_pr_comment_disputes_the_finding`. `finding.Status.ShouldBe(ReviewFindingStatus.Disputed)`. |
+| PC-7 | G-7. Skip `IsPostingIdentity`. | `Bot_command_stranger_and_older_comment_record_nothing`. The posting-login comment has an event. |
+| PC-8 | G-8. Accept association `NONE`. | Same method. The `NONE` comment has an event. |
+| PC-9 | G-9. Skip the `CreatedAt` check. | Same method. The older comment has an event. |
+| PC-10 | G-10. Stop splitting at a command line. | Same method. The `F8:` statement after `/antiphon recheck` has no event. |
+| PC-11 | G-11. Skip submitted review bodies. | `Submitted_review_body_that_names_the_finding_is_recorded`. The `COMMENTED` body adds no event. |
+| PC-12 | G-12. Send a unique title to the model and record nothing unless it answers. | `Unique_title_binds_without_a_decision_call`. One event and an empty request list; actual is zero events or one request. |
+| PC-13 | G-13. Do not compare `path:line`. | `Unique_file_and_line_binds_without_a_decision_call`. `events.Count.ShouldBe(1)` actual 0. |
+| PC-14 | G-14. Record only the first key. | `One_comment_that_names_two_findings_records_both`. `events.Count.ShouldBe(2)` actual 1. |
+| PC-15 | G-15. Ignore the host-id marker. | `A_second_apply_does_not_record_the_same_statement_again`. `events.Count.ShouldBe(1)` actual 2. |
+| PC-16 | G-16. Set `WillFix` on every recorded reply. | `Pr_comment_that_names_a_summary_only_finding_is_recorded`. `finding.Status.ShouldBe(ReviewFindingStatus.Open)` actual `WillFix`. |
+| PC-17 | G-17. Store `ReviewThreadSync.Marker`. | Same method. The text contains `(pr comment ` and does not contain `code host comment`. |
+| PC-18 | G-18. `Findings` does not insert `AnswerHint`. | `Summary_list_tells_the_author_to_answer_with_the_finding_key`. The body contains `Answer a finding with no inline thread` before `Listed here only:`. |
+| PC-19 | G-19. Restore `if (threads.Count == 0) return` before ingest. | `Empty_thread_list_still_records_the_named_comment`, first arrangement. `events.Count.ShouldBe(1)` actual 0. |
+| PC-20 | G-20. Restore the thread-list catch that returns before ingest. | Same method, second arrangement. `events.Count.ShouldBe(1)` actual 0. |
+| PC-21 | G-21. Continue ingest when `GetPostingLoginAsync` throws. | Same method, login arrangement. The finding has a new event; the assertion is that it has none. |
+| PC-22 | G-22. When `GetPullRequestAsync` throws, accept every association. | Same method, pull-request arrangement. The `NONE` comment has an event. |
+| PC-23 | G-23. Let the shared listing exception leave `SyncThreadsAsync` before save. A mutant that breaks only one of the two listings is not this control. | `Review_list_failure_keeps_the_thread_reply`. After save the thread reply is gone. |
+
+| PC | Filter |
+|---|---|
+| PC-1, PC-2, PC-16, PC-17 | `/*/*/ReviewConversationRepliesTests/Pr_comment_that_names_a_summary_only_finding_is_recorded` |
+| PC-3, PC-7, PC-8, PC-9, PC-10 | `/*/*/ReviewConversationRepliesTests/Bot_command_stranger_and_older_comment_record_nothing` |
+| PC-4 | `/*/*/ReviewConversationRepliesTests/Ambiguous_title_is_one_decision_call_and_none_records_nothing` |
+| PC-5 | `/*/*/ReviewConversationRepliesTests/Fixed_sentence_in_a_pr_comment_is_will_fix_on_the_fast_path` |
+| PC-6 | `/*/*/ReviewConversationRepliesTests/By_design_in_a_pr_comment_disputes_the_finding` |
+| PC-11 | `/*/*/ReviewConversationRepliesTests/Submitted_review_body_that_names_the_finding_is_recorded` |
+| PC-12 | `/*/*/ReviewConversationRepliesTests/Unique_title_binds_without_a_decision_call` |
+| PC-13 | `/*/*/ReviewConversationRepliesTests/Unique_file_and_line_binds_without_a_decision_call` |
+| PC-14 | `/*/*/ReviewConversationRepliesTests/One_comment_that_names_two_findings_records_both` |
+| PC-15 | `/*/*/ReviewConversationRepliesTests/A_second_apply_does_not_record_the_same_statement_again` |
+| PC-18 | `/*/*/ReviewConversationRepliesTests/Summary_list_tells_the_author_to_answer_with_the_finding_key` |
+| PC-19, PC-20, PC-21, PC-22 | `/*/*/ReviewConversationReplySyncTests/Empty_thread_list_still_records_the_named_comment` |
+| PC-23 | `/*/*/ReviewConversationReplySyncTests/Review_list_failure_keeps_the_thread_reply` |
+
+### Out of scope
+
+- Queued, Running, dry-run, and null-PR returns inside `SyncThreadsAsync` stay as they are. The sync fixture is `AwaitingFixes` with a PR number. Review reads those four returns.
+- `ReviewThreadSync.cs`, `ReviewFixVerifier.cs`, `ReviewPoller.cs`, and `ReviewGateSummary.cs` stay unedited. The fix check is not run. The stored event is its input.
+- A paraphrase that names no key, title, or `path:line` stays unrecorded (D-3). That is the unnamed-comment case, not a model call.
+- An ambiguous `path:line` is the same one `map_1` call as an ambiguous title. A second model test is not in the roster.
+- The full review workflow, a client rebuild, a migration, and a session-runner restart. `getting-started.md`'s one sentence has no checkpoint row. Review reads it.
+
+### Existing tests affected
+
+None for the CARD-1782 categories: no migration, public DTO or route, operation label, remote script function, or statement budget. `ReviewSummaryDetailsTests` is in CP-1 and its methods are not edited. Command-only conversation comments in `ReviewPollingApiTests`, `ReviewSignInApiTests`, and `ReviewTriggerPolicyApiTests` name no finding, so the new ingest leaves them unrecorded. Those classes are outside the closed table.
 
 ### Checkpoints
 
+One table. No red row: a checkpoint `Expect` cannot record an expected failure. The S1 witness and the empty-thread witness are unlisted `scripts/antiphon build-slot` runs on native `bin/` and `obj/`, with no `-o`, `--output`, or `OutputPath`. Each reports its reason. A build failure, a throw before the assertion, or zero tests is not red.
+
+S1, after the stub commit, one method:
+
+`scripts/antiphon build-slot --label c2412-red -- dotnet run --project tests/Antiphon.Tests -- --treenode-filter '/*/*/ReviewConversationRepliesTests/Pr_comment_that_names_a_summary_only_finding_is_recorded'`
+
+Expect 1 executed, 1 failed, 0 skipped. The failure is `events.Count.ShouldBe(1)` with actual 0. Reason: `red witness before the fix`.
+
+Before the `SyncThreadsAsync` edit, after `ReviewConversationReplySyncTests` compiles:
+
+`scripts/antiphon build-slot --label c2412-red-sync -- dotnet run --project tests/Antiphon.Tests -- --treenode-filter '/*/*/ReviewConversationReplySyncTests/Empty_thread_list_still_records_the_named_comment'`
+
+Expect 1 executed, 1 failed, 0 skipped, at the same assertion with actual 0. Reason: `D-7 still returns when the thread list is empty`. Exit 4 means that witness did not run.
+
+`ReviewConversationRepliesTests` is `[Category("Unit")]`. `ReviewConversationReplySyncTests` is `[Category("Integration")]`, `[NotInParallel("c2412-reply-sync")]`, `[ParallelLimiter<ProcessSpawnLimit>]`, with a class factory shared for the class. Neither is Slow. No `[Timeout]`. No `[Arguments]`. `ReviewSummaryDetailsTests` stays Unit. CP-1's class filter does not match `ReviewConversationReplySyncTests`. `bin-c2412-replies/` has no `ref` and no `runtimes` substring. Platform is Any. Linux and Windows share both estimates. No `EstimatedMinutesWindows` column. No `totalTimeoutMinutes` line: the derived allowance is `max(30, 2*24+10)` = 58 minutes. Each row's derived timeout is `max(15, 3*12)` = 36 minutes.
+
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2412-replies/` | summary-replies | `/*/*/(ReviewConversationRepliesTests*)\|(ReviewSummaryDetailsTests*)/*` | V-1, V-2, V-3, V-4, V-5, R-1, R-2, R-3, R-4 | all listed, 0 failed | 19 | 12 |
+| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2412-replies/` | summary-replies | `/*/Antiphon.Tests.Review/(ReviewConversationRepliesTests*)\|(ReviewSummaryDetailsTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-7, R-1, R-2, R-3 | all listed, 0 failed | 19 | 12 |
+| CP-2 | S2 | `CP-1 (-NoBuild)` | summary-reply-sync | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-6, R-4, R-5 | all listed, 0 failed | 2 | 12 |
 
-`Min` is 12 new methods plus the 7 existing methods in `ReviewSummaryDetailsTests`. No `[Arguments]`. `ReviewConversationRepliesTests` and `ReviewSummaryDetailsTests` have no suffix collision with another class. The output directory does not contain `ref` or `runtimes`. Platform is Any. Linux and Windows share the 12-minute estimate because the row starts no process and no database.
+CP-1 `Min` is the 12 new unit methods plus the 7 methods in `ReviewSummaryDetailsTests`. CP-2 `Min` is the two sync methods. CP-2 reuses `bin-c2412-replies/` and writes a fresh results directory. Head mode, `--expected-source-sha` the committed HEAD.
+
+```sh
+scripts/antiphon checkpoints row --name CP-1 --project tests/Antiphon.Tests --output-path bin-c2412-replies/ --filter '/*/Antiphon.Tests.Review/(ReviewConversationRepliesTests*)|(ReviewSummaryDetailsTests*)/*' --expect ReviewConversationRepliesTests,ReviewSummaryDetailsTests --min-executed 19 --results-root .antiphon/c2412-checkpoints/cp1 --expected-source-sha "$(git rev-parse HEAD)"
+scripts/antiphon checkpoints row --name CP-2 --project tests/Antiphon.Tests --output-path bin-c2412-replies/ --filter '/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*' --expect ReviewConversationReplySyncTests --min-executed 2 --no-build --results-root .antiphon/c2412-checkpoints/cp2 --expected-source-sha "$(git rev-parse HEAD)"
+```
 
 ### Cost
 
-Ordinary Code floor is 12 minutes, the sum of `EstimatedMinutes`. Authoring on top of that is about 45 minutes. `--expect-about` for the Code dispatch is 57 minutes.
+- Ordinary V/R floor (Code) = 12 + 12 = **24 minutes estimated**. CP-1 is one cold `tests/Antiphon.Tests` compile plus the unit class and `ReviewSummaryDetailsTests`. CP-2 reuses that build. Its 12 minutes are the shared web-factory start plus two cases, provisional under R5 (no measured p95; the green receipt replaces it). Slot wait is outside both figures. A case phase over 30 seconds is a defect.
+- Unlisted red witnesses, outside the floor: the unit method, provisional 12 minutes (native compile plus one method); the empty-thread method, provisional 12 minutes when it rebuilds. A `--no-build` reuse of that same native output drops the second compile and leaves the host start. Neither is a checkpoint row.
+- PC floor (Mutation) = **112 minutes estimated**, unmeasured. Eighteen unit controls, each a red side and a green side at about 2 minutes of incremental build, are 72 minutes. Five sync controls (PC-19 through PC-23) at about 4 minutes a side are 40 minutes. Code does not pay this floor. Code pays the 24 minute ordinary floor. The combined total is 136 minutes estimated.
+- Authoring on top of the floor is about 65 minutes. `--expect-about` for the Code dispatch is 89 minutes.
+- CP-2's reused build saves a second cold compile of `tests/Antiphon.Tests`. That compile is the bulk of CP-1's 12 minutes, about 8 minutes unmeasured. The saved figure is that 8, not zero.
+- R10. `ReviewConversationRepliesTests` and `ReviewSummaryDetailsTests` start no child process: findings and the decision delegate are in memory, and `ParseSubmittedReview` reads a string. The sync class starts no git and no dotnet child. `AntiphonWebAppFactory` hosts in process. The database container is one start per CP-2 run, shared by both methods, the same fixture `ReviewRunIntakeApiTests` already uses. No seam is missing, so this does not go back to Plan.
 
 ## Mutation pack
 
-Method-scoped, on the bound pack, after the green CP-1. Each cycle uses one `--treenode-filter "/*/*/ReviewConversationRepliesTests/ExactMethod"`, confirms that assertion fails, then restores before the next cycle.
-
-| PC | Mutation | Method | Failing assertion |
-|---|---|---|---|
-| PC-1 | `Bind` ignores whole-token finding keys. | `Pr_comment_that_names_a_summary_only_finding_is_recorded` | `events.Count.ShouldBe(1)` |
-| PC-2 | The `Fixed` status assignment does not set `WillFix`. | `Fixed_sentence_in_a_pr_comment_is_will_fix_on_the_fast_path` | `finding.Status.ShouldBe(ReviewFindingStatus.WillFix)` |
-| PC-3 | The `Dispute` status assignment does not set `Disputed`. | `By_design_in_a_pr_comment_disputes_the_finding` | `finding.Status.ShouldBe(ReviewFindingStatus.Disputed)` |
-| PC-4 | An ambiguous title binds the first candidate and skips the decision call. | `Ambiguous_title_is_one_decision_call_and_none_records_nothing` | `events.Count.ShouldBe(0)` when the model answers `none` |
-| PC-5 | The posting identity is recorded. | `Bot_command_stranger_and_older_comment_record_nothing` | the bot comment contributes no event |
-| PC-6 | `Findings` does not insert `AnswerHint`. | `Summary_list_tells_the_author_to_answer_with_the_finding_key` | the body does not contain the hint |
+The controls and the exact filters are the positive-control tables above. Method-scoped, after the green rows. Code does not run them. Restore every defect before the next cycle.
 
 ## Restart and migration
 
@@ -149,4 +307,4 @@ No migration, no new configuration, no client rebuild, and no session-runner res
 
 ## Overlap
 
-CARD-2410, CARD-2411, and CARD-2413 are planning finding, gate, and fix-check code at the same time. Serialise Code with this slice only when one of those tasks edits a file in the S2 table. The methods this slice edits are listed there. `ReviewFixVerifier.cs`, `ReviewThreadSync.cs`, and `ReviewGateSummary.cs` are not in that table.
+CARD-2410, CARD-2411, and CARD-2413 are planning finding, gate, and fix-check code at the same time. Serialise Code with this slice only when one of those tasks edits a file in the S2 table, including `ReviewEndToEndFakes.cs`. The methods this slice edits are listed there. `ReviewFixVerifier.cs`, `ReviewThreadSync.cs`, and `ReviewGateSummary.cs` are not in that table.
