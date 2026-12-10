@@ -29,6 +29,7 @@ public static class ClaudeStartupReadiness
         var enabled = options.Probe.Timeout > TimeSpan.Zero;
         var budget = enabled ? options.Probe.Timeout : options.DisabledProbeBudget;
         var writes = 0;
+        var bypassAnswered = false;
         var active = ClaudeReadinessOutcome.ProbeFailed;
         var detail = "startup deadline exhausted";
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -71,6 +72,27 @@ public static class ClaudeStartupReadiness
                     detail = result.Detail;
                     log?.Invoke(detail);
                     if (!result.Cleared) return new(active, detail, writes);
+                    continue;
+                }
+                if (prompt?.Kind == ClaudeBlockingPromptKind.BypassPermissionsWarning && permissionBypassLaunch)
+                {
+                    // CARD-2402 D-5: only a launch whose own argv carried the bypass flag. One accept
+                    // per readiness pass, so the two-Enter ceiling holds even if the dialog repaints.
+                    active = ClaudeReadinessOutcome.BypassFailed;
+                    if (bypassAnswered)
+                    {
+                        detail = "bypass-permissions dialog returned after it was accepted; nothing more typed";
+                        log?.Invoke(detail);
+                        return new(active, detail, writes);
+                    }
+                    bypassAnswered = true;
+                    var accept = await ClaudeBlockingPromptDetector.AcceptBypassPermissionsAsync(
+                        snapshotScreen, write, options.TrustBudget,
+                        options.HighlightSettle ?? ClaudeTrustDialogKeys.HighlightSettle, token);
+                    detail = accept.Detail;
+                    log?.Invoke(detail);
+                    if (!accept.Cleared) return new(active, detail, writes);
+                    onBypassAccepted?.Invoke(detail);
                     continue;
                 }
                 if (prompt?.Kind == ClaudeBlockingPromptKind.TrustFolder)

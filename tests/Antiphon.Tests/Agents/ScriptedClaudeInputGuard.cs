@@ -54,6 +54,9 @@ internal sealed class ScriptedClaudeInputGuard
             case ClaudeDialogInputIntent.StartupEffortKeep:
                 ClaudeDialogActions.AllowsEffortKey(screen, request.Input, ClaudeEffortOption.Keep).ShouldBeTrue();
                 break;
+            case ClaudeDialogInputIntent.StartupBypassAccept:
+                ClaudeDialogActions.AllowsBypassKey(screen, request.Input).ShouldBeTrue();
+                break;
             case ClaudeDialogInputIntent.StartupEffortSwitch:
                 ClaudeDialogActions.AllowsEffortKey(screen, request.Input, ClaudeEffortOption.Switch).ShouldBeTrue();
                 break;

@@ -311,7 +311,10 @@ public sealed record RunnerSessionDto(
     HerdrLabelObservation? LabelObservation = null,
     int? ExitSignal = null,
     ProcessStopIntentDto? ExitStopIntent = null,
-    IReadOnlyList<RunnerTaskConversation>? TaskConversations = null);
+    IReadOnlyList<RunnerTaskConversation>? TaskConversations = null,
+    // CARD-2402 D-7: the launch's own argv carried --dangerously-skip-permissions (from the
+    // runner sidecar). Null on older runners and without a sidecar; only true answers the dialog.
+    bool? PermissionBypassLaunch = null);
 
 public sealed record RunnerBufferDto(
     Guid SessionId,
