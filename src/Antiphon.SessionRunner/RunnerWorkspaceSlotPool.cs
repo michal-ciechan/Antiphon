@@ -27,6 +27,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private const long GiB = 1024L * 1024 * 1024;
     private const int ErrorLimit = 4096;
     private const int QuarantineChecksPerPass = 4;
+    private const int ResetIncompleteScanRetries = 2;
     private const string AutomaticQuarantineReason = "automatic settled-task recheck";
     private static readonly Regex SlotLeaf = new(@"^ws-(?<n>[0-9]{2,})(-d(?<k>[0-9]+))?$", RegexOptions.Compiled);
     private static readonly JsonSerializerOptions StampJson = new(JsonSerializerDefaults.Web);
@@ -324,7 +325,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         var (owned, broken) = ProveOwnership(slot);
         if (owned is null)
             return "identity: " + broken!.Detail;
-        if (await ResetSlotCheckoutAsync(slot, owned, cold, ct, "-B", request.Branch, request.Sha) is { } refusal)
+        if (await ResetSlotCheckoutAsync(slot, owned, cold, ct, resetScans: null, "-B", request.Branch, request.Sha) is { } refusal)
             return refusal;
         await ClearWorktreeStateAsync(owned, ct);
         return null;
@@ -545,12 +546,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         var cold = slot.ColdResetPending is not null && !_fence.Held();
         // Fetched moments ago by the unpushed check above (same lease, same repository lock order).
         var published = fetchedPublished.Value ?? await PublishedShaAsync(ct);
-        var error = await ResetForFreeAsync(slot, published, cold, ct);
-        if (error is null && await CheckFreeAsync(slot, ct) is not null)
+        var resetScans = new System.Runtime.CompilerServices.StrongBox<int>(ResetIncompleteScanRetries);
+        var error = await ResetForFreeAsync(slot, published, cold, ct, resetScans);
+        if (error is null && await CheckFreeAsync(slot, ct, resetScans) is not null)
         {
             // One retry for a residue the first pass left; a second failure is an undeletable residue.
-            error = await ResetForFreeAsync(slot, published, cold, ct);
-            if (error is null && await CheckFreeAsync(slot, ct) is { } residue)
+            error = await ResetForFreeAsync(slot, published, cold, ct, resetScans);
+            if (error is null && await CheckFreeAsync(slot, ct, resetScans) is { } residue)
                 error = "residue: " + residue.Detail;
         }
 
@@ -606,18 +608,19 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         record.Detail = null;
     }
 
-    private async Task<string?> ResetForFreeAsync(WorkspaceSlotRecord slot, string published, bool cold, CancellationToken ct)
+    private async Task<string?> ResetForFreeAsync(WorkspaceSlotRecord slot, string published, bool cold, CancellationToken ct,
+        System.Runtime.CompilerServices.StrongBox<int> resetScans)
     {
         // D-1: re-proved here, immediately before the first destructive command, not only at the preflight.
         var (owned, broken) = ProveOwnership(slot);
         if (owned is null)
             return "identity: " + broken!.Detail;
         var path = owned.Path;
-        var holders = ScanHolders(path, ct);
+        var holders = ScanResetHolders(path, ct, resetScans);
         if (!holders.Complete || holders.Holders.Count != 0)
             return "lingering: " + HolderDetail(holders);
         var branch = slot.Branch;
-        if (await ResetSlotCheckoutAsync(slot, owned, cold, ct, "--detach", published) is { } refusal)
+        if (await ResetSlotCheckoutAsync(slot, owned, cold, ct, resetScans, "--detach", published) is { } refusal)
             return refusal;
         // Warm only. A nested obj/, bin/ or node_modules/ makes git clean -e keep the ignored parent.
         if (!OperatingSystem.IsLinux() && !cold && await ClearRejectedIgnoredAsync(path, ct) is { } scoped)
@@ -635,14 +638,14 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     }
 
     private async Task<string?> ResetSlotCheckoutAsync(WorkspaceSlotRecord slot, Owned owned, bool cold,
-        CancellationToken ct, params string[] target)
+        CancellationToken ct, System.Runtime.CompilerServices.StrongBox<int>? resetScans, params string[] target)
     {
         var path = owned.Path;
         if (!OperatingSystem.IsLinux())
         {
             await AbortSequencersAsync(owned, ct);
             var forced = await SlotGitAsync(path, ct, ["checkout", "--force", .. target]);
-            return forced.ExitCode == 0 ? await CleanSlotAsync(path, cold, ct) : "checkout: " + Bound(forced.Stderr);
+            return forced.ExitCode == 0 ? await CleanSlotAsync(path, cold, ct, resetScans) : "checkout: " + Bound(forced.Stderr);
         }
 
         if (await DirtAsync(path, ct, verifyTrackedIndex: true) is { } dirt)
@@ -651,14 +654,14 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         UnlinkUnwritableHeadReflog(owned.AdminDir);
         if (target is ["--detach", _] && await DetachReleaseHeadAsync(slot, owned, ct) is { } detach)
             return detach;
-        if (await CleanSlotAsync(path, cold, ct) is { } blocked)
+        if (await CleanSlotAsync(path, cold, ct, resetScans) is { } blocked)
             return blocked;
 
         // Quit sequencers without replaying their saved index or applying an autostash.
         await AbortSequencersAsync(owned, ct, quitOnly: true);
         if (ProveOwnership(slot).Owned != owned)
             return "checkout: slot identity changed";
-        var holders = ScanHolders(path, ct);
+        var holders = ScanResetHolders(path, ct, resetScans);
         if (!holders.Complete || holders.Holders.Count > 0)
             return "lingering: " + HolderDetail(holders);
         // Git's own final check also refuses a new collision, including under a keep-list path.
@@ -874,6 +877,35 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             ? scan.Scan(path, ct)
             : new HolderScan(true, _processes.Holders(path));
 
+    // CARD-2403. An incomplete scan that names no holder is not holder-free. Two later attempts may
+    // continue; the attempt that proceeds is itself complete and empty. A named holder returns immediately.
+    private HolderScan ScanResetHolders(string path, CancellationToken ct, System.Runtime.CompilerServices.StrongBox<int>? resetScans)
+    {
+        if (resetScans is null)
+            return ScanHolders(path, ct);
+        while (true)
+        {
+            var scan = ScanHolders(path, ct);
+            if (!scan.Complete)
+                WarnIncompleteResetScan(path, scan);
+            if (scan.Complete || scan.Holders.Count > 0 || resetScans.Value <= 0)
+                return scan;
+            resetScans.Value--;
+        }
+    }
+
+    private void WarnIncompleteResetScan(string path, HolderScan scan)
+    {
+        var observation = scan.Observation;
+        _logger?.LogWarning(
+            "Workspace slot reset holder scan incomplete at {Path}: budgetMs={BudgetMs} exit={Exit} timedOut={TimedOut} stderr={Stderr}",
+            path,
+            observation is null ? "none" : observation.BudgetMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            observation?.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none",
+            observation?.TimedOut == true ? "true" : "false",
+            observation?.Stderr ?? "");
+    }
+
     private static string HolderDetail(HolderScan scan)
     {
         var parts = new List<string>();
@@ -891,7 +923,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     }
 
     /// <summary>The free invariant (§3.4): ownership, detached at a published sha, only keep-list residue, no markers, no holder.</summary>
-    private async Task<Failure?> CheckFreeAsync(WorkspaceSlotRecord slot, CancellationToken ct)
+    private async Task<Failure?> CheckFreeAsync(WorkspaceSlotRecord slot, CancellationToken ct,
+        System.Runtime.CompilerServices.StrongBox<int>? resetScans = null)
     {
         var path = slot.Path;
         var (owned, broken) = ProveOwnership(slot);
@@ -913,7 +946,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return new Failure("filesystem", "marker", marker);
         if (File.Exists(gitDir + "/config.worktree"))
             return new Failure("filesystem", "marker", "config.worktree");
-        var scan = ScanHolders(path, ct);
+        var scan = ScanResetHolders(path, ct, resetScans);
         if (!scan.Complete || scan.Holders.Count > 0)
             return new Failure("custody", "lingering", HolderDetail(scan));
         return null;
@@ -925,7 +958,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             .Where(entry => !(entry.Code == "!!" && WorkspaceSlotResetPolicy.IsKeepListPath(entry.Path)))
             .ToList();
 
-    private async Task<string?> CleanSlotAsync(string path, bool cold, CancellationToken ct)
+    private async Task<string?> CleanSlotAsync(string path, bool cold, CancellationToken ct,
+        System.Runtime.CompilerServices.StrongBox<int>? resetScans = null)
     {
         if (!OperatingSystem.IsLinux())
         {
@@ -970,7 +1004,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
             void RequireNoHolder()
             {
-                var scan = ScanHolders(path, ct);
+                var scan = ScanResetHolders(path, ct, resetScans);
                 if (!scan.Complete || scan.Holders.Count != 0)
                     throw new IOException("lingering: " + HolderDetail(scan));
             }
