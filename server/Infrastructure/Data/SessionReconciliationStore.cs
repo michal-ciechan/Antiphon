@@ -126,4 +126,22 @@ public sealed class SessionReconciliationStore(AppDbContext db) : ISessionReconc
 
     public Task<int> CountLiveAsync(SessionStatus[] liveStatuses, CancellationToken ct) =>
         db.AgentSessions.CountAsync(s => liveStatuses.Contains(s.Status), ct);
+
+    public async Task<(Guid TaskId, DateTime DispatchedAt)?> FindUndeliveredDispatchAsync(
+        Guid sessionId, CancellationToken ct)
+    {
+        var row = await db.AgentTasks.AsNoTracking()
+            .Where(t => t.AgentSessionId == sessionId
+                && t.Status == AgentTaskStatus.Dispatched
+                && t.DispatchedAt != null)
+            .OrderByDescending(t => t.DispatchedAt)
+            .Select(t => new { t.Id, t.DispatchedAt })
+            .FirstOrDefaultAsync(ct);
+        if (row?.DispatchedAt is not DateTime dispatchedAt)
+            return null;
+        return (row.Id, dispatchedAt);
+    }
+
+    public Task<bool> CancelSettledSubjectCheckAsync(Guid sessionId, DateTime utcNow, CancellationToken ct) =>
+        SettledSubjectCheck.TryCancelAsync(db, sessionId, utcNow, ct);
 }

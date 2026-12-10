@@ -571,7 +571,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         bool unavailable = false,
         string? projectsRoot = null,
         ISessionRunnerDirectory? directory = null,
-        bool transcriptState = false)
+        bool transcriptState = false,
+        DispatchBriefRecoveryAdmission? admission = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -629,6 +630,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         // (CARD-1153). Production's absent-session 404 or empty transcript is never one.
         runner.Certify ??= (id, generation, store) =>
             Task.FromResult(FixtureCertificate(id, generation, store));
+        if (admission is not null)
+            services.AddSingleton(admission);
         services.AddScoped<AgentTaskDispatcher>();
         return new SweepHost(services.BuildServiceProvider(), runner, stopper, clock);
     }
@@ -664,6 +667,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public CountingRunner Runner { get; } = runner;
         public RecordingSessionStopper Stopper { get; } = stopper;
         public FakeTimeProvider Clock { get; } = clock;
+        public AgentSessionLaunchQueue Queue { get; } = provider.GetRequiredService<AgentSessionLaunchQueue>();
 
         public async Task SweepAsync()
         {

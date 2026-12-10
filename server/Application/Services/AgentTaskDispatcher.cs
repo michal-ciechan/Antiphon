@@ -35,6 +35,7 @@ public sealed partial class AgentTaskDispatcher
     private readonly AppDbContext _db;
     private readonly AgentRegistry _agentRegistry;
     private readonly AgentSessionLaunchQueue _launchQueue;
+    private readonly DispatchBriefRecoveryAdmission? _admission;
     private readonly SessionMessageQueueService _queue;
     private readonly DelegationWorktreeService _worktrees;
     private readonly AgentTaskService _tasks;
@@ -240,9 +241,12 @@ public sealed partial class AgentTaskDispatcher
         QueuedAdmissionAlertCursor? queuedAdmissionAlerts = null,
         WorkspaceDiskPressure? diskPressure = null,
         // Codex boundary: optional for hand-built harnesses, which get the launch-only default.
-        IAgentKindIntegrations? kindIntegrations = null)
+        IAgentKindIntegrations? kindIntegrations = null,
+        // Null keeps today's unconditional running-brief handoff.
+        DispatchBriefRecoveryAdmission? admission = null)
     {
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
+        _admission = admission;
         _refOnlyGate = refOnlyGate;
         _refOnlyProvisioner = refOnlyProvisioner;
         _queuedAdmissionAlerts = queuedAdmissionAlerts ?? new QueuedAdmissionAlertCursor();
@@ -3063,6 +3067,35 @@ public sealed partial class AgentTaskDispatcher
 
         if (listing == DispatchRecoveryListing.Eligible && recoverable && _launchResumeEnabled)
         {
+            if (task.Role == StandingSpecialistSeats.Role
+                && await SettledSubjectCheck.TryCancelAsync(_db, sessionId, UtcNow(), ct))
+            {
+                _logger.LogInformation(
+                    "Task {ShortId}: delivery watchdog canceled the check; the subject is already settled",
+                    DelegationReportFormatter.Short(task.Id));
+                return true;
+            }
+
+            if (_admission is not null && task.DispatchedAt is DateTime admittedAt)
+            {
+                var decision = _admission.Decide(sessionId, task.Id, admittedAt, UtcNow());
+                if (decision == DispatchBriefRecoveryDecision.Backoff)
+                {
+                    _logger.LogInformation(
+                        "Task {ShortId}: delivery watchdog backing off session {SessionId}; the brief is still undelivered",
+                        DelegationReportFormatter.Short(task.Id), sessionId);
+                    return true;
+                }
+
+                if (decision == DispatchBriefRecoveryDecision.Capped)
+                {
+                    _logger.LogInformation(
+                        "Task {ShortId}: delivery watchdog capped session {SessionId} after undelivered handoffs",
+                        DelegationReportFormatter.Short(task.Id), sessionId);
+                    return await HoldDispatchBriefRecoveryAsync(task, sessionId, startedAt, ct);
+                }
+            }
+
             _logger.LogInformation(
                 "Task {ShortId}: delivery watchdog handing session {SessionId} to running brief recovery",
                 DelegationReportFormatter.Short(task.Id), sessionId);

@@ -2446,7 +2446,8 @@ public class SessionReconciliationServiceTests
         int maxReAdoptions = 3,
         ILogger<SessionReconciliationService>? logger = null,
         SessionGenerationCompatState? generationCompat = null,
-        ISessionRunnerDirectory? directory = null) =>
+        ISessionRunnerDirectory? directory = null,
+        DispatchBriefRecoveryAdmission? admission = null) =>
         new(
             new SessionReconciliationStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
             HerdrLane.ForContext(new HerdrLaneStore(db), pendingAlerts),
@@ -2475,7 +2476,8 @@ public class SessionReconciliationServiceTests
             time ?? TimeProvider.System,
             logger ?? NullLogger<SessionReconciliationService>.Instance,
             ownership,
-            directory);
+            directory,
+            admission: admission);
 
     /// <summary>A runner that reports one session Running, with a real process behind it.</summary>
     private static FakeRunnerClient RunnerRunning(
