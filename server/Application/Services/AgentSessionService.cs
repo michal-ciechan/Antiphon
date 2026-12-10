@@ -1362,23 +1362,66 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         IAgentProtocolAdapter? adapter = null;
         try
         {
-            adapter = _adapterFactory.Create(session.AgentKind, session.RunnerId);
-            if (adapter is not IAttachableProtocolAdapter attachable
-                || session.SessionBackend == SessionBackend.Herdr)
+            try
             {
-                if (adapter is not null)
-                    await adapter.DisposeAsync();
+                adapter = _adapterFactory.Create(session.AgentKind, session.RunnerId);
+                if (adapter is not IAttachableProtocolAdapter attachable
+                    || session.SessionBackend == SessionBackend.Herdr)
+                    return;
+
+                await attachable.AttachAsync(session.Id, ct);
+                await WaitForReadyOrThrowAsync(adapter, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex,
+                    "Running brief recovery could not attach session {SessionId}; the process was not stopped",
+                    session.Id);
+                if (ex is AgentNotReadyException)
+                    LogReadinessFullnessSkipped(session.Id, resumedGeneration, "brief recovery leaves the session running");
                 return;
             }
 
-            await attachable.AttachAsync(session.Id, ct);
-            await WaitForReadyOrThrowAsync(adapter, ct);
+            // Nothing registers this adapter. AgentSessionRuntime.Register is the test-adapter
+            // path, and the queue flush types through the runtime, not this recovery instance.
+            // Dispose stops the exit watcher and does not kill the process.
+
+            await _db.Entry(session).ReloadAsync(ct);
+            await _db.Entry(task).ReloadAsync(ct);
+            if (session.Status != SessionStatus.Running
+                || task.Status != AgentTaskStatus.Dispatched
+                || task.AgentSessionId != session.Id
+                || task.DispatchedAt != dispatchedAt)
+                return;
+
+            SessionMessageQueueService.DispatchBriefEnsureResult ensured;
+            try
+            {
+                ensured = await _messageQueue.EnsureDispatchBriefAsync(new DispatchBriefEnsureRequest(
+                    task.Id, task.Attempt, session.Id, dispatchedAt, session.StartedAt), ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex,
+                    "Running brief ensure failed for session {SessionId}; the obligation stays", session.Id);
+                return;
+            }
+
+            if (ensured.InputDelivered)
+                return;
+            try
+            {
+                await _messageQueue.FlushIfIdleAsync(session.Id, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex,
+                    "WhenIdle flush after running brief recovery failed for session {SessionId}; the row stays",
+                    session.Id);
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        finally
         {
-            _logger.LogWarning(ex,
-                "Running brief recovery could not attach session {SessionId}; the process was not stopped",
-                session.Id);
             if (adapter is not null)
             {
                 try
@@ -1391,46 +1434,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                         "Disposing the unready adapter for session {SessionId} failed", session.Id);
                 }
             }
-
-            if (ex is AgentNotReadyException)
-                LogReadinessFullnessSkipped(session.Id, resumedGeneration, "brief recovery leaves the session running");
-            return;
-        }
-        // A successful attach stays registered. Disposing it here would drop the process the
-        // WhenIdle flush still has to type into. The Starting resume leaves its adapter the same way.
-
-        await _db.Entry(session).ReloadAsync(ct);
-        await _db.Entry(task).ReloadAsync(ct);
-        if (session.Status != SessionStatus.Running
-            || task.Status != AgentTaskStatus.Dispatched
-            || task.AgentSessionId != session.Id
-            || task.DispatchedAt != dispatchedAt)
-            return;
-
-        SessionMessageQueueService.DispatchBriefEnsureResult ensured;
-        try
-        {
-            ensured = await _messageQueue.EnsureDispatchBriefAsync(new DispatchBriefEnsureRequest(
-                task.Id, task.Attempt, session.Id, dispatchedAt, session.StartedAt), ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            _logger.LogWarning(ex,
-                "Running brief ensure failed for session {SessionId}; the obligation stays", session.Id);
-            return;
-        }
-
-        if (ensured.InputDelivered)
-            return;
-        try
-        {
-            await _messageQueue.FlushIfIdleAsync(session.Id, ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            _logger.LogWarning(ex,
-                "WhenIdle flush after running brief recovery failed for session {SessionId}; the row stays",
-                session.Id);
         }
     }
 

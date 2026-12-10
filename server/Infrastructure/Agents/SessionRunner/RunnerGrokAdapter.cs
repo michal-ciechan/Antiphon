@@ -58,7 +58,7 @@ public sealed class RunnerGrokAdapter : IAgentProtocolAdapter, IAttachableProtoc
         TimeProvider? time = null)
     {
         _client = client;
-        _terminal = new RunnerTerminalSession(client);
+        _terminal = new RunnerTerminalSession(client, logger: logger);
         _settings = options.Value;
         _verification = (supervisionSettings?.Value ?? new SupervisionSettings()).DeliveryVerification;
         _logger = logger;
