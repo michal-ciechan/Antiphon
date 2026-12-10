@@ -151,12 +151,13 @@ public sealed class ReviewService(
 
                 if (slug is null || triggerSnapshot is null || !CanReadTeams(summary.Subject))
                     continue;
-                known = true;
                 try
                 {
                     if (await triggerSnapshot.IsTeamMemberAsync(new ReviewPollingRepo { Host = summary.Subject.Host, Repo = summary.Subject.Repo }, slug,
                             viewer.Login, ct))
                         mine.Add(owner);
+                    // A returned read answered, including "not a member". A throw did not, so known stays as the configured teams left it.
+                    known = true;
                 }
                 catch (CodeHostException ex)
                 {
