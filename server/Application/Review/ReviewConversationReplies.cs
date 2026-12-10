@@ -1,49 +1,317 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>
 /// CARD-2412: a PR conversation comment or a submitted review body that names a summary-only finding, recorded as a reply.
-/// This commit is the compiling stub: <see cref="ApplyAsync"/> records nothing and <see cref="AnswerHint"/> returns null.
 /// </summary>
 public static class ReviewConversationReplies
 {
+    private const int MapBatch = 10;
+    private static readonly Regex KeyLine = new(@"^F\d+:", RegexOptions.CultureInvariant);
+    private static readonly HashSet<string> SubmittedStates = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "COMMENTED", "CHANGES_REQUESTED", "APPROVED",
+    };
+
+    /// <summary>Splits a comment on blank lines and on a line that starts a finding key (<c>F8:</c>).</summary>
     public static IReadOnlyList<string> Statements(string body)
     {
-        _ = body;
-        return [];
+        var statements = new List<string>();
+        var current = new StringBuilder();
+        foreach (var line in body.ReplaceLineEndings("\n").Split('\n'))
+        {
+            if (line.Trim().Length == 0)
+            {
+                Flush();
+                continue;
+            }
+
+            if (KeyLine.IsMatch(line) && current.Length > 0)
+                Flush();
+            if (current.Length > 0)
+                current.Append('\n');
+            current.Append(line);
+        }
+
+        Flush();
+        return statements;
+
+        void Flush()
+        {
+            var text = current.ToString().Trim();
+            current.Clear();
+            if (text.Length > 0)
+                statements.Add(text);
+        }
     }
 
+    /// <summary>
+    /// Binds one statement to the findings it names. Keys win, then one title of at least 16 characters, then one
+    /// <c>path:line</c>. Several keys are one binding. A title or place that matches two findings and no key is ambiguous.
+    /// </summary>
     public static ReviewStatementBinding? Bind(string statement, IReadOnlyList<ReviewFinding> findings)
     {
-        _ = (statement, findings);
+        var text = statement.Trim();
+        if (text.Length == 0 || findings.Count == 0)
+            return null;
+
+        var byKey = MatchKeys(text, findings);
+        if (byKey.Count > 0)
+            return new ReviewStatementBinding(text, byKey, false);
+
+        var byTitle = findings.Where(f => f.Title.Length >= 16 && text.Contains(f.Title, StringComparison.Ordinal)).ToList();
+        if (byTitle.Count == 1)
+            return new ReviewStatementBinding(text, byTitle, false);
+        if (byTitle.Count > 1)
+            return new ReviewStatementBinding(text, byTitle, true);
+
+        var byPlace = findings.Where(f => PlaceMatches(text, f)).ToList();
+        if (byPlace.Count == 1)
+            return new ReviewStatementBinding(text, byPlace, false);
+        if (byPlace.Count > 1)
+            return new ReviewStatementBinding(text, byPlace, true);
         return null;
     }
 
-    public static Task<IReadOnlyDictionary<int, string>> MapAsync(IReadOnlyList<ReviewStatementBinding> ambiguous,
+    /// <summary>
+    /// One batched choice per ambiguous statement (<c>map_1</c>, <c>map_2</c>, …). <c>none</c>, a refusal, a missing answer,
+    /// or a chain failure leaves that statement unmapped.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<int, string>> MapAsync(IReadOnlyList<ReviewStatementBinding> ambiguous,
         ReviewReplyIntentSettings settings, DecisionChain? decisions, CancellationToken ct)
     {
-        _ = (ambiguous, settings, decisions, ct);
-        return Task.FromResult<IReadOnlyDictionary<int, string>>(new Dictionary<int, string>());
+        var chosen = new Dictionary<int, string>();
+        if (!settings.Enabled || decisions is null || ambiguous.Count == 0)
+            return chosen;
+
+        for (var start = 0; start < ambiguous.Count; start += MapBatch)
+        {
+            var count = Math.Min(MapBatch, ambiguous.Count - start);
+            var questions = new DecisionQuestion[count];
+            var state = new StringBuilder();
+            for (var i = 0; i < count; i++)
+            {
+                var binding = ambiguous[start + i];
+                var name = "map_" + (i + 1).ToString(CultureInfo.InvariantCulture);
+                var options = binding.Findings.Select(f => new DecisionOption(f.Key)).Append(new DecisionOption("none")).ToList();
+                questions[i] = new DecisionQuestion(name, DecisionQuestionKind.Choice,
+                    "Which finding does this statement answer? Choose none when it answers none of them.\n" + binding.Text, options);
+                if (state.Length > 0)
+                    state.Append("\n\n");
+                state.Append(name).Append(": ").Append(binding.Text);
+            }
+
+            DecisionChainResult? decided = null;
+            try
+            {
+                decided = await decisions.DecideAsync(settings.Chain, new DecisionRequest(state.ToString(), questions), ct);
+            }
+            catch (DecisionChainException)
+            {
+                // The chain is down or not configured: this batch names no finding.
+            }
+
+            if (decided is null)
+                continue;
+            for (var i = 0; i < count; i++)
+            {
+                var name = "map_" + (i + 1).ToString(CultureInfo.InvariantCulture);
+                if (!decided.Answers.TryGetValue(name, out var answer) || answer.Refused || string.IsNullOrWhiteSpace(answer.Value)
+                    || string.Equals(answer.Value, "none", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var key = ambiguous[start + i].Findings.FirstOrDefault(f => string.Equals(f.Key, answer.Value, StringComparison.Ordinal))?.Key;
+                if (key is not null)
+                    chosen[start + i] = key;
+            }
+        }
+
+        return chosen;
     }
 
-    public static Task ApplyAsync(ReviewRun run, IReadOnlyList<ReviewFinding> findings, IReadOnlyList<CodeHostConversationComment> comments,
+    /// <summary>Records each trusted statement that names a non-external finding. The same host id is not recorded twice.</summary>
+    public static async Task ApplyAsync(ReviewRun run, IReadOnlyList<ReviewFinding> findings, IReadOnlyList<CodeHostConversationComment> comments,
         IReadOnlyList<CodeHostSubmittedReview> reviews, string? postingLogin, string? pullRequestAuthor, bool pullRequestKnown,
         ReviewReplyIntentSettings settings, DecisionChain? decisions, CompletionChain? completions, DateTime now,
         Action<ReviewFindingEvent> addEvent, Action<ReviewLearnSignal>? addSignal, CancellationToken ct)
     {
-        _ = (run, findings, comments, reviews, postingLogin, pullRequestAuthor, pullRequestKnown, settings, decisions, completions, now, addEvent, addSignal, ct);
-        return Task.CompletedTask;
+        var own = findings.Where(f => !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)).ToList();
+        var direct = new List<ReplySource>();
+        var ambiguous = new List<ReplySource>();
+        foreach (var comment in comments)
+            Take(direct, ambiguous, own, "comment", comment.Id, comment.AuthorLogin, comment.AuthorAssociation, comment.CreatedAt, comment.Body, postingLogin, pullRequestAuthor, pullRequestKnown);
+        foreach (var review in reviews)
+        {
+            if (!SubmittedStates.Contains(review.State) || string.IsNullOrWhiteSpace(review.Body))
+                continue;
+            Take(direct, ambiguous, own, "review", review.Id, review.AuthorLogin, review.AuthorAssociation, review.SubmittedAt, review.Body, postingLogin, pullRequestAuthor, pullRequestKnown);
+        }
+
+        if (ambiguous.Count > 0)
+        {
+            var mapped = await MapAsync(ambiguous.Select(a => new ReviewStatementBinding(a.Statement, a.Findings, true)).ToList(), settings, decisions, ct);
+            for (var i = 0; i < ambiguous.Count; i++)
+            {
+                if (!mapped.TryGetValue(i, out var key))
+                    continue;
+                var finding = ambiguous[i].Findings.FirstOrDefault(f => string.Equals(f.Key, key, StringComparison.Ordinal));
+                if (finding is not null)
+                    direct.Add(ambiguous[i] with { Findings = new[] { finding } });
+            }
+        }
+
+        var pending = new List<PendingReply>();
+        foreach (var source in direct)
+        {
+            foreach (var finding in source.Findings)
+            {
+                if (source.At < finding.CreatedAt)
+                    continue;
+                var marker = Marker(source.Kind, source.HostId, finding.Key);
+                if (finding.Events.Any(e => e.Text?.EndsWith(marker, StringComparison.Ordinal) == true))
+                    continue;
+                var syntheticId = Synthetic(source.Kind, source.HostId, finding.Key);
+                if (pending.Any(p => p.SyntheticId == syntheticId))
+                    continue;
+                pending.Add(new PendingReply(source, finding, marker, syntheticId));
+            }
+        }
+
+        if (pending.Count == 0)
+            return;
+
+        var replies = pending.Select(p => new ReviewPendingReply(p.Finding,
+            new CodeHostThreadComment(p.SyntheticId, p.Source.Author, p.Source.Statement, p.Source.At, null))).ToList();
+        var classified = await ReviewReplyIntents.ClassifyAsync(replies, settings, decisions, completions, ct);
+        for (var i = 0; i < pending.Count; i++)
+        {
+            var item = pending[i];
+            if (item.Finding.Events.Any(e => e.Text?.EndsWith(item.Marker, StringComparison.Ordinal) == true))
+                continue;
+            var classification = classified.GetValueOrDefault(item.SyntheticId)
+                ?? ReviewReplyIntents.FastPath(item.Source.Statement)
+                ?? ReviewReplyIntents.FromRegex(item.Source.Statement, ReviewReplyIntents.FallbackClassifier);
+            var action = classification.Action;
+            var evt = new ReviewFindingEvent
+            {
+                Id = Guid.NewGuid(),
+                FindingId = item.Finding.Id,
+                Action = action,
+                ImportedCommentId = item.SyntheticId,
+                ActorLogin = item.Source.Author,
+                Text = $"{item.Source.Statement.Trim()}\n\n{item.Marker}",
+                SyncState = ReviewSyncState.NotApplicable,
+                CreatedAt = item.Source.At == DateTime.MinValue ? now : item.Source.At,
+            };
+            ReviewReplyIntents.Stamp(evt, classification);
+            addEvent(evt);
+            if (!item.Finding.Events.Contains(evt))
+                item.Finding.Events.Add(evt);
+            addSignal?.Invoke(ReviewReplyIntents.Signal(run, item.Finding, evt, replies[i].Comment, classification, now));
+            if (action == ReviewFindingAction.Fixed && item.Finding.Status == ReviewFindingStatus.Open)
+                (item.Finding.Status, item.Finding.UpdatedAt) = (ReviewFindingStatus.WillFix, now);
+            else if (action == ReviewFindingAction.Dispute && item.Finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix)
+                (item.Finding.Status, item.Finding.UpdatedAt) = (ReviewFindingStatus.Disputed, now);
+        }
     }
 
+    /// <summary>The publish-summary line that tells the author how to answer a finding that has no inline thread.</summary>
     public static string? AnswerHint(IReadOnlyList<ReviewFinding> summaryOnly)
     {
-        _ = summaryOnly;
-        return null;
+        if (summaryOnly.Count == 0)
+            return null;
+        var key = summaryOnly.Count == 1 ? summaryOnly[0].Key : "F8";
+        return $"Answer a finding with no inline thread in a PR comment as `{key}: <answer>`.";
     }
+
+    private static void Take(List<ReplySource> direct, List<ReplySource> ambiguous, List<ReviewFinding> own, string kind, string hostId,
+        string author, string association, DateTime at, string body, string? postingLogin, string? pullRequestAuthor, bool pullRequestKnown)
+    {
+        if (ReviewThreadSync.IsPostingIdentity(author, postingLogin) || !Trusted(author, association, pullRequestAuthor, pullRequestKnown))
+            return;
+        foreach (var statement in Statements(body))
+        {
+            var binding = Bind(statement, own);
+            if (binding is null)
+                continue;
+            var source = new ReplySource(kind, hostId, author, at, binding.Text, binding.Findings);
+            (binding.Ambiguous ? ambiguous : direct).Add(source);
+        }
+    }
+
+    private static bool Trusted(string author, string association, string? pullRequestAuthor, bool pullRequestKnown) =>
+        pullRequestKnown && !string.IsNullOrEmpty(pullRequestAuthor) && string.Equals(author, pullRequestAuthor, StringComparison.OrdinalIgnoreCase)
+        || ReviewPoller.TrustedAssociations.Contains(association);
+
+    private static List<ReviewFinding> MatchKeys(string text, IReadOnlyList<ReviewFinding> findings)
+    {
+        var consumed = new List<(int Start, int End)>();
+        var matched = new HashSet<ReviewFinding>();
+        foreach (var finding in findings.OrderByDescending(f => f.Key.Length))
+        {
+            var key = finding.Key;
+            if (key.Length == 0)
+                continue;
+            var from = 0;
+            while (text.IndexOf(key, from, StringComparison.Ordinal) is var at && at >= 0)
+            {
+                var end = at + key.Length;
+                if (!consumed.Any(span => at < span.End && end > span.Start) && WholeToken(text, at, end))
+                {
+                    consumed.Add((at, end));
+                    matched.Add(finding);
+                    break;
+                }
+
+                from = at + 1;
+            }
+        }
+
+        return findings.Where(matched.Contains).ToList();
+    }
+
+    private static bool WholeToken(string text, int start, int end) =>
+        (start == 0 || !IsToken(text[start - 1])) && (end == text.Length || !IsToken(text[end]));
+
+    private static bool IsToken(char c) => c is (>= '0' and <= '9') or (>= 'A' and <= 'Z') or (>= 'a' and <= 'z');
+
+    private static bool PlaceMatches(string text, ReviewFinding finding)
+    {
+        if (finding.LineStart is not int line || string.IsNullOrEmpty(finding.FilePath))
+            return false;
+        var token = string.Concat(finding.FilePath, ":", line.ToString(CultureInfo.InvariantCulture));
+        var from = 0;
+        while (text.IndexOf(token, from, StringComparison.Ordinal) is var at && at >= 0)
+        {
+            var end = at + token.Length;
+            var preceded = at > 0 && IsPathChar(text[at - 1]);
+            var followed = end < text.Length && text[end] is >= '0' and <= '9';
+            if (!preceded && !followed)
+                return true;
+            from = at + 1;
+        }
+
+        return false;
+    }
+
+    private static bool IsPathChar(char c) => c is '/' or '\\' or '.' or '_' or '-' || IsToken(c);
+
+    private static string Marker(string kind, string hostId, string key) =>
+        kind == "review" ? $"(pr review {hostId} {key})" : $"(pr comment {hostId} {key})";
+
+    private static string Synthetic(string kind, string hostId, string key) =>
+        kind == "review" ? $"pr-review:{hostId}:{key}" : $"pr-comment:{hostId}:{key}";
+
+    private sealed record ReplySource(string Kind, string HostId, string Author, DateTime At, string Statement, IReadOnlyList<ReviewFinding> Findings);
+
+    private sealed record PendingReply(ReplySource Source, ReviewFinding Finding, string Marker, string SyntheticId);
 }
 
 /// <summary>CARD-2412: one statement bound to the findings it names, or to the candidates a decision must choose among.</summary>

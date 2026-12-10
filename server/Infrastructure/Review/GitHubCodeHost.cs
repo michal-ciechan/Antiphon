@@ -1018,6 +1018,30 @@ public sealed class GitHubCodeHost(
         return comments;
     }
 
+    /// <summary>CARD-2412: <c>GET pulls/{n}/reviews</c>, page by page, keeping submitted reviews that have a body.</summary>
+    public async Task<IReadOnlyList<CodeHostSubmittedReview>> ListSubmittedReviewsAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        RequireCapturedRepository(target);
+        var number = RequirePr(target);
+        var path = $"{RepoPath(target)}/pulls/{number}/reviews";
+        var reviews = new List<CodeHostSubmittedReview>();
+        for (var page = 1; page <= MaxListingPages; page++)
+        {
+            using var entries = ParseArray(await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct), "reviews");
+            foreach (var entry in entries.RootElement.EnumerateArray())
+            {
+                if (ParseSubmittedReview(entry) is not { } parsed)
+                    continue;
+                reviews.Add(parsed.PrNumber == 0 ? parsed with { PrNumber = number } : parsed);
+            }
+
+            if (entries.RootElement.GetArrayLength() < PageSize)
+                break;
+        }
+
+        return reviews;
+    }
+
     /// <summary><c>POST issues/{n}/comments</c>: a PR's conversation is its issue; the Pull requests permission is enough.</summary>
     public async Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct)
     {
@@ -1092,13 +1116,34 @@ public sealed class GitHubCodeHost(
 
     /// <summary>
     /// CARD-2412: a submitted review with a body, or null for a pending review, an empty body, or any other state.
-    /// The stub records nothing until the parser is filled in.
+    /// The stored state is the host's original text. The pull-request number comes from <c>html_url</c> or <c>pull_request_url</c>.
     /// </summary>
     public static CodeHostSubmittedReview? ParseSubmittedReview(JsonElement review)
     {
-        _ = review;
-        return null;
+        var state = Text(review, "state");
+        if (!IsSubmittedReviewState(state))
+            return null;
+        var body = Text(review, "body");
+        if (string.IsNullOrWhiteSpace(body) || !review.TryGetProperty("id", out var id))
+            return null;
+        var number = NumberAfter(Text(review, "html_url"), "/pull/")
+            ?? NumberAfter(Text(review, "pull_request_url"), "/pulls/")
+            ?? 0;
+        return new CodeHostSubmittedReview(
+            id.ToString(),
+            number,
+            review.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object ? Text(user, "login") ?? "" : "",
+            Text(review, "author_association") ?? "NONE",
+            body,
+            state!,
+            Time(review, "submitted_at") ?? Time(review, "created_at") ?? DateTime.MinValue,
+            Text(review, "html_url"));
     }
+
+    private static bool IsSubmittedReviewState(string? state) =>
+        state is not null && (state.Equals("COMMENTED", StringComparison.OrdinalIgnoreCase)
+            || state.Equals("CHANGES_REQUESTED", StringComparison.OrdinalIgnoreCase)
+            || state.Equals("APPROVED", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>A comment on a PR, or null for a comment on an issue.</summary>
     public static CodeHostConversationComment? ParseConversationComment(JsonElement comment)
