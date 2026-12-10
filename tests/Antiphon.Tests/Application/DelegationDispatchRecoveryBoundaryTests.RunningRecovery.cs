@@ -352,6 +352,56 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         (await verify.AgentTasks.SingleAsync(t => t.Id == seeded.TaskId)).Status.ShouldBe(AgentTaskStatus.Dispatched, flip);
     }
 
+    // CARD-2400. Ready stays the fake default, which is how the service sees NotAnswerable.
+    // Delivery is proved before the dispose oracle, which is false until the success path disposes.
+    [Test]
+    public async Task C2400_NotAnswerable_recovery_leaves_no_exit_watcher()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var seeded = await SeedCurrentAsync(schema.ConnectionString, "Deliver the not-answerable brief.");
+        var adapter = new FakeAgentProtocolAdapter();
+        var runner = new RecoveryRunner(seeded.SessionId) { AcceptedStartedAt = seeded.StartedAt };
+        await using var world = await OpenRecoveryAsync(schema.ConnectionString, adapter, runner, interceptor: null);
+        WirePrompt(adapter, world, seeded.SessionId);
+        world.Harness.Runtime.SetTestAcceptedStartedAt(seeded.SessionId, seeded.StartedAt);
+
+        await world.DiscoverAsync(seeded);
+
+        await using (var db = world.Read())
+        {
+            var prompts = await db.TranscriptEntries
+                .Where(t => t.AgentSessionId == seeded.SessionId && t.Kind == TranscriptKinds.UserPrompt)
+                .Select(t => t.Text ?? "")
+                .ToListAsync();
+            prompts.Count.ShouldBe(1, "promptDelivered");
+            var brief = await db.SessionQueuedMessages.SingleAsync(m => m.ExecutionTaskId == seeded.TaskId);
+            PromptSubmissionMatch.IsCompleteIn(brief.Body, prompts[0]).ShouldBeTrue("promptComplete");
+            prompts[0].Contains(DelegationReportFormatter.TaskMarker(seeded.TaskId), StringComparison.Ordinal)
+                .ShouldBeTrue("taskMarker");
+            (await db.AgentSessions.SingleAsync(s => s.Id == seeded.SessionId)).Status
+                .ShouldBe(SessionStatus.Running, "sessionStaysRunning");
+            (await db.AgentTasks.SingleAsync(t => t.Id == seeded.TaskId)).Status
+                .ShouldBe(AgentTaskStatus.Dispatched, "taskStaysDispatched");
+        }
+
+        adapter.KillCount.ShouldBe(0, "killCountStaysZero");
+        runner.Kills.ShouldBe(0, "killCountStaysZero");
+        adapter.Disposed.ShouldBeTrue("recoverySuccessDisposes");
+
+        await using var earlySchema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var earlySeed = await SeedCurrentAsync(earlySchema.ConnectionString, "Return before the adapter exists.");
+        var earlyAdapter = new FakeAgentProtocolAdapter();
+        var earlyRunner = new RecoveryRunner(earlySeed.SessionId)
+        {
+            AcceptedStartedAt = earlySeed.StartedAt,
+            ListedStatus = "Stopped",
+        };
+        await using var earlyWorld = await OpenRecoveryAsync(
+            earlySchema.ConnectionString, earlyAdapter, earlyRunner, interceptor: null);
+        await earlyWorld.ResumeAsync(earlySeed);
+        earlyAdapter.Disposed.ShouldBeFalse("earlyReturnStaysUndisposed");
+    }
+
     private static void AssertRecoveredBrief(SessionQueuedMessage brief, string goal, string label)
     {
         var marker = DelegationReportFormatter.TaskMarker(brief.ExecutionTaskId!.Value);
@@ -456,6 +506,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     {
         public Guid SessionId => sessionId;
         public DateTime? AcceptedStartedAt { get; set; }
+        public string ListedStatus { get; set; } = "Running";
         public string? Pending { get; set; }
         public bool ThrowOnGet { get; set; }
         public int Starts { get; private set; }
@@ -500,7 +551,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         private SessionRunnerSessionDto Row(Guid id) =>
             new(id, Pid: 4242, StartedAt: AcceptedStartedAt ?? DateTime.UtcNow,
-                Status: "Running", ExitCode: null, ExitReason: AgentExitReason.Unknown, LastSequence: 1,
+                Status: ListedStatus, ExitCode: null, ExitReason: AgentExitReason.Unknown, LastSequence: 1,
                 Pending: Pending, AcceptedStartedAt: AcceptedStartedAt);
     }
 

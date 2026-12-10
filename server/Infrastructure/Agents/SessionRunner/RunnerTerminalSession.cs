@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
+using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 
@@ -13,6 +14,7 @@ internal sealed class RunnerTerminalSession
     // Production waits stay on TimeProvider.System. A test clock advances once per poll so a
     // stalled delay cannot eat the deadline before the next read.
     private readonly TimeProvider _time;
+    private readonly ILogger? _logger;
     // CARD-0679 R5 repair 2: a remote client follows the runner's current connection, so an exit
     // watcher left running after its adapter was released would poll the replacement connection.
     private readonly CancellationTokenSource _watcher = new();
@@ -22,10 +24,11 @@ internal sealed class RunnerTerminalSession
     private string? _backend;
     private ClaudeEffortIntent _effortIntent = new();
 
-    public RunnerTerminalSession(ISessionRunnerClient client, TimeProvider? time = null)
+    public RunnerTerminalSession(ISessionRunnerClient client, TimeProvider? time = null, ILogger? logger = null)
     {
         _client = client;
         _time = time ?? TimeProvider.System;
+        _logger = logger;
     }
 
     public Guid SessionId => _sessionId;

@@ -5,6 +5,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Pty;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
@@ -116,6 +117,109 @@ public class RunnerTerminalSessionGenerationTests
         adapter.Exited.IsCompleted.ShouldBeTrue("the watcher ends when its adapter is disposed");
     }
 
+    // CARD-2400. A failed GET is not an exit. The first assertion is red until the watcher
+    // keeps polling; the later checks are the exit, generation, and StopWatching regressions.
+    [Test]
+    public async Task C2400_Read_fault_does_not_complete_the_exit_watcher()
+    {
+        const string fault = "The read attempt limit was reached.";
+        const string sentinel = "c2400-body-sentinel";
+        var sessionId = Guid.NewGuid();
+        var generation = SessionGeneration.Normalize(DateTime.UtcNow);
+        var step = 0;
+        var client = new RecordingClient
+        {
+            GetOverride = _ =>
+            {
+                var n = Interlocked.Increment(ref step);
+                if (n <= 5)
+                    throw new HttpRequestException(fault);
+                if (n == 6)
+                    return Listed(sessionId, generation, "Running", null);
+                if (n == 7)
+                    throw new OperationCanceledException();
+                return Listed(sessionId, generation, "Exited", 7);
+            },
+        };
+        var clock = new ExitWatchClock();
+        var logger = new CaptureLogger();
+        var session = new RunnerTerminalSession(client, clock, logger);
+        await session.StartAsync(Spec(sessionId, generation), CancellationToken.None);
+
+        await Task.WhenAny(session.Exited, clock.FirstDelayRegistered, Task.Delay(TimeSpan.FromSeconds(5)));
+        session.Exited.IsCompleted.ShouldBeFalse("readFault");
+
+        for (var i = 0; i < 4; i++)
+        {
+            var before = client.GetCalls;
+            var next = clock.DueTimes.Length + 1;
+            clock.Advance(clock.DueTimes[^1]);
+            await clock.WaitForDueCount(next);
+            client.GetCalls.ShouldBeGreaterThan(before, "getCallsAdvance");
+        }
+
+        clock.DueTimes.ShouldBe(new[]
+        {
+            TimeSpan.FromMilliseconds(250),
+            TimeSpan.FromMilliseconds(500),
+            TimeSpan.FromSeconds(1),
+            TimeSpan.FromSeconds(2),
+            TimeSpan.FromSeconds(4),
+        }, "backoffSchedule");
+        logger.Entries[0].Level.ShouldBe(LogLevel.Warning, "firstFaultWarning");
+        logger.Entries[0].Text.Contains(fault, StringComparison.Ordinal).ShouldBeTrue("firstFaultWarning");
+        logger.Entries[0].Text.Contains(sentinel, StringComparison.Ordinal).ShouldBeFalse("bodySentinelAbsent");
+        logger.Entries.Skip(1).Any(entry => entry.Level == LogLevel.Debug).ShouldBeTrue("laterFaultDebug");
+
+        var runningCount = clock.DueTimes.Length;
+        clock.Advance(clock.DueTimes[^1]);
+        await clock.WaitForDueCount(runningCount + 1);
+        clock.DueTimes[^1].ShouldBe(TimeSpan.FromMilliseconds(250), "runningResetsDelay");
+        session.Exited.IsCompleted.ShouldBeFalse("runningStaysOpen");
+
+        var canceledCount = clock.DueTimes.Length;
+        clock.Advance(clock.DueTimes[^1]);
+        await clock.WaitForDueCount(canceledCount + 1);
+        clock.DueTimes[^1].ShouldBe(TimeSpan.FromMilliseconds(250), "canceledReadBacksOff");
+        session.Exited.IsCompleted.ShouldBeFalse("canceledReadStaysOpen");
+
+        clock.Advance(clock.DueTimes[^1]);
+        await Task.WhenAny(session.Exited, Task.Delay(TimeSpan.FromSeconds(5)));
+        session.Exited.IsCompleted.ShouldBeTrue("realExit");
+        (await session.Exited).ShouldBe(7, "realExit");
+
+        var sessionId2 = Guid.NewGuid();
+        var generationA = SessionGeneration.Normalize(DateTime.UtcNow.AddMinutes(1));
+        var generationB = SessionGeneration.Next(generationA, generationA.AddMinutes(1));
+        var client2 = new RecordingClient
+        {
+            GetOverride = _ => Listed(sessionId2, generationB, "Running", 7),
+        };
+        var session2 = new RunnerTerminalSession(client2, new ExitWatchClock());
+        await session2.StartAsync(Spec(sessionId2, generationA), CancellationToken.None);
+        await Task.WhenAny(session2.Exited, Task.Delay(TimeSpan.FromSeconds(5)));
+        session2.Exited.IsCompleted.ShouldBeTrue("generationCompletes");
+        (await session2.Exited).ShouldNotBe(7, "generationCompletes");
+
+        var sessionId3 = Guid.NewGuid();
+        var generationC = SessionGeneration.Normalize(DateTime.UtcNow.AddMinutes(3));
+        var client3 = new RecordingClient
+        {
+            GetOverride = _ => Listed(sessionId3, generationC, "Running", null),
+        };
+        var clock3 = new ExitWatchClock();
+        var session3 = new RunnerTerminalSession(client3, clock3);
+        await session3.StartAsync(Spec(sessionId3, generationC), CancellationToken.None);
+        await Task.WhenAny(clock3.FirstDelayRegistered, Task.Delay(TimeSpan.FromSeconds(5)));
+        clock3.FirstDelayRegistered.IsCompleted.ShouldBeTrue("stopWatchDelayRegistered");
+        session3.StopWatching();
+        await Task.WhenAny(session3.Exited, Task.Delay(TimeSpan.FromSeconds(5)));
+        session3.Exited.IsCompleted.ShouldBeTrue("stopWatchingCompletes");
+    }
+
+    private static SessionRunnerSessionDto Listed(Guid sessionId, DateTime generation, string status, int? exitCode) =>
+        new(sessionId, 1, generation, status, exitCode, AgentExitReason.Unknown, 0, AcceptedStartedAt: generation);
+
     private static AgentLaunchSpec Spec(Guid sessionId, DateTime generation) =>
         new("fake", AgentKind.ClaudeCode, "cmd", [], new Dictionary<string, string>(), Path.GetTempPath(), 120, 30,
             SessionId: sessionId, AcceptedStartedAt: generation);
@@ -205,6 +309,152 @@ public class RunnerTerminalSessionGenerationTests
         {
             await Task.CompletedTask;
             yield break;
+        }
+    }
+
+    /// <summary>
+    /// Records each <see cref="Task.Delay(TimeSpan, TimeProvider, CancellationToken)"/> due time and
+    /// fires it only when <see cref="Advance"/> covers that due time. Cancellation still completes
+    /// the delay without an advance, which is how <c>StopWatching</c> ends the watcher.
+    /// </summary>
+    private sealed class ExitWatchClock : TimeProvider
+    {
+        private readonly object _gate = new();
+        private readonly List<TimeSpan> _dueTimes = [];
+        private readonly List<ArmedTimer> _armed = [];
+        private readonly TaskCompletionSource _first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private TaskCompletionSource _added = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private long _utcTicks = DateTimeOffset.UnixEpoch.Ticks;
+
+        public Task FirstDelayRegistered => _first.Task;
+
+        public TimeSpan[] DueTimes
+        {
+            get
+            {
+                lock (_gate)
+                    return _dueTimes.ToArray();
+            }
+        }
+
+        public override DateTimeOffset GetUtcNow() => new(Volatile.Read(ref _utcTicks), TimeSpan.Zero);
+
+        public async Task WaitForDueCount(int count)
+        {
+            while (true)
+            {
+                Task wait;
+                lock (_gate)
+                {
+                    if (_dueTimes.Count >= count)
+                        return;
+                    wait = _added.Task;
+                }
+
+                var finished = await Task.WhenAny(wait, Task.Delay(TimeSpan.FromSeconds(5)));
+                if (finished != wait)
+                {
+                    lock (_gate)
+                    {
+                        if (_dueTimes.Count >= count)
+                            return;
+                    }
+
+                    throw new TimeoutException($"exit-watch clock registered {DueTimes.Length} delays, wanted {count}");
+                }
+            }
+        }
+
+        public void Advance(TimeSpan by)
+        {
+            ArmedTimer[] due;
+            lock (_gate)
+            {
+                _utcTicks += by.Ticks;
+                var now = _utcTicks;
+                due = _armed.Where(timer => !timer.Fired && !timer.IsDisposed && timer.DueTicks <= now).ToArray();
+                foreach (var timer in due)
+                    timer.Fired = true;
+            }
+
+            foreach (var timer in due)
+                timer.Fire();
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new ArmedTimer(callback, state, Volatile.Read(ref _utcTicks) + dueTime.Ticks);
+            lock (_gate)
+            {
+                _dueTimes.Add(dueTime);
+                _armed.Add(timer);
+                _first.TrySetResult();
+                var added = _added;
+                _added = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                added.TrySetResult();
+            }
+
+            return timer;
+        }
+
+        private sealed class ArmedTimer(TimerCallback callback, object? state, long dueTicks) : ITimer
+        {
+            private int _disposed;
+
+            public long DueTicks { get; } = dueTicks;
+            public bool Fired { get; set; }
+            public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+
+            public void Fire()
+            {
+                if (!IsDisposed)
+                    callback(state);
+            }
+
+            public bool Change(TimeSpan dueTime, TimeSpan period) => false;
+
+            public void Dispose() => Interlocked.Exchange(ref _disposed, 1);
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+
+    private sealed class CaptureLogger : ILogger
+    {
+        private readonly List<(LogLevel Level, string Text)> _entries = [];
+
+        public IReadOnlyList<(LogLevel Level, string Text)> Entries
+        {
+            get
+            {
+                lock (_entries)
+                    return _entries.ToArray();
+            }
+        }
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => NullScope.Instance;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            var text = formatter(state, exception);
+            if (exception?.Message is { Length: > 0 } message
+                && text.Contains(message, StringComparison.Ordinal) == false)
+                text += " " + message;
+            lock (_entries)
+                _entries.Add((logLevel, text));
+        }
+
+        private sealed class NullScope : IDisposable
+        {
+            public static readonly NullScope Instance = new();
+            public void Dispose() { }
         }
     }
 }
