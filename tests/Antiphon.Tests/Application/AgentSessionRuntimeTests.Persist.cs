@@ -491,6 +491,58 @@ public partial class AgentSessionRuntimeTests
         f.Logs.ShouldNotContain(l => l.Contains("Failed to persist"));
     }
 
+    [Test]
+    public async Task NullUuidGapReplay_stores_each_queue_identity_once()
+    {
+        // CARD-2395 D-4. Sequences 1 and 10 are stored, so runner sequence 5 is a gap. A full
+        // snapshot rebased that null-uuid QueueEnqueue onto a new sequence and the next snapshot
+        // inserted it again. The identity is the sanitized event, so sequence 6 is the same row
+        // and a different body is a second row. Every timestamp is the measured enqueue instant.
+        var at = new DateTimeOffset(2026, 11, 10, 16, 48, 0, TimeSpan.Zero);
+        var budget = new QueryBudget(null, "rt.ingest.", "session-state.identity");
+        await using var f = await PersistFixture.CreateAsync(budget);
+        var first = new SessionRunnerTranscriptEvent(
+            f.SessionId, 1, TranscriptKinds.UserPrompt, "gap-1", null, at, "user", "one",
+            null, null, null, null, null);
+        var tenth = new SessionRunnerTranscriptEvent(
+            f.SessionId, 10, TranscriptKinds.AssistantText, "gap-10", null, at, "assistant", "ten",
+            null, null, null, null, null);
+        (await f.Runtime.PersistTranscriptAsync(f.SessionId, [first, tenth])).LastStoredSeq.ShouldBe(10);
+
+        var queue = new SessionRunnerTranscriptEvent(
+            f.SessionId, 5, TranscriptKinds.QueueEnqueue, null, null, at, null, "brief",
+            null, null, null, null, null);
+        var snapshot = new[] { first, tenth, queue };
+        (await f.Runtime.PersistTranscriptAsync(f.SessionId, snapshot)).LastStoredSeq.ShouldBe(11);
+        var seeded = await f.RowsAsync();
+        seeded.Count(r => r.Kind == TranscriptKinds.QueueEnqueue).ShouldBe(1);
+        seeded.Single(r => r.Kind == TranscriptKinds.QueueEnqueue).Sequence.ShouldBe(11);
+
+        long? replayStored;
+        using (var scope = budget.Begin())
+        {
+            var replay = await f.Runtime.PersistTranscriptAsync(f.SessionId, snapshot);
+            scope.Count.ShouldBe(1);
+            replayStored = replay.LastStoredSeq;
+        }
+
+        var replayed = await f.RowsAsync();
+        replayed.Count(r => r.Kind == TranscriptKinds.QueueEnqueue).ShouldBe(1);
+        replayStored.ShouldBeNull();
+
+        var shifted = queue with { Sequence = 6 };
+        (await f.Runtime.PersistTranscriptAsync(f.SessionId, [first, tenth, shifted])).LastStoredSeq.ShouldBeNull();
+        (await f.RowsAsync()).Count(r => r.Kind == TranscriptKinds.QueueEnqueue).ShouldBe(1);
+
+        var other = queue with { Sequence = 7, Text = "other" };
+        (await f.Runtime.PersistTranscriptAsync(f.SessionId, [first, tenth, other])).LastStoredSeq.ShouldNotBeNull();
+        var rows = await f.RowsAsync();
+        rows.Where(r => r.Kind == TranscriptKinds.QueueEnqueue).Select(r => r.Text).OrderBy(t => t).ShouldBe(["brief", "other"]);
+        rows.Count(r => r.Uuid == "gap-1").ShouldBe(1);
+        rows.Count(r => r.Uuid == "gap-10").ShouldBe(1);
+        f.Logs.ShouldNotContain(l => l.Contains("Failed to persist"));
+    }
+
     // CARD-1888 witnesses. Each snapshot is 1,200 distinct UUIDs (512 + 512 + 176 probe keys at base);
     // every 100th entry from index 50 is a UserPrompt. The counter is reset immediately before the
     // replay under test, so the cold persist of the snapshot is never counted.
