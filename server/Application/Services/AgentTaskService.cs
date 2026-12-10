@@ -1473,20 +1473,31 @@ public sealed class AgentTaskService
         if (binding.Warning is not null)
             warning = warning is null ? binding.Warning : warning + " " + binding.Warning;
 
-        // CARD-1647: a fourth Review round on a card is flagged, never refused. The guard warns and never
-        // blocks: a fault inside it (its card query included) is logged without the brief and the create goes on.
+        // CARD-2152: a fourth Review is refused with 409 review_round_limit unless the goal carries
+        // its own line operator-decision: review-round-limit. A fault inside the guard (its card
+        // query included) is logged without the brief and the create goes on (CARD-1647 D-1).
         if (request.Role == AgentTaskRole.Review)
         {
             string? roundWarning;
+            string? overLimit = null;
             try
             {
                 roundWarning = await ReviewRoundGuard.EvaluateAsync(new ReviewRoundReader(_db), binding.CardId, binding.Identifier, request.Goal, ct);
+                overLimit = roundWarning;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "Review round guard failed for card {CardId}; the Review is created unchecked.", binding.CardId);
                 roundWarning = $"{ReviewRoundGuard.Code}: the round check failed ({ex.GetType().Name}); the Review was created unchecked.";
             }
+
+            if (overLimit is not null)
+            {
+                if (!ReviewRoundGuard.HasDecisionToken(request.Goal))
+                    throw new ConflictException(overLimit, ReviewRoundGuard.Code);
+                roundWarning = overLimit + " Admitted with operator decision token " + ReviewRoundGuard.DecisionToken + ".";
+            }
+
             if (roundWarning is not null)
                 warning = warning is null ? roundWarning : warning + " " + roundWarning;
         }

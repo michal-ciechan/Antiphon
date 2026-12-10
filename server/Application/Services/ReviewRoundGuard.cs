@@ -5,16 +5,20 @@ using Antiphon.Server.Application.Interfaces;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
-/// CARD-1647 item 1 (CARD-1635 item 4). docs/orchestration-loop.md#review-rounds caps code Review at
-/// three rounds per subject and stops for the operator after round 3. The server cannot tell which
-/// subject a new Review reviews, so it flags rather than refuses: a brief that declares round 4 or
-/// later, or an undeclared Review on a card that already has three completed Reviews. The warning
-/// reaches the caller at creation and the task timeline; it never blocks the dispatch.
+/// CARD-1647 item 1, refused at create by CARD-2152 (CARD-1635 item 4).
+/// docs/orchestration-loop.md#review-rounds caps a Review at three rounds per subject. The server
+/// cannot tell which subject a new Review reviews. A brief that declares round 4 or later, or an
+/// undeclared Review on a card that already has three Succeeded Reviews, is refused at dispatch
+/// with 409 <see cref="Code"/> unless the goal carries its own
+/// <c>operator-decision: review-round-limit</c> line. That line admits the create and keeps the
+/// warning. A fault in the count query still creates the Review unchecked (CARD-1647 D-1).
 /// </summary>
 public static partial class ReviewRoundGuard
 {
     public const string Code = "review_round_limit";
     public const int MaxRounds = 3;
+    /// <summary>The whole-line operator grant that admits one over-limit Review.</summary>
+    public const string DecisionToken = "review-round-limit";
     /// <summary>The SQL comment on the guard's card query, so a test can fault exactly that query.</summary>
     public const string QueryTag = ReviewRoundQuery.Tag;
 
@@ -24,6 +28,14 @@ public static partial class ReviewRoundGuard
     // and its number: "round:" or "Round" then "7" on the next line is not round 7.
     [GeneratedRegex(@"(?:^[ \t]*|\breview[ \t]+)round[ \t]*:?[ \t]*([0-9]{1,4})\b", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
     private static partial Regex DeclaredRoundLine();
+
+    // The grant is one whole line: optional horizontal whitespace, the literal label, optional
+    // horizontal whitespace, then DecisionToken and nothing else. Case-sensitive, so a different
+    // case, the underscore code, a trailing word, or the same words mid-sentence do not match.
+    // operator-decision:review-round-limit matches because the space after the colon is optional.
+    // Multiline $ matches before LF, so a CRLF line needs the optional CR or the CR stays unmatched.
+    [GeneratedRegex(@"^[ \t]*operator-decision:[ \t]*review-round-limit[ \t]*\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex DecisionLine();
 
     /// <summary>
     /// The first <c>round N</c> or <c>round: N</c> (any case, optionally <c>of 3</c>) at the start of a line or
@@ -35,10 +47,15 @@ public static partial class ReviewRoundGuard
             && int.TryParse(match.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var round)
             ? round : null;
 
+    /// <summary>
+    /// True when <paramref name="goal"/> has the operator decision as its own line.
+    /// </summary>
+    public static bool HasDecisionToken(string goal) => DecisionLine().IsMatch(goal);
+
     public static string? Evaluate(string? cardIdentifier, string goal, IReadOnlyList<string> completedReviewShortIds)
     {
-        const string stop = "Review rounds stop at three per subject (docs/orchestration-loop.md#review-rounds): "
-            + "surface the open blockers and the unreviewed range to the operator (next: decide) instead of another round.";
+        const string stop = "Do not dispatch another Review; re-slice with a fail-closed or subtractive repair "
+            + "and land that slice, or ask the operator (docs/orchestration-loop.md#review-rounds) (next: decide).";
         if (DeclaredRound(goal) is { } declared)
             return declared > MaxRounds ? $"{Code}: this Review brief declares round {declared}. {stop}" : null;
         if (completedReviewShortIds.Count < MaxRounds)

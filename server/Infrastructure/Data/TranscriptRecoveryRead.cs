@@ -5,10 +5,9 @@ using NpgsqlTypes;
 namespace Antiphon.Server.Infrastructure.Data;
 
 /// <summary>
-/// CARD-1969: one snapshot of a session's recovery stamp and its newest
-/// <see cref="TailRows"/> rows. The stale-Working probe used to materialise every
-/// column of every row. The stamp columns are repeated on each returned row so the
-/// statement stays inside the two-observation row bound.
+/// One snapshot of a session's recovery stamp and its newest <see cref="TailRows"/> rows.
+/// The stamp is three index seeks plus one row past the tail, not a session-wide count.
+/// The stamp columns are repeated on each returned row so the tail stays one round trip.
 /// </summary>
 internal static class TranscriptRecoveryRead
 {
@@ -17,9 +16,14 @@ internal static class TranscriptRecoveryRead
     /// <summary>Tag on the tail statement. The stamp-only added read is a different shape and is not tagged.</summary>
     internal const string ObserveTag = "rt.recovery.observe";
 
-    internal readonly record struct Stamp(long Count, long? MaxSequence, Guid? FirstRowId, Guid? TopRowId);
+    /// <summary>Tag on the narrow keyset walk that looks for a frontier older than the tail.</summary>
+    internal const string FrontierTag = "rt.recovery.frontier";
+
+    internal readonly record struct Stamp(long? MaxSequence, Guid? FirstRowId, Guid? TopRowId, bool LongerThanTail);
 
     internal readonly record struct Added(Stamp Stamp, long AddedCount);
+
+    internal readonly record struct FrontierCandidate(Guid Id, long Sequence, string Kind, DateTime? Timestamp, string? Text);
 
     internal sealed record ObservedRow(
         Guid Id, long Sequence, string Kind, string? Uuid, string? ParentUuid, DateTime? Timestamp, string? Role,
@@ -38,8 +42,8 @@ internal static class TranscriptRecoveryRead
         }).TagWith(ObserveTag).ToListAsync(ct);
         var head = rows.FirstOrDefault();
         var stamp = head is null
-            ? new Stamp(0, null, null, null)
-            : new Stamp(head.Count, head.MaxSequence, head.FirstRowId, head.TopRowId);
+            ? new Stamp(null, null, null, false)
+            : new Stamp(head.MaxSequence, head.FirstRowId, head.TopRowId, head.BeyondTailId is not null);
         var tail = rows.Where(row => row.Id is not null)
             .OrderBy(row => row.Sequence)
             .Select(row => new ObservedRow(
@@ -53,41 +57,56 @@ internal static class TranscriptRecoveryRead
     }
 
     /// <summary>
-    /// Stamp plus rows stored after <paramref name="beforeMax"/>. No tail columns, so the
-    /// whole-row counter does not see this command.
+    /// Stamp plus rows stored after <paramref name="beforeMax"/>, capped at one past the tail.
+    /// No whole-row columns, so the full-row counter does not see this command.
     /// </summary>
     internal static async Task<Added> ReadAddedAsync(
         AppDbContext db, Guid sessionId, long beforeMax, CancellationToken ct)
     {
-        var row = await db.Database.SqlQueryRaw<AddedRow>(AddedSql, new object[]
+        var rows = await db.Database.SqlQueryRaw<AddedRow>(AddedSql, new object[]
         {
             new NpgsqlParameter("sessionId", NpgsqlDbType.Uuid) { Value = sessionId },
             new NpgsqlParameter("beforeMax", NpgsqlDbType.Bigint) { Value = beforeMax },
+            new NpgsqlParameter("addedCap", NpgsqlDbType.Integer) { Value = TailRows + 1 },
         }).ToListAsync(ct);
-        var head = row.FirstOrDefault();
-        return head is null
-            ? new Added(new Stamp(0, null, null, null), 0)
-            : new Added(new Stamp(head.Count, head.MaxSequence, head.FirstRowId, head.TopRowId), head.AddedCount);
+        var head = rows.FirstOrDefault();
+        if (head is null) return new Added(new Stamp(null, null, null, false), 0);
+        var added = rows.Count(row => row.AddedId is not null);
+        return new Added(new Stamp(head.MaxSequence, head.FirstRowId, head.TopRowId, false), added);
     }
 
-    // One row of stamp aggregates, left-joined to the newest K rows. An empty session yields
+    /// <summary>Older rows, newest first, narrow enough that activity detection does not need the whole row.</summary>
+    internal static async Task<FrontierCandidate[]> ReadFrontierPageAsync(
+        AppDbContext db, Guid sessionId, long beforeSequence, int limit, CancellationToken ct)
+    {
+        var rows = await db.Database.SqlQueryRaw<FrontierRow>(FrontierSql, new object[]
+        {
+            new NpgsqlParameter("sessionId", NpgsqlDbType.Uuid) { Value = sessionId },
+            new NpgsqlParameter("beforeSequence", NpgsqlDbType.Bigint) { Value = beforeSequence },
+            new NpgsqlParameter("k", NpgsqlDbType.Integer) { Value = limit },
+        }).TagWith(FrontierTag).ToListAsync(ct);
+        return rows.Select(row => new FrontierCandidate(row.Id, row.Sequence, row.Kind!, row.Timestamp, row.Text)).ToArray();
+    }
+
+    // One row of stamp seeks, left-joined to the newest K rows. An empty session yields
     // one all-null tail row; the caller drops that row. No leading WITH: SqlQueryRaw may wrap
     // the text, and a wrapped WITH is not a statement.
     private const string TailSql = """
-        SELECT s."Count", s."MaxSequence", s."FirstRowId", s."TopRowId",
+        SELECT s."MaxSequence", s."FirstRowId", s."TopRowId", s."BeyondTailId",
             t."Id", t."Sequence", t."Kind", t."Uuid", t."ParentUuid", t."Timestamp", t."Role", t."Text",
             t."ToolName", t."ToolInput", t."ToolUseId", t."ToolIsError", t."StopReason", t."ApiCallId",
             t."InputTokens", t."OutputTokens", t."CacheReadTokens", t."CacheCreationTokens", t."IsApiError",
             t."ApiErrorClass", t."ApiErrorStatus", t."ApiErrorTimeZoneId", t."Model", t."ModelCalls", t."CreatedAt"
         FROM (
-            SELECT count(*)::bigint AS "Count",
-                max(e."Sequence") AS "MaxSequence",
+            SELECT
+                (SELECT max(e."Sequence") FROM "TranscriptEntries" AS e
+                    WHERE e."AgentSessionId" = @sessionId) AS "MaxSequence",
                 (SELECT f."Id" FROM "TranscriptEntries" AS f
                     WHERE f."AgentSessionId" = @sessionId ORDER BY f."Sequence" LIMIT 1) AS "FirstRowId",
                 (SELECT x."Id" FROM "TranscriptEntries" AS x
-                    WHERE x."AgentSessionId" = @sessionId ORDER BY x."Sequence" DESC LIMIT 1) AS "TopRowId"
-            FROM "TranscriptEntries" AS e
-            WHERE e."AgentSessionId" = @sessionId
+                    WHERE x."AgentSessionId" = @sessionId ORDER BY x."Sequence" DESC LIMIT 1) AS "TopRowId",
+                (SELECT b."Id" FROM "TranscriptEntries" AS b
+                    WHERE b."AgentSessionId" = @sessionId ORDER BY b."Sequence" DESC OFFSET @k LIMIT 1) AS "BeyondTailId"
         ) AS s
         LEFT JOIN LATERAL (
             SELECT i."Id", i."Sequence", i."Kind", i."Uuid", i."ParentUuid", i."Timestamp", i."Role", i."Text",
@@ -103,23 +122,39 @@ internal static class TranscriptRecoveryRead
         """;
 
     private const string AddedSql = """
-        SELECT count(*)::bigint AS "Count",
-            max(e."Sequence") AS "MaxSequence",
-            (SELECT f."Id" FROM "TranscriptEntries" AS f
-                WHERE f."AgentSessionId" = @sessionId ORDER BY f."Sequence" LIMIT 1) AS "FirstRowId",
-            (SELECT x."Id" FROM "TranscriptEntries" AS x
-                WHERE x."AgentSessionId" = @sessionId ORDER BY x."Sequence" DESC LIMIT 1) AS "TopRowId",
-            count(*) FILTER (WHERE e."Sequence" > @beforeMax) AS "AddedCount"
-        FROM "TranscriptEntries" AS e
-        WHERE e."AgentSessionId" = @sessionId
+        SELECT s."MaxSequence", s."FirstRowId", s."TopRowId", a."Id" AS "AddedId"
+        FROM (
+            SELECT
+                (SELECT max(e."Sequence") FROM "TranscriptEntries" AS e
+                    WHERE e."AgentSessionId" = @sessionId) AS "MaxSequence",
+                (SELECT f."Id" FROM "TranscriptEntries" AS f
+                    WHERE f."AgentSessionId" = @sessionId ORDER BY f."Sequence" LIMIT 1) AS "FirstRowId",
+                (SELECT x."Id" FROM "TranscriptEntries" AS x
+                    WHERE x."AgentSessionId" = @sessionId ORDER BY x."Sequence" DESC LIMIT 1) AS "TopRowId"
+        ) AS s
+        LEFT JOIN LATERAL (
+            SELECT i."Id"
+            FROM "TranscriptEntries" AS i
+            WHERE i."AgentSessionId" = @sessionId AND i."Sequence" > @beforeMax
+            ORDER BY i."Sequence"
+            LIMIT @addedCap
+        ) AS a ON TRUE
+        """;
+
+    private const string FrontierSql = """
+        SELECT t."Id", t."Sequence", t."Kind", t."Timestamp", left(t."Text", 80) AS "Text"
+        FROM "TranscriptEntries" AS t
+        WHERE t."AgentSessionId" = @sessionId AND t."Sequence" < @beforeSequence
+        ORDER BY t."Sequence" DESC
+        LIMIT @k
         """;
 
     private sealed class TailRow
     {
-        public long Count { get; set; }
         public long? MaxSequence { get; set; }
         public Guid? FirstRowId { get; set; }
         public Guid? TopRowId { get; set; }
+        public Guid? BeyondTailId { get; set; }
         public Guid? Id { get; set; }
         public long? Sequence { get; set; }
         public string? Kind { get; set; }
@@ -149,10 +184,18 @@ internal static class TranscriptRecoveryRead
 
     private sealed class AddedRow
     {
-        public long Count { get; set; }
         public long? MaxSequence { get; set; }
         public Guid? FirstRowId { get; set; }
         public Guid? TopRowId { get; set; }
-        public long AddedCount { get; set; }
+        public Guid? AddedId { get; set; }
+    }
+
+    private sealed class FrontierRow
+    {
+        public Guid Id { get; set; }
+        public long Sequence { get; set; }
+        public string? Kind { get; set; }
+        public DateTime? Timestamp { get; set; }
+        public string? Text { get; set; }
     }
 }

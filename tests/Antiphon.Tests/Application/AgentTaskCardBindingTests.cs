@@ -137,9 +137,9 @@ public class AgentTaskCardBindingTests
     }
 
     /// <summary>
-    /// CARD-1647 item 1. A Review on a card that already has three completed Reviews is flagged at
-    /// creation (docs/orchestration-loop.md#review-rounds caps rounds at three); the caller sees the
-    /// warning and the timeline records it. A Review on a card with none is not flagged.
+    /// CARD-1647 item 1, refused by CARD-2152. A Review on a card that already has three Succeeded
+    /// Reviews and declares no round is 409 <c>review_round_limit</c>. The message still names the
+    /// card and the three short ids. A Review on a card with none is created with no round warning.
     /// </summary>
     [Test]
     public async Task C1647_a_fourth_review_on_a_card_is_flagged_at_creation()
@@ -166,13 +166,20 @@ public class AgentTaskCardBindingTests
         {
             Goal = "Review the change.", Kind = AgentTaskKind.Worker, Role = AgentTaskRole.Review, Workspace = WorkspaceMode.Shared,
         };
-        var flagged = await service.CreateAsync(review with { Card = reviewed.Id.ToString() }, Manual(workspace.Path), CancellationToken.None);
-        flagged.Warning.ShouldNotBeNull();
-        flagged.Warning!.ShouldContain(ReviewRoundGuard.Code);
-        flagged.Warning.ShouldContain("CARD-0164 already has 3 completed Review tasks");
+        var failure = await Should.ThrowAsync<ConflictException>(async () =>
+            await service.CreateAsync(review with { Card = reviewed.Id.ToString() }, Manual(workspace.Path), CancellationToken.None));
+        failure.Code.ShouldBe(ReviewRoundGuard.Code);
+        failure.StatusCode.ShouldBe(409);
+        failure.Message.ShouldContain("CARD-0164 already has 3 completed Review tasks");
         foreach (var id in prior)
-            flagged.Warning.ShouldContain(DelegationReportFormatter.Short(id));
-        (await EventsFor(db, flagged.Id)).ShouldContain(e => e.Type == AgentTaskEventType.Warning && e.Detail.Contains(ReviewRoundGuard.Code));
+            failure.Message.ShouldContain(DelegationReportFormatter.Short(id));
+        var stillThere = await db.AgentTasks.AsNoTracking()
+            .Where(t => t.CardId == reviewed.Id && t.Role == AgentTaskRole.Review)
+            .Select(t => t.Id)
+            .ToListAsync();
+        stillThere.Count.ShouldBe(prior.Count);
+        foreach (var id in prior)
+            stillThere.ShouldContain(id);
 
         var control = await service.CreateAsync(review with { Card = fresh.Id.ToString() }, Manual(workspace.Path), CancellationToken.None);
         (control.Warning ?? "").ShouldNotContain(ReviewRoundGuard.Code);
@@ -180,8 +187,8 @@ public class AgentTaskCardBindingTests
 
     /// <summary>
     /// CARD-1678 (sweep 2deb2419 M47-8). Only a Succeeded Review is a completed round: a card whose
-    /// three prior Reviews are Failed, Canceled and Working is not flagged, while a card with three
-    /// Succeeded Reviews is.
+    /// three prior Reviews are Failed, Canceled and Working still creates with no round warning,
+    /// while a card with three Succeeded Reviews is refused.
     /// </summary>
     [Test]
     public async Task C1678_only_succeeded_reviews_count_toward_the_round_limit()
@@ -218,17 +225,18 @@ public class AgentTaskCardBindingTests
         (control.Warning ?? "").ShouldNotContain(ReviewRoundGuard.Code, customMessage: "Failed, Canceled and Working Reviews are not completed rounds");
         (await EventsFor(db, control.Id)).ShouldNotContain(e => e.Type == AgentTaskEventType.Warning && e.Detail.Contains(ReviewRoundGuard.Code));
 
-        var flagged = await service.CreateAsync(review with { Card = completed.Id.ToString() }, Manual(workspace.Path), CancellationToken.None);
-        flagged.Warning.ShouldNotBeNull();
-        flagged.Warning!.ShouldContain("CARD-0169 already has 3 completed Review tasks");
+        var failure = await Should.ThrowAsync<ConflictException>(async () =>
+            await service.CreateAsync(review with { Card = completed.Id.ToString() }, Manual(workspace.Path), CancellationToken.None));
+        failure.StatusCode.ShouldBe(409);
+        failure.Message.ShouldContain("CARD-0169 already has 3 completed Review tasks");
     }
 
     /// <summary>
-    /// CARD-1647 D-1. The round guard warns and never blocks: a brief whose round line carries a
-    /// non-ASCII digit (fullwidth U+FF14) still creates the Review, and the count rule still applies.
+    /// CARD-2152. A fullwidth digit does not declare a round, so three Succeeded Reviews refuse the
+    /// create. The count message still names the card.
     /// </summary>
     [Test]
-    public async Task C1647_a_non_ascii_round_digit_still_creates_the_review()
+    public async Task C2152_a_non_ascii_round_digit_is_undeclared_and_the_count_refuses()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
@@ -244,23 +252,25 @@ public class AgentTaskCardBindingTests
         }
         await db.SaveChangesAsync();
 
-        var created = await CreateService(db, workspace).CreateAsync(
-            Request(workspace.Path) with
-            {
-                Goal = "round: ４ of 3; stringency: blockers only", Kind = AgentTaskKind.Worker,
-                Role = AgentTaskRole.Review, Workspace = WorkspaceMode.Shared, Card = card.Id.ToString(),
-            },
-            Manual(workspace.Path), CancellationToken.None);
+        var failure = await Should.ThrowAsync<ConflictException>(async () =>
+            await CreateService(db, workspace).CreateAsync(
+                Request(workspace.Path) with
+                {
+                    Goal = "round: ４ of 3; stringency: blockers only", Kind = AgentTaskKind.Worker,
+                    Role = AgentTaskRole.Review, Workspace = WorkspaceMode.Shared, Card = card.Id.ToString(),
+                },
+                Manual(workspace.Path), CancellationToken.None));
 
-        (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == created.Id)).Role.ShouldBe(AgentTaskRole.Review);
-        created.Warning.ShouldNotBeNull();
-        created.Warning!.ShouldContain("CARD-0166 already has 3 completed Review tasks");
+        failure.Code.ShouldBe(ReviewRoundGuard.Code);
+        failure.StatusCode.ShouldBe(409);
+        failure.Message.ShouldContain("CARD-0166 already has 3 completed Review tasks");
+        (await db.AgentTasks.AsNoTracking().CountAsync(t => t.CardId == card.Id && t.Role == AgentTaskRole.Review)).ShouldBe(3);
     }
 
     /// <summary>
     /// CARD-1676. The colon-less round a real brief writes is read at creation: <c>REVIEW ROUND 4 OF 3</c>
-    /// on a card with no completed Reviews warns, and a malformed colon-less round (fullwidth digit, its
-    /// number on the next line) still creates the Review without a round warning.
+    /// on a card with no completed Reviews is refused and writes no task, and a malformed colon-less
+    /// round (fullwidth digit, its number on the next line) still creates the Review without a round warning.
     /// </summary>
     [Test]
     public async Task C1676_a_colon_less_fourth_round_is_flagged_at_creation_and_a_malformed_one_still_creates()
@@ -276,12 +286,12 @@ public class AgentTaskCardBindingTests
             Kind = AgentTaskKind.Worker, Role = AgentTaskRole.Review, Workspace = WorkspaceMode.Shared, Card = card.Id.ToString(),
         };
 
-        var flagged = await service.CreateAsync(review with { Goal = "REVIEW ROUND 4 OF 3 (blockers only)\nrange: a..b" },
-            Manual(workspace.Path), CancellationToken.None);
-        flagged.Warning.ShouldNotBeNull();
-        flagged.Warning!.ShouldContain(ReviewRoundGuard.Code);
-        flagged.Warning.ShouldContain("declares round 4");
-        (await EventsFor(db, flagged.Id)).ShouldContain(e => e.Type == AgentTaskEventType.Warning && e.Detail.Contains(ReviewRoundGuard.Code));
+        var failure = await Should.ThrowAsync<ConflictException>(async () =>
+            await service.CreateAsync(review with { Goal = "REVIEW ROUND 4 OF 3 (blockers only)\nrange: a..b" },
+                Manual(workspace.Path), CancellationToken.None));
+        failure.Message.ShouldContain(ReviewRoundGuard.Code);
+        failure.Message.ShouldContain("declares round 4");
+        (await db.AgentTasks.AsNoTracking().CountAsync(t => t.CardId == card.Id && t.Role == AgentTaskRole.Review)).ShouldBe(0);
 
         var malformed = await service.CreateAsync(review with { Goal = "REVIEW ROUND ４ OF 3\nRound\n9 of 3" },
             Manual(workspace.Path), CancellationToken.None);
@@ -317,6 +327,72 @@ public class AgentTaskCardBindingTests
         created.Warning!.ShouldContain(ReviewRoundGuard.Code);
         created.Warning.ShouldContain(nameof(InvalidOperationException));
         created.Warning.ShouldNotContain("Review the change.");
+    }
+
+    /// <summary>
+    /// CARD-2152. A Review that declares round 4 is refused at create: 409 <c>review_round_limit</c>,
+    /// and the card has no Review task afterwards.
+    /// </summary>
+    [Test]
+    public async Task C2152_declared_fourth_review_is_refused_and_writes_no_task()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = CreateContext(schema);
+        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        var (_, board) = await SeedProjectBoardAsync(db);
+        var card = await SeedCardAsync(db, board.Id, "CARD-2152");
+
+        var failure = await Should.ThrowAsync<ConflictException>(async () =>
+            await CreateService(db, workspace).CreateAsync(
+                Request(workspace.Path) with
+                {
+                    Goal = "round: 4 of 3",
+                    Kind = AgentTaskKind.Worker,
+                    Role = AgentTaskRole.Review,
+                    Workspace = WorkspaceMode.Shared,
+                    Card = card.Id.ToString(),
+                },
+                Manual(workspace.Path),
+                CancellationToken.None));
+
+        failure.Code.ShouldBe(ReviewRoundGuard.Code);
+        failure.StatusCode.ShouldBe(409);
+        failure.Message.ShouldContain("declares round 4");
+        failure.Message.ShouldContain("fail-closed or subtractive");
+        failure.Message.ShouldContain("next: decide");
+        (await db.AgentTasks.AsNoTracking().CountAsync(t => t.CardId == card.Id && t.Role == AgentTaskRole.Review)).ShouldBe(0);
+    }
+
+    /// <summary>
+    /// CARD-2152. The operator decision line admits that same create and records the warning,
+    /// including the timeline Warning.
+    /// </summary>
+    [Test]
+    public async Task C2152_operator_decision_token_admits_and_records_the_warning()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = CreateContext(schema);
+        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        var (_, board) = await SeedProjectBoardAsync(db);
+        var card = await SeedCardAsync(db, board.Id, "CARD-2152");
+
+        var created = await CreateService(db, workspace).CreateAsync(
+            Request(workspace.Path) with
+            {
+                Goal = "round: 4 of 3\noperator-decision: review-round-limit",
+                Kind = AgentTaskKind.Worker,
+                Role = AgentTaskRole.Review,
+                Workspace = WorkspaceMode.Shared,
+                Card = card.Id.ToString(),
+            },
+            Manual(workspace.Path),
+            CancellationToken.None);
+
+        created.Warning.ShouldNotBeNull();
+        created.Warning!.ShouldContain(ReviewRoundGuard.Code);
+        created.Warning.ShouldContain("Admitted with operator decision token review-round-limit.");
+        (await EventsFor(db, created.Id)).ShouldContain(e =>
+            e.Type == AgentTaskEventType.Warning && e.Detail.Contains(ReviewRoundGuard.Code));
     }
 
     [Test]

@@ -189,6 +189,42 @@ public class StaleWorkingTranscriptWatchdogTests
     }
 
     [Test]
+    public async Task BoundedProbe_second_unknown_waits_for_the_doubled_poll()
+    {
+        await using var h = await Harness.CreateAsync();
+        const int poll = 15;
+        const int interval = 120;
+        h.Handler.FailIds.Add(h.Id);
+        await h.PassAndJoinAsync();
+        h.HttpGets.ShouldBe(1);
+
+        h.Clock.Advance(TimeSpan.FromSeconds(poll));
+        await h.PassAndJoinAsync();
+        h.HttpGets.ShouldBe(2);
+
+        h.Clock.Advance(TimeSpan.FromSeconds(poll));
+        await h.PassAndJoinAsync();
+        h.HttpGets.ShouldBe(2, "the second Unknown waits out two polls");
+
+        h.Clock.Advance(TimeSpan.FromSeconds(poll));
+        await h.PassAndJoinAsync();
+        h.HttpGets.ShouldBe(3);
+
+        h.Clock.Advance(TimeSpan.FromSeconds(2 * poll));
+        await h.PassAndJoinAsync();
+        h.HttpGets.ShouldBe(3, "two polls do not admit the capped streak");
+
+        h.Handler.FailIds.Clear();
+        h.Idle(h.Id);
+        h.Clock.Advance(TimeSpan.FromSeconds(interval - (2 * poll)));
+        await h.PassAndJoinAsync();
+        h.HttpGets.ShouldBe(4);
+        h.Flush.Accepted.ShouldBe(new[] { h.Id });
+        (await h.WorkingAsync(h.Id)).ShouldBeFalse();
+        h.Entry(h.Id).Success.ShouldBe(h.Clock.GetTimestamp());
+    }
+
+    [Test]
     public async Task C1205_Overdue_operation_is_logged_and_joined()
     {
         await using var h = await Harness.CreateAsync();
