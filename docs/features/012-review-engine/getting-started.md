@@ -4200,9 +4200,10 @@ Review:
 - **Storage and cleanup.** Entries live in the database table `ReviewModelCacheEntries`. After a step that stored
   something, at most once per `PruneIntervalMinutes`, the server deletes expired entries, entries of another epoch or
   schema version, and then the least recently used entries past `MaxEntries` or `MaxMegabytes`.
-- **Not built.** An object-storage backend (#110 artifact storage does not exist yet, so the database is the only store),
-  a variance option that keeps N samples per key, an HTTP proxy mode for external harnesses, and a UI to clear or browse
-  the cache (bump `Epoch` to invalidate).
+- **Not built.** A variance option that keeps N samples per key, an HTTP proxy mode for external harnesses, and a UI to
+  clear or browse the cache (bump `Epoch` to invalidate). GitHub #110 artifact storage is built: file, S3 and Postgres
+  stores, the dated path, retention, the gzip cap, redaction, the listing route and run ZIP, eval replay, and Kafka
+  artifact links. See "Model call artifacts (GitHub #110)". Cache entries stay in `ReviewModelCacheEntries`.
 
 
 ## 10. Changing the workflow

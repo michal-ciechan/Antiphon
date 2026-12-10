@@ -759,8 +759,10 @@ trace and the `{{reviewers.context}}` slot.
   `2 escalated decision answers (+$0.01), answered by c`: every call in a chain run after its first
   answered call. Older executions without stored calls, or with calls left out at the cap, keep
   the line without the figure; the cost is inside the totals either way. The section slot shows no
-  per-escalation cost. Exposing the same figures as data functions (#102),
-  events (#106) and per-call records (#110) is not built.
+  per-escalation cost. Exposing the same figures as data functions (#102)
+  and events (#106) is not built. Per-call request and response records are
+  built: `ReviewModelCallRecords` writes `call-{callId}-request` and
+  `call-{callId}-response` beside the `call-{callId}` record.
 
 ### 4.10 Needs human approval
 
@@ -1290,9 +1292,11 @@ queued and written after the step, unless the caller rejected it first (a comple
 schema, a reviewer answer that does not parse); failed, truncated and refused calls throw or carry a
 refusal and are never queued. Entries live in `ReviewModelCacheEntries`, with a TTL, an entry cap
 and a byte cap enforced by a throttled least-recently-used prune that also drops other epochs and
-schema versions. Not built: object storage (#110), N samples per key for variance, and an HTTP proxy
-mode for external harnesses. Operator detail is in getting-started, "Model-call cache for replays
-and A/B evals".
+schema versions. Not built: N samples per key for variance, and an HTTP proxy mode for external
+harnesses. GitHub #110 artifact storage is built: file, S3 and Postgres stores, the dated path,
+retention, the gzip cap, redaction, the listing route and run ZIP, eval replay, and Kafka artifact
+links (getting-started, "Model call artifacts"). Operator detail is in getting-started,
+"Model-call cache for replays and A/B evals".
 
 ## 8. Code host
 
