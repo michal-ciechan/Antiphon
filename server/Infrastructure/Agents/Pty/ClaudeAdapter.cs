@@ -27,6 +27,8 @@ public sealed class ClaudeAdapter : IAgentProtocolAdapter
     private string? _cwd;
     private AgentLaunchBlock? _launchBlock;
     private ClaudeEffortIntent _effortIntent = new();
+    private bool _permissionBypassLaunch;
+    private string? _exe;
 
     public ClaudeAdapter(IOptions<AgentRegistrySettings> options, ILogger? logger = null)
     {
@@ -65,6 +67,8 @@ public sealed class ClaudeAdapter : IAgentProtocolAdapter
         _sessionId = spec.SessionId ?? Guid.NewGuid();
         _cwd = spec.Cwd;
         _effortIntent = ClaudeEffortIntent.Read(spec.Args);
+        _permissionBypassLaunch = ClaudeBlockingPromptDetector.IsPermissionBypassLaunch(spec.Args);
+        _exe = spec.Exe;
 
         _runner.OnData += ForwardData;
 
@@ -115,6 +119,8 @@ public sealed class ClaudeAdapter : IAgentProtocolAdapter
         var allowed = observation.State == ClaudeDialogState.Clear;
         if (observation.Kind == ClaudeBlockingPromptKind.TrustFolder)
             allowed = ClaudeDialogActions.AllowsTrustKey(screen, input);
+        else if (observation.Kind == ClaudeBlockingPromptKind.BypassPermissionsWarning)
+            allowed = _permissionBypassLaunch && ClaudeDialogActions.AllowsBypassKey(screen, input);
         else if (observation.Kind == ClaudeBlockingPromptKind.EffortChoice && ClaudeEffortPrompt.Parse(screen) is { } menu)
             allowed = ClaudeDialogActions.AllowsEffortKey(screen, input, menu.Select(_effortIntent));
         return allowed ? _runner.WriteAsync(input, ct)
@@ -151,8 +157,15 @@ public sealed class ClaudeAdapter : IAgentProtocolAdapter
                 TimeSpan.FromMilliseconds(_settings.ClaudeTrustPromptSettleMs),
                 TimeSpan.FromMilliseconds(_settings.ClaudeEffortPromptSettleMs),
                 TimeSpan.FromMilliseconds(_settings.ClaudeReadyMaxWaitMs)),
-            message => _logger?.LogInformation("Claude startup: {Detail}", message), Exited, ct);
-        if (result.Outcome == ClaudeReadinessOutcome.EffortFailed)
+            message => _logger?.LogInformation("Claude startup: {Detail}", message), Exited, ct,
+            permissionBypassLaunch: _permissionBypassLaunch,
+            onBypassAccepted: detail => _logger?.LogInformation(
+                "Session {SessionId} accepted bypass-permissions dialog ({Detail}); exe={Exe} cliVersion={CliVersion}",
+                _sessionId, detail, _exe ?? "unknown", "unknown"));
+        if (result.Outcome == ClaudeReadinessOutcome.BypassFailed)
+            _launchBlock = new(AgentLaunchBlockKind.BypassDialogNotCleared,
+                ClaudeBlockingPromptDetector.FormatBypassDialogNotClearedReason(result.Detail));
+        else if (result.Outcome == ClaudeReadinessOutcome.EffortFailed)
             _launchBlock = new(AgentLaunchBlockKind.EffortDialogNotCleared, result.Detail);
         else if (result.Outcome == ClaudeReadinessOutcome.TrustFailed)
             _launchBlock = new(AgentLaunchBlockKind.TrustDialogNotCleared,

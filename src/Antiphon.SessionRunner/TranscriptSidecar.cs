@@ -44,7 +44,8 @@ public sealed record TranscriptSidecar
     public bool PermissionBypassLaunch { get; init; }
 
     /// <summary>The exact bypass flag token (split on <c>=</c>); a longer token that contains it does not match.</summary>
-    public static bool IsPermissionBypassLaunch(IReadOnlyList<string> args) => false;
+    public static bool IsPermissionBypassLaunch(IReadOnlyList<string> args) =>
+        Antiphon.Agents.Pty.ClaudeBlockingPromptDetector.IsPermissionBypassLaunch(args);
 
     /// <summary>The bound transcript, or null while the session has not produced one yet.</summary>
     public string? TranscriptPath { get; init; }

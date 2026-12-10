@@ -7,11 +7,29 @@ namespace Antiphon.Agents.Pty;
 /// </summary>
 public static partial class ClaudeBlockingPromptDetector
 {
+    /// <summary>The Claude profile's bypass argv token (<c>server/appsettings.json</c> ArgsTemplate).</summary>
+    public const string PermissionBypassFlag = "--dangerously-skip-permissions";
+
+    /// <summary>
+    /// CARD-2402 D-7: the launch's own argv carries the exact bypass flag. The token is split on
+    /// <c>=</c> and its name compared whole, so a longer token that merely contains it does not match.
+    /// </summary>
+    public static bool IsPermissionBypassLaunch(IEnumerable<string>? args) =>
+        args?.Any(a => a is not null
+            && string.Equals(a.Split('=', 2)[0], PermissionBypassFlag, StringComparison.Ordinal)) == true;
+
     /// <summary>
     /// The keys the bypass accept tries, in order. M-1 (Claude 2.1.341, 2026-12-10): <c>j</c> left the
     /// highlight on No and Down moved it to Yes, so the trust ladder is the list unchanged.
     /// </summary>
     public static IReadOnlyList<string> BypassHighlightNextCandidates => ClaudeTrustDialogKeys.HighlightNextCandidates;
+
+    /// <summary>Named <c>BypassDialogNotCleared</c> reason both Claude adapters persist.</summary>
+    public static string FormatBypassDialogNotClearedReason(string? detail) =>
+        "Claude's Bypass Permissions warning was not accepted ("
+        + (string.IsNullOrWhiteSpace(detail) ? "no detail" : detail)
+        + "). Nothing can be delivered to this session. Accept it once interactively, or set "
+        + "skipDangerousModePermissionPrompt: true in the settings this launch reads, then restart.";
 
     /// <summary>Most Enters one accept may send: the first, plus one retry.</summary>
     public const int BypassMaxEnters = 2;

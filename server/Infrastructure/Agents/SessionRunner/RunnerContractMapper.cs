@@ -54,7 +54,8 @@ public sealed class RunnerContractMapper
             dto.GrokRulesReceipt,
             dto.AcceptedStartedAt,
             dto.LabelObservation is { Version: 1, Intent.Version: 1 } observation ? observation : null,
-            dto.VerificationBinding, dto.ExitSignal, dto.ExitStopIntent, dto.TaskConversations);
+            dto.VerificationBinding, dto.ExitSignal, dto.ExitStopIntent, dto.TaskConversations,
+            dto.PermissionBypassLaunch);
 
     public SessionRunnerTranscriptDto MapTranscript(RunnerTranscriptDto transcript) =>
         new(transcript.SessionId, transcript.Entries.Select(MapTranscript).ToList(), transcript.LastSequence,
