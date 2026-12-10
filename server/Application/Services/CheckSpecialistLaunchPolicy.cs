@@ -15,6 +15,7 @@ public static class CheckSpecialistLaunchPolicy
             var expected = JsonNode.Parse(CheckInterpretation.DenyAllToolsSettingsJson)!.AsObject();
             expected["disableAllHooks"] = false;
             expected["remoteControlAtStartup"] = false;
+            expected["skipDangerousModePermissionPrompt"] = true;
             return JsonNode.DeepEquals(expected, JsonNode.Parse(File.ReadAllText(Path.Combine(workingDirectory, ".antiphon", "check-tool-policy-v1.json"))))
                 && JsonNode.DeepEquals(JsonNode.Parse("{\"mcpServers\":{}}"),
                     JsonNode.Parse(File.ReadAllText(Path.Combine(workingDirectory, ".antiphon", "check-no-mcp-v1.json"))));
@@ -56,6 +57,9 @@ public static class CheckSpecialistLaunchPolicy
         var settings = JsonNode.Parse(specialist.DenyAllToolsSettingsJson)!.AsObject();
         settings["disableAllHooks"] = false;
         settings["remoteControlAtStartup"] = false;
+        // CARD-2402: --setting-sources "" hides the operator's accepted bypass-permissions
+        // setting, so the check file carries it; without it the CLI stops on the warning dialog.
+        settings["skipDangerousModePermissionPrompt"] = true;
         var path = Path.Combine(specialist.WorkingDirectory, ".antiphon", "check-tool-policy-v1.json");
         var mcpPath = Path.Combine(specialist.WorkingDirectory, ".antiphon", "check-no-mcp-v1.json");
         try
