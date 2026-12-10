@@ -692,6 +692,12 @@ is 422 `worktree_base_source_invalid`. Detail records `worktreeBaseRequestedRef`
 > The `concurrency` extension names the axis, `projectId`, the occupants (same project only), and
 > `override: "ignoreConcurrencyLimit"`. Retry with `ignoreConcurrencyLimit: true` only when `population` is `open`, `canOverride` is true, the axis is `absolute`, and no listed occupant is in the stage you are dispatching; a same-stage collision defers. That records a Warning and still does not raise `MaxConcurrentTasks`.
 >
+> It can also refuse with **409 `review_round_limit`** (CARD-2152) when a Review declares round 4 or
+> more, or declares no round on a card that already has three Succeeded Review tasks. Do not retry
+> the same create. Re-slice with a fail-closed or subtractive repair and land that slice, or ask the
+> operator. A further Review whose goal carries its own line `operator-decision: review-round-limit`
+> is admitted, and the warning records that decision.
+>
 > It can also refuse with **409 `provider_sign_in_required`** (CARD-0324) for a registry-Grok
 > create whose `GROK_HOME` has no usable `auth.json`. The problem-details extension carries
 > `agentKind`, `grokHome`, and `remedy: "grok login"`. Retry with `allowUnauthenticatedProvider:

@@ -6,9 +6,10 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 /// <summary>
-/// CARD-1647, the three CARD-1635 follow-ups. Review rounds are capped at three per subject
-/// (docs/orchestration-loop.md#review-rounds): the guard flags a fourth at creation, the
-/// stage-review evidence block carries the round and range, and the owner text is pinned.
+/// CARD-1647, the three CARD-1635 follow-ups, and the CARD-2152 refusal. Review rounds are capped
+/// at three per subject (docs/orchestration-loop.md#review-rounds): the guard names a fourth round,
+/// create refuses it unless the operator decision line is present, the stage-review evidence block
+/// carries the round and range, and the owner text is pinned.
 /// </summary>
 [Category("Unit")]
 public sealed class ReviewRoundsPolicyTests
@@ -143,6 +144,25 @@ public sealed class ReviewRoundsPolicyTests
             verdict.ShouldBeNull("the first line declares a round inside the limit");
     }
 
+    /// <summary>
+    /// CARD-2152. The operator decision is one whole line, including a CRLF line.
+    /// The first five goals match; the last four do not.
+    /// </summary>
+    [Test]
+    [Arguments("operator-decision: review-round-limit", true)]
+    [Arguments("operator-decision: review-round-limit\r\n", true)]
+    [Arguments(" \toperator-decision: review-round-limit\t ", true)]
+    [Arguments("round: 4 of 3\noperator-decision: review-round-limit", true)]
+    [Arguments("operator-decision:review-round-limit", true)]
+    [Arguments("operator-decision: review-round-limit extra", false)]
+    [Arguments("Operator-decision: review-round-limit", false)]
+    [Arguments("operator-decision: review_round_limit", false)]
+    [Arguments("The operator wrote operator-decision: review-round-limit in the middle.", false)]
+    public void C2152_the_decision_line_matches_only_its_own_line(string goal, bool matches)
+    {
+        ReviewRoundGuard.HasDecisionToken(goal).ShouldBe(matches);
+    }
+
     // ---- item 2: the stage-review evidence block carries the round ------------------------------
 
     [Test]
@@ -181,8 +201,11 @@ public sealed class ReviewRoundsPolicyTests
             "Every fix has a red-first witness",
         })
             section.ShouldContain(rule, Case.Sensitive, $"review-rounds keeps: {rule}");
+        section.ShouldContain("409", Case.Sensitive);
+        section.ShouldContain("review_round_limit", Case.Sensitive);
+        section.ShouldContain("operator-decision: review-round-limit", Case.Sensitive);
 
-        Collapse(Read("AGENTS.md")).ShouldContain("Review rounds: at most three per subject; round 1 full, rounds 2 and 3 only the diff from the previous reviewed SHA (round 3 blockers only)");
+        Collapse(Read("AGENTS.md")).ShouldContain("Review rounds: at most three per subject; round 1 full, rounds 2 and 3 only the diff from the previous reviewed SHA (round 3 blockers only; a prior Found or Clean verdict resolves shortReview at 60 minutes)");
         var orchestrator = Collapse(Read(".claude", "skills", "antiphon-orchestrator", "SKILL.md"));
         orchestrator.ShouldContain("no round 4");
         orchestrator.ShouldContain("lows become cards");
