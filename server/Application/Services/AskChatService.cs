@@ -66,6 +66,53 @@ public sealed class AskChatService(
             + $"The code works once; get a new one in Antiphon under {ChatAccountsPlace}.");
     }
 
+    /// <summary>
+    /// GitHub #225: an instance administrator links a chat account directly (no <c>/link</c>), for a host where a person cannot message
+    /// the bot. It replaces any active link of that account, is recorded like a <c>/link</c> link (an inbound receipt with outcome
+    /// <c>admin-link</c> naming the account, and a log line naming the administrator), and routes the login's open asks to it at once.
+    /// The caller checks the administrator.
+    /// </summary>
+    public async Task<ChatLinkDto> AddLinkByAdminAsync(CreateChatLinkRequest request, string admin, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        void Require(string field, string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                errors[field] = [$"{field} is required."];
+        }
+
+        Require("provider", request.Provider);
+        Require("providerUserId", request.ProviderUserId);
+        Require("conversationId", request.ConversationId);
+        Require("gatewayId", request.GatewayId);
+        Require("login", request.Login);
+        if (!string.IsNullOrWhiteSpace(request.GatewayId) && !Chat.Gateways.ContainsKey(request.GatewayId.Trim()))
+            errors["gatewayId"] = [$"Gateway {request.GatewayId.Trim()} is not in Asks:Chat:Gateways; presses and receipts from it would be dropped."];
+        if (errors.Count > 0)
+            throw new ValidationException(errors);
+        if (!Chat.Enabled)
+            throw new ConflictException("Asks:Chat:Enabled is off, so no ask is delivered to chat.", "ask_chat_disabled");
+
+        var conversation = request.ConversationId.Trim();
+        var link = new ChatIdentityLink
+        {
+            Id = Guid.NewGuid(), Provider = request.Provider.Trim(), Workspace = request.Workspace?.Trim() ?? "",
+            ProviderUserId = request.ProviderUserId.Trim(), DisplayName = string.IsNullOrWhiteSpace(request.DisplayName) ? null : request.DisplayName.Trim(),
+            Login = request.Login.Trim(), ConversationId = conversation, ReplyHandle = conversation, GatewayId = request.GatewayId.Trim(),
+            Enabled = true, CreatedAt = Now(),
+        };
+        await store.AddLinkAsync(link, admin, ct);
+        await store.TryAddReceiptAsync(new AskInboundReceipt
+        {
+            Id = Guid.NewGuid(), Provider = link.Provider, ConversationId = conversation, ProviderMessageId = $"admin-link:{link.Id:N}",
+            GatewayId = link.GatewayId, ProviderUserId = link.ProviderUserId, Outcome = "admin-link", ReceivedAt = link.CreatedAt,
+        }, ct);
+        logger.LogInformation("Linked {Provider} account {ProviderUser} to {Login} by administrator {Admin} (no /link)", link.Provider,
+            link.ProviderUserId, link.Login, admin);
+        await RouteAsync(ct);
+        return ToDto(link);
+    }
+
     public async Task<IReadOnlyList<ChatLinkDto>> ListLinksAsync(string login, bool includeRevoked, CancellationToken ct) =>
         (await store.ListLinksAsync(login, includeRevoked, ct)).Select(ToDto).ToList();
 

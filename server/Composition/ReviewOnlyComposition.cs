@@ -15,7 +15,9 @@ namespace Antiphon.Server.Composition;
 /// <c>ReviewOnly:Enabled</c> (default false) is for a host that runs the review engine with no session runner and no
 /// channel broker (docker-compose.review.yml, review-standalone). The hosted services that poll a runner, or the
 /// orchestrator over one, are not registered; the desktop runner is never probed; and the broker is off unless
-/// <c>AntiphonMessaging:Enabled</c> is set to true.
+/// <c>AntiphonMessaging:Enabled</c> is set to true. GitHub #225: with messaging on, the agent chat services
+/// (<see cref="AgentChannelServices"/>) are still not started (there are no agents); <see cref="AskInboundHostedService"/>
+/// reads the ask traffic (<c>/link</c>, presses, receipts) from <c>channels.inbound</c> instead.
 /// </para>
 /// <para>
 /// <c>AntiphonMessaging:Enabled</c> (default true, or false in review-only mode) false builds no Kafka producer or
@@ -61,6 +63,19 @@ public static class ReviewOnlyComposition
         typeof(ChannelOutboundHostedService),
         typeof(ChannelBridgeService),
         typeof(InboundUnconsumedEventConsumer),
+        typeof(AskInboundHostedService),
+    ];
+
+    /// <summary>
+    /// GitHub #225: the broker services that carry agent chat (the bridge, its unconsumed-event consumer, the agent reply outbound pump).
+    /// A review-only host has no agents, so they are not started even with messaging on; ask traffic is read by
+    /// <see cref="AskInboundHostedService"/> instead.
+    /// </summary>
+    internal static readonly Type[] AgentChannelServices =
+    [
+        typeof(ChannelOutboundHostedService),
+        typeof(ChannelBridgeService),
+        typeof(InboundUnconsumedEventConsumer),
     ];
 
     public static bool IsReviewOnly(IConfiguration configuration) => configuration.GetValue<bool>(ReviewOnlyKey);
@@ -85,7 +100,10 @@ public static class ReviewOnlyComposition
 
         var skipped = new HashSet<Type>();
         if (reviewOnly)
+        {
             skipped.UnionWith(RunnerServices);
+            skipped.UnionWith(AgentChannelServices);
+        }
         if (!messaging)
         {
             skipped.UnionWith(BrokerServices);
@@ -144,6 +162,10 @@ public static class ReviewOnlyComposition
                 logger.LogInformation(
                     "Review-only mode (ReviewOnly:Enabled): no session runner; runner services not started: {Services}",
                     string.Join(", ", removed.Where(name => RunnerServices.Any(type => type.Name == name))));
+            if (reviewOnly && messaging && removed.Any(name => AgentChannelServices.Any(type => type.Name == name)))
+                logger.LogInformation(
+                    "Review-only mode: no agent chat; not started: {Services} (ask traffic is read by AskInboundHostedService)",
+                    string.Join(", ", removed.Where(name => AgentChannelServices.Any(type => type.Name == name))));
             if (!messaging)
                 logger.LogInformation(
                     "Antiphon messaging disabled (AntiphonMessaging:Enabled is false): no Kafka producer or consumer; not started: {Services}",

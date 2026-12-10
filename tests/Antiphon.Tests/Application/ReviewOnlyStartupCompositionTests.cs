@@ -50,6 +50,25 @@ public sealed class ReviewOnlyStartupCompositionTests
     }
 
     [Test]
+    public void A_review_only_host_with_messaging_on_reads_ask_traffic_without_the_agent_channel_bridge()
+    {
+        // GitHub #225: the ask consumer is the one inbound reader; the agent chat services are not started.
+        var services = Compose(reviewOnly: true, messaging: true);
+        var hosted = HostedServices(services);
+        var calls = new RunnerCallGraph(services);
+
+        foreach (var type in hosted)
+            Console.WriteLine("review-only + messaging hosted service: " + type.FullName);
+        hosted.ShouldContain(typeof(AskInboundHostedService));
+        hosted.ShouldNotContain(typeof(ChannelBridgeService));
+        hosted.ShouldNotContain(typeof(Antiphon.Server.Infrastructure.Supervision.ChannelOutboundHostedService));
+        hosted.ShouldNotContain(typeof(Antiphon.Server.Infrastructure.Messaging.InboundUnconsumedEventConsumer));
+        calls.PollPath(typeof(AskInboundHostedService)).ShouldBeNull("the ask consumer never reads the session runner");
+        services.ShouldContain(d => d.IsKeyedService && d.ServiceType == typeof(Antiphon.Messaging.Client.IAntiphonMessagingConsumer)
+            && Equals(d.ServiceKey, AskInboundHostedService.ConsumerKey), "it reads with its own consumer (its own group)");
+    }
+
+    [Test]
     public void A_full_host_starts_the_runner_pollers_and_the_check_finds_them()
     {
         var services = Compose(reviewOnly: false);
@@ -71,7 +90,7 @@ public sealed class ReviewOnlyStartupCompositionTests
     }
 
     /// <summary>The server's composition, as Program runs it, over a configuration that names only what the test sets.</summary>
-    private static IServiceCollection Compose(bool reviewOnly)
+    private static IServiceCollection Compose(bool reviewOnly, bool? messaging = null)
     {
         var root = Directory.CreateTempSubdirectory("antiphon-review-only-composition-");
         try
@@ -87,6 +106,8 @@ public sealed class ReviewOnlyStartupCompositionTests
                 ["ConnectionStrings:DefaultConnection"] = "Host=127.0.0.1;Port=1;Database=antiphon;Username=antiphon;Password=unused",
                 [ReviewOnlyComposition.ReviewOnlyKey] = reviewOnly ? "true" : "false",
             });
+            if (messaging is { } on)
+                builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { [ReviewOnlyComposition.MessagingKey] = on ? "true" : "false" });
             var postgres = builder.Configuration.GetSection(PostgresSettings.SectionName).Get<PostgresConnectionSettings>()
                 ?? new PostgresConnectionSettings();
             builder.AddAntiphonServices(builder.Configuration.GetConnectionString("DefaultConnection"), postgres);

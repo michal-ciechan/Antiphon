@@ -424,7 +424,16 @@ still the provisional ones above, pending the grill. `AskChatService` holds the 
   - Links are listed (`GET /api/asks/links`), paused or resumed per account (`PUT /api/asks/links/{id}`, the per-recipient
     channel preference), and revoked (`DELETE`), from the inbox page, the API and `scripts/antiphon asks links|link-code|unlink`.
   - A BYOA key cannot make a link code.
-- **Inbound** (`ChannelBridgeService` hands each inbound message to `AskChatService.HandleInboundAsync` first). Ask traffic is
+  - GitHub #225: an instance administrator can link an account directly with `POST /api/asks/links` (provider, workspace,
+    provider user id, conversation id, a trusted gateway id, login), for a host where nobody can message the bot. It is recorded
+    like a `/link` link (an inbound receipt with outcome `admin-link`, a log line naming the administrator).
+- **Inbound** (`ChannelBridgeService` hands each inbound message to `AskChatService.HandleInboundAsync` first). GitHub #225: a
+  host with no channel bridge (review-only mode, or `ChannelBridge:Enabled` false) reads `channels.inbound` with
+  `AskInboundHostedService` instead (`Asks:Chat:Inbound:Enabled`, on by default, with `Asks:Enabled`, `Asks:Chat:Enabled` and
+  messaging on). It passes every message to the asks, commits the offset after, and drops anything else (no `ChatChannel` row, no
+  journal row, no agent routing). It uses its own consumer group (`AntiphonMessaging:ConsumerGroup` + `-asks`), so it never commits
+  the bridge's offsets. In review-only mode the agent chat services (the bridge, the outbound pump, the unconsumed-event consumer) are
+  never started, even with messaging on. Ask traffic is
   a button press (`action`), `/link`, a command or reply to an ask's message, or a typed command that is one of the actions of
   the newest open ask in that conversation. Anything else goes to the bound agent as before. For ask traffic:
   - It is dropped unless its gateway id is in `Asks:Chat:Gateways`. When that gateway has a `Secret`, the signature must also

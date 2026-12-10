@@ -1398,10 +1398,31 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewThreadService>();
         builder.Services.AddScoped<IReviewReplyStore, ReviewReplyStore>();
         builder.Services.AddSingleton<ReviewReplyDispatcher>();
-        if (builder.Configuration.GetValue<bool>($"{ChannelBridgeSettings.SectionName}:Enabled"))
+        var bridgeEnabled = builder.Configuration.GetValue<bool>($"{ChannelBridgeSettings.SectionName}:Enabled");
+        if (bridgeEnabled)
         {
             builder.Services.AddHostedService<ChannelBridgeService>();
             builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Messaging.InboundUnconsumedEventConsumer>();
+        }
+
+        // GitHub #225: with no channel bridge running (off, or review-only mode, which removes it), ask traffic on channels.inbound is
+        // read by its own small consumer, on its own consumer group so the bridge's offsets are never committed.
+        if (AskInboundHostedService.ShouldHost(builder.Configuration, bridgeEnabled && !ReviewOnlyComposition.IsReviewOnly(builder.Configuration)))
+        {
+            builder.Services.AddKeyedSingleton<IAntiphonMessagingConsumer>(AskInboundHostedService.ConsumerKey, (sp, _) =>
+            {
+                var messaging = sp.GetRequiredService<IOptions<AntiphonMessagingOptions>>().Value;
+                if (!messaging.Enabled)
+                    return sp.GetRequiredService<IAntiphonMessagingConsumer>();
+                var own = new AntiphonMessagingOptions
+                {
+                    Enabled = true, BootstrapServers = messaging.BootstrapServers, InboundTopic = messaging.InboundTopic,
+                    OutboundTopic = messaging.OutboundTopic, InboundUnconsumedTopic = messaging.InboundUnconsumedTopic,
+                    ConsumerGroup = messaging.ConsumerGroup + AskInboundHostedService.ConsumerGroupSuffix, MaxMessageBytes = messaging.MaxMessageBytes,
+                };
+                return new KafkaAntiphonMessagingConsumer(Options.Create(own), sp.GetRequiredService<ILogger<KafkaAntiphonMessagingConsumer>>());
+            });
+            builder.Services.AddHostedService<AskInboundHostedService>();
         }
         builder.Services.AddScoped<IAuditStore, AuditStore>();
         builder.Services.AddScoped<AuditService>();

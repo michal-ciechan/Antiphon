@@ -1,8 +1,10 @@
 using Antiphon.Messaging.Client;
 using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Composition;
 using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.HostLoad;
+using Antiphon.Server.Infrastructure.Messaging;
 using Antiphon.Server.Infrastructure.Supervision;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -67,14 +69,24 @@ public sealed class ReviewOnlyModeTests
     }
 
     [Test]
-    public void Review_only_keeps_the_broker_when_messaging_is_switched_on()
+    public async Task Review_only_with_messaging_on_reads_ask_traffic_and_starts_no_agent_chat_service()
     {
+        // GitHub #225: the broker stays on for asks; the agent chat services (bridge, outbound pump, unconsumed consumer) do not start.
         var settings = new Dictionary<string, string?> { ["ReviewOnly:Enabled"] = "true", ["AntiphonMessaging:Enabled"] = "true" };
         var services = Host(settings);
 
-        ReviewOnlyComposition.RemoveDisabledHostedServices(services, Config(settings));
+        var removed = ReviewOnlyComposition.RemoveDisabledHostedServices(services, Config(settings));
 
-        Hosted(services).ShouldBe(ReviewOnlyComposition.BrokerServices.Append(typeof(KeptReviewService)).ToArray(), ignoreOrder: true);
+        Hosted(services).ShouldBe(new[] { typeof(AskInboundHostedService), typeof(KeptReviewService) }, ignoreOrder: true);
+        removed.ShouldBe(ReviewOnlyComposition.RunnerServices.Concat(ReviewOnlyComposition.AgentChannelServices).Select(t => t.Name).ToArray(),
+            ignoreOrder: true);
+        ReviewOnlyComposition.AgentChannelServices.ShouldBe(
+            new[] { typeof(ChannelBridgeService), typeof(ChannelOutboundHostedService), typeof(InboundUnconsumedEventConsumer) }, ignoreOrder: true);
+
+        var log = new LinesLogger();
+        await new ReviewOnlyComposition.StartupNotice(log, reviewOnly: true, messaging: true, removed).StartAsync(CancellationToken.None);
+        log.Lines[1].ShouldBe("Information: Review-only mode: no agent chat; not started: ChannelOutboundHostedService, ChannelBridgeService, "
+            + "InboundUnconsumedEventConsumer (ask traffic is read by AskInboundHostedService)");
     }
 
     [Test]

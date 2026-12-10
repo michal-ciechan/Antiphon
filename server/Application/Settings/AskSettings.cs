@@ -135,6 +135,23 @@ public sealed class AskChatSettings
 
     /// <summary>How long a link code lives.</summary>
     public int LinkCodeMinutes { get; set; } = 10;
+
+    /// <summary>
+    /// GitHub #225: reading ask traffic from <c>channels.inbound</c> on a host with no channel bridge (review-only mode, or
+    /// <c>ChannelBridge:Enabled</c> false).
+    /// </summary>
+    public AskChatInboundSettings Inbound { get; set; } = new();
+}
+
+/// <summary>
+/// GitHub #225 (<c>Asks:Chat:Inbound</c>): with no channel bridge on the host, a small consumer of <c>channels.inbound</c> passes ask
+/// traffic (<c>/link</c>, button presses and commands on an ask, delivery receipts) to the asks and drops everything else. It reads with
+/// its own consumer group (<c>AntiphonMessaging:ConsumerGroup</c> + <c>-asks</c>), so it never commits the bridge's offsets.
+/// </summary>
+public sealed class AskChatInboundSettings
+{
+    /// <summary>On by default; read only when <c>Asks:Enabled</c>, <c>Asks:Chat:Enabled</c> and messaging are on and the bridge does not run.</summary>
+    public bool Enabled { get; set; } = true;
 }
 
 /// <summary>

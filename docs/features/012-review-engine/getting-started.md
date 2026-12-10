@@ -1479,6 +1479,17 @@ what was not started. Reviews, `/health`, `/api/version`, the run list and dry r
 older image without review-only mode stays quiet too. `AntiphonMessaging__Enabled` works on any
 deployment; it defaults to `true`.
 
+**Asks over chat in review-only mode (GitHub #225).** With `AntiphonMessaging__Enabled=true` a
+review-only host sends asks to `channels.outbound` and reads ask traffic back from `channels.inbound`:
+`/link <code>`, button presses and typed commands on an ask, and the gateway's delivery receipts. A small
+consumer (`AskInboundHostedService`) passes each message to the asks and drops everything else, with no
+agent channel bridge: the bridge, the agent outbound pump and the unconsumed-event consumer never start
+in this mode. It uses its own consumer group (`AntiphonMessaging:ConsumerGroup` + `-asks`). The trust
+rules are the asks' own: `Asks__Chat__Gateways__<id>__Secret` for a trusted, signed gateway. A full host
+with `ChannelBridge__Enabled=false` runs the same consumer. `Asks__Chat__Inbound__Enabled=false` turns it
+off. Where nobody can message the bot, an instance administrator links an account with
+`POST /api/asks/links`.
+
 **Metrics and logs.** Prometheus can scrape `GET /metrics` (the server's meters in Prometheus text;
 `Observability__Metrics__Prometheus__Enabled=false` turns it off). The OpenTelemetry console span
 exporter is off (`Observability__ConsoleExporter__Enabled`, default `false`), so stdout carries no

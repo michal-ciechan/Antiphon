@@ -1,5 +1,6 @@
 using Antiphon.Server.Api.Byoa;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Services;
 
@@ -45,6 +46,16 @@ public static class AskEndpoints
         {
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(await chat.CreateCodeAsync(viewer.Login, ct));
+        });
+        // GitHub #225: an instance administrator links a chat account directly, for a host where nobody can message the bot.
+        asks.MapPost("/links", async (CreateChatLinkRequest request, AskChatService chat, ReviewReadScope reads, ReviewViewer viewer,
+            CancellationToken ct) =>
+        {
+            if (!ReviewService.IsCredentialAdmin(reads, viewer))
+                throw new ForbiddenException("Linking a chat account for a login needs an instance administrator (instance-wide review access, "
+                    + "on Review:WorkflowEditors when that list is set, not a BYOA key).", "ask_link_admin_required");
+            var link = await chat.AddLinkByAdminAsync(request, viewer.Login, ct);
+            return Results.Created($"/api/asks/links/{link.Id:D}", link);
         });
         asks.MapPut("/links/{id:guid}", async (Guid id, UpdateChatLinkRequest request, AskChatService chat, ReviewViewer viewer, CancellationToken ct) =>
             Results.Ok(await chat.SetEnabledAsync(id, viewer.Login, request.Enabled, ct)));

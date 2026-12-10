@@ -98,6 +98,20 @@ public sealed record ChatLinkDto(
     DateTime? RevokedAt,
     string? RevokedBy);
 
+/// <summary>
+/// GitHub #225: <c>POST /api/asks/links</c> (instance administrators only): links a chat account to <see cref="Login"/> without
+/// <c>/link</c>, for a host where a person cannot message the bot (the chat app may not read direct messages). <see cref="ConversationId"/>
+/// is where the account's asks go; <see cref="GatewayId"/> must be a trusted gateway (<c>Asks:Chat:Gateways</c>).
+/// </summary>
+public sealed record CreateChatLinkRequest(
+    string Provider,
+    string? Workspace,
+    string ProviderUserId,
+    string ConversationId,
+    string GatewayId,
+    string Login,
+    string? DisplayName = null);
+
 /// <summary><c>PUT /api/asks/links/{id}</c>: turn delivery to that account on or off.</summary>
 public sealed record UpdateChatLinkRequest(bool Enabled);
 

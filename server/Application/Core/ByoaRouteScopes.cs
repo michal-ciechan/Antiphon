@@ -197,6 +197,7 @@ public static class ByoaRouteScopes
         // GitHub #183 phase 2: a key may list (GET /api/asks/** above), toggle and revoke chat links, but never make a link code:
         // linking binds a chat account to the person, which takes the signed-in person.
         new("POST", "/api/asks/links/code", null, Denied: true, Note: "Linking a chat account takes a signed-in person, not a BYOA key."),
+        new("POST", "/api/asks/links", null, Denied: true, Note: "An instance administrator links a chat account; never a BYOA key."),
         new("PUT", "/api/asks/links/{id}", ByoaScopes.CardsWrite),
         new("DELETE", "/api/asks/links/{id}", ByoaScopes.CardsWrite),
         // GitHub #183 phase 3: the ask preferences (read under GET /api/asks/** above).

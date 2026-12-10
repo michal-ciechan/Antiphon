@@ -155,6 +155,12 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
             services.RemoveAll<IZombieProcessCensus>();
             services.AddSingleton<IZombieProcessCensus>(ZombieCensus);
 
+            // GitHub #225: no test host reads channels.inbound from a broker (a test drives AskInboundHostedService over a fake).
+            for (var i = services.Count - 1; i >= 0; i--)
+                if (services[i].ServiceType == typeof(IHostedService)
+                    && Antiphon.Server.Composition.ReviewOnlyComposition.ImplementationTypeOf(services[i]) == typeof(Antiphon.Server.Application.Services.AskInboundHostedService))
+                    services.RemoveAt(i);
+
             // Point EF at the shared testcontainer regardless of how the app wired it.
             var descriptor = services.SingleOrDefault(
                 d => d.ServiceType == typeof(DbContextOptions<AppDbContext>));
