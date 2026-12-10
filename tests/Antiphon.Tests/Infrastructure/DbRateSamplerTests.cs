@@ -179,6 +179,46 @@ public class DbRateSamplerTests
         await Task.CompletedTask;
     }
 
+    [Test]
+    public async Task Time_rank_keeps_the_slow_statement()
+    {
+        const string widget = "SELECT \"Id\" FROM \"Widget\" WHERE \"Flag\" = $1";
+        var texts = new Dictionary<long, string>();
+        var baseline = new PgssRow[17];
+        for (var n = 1; n <= 16; n++)
+        {
+            var id = n.ToString(CultureInfo.InvariantCulture);
+            texts[n] = "-- rt.cheap." + id + "\nSELECT " + id;
+            baseline[n - 1] = Row(n, 0, 0, 0);
+        }
+
+        texts[17] = widget;
+        baseline[16] = Row(17, 0, 0, 0);
+        var window = new DbRateWindow();
+        window.Observe(Start, new PgssSnapshot(0, "", baseline), texts);
+
+        var after = new PgssRow[17];
+        for (var n = 1; n <= 16; n++)
+            after[n - 1] = Row(n, 1000, 60, 1);
+        after[16] = Row(17, 2, 60000, 4);
+        window.Observe(Start.AddMinutes(1), new PgssSnapshot(0, "", after));
+
+        var report = window.Report(60, Start.AddMinutes(1));
+        var untagged = report.ByTag.Single(o => o.Operation == "untagged");
+        untagged.Calls.ShouldBe(2);
+        untagged.DbMsPerSecond.ShouldBe(1000);
+        var cheap = report.ByTag.Single(o => o.Operation == "rt.cheap.1");
+        cheap.Calls.ShouldBe(1000);
+        cheap.DbMsPerSecond.ShouldBe(1);
+        report.Rollups.Single(r => r.Minutes == 1).DbMsPerSecond.ShouldBe(1016);
+        var slow = report.Top.ByTime[0];
+        slow.Label.ShouldBe(widget);
+        slow.DbMsPerSecond.ShouldBe(1000);
+        slow.Calls.ShouldBe(2);
+        slow.MeanMs.ShouldBe(30000);
+        await Task.CompletedTask;
+    }
+
     private static PgssSnapshot Snap(long dealloc, string reset, params PgssRow[] rows) => new(dealloc, reset, rows);
     private static PgssRow Row(long id, long calls, double ms, long rows) => new(id, calls, ms, rows);
 
