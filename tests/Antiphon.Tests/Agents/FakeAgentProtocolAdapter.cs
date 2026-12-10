@@ -433,6 +433,14 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
     public List<string> ConditionalInputs { get; } = [];
     public bool ConditionalUnsupported { get; set; }
     public string? ConditionalOutcomeOverride { get; set; }
+
+    /// <summary>
+    /// CARD-2399. Awaited before <see cref="ConditionalOutcomeOverride"/> and the
+    /// <see cref="SnapshotSequence"/> compare. Null leaves admission unchanged, so a test
+    /// can move the sequence fence without the refused write being recorded.
+    /// </summary>
+    public Func<RunnerConditionalInputRequest, CancellationToken, Task>? BeforeConditionalAdmission { get; set; }
+
     public Action? BeforeConditionalInput { get; set; }
     public Action<RunnerConditionalInputRequest>? ConditionalInputWritten { get; set; }
     public int SwallowEsc { get; set; }
@@ -441,6 +449,8 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
     public async Task<RunnerConditionalInputResult> SendConditionalInputAsync(
         RunnerConditionalInputRequest request, CancellationToken ct)
     {
+        if (BeforeConditionalAdmission is { } beforeAdmission)
+            await beforeAdmission(request, ct);
         if (ConditionalUnsupported)
             return new RunnerConditionalInputResult(Guid.Empty, ConditionalInputOutcomes.Unsupported, null, null);
         if (ConditionalOutcomeOverride is { } forced)
