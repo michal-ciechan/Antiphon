@@ -549,9 +549,9 @@ public class ReviewFixVerifierTests
             _ => Task.FromResult<string?>(AccrualHead), (_, _) => { }, null, CancellationToken.None);
         var state = model.Requests[^1].Request.State;
         var kept = again.Report.Verdicts.Single(v => v.Key == "F2");
-        state.ShouldContain("tests/AccrualParityTests.cs (related):", "paritySurvivesBudget");
-        state.ShouldContain("tests/AccrualParityTests.cs", "paritySurvivesBudget");
-        state.ShouldContain("IsAccrual", "paritySurvivesBudget");
+        state.Contains("tests/AccrualParityTests.cs (related):", StringComparison.Ordinal).ShouldBeTrue("paritySurvivesBudget");
+        state.Contains("tests/AccrualParityTests.cs", StringComparison.Ordinal).ShouldBeTrue("paritySurvivesBudget");
+        state.Contains("IsAccrual", StringComparison.Ordinal).ShouldBeTrue("paritySurvivesBudget");
         kept.Evidence!.Truncated.ShouldBeTrue("paritySurvivesBudget");
         model.Requests[^1].Request.Questions.Single(q => q.Name == "fix_cite_f2").Options[0].Value
             .ShouldBe("tests/AccrualParityTests.cs:2", "symbolLineCitedFirst");
@@ -589,7 +589,7 @@ public class ReviewFixVerifierTests
         host.Comment(7, "c-short", "dana", "OWNER", "Fixed SHORT in abcdef.");
         host.Comment(7, "c-emb", "dana", "OWNER", "Fixed EMB in xabcdef1y.");
         host.Comment(7, "c-bot", "helper[bot]", "NONE", "Fixed BOT in abcdef1.");
-        host.Comment(7, "c-ant", ReviewWalk.BotLogin, "NONE", "Fixed ANT in abcdef1.");
+        host.Comment(7, "c-ant", "antiphon[bot]", "NONE", "Fixed ANT in abcdef1.");
         host.Comment(7, "c-oth", "dana", "OWNER", "Fixed F9 in abcdef1.");
         host.Comment(7, "c-ab", "dana", "OWNER", "Fixed ABC in abcdef1.");
         host.Comment(8, "c-pr8", "dana", "OWNER", "Fixed PR8 in abcdef1.");
@@ -603,8 +603,8 @@ public class ReviewFixVerifierTests
         verdicts["F2"].Verdict.ShouldNotBe(FixVerifyVerdicts.Untouched, "shaClaimWakes");
         verdicts["F2"].Verdict.ShouldBe(FixVerifyVerdicts.NotFixed, "claimIsNotRuleFixed");
         var state = model.Requests.Single(r => r.Request.Questions.Any(q => q.Name == "fix_f2")).Request.State;
-        state.ShouldContain("Replies:", "repliesSeen");
-        state.ShouldContain("Fixed F2 in abcdef1.", "repliesSeen");
+        state.Contains("Replies:", StringComparison.Ordinal).ShouldBeTrue("repliesSeen");
+        state.Contains("Fixed F2 in abcdef1.", StringComparison.Ordinal).ShouldBeTrue("repliesSeen");
         model.Requests.SelectMany(r => r.Request.Questions).ShouldContain(q => q.Name == "fix_f2", "modelAsked");
         host.CommentListings.Count.ShouldBe(1, "listedOnce");
         verdicts["OTH"].Verdict.ShouldBe(FixVerifyVerdicts.Untouched, "otherFindingStaysUntouched");
