@@ -58,25 +58,164 @@ The ordinary Code floor is 14 + 14 + 2 = 30 minutes, the sum of `EstimatedMinute
 
 Phases, all provisional. No container, no schema, no AppHost, no git child, no phone-home process. CP-1 and the unit class start zero processes. CP-2's process test starts the same kind of short-lived fake executable the Codex row already starts, twice, plus one `--version` probe. Record wall, per-test duration, build, and slot wait in the checkpoint receipt and TRX. Unavailable phases stay unknown. [Performance standards](../../test-performance-standards.md).
 
-## Checkpoints
+## Verification design
 
-The closed rows are the one `### Checkpoints` table. TestDesign adds the verification design around this table and does not add a second `### Checkpoints` heading. Red and green are different commits, so they do not share a build. `Min` is the executed count. Failed tests count as executed. Head mode. Omit `--runner` and `--platform`. Start a row only when the one-minute load is below 16. The tool takes its own build slot.
+Appended for TestDesign. Decisions D-1 through D-6, the slices, and the product out-of-scope list are unchanged. This section is the only verification design. The closed rows stay the one `### Checkpoints` table below. There is no second `### Checkpoints` heading.
+
+Enforcement is `--permission-mode dontAsk` only. The launch passes no `--sandbox` and no `--tools`. `PermissionMode` means the CLI denies actions that need approval and does not prompt. Read tools and Grok's built-in read-only shell commands still run. The product records that flag on argv. It does not observe a denied write.
+
+The accepted red is one assertion, and it is the only red row. After the S1 commit and before any production edit, `ReviewCliProfileTests.The_grok_profile_arguments_are_permission_mode_dontAsk` fails at its only statement, `adapter.Arguments(request).ShouldBe([...])`. The actual list at this base is `["-p", "the prompt", "--model", "grok-4.6", "--no-subagents", "--disable-web-search"]`. The first mismatch is index 0: actual `-p`, expected `--output-format`. A pass, a compile error, or a `CliProfileRefusedException` is not that witness. `Arguments` returns the list and does not throw.
+
+The fake-executable witness proves our launch wiring. `A_grok_profile_runs_its_executable_with_permission_mode_dontAsk` starts a shell script on Linux and a batch file on Windows, copied from `WriteFakeCodex` in `ReviewCliProfileProcessTests`. The script's `--version` prints `grok 1.0.41 (4220f3b224a6) [stable]`. The launch prints `{"type":"text","data":"pong"}` and an `end` line with `input_tokens` 3 and `output_tokens` 1, and copies the `--prompt-file` bytes into the test directory before it exits. The assertions then prove: result text `pong`; tokens 3 and 1; cost 0; `CliName` `grok` and `CliVersion` `1.0.41` on both calls; one version probe; argv starts with `--prompt-file` and a path whose copied text is the prompt, then the D-2 list, including `--permission-mode` `dontAsk` and `--cwd` equal to the working directory; the prompt, `-p`, `--sandbox`, `--tools`, and `--always-approve` are absent from argv. The child is that script. The witness does not prove that grok 1.0.41 honors `dontAsk`, denies a write, emits this `streaming-json` shape, or isolates `GROK_HOME` or the checkout's instructions. A live launch that would prove those behaviours is the exclusion under Out of scope.
+
+Classification of every row is Unit. `ReviewCliProfileTests` and `ReviewCliProfileProcessTests` already carry `[Category("Unit")]`. The process class also carries `ParallelLimiter<ProcessSpawnLimit>`. Do not mark these methods Integration or Slow. The process child is a fixture script in the same Unit class as the Codex witness. A real grok process is out of scope. No session waits for input. Parking stays as it is (CARD-1083).
+
+### Inspection
+
+| Bodies and fixture read | Boundary |
+|---|---|
+| `ReviewCliProfiles.cs`: `CliReadOnlyEnforcement` (`ToolAllowlist`, `ReadOnlySandbox`, `None`), `Grok` (`Text`, `None`, `ReadOnlyGap` set), `CanRun`, `RequireReadOnly`, `Problem` | Admission gate. Today `RequireReadOnly("grok")` throws. V-2 and R-8. |
+| `CliProfileAdapters.cs`: `ICliProfileAdapter` has `Arguments`, `Stdin`, `Environment`, `Parse`, `VersionArguments`. No `PromptFromFile`. `GrokCliAdapter.Arguments` returns `["-p", prompt, "--model", model, "--no-subagents", "--disable-web-search"]` when the model is set. `Parse` returns trimmed stdout. | Argv and parser. V-1, V-3, R-1 through R-6, R-10. |
+| `ClaudeCliProcess.RunAsync`: `RequireReadOnly`, then `ReviewChildProcess.RunAsync(command, adapter.Arguments, adapter.Stdin, ...)`. No prompt file. | Process boundary. V-4 and R-7 once S2 prepends `--prompt-file`. |
+| `ReviewCliProfileTests.cs`, the whole class. 12 non-version `[Test]` methods plus `The_version_is_the_version_token_of_the_first_line` with 6 `[Arguments]` rows (18 executed). The grok shape test expects the `-p` list and plain `PONG`. `A_grok_request_is_refused_before_anything_is_launched` expects `Refused` before launch. | V-1, V-2, V-3, V-5, V-6. S2 deletes the refused-before-launch method and adds one version row. |
+| `ReviewCliProfileProcessTests.cs`, the whole class, including `WriteFakeCodex`. One Unit method. Two `RunAsync` calls and one `--version` probe. | Nearest fixture. V-4 copies this script shape. |
+| `ReviewModelRoutingTests.Tiers_and_reviewer_rows_bind_from_configuration_and_bad_rows_stop_startup`. One `[Test]`, no `[Arguments]`. `problems[3]` requires the grok read-only refusal for category `d`. | V-7 and R-9. CP-3. |
+| `getting-started.md` CLI profiles (the `grok` table row, the refused bullet, the startup example), the model front-matter comment (`claude-code or codex`), and the eval-import sentence | D-5. Review reads the diff. No checkpoint row. |
+
+`GrokTurnRunner.cs`, `GrokTurnArguments`, `docs/agent-kinds.md`, and the session-runner files named in the slice exclusion are unread as change targets. They stay out of this design.
+
+### Delivery inventory
+
+No queue, no session input, and no UserPrompt transcript. The new handoff is the child process plus one temp file.
+
+Producer: `ClaudeCliProcess.RunAsync`, only when `PromptFromFile` is true. Destination: the child's argv (`--prompt-file` then the path) and the UTF-8 bytes of `request.Prompt` with no BOM. Persistence boundary: a new file under the temp directory, name prefix `antiphon-review-grok-`, a new guid, suffix `.txt`. The prompt is not logged. `finally` deletes the file and swallows `IOException` and `UnauthorizedAccessException`. There is no durable product row and no replay.
+
+Recovery cases for a queue do not apply. A failed write fails the launch. A crash after the write and before `finally` can leave the file; that residue is not a reviewer-contract receipt.
+
+Observable receipt, by the test's own copy: the fixture copies the `--prompt-file` bytes into the test directory before exit, and the test reads that copy and the recorded argv. Parsed text `pong` is the stdout receipt. A result that only checked `pong` would miss the prompt path. The copy plus argv is the recipient evidence.
+
+Substitute: the shell or batch fixture stands in for the grok executable. It prints the two lines the parser accepts. It does not implement permission mode. Busy, already-eligible, and enqueue-failure cases are declared inapplicable because there is no queue.
+
+### Proves it works now
+
+- V-1: The tools-bearing request gets the D-2 list. | Unit | `ReviewCliProfileTests.The_grok_profile_arguments_are_permission_mode_dontAsk` | `ShouldBe` the ten-element list in S1 (`--output-format` through `--model` `grok-4.6`).
+  Recipe: `CliProfileAdapters.For(ReviewCliProfiles.Grok).Arguments` on `ClaudeCliRequest("the prompt", "grok-4.6", ["Read", "Grep", "Glob"], "/repo", 1 minute, "grok")`. Variant: S1's method body is only this equality. Case: tools are non-empty. Oracle: exact list equality. Reachability: the adapter method, in process, zero child processes. Classification: Unit. Unfixed red at the `ShouldBe`. First mismatch index 0, actual `-p`, expected `--output-format`. CP-1.
+- V-2: Blank model, max turns, prompt-from-file, and admission. | Unit | the same method, assertions S2 adds after the list | Blank model omits `--model`. `MaxTurns = 40` appends `--max-turns`, `40`. `PromptFromFile` is true. `Stdin` is null. `RequireReadOnly("grok").ReadOnly` is `PermissionMode`. `OutputMode` is `StreamJson`. `CanRun` is true.
+  Recipe: three more `Arguments` or property reads on that adapter and profile, after the V-1 equality. Variant: none of these statements exist in the S1 commit. Case: blank model and `MaxTurns` 40. Oracle: list equality, then `ShouldBe(CliReadOnlyEnforcement.PermissionMode)`. Reachability: in process. Classification: Unit. First run is on the S2 commit, with the production edit, so this is a green witness. The pre-fix red for the contract is V-1.
+- V-3: The parser returns findings text and the D-4 usage split. | Unit | `The_grok_profile_has_the_documented_headless_shape_and_reads_text_and_its_error_line`, rewritten in S2 | Findings text is the concatenated `text` data. A `thought` line is absent from the result. `end.usage` supplies tokens and cache fields. `total_cost_usd` is present and `CostUsd` is 0. Missing `end`, empty text, `type=error`, and the authentication message throw as D-4 says.
+  Recipe: `adapter.Parse` on fixture stdout lines. Variant: the current method expects the `-p` list and plain `PONG`. Case: success line, then the failure lines. Oracle: result equality, `Models` split, and `ClaudeCliException` message and `Kind`. Reachability: in process. Classification: Unit. Green on S2. CP-2.
+- V-4: The process witness launches the fixture with the prompt file and `dontAsk`. | Unit | `ReviewCliProfileProcessTests.A_grok_profile_runs_its_executable_with_permission_mode_dontAsk` | Text `pong`, tokens 3 and 1, cost 0, name `grok`, version `1.0.41` on both calls, one version probe, argv and copied prompt as the witness paragraph states.
+  Recipe: `ClaudeCliProcess.RunAsync` twice against the temp script, command set on `Review:Agents:Cli:Profiles:grok:Command`. Variant: Linux shell script, Windows batch file. Case: two calls, version cached on the second. Oracle: result fields, `calls` count 1, argv order, copied file text. Reachability: `RunAsync` to `ReviewChildProcess` to the script. Three process starts. Classification: Unit. The method does not exist at S1. Green on S2. CP-2.
+- V-5: A configured `grok` is accepted, and `gemini` and `opencode` still fail. | Unit | `The_built_in_profiles_are_claude_code_by_default_and_an_unknown_or_unsafe_one_is_refused`, `An_eval_case_carries_its_cli_profile_both_ways`, `Startup_validation_names_each_unknown_or_unsafe_profile_by_its_key`, `A_group_on_an_unsafe_profile_fails_at_run_start_without_a_checkout_or_a_call` | `RequireReadOnly("grok")` returns `PermissionMode`. `Problem(..., "grok")` is null. A settings object whose profile, group, repo, and decision provider are `grok` validates. Startup failures that remain are `gemini` and `opencode`. The group-start test points at `gemini` and still throws before checkout and before `IClaudeCli`. `A_grok_request_is_refused_before_anything_is_launched` is deleted.
+  Recipe: the existing methods, with those inputs retargeted in S2. Variant: unknown name `gemini`. Case: grok on every admission key, gemini on the unsafe group. Oracle: null problem, validator success, and the gemini refusal message before any checkout call. Reachability: validators and `CliReviewAgentRunner` with `RecordingCli`. Classification: Unit. CP-2.
+- V-6: The 1.0.41 banner parses as `1.0.41`. | Unit | `The_version_is_the_version_token_of_the_first_line` | New `[Arguments]` row `grok 1.0.41 (4220f3b224a6) [stable]` yields `1.0.41`. The existing `1.0.13` row stays.
+  Recipe: `CliProfileAdapters.ParseVersion`. Variant: one added arguments row, seven rows total. Case: the banner this runner printed. Oracle: exact version string. Reachability: the static parser. Classification: Unit. CP-2. Counted inside the 19 profile-class results.
+- V-7: Category `d` names an unknown profile. | Unit | `ReviewModelRoutingTests.Tiers_and_reviewer_rows_bind_from_configuration_and_bad_rows_stop_startup` | Profile `gemini`. `problems[3]` starts with `CLI profile 'gemini' is not a built-in profile`. Count stays 4.
+  Recipe: `ReviewReviewerSettingsValidator.Problems` on the in-memory bad settings. Variant: the current code sets category `d` to `grok` and expects the read-only refusal. Case: one `[Test]`, one executed result. Oracle: `ShouldStartWith` on `problems[3]`. Reachability: the validator, in process. Classification: Unit. CP-3, reusing CP-2's build.
+
+### Guards the regression
+
+- R-1: The adapter list does not return to `-p` plus the prompt. V-1's `ShouldBe`. PC-1 and PC-4.
+- R-2: The same list contains no `--sandbox` and no `--tools`, including when `Tools` is `Read,Grep,Glob`. V-1's `ShouldBe`. PC-2 and PC-3.
+- R-3: The answer is concatenated `text` data, and `thought` is absent. V-3's findings equality. PC-5.
+- R-4: Exit 0 with no `end` throws `grok -p did not complete the turn`. V-3. PC-6.
+- R-5: `Not signed in` is `ClaudeCliFailureKind.Authentication`, with the `grok -p authentication failed` message. V-3. PC-7.
+- R-6: `end.total_cost_usd` stays off `CostUsd` (`CostUsd` is 0). V-3. PC-8.
+- R-7: Child argv starts with `--prompt-file` and the copied file holds the prompt. V-4. PC-9.
+- R-8: `RequireReadOnly("grok").ReadOnly` is `PermissionMode`. V-2's equality, placed after the argv `ShouldBe`. PC-10. `CanRun` and the startup acceptance in V-5 are the same admission, read by CP-2, and they are not a second control.
+- R-9: The routing row no longer uses grok as the profile that cannot run. V-7. No separate control: the production edit that admits grok makes the old expected prefix fail, and S2 changes the input to `gemini`.
+- R-10: Empty text after a clean `end` throws `grok -p answered with no text.` V-3, in the parser method, after the missing-`end` assertion. This is not a separate control. The four parser edits are PC-5 through PC-8. An error line's generic message is the same method and is not a control either.
+
+### Guard inventory
+
+| ID | Decision and guard | V/R | Control |
+|---|---|---|---|
+| G-1 | D-2. The adapter list contains `--permission-mode` `dontAsk`. | V-1, R-1 | PC-1 |
+| G-2 | D-1. The adapter list contains no `--sandbox`. | V-1, R-2 | PC-2 |
+| G-3 | D-1. `request.Tools` does not add `--tools`. | V-1, R-2 | PC-3 |
+| G-4 | D-2. The adapter list does not put the prompt on `-p`. | V-1, R-1 | PC-4 |
+| G-5 | D-4. The answer is concatenated `text` data, and `thought` is absent. | V-3, R-3 | PC-5 |
+| G-6 | D-4. A turn with no `end` line fails. | V-3, R-4 | PC-6 |
+| G-7 | D-4. `Not signed in` is `Authentication`. | V-3, R-5 | PC-7 |
+| G-8 | D-5. `total_cost_usd` does not become `CostUsd`. | V-3, R-6 | PC-8 |
+| G-9 | D-3. The child argv starts with `--prompt-file` and the file holds the prompt. | V-4, R-7 | PC-9 |
+| G-10 | D-1. `ReviewCliProfiles.Grok.ReadOnly` is `PermissionMode`, so `CanRun` is true. The argv list does not read this field today, so G-1 can stay green while the profile is still `None` or is retagged `ReadOnlySandbox`. | V-2, R-8 | PC-10 |
+
+guards=10, mapped=10, missing=0, duplicate PC maps=0.
+
+File deletion in the `finally` is specified in D-3 and is not a guard. The delete swallows `IOException` and `UnauthorizedAccessException`. The safety-critical receipt is G-9: the child was given the file. A leftover temp file is not a read-only admission.
+
+### Positive controls
+
+Code runs V-1 through V-7 and does not run these controls. SourceLanding Mutation runs them after land, one control at a time, on the landed tip. Each control is a baseline, one compiling edit, a red run, a restore, and a green run. Filter `/*/*/ClassName/ExactTestMethod`. Zero executed tests, a compile error, or an extra failed assertion is not a red result. Restore every edit.
+
+These payloads are unbound: binding required after Code. Classification of every row is `higher-tier-required` with reason `binding-missing`.
+
+PC-1 through PC-9 are the pack this plan already stated. PC-10 is the admission control added here so G-10 has its own edit. Assertion order in `The_grok_profile_arguments_are_permission_mode_dontAsk`: the full-list `ShouldBe` first, then the blank-model list, then `MaxTurns`, then `PromptFromFile` and null stdin, then `RequireReadOnly("grok").ReadOnly.ShouldBe(CliReadOnlyEnforcement.PermissionMode)`. PC-1 through PC-4 fail the list. PC-10 leaves that list green and fails the `PermissionMode` equality. Parser order stays success, then missing `end`, then authentication, then cost.
+
+| PC | Compiling defect | Exact method and red assertion |
+|---|---|---|
+| PC-1 | G-1. Remove `--permission-mode` and `dontAsk` from `Arguments`. | `The_grok_profile_arguments_are_permission_mode_dontAsk`. The `ShouldBe` list no longer matches. |
+| PC-2 | G-2. Append `--sandbox` `read-only` in `Arguments`. | Same method. The same `ShouldBe` fails. The blank-model assertion is later and is not this red. |
+| PC-3 | G-3. When `Tools` is non-empty, append `--tools` and the joined names. The S1 request carries `Read,Grep,Glob`. | Same method. The same `ShouldBe` fails. |
+| PC-4 | G-4. Return the old `-p` list, including the prompt. | Same method. The same `ShouldBe` fails on index 0 (`-p` versus `--output-format`). |
+| PC-5 | G-5. Return trimmed stdout as the text. | `The_grok_profile_has_the_documented_headless_shape_and_reads_text_and_its_error_line`. The findings text equality fails, and the result still contains `thought`. |
+| PC-6 | G-6. Treat exit 0 with no `error` line as complete even when `end` is absent. The success fixture still has `end`, so it stays green. | Same method. The missing-`end` assertion does not throw `grok -p did not complete the turn`. |
+| PC-7 | G-7. Skip the authentication markers and use `Exit`. | Same method. `Kind` is not `Authentication`. |
+| PC-8 | G-8. Copy `end.total_cost_usd` onto `CostUsd`. | Same method. `CostUsd` is not 0. |
+| PC-9 | G-9. Leave `PromptFromFile` false, so the prompt stays off the command and no file is written. | `A_grok_profile_runs_its_executable_with_permission_mode_dontAsk`. The recorded argv has no `--prompt-file`, or the copied prompt text is absent. |
+| PC-10 | G-10. Set `ReviewCliProfiles.Grok`'s enforcement to `CliReadOnlyEnforcement.ReadOnlySandbox` and leave `ReadOnlyGap` null, so `CanRun` stays true. | `The_grok_profile_arguments_are_permission_mode_dontAsk`. `RequireReadOnly("grok").ReadOnly.ShouldBe(CliReadOnlyEnforcement.PermissionMode)` fails, actual `ReadOnlySandbox`. The argv `ShouldBe` stays green. Setting `None` throws `CliProfileRefusedException` before the equality and is not this red. |
+
+| PC | Filter |
+|---|---|
+| PC-1, PC-2, PC-3, PC-4, PC-10 | `/*/*/ReviewCliProfileTests/The_grok_profile_arguments_are_permission_mode_dontAsk` |
+| PC-5, PC-6, PC-7, PC-8 | `/*/*/ReviewCliProfileTests/The_grok_profile_has_the_documented_headless_shape_and_reads_text_and_its_error_line` |
+| PC-9 | `/*/*/ReviewCliProfileProcessTests/A_grok_profile_runs_its_executable_with_permission_mode_dontAsk` |
+
+### Out of scope
+
+The product exclusions under the plan's `## Out of scope` stay: a live `grok` launch, a captured 1.0.41 transcript, sandbox profile names, built-in tool ids, `GROK_HOME` isolation, pricing from `total_cost_usd`, `docs/agent-kinds.md`, any edit to `GrokTurnArguments`, delegation's `AgentKind.Grok` mapping, profile selection order, the `--version` probe mechanism, and Claude Code's appended system prompt.
+
+Verification exclusions on top of that list:
+
+- The `finally` delete of the prompt file has no assertion and no control.
+- R-10's empty-text throw and the generic `type=error` message have no separate control.
+- D-5's doc sentences have no test. Review reads `getting-started.md`.
+- No session, queue, migration, public DTO, route, operation label, remote script, or statement budget.
+
+### Existing tests affected
+
+CARD-1782 categories: none. No migration, public DTO, route, operation label, remote script, or statement budget. `tests/impacted-classes.json` has no row for `ReviewCliProfiles.cs`, `CliProfileAdapters.cs`, `ClaudeCliProcess.cs`, `IClaudeCli.cs`, or these test classes.
+
+Classes this slice edits: `ReviewCliProfileTests` (one method added, one method deleted, the parser method rewritten, one version row added), `ReviewCliProfileProcessTests` (one method added; the Codex method stays), `ReviewModelRoutingTests` (category `d` and `problems[3]`'s expected prefix). The routing method is the neighbor, and it is CP-3.
+
+The closed rows are the one table below. Red and green are different commits, so CP-1 and CP-2 do not share a build. `Min` is the executed count. Failed tests count as executed. Head mode. Omit `--runner` and `--platform`. Start a row only when the one-minute load is below 16. The tool takes its own build slot. Each building row uses a fresh `bin-c2241-*` directory ending in a forward slash. CP-3 reuses CP-2 because both are `After` S2. Direct builds stay on native `bin/` and `obj/`.
 
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2241-grok-red/` | grok-profile-red | `/*/*/ReviewCliProfileTests/The_grok_profile_arguments_are_permission_mode_dontAsk` | D-2 red argv | 1 executed, 0 passed, 1 failed, 0 skipped, exit 1. The failure is the `ShouldBe` against `["-p", "the prompt", "--model", "grok-4.6", "--no-subagents", "--disable-web-search"]` | 1 | 14 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2241-grok/` | grok-profile-green | `/*/*/(ReviewCliProfileTests*)\|(ReviewCliProfileProcessTests*)/*` | D-1 through D-4, both classes | 21 executed, 21 passed, 0 failed, 0 skipped, exit 0. 19 are `ReviewCliProfileTests` (12 methods plus 7 version rows). 2 are `ReviewCliProfileProcessTests` | 21 | 14 |
-| CP-3 | S2 | `CP-2 (-NoBuild)` | grok-profile-routing | `/*/*/ReviewModelRoutingTests/Tiers_and_reviewer_rows_bind_from_configuration_and_bad_rows_stop_startup` | D-1 neighbor | 1 executed, 1 passed, 0 failed, 0 skipped, exit 0 | 1 | 2 |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2241-grok-red/` | grok-profile-red | `/*/*/ReviewCliProfileTests/The_grok_profile_arguments_are_permission_mode_dontAsk` | V-1, R-1 | 1 executed, 0 passed, 1 failed, 0 skipped, exit 1. The failure is `adapter.Arguments(request).ShouldBe` against `["-p", "the prompt", "--model", "grok-4.6", "--no-subagents", "--disable-web-search"]`. First mismatch index 0: actual `-p`, expected `--output-format` | 1 | 14 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2241-grok/` | grok-profile-green | `/*/*/(ReviewCliProfileTests*)\|(ReviewCliProfileProcessTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-6, R-1, R-2, R-3, R-4, R-5, R-6, R-7, R-8, R-10 | 21 executed, 21 passed, 0 failed, 0 skipped, exit 0. 19 are `ReviewCliProfileTests` (12 methods plus 7 version rows). 2 are `ReviewCliProfileProcessTests`. Classification Unit | 21 | 14 |
+| CP-3 | S2 | `CP-2 (-NoBuild)` | grok-profile-routing | `/*/*/ReviewModelRoutingTests/Tiers_and_reviewer_rows_bind_from_configuration_and_bad_rows_stop_startup` | V-7, R-9 | 1 executed, 1 passed, 0 failed, 0 skipped, exit 0. Classification Unit | 1 | 2 |
 
-`ReviewCliProfileTests*` does not prefix `ReviewCliProfileProcessTests`. A green CP-1 is a stub. A zero-test TRX is not a red witness.
+`ReviewCliProfileTests*` does not prefix `ReviewCliProfileProcessTests`. The parenthesized filter has a trailing `*` on each operand. A green CP-1 is a stub. A zero-test TRX is not a red witness. All three rows are Unit. None are Integration or Slow.
+
+Current counts, read from the classes at this plan commit: `ReviewCliProfileTests` has 12 non-version `[Test]` methods and 6 version rows (18 executed). S1 adds the argv method. S2 deletes `A_grok_request_is_refused_before_anything_is_launched` and adds the `1.0.41` row, leaving 12 methods plus 7 version rows (19). `ReviewCliProfileProcessTests` has 1 method today and 2 after S2. The routing method is one result and is not in the CP-2 filter. 19 + 2 = 21.
 
 Code runs:
 
 `dotnet run --project tools/Antiphon.Checkpoints -- run --plan docs/superpowers/plans/2026-12-10-card-2241-grok-review-cli-profile-plan.md --after S1 --expected-source-sha <S1 sha>`
 
-and the same command with `--after S2` and the S2 sha. Direct builds stay on native `bin/` and `obj/`. The paths above are the row outputs, each ending in a forward slash.
+and the same command with `--after S2` and the S2 sha. Direct builds stay on native `bin/` and `obj/`. The paths above are the row outputs, each ending in a forward slash. Do not pass `--row-timeout` or `totalTimeoutMinutes`. The derived row ceilings are `max(15, 3 * EstimatedMinutes)`: 42, 42, and 15 minutes. The derived total allowance is `max(30, 2 * 30 + 10)` = 70 minutes. No `totalTimeoutOverrideReason`.
+
+### Cost
+
+- Ordinary V/R floor (Code) = 14 + 14 + 2 = **30 minutes estimated**. That is the sum of `EstimatedMinutes`. CP-1's bin is `bin-c2241-grok-red/`. CP-2's bin is `bin-c2241-grok/`. CP-3 reuses CP-2's bin with `--no-build`. S1's invocation is CP-1 at 14 minutes. S2's invocation is CP-2 and CP-3 together at 16 minutes. Each invocation is under 30 minutes. Slot wait is outside the 30. These figures are the performance budget's provisional census ceiling (p90 build 784 seconds plus 12 seconds startup), not a measured p95 of these methods. No container, schema, AppHost, or git child.
+- PC floor (Mutation) = **71 minutes estimated**, unmeasured. Ten controls, twenty phases. The first phase uses the cold row estimate, 14 minutes. Each later phase is one incremental rebuild of `tests/Antiphon.Tests`, provisional 3 minutes, plus the one method. Floor: 14 + 19 × 3 = 71 minutes, plus slot wait. One lease per build. Filters are the three method paths in the positive-control table.
+- Total = build and setup inside those row estimates + V/R 30 minutes + PC red/restore/green 71 minutes = **101 minutes estimated** before slot wait. Code pays the 30. Mutation pays the 71. Code does not run the pack.
+- Savings against a cold rebuild per later phase: 14 − 3 = 11 minutes each, 19 × 11 = 209 minutes of cold-build time not repeated. That is arithmetic on the provisional estimates, not a measurement. The red commit runs one method (Min 1) instead of the 21-result green selection; the cold build still dominates, so the test-body saving is unmeasured and small beside 14 minutes. Zero further process-start savings: dropping a script start would drop the witness.
+- R10, counted from the call sites, not measured. V-1, V-2, V-3, V-5, V-6, and V-7 start zero processes. V-4 starts three short-lived fixture processes (two launches and one `--version` probe). The existing Codex method in the same class starts the same three. No dotnet child, database, or browser. The exact argv `ShouldBe` is the D-2 contract, so it stays. No missing seam or budget gap sends this back to Plan.
 
 ## Mutation pack
 
@@ -93,6 +232,7 @@ Code runs the checkpoint rows and does not run this pack. SourceLanding Mutation
 | G-7 | D-4. `Not signed in` is `Authentication`. | PC-7 |
 | G-8 | D-5. `total_cost_usd` does not become `CostUsd`. | PC-8 |
 | G-9 | D-3. The child argv starts with `--prompt-file` and the file holds the prompt. | PC-9 |
+| G-10 | D-1. `ReviewCliProfiles.Grok.ReadOnly` is `PermissionMode`. | PC-10 |
 
 | PC | Method | Edit | Red assertion |
 | --- | --- | --- | --- |
@@ -105,14 +245,15 @@ Code runs the checkpoint rows and does not run this pack. SourceLanding Mutation
 | PC-7 | same | Skip the authentication markers and use `Exit`. | `Kind` is not `Authentication`. |
 | PC-8 | same | Copy `end.total_cost_usd` onto `CostUsd`. | `CostUsd` is not 0. |
 | PC-9 | `A_grok_profile_runs_its_executable_with_permission_mode_dontAsk` | Leave `PromptFromFile` false, so the prompt stays off the command and no file is written. | The recorded argv has no `--prompt-file`, or the copied prompt text is absent. |
+| PC-10 | `The_grok_profile_arguments_are_permission_mode_dontAsk` | Set `Grok`'s enforcement to `ReadOnlySandbox` and leave `ReadOnlyGap` null. | `ReadOnly.ShouldBe(PermissionMode)` fails, actual `ReadOnlySandbox`. The argv `ShouldBe` stays green. `None` throws and is not this red. |
 
-PC-1 through PC-4 share one method. Assertion order is the full list first, so each of those edits fails that list. PC-5 through PC-8 share the parser method. The success parse is first, then missing `end`, then authentication, then cost, so each edit fails its own later assertion while the earlier ones stay green. PC-9 is the only process control. Filters:
+PC-1 through PC-4 and PC-10 share one method. Assertion order is the full list first, so PC-1 through PC-4 fail that list. PC-10 fails the later `PermissionMode` equality and leaves the list green. PC-5 through PC-8 share the parser method. The success parse is first, then missing `end`, then authentication, then cost, so each edit fails its own later assertion while the earlier ones stay green. PC-9 is the only process control. The verification-design tables are the same pack. Filters:
 
-- PC-1 through PC-4: `/*/*/ReviewCliProfileTests/The_grok_profile_arguments_are_permission_mode_dontAsk`
+- PC-1 through PC-4 and PC-10: `/*/*/ReviewCliProfileTests/The_grok_profile_arguments_are_permission_mode_dontAsk`
 - PC-5 through PC-8: `/*/*/ReviewCliProfileTests/The_grok_profile_has_the_documented_headless_shape_and_reads_text_and_its_error_line`
 - PC-9: `/*/*/ReviewCliProfileProcessTests/A_grok_profile_runs_its_executable_with_permission_mode_dontAsk`
 
-Nine controls, eighteen phases. The first phase uses the cold row estimate, 14 minutes. Later phases are one-project incremental rebuilds: provisional 3 minutes, between a warm compile and the cold census, not a p95. The first PC receipt replaces that 3. Floor: 14 + 17 × 3 = 65 minutes, plus slot wait. One lease per build. A batch over 30 minutes gets a Debug task with the receipt. Code plus this pack is 95 minutes before slot wait.
+Ten controls, twenty phases. The first phase uses the cold row estimate, 14 minutes. Later phases are one-project incremental rebuilds: provisional 3 minutes, between a warm compile and the cold census, not a p95. The first PC receipt replaces that 3. Floor: 14 + 19 × 3 = 71 minutes, plus slot wait. One lease per build. A batch over 30 minutes gets a Debug task with the receipt. Code plus this pack is 101 minutes before slot wait.
 
 ## Activate
 
