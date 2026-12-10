@@ -38,4 +38,4 @@ The red run is this same row at the S1 commit: V-1 fails and V-2 holds. The gree
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2 | `tests/Antiphon.Tests.Checkpoints -> bin-c2406-pack/` | cleanup-lock | `/*/*/CheckpointEvidenceContentTests/*` | V-1, V-2 | 12 passed, 0 failed, 0 skipped | 12 | 15 |
+| CP-1 | S2 | `tests/Antiphon.Tests.Checkpoints -> bin-c2406-green/` | cleanup-lock | `/*/*/CheckpointEvidenceContentTests/*` | V-1, V-2 | 12 passed, 0 failed, 0 skipped | 12 | 15 |

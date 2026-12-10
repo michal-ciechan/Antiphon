@@ -105,7 +105,9 @@ internal static class EvidenceContentPolicy
                     pending.Push((path, false));
                     continue;
                 }
-                if (relative == ".terminal-publication.lock" && entry.Kind == "file" && entry.Size == 0)
+                // The run keeps its own zero-byte gates at the pack root. A nonempty gate, or any other name, is still evidence_file_type.
+                if (entry.Kind == "file" && entry.Size == 0
+                    && relative is ".terminal-publication.lock" or ".cleanup.lock")
                     continue;
                 if (entry.Kind != "file" || !EvidenceExtensions.Contains(Path.GetExtension(entry.Name))
                     && !entry.Name.EndsWith("-report.html", StringComparison.OrdinalIgnoreCase))
