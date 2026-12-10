@@ -1296,6 +1296,18 @@ public sealed class PhoneHomeCommandDispatcher
         throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget, "sessionId is required.", 400);
     }
 
+    /// <summary>
+    /// CARD-2126. The snapshot a heartbeat may carry. A missing source is not probed.
+    /// A sample without <c>At</c> or <c>Current</c> is omitted so the server stores nothing.
+    /// </summary>
+    internal RunnerHostStatsDto? HeartbeatHostStats()
+    {
+        if (_hostStats is null)
+            return null;
+        var sample = _hostStats.Snapshot();
+        return sample.At is null || sample.Current is null ? null : sample;
+    }
+
     private PhoneHomeFrame HostStatsResult(PhoneHomeFrame request)
     {
         if (_hostStats is null)

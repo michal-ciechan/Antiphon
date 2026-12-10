@@ -501,7 +501,7 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         writer.SendAsync(new PhoneHomeFrame(PhoneHomeFrameKind.Heartbeat, epoch, Guid.NewGuid(),
             Payload: JsonSerializer.SerializeToElement(
                 new PhoneHomeCapacityHeartbeat(_capacity.Capacity, _runtime.Codex.CliSnapshot, EventPressure,
-                    _maintenance?.Last), PhoneHomeFraming.Json)), ct);
+                    _maintenance?.Last, _dispatcher.HeartbeatHostStats()), PhoneHomeFraming.Json)), ct);
 
     internal Task SendEventAsync(PhoneHomeConnectionWriter writer, long epoch, RunnerServerSentEvent evt, CancellationToken ct)
     {
