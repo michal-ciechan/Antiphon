@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
@@ -492,6 +493,189 @@ public class ReviewFixVerifierTests
             .Message.ShouldContain("FixVerify:ReplyMinConfidence must be between 0 and 1.");
     }
 
+    [Test]
+    public async Task A_differently_named_test_file_that_mentions_the_symbol_is_fix_evidence()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        var diff = string.Concat(
+            Diff("tests/AccrualParityTests.cs", "+Assert.True(Producer.IsAccrual == Consumer.IsAccrual);"),
+            Diff("tests/Sym01Tests.cs", "+IsAccrual"),
+            Diff("tests/Sym02Tests.cs", "+IsAccrual"),
+            Diff("tests/Sym03Tests.cs", "+IsAccrual"),
+            Diff("tests/Sym04Tests.cs", "+IsAccrual"),
+            Diff("tests/Sym05Tests.cs", "+IsAccrual"),
+            Diff("tests/Sym06Tests.cs", "+IsAccrual"),
+            Diff("tests/Sym07Tests.cs", "+IsAccrual"),
+            Diff("tests/Sym08Tests.cs", "+IsAccrual"),
+            Diff("tests/AccrualKindTests.cs", "+var n = 1;"),
+            Diff("tests/NamedInBody.cs", "+var n = 1;"),
+            Diff("tests/UnrelatedTests.cs", "+Assert.True(true);"),
+            Diff("tests/CommonWordTests.cs", "+var classification = 1;"),
+            Diff("tests/ShortIdTests.cs", "+var Abc = x;"),
+            Diff("tests/IsAccrualExtraTests.cs", "+var isaccrual = NotIsAccrual;"),
+            "diff --git a/tests/ContextMentionTests.cs b/tests/ContextMentionTests.cs\n--- a/tests/ContextMentionTests.cs\n+++ b/tests/ContextMentionTests.cs\n@@ -1,2 +1,2 @@\n IsAccrual\n-IsAccrual\n+var ok = 1;\n",
+            Diff("tests/__snapshots__/Accrual.snap", "+IsAccrual"));
+        pr.Ranges[(L, F)] = ([], diff);
+        var model = new ProviderDecisions().Answer("cheap", "fix_f2", "fixed", 0.95);
+        var f2 = Finding("F2", "src/AccrualKind.cs", "public static bool IsAccrual(this Kind kind) =>", 3, null);
+        f2.Title = "Accrual classification is now in two hand-kept lists, the producer's `IsAccrual` and the consumer's `IsAccrual`";
+        f2.Body = "Keep one definition, or add a test that checks the two lists match for every enum member. `x` Abc tests/NamedInBody.cs";
+
+        var result = await Verifier(model).VerifyAsync(host, Target, Scope(), [f2], _ => Task.FromResult<string?>(AccrualHead), (_, _) => { }, null, CancellationToken.None);
+
+        var verdicts = result.Report.Verdicts.ToDictionary(v => v.Key);
+        verdicts["F2"].Evidence!.Hunks.ShouldContain(h => h.Path == "tests/AccrualParityTests.cs" && h.Tag == "related", "parityHunkRelated");
+        verdicts["F2"].Verdict.ShouldBe(FixVerifyVerdicts.Fixed, "modelAsked");
+        model.Requests.SelectMany(r => r.Request.Questions).ShouldContain(q => q.Name == "fix_f2", "modelAsked");
+        verdicts["F2"].Evidence!.Hunks.ShouldNotContain(h => h.Path == "tests/UnrelatedTests.cs", "unrelatedStaysOut");
+        verdicts["F2"].Evidence!.Hunks.ShouldNotContain(h => h.Path == "tests/CommonWordTests.cs", "commonWordStaysOut");
+        verdicts["F2"].Evidence!.Hunks.ShouldNotContain(h => h.Path == "tests/ShortIdTests.cs", "shortIdentifierStaysOut");
+        verdicts["F2"].Evidence!.Hunks.ShouldNotContain(h => h.Path == "tests/IsAccrualExtraTests.cs", "boundaryStaysOut");
+        verdicts["F2"].Evidence!.Hunks.ShouldNotContain(h => h.Path == "tests/ContextMentionTests.cs", "contextMentionStaysOut");
+        verdicts["F2"].Evidence!.Hunks.ShouldNotContain(h => h.Path == "tests/__snapshots__/Accrual.snap", "snapshotStaysOut");
+        verdicts["F2"].Evidence!.Hunks.ShouldContain(h => h.Path == "tests/AccrualKindTests.cs" && h.Tag == "related", "nameMatchStays");
+        verdicts["F2"].Evidence!.Hunks.ShouldContain(h => h.Path == "tests/NamedInBody.cs" && h.Tag == "related", "pathNamedStays");
+        verdicts["F2"].Evidence!.Hunks.ShouldNotContain(h => h.Path == "tests/Sym08Tests.cs", "ninthPathStaysOut");
+        verdicts["F2"].Evidence!.Truncated.ShouldBeTrue("ninthPathStaysOut");
+
+        var g = new string('3', 40);
+        pr.Commits.Add(Commit(g, F));
+        pr.Ranges[(F, g)] = ([], WideProducerDiff());
+        var later = Finding("F2", "src/AccrualKind.cs", f2.Anchor, 3, null);
+        later.Title = f2.Title;
+        later.Body = f2.Body;
+        var again = await Verifier(model).VerifyAsync(host, Target, new FixVerifyScope(B1, A, g, L, _ => (1, L)), [later],
+            _ => Task.FromResult<string?>(AccrualHead), (_, _) => { }, null, CancellationToken.None);
+        var state = model.Requests[^1].Request.State;
+        var kept = again.Report.Verdicts.Single(v => v.Key == "F2");
+        state.ShouldContain("tests/AccrualParityTests.cs (related):", "paritySurvivesBudget");
+        state.ShouldContain("tests/AccrualParityTests.cs", "paritySurvivesBudget");
+        state.ShouldContain("IsAccrual", "paritySurvivesBudget");
+        kept.Evidence!.Truncated.ShouldBeTrue("paritySurvivesBudget");
+        model.Requests[^1].Request.Questions.Single(q => q.Name == "fix_cite_f2").Options[0].Value
+            .ShouldBe("tests/AccrualParityTests.cs:2", "symbolLineCitedFirst");
+    }
+
+    [Test]
+    public async Task A_fix_claim_that_names_a_sha_is_not_untouched_without_a_matching_hunk()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], Diff("docs/README.md", "+note"));
+        var model = new ProviderDecisions()
+            .Answer("cheap", "fix_f2", "not-fixed", 0.91)
+            .Answer("cheap", "fix_thr", "not-fixed", 0.91)
+            .Answer("cheap", "fix_sym", "not-fixed", 0.91);
+        var f2 = Finding("F2", "src/AccrualKind.cs", "public static bool IsAccrual(this Kind kind) =>", 3, null);
+        f2.Title = "Accrual classification is now in two hand-kept lists, the producer's `IsAccrual` and the consumer's `IsAccrual`";
+        f2.Body = "Keep one definition, or add a test that checks the two lists match for every enum member.";
+        var nrf = Quiet("NRF");
+        var shorten = Quiet("SHORT");
+        var embedded = Quiet("EMB");
+        var bot = Quiet("BOT");
+        var antiphon = Quiet("ANT");
+        var other = Quiet("OTH");
+        var prefix = Quiet("AB");
+        var marker = Quiet("MRK");
+        var otherPr = Quiet("PR8");
+        var thread = Quiet("THR");
+        var symbol = Quiet("SYM");
+        symbol.Title = "`IsAccrual`";
+        Reply(nrf, "Fixed.");
+        Reply(marker, "Fixed. (code host comment abcdef1)");
+        Reply(thread, "Fixed THR in abcdef1.");
+        host.Comment(7, "c-f2", "dana", "OWNER", "Fixed F2 in abcdef1.");
+        host.Comment(7, "c-short", "dana", "OWNER", "Fixed SHORT in abcdef.");
+        host.Comment(7, "c-emb", "dana", "OWNER", "Fixed EMB in xabcdef1y.");
+        host.Comment(7, "c-bot", "helper[bot]", "NONE", "Fixed BOT in abcdef1.");
+        host.Comment(7, "c-ant", ReviewWalk.BotLogin, "NONE", "Fixed ANT in abcdef1.");
+        host.Comment(7, "c-oth", "dana", "OWNER", "Fixed F9 in abcdef1.");
+        host.Comment(7, "c-ab", "dana", "OWNER", "Fixed ABC in abcdef1.");
+        host.Comment(8, "c-pr8", "dana", "OWNER", "Fixed PR8 in abcdef1.");
+        host.Comment(7, "c-sym", "dana", "OWNER", "Fixed the IsAccrual split in abcdef1.");
+
+        var result = await Verifier(model).VerifyAsync(host, Target, Scope(),
+            [f2, nrf, shorten, embedded, bot, antiphon, other, prefix, marker, otherPr, thread, symbol],
+            _ => Task.FromResult<string?>(AccrualHead), (_, _) => { }, null, CancellationToken.None);
+
+        var verdicts = result.Report.Verdicts.ToDictionary(v => v.Key);
+        verdicts["F2"].Verdict.ShouldNotBe(FixVerifyVerdicts.Untouched, "shaClaimWakes");
+        verdicts["F2"].Verdict.ShouldBe(FixVerifyVerdicts.NotFixed, "claimIsNotRuleFixed");
+        var state = model.Requests.Single(r => r.Request.Questions.Any(q => q.Name == "fix_f2")).Request.State;
+        state.ShouldContain("Replies:", "repliesSeen");
+        state.ShouldContain("Fixed F2 in abcdef1.", "repliesSeen");
+        model.Requests.SelectMany(r => r.Request.Questions).ShouldContain(q => q.Name == "fix_f2", "modelAsked");
+        host.CommentListings.Count.ShouldBe(1, "listedOnce");
+        verdicts["OTH"].Verdict.ShouldBe(FixVerifyVerdicts.Untouched, "otherFindingStaysUntouched");
+        verdicts["NRF"].Verdict.ShouldBe(FixVerifyVerdicts.Untouched, "bareFixedStaysUntouched");
+        verdicts["SHORT"].Verdict.ShouldBe(FixVerifyVerdicts.Untouched, "shortShaStaysUntouched");
+        verdicts["EMB"].Verdict.ShouldBe(FixVerifyVerdicts.Untouched, "embeddedShaStaysUntouched");
+        verdicts["BOT"].Verdict.ShouldBe(FixVerifyVerdicts.Untouched, "botCommentStaysUntouched");
+        verdicts["ANT"].Verdict.ShouldBe(FixVerifyVerdicts.Untouched, "botCommentStaysUntouched");
+        verdicts["AB"].Verdict.ShouldBe(FixVerifyVerdicts.Untouched, "keyPrefixStaysUntouched");
+        verdicts["MRK"].Verdict.ShouldBe(FixVerifyVerdicts.Untouched, "markerShaStaysUntouched");
+        verdicts["PR8"].Verdict.ShouldBe(FixVerifyVerdicts.Untouched, "otherPrStaysUntouched");
+        verdicts["THR"].Verdict.ShouldNotBe(FixVerifyVerdicts.Untouched, "threadShaWakes");
+        verdicts["THR"].Verdict.ShouldBe(FixVerifyVerdicts.NotFixed);
+        verdicts["SYM"].Verdict.ShouldNotBe(FixVerifyVerdicts.Untouched, "symbolCommentWakes");
+        verdicts["SYM"].Verdict.ShouldBe(FixVerifyVerdicts.NotFixed);
+
+        Exception? thrown = null;
+        FixVerifyResult? failed = null;
+        var fresh = Finding("F2", "src/AccrualKind.cs", "public static bool IsAccrual(this Kind kind) =>", 3, null);
+        fresh.Title = f2.Title;
+        fresh.Body = f2.Body;
+        try
+        {
+            failed = await Verifier(model).VerifyAsync(new ListingFails(host), Target, Scope(), [fresh],
+                _ => Task.FromResult<string?>(AccrualHead), (_, _) => { }, null, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            thrown = ex;
+        }
+
+        thrown.ShouldBeNull("listingFailureStaysUntouched");
+        failed!.Report.Verdicts.Single(v => v.Key == "F2").Verdict.ShouldBe(FixVerifyVerdicts.Untouched, "listingFailureStaysUntouched");
+    }
+
+    private const string AccrualHead =
+        "namespace Demo;\npublic static class AccrualKind {\n    public static bool IsAccrual(this Kind kind) => kind is Kind.A;\n    public static int Other() { return 1; }\n}\n";
+
+    private static ReviewFinding Quiet(string key)
+    {
+        var finding = Finding(key, "src/AccrualKind.cs", "return 1;", 4, null);
+        finding.Title = "note " + key.ToLowerInvariant();
+        finding.Body = "plain words only";
+        return finding;
+    }
+
+    private static void Reply(ReviewFinding finding, string text) => finding.Events.Add(new ReviewFindingEvent
+    {
+        Id = Guid.NewGuid(),
+        FindingId = finding.Id,
+        Action = ReviewFindingAction.Reply,
+        ActorLogin = "dana",
+        ActorDisplayName = "Dana",
+        Text = text,
+        CreatedAt = Now,
+    });
+
+    /// <summary>Five finding-file hunks, each 1500 characters, so four of them fill the 6000-character evidence budget.</summary>
+    private static string WideProducerDiff()
+    {
+        var body = new StringBuilder();
+        foreach (var start in new[] { 40, 50, 60, 70, 80 })
+        {
+            var header = $"@@ -{start},1 +{start},2 @@";
+            var overhead = header.Length + 1 + " context".Length + 1 + 1;
+            body.Append(header).Append('\n').Append(" context").Append('\n').Append('+').Append(new string('p', 1500 - overhead)).Append('\n');
+        }
+
+        return "diff --git a/src/AccrualKind.cs b/src/AccrualKind.cs\n--- a/src/AccrualKind.cs\n+++ b/src/AccrualKind.cs\n" + body;
+    }
+
     private static Task<string?> NoFiles(string path) => throw new CodeHostException(CodeHostFailureKind.Unsupported, "no file reads");
 
     private static (ScriptedCodeHost Host, ScriptedPr Pr) Host()
@@ -602,5 +786,65 @@ public class ReviewFixVerifierTests
             return Task.FromResult(new DecisionResult(answers, new DecisionUsage(10, 0), 0m, "actual",
                 new DecisionServedBy(options.ProviderId, "Http", options.ProviderId + "-model")));
         }
+    }
+
+    /// <summary>Forwards the scripted host and refuses the conversation listing the way a local git host does.</summary>
+    private sealed class ListingFails(ScriptedCodeHost inner) : ICodeHost
+    {
+        public bool Serves(ReviewHost kind) => inner.Serves(kind);
+
+        public CodeHostCapabilities Capabilities => inner.Capabilities;
+
+        public Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct) => inner.GetPullRequestAsync(target, ct);
+
+        public Task<IReadOnlyList<CodeHostChangedFile>> ListChangedFilesAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct) =>
+            inner.ListChangedFilesAsync(target, range, ct);
+
+        public Task<string> GetDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct) => inner.GetDiffAsync(target, range, ct);
+
+        public Task<CodeHostComparison> CompareAsync(CodeHostTarget target, string fromRef, string toRef, CancellationToken ct) =>
+            inner.CompareAsync(target, fromRef, toRef, ct);
+
+        public Task<CodeHostBranchState> GetBranchStateAsync(CodeHostTarget target, string baseRef, string headSha, CancellationToken ct) =>
+            inner.GetBranchStateAsync(target, baseRef, headSha, ct);
+
+        public Task<IReadOnlyList<string>> ListFilesAsync(CodeHostTarget target, string sha, string directory, CancellationToken ct) =>
+            inner.ListFilesAsync(target, sha, directory, ct);
+
+        public Task<string?> ReadFileAsync(CodeHostTarget target, string sha, string path, CancellationToken ct) => inner.ReadFileAsync(target, sha, path, ct);
+
+        public Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct) =>
+            inner.PostReviewAsync(target, review, ct);
+
+        public Task<CodeHostThreadReply> ReplyToThreadAsync(CodeHostTarget target, string commentId, string body, CancellationToken ct) =>
+            inner.ReplyToThreadAsync(target, commentId, body, ct);
+
+        public Task ResolveThreadAsync(CodeHostTarget target, string threadId, CancellationToken ct) => inner.ResolveThreadAsync(target, threadId, ct);
+
+        public Task SetCommitStatusAsync(CodeHostTarget target, string sha, CodeHostCommitStatus status, CancellationToken ct) =>
+            inner.SetCommitStatusAsync(target, sha, status, ct);
+
+        public Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct) => inner.ApproveAsync(target, headSha, body, ct);
+
+        public Task<CodeHostBranchUpdate> UpdateBranchAsync(CodeHostTarget target, string expectedHeadSha, CancellationToken ct) =>
+            inner.UpdateBranchAsync(target, expectedHeadSha, ct);
+
+        public Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CancellationToken ct) =>
+            inner.MergeAsync(target, expectedHeadSha, method, ct);
+
+        public Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
+            inner.ListOpenPullRequestsAsync(target, ct);
+
+        public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct) =>
+            inner.PostConversationCommentAsync(target, body, ct);
+
+        public Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct) =>
+            inner.AddCommentReactionAsync(target, commentId, reaction, ct);
+
+        public Task<IReadOnlyList<CodeHostCommit>?> ListCommitsAsync(CodeHostTarget target, string baseSha, string headSha, CancellationToken ct) =>
+            inner.ListCommitsAsync(target, baseSha, headSha, ct);
+
+        public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
+            throw new CodeHostException(CodeHostFailureKind.Unsupported, "list conversation comments");
     }
 }
