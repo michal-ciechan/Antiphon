@@ -16,16 +16,45 @@ internal sealed class CheckpointIntermediateCache(string root, SourceObservation
     // Generated beside the cache. A tracked props file that sets BaseIntermediateOutputPath
     // is refused by the land-graph pre-check, including when nothing imports it.
     internal const string ProjectProps = ".antiphon/checkpoint-obj/CheckpointIntermediates.props";
+    internal const string ProjectTargets = ".antiphon/checkpoint-obj/CheckpointIntermediates.targets";
     internal const string PropsText = """
         <Project>
           <!-- Generated into the untracked worktree cache. Imported before the SDK selects its artifacts obj paths.
-               Each project (including nested apphost builds) selects its own path in the run's partition. -->
+               Each project (including nested apphost builds) selects its own path in the run's partition.
+               MSBuild skips a second import of this file, so the hash override lives in the sibling targets. -->
           <PropertyGroup Condition="'$(AntiphonCheckpointIntermediateRoot)' != ''">
             <_CheckpointRelativeProject>$([MSBuild]::MakeRelative('$(AntiphonCheckpointRepositoryRoot)', '$(MSBuildProjectFullPath)'))</_CheckpointRelativeProject>
             <_CheckpointUseAppHost>true</_CheckpointUseAppHost>
             <_CheckpointUseAppHost Condition="'$(UseAppHost)' == 'false'">false</_CheckpointUseAppHost>
             <BaseIntermediateOutputPath Condition="!$([System.IO.Path]::IsPathRooted('$(_CheckpointRelativeProject)')) And !$(_CheckpointRelativeProject.StartsWith('..'))">$(AntiphonCheckpointIntermediateRoot)/$(_CheckpointRelativeProject)/apphost-$(_CheckpointUseAppHost)/</BaseIntermediateOutputPath>
+            <CustomAfterDirectoryBuildTargets Condition="'$(CustomAfterDirectoryBuildTargets)' == '' And Exists('$(MSBuildThisFileDirectory)CheckpointIntermediates.targets')">$(MSBuildThisFileDirectory)CheckpointIntermediates.targets</CustomAfterDirectoryBuildTargets>
           </PropertyGroup>
+        </Project>
+        """;
+    internal const string TargetsText = """
+        <Project>
+          <Target Name="_GenerateCompileDependencyCache"
+                  Condition="'$(AntiphonCheckpointIntermediateRoot)' != '' and '$(DesignTimeBuild)' != 'true' and '$(BuildingProject)' == 'true'"
+                  DependsOnTargets="ResolveAssemblyReferences;_GenerateCompileInputs;FindReferenceAssembliesForReferences">
+            <ItemGroup>
+              <CustomAdditionalCompileInputs Include="$(IntermediateOutputPath)$(MSBuildProjectFile).CoreCompileInputs.cache" />
+              <CoreCompileCache Include="@(Compile)" />
+              <CoreCompileCache Include="%(ReferencePath.ReferenceAssembly)" Condition="'%(ReferencePath.ReferenceAssembly)' != ''" />
+              <CoreCompileCache Include="@(ReferencePath)" Condition="'%(ReferencePath.ReferenceAssembly)' == ''" />
+              <CoreCompileCache Include="$(DefineConstants)" />
+              <CoreCompileCache Include="$(LangVersion)" />
+              <CoreCompileCache Include="$(Deterministic)" />
+              <CoreCompileCache Include="$(PathMap)" />
+              <CoreCompileCache Include="@(_CoreCompileResourceInputs)" />
+            </ItemGroup>
+            <Hash ItemsToHash="@(CoreCompileCache)" IgnoreCase="$([MSBuild]::ValueOrDefault(`$(CoreCompileCacheIgnoreCase)`, `true`))">
+              <Output TaskParameter="HashResult" PropertyName="CoreCompileDependencyHash" />
+            </Hash>
+            <WriteLinesToFile Lines="$(CoreCompileDependencyHash)" File="$(IntermediateOutputPath)$(MSBuildProjectFile).CoreCompileInputs.cache" Overwrite="true" WriteOnlyWhenDifferent="true" />
+            <ItemGroup>
+              <FileWrites Include="$(IntermediateOutputPath)$(MSBuildProjectFile).CoreCompileInputs.cache" />
+            </ItemGroup>
+          </Target>
         </Project>
         """;
     private static readonly HashSet<string> LayoutOverrides = new(StringComparer.OrdinalIgnoreCase)
@@ -105,10 +134,14 @@ internal sealed class CheckpointIntermediateCache(string root, SourceObservation
         }
     }
 
-    private static bool CheckReplayProps(string root, CancellationToken cancellationToken)
+    private static bool CheckReplayProps(string root, CancellationToken cancellationToken) =>
+        MatchesGenerated(root, ProjectProps, PropsText, cancellationToken)
+        && MatchesGenerated(root, ProjectTargets, TargetsText, cancellationToken);
+
+    private static bool MatchesGenerated(string root, string relative, string text, CancellationToken cancellationToken)
     {
-        var path = Path.Combine(root, ProjectProps);
-        var expected = Encoding.UTF8.GetBytes(PropsText);
+        var path = Path.Combine(root, relative);
+        var expected = Encoding.UTF8.GetBytes(text);
         return SafeWrite.Preflight(root, [path]) is null
             && TrustedPath(path, out var absent) is null && !absent
             && OutputCustody.Stat(path)?.Size == (ulong)expected.Length
@@ -120,6 +153,7 @@ internal sealed class CheckpointIntermediateCache(string root, SourceObservation
         try
         {
             PublishNewBytes(root, Path.Combine(root, ProjectProps), Encoding.UTF8.GetBytes(PropsText));
+            PublishNewBytes(root, Path.Combine(root, ProjectTargets), Encoding.UTF8.GetBytes(TargetsText));
             return true;
         }
         catch (CheckpointCacheRefusal)
