@@ -122,7 +122,7 @@ No migration, public DTO, route, operation label, remote script, or statement bu
 
 ## Performance budget
 
-No test was executed for this plan. The figures below are provisional scheduling ceilings, not a measured p95. The reading is source base `f9b8bf16a884a0e0915c8f01f93110477d265cd9` on this Linux worktree. There is no sample, no host load, and no duration to call a p95. TestDesign replaces the ceiling with a sample that records SHA, host, platform, load, and p95 before Code treats a row deadline as evidence. A selection, row, batch, or run observed over 30 minutes gets a Debug task with that timing. This selection is one class and is budgeted under 30 minutes, so no Debug task is owed yet.
+No test was executed for this plan. The reading is source base `f9b8bf16a884a0e0915c8f01f93110477d265cd9` on this Linux worktree. The provisional 15-minute row ceiling is retired. Each closed row uses `EstimatedMinutes` 14, from the measured `Antiphon.Tests` checkpoint build p90 of 784 seconds in `docs/investigations/2026-11-30-dev-loop-speed.md` (n=105, flat from load 15 through 45+). That census is not this SHA and is not a p95 of this class. The phase table below names owners. It is not a measured duration. A selection, row, batch, or run observed over 30 minutes gets a Debug task with that timing. This selection is one class. Its two checkpoint invocations are 14 minutes each, so no Debug task is owed yet.
 
 Selection for S2, which is the next stage's scope: `LaunchHandoffDeadlineTests`, three executed results (V-1, R-1, R-2). Project: `tests/Antiphon.Tests`. Category: server integration, real Postgres, no downstream app, no AppHost, no runner process, no git, no phone-home process. S3 and S4 are separate later runs and are not part of this selection.
 
@@ -131,29 +131,25 @@ Phases, all provisional:
 | Phase | Owner |
 |---|---|
 | Container start and readiness | `TestDbFixture`, once per run, not per test |
-| Schema | One isolated schema per test from that shared server |
+| Schema | One cloned database per test from `TestDbFixture.CreateIsolatedSchemaAsync`, not a search-path schema |
 | Seed | Warm Grok agent with a `Running` session and `GrokRulesState.Ready`, plus two queued `Shared` tasks for V-1. R-2 seeds a cold launch instead. Same server as the rest of the run |
 | Body | Adapter wait cancelled by the fake clock, or by the shutdown token. No 60-second sleep. No phone-home process. No WebSocket |
 | Teardown | Fixture dispose of that schema |
-| Build and slot wait | Outside the case budget. The checkpoint row reports them separately. Output path `bin-c2145-s2/` |
+| Build and slot wait | Outside the case budget. The checkpoint row reports them separately. Output paths `bin-c2145-s2-red/` and `bin-c2145-s2/` |
 
-Timeouts: the product handoff bound is 60 seconds of `TimeProvider` time (D-2), not a wall sleep. V-1 and R-1 carry a 15-second wall hang cap so a missing deadline fails the test instead of holding the host. That cap is not a loosened assertion, and the green path must complete on a clock advance or a shutdown cancel without consuming it. Case and row timeouts become about twice a measured p95 once TestDesign has a sample. Until then the checkpoint importer's derivation from `EstimatedMinutes` is the row ceiling. `EstimatedMinutes` is 15 so the derived row kill stays at the 45-minute advisory (`3 * 15`) and does not warn. Do not add an explicit row timeout above that derivation without a measurement. The derived total for this one row is `max(30, 2 * 15 + 10)` = 40 minutes. Do not set a lower `--total-timeout`.
+Timeouts: the product handoff bound is 60 seconds of `TimeProvider` time (D-2), not a wall sleep. V-1 and R-1 carry a 15-second wall hang cap so a missing deadline fails the test instead of holding the host. That cap is not a loosened assertion, and the green path must complete on a clock advance or a shutdown cancel without consuming it. The provisional 15-minute row ceiling is replaced by Verification design. Each closed row uses `EstimatedMinutes` 14, from the measured `Antiphon.Tests` checkpoint build p90 of 784 seconds. Do not add an explicit row timeout above the importer's derivation. Do not set a lower `--total-timeout`.
 
 Recording: the checkpoint row's `report.json` and TRX under its results root (gitignored). Membership is the class on that row. External calls are the in-memory adapter and the in-memory clock only. Database time is the shared fixture's Postgres. Unavailable phases stay unknown. Build time and build-slot wait are reported apart from case time (CARD-1531).
 
-R10: each new result starts zero git, dotnet, shell, or phone-home processes. It takes one isolated schema from the shared container. The adapter answers the send in process. Assert the tick's outcome, the task status, the brief row, and that the adapter was entered. Do not assert command text. The fake clock keeps the 60-second budget off the wall clock, so the result does not depend on host speed.
+R10: each new result starts zero git, dotnet, shell, or phone-home processes. It takes one cloned database from the shared container. The adapter answers the send in process. Assert the tick's outcome, the task status, the brief row, and that the adapter was entered. Do not assert command text. The fake clock keeps the 60-second budget off the wall clock, so the result does not depend on host speed.
 
 ## Checkpoints
 
-Code for S2 runs CP-1 on the committed implementation, in the assigned worktree, with `--expected-source-sha` set to that commit. Head mode. Native build via the checkpoint row. One build and one filter. Do not run an S3 or S4 row from this plan.
+The closed rows are the one `### Checkpoints` table in Verification design. CP-1 is the red witness, run on the test-only commit. CP-2 is the green run, on the fix commit. They are different commits, so Code selects one `--after` value per invocation. Head mode. `--expected-source-sha` is that commit. The checkpoint row builds natively. Do not run an S3 or S4 row from this plan.
 
-The red commit lands the new test methods first and expects V-1 to fail by the 15-second hang cap, with R-1 and R-2 passing. Three executed results, one failed, zero skipped. A zero-test TRX is not a red witness. The checkpoint expect column is the green run after the fix.
+The red commit lands the new test methods first and expects V-1 to fail by the 15-second hang cap, with R-1 and R-2 passing. Three executed results, one failed, zero skipped. A zero-test TRX is not a red witness. A green CP-1 is a stub and does not count.
 
 Lane is the default portable Linux-capable placement. No `--runner` and no `--platform` pin.
-
-```sh
-scripts/antiphon checkpoints row --name CP-1 --project tests/Antiphon.Tests --output-path bin-c2145-s2/ --filter '/*/Antiphon.Tests.Application/LaunchHandoffDeadlineTests/*' --min-executed 3 --expected-source-sha "$(git rev-parse HEAD)"
-```
 
 ## Out of scope
 
@@ -171,22 +167,133 @@ scripts/antiphon checkpoints row --name CP-1 --project tests/Antiphon.Tests --ou
 
 ## Verification design
 
-S2 only. The closed roster is the witness table in slice S2. TestDesign confirms that a `Running` Grok flush awaits `IAgentProtocolAdapter.SendInputAsync`, replaces the provisional 15-minute ceiling with a measured sample, and writes the positive-control map. It does not add a second `### Checkpoints` table and it does not add S3 or S4 rows. Plan ran zero builds, zero tests, and zero positive controls. Head mode, `--expected-source-sha` the commit under test.
+This section replaces the plan-stage sketch. There is one `### Checkpoints` table. S3 and S4 are not rows. Code runs each row in the assigned worktree through the checkpoint tool with `--expected-source-sha` set to that commit. Head mode. Omit `--runner` and `--platform`. Start a row only when the one-minute load is below 16. The tool takes its own build slot. A row already admitted keeps running if the load later rises. Exit 75 means wait. Exit 4 means the row did not run: report it, and do not retry unleased or with `--no-slot`.
 
-Substitute, declared: the stuck send is the test adapter waiting on the `CancellationToken` it is given. The production `_send.WaitAsync(ct)` already honors the caller token and is not edited. The clock is the `TimeProvider` the dispatcher and the queue already share.
+CP-1 is the red witness, on the commit that adds `LaunchHandoffDeadlineTests` and does not yet add the deadline. Tool exit 1, with 3 executed, 1 failed, 2 passed, 0 skipped, is the passing witness. V-1 is the failure, at the 15-second wall cap. A green CP-1 is a stub and does not count. Exit 0, a zero count, a compile error, or a V-1 failure whose assertion is "the adapter was not entered" is not red: the stall missed `SendInputAsync`, and that result is the stub the witness table already names. Do not raise the cap. R-1 and R-2 pass on both commits. CP-2 is the same three methods after the fix, all green.
+
+S2 Code edits only `server/Application/Services/SessionMessageQueueService.DispatchBrief.cs`: the post-commit block at lines 166-174, plus a private `TimeSpan` on that partial class. Collision checks use that file and the glob `SessionMessageQueueService*.cs`. An in-flight edit to `AgentSessionRuntime.cs`, the phone-home runner path, or transcript persistence does not share this edit.
+
+Checked `origin/master` `b6b5fa925ef0530f19c9acda07f329fb8cd71f1c`. `git log 4289f18e82..origin/master -- server/Application/Services/SessionMessageQueueService*.cs` is empty. The same range leaves `AgentTaskDispatcher.cs`, `AgentTaskDispatcher.Admission.cs`, `SessionMessageQueueService.cs`, `SessionMessageQueueService.DispatchBrief.cs`, and `PhoneHomeLiveConnection.cs` with an empty diff against plan base `f9b8bf16a884a0e0915c8f01f93110477d265cd9`. The line numbers below still match those files.
+
+### Inspection
+
+| Bodies read | Boundary |
+|---|---|
+| This plan at `9a72fd3429945dacdf83728b981b35aa8531d748`: D-1 through D-7, slice S2, the witness table | V-1, R-1, R-2, G-1 through G-6. The sketch that stood here is replaced by this section. |
+| `SessionMessageQueueService.DispatchBrief.cs` `EnsureDispatchBriefAsync` gate at 33-34, `CommitAsync` at 142, post-commit delivery at 170-173 | The deadline wraps only the `DeliverNextLockedAsync` call. The gate, the insert, and `IsLiveOrUnknownAsync` stay on the caller token. G-1, G-2, G-6. |
+| `SessionMessageQueueService.cs` `DeliverNextLockedAsync` 2604-2606 and 2625-2626, `DeliverAsync` send at 4565, `CompletedInput` at 2209 | A non-`Running` session returns before `SendInputAsync`. A `Running` Grok session reaches it. G-5. |
+| `AgentTaskDispatcher.cs` 5971-5972, warm reuse 6208-6214, cold launch 6748-6780, admission catch 784-785, `TryEnsureReuseBriefAsync` 9637-9646; `AgentTaskDispatcher.Admission.cs` `RunAdmissionPassAsync` 83-107 | Shutdown token replaces the pass token before the claim. `LaunchAccepted` is set before the brief. A non-shutdown exception is swallowed. The admission budget is 150 seconds and is not this deadline. G-3, G-4. |
+| `AgentSessionRuntime.SendInputAsync` 2372-2411, `ListLocalLiveSessionsAsync` 2130-2142, `EmptySessionRunnerClient.SendInputAsync` 3061-3062; `GrokDelegateDispatchTests.SeedWarmAgentAsync` and `BuildHarness` | Test-adapter registration makes the session live. Grok input calls the adapter. An unregistered session's runner send returns immediately, so a cold mutant would stay green without the launch sink below. |
+| `docs/investigations/2026-11-30-dev-loop-speed.md` build census; `PlanTableImporter` and `RowTimeout` | Cost provenance. The 784-second figure is a build p90, not a p95 of this row. |
+
+Excluded from V/R: S3, S4, `PrepareAbsenceEvidenceAsync`, the session-gate wait, PhoneHome `_send`, and the admission-pass budget. They stay as shipped.
+
+### Delivery inventory
+
+The new wait is not a new queue. The producer is the dispatch tick's post-commit call to `DeliverNextLockedAsync`. The destination is `IAgentProtocolAdapter.SendInputAsync` on the warm session. The persistence boundary is the committed `SessionQueuedMessage` row, written before that call. Recovery is the existing non-shutdown catch in `TryEnsureReuseBriefAsync`: the task stays `Dispatched`, `LaunchAccepted` stays true, and the next tick can flush the same row. The receipt is the adapter having been entered, the tick having returned, the task row still `Dispatched`, and the brief row still present, matched by task id and session id.
+
+A complete `UserPrompt` is not the receipt. The send is cancelled before it completes, so no transcript line is produced. Request text, a queue insert alone, and `InputDelivered` are not the receipt. `InputDelivered` stays false because `CompletedInput` is true only for `FlushResult.Delivered`.
+
+Declared substitute: the stuck send is a test adapter whose `SendInputAsync` waits on the token it is given. The production `_send.WaitAsync` already honors its caller token and is not edited. There is no WebSocket and no second process. Busy is V-1: the warm session is already `Running` and the adapter does not return. Already eligible is that same warm session: the flush attempts the send on this tick rather than leaving the row for a later one. The crash substitute is the deadline cancellation after the row has committed. The cold `Starting` launch is the not-yet-eligible path and must not wait.
+
+### Test recipe
+
+Class `tests/Antiphon.Tests/Application/LaunchHandoffDeadlineTests.cs`, `[Category("Integration")]`, `[NotInParallel("AgentQueue")]`. Three `[Test]` methods, no `[Arguments]` rows. `Min` is 3. Real Postgres: one cloned database per test from `TestDbFixture.CreateIsolatedSchemaAsync`, container once per run. The harness follows `GrokDelegateDispatchTests.BuildHarness`: Grok credential probe off, a `grok` definition, `MaxConcurrentTasks` 512, no `GrokRulesRefreshService`, no `SessionStateStore`. The shared `TimeProvider` is one `Microsoft.Extensions.Time.Testing.FakeTimeProvider`. Do not register a runner process.
+
+The warm session is `SeedWarmAgentAsync`'s shape: `AgentKind.Grok`, `SessionStatus.Running`, `GrokRulesState.Ready`, an acknowledged launch rules row. Register the stuck adapter on that session id before `TickAsync`. `SendInputAsync` sets an entered flag, then waits on the supplied token (`Task.Delay(Timeout.InfiniteTimeSpan, ct)`). The flag is the entry proof. The adapter completes later calls immediately, so a second send cannot hold the tick.
+
+The cold session does not exist before the tick. Register `IAgentTaskLaunchSink`. Its `Enqueue` calls `AgentSessionRuntime.Register` with the same stuck adapter, and the production launch queue is not used. `Enqueue` runs at 6745, before `LaunchAccepted` and before `EnsureLaunchBriefAsync`, so the new session is live while its status is still `Starting`. Without that registration, `EmptySessionRunnerClient.SendInputAsync` returns immediately and a mutant that deletes the `Running` check stays green.
+
+The 15-second cap is `Task.WhenAny` against a wall delay. It is not a `[Timeout]` and not a sleep of the product deadline. On the cap, a `finally` cancels the shutdown source so the hung tick unwinds. The assertion that already failed is the witness. The green path must complete without consuming the delay.
+
+Do not advance the clock by `AdmissionPassBudgetSeconds` (150). That budget is linked at `RunAdmissionPassAsync` and then replaced at line 5972. Advancing 60 seconds does not exhaust it. A mutant that deletes the new deadline still blocks at a 60-second advance.
+
+Assertion order is the positive-control order. Shouldly fails on the first false assertion.
+
+### Proves it works now
+
+- V-1 | `Stuck_running_send_returns_the_pass`. Two `Shared` Grok tasks. The earlier one reuses the warm `Running` session. The later one is a cold launch in a second temp directory, with the sink registering the adapter. Advance 60 seconds, then apply the 15-second cap. The warm adapter was entered. The tick completed. `TickResult.Dispatched` is 2. The warm task is `Dispatched`, not `Failed`, still on the warm session, and its brief row exists. The cold task is `Dispatched` with a `Starting` session, and `SendInputAsync` was not called for that session. The shutdown source is not cancelled. In `EnsureDispatchBriefUnderLockAsync`, the first `new CancellationTokenSource` is textually after `tx.CommitAsync`. CP-1 is this method red at "the tick completed". CP-2 is the same method green.
+- R-1 | `Shutdown_during_the_send_still_stops_the_pass`. The warm task only. Do not advance the clock. Cancel the shutdown source. The adapter was entered. The tick faulted with `OperationCanceledException` inside the 15-second cap. CP-1 and CP-2.
+- R-2 | `Cold_starting_launch_does_not_wait_on_the_send`. No warm session. The sink registers the stuck adapter. Do not advance the clock. The tick completed inside the cap. `SendInputAsync` was not called. The task is `Dispatched`, the new session is `Starting`, and the brief row exists. CP-1 and CP-2.
+
+If V-1 fails because the adapter was not entered, CP-1 is a stub. Move the stall to the call the flush actually awaits and keep the "tick does not return" assertion. If R-2 hits the cap, the cold path does await the send and D-4 is wrong; stop and report that.
+
+### Guards the regression
+
+| ID | Decisive assertion |
+|---|---|
+| V-1 | On a tree with no deadline, a 60-second clock advance leaves the tick incomplete when the 15-second cap fires. After the fix, `TickResult.Dispatched` is 2. Deleting the warm `LaunchAccepted = true` leaves it at 1. The deadline source is constructed after `tx.CommitAsync`. |
+| R-1 | The tick faults inside the cap when the shutdown source is cancelled and the clock is not advanced. |
+| R-2 | The tick returns inside the cap with no clock advance, and `SendInputAsync` was not called. |
+
+### Guard inventory
+
+| Guard | Plan boundary | PC |
+|---|---|---|
+| G-1 | D-2 and D-4. After the brief commits, `DeliverNextLockedAsync` observes a 60-second deadline. A stuck `Running` send returns the pass inside the wall cap. | PC-1 |
+| G-2 | D-2. That deadline is created with `_timeProvider` and `TimeSpan.FromSeconds(60)`. A wall-clock source, or a longer span, does not return on a 60-second advance. | PC-2 |
+| G-3 | D-5. The send token is linked to the caller shutdown token. Cancelling shutdown stops the pass with no clock advance. | PC-3 |
+| G-4 | D-3. Warm `LaunchAccepted` is set before `DeliverReuseMessagesAsync`. The timed-out task stays `Dispatched`, is not `Failed`, and counts in `TickResult.Dispatched`. The shutdown token stays uncancelled, so the catch at 784 does not call `TryFailAdmissionCandidateAsync`. | PC-4 |
+| G-5 | D-4. Both `Running` checks in `DeliverNextLockedAsync` return before `SendInputAsync` while the session is `Starting`. | PC-5 |
+| G-6 | D-2. The deadline source is created after `tx.CommitAsync`. The gate, the insert, and `IsLiveOrUnknownAsync` stay on the caller token. A deadline around the insert can roll the brief back; the three behavioral tests do not stall the insert, so the killing oracle is the source order. | PC-6 |
+
+Six guards, six controls, none missing, no control mapped twice. PC-2 has two variants and one map.
+
+### Positive controls
+
+Code runs V/R only. Review judges these recipes before land. SourceLanding Mutation runs them after land, one variant at a time, on the landed SHA. The filter is `/*/*/LaunchHandoffDeadlineTests/<method>`. Each variant is a baseline, one compiling edit, a red run, a restore, and a green run. Zero executed tests, a compile error, or an extra failed assertion is not a red result. Restore every edit. Local inherited phases only.
+
+The new deadline lines do not exist at `9a72fd3429945dacdf83728b981b35aa8531d748`. PC-2, PC-3, and PC-6 name the intended edit and are **binding required after Code**: classification `higher-tier-required`, reason `binding-missing`, until the binder records file, span, preimage, and the assertion text at the landed sources. PC-1, PC-4, and PC-5 edit source that exists now. Their preimages are bound below.
+
+| PC | Variant | Case | Compiling defect | Oracle and reachability |
+|---|---|---|---|---|
+| PC-1 | v1 | `Stuck_running_send_returns_the_pass` | Pass `ct` into `DeliverNextLockedAsync`, which is the current call. Delete the linked source. | The adapter was entered. The tick-completed assertion fails at the 15-second cap. Later assertions do not run. |
+| PC-2 | v1 | `Stuck_running_send_returns_the_pass` | Construct `new CancellationTokenSource(TimeSpan.FromSeconds(60))` with no `_timeProvider`. | The 60-second `Advance` does not cancel. The same tick-completed assertion fails. |
+| PC-2 | v2 | `Stuck_running_send_returns_the_pass` | Change the span from 60 seconds to `TimeSpan.FromMinutes(61)`. | The adapter was entered. A 60-second advance does not cancel. The same tick-completed assertion fails. |
+| PC-3 | v1 | `Shutdown_during_the_send_still_stops_the_pass` | Pass `deadline.Token` only. Do not link the caller token. | The adapter was entered. Cancelling shutdown leaves the wait blocked. The tick-faulted assertion fails at the cap. |
+| PC-4 | v1 | `Stuck_running_send_returns_the_pass` | Delete `candidate.LaunchAccepted = true` at the warm site, lines 6210-6211. Leave `ClaimCommitted` and the cold assignment at 6748-6749. | Tick-completed stays green because the reuse catch swallows a non-shutdown cancel. `TickResult.Dispatched` is 1, not 2. |
+| PC-5 | v1 | `Cold_starting_launch_does_not_wait_on_the_send` | Remove `rulesSession.Status != SessionStatus.Running` from both returns, at 2604-2606 and at 2625-2626. Leave the null, `Failed`, and liveness checks. | The sink has registered the adapter, so the flush waits in `SendInputAsync`. The tick-completed assertion fails at the cap. Removing only the first check stays green: the second check still returns. |
+| PC-6 | v1 | `Stuck_running_send_returns_the_pass` | Move the `new CancellationTokenSource` to before `tx.CommitAsync` and pass that token into the insert. | The send still returns on a 60-second advance, so the behavioral assertions stay green. The source-order assertion fails. |
+
+Bound preimages, read at this commit:
+
+- PC-1. `SessionMessageQueueService.DispatchBrief.cs` lines 170-173. The third argument of `DeliverNextLockedAsync` is `ct`, and `InputDelivered` is assigned from `CompletedInput(delivery)` only after that call returns.
+- PC-4. `AgentTaskDispatcher.cs` lines 6208-6214. `LaunchAccepted = true` is the line immediately before `DeliverReuseMessagesAsync`. S2 Code does not edit this file. The mutation does, after land.
+- PC-5. `SessionMessageQueueService.cs` lines 2604-2606 and 2625-2626. Both conditions require `SessionStatus.Running`. S2 Code does not edit this file. The mutation does, after land.
+
+Seven variants. Each baseline and restored phase: 1 executed, 1 passed, 0 failed, 0 skipped, exit 0. Each mutant phase: 1 executed, 0 passed, 1 failed, 0 skipped, exit 1, and the failed assertion is the one named for that variant.
+
+### Out of scope
+
+S3 and S4. The list under the plan's Out of scope heading. The 150-second admission budget. PhoneHome `_send`. A production delay hook. Editing `AgentTaskDispatcher.cs` or `SessionMessageQueueService.cs` during Code. Those two files are mutation targets only, for PC-4 and PC-5.
+
+### Existing tests affected
+
+No migration, public DTO, route, operation label, remote script function, or statement budget. `tests/impacted-classes.json` row `codex-real-cli-boot` names `CodexBootPointerCanaryTests` for `SessionMessageQueueService*.cs`. That class is owed at Final and is not a checkpoint row. The new class is `LaunchHandoffDeadlineTests`. The filter's full class name does not select `CheckNoteDeliveryHandoffTests`, `LandDispatchHandoffTests`, `PipelineHandoffPilotTests`, or `PipelineHandoffObservationTests`.
 
 ### Checkpoints
 
+One table. Red and green are different commits, so they do not share a build. `Min` is the executed count. Failed tests count as executed. There are no `[Arguments]` rows.
+
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2145-s2/` | handoff-deadline | `/*/Antiphon.Tests.Application/LaunchHandoffDeadlineTests/*` | V-1 stuck Running send returns the pass, R-1 shutdown still stops it, R-2 cold Starting launch does not wait | 3 passed, 0 failed, 0 skipped | 3 | 15 |
+| CP-1 | S2-red | `tests/Antiphon.Tests -> bin-c2145-s2-red/` | handoff-red | `/*/Antiphon.Tests.Application/LaunchHandoffDeadlineTests/*` | V-1, R-1, R-2 | 3 executed, 2 passed, 1 failed, 0 skipped, exit 1 | 3 | 14 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2145-s2/` | handoff-deadline | `/*/Antiphon.Tests.Application/LaunchHandoffDeadlineTests/*` | V-1, R-1, R-2 | 3 executed, 3 passed, 0 failed, 0 skipped, exit 0 | 3 | 14 |
 
-The Expect column is the green run. The red commit's CP-1 expectation is 3 executed, 1 failed, 2 passed, 0 skipped. V-1 is the failure. R-1 and R-2 pass on both commits.
+A green CP-1 is a stub and does not count. Code runs one invocation per commit:
+
+`dotnet run --project tools/Antiphon.Checkpoints -- run --plan docs/superpowers/plans/2026-12-10-card-2145-dispatcher-hazards-s2-plan.md --after S2-red --expected-source-sha <test-commit sha>`
+
+and the same command with `--after S2` on the fix commit. Do not run the whole table in one invocation: the two rows are not one source tree. A direct `dotnet build` stays on native `bin/` and `obj/` and does not pass `OutputPath`. The paths above are the row outputs.
 
 ### Cost
 
-- Ordinary floor for the S2 dispatch = 15 minutes. This is a provisional ceiling: no p95 was measured at this SHA, on this host, or under load.
-- One `Antiphon.Tests` build is inside that 15. Build time was not measured here and is reported separately when the row runs.
-- Positive controls are TestDesign's map. They are not in this ordinary floor.
-- The one-row table derives `max(30, 2 * 15 + 10)` = 40 minutes. Do not set a lower `--total-timeout`. The derived row kill is `max(15, 3 * 15)` = 45 minutes, at the advisory and not above it.
-- R10: each result starts zero git, dotnet, shell, or phone-home processes and uses one schema from the shared fixture. No seam to send back is known. If TestDesign finds the flush never awaits the adapter, that gap comes back to Plan.
+Ordinary Code floor is the sum of `EstimatedMinutes`: 14 + 14 = 28 minutes. That is two invocations, not one 28-minute run. One invocation derives `max(30, 2 * 14 + 10)` = 38 minutes, which is tighter than its row ceiling `max(15, 3 * 14)` = 42 minutes. A whole-table invocation would derive `max(30, 2 * 28 + 10)` = 66 minutes. Code does not run that. No `totalTimeoutOverrideReason`. Do not set a lower `--total-timeout`.
+
+`docs/investigations/2026-11-30-dev-loop-speed.md` measured granted `Antiphon.Tests` checkpoint builds at median 507 seconds and p90 784 seconds (n=105), flat from load 15 through 45+. That census is not this SHA and not a p95 of this row. No better sample was found for this class: the class does not exist yet, and the same 784-second p90 is the sample CARD-2398 used. Fourteen minutes covers 784 seconds plus that census's 12-second startup median for a row of at most 20 tests. Two times 784 seconds is 26.2 minutes. The importer's 42-minute row ceiling is wider because `RowTimeout` uses `max(15, 3 * EstimatedMinutes)`. Those importer defaults are not the R5 formula. CARD-1404 owns that gap. The product `3 * 14` is 42, which stays under the 45-minute advisory, so the row does not warn. The provisional 15-minute ceiling is retired: it was chosen so `3 * 15` would land on the advisory, and it was not a measurement.
+
+Slot wait stays outside `EstimatedMinutes`. The same census reports `Antiphon.Tests` slot-wait median 45 seconds and p90 421 seconds. Exit 4 is reported and is not retried unleased. Body time is a clock advance plus, on the red witness only, the 15-second cap. It was not measured. No test `[Timeout]` changes. Record TRX, phase lines, and slot lines under the row results root. Database time is the shared fixture's Postgres. External calls are the in-memory adapter and the in-memory clock. Build time and slot wait are reported apart from case time.
+
+R10. Every new test starts zero git, dotnet, shell, or phone-home processes. Setup is one cloned database from the container that the run started once, the fake clock, and the in-process adapter. The 60-second bound is `FakeTimeProvider` time, so the green result does not depend on host speed. The 15-second cap is the missing-deadline failure, and the green path must not consume it. No command text is asserted. No seam or budget gap to return to Plan. The stub rule above is the gap if CP-1 comes back green.
+
+Mutation floor, after land, is 7 method-scoped variants (PC-2 has two; the other five PCs have one). Each variant is a red run and a green run, 14 phases. The first phase uses the cold row estimate, 14 minutes. Later phases are one-line incremental rebuilds: provisional 8 minutes, between the census incremental p10 of 57 seconds and the cold median of 507 seconds, not a p95. The first PC receipt replaces them. PC floor is 14 + 13 × 8 = 118 minutes. Code plus Mutation is 146 minutes before slot wait. One lease per build. A batch over 30 minutes gets a Debug task with the receipt. All 7 variants run at Mutation. guards=6, mapped=6, missing=0, duplicate PC maps=0.
