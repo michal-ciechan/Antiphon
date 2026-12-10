@@ -9,8 +9,8 @@ import { DeckView } from './DeckView'
 /**
  * GitHub #217 / #221: `/reviews/:runId/decks/:deckId`, the deck full screen (rendered by DeckShell, which keeps the slide in the hash) at a stable, shareable URL (`#/3` opens slide 3). It reads the
  * run's deck list, so the run's read scope applies: a viewer who cannot read the run gets the API's 403.
- * GitHub #218: `/reviews/:runId/decks/current` opens the deck at the run's head lazily (the cached deck, else its one generation call) and
- * then moves to that deck's own URL; with `deck.generation: never` it offers no generation and no download.
+ * GitHub #218: `/reviews/:runId/decks/current` opens the deck at the run's head lazily (the cached deck, or one outline, and each slide is written when opened) and
+ * then moves to that deck's own URL. When `deck.perSlide` is false, one model call writes every slide. With `deck.generation: never` it offers no generation and no download.
  */
 export function DeckStandalonePage() {
   const { runId = '', deckId = '' } = useParams<{ runId: string; deckId: string }>()
@@ -50,7 +50,9 @@ export function DeckStandalonePage() {
         <Group gap="xs">
           <Loader size="xs" />
           <Text size="sm" c="dimmed">
-            Opening the deck: the cached deck at this head, or one model call that writes every slide.
+            {list.data?.perSlide === false
+              ? 'Opening the deck: the cached deck at this head, or one model call that writes every slide.'
+              : 'Opening the deck: the cached deck at this head, or one outline. Each slide is written when opened.'}
           </Text>
         </Group>
         <Skeleton h="70vh" radius="md" />

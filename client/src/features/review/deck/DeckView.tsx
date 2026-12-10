@@ -1,10 +1,11 @@
 import { Alert, Anchor, Badge, Button, Group, Paper, SegmentedControl, Skeleton, Stack, Text, Tooltip } from '@mantine/core'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TbRefresh } from 'react-icons/tb'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { getApiErrorMessage } from '../../../api/client'
 import {
   deckPromptLine,
+  deckSlideIndex,
   deckStandaloneUrl,
   slideChange,
   slideChangeBadge,
@@ -46,19 +47,20 @@ function VersionedDeck({ runId, deckId, detail, minHeight, canRegenerate }: { ru
   const openSlide = useOpenSlide(runId, deckId)
   const prefetchNext = useDeckList(runId).data?.prefetchNext === true
   const [picked, setPicked] = useState<Record<number, number>>({})
-  // GitHub #218 (reopened): the slide on screen; a pending one (outline-first deck) is written when shown, the next too with prefetch.
-  const [currentIndex, setCurrentIndex] = useState(0)
+  // GitHub #218 (reopened): the hash is the slide on screen, read on this render the way DeckShell does. A pending one is written when shown, the next too with prefetch.
+  const location = useLocation()
+  const openIndex = Math.max(0, deckSlideIndex(location.hash, detail.story.slides.length))
   const requested = useRef(new Set<number>())
   const pending = useMemo(() => new Set(detail.story.pending ?? []), [detail.story.pending])
   useEffect(() => {
-    for (const slide of slidesToOpen(detail.story, currentIndex, prefetchNext)) {
+    for (const slide of slidesToOpen(detail.story, openIndex, prefetchNext)) {
       if (requested.current.has(slide)) continue
       requested.current.add(slide)
       openSlide.mutate(slide, { onError: () => requested.current.delete(slide) })
     }
-    // openSlide is a fresh object each render; the deck, the slide shown and the setting decide what to open.
+    // openSlide is a fresh object each render; the deck, the hash slide and the setting decide what to open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail.story, currentIndex, prefetchNext])
+  }, [detail.story, openIndex, prefetchNext])
   const shown = useMemo<DeckDetail>(() => ({ ...detail, story: storyAtVersions(detail, picked) }), [detail, picked])
   const versions = detail.slideVersions ?? []
 
@@ -72,7 +74,6 @@ function VersionedDeck({ runId, deckId, detail, minHeight, canRegenerate }: { ru
     const changeBadge = slideChangeBadge(change)
     return (
       <Group gap="xs" data-testid="deck-slide-toolbar">
-        <CurrentSlide index={index} onIndex={setCurrentIndex} />
         {pending.has(index) && (
           <Badge variant="light" color="yellow" tt="none" data-testid="deck-slide-writing">
             {openSlide.isError && !openSlide.isPending ? 'Not written: the deck model gave no usable slide' : 'Writing this slide…'}
@@ -139,12 +140,6 @@ function VersionedDeck({ runId, deckId, detail, minHeight, canRegenerate }: { ru
       <DeckShell detail={shown} minHeight={minHeight} slideToolbar={toolbar} />
     </>
   )
-}
-
-/** GitHub #218 (reopened): reports the slide on screen (the toolbar is drawn for the current slide only). */
-function CurrentSlide({ index, onIndex }: { index: number; onIndex: (index: number) => void }) {
-  useEffect(() => onIndex(index), [index, onIndex])
-  return null
 }
 
 /**
