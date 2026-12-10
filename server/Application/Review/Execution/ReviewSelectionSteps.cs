@@ -134,6 +134,13 @@ public static class ReviewSelectionSteps
         var shadowCandidates = new List<ReviewCheck>();
         foreach (var check in set.Checks.Where(c => c.IsActive || (shadowOn && c.IsShadow)))
         {
+            // CARD-2280: kind regex is matched by regex-checks. Active and shadow alike, before the round bar and the applies question.
+            if (EvaluatedInCode(check))
+            {
+                records.Add(Record(check, null, false, "kind regex: evaluated in code by regex-checks, no model call"));
+                continue;
+            }
+
             var bypass = ReviewRoundsPolicy.IsBypass(check.Flags, policy);
             if (!bypass && check.Severity < minimum)
             {
@@ -718,6 +725,10 @@ public static class ReviewSelectionSteps
             ? []
             : await ReviewShippedChanges.ResolveAsync(walk.Services.GetRequiredService<CodeHostRouter>(), walk.Run.Subject.Host, bumps, ct);
     }
+
+    /// <summary>CARD-2280: <c>kind: regex</c> is evaluated in code. Select does not ask a model whether it applies.</summary>
+    internal static bool EvaluatedInCode(ReviewCheck check) =>
+        string.Equals(check.Kind, ReviewCheck.RegexKind, StringComparison.Ordinal);
 
     public static string AppliesName(string checkId) =>
         "applies_" + new string(checkId.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_').ToArray());

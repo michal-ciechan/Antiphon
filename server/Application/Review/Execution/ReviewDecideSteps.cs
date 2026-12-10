@@ -178,6 +178,18 @@ public static class ReviewDecideSteps
             reasons.Add($"check {check.Id} requires a human");
         if (selected.Count > 0)
             Passed(mark, "no selected check requires a person");
+        // CARD-2280: a regex check is not selected, so a requiresHuman regex finding is read from the regex step.
+        if (ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewRegexChecks.Step)) is { Findings.Count: > 0 } regexFindings)
+        {
+            var catalogue = (await walk.ChecksAsync(ct)).Checks;
+            var seen = new HashSet<string>(selected.Select(c => c.Id), StringComparer.OrdinalIgnoreCase);
+            foreach (var id in regexFindings.Findings.Select(f => f.Check).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var check = catalogue.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
+                if (check is { RequiresHuman: true } && seen.Add(check.Id))
+                    reasons.Add($"check {check.Id} requires a human");
+            }
+        }
 
         var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, walk.WholeRange, ct);
         var classifier = walk.Services.GetService<ReviewFileClassifier>();

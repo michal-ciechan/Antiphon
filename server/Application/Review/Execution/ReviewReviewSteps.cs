@@ -648,6 +648,47 @@ public static class ReviewReviewSteps
             outputs.Add((ReviewFileConventions.Group, conventions with { Findings = located }));
         }
 
+        // CARD-2280: regex findings sit on an exact line, so they are located by line, like file conventions.
+        if (ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewRegexChecks.Step)) is { Findings.Count: > 0 } regex)
+        {
+            var located = new List<AbfFinding>();
+            foreach (var finding in regex.Findings)
+            {
+                var location = ReviewDiffAnchors.LocateLine(sections, finding.File, finding.Line);
+                if (location is null && walk.Host.Capabilities.CanReadFiles)
+                {
+                    if (!files.TryGetValue(finding.File, out var text))
+                    {
+                        try
+                        {
+                            text = await walk.Host.ReadFileAsync(walk.Binding.Target, walk.Iteration.HeadSha ?? walk.HeadSha, finding.File, ct);
+                        }
+                        catch (CodeHostException)
+                        {
+                            text = null;
+                        }
+
+                        files[finding.File] = text;
+                    }
+
+                    location = ReviewDiffAnchors.LocateLine(sections, finding.File, finding.Line, text);
+                }
+
+                if (location is { } resolved)
+                {
+                    var row = finding with { Anchor = resolved.Anchor };
+                    extensionLocations[row] = resolved.Location;
+                    located.Add(row);
+                }
+                else
+                {
+                    located.Add(finding);
+                }
+            }
+
+            outputs.Add((ReviewRegexChecks.Group, regex with { Findings = located }));
+        }
+
         foreach (var (group, output) in outputs)
         {
             foreach (var row in output!.Checks.Where(c => c.Status == "unverified"))
@@ -756,6 +797,18 @@ public static class ReviewReviewSteps
         }, semanticUsage);
     }
 
+    /// <summary>CARD-2280: file-conventions and regex-checks are facts found by code. Verify and the semantic fold both use this.</summary>
+    internal static bool IsDeterministicGroup(string group) =>
+        group == ReviewFileConventions.Group || group == ReviewRegexChecks.Group;
+
+    private static string KeptWithoutVerification(IReadOnlyList<FindingCandidate> rows)
+    {
+        var conventions = rows.Any(c => c.Group == ReviewFileConventions.Group);
+        var regex = rows.Any(c => c.Group == ReviewRegexChecks.Group);
+        var noun = conventions && regex ? "deterministic" : regex ? "regex" : "file-convention";
+        return $"{rows.Count} {noun} findings kept without verification";
+    }
+
     private static DroppedFinding Drop(CrossCheckMerge fold) => new(fold.Folded.Group, fold.Folded.Check, fold.Folded.File, fold.Folded.Anchor, fold.Reason,
         fold.Folded.Severity.ToString().ToLowerInvariant(), fold.Folded.Confidence, fold.Folded.Title, fold.Folded.Line);
 
@@ -768,7 +821,7 @@ public static class ReviewReviewSteps
     {
         // Deterministic findings (file conventions, analyzers) stay out of the question: the pass is for reviewer groups.
         var pairs = ReviewCrossCheckDedupe.UnmergedPairs(candidates
-            .Where(c => c.Group != ReviewFileConventions.Group && c.Group != ReviewSarif.Group).ToList());
+            .Where(c => !IsDeterministicGroup(c.Group) && c.Group != ReviewSarif.Group).ToList());
         var completions = walk.Services.GetService<CompletionChain>();
         if (pairs.Count == 0 || completions is null || !completions.IsConfigured(ReviewCompletionSettings.DefaultChain))
             return (candidates, null);
@@ -865,14 +918,15 @@ public static class ReviewReviewSteps
     {
         var collated = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings))?.Candidates ?? [];
         var all = collated.Select(c => c.Cid).ToList();
-        // GitHub #142: a file-convention finding is a fact about the file's bytes, found by code: it is kept without a verifier question.
-        var deterministic = collated.Where(c => c.Group == ReviewFileConventions.Group).Select(c => c.Cid).ToList();
-        var candidates = collated.Where(c => c.Group != ReviewFileConventions.Group).ToList();
+        // GitHub #142 and CARD-2280: a file-convention or regex finding is a fact found by code: kept without a verifier question.
+        var deterministicRows = collated.Where(c => IsDeterministicGroup(c.Group)).ToList();
+        var deterministic = deterministicRows.Select(c => c.Cid).ToList();
+        var candidates = collated.Where(c => !IsDeterministicGroup(c.Group)).ToList();
         if (candidates.Count == 0)
         {
             return deterministic.Count == 0
                 ? NodeResult.Ok(null, "Nothing to verify", new VerifyOutput([], [], false))
-                : NodeResult.Ok(null, $"{deterministic.Count} file-convention findings kept without verification", new VerifyOutput(deterministic, [], true));
+                : NodeResult.Ok(null, KeptWithoutVerification(deterministicRows), new VerifyOutput(deterministic, [], true));
         }
 
         VerifyOutput UnverifiedOutput(IReadOnlyList<ReviewFindingContext>? contextSelections = null) =>

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Review;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -77,6 +78,27 @@ public static partial class ReviewCheckParser
         }
 
         var model = Child(front, "model") is { } modelNode ? ParseModel(modelNode, source, errors) : null;
+        var kindText = Scalar(front, "kind");
+        var kind = string.IsNullOrWhiteSpace(kindText) ? ReviewCheck.ModelKind : kindText.Trim().ToLowerInvariant();
+        if (kind is not (ReviewCheck.ModelKind or ReviewCheck.RegexKind))
+            errors.Add($"{source}: 'kind' must be {ReviewCheck.ModelKind} or {ReviewCheck.RegexKind}, not '{kind}'.");
+        var pattern = Scalar(front, "pattern");
+        var regex = kind == ReviewCheck.RegexKind;
+        if (regex)
+        {
+            if (model is not null)
+                errors.Add($"{source}: 'model' cannot be combined with kind: regex.");
+            if (string.IsNullOrWhiteSpace(pattern))
+                errors.Add($"{source}: 'pattern' is required for kind: regex.");
+            else if (pattern.Length > ReviewRegexChecks.PatternMaxChars)
+                errors.Add($"{source}: 'pattern' is longer than {ReviewRegexChecks.PatternMaxChars} characters.");
+            if (triggers.Tags.Count > 0 && triggers.Globs.Count == 0 && triggers.Languages.Count == 0 && triggers.Symbols.Count == 0)
+                errors.Add($"{source}: kind regex cannot be scoped by tags alone; tags are known only after categorise.");
+        }
+        else if (pattern is not null)
+        {
+            errors.Add($"{source}: 'pattern' is only valid when kind is regex.");
+        }
 
         var sections = new List<ReviewCheckSection>();
         string? audience = null;
@@ -115,10 +137,32 @@ public static partial class ReviewCheckParser
         Flush();
         if (preamble)
             warnings.Add($"{source}: text before the first '# @audience: name' section is ignored.");
-        if (!sections.Any(s => s.Audience == ReviewCheck.ModelAudience))
+        if (regex)
+        {
+            if (sections.Any(s => s.Audience == ReviewCheck.ModelAudience))
+                warnings.Add($"{source}: '# @model:' sections are ignored on a kind: regex check; the pattern is matched in code.");
+            if (triggers.Tags.Count > 0 && (triggers.Globs.Count > 0 || triggers.Languages.Count > 0 || triggers.Symbols.Count > 0))
+                warnings.Add($"{source}: tags do not scope a kind: regex check; tags are known only after categorise.");
+        }
+        else if (!sections.Any(s => s.Audience == ReviewCheck.ModelAudience))
+        {
             warnings.Add($"{source}: no '# @model:' section; a reviewer gets only the title.");
+        }
         foreach (var duplicate in sections.GroupBy(s => (s.Audience, s.Name.ToLowerInvariant())).Where(g => g.Count() > 1))
             warnings.Add($"{source}: section '@{duplicate.Key.Audience}: {duplicate.First().Name}' appears {duplicate.Count()} times.");
+
+        System.Text.RegularExpressions.Regex? compiled = null;
+        if (errors.Count == 0 && regex)
+        {
+            try
+            {
+                compiled = ReviewRegexChecks.Compile(pattern!);
+            }
+            catch (Exception ex) when (ex is NotSupportedException or ArgumentException)
+            {
+                errors.Add($"{source}: pattern is not usable: {ex.Message}");
+            }
+        }
 
         if (errors.Count > 0)
             return new ReviewCheckParseResult(null, errors, warnings);
@@ -134,12 +178,15 @@ public static partial class ReviewCheckParser
             triggers,
             List(front, "relatedFiles"),
             sections,
-            PromptHash(sections),
+            regex ? RegexPromptHash(pattern!, sections) : PromptHash(sections),
             source,
             string.Equals(Scalar(front, "group")?.Trim(), "own", StringComparison.OrdinalIgnoreCase))
         {
             Model = model,
             Text = original,
+            Kind = kind,
+            Pattern = regex ? pattern : null,
+            CompiledPattern = compiled,
         };
         return new ReviewCheckParseResult(check, errors, warnings);
 
@@ -221,6 +268,19 @@ public static partial class ReviewCheckParser
 
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._-]*$", RegexOptions.CultureInvariant)]
     private static partial Regex ModelName();
+
+    /// <summary>
+    /// SHA-256 over <c>kind: regex</c>, the pattern, and any <c>@model</c> sections. Editing the pattern changes it;
+    /// editing <c>@humans</c> does not. Model checks keep <see cref="PromptHash(IEnumerable{ReviewCheckSection})"/>.
+    /// </summary>
+    internal static string RegexPromptHash(string pattern, IEnumerable<ReviewCheckSection> sections)
+    {
+        var canonical = new StringBuilder();
+        canonical.Append("kind: regex\n").Append(pattern).Append('\n');
+        foreach (var section in sections.Where(s => s.Audience == ReviewCheck.ModelAudience))
+            canonical.Append("# @model: ").Append(section.Name).Append('\n').Append(section.Body).Append('\n');
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString()))).ToLowerInvariant();
+    }
 
     /// <summary>SHA-256 over the <c>@model</c> sections in order (name and body), lower-case hex.</summary>
     public static string PromptHash(IEnumerable<ReviewCheckSection> sections)

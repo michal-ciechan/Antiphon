@@ -261,12 +261,30 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
                     if (ReviewCheckParser.Parse(patched, check.Source, check.Category).Check is { } reparsed)
                     {
                         var what = patch.Extends ? "extends" : string.Join(", ", patch.Ops.Select(o => $"{o.Op} {o.Anchor}"));
-                        byId[check.Id] = check with
+                        // A new check, not `with`: omitted init properties would keep the pre-patch values, so Kind, Pattern
+                        // and CompiledPattern are assigned from the reparse explicitly.
+                        byId[check.Id] = new ReviewCheck(
+                            reparsed.Id,
+                            reparsed.Title,
+                            reparsed.Category,
+                            reparsed.Severity,
+                            reparsed.Flags,
+                            reparsed.Status,
+                            reparsed.RequiresHuman,
+                            reparsed.Triggers,
+                            reparsed.RelatedFiles,
+                            reparsed.Sections,
+                            reparsed.PromptHash,
+                            check.Source,
+                            reparsed.OwnGroup)
                         {
-                            Sections = reparsed.Sections,
-                            PromptHash = reparsed.PromptHash,
-                            Text = patched,
+                            DerivedFrom = check.DerivedFrom,
+                            Model = reparsed.Model,
                             PatchedBy = [.. check.PatchedBy ?? [], $"prompt patched by {patch.Layer} ({what})"],
+                            Text = patched,
+                            Kind = reparsed.Kind,
+                            Pattern = reparsed.Pattern,
+                            CompiledPattern = reparsed.CompiledPattern,
                         };
                         text = patched;
                     }

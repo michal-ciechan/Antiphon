@@ -1,5 +1,6 @@
 using System.Text;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
@@ -201,13 +202,11 @@ public static class ReviewIntakeSteps
         if (open.Count > 0)
             return Normal($"{open.Count} findings are open from an earlier round: the normal review", new(false, [], [], "open findings"));
 
-        // GitHub #142: a file-convention finding (a line-ending flip, a missing final newline, ...) is never explained by a
-        // simple-change rule, so the change takes the normal review, which posts the finding.
-        if (ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewFileConventions.Step)) is { Findings.Count: > 0 } conventions)
-            return Normal($"{conventions.Findings.Count} file-convention findings ("
-                + string.Join(", ", conventions.Findings.Select(f => $"{f.File}: {f.Title}").Take(3))
-                + (conventions.Findings.Count > 3 ? ", ..." : "") + "): the normal review",
-                new(false, [], [], "file conventions"));
+        // GitHub #142 and CARD-2280: a file-convention or regex finding is never explained by a simple-change rule.
+        if (DeterministicNormalReason(
+                ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewFileConventions.Step)),
+                ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewRegexChecks.Step))) is { } reason)
+            return Normal(reason.Summary, new(false, [], [], reason.Broken));
 
         var range = walk.WholeRange;
         var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, range, ct);
@@ -248,6 +247,24 @@ public static class ReviewIntakeSteps
             $"{summary} (policy: {source})" + string.Concat(v.Mismatches.Where(m => m.RequiresHuman).Select(m => $"\nA person must approve: {m.Reason}")),
             new SimpleChangeOutput(false, source, v.RuleIds, v.Files, v.Broken, v.Mismatches));
     }
+
+    /// <summary>
+    /// CARD-2280: conventions findings win and keep today's sentence. Regex-only findings name <c>regex checks</c>.
+    /// Neither returns null and simple-change continues.
+    /// </summary>
+    internal static (string Summary, string Broken)? DeterministicNormalReason(ReviewerOutput? conventions, ReviewerOutput? regex)
+    {
+        if (conventions is { Findings.Count: > 0 })
+            return (FindingSentence(conventions.Findings, "file-convention"), "file conventions");
+        if (regex is { Findings.Count: > 0 })
+            return (FindingSentence(regex.Findings, "regex"), "regex checks");
+        return null;
+    }
+
+    private static string FindingSentence(IReadOnlyList<AbfFinding> findings, string noun) =>
+        $"{findings.Count} {noun} findings ("
+        + string.Join(", ", findings.Select(f => $"{f.File}: {f.Title}").Take(3))
+        + (findings.Count > 3 ? ", ..." : "") + "): the normal review";
 
     public static string StillPresentName(string key) => $"still_present_{key.ToLowerInvariant()}";
 

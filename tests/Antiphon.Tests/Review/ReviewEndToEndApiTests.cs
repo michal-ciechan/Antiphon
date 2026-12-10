@@ -146,7 +146,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         run.GetProperty("botOnlyRounds").GetInt32().ShouldBe(1);
         Outcomes(run, 1).ShouldBe(
         [
-            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("conventions", "Succeeded", null), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
+            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("conventions", "Succeeded", null), ("regex-checks", "Succeeded", null), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
             ("context-plan", "Skipped", null), ("group", "Succeeded", null), ("packs", "Succeeded", null), ("review", "Succeeded", null), ("collate", "Succeeded", null),
             ("verify", "Succeeded", null), ("publish", "Succeeded", null), ("route", "Succeeded", "findings"), ("await-fixes", "Waiting", null),
         ]);
@@ -284,7 +284,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         pr.Status("antiphon/approval", updatedHead)!.State.ShouldBe(CodeHostStatusState.Success);
         Outcomes(run, 2).ShouldBe(
         [
-            ("intake", "Succeeded", null), ("delta", "Succeeded", "incremental"), ("fix-verify", "Succeeded", null), ("conventions", "Succeeded", null), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
+            ("intake", "Succeeded", null), ("delta", "Succeeded", "incremental"), ("fix-verify", "Succeeded", null), ("conventions", "Succeeded", null), ("regex-checks", "Succeeded", null), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
             ("context-plan", "Skipped", null), ("group", "Succeeded", null), ("packs", "Succeeded", null), ("review", "Succeeded", null), ("collate", "Succeeded", null),
             ("verify", "Succeeded", null), ("publish", "Succeeded", null), ("route", "Succeeded", "clean"),
             ("needs-human-approval", "Succeeded", "yes"), ("human-approve", "Succeeded", "approve"), ("merge-gate", "Succeeded", "approve"),
@@ -324,7 +324,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         run = await WaitForAsync(client, id, "Merged");
         Outcomes(run, 1).ShouldBe(
         [
-            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("conventions", "Succeeded", null), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
+            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("conventions", "Succeeded", null), ("regex-checks", "Succeeded", null), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
             ("context-plan", "Skipped", null), ("group", "Succeeded", null), ("packs", "Succeeded", null), ("review", "Succeeded", null), ("collate", "Succeeded", null),
             ("verify", "Succeeded", null), ("publish", "Succeeded", null), ("route", "Succeeded", "clean"),
             ("needs-human-approval", "Succeeded", "no"), ("bot-approve", "Succeeded", null), ("merge-gate", "Succeeded", "merge"),
