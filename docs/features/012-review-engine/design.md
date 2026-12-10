@@ -760,9 +760,20 @@ trace and the `{{reviewers.context}}` slot.
   answered call. Older executions without stored calls, or with calls left out at the cap, keep
   the line without the figure; the cost is inside the totals either way. The section slot shows no
   per-escalation cost. Exposing the same figures as data functions (#102)
-  and events (#106) is not built. Per-call request and response records are
-  built: `ReviewModelCallRecords` writes `call-{callId}-request` and
-  `call-{callId}-response` beside the `call-{callId}` record.
+  is not built: the template library has no function for cost, tokens,
+  call counts or escalations. Events (#106) are built. `review.node.started`,
+  `review.node.completed` and `review.node.failed` carry `provider`, `model`,
+  `inputTokens`, `outputTokens`, `costUsd` and `durationMs`, plus
+  `cache.savedUsd` when the model-call cache was in play. When that save
+  writes the node's output, `decisionAnswers` carries each answer's provider,
+  model and escalation history. Still absent from the event: `costBasis`
+  (actual and estimated stay one `costUsd`), the run's call count, model
+  list and by-stage or by-model breakdown, and the extra cost of escalated
+  calls. `decisionCalls` keep that per-call `costUsd` and `costBasis` on the
+  execution output. `review.model.call_captured` names the call and its
+  artifact links and carries no usage or cost. Per-call request and response
+  records are built: `ReviewModelCallRecords` writes `call-{callId}-request`
+  and `call-{callId}-response` beside the `call-{callId}` record.
 
 ### 4.10 Needs human approval
 
@@ -816,9 +827,11 @@ terms, for example "Simple production image bump of a risk category C applicatio
   approval review body. With none configured, the body is unchanged.
 - **Extension points not built yet.** A GitHub #103 extension or a catalog/CMDB/change-system
   resolver plugs in as another `IReviewFactsSource`; a ticket's risk class comes only from such a
-  source. The summary-template slot `{{approval.rationale}}` and the event field (GitHub #106) are
-  reserved and not wired. Publish runs before the approval question, so the summary has no
-  rationale to show yet. GitHub #114 added the usage slots but not this one.
+  source. The Publish summary-template slot `{{approval.rationale}}` is reserved and not wired.
+  Kafka events (#106) are built; `review.needs_human.decided` carries `needed`, and a workflow
+  decision also carries `nodeId`, `iteration`, `reasons` and `policySource`. The rendered
+  rationale is absent from that event. Publish runs before the approval question, so the summary
+  has no rationale to show yet. GitHub #114 added the usage slots but not this one.
 
 ### 4.11 Status checks
 

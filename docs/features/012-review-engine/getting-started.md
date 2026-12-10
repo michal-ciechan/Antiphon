@@ -2398,8 +2398,9 @@ with no value renders visibly as `{{name?}}`, and rendering never fails.
   needs a human.` is followed directly by the structured rationale (GitHub #198, below), or stands
   alone with `Approval:RationaleDetail` set to `minimal`.
 - `{{approval.rationale}}` places the rationale in an authored bot approval body: the bot-approve
-  node's `summaryTemplate` (GitHub #135, "Gate round summary and approval body"). The Kafka event
-  field (GitHub #106) isn't built.
+  node's `summaryTemplate` (GitHub #135, "Gate round summary and approval body"). Kafka events
+  (#106) are built. That rationale is absent from `review.needs_human.decided`, which carries
+  `needed`, and for a workflow decision also `nodeId`, `iteration`, `reasons` and `policySource`.
 - A template with an unclosed `{{`, a slot name other than letters, digits, `.`, `_` and `-`, an
   empty template, a path pattern without a capture, a change-ticket pattern that is not a valid
   regular expression, or a `RequireFacts` entry with no allowed value stops startup with its
