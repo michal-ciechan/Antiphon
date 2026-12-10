@@ -5,7 +5,7 @@ Task: Plan `1cf592ba`. Branch base: `4170e7165a64ec1c6509231a3ff36ecd42f94fd1`.
 Evidence: diagnosis `93029717` (Grok launches) and diagnosis `389765ed` (Claude launches, session `5b3bb90d-9451-4d6e-94f5-4a24374aa1c3`, ended 2026-12-10T11:50:13Z).
 Line numbers below are that base. Code re-reads the named methods if the line moves.
 
-Four slices, in incident order. Test-design is the next stage. This plan has no `## Verification design`.
+Four slices, in incident order. The closed verification roster is `## Verification design` below. It does not replace the decisions above.
 
 ## Decisions
 
@@ -149,10 +149,10 @@ Closed list. One row per slice. The red witness is committed first and fails the
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Server.Runners.Tests -> bin-c2400-s1/` | exit-watcher | `/*/*/RunnerTerminalSessionGenerationTests/C2400_Read_fault_does_not_complete_the_exit_watcher` | S1 | C2400_Read_fault_does_not_complete_the_exit_watcher, 0 failed | 1 | 3 | true |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2400-s2/` | recovery-dispose | `/*/*/DelegationDispatchRecoveryBoundaryTests/C2400_NotAnswerable_recovery_leaves_no_exit_watcher` | S2 | C2400_NotAnswerable_recovery_leaves_no_exit_watcher, 0 failed | 1 | 8 | true |
-| CP-3 | S3 | `tests/Antiphon.Tests -> bin-c2400-s3/` | recovery-cap | `/*/*/DelegationDispatchRecoveryBoundaryTests/(C2400_Recovery_handoff_backs_off_and_caps*)\|(C2400_Settled_subject_check_is_not_recovered*)` | S3 | both methods, 0 failed | 2 | 8 | true |
-| CP-4 | S4 | `tests/Antiphon.Tests -> bin-c2400-s4/` | grok-snapshot | `/*/*/RunnerGrokAdapterReadyTests/C2400_One_snapshot_fault_still_reaches_Ready` | S4 | C2400_One_snapshot_fault_still_reaches_Ready, 0 failed | 1 | 4 | true |
+| CP-1 | S1 | `tests/Antiphon.Server.Runners.Tests -> bin-c2400-s1/` | exit-watcher | `/*/*/RunnerTerminalSessionGenerationTests/C2400_Read_fault_does_not_complete_the_exit_watcher` | V-1, R-1, R-2, R-3 | C2400_Read_fault_does_not_complete_the_exit_watcher, 0 failed | 1 | 3 | true |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2400-s2/` | recovery-dispose | `/*/*/DelegationDispatchRecoveryBoundaryTests/C2400_NotAnswerable_recovery_leaves_no_exit_watcher` | V-2, R-4 | C2400_NotAnswerable_recovery_leaves_no_exit_watcher, 0 failed | 1 | 8 | true |
+| CP-3 | S3 | `tests/Antiphon.Tests -> bin-c2400-s3/` | recovery-cap | `/*/*/DelegationDispatchRecoveryBoundaryTests/(C2400_Recovery_handoff_backs_off_and_caps*)\|(C2400_Settled_subject_check_is_not_recovered*)` | V-3, V-4, R-5, R-6 | both methods, 0 failed | 2 | 8 | true |
+| CP-4 | S4 | `tests/Antiphon.Tests -> bin-c2400-s4/` | grok-snapshot | `/*/*/RunnerGrokAdapterReadyTests/C2400_One_snapshot_fault_still_reaches_Ready` | V-5, R-7, R-8 | C2400_One_snapshot_fault_still_reaches_Ready, 0 failed | 1 | 4 | true |
 
 CP-3 cannot reuse CP-2's build: `After` differs. The method-segment OR uses a trailing `*` on every operand. The two names do not suffix-match each other, and no current test method uses either prefix. No `[Arguments]` on these methods, so Min is the method count. CP-3's class timeout attribute is the existing 90 seconds; the new methods must finish under it by advancing a fake clock.
 
@@ -190,3 +190,172 @@ This plan does not change a migration, a public DTO, a route, an operation label
 Card platform is already Any. This plan does not pin a host and does not embed a fleet location. Checkpoint lane is the Linux runner mirror this task is assigned to.
 
 This plan does not add or change a session that waits for input. No new release rule.
+
+## Verification design
+
+Appended by TestDesign `a12ee8e2` on `feat/card-task-a12ee8e2`. The fix design above is unchanged. Diagnosis `389765ed` was read: Succeeded, session `5b3bb90d-9451-4d6e-94f5-4a24374aa1c3` ended 2026-12-10T11:50:13Z. It confirms the two Claude kills (`418f6b08` at 9 s, `c06cdde9` at 11 s) and the success-path adapter leak at `AgentSessionService.cs:1399`. It says slice 1 alone stops the false-Exited kills, and that a leaked watcher dies only when a later read fails. Slice 1 removes that death, so slice 1 without slice 2 leaves the leaked watcher polling. Ship S1+S2 as the first Code task. This TestDesign ran zero builds, zero tests, and zero positive controls. Head mode, `--expected-source-sha` the commit under test. Payloads below are unbound until Code writes the methods: binding required after Code.
+
+### Inspection
+
+- `WaitForExitAsync` (`RunnerTerminalSession.cs:463-512`) completes `Exited` from the bare `catch` at 493-497 on every exception, then polls with `Task.Delay(250, ct)` at 499-501. That delay ignores `_time`. `PollDelayAsync` (517-520) is the 50 ms snapshot poll and already takes the clock. `StopWatching` (461) is `_watcher.Cancel()` only. A second `Cancel()` returns; it does not throw (probed: `second-cancel=ok`). The plan's "second StopWatching throws" sentence is not what this runtime does. | V-1, R-1, R-2, R-3, G-1..G-4
+- `ClaudeStartupReadiness.cs:34-39` cancels the startup budget when `exited` completes. Line 108 then returns `Exited` only inside the `OperationCanceledException` catch when `exited.IsCompleted`. `Ready` at lines 5-9 still includes `NotAnswerable`. This card does not edit that file. | exclusion
+- `RecoverRunningDispatchBriefAsync` (`AgentSessionService.cs:1305-1435`) disposes in the catch at 1382-1393 and does not dispose after the success comment at 1399-1400. `ResumeInterruptedLaunchAsync` (1049-1071) calls this method for `Running` and returns. The Starting path (1074-1255) is D-10 and stays undisposed. `FakeAgentProtocolAdapter.DisposeAsync` sets `Disposed` and appends `"Dispose"` and does not throw on a second call. | V-2, R-4, G-5, G-6
+- `TryDeferRecoverableDispatchDebtAsync` (`AgentTaskDispatcher.cs:3052-3069`) calls `ResumeInterrupted` and `WaitForIdleAsync(TimeSpan.FromSeconds(30), ct)`. That overload uses `TimeProvider.System` (`AgentSessionLaunchQueue.cs:251-252`). `OpenSweep` does not register `AgentSessionService`, so the resume task faults at resolve and idle returns without the 30 s wait. `HoldDispatchBriefRecoveryAsync` (3183-3218) sets `Blocked` and `DispatchBriefRecoveryHeldReason`. `FailNeverStartedAsync` (2567-2578) selects only `Dispatched` rows older than `DeliveryFailTimeoutMinutes`. `UtcNow` is `_timeProvider` (10435). | V-3, R-5, G-7, G-9, G-10, G-14
+- `ResumeInterruptedLaunchesAsync` (`SessionReconciliationService.cs:413-422`) resumes every eligible row. `BuildService` (`SessionReconciliationServiceTests.cs:2431-2478`) constructs the service and does not take an admission. The policy fake is `SessionReconciliationPolicyTests.Store` (122). `ISessionReconciliationStore` has no cancel method. `IsSettled` (`AgentTaskService.cs:5003-5004`) is Succeeded, Failed, or Canceled. `StandingSpecialistSeats.Role` is `AgentTaskRole.Check`. `SeedCurrentAsync` sets `Role = Custom`. | V-4, R-6, G-8, G-15
+- `GrokReadyWait.WaitAsync` returns `SnapshotFailure` from the catch at `GrokStartupReadiness.cs:328-330` and from the already-faulted completed read at 308-309. `GrokReadyWaitOptions` (179-196) has no `OnSnapshotFault`. `RunnerGrokAdapter` line 61 constructs `RunnerTerminalSession(client)` and does not pass `_logger`. `WaitForStartupScreenAsync` (189-221) does not set a fault callback. `TestLogger.Log` (`RunnerGrokAdapterReadyTests.cs:1036-1038`) appends `exception?.Message`. `PollGateClock` (957-998) signals delays of 1 ms or 50 ms. | V-5, R-7, R-8, G-11..G-13
+- Changed tests and nearest fixtures read: `RunnerTerminalSessionGenerationTests` (`RecordingClient`, `Spec`, `GetCalls`); `Card1761RunnerReadPollTests` (`PollStepTimeProvider`, `StopWatching` at 263 and 412); `DelegationDispatchRecoveryBoundaryTests.RunningRecovery` (`OpenRecoveryAsync`, `WirePrompt`, `DiscoverAsync`, `C1150_Running_cut_is_discovered_and_delivered_once` lines 40, 75, 88-95); `AbsentLaunch.OpenSweep` and `CountingRunner.Lists`; `Watchdog.AgeDispatchAsync`; `RunnerGrokAdapterReadyTests.Timeout_captures_last_frame_and_io_failure_preserves_failure` (815-828) and `PollGateClock`. Class timeout on the recovery boundary is `[Timeout(90_000)]`. `LoadWallCap` is 30 s. | all new methods
+
+### Touch and avoid
+
+Touch only the ranges in the slice sections above. S1 also adds the optional third constructor parameter `ILogger? logger = null` after `TimeProvider`, stored and unused until the green commit, because the witness passes a logger and the current constructor is `(client, time)`.
+
+Avoid, and do not let a formatting edit land inside them:
+
+- `RunnerClaudeAdapter.cs`, including `new RunnerTerminalSession(client)` at 36 and `DisposeAsync` at 254-258 (CARD-2402).
+- `src/Antiphon.Server.Codex/RunnerCodexAdapter.cs` line 39, `RunnerRawAdapter.cs` line 20, `RunnerOpenCodeAdapter.cs` line 19.
+- `ClaudeStartupReadiness.cs`. `ResiliencePipelineCache.LimiterFor` (341-352), `AdmittedReadHandler`, and `Resilience:Http:MaxConcurrentAttempts` 32.
+- `PollDelayAsync` (517-520). `ResumeInterruptedLaunchAsync` (1049-1255) except the existing call into running recovery.
+- `FakeAgentProtocolAdapter.DisposeAsync`.
+- CARD-2145 S3 on `AgentTaskDispatcher.cs`: `withholdKill` 2873-2881 (the 2888 neighborhood), `DelayBeforeArm2ConditionalWriteAsync` 4396-4403, `TryFailArm2ConditionalAsync` 8501-8569.
+- CARD-2291 `PlaceOnStandingAgentAsync` 9387-9519.
+- `SessionMessageQueueService*.cs`, including 2817-2853 (CARD-2399).
+- `SpecialistAttemptOutcome.cs`, `SpecialistRequestHostedService`, `HoldDispatchBriefRecoveryAsync` (3183-3259) except as the existing method the cap calls, `DelegationSettings`, `SessionReconciliationSettings`, `GrokStartupFailure` (171-177).
+
+S3's dispatcher edit stays the handoff block at 3052-3069, plus one new private method immediately after 3076. `OpenSweep` and `BuildService` gain an optional admission argument that defaults to null. The red commit does not name `DispatchBriefRecoveryAdmission`. The fix commit passes one shared instance into those two helpers for the new methods only.
+
+### Delivery inventory
+
+No new session-input producer. S1 and S4 are in-process signals. S2's existing producer already types one brief. S3's new behavior is a decision not to hand off.
+
+S1. Producer: `WaitForExitAsync`. Destination: the `Exited` task the adapter already exposes. Persistence: none. Recovery: the next poll. Receipt: `session.Exited` completed or not, plus `GetCalls`. No `UserPrompt`. The kill downstream of line 108 is not a recipient this test hosts. Declared substitute: the in-process task. A queue insert is not the receipt.
+
+S2. Producer: `DiscoverAsync` → `ResumeInterrupted` → `RecoverRunningDispatchBriefAsync` → `EnsureDispatchBriefAsync` and `FlushIfIdleAsync`. Destination: the fake adapter's submit callback. Persistence: one `TranscriptEntries` row, `Kind = UserPrompt`. Recovery: the same discover on a still-Running session. Receipt: `PromptSubmissionMatch.IsCompleteIn(brief.Body, promptText)` is true, the text contains `DelegationReportFormatter.TaskMarker(taskId)`, and the count of `UserPrompt` rows is 1. `Disposed` is the leak witness, not the delivery receipt. No substitute.
+
+S3 cap. Producer: `FailNeverStartedAsync` and `ScanAsync`. Destination: the admission decision, then either `ResumeInterrupted` or `HoldDispatchBriefRecoveryAsync`. Persistence: the `AgentTasks` row. Recovery: a later sweep after `RecordDelivered` clears the key. Receipt for the cap: status `Blocked`, `FailureReason` equal to `DispatchBriefRecoveryHeldReason`, session `Running`, kill count 0, and zero `UserPrompt` rows. The plan's unattempted brief means do not write a prompt. Declared substitute for "no handoff delivered": that zero-prompt row plus `CountingRunner.Lists` increasing, because `OpenSweep` has no adapter and must not gain `AgentSessionService` (a real resume can sit on the 30 s system-clock idle). A queued-message insert is not the receipt.
+
+S3 check. Producer: both of those sweeps, through `SettledSubjectCheck.TryCancelAsync`. Destination: the Check task, its `SpecialistAttempt`, and, when that is the only open attempt, the `SpecialistRequest`. Persistence: those three rows. Recovery: none; a canceled Check is not resumed. Receipt: Check `Status = Canceled`, `CompletedAt` set, `FailureReason` contains `checked subject is already settled` and the subject status name, and is not `DispatchBriefRecoveryHeldReason`; attempt `Outcome = CallerCanceled` (17) and `CompletedAt` set; request `Status = Canceled` and `Outcome = CallerCanceled` when it was the only open attempt. `Attached` is false. Zero `UserPrompt` rows. Session stays `Running`. Kill count 0.
+
+S4. Producer: `GrokReadyWait.WaitAsync` through `RunnerGrokAdapter.WaitForStartupScreenAsync`. Destination: the `bool` and the adapter logger. Persistence: none. Recovery: the single in-budget retry. Receipt: `ready` true, and `TestLogger.Messages` contains the `IOException` message and does not contain the screen sentinel. No `UserPrompt`. Declared substitute: the in-process bool and the logger list. `OnFailure`'s outcome line is not the fault receipt.
+
+### Proves it works now
+
+Classification for CP-1 and CP-4: `Unit`, portable, no `Slow`, no database. Classification for CP-2 and CP-3: `Integration`, not `Slow`, real Postgres, the class's existing 90 s timeout. No `[Arguments]`. One TUnit result per method. No wall sleep of 250 ms, 60 s, or the 5 s Grok deadline. Clocks only. A 5 s `WaitAsync` is the hang cap already used by `An_exit_waiter_finishes_as_superseded_when_GET_names_another_generation` and by `PollInstalled`.
+
+V-1 | `RunnerTerminalSessionGenerationTests.C2400_Read_fault_does_not_complete_the_exit_watcher`. Recipe: `RecordingClient` whose `GetAsync` throws `new HttpRequestException("The read attempt limit was reached.")`, then later returns a scripted `SessionRunnerSessionDto`. Variant: the exception message does not contain `c2400-body-sentinel`. Case: one session, `StartAsync(Spec(...))`, injected clock, capturing `ILogger`. The red commit adds `ILogger? logger = null` as the third constructor parameter and does not change the catch. Oracle, and the first failing assertion on this base: `session.Exited.IsCompleted.ShouldBeFalse("readFault")`. Expected false. Actual true, because the catch at 493-497 completes the task before any delay. Reachability, green after the fix and not reached on this base: do not await a timer before that assertion. Use `Task.WhenAny(session.Exited, clock.FirstDelayRegistered)` with the 5 s hang cap. On this base `Exited` wins. After the fix the delay wins, `IsCompleted` is false, and the registered due times across five faults are 250 ms, 500 ms, 1 s, 2 s, then 4 s. `GetCalls` increases on each advance. The first log is Warning and contains `The read attempt limit was reached` and does not contain `c2400-body-sentinel`. A later fault in the same streak is Debug. A following `Get` that returns `Running` registers a 250 ms delay and leaves `Exited` incomplete. An `OperationCanceledException` thrown by `Get` while `ct.IsCancellationRequested` is false takes the same backoff and does not complete `Exited`. Layer: the watcher task.
+
+R-1 | `RunnerTerminalSessionGenerationTests.C2400_Read_fault_does_not_complete_the_exit_watcher`. Same method, after the fault streak, the next `Get` returns `Status == "Exited"` and `ExitCode` 7. Advance the 250 ms poll. Oracle: the `Exited` result is 7, message realExit. On this base this line is not reached. A mutant that ignores `Status == "Exited"` fails here.
+
+R-2 | `RunnerTerminalSessionGenerationTests.C2400_Read_fault_does_not_complete_the_exit_watcher`. Same method, a second session whose `Get` returns `Running` with a different `AcceptedStartedAt`. Oracle: `Exited` completes and the result is not 7, message generationCompletes. On this base the generation test's shape already completes; this copy is the checkpoint witness.
+
+R-3 | `RunnerTerminalSessionGenerationTests.C2400_Read_fault_does_not_complete_the_exit_watcher`. Same method, a third session whose `Get` returns `Running`. When the poll delay is registered, call `StopWatching`. Oracle: `Exited` completes, message stopWatchingCompletes. On this base the real `Task.Delay(250, ct)` also completes on cancel, so this assertion is green today and is ordered after `readFault`.
+
+V-2 | `DelegationDispatchRecoveryBoundaryTests.C2400_NotAnswerable_recovery_leaves_no_exit_watcher` on the `RunningRecovery` partial. Recipe: `SeedCurrentAsync` (already `Running`, `Role` Custom), `RecoveryRunner.AcceptedStartedAt = seeded.StartedAt`, `OpenRecoveryAsync`, `WirePrompt`, `SetTestAcceptedStartedAt`, `DiscoverAsync`. `ReadyResult` stays the fake default true, which is the service's view of `NotAnswerable`. Do not host `RunnerClaudeAdapter`. Case: one discover that delivers. Reachability, which passes on this base, comes first: one `UserPrompt`, `PromptSubmissionMatch.IsCompleteIn` true against the brief body, the marker present, `KillCount == 0` with message killCountStaysZero, `runner.Kills == 0`, session `Running`, task still `Dispatched`. Oracle, and the first failing assertion: `adapter.Disposed.ShouldBeTrue("recoverySuccessDisposes")`. Expected true. Actual false. Do not assert `Exited.IsCompleted` on the fake.
+
+R-4 | `DelegationDispatchRecoveryBoundaryTests.C2400_NotAnswerable_recovery_leaves_no_exit_watcher`. Same method, a second arrangement whose listed status is not `Running`, so recovery returns before `Create`. Oracle: the call does not throw and `adapter.Disposed` stays false. Ordered after `recoverySuccessDisposes`, so this base does not reach it. The `Disposed.ShouldBeFalse` lines at `RunningRecovery.cs` 40, 75, and 306 stay in their own methods and are not a checkpoint row.
+
+V-3 | `DelegationDispatchRecoveryBoundaryTests.C2400_Recovery_handoff_backs_off_and_caps`. Recipe: `SeedCurrentAsync`, `AgeDispatchAsync(..., 11)`, `CountingRunner` listing `Running` with the same generation and a null pending, no `UserPrompt` and no queued brief. Clock: `new FakeTimeProvider(DateTimeOffset.UtcNow)` passed to `OpenSweep`, matching `AgeDispatchAsync`'s wall clock. A year-2000 default clock never selects the row. Four `NeverStartedAsync` sweeps. Advance at least 61 s of that fake clock between the sweeps that are allowed to admit. Also one sweep 1 s after the first, with no further admit. The red commit calls `OpenSweep` with today's signature and does not name the gate. Oracle, and the first failing assertion on this base: after the fourth sweep, `task.Status.ShouldBe(AgentTaskStatus.Blocked)`, message fourthSweepBlocked. Expected `Blocked`. Actual `Dispatched`. Reachability that passes on this base, before that assertion: `NeverStartedAsync` returns 0, `runner.Lists` increased, `stopper.Killed` is empty, session stays `Running`, and after sweep 1 the status is still `Dispatched` (`customRoleStaysDispatched`). Green-commit lines, absent from the red commit because they name the new type: one shared `DispatchBriefRecoveryAdmission` on the sweep clock; admit count is 1 after the first sweep and still 1 after the +1 s sweep, message spacingStaysOne; admit count is 3 after three spaced sweeps and still 3 after the fourth; `FailureReason` is `DispatchBriefRecoveryHeldReason`. `RecordDelivered` is not observable on a `Blocked` row, because `FailNeverStartedAsync` selects only `Dispatched`. After the Blocked assertion, set that same task back to `Dispatched` with the same `DispatchedAt` and a null failure reason, sweep once, and the admit count stays 3. Then `RecordDelivered` for `(sessionId, taskId, dispatchedAt)`, sweep once, and the admit count is 4 while the status stays `Dispatched`. No 60 s wall sleep.
+
+V-4 | `DelegationDispatchRecoveryBoundaryTests.C2400_Settled_subject_check_is_not_recovered`. One method. Recipe, repeated for subject status Succeeded, then Failed, then Canceled: `SeedCurrentAsync`, set the seeded task's `Role` to `AgentTaskRole.Check`, `AgeDispatchAsync(..., 11)`, add a subject `AgentTask` in that status, a `SpecialistRequest` with `CheckedTaskId` the subject, `Purpose = Check`, `Status = Running`, `Outcome` null, and one `SpecialistAttempt` with `TaskId` the Check, `Outcome` null, `CompletedAt` null. Required non-null fields from the entities: request `AgentId`, `CheckNumber`, `StartedAt`, `DeadlineAt`, `Title`, `Facts`; attempt `CandidateId`, `PhysicalAgentId`, `Ordinal`, `SessionId`, `SessionStartedAt`, `Fingerprint`, `CapabilityFingerprint`, `StartedAt`, `DeadlineAt`, `CostUsd`. Drive `NeverStartedAsync` on `OpenSweep` first, then a fresh seed through `OpenRecoveryAsync` and `DiscoverAsync` (`ScanAsync`). Oracle, and the first failing assertion on this base: the watchdog Check `Status.ShouldBe(AgentTaskStatus.Canceled)`, message settledCheckCanceled. Expected `Canceled`. Actual `Dispatched`. The reconciler assertion is next and is not reached on this base: `adapter.Attached.ShouldBeFalse`. Today `DiscoverAsync` attaches. Also, on the green path: `FailureReason` contains `checked subject is already settled` and the subject status word; attempt `Outcome` is `CallerCanceled`; the single-attempt request becomes `Canceled` with that outcome; session `Running`; kill count 0; zero `UserPrompt` rows.
+
+R-5 | `DelegationDispatchRecoveryBoundaryTests.C2400_Recovery_handoff_backs_off_and_caps`. Inside V-3's method, on the shared gate. Before the fourth sweep, one `ScanAsync` from `BuildService` with that gate and the same clock, 1 s after an admit. Oracle: the task stays `Dispatched`, message reconcilerStaysDispatched, the admit count does not increase, and the reconciler does not call `HoldDispatchBriefRecoveryAsync`. After the watchdog has Blocked the row, another `ScanAsync` leaves `Blocked` and the held reason unchanged. These lines are in the fix commit. On this base the method fails at `Blocked` first.
+
+R-6 | `DelegationDispatchRecoveryBoundaryTests.C2400_Settled_subject_check_is_not_recovered`. Inside V-4's method, one extra Succeeded subject whose request has two open attempts. Oracle: the swept attempt is `CallerCanceled` and the request stays `Running` with `Outcome` null, message requestStaysRunning. Ordered after the single-attempt `Canceled` assertion.
+
+V-5 | `RunnerGrokAdapterReadyTests.C2400_One_snapshot_fault_still_reaches_Ready`. Recipe: `NewAdapter` with `settle: 0`, `max: 5000`, a `PollGateClock`, and `TestLogger`. The client throws `new IOException("c2400-snapshot-fault")` on the first `GetSnapshotAsync` and then returns `GrokStartupFixture.ReadyScreen()`. The screen contains `c2400-screen-sentinel` and the exception message does not. Case: `WhenAny(wait, clock.PollInstalled(1))` with the 5 s hang cap. On this base the wait completes false before a poll timer, because the catch at 328-330 returns immediately. Do not await `PollInstalled` first; that wait would time out and hide the assertion. Oracle, and the first failing assertion: `ready.ShouldBeTrue("oneSnapshotFault")`. Expected true. Actual false. Reachability after that, on the fixed code: the poll timer wins, `Advance` of that 50 ms delay runs, the Ready frame returns true, `logger` text contains `c2400-snapshot-fault` and does not contain `c2400-screen-sentinel`, message snapshotFaultLogged. The test does not set `OnSnapshotFault` itself. The adapter does, so dropping the adapter log fails the logger line while `ready` stays true.
+
+R-7 | `RunnerGrokAdapterReadyTests.C2400_One_snapshot_fault_still_reaches_Ready`. Same method, a second `WaitAsync` whose snapshot throws `IOException` twice and then returns the Ready frame. `Settle` zero, `MaxWait` 5 s, `PollInterval` 1 ms, the same clock pattern. Oracle: `ready` is false and the outcome is `GrokStartupReason.SnapshotFailure`, message snapshotFailureStays. On this base the first throw already returns that outcome, so the assertion passes and is ordered after `oneSnapshotFault`.
+
+R-8 | `RunnerGrokAdapterReadyTests.C2400_One_snapshot_fault_still_reaches_Ready`. Same method, a third `WaitAsync`. The first snapshot returns a non-ready frame. The clock then advances past `MaxWait` before the next read, and that read throws `IOException` once and would return Ready if retried. Oracle: `SnapshotFailure`, `ready` false, message deadlineExhausted. This is the deadline-exhausted arm, including the already-faulted completed read at 308-309. The fix commit also retargets `Timeout_captures_last_frame_and_io_failure_preserves_failure` (815-828) so every read throws and `failureClock` advances through the 5 s deadline. `snapshotFailureReady.ShouldBeFalse` and `logSecretSentinel` stay. That existing method is not a checkpoint row; R-8 in the new method is the ordinary witness.
+
+### Guards the regression
+
+- R-1: a real `Exited` status still completes the watcher with that exit code. | `C2400_Read_fault_does_not_complete_the_exit_watcher`
+- R-2: a generation change still completes the watcher. | same method
+- R-3: `StopWatching` still completes the watcher. | same method
+- R-4: a return before the adapter exists does not dispose and does not throw. | `C2400_NotAnswerable_recovery_leaves_no_exit_watcher`
+- R-5: the reconciler does not Block on backoff, and it leaves a watchdog hold alone. | `C2400_Recovery_handoff_backs_off_and_caps`
+- R-6: a second open attempt keeps the request `Running`. | `C2400_Settled_subject_check_is_not_recovered`
+- R-7: a second in-budget snapshot fault is still `SnapshotFailure`. | `C2400_One_snapshot_fault_still_reaches_Ready`
+- R-8: a fault after the deadline is exhausted is still `SnapshotFailure`. | same method
+
+### Guard inventory
+
+| Guard | Plan invariant | Control |
+|---|---|---|
+| G-1 | D-1. A failed read, including `HttpRequestException` and an `OperationCanceledException` whose token is not this watcher, does not complete `Exited`. | PC-1 |
+| G-2 | D-1. `Status == "Exited"` still completes the watcher with that exit code. | PC-2 |
+| G-3 | D-1. An accepted-generation change still completes the watcher. | PC-3 |
+| G-4 | D-1 and D-2. `StopWatching` still completes the watcher when the delay uses the injected clock. | PC-9 |
+| G-5 | D-4. The running-recovery success path disposes the adapter once, after ensure and flush. | PC-4 |
+| G-6 | D-4. That dispose does not kill. `KillCount` and `runner.Kills` stay 0. | PC-11 |
+| G-7 | D-6 and D-7. The fourth undelivered handoff does not resume. The watchdog holds `Blocked` with `DispatchBriefRecoveryHeldReason`. | PC-5 |
+| G-8 | D-8. A Check whose subject is settled is canceled `CallerCanceled` and is not attached. Both producers. | PC-6 |
+| G-9 | D-6. A second handoff inside 60 s is backoff, not a second admit. | PC-10 |
+| G-10 | D-7. The reconciler does not Block on backoff or on cap. | PC-12 |
+| G-11 | D-9. One in-budget snapshot fault still reaches Ready. The catch at 328-330 and the in-budget completed read at 308-309 share one retry flag. | PC-7 |
+| G-12 | D-9. That fault is logged with the exception, and the screen text is absent. | PC-8 |
+| G-13 | D-9. A second in-budget fault, and a fault once the deadline is exhausted, stay `SnapshotFailure`. | PC-13 |
+| G-14 | D-8. The cancel predicate is `Role == Check` only. A `Custom` recovery stays on the handoff path. | PC-14 |
+| G-15 | D-8. When another attempt on the request is still open, the request stays open. | PC-15 |
+
+15 guards, 15 controls, missing 0, no control mapped twice. The backoff schedule (250 ms, 500 ms, 1 s, 2 s, 4 s, and 250 ms after a good poll) is reachability inside V-1, not its own guard: a different delay does not restore the false `Exited` kill. The Warning log is the same. A second `StopWatching` is not a guard: `Cancel` is idempotent and the fake's second `DisposeAsync` stays `Disposed` true, so no assertion goes red. A null gate staying unconditional is not a control in this table: `OpenSweep` registers the gate only when the test passes one, which is what keeps the existing multi-sweep methods on today's resume. Justified zero additional controls.
+
+### Positive controls
+
+Post-land Mutation. Code runs V/R only. Review judges the pre-land tests. One method filter each. Break, red, restore, green. A zero-test result, a compile error, or a fixture error is not red. The Break cell is the mutation and is not a promise. The Filter cell is one literal method. The Red cell is the Shouldly message on the assertion that goes red; use that exact message in the method. Every other assertion in that method also takes its own message, so a later target has no unlabeled predecessor. These messages are unbound until Code writes the methods: binding required after Code. The mutation pack above is the sketch. This table is the closed map.
+
+| PC | Break | Filter | Red |
+|---|---|---|---|
+| PC-1 | break G-1 by restoring the bare catch that completes Exited with -1 | `/*/*/RunnerTerminalSessionGenerationTests/C2400_Read_fault_does_not_complete_the_exit_watcher` | `readFault` |
+| PC-2 | break G-2 by ignoring Status == Exited and continuing the poll | `/*/*/RunnerTerminalSessionGenerationTests/C2400_Read_fault_does_not_complete_the_exit_watcher` | `realExit` |
+| PC-3 | break G-3 by deleting the generation-mismatch returns at 470-476 and 480-486 | `/*/*/RunnerTerminalSessionGenerationTests/C2400_Read_fault_does_not_complete_the_exit_watcher` | `generationCompletes` |
+| PC-4 | break G-5 by skipping the success-path dispose | `/*/*/DelegationDispatchRecoveryBoundaryTests/C2400_NotAnswerable_recovery_leaves_no_exit_watcher` | `recoverySuccessDisposes` |
+| PC-5 | break G-7 by making Decide always return Admit | `/*/*/DelegationDispatchRecoveryBoundaryTests/C2400_Recovery_handoff_backs_off_and_caps` | `fourthSweepBlocked` |
+| PC-6 | break G-8 by making SettledSubjectCheck.TryCancelAsync return false before any write | `/*/*/DelegationDispatchRecoveryBoundaryTests/C2400_Settled_subject_check_is_not_recovered` | `settledCheckCanceled` |
+| PC-7 | break G-11 by returning SnapshotFailure on the first fault at both sites | `/*/*/RunnerGrokAdapterReadyTests/C2400_One_snapshot_fault_still_reaches_Ready` | `oneSnapshotFault` |
+| PC-8 | break G-12 by leaving OnSnapshotFault unset in WaitForStartupScreenAsync. oneSnapshotFault stays true | `/*/*/RunnerGrokAdapterReadyTests/C2400_One_snapshot_fault_still_reaches_Ready` | `snapshotFaultLogged` |
+| PC-9 | break G-4 by treating OperationCanceledException as backoff even when the watcher token is cancelled, and by not completing after the delay is cancelled | `/*/*/RunnerTerminalSessionGenerationTests/C2400_Read_fault_does_not_complete_the_exit_watcher` | `stopWatchingCompletes` |
+| PC-10 | break G-9 by setting MinimumSpacing to TimeSpan.Zero | `/*/*/DelegationDispatchRecoveryBoundaryTests/C2400_Recovery_handoff_backs_off_and_caps` | `spacingStaysOne` |
+| PC-11 | break G-6 by calling the runner KillAsync on the success path before dispose. The dispose assertion can still pass | `/*/*/DelegationDispatchRecoveryBoundaryTests/C2400_NotAnswerable_recovery_leaves_no_exit_watcher` | `killCountStaysZero` |
+| PC-12 | break G-10 by calling HoldDispatchBriefRecoveryAsync from the reconciler on backoff | `/*/*/DelegationDispatchRecoveryBoundaryTests/C2400_Recovery_handoff_backs_off_and_caps` | `reconcilerStaysDispatched` |
+| PC-13 | break G-13 by retrying every snapshot fault, including a second fault and a fault past the deadline | `/*/*/RunnerGrokAdapterReadyTests/C2400_One_snapshot_fault_still_reaches_Ready` | `snapshotFailureStays` |
+| PC-14 | break G-14 by removing the Role == Check condition so every Dispatched task is canceled | `/*/*/DelegationDispatchRecoveryBoundaryTests/C2400_Recovery_handoff_backs_off_and_caps` | `customRoleStaysDispatched` |
+| PC-15 | break G-15 by completing the request even when another attempt is open | `/*/*/DelegationDispatchRecoveryBoundaryTests/C2400_Settled_subject_check_is_not_recovered` | `requestStaysRunning` |
+
+### Out of scope
+
+- The 32-permit limiter, `QueueLimit` 0, and any change to `Resilience:Http:MaxConcurrentAttempts`.
+- CARD-2402's Claude adapter and dialog guard. CARD-2399's queue supersession. CARD-2145 S3 and CARD-2291 ranges named above.
+- D-10's Starting-resume adapter, and the existing `Disposed.ShouldBeFalse` assertions.
+- Cancelling live Check `7108a644`. No server or runner restart.
+- `AgentTaskDeliveryWatchdogTests` (Slow) and a whole-assembly `Antiphon.Tests` run.
+- Registering the gate inside every `OpenSweep` call.
+
+### Existing tests affected
+
+`RunnerTerminalSessionGenerationTests` (new method), `DelegationDispatchRecoveryBoundaryTests` (two new methods), `RunnerGrokAdapterReadyTests` (new method, and the fix commit retargets the snapshot-failure block inside `Timeout_captures_last_frame_and_io_failure_preserves_failure`). `SessionReconciliationPolicyTests.Store` gains a method that returns false when the store interface grows; that is a compile fix, not a checkpoint row. No migration, public DTO, route, operation label, remote script, or statement budget. CARD-1782: none.
+
+### Checkpoints
+
+The importer reads the first `### Checkpoints` table in this file. This copy matches it. One row per slice. `Serial` true. Min is the method count. No unlisted build. A checkpoint row takes its own slot. Any other build or test driver is `scripts/antiphon build-slot --label <what> -- <command>`.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
+|---|---|---|---|---|---|---|---:|---:|---|
+| CP-1 | S1 | `tests/Antiphon.Server.Runners.Tests -> bin-c2400-s1/` | exit-watcher | `/*/*/RunnerTerminalSessionGenerationTests/C2400_Read_fault_does_not_complete_the_exit_watcher` | V-1, R-1, R-2, R-3 | C2400_Read_fault_does_not_complete_the_exit_watcher, 0 failed | 1 | 3 | true |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2400-s2/` | recovery-dispose | `/*/*/DelegationDispatchRecoveryBoundaryTests/C2400_NotAnswerable_recovery_leaves_no_exit_watcher` | V-2, R-4 | C2400_NotAnswerable_recovery_leaves_no_exit_watcher, 0 failed | 1 | 8 | true |
+| CP-3 | S3 | `tests/Antiphon.Tests -> bin-c2400-s3/` | recovery-cap | `/*/*/DelegationDispatchRecoveryBoundaryTests/(C2400_Recovery_handoff_backs_off_and_caps*)\|(C2400_Settled_subject_check_is_not_recovered*)` | V-3, V-4, R-5, R-6 | both methods, 0 failed | 2 | 8 | true |
+| CP-4 | S4 | `tests/Antiphon.Tests -> bin-c2400-s4/` | grok-snapshot | `/*/*/RunnerGrokAdapterReadyTests/C2400_One_snapshot_fault_still_reaches_Ready` | V-5, R-7, R-8 | C2400_One_snapshot_fault_still_reaches_Ready, 0 failed | 1 | 4 | true |
+
+Derived row kills, not a budget to raise here: CP-1 15 minutes, CP-2 24, CP-3 24, CP-4 15 (`max(15, 3 * EstimatedMinutes)`). The red commit's expected failure is the single assertion named for that row. Exit 1 with that assertion is the red witness. A zero-test TRX is not. The green Expect column is 0 failed. CP-2 cannot reuse CP-1's build. CP-3 cannot reuse CP-2's build. No `totalTimeoutMinutes` and no `totalTimeoutOverrideReason`. A whole-table run derives `max(30, 2 * 23 + 10)` = 56 minutes.
+
+Run a committed slice with `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-10-card-2400-exit-watcher-brief-recovery-plan.md --expected-source-sha <full HEAD> --rows CP-n`. The first Code task runs CP-1 and CP-2. The second runs CP-3 and CP-4.
+
+### Cost
+
+- Ordinary V/R floor (Code) = 3 + 8 + 8 + 4 = 23 minutes. Provisional. This task did not measure a p95. The first green receipt per row replaces it.
+- PC floor (Mutation) = 15 controls × 2 minutes = 30 minutes, after one build of `tests/Antiphon.Server.Runners.Tests` for PC-1, PC-2, PC-3, and PC-9, and one build of `tests/Antiphon.Tests` for the other eleven. Not measured. Not run here.
+- Total = 23 + 30 = 53 minutes of V/R plus PC red/restore/green, plus those two builds inside the per-control allowance. The four-row table's derived total is 56 minutes. Do not set a lower `--total-timeout`.
+- Savings: CP-1 is a separate project build, so the three `Antiphon.Tests` rows do not rebuild the runner tests. Each slice is one row. No assembly run and no `Antiphon.Agents.Pty.Tests` beside CP-4.
+- R10. CP-1 starts zero child processes and does not start Postgres. The runners assembly hook does not boot `TestDbFixture`. CP-4 starts zero child processes. Its method must not call `TestDbFixture`, so the assembly hook leaves the container cold. CP-2 starts one shared Postgres container for the process and one SQL database clone, not one container per test. CP-3 starts that same one container. The cap method uses one clone. The check method uses six clones (three subject statuses, watchdog and reconciler). Clones are SQL on the existing container, not new docker processes. Zero git, dotnet, or shell starts inside the new methods. The fake clock replaces the 60 s spacing and the snapshot deadline. No seam sends this back to Plan: the exit-watcher clock is the change D-2 already specifies, and the cap test relies on `OpenSweep` faulting the resume instead of waiting out `WaitForIdleAsync`.
+
+Handoff: guards=15, mapped=15, missing=0, duplicate PC maps=0; all PCs run post-land; ordinary 23 min, PC 30 min, table total 56 min.
