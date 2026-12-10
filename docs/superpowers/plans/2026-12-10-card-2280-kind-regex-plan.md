@@ -159,9 +159,9 @@ S2. Replace the stub. Parser and compile (D-2, D-3). `AddedLines` and `Evaluate`
 
 ## Checkpoints
 
-Code runs CP-1 on the S1 commit and CP-2 on the S2 commit, each through the checkpoint tool in this worktree with `--expected-source-sha` set to that commit. Lane is Unit. One isolated build and one filter per row. Test-design confirms this table. This dispatch does not fold test-design.
+Code runs CP-1 on the S1 commit and CP-2 on the S2 commit, each through the checkpoint tool in this worktree with `--expected-source-sha` set to that commit. Lane is Unit. One isolated build and one filter per row. The imported table is the single `### Checkpoints` under Verification design. The rows below are the proposed roster that table adopts.
 
-### Checkpoints
+### Proposed checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
@@ -229,3 +229,158 @@ A pattern that needs a backreference or a lookahead is refused at catalogue load
 `ReviewDiffAnchors` still strips CR when it locates an anchor. The finding's anchor is the trimmed line text, and collate locates by line number first (`ReviewReviewSteps.cs:616`), so the posted line stays the matching added line.
 
 Skipping `conventions` in an overlay now lands on `regex-checks`, not on `simple-change`. The three tests named above are the pins. An overlay that skipped `conventions` in order to skip every deterministic text check must also skip `regex-checks`.
+
+## Verification design
+
+Appended to the plan above. The fix slices and the 18 `[Test]` methods stay as S1 and S2 wrote them. Safety oracles the slice names inside `Evaluate`, the parser, the catalogue reparse, or `CheckAsync` are further arrangements in those methods, so the executed count stays 18 and CP-2 Min stays 97. Every new method is `[Category("Unit")]`. None is Slow and none is Integration. Every positive-control payload is unbound until Code lands the production text: binding required after Code. Classification until then is `higher-tier-required` / `binding-missing`. No control has run. Code runs V/R. Review judges the recipes before land. SourceLanding Mutation runs every variant after land, one variant at a time, method-scoped.
+
+### Inspection
+
+- Plan decisions D-1 through D-7, the 18 methods, and the proposed checkpoint rows. Boundaries map to V-1 through V-14 and R-1 through R-7.
+- `ReviewCheck` positional constructor (`ReviewCheck.cs:24-37`) stays source-compatible. `Kind`, `Pattern`, and `CompiledPattern` are the init-only fields this design asserts. `ReviewCheckParser.Parse` (`ReviewCheckParser.cs:26-144`) and `PromptHash` (`:225-231`) are the parse boundary for V-5 through V-9 and R-4.
+- `ReviewCheckCatalogue.Add` (`ReviewCheckCatalogue.cs:454-459`) omits a null `Check` and stores the errors. `LoadLocal` is the catalogue-load boundary for V-7. `CheckPromptPatcher.ApplyLayer` (`:261-270`) is the reparse boundary for V-6: today's `with` copies `Sections` and `PromptHash` only.
+- `ReviewWalk.DiffAsync` (`ReviewWalk.cs:805-817`) returns null for `CodeHostFailureKind.TooLarge` and lets every other `CodeHostException` propagate. That split is V-13 and V-14.
+- `ReviewIntakeSteps.SimpleChangeAsync` (`ReviewIntakeSteps.cs:204-210`) is the conventions return V-11 replaces with `DeterministicNormalReason`. `ReviewReviewSteps` verify (`:868-875`) and semantic fold (`:769-770`) are V-12. `ReviewSelectionSteps.SelectChecksAsync` (`:132-149`) is the loop `EvaluatedInCode` enters.
+- Nearest fixtures: `ReviewCheckParserTests` (the CHK-0142 text and `The_prompt_hash_covers_model_sections_only`), `ReviewPromptPatchTests.Check_patches_apply_by_section_anchor_in_layer_order_and_a_template_copy_replaces_what_is_below_it` (bundle `LoadAsync`), `ReviewFileConventionsTests.CheckAsync` (scripted walk), `ReviewEndToEndFakes.ScriptedCodeHost.DiffFailure`.
+- `ReviewDiffAnchors.Lines` (`ReviewDiffAnchors.cs:157`) replaces `\r\n` with `\n`. The matcher does not call it. That exclusion is R-2 and R-3.
+
+### Delivery inventory
+
+None. The step runs inside the existing walk and returns `NodeResult`. There is no new queue, producer, persistence boundary, or recovery path, and no session input. A `UserPrompt` transcript does not apply. `NodeResult.Ok` plus `ReviewWalk.Warnings` is the in-process receipt for a missing diff.
+
+### Red witness
+
+Confirmed. On the S1 commit, `ReviewRegexChecks.Evaluate` returns a `ReviewerOutput` with an empty finding list. The first assertion in `cr_at_end_of_an_added_line_is_one_finding_on_that_line` is `output.Findings.ShouldHaveSingleItem()`. Shouldly fails that empty collection. The diff is an ordinary C# string, so `\r` is a CR. `File`, `Line`, `Check`, and `Severity` are asserted only after `ShouldHaveSingleItem`, and the empty stub does not reach them. A green CP-1 on the S1 commit is a stub. CP-1 runs only on that commit. CP-2, on the S2 commit, is the green run of the same method.
+
+### Recipe
+
+Pure arrangements call `Evaluate` or `ReviewCheckParser.Parse` with hand-written strings. Zero child processes. The reparse arrangement follows `ReviewPromptPatchTests`: `ScriptedCodeHost`, two bundles, `LoadAsync`, an `@append` of the `@humans` section so the pattern bytes in the file stay `\r$`. The node arrangements follow `ReviewFileConventionsTests.CheckAsync`: `ScriptedCodeHost`, `CanReadFiles` false, `ReviewCheckCatalogue` registered, `IncludeSeeds` false, empty instance path, no config-bundle stamp. `DiffFailure` throws. `ChecksAsync` must return before `DiffAsync`. A missing catalogue service is a fixture failure, not the red.
+
+Variants are one case each unless a row below names v1, v2, or v3. The oracle is the assertion named on that row. Reachability: earlier assertions in the same method stay green, so the named assertion is the one Mutation records. Classification of every new method is Unit.
+
+### Proves it works now
+
+| ID | Behaviour | Layer and method | Expected |
+|---|---|---|---|
+| V-1 | CR at the end of the first added line | `Evaluate` / `cr_at_end_of_an_added_line_is_one_finding_on_that_line` | One finding. `File` `src/values.yaml`, `Line` 2, `Check` `no-cr`, `Severity` `minor`, `Confidence` 1. |
+| V-2 | File CR with CRLF separators | `Evaluate` / `file_cr_still_matches_when_the_diff_separators_are_crlf` | One finding. |
+| V-3 | Two matching added lines in one file | `Evaluate` / `first_matching_added_line_is_the_anchor_and_the_body_counts_the_rest` | One finding. `Line` is the first match. Body contains `2 added lines`. |
+| V-4 | Glob and symbol scope | `glob_limits_which_files_are_scanned`, `symbol_trigger_matches_only_the_file_whose_added_lines_contain_it` | The yaml hunk, or the file whose added lines contain `image:`, has one finding. The other file has none. |
+| V-5 | Parse, compile, hash | `kind_regex_stores_the_pattern` | `Kind` is `regex`, `Pattern` is `\r$`, `CompiledPattern` matches `x\r`, options include `NonBacktracking`, `MatchTimeout` is 100ms. Editing the pattern changes `PromptHash`. Editing `@humans` does not. No warning about a missing `@model` section. |
+| V-6 | Reparse keeps the regex fields | Same method, `LoadAsync` after an `@humans` append | `Kind`, `Pattern`, and `CompiledPattern` still match V-5. `CompiledPattern.IsMatch("x\r")` is true. |
+| V-7 | Invalid pattern fails closed | `invalid_pattern_is_refused_at_parse`, then `LoadLocal` on a temp instance file | `Check` is null. The error contains the source path and `not usable`. The catalogue check list has no `no-cr`. `Problems` contains that source path. |
+| V-8 | Pattern cap | `pattern_over_1024_characters_is_refused` | 1025 `a` characters: `Check` is null. The error contains `1024`. |
+| V-9 | Tag-only scope | `tag_only_triggers_are_refused` | `triggers: { tags: [security] }` with `kind: regex`: `Check` is null. The error contains `cannot be scoped by tags alone`. |
+| V-10 | Line, file, and per-file caps | `line_over_8192_characters_is_not_matched`, three arrangements | 8193 `a` plus a CR: zero findings, summary contains `8192`. File 301 is the only match: zero findings, summary contains `300`. Added line 2001 is the only match: zero findings, summary contains `2000`. |
+| V-11 | A hit forces the normal path | `DeterministicNormalReason` / `deterministic_findings_take_the_normal_path` | Regex-only contains `regex checks`. Conventions-only keeps today's file-convention sentence and `file conventions`. Both return the conventions sentence. Neither returns null. |
+| V-12 | Verifier skip and in-code selection | `regex_group_skips_the_verifier_and_is_not_a_model_candidate` | `IsDeterministicGroup("regex-checks")` and `IsDeterministicGroup("file-conventions")` are true. `IsDeterministicGroup("reviewer")` is false. `EvaluatedInCode` is true for a regex check and false for a model check. |
+| V-13 | `DiffAsync` throws | Same method, `CheckAsync` | `DiffFailure` throws `CodeHostException` `Unavailable` with message `regex-diff-unavailable`. `Kind` is `Succeeded`, `Outcome` is null, findings are empty, and `Warnings` contains `regex-diff-unavailable`. |
+| V-14 | Host will not render the diff | Same method, `CheckAsync` | `DiffFailure` throws `TooLarge`. `DiffAsync` returns null. `Kind` is `Succeeded`, `Outcome` is null, findings are empty, and the summary contains `too large`. |
+
+V-5 also runs `Evaluate` on pattern `(a+)+b` and one added line of 32 `a` characters. The call returns and the finding list is empty. That pattern is the catastrophic-backtracking shape. The oracle is the return and the options flag, not a measured duration.
+
+### Guards the regression
+
+| ID | Regression | Decisive assertion |
+|---|---|---|
+| R-1 | LF content is not a finding | `lf_added_line_is_not_a_finding`: findings empty. |
+| R-2 | A context line and a removed line are not scanned | `removed_and_context_lines_are_not_scanned`: findings empty. |
+| R-3 | CRLF separators are not a file CR | `crlf_separators_do_not_count_as_a_file_cr`: findings empty. |
+| R-4 | An absent `kind` stays a model check | `absent_kind_stays_a_model_check`: `Kind` is `model`, `Pattern` is null, errors empty, and `PromptHash` equals `ReviewCheckParser.PromptHash` of the `@model` sections. |
+| R-5 | Shadow is not evaluated | `shadow_status_is_not_evaluated`: findings empty. |
+| R-6 | `kind: regex` together with `model`, and `pattern` on a model check, are parse errors | `model_with_kind_regex_is_refused`: both `Check` results are null. |
+| R-7 | The embedded graph and the worked example gain `regex-checks` between `conventions` and `simple-change` | Existing assertions in `ReviewWorkflowValidatorTests`, `ReviewFileConventionsTests`, `ReviewLayerBundleTests`, and `ReviewWorkflowOverlayTests` listed under Existing tests affected. |
+
+### Guard inventory
+
+| Guard | Invariant | Control |
+|---|---|---|
+| G-1 | D-3. An invalid pattern is omitted at parse and at catalogue load. The error contains the source path and `not usable`. | PC-1 |
+| G-2 | D-2. The anchored reparse copies `Kind`, `Pattern`, and `CompiledPattern`. | PC-2 |
+| G-3 | D-3. The compiled pattern uses `NonBacktracking`. The `(a+)+b` case in V-5 returns inside the call. A separate wall-clock assertion is omitted: a swallowed `RegexMatchTimeoutException` has the same empty result, and a duration bound follows host speed. | PC-3 |
+| G-4 | D-3. `MatchTimeout` is 100ms. | PC-4 |
+| G-5 | D-2. A pattern over 1024 characters is refused and the error names 1024. | PC-5 |
+| G-6 | D-4. An added line over 8192 characters is not matched, and the summary names 8192. | PC-6 |
+| G-7 | D-4. At most 300 files are matched, and the summary names 300. | PC-7 |
+| G-8 | D-4. At most 2000 added lines per file are matched, and the summary names 2000. | PC-8 |
+| G-9 | D-6. Tag-only triggers fail parse. | PC-9 |
+| G-10 | D-4. One finding per active check per file, on the first matching added line. | PC-10 |
+| G-11 | D-5. A regex finding forces the normal path. Conventions findings win. | PC-11 |
+| G-12 | D-5. `IsDeterministicGroup` treats `regex-checks` as deterministic, for verify and for the semantic-fold exclusion. | PC-12 |
+| G-13 | D-4. A `CodeHostException` from `DiffAsync` yields `Succeeded`, a null outcome, empty findings, and a warning. | PC-13 |
+| G-14 | D-4. A null diff yields `Succeeded`, a null outcome, empty findings, and a summary that contains `too large`. | PC-14 |
+| G-15 | D-4. The matcher does not strip a trailing CR before `IsMatch`. | PC-15 |
+| G-16 | D-4. A context line is not an added line. | PC-16 |
+| G-17 | D-5. `EvaluatedInCode` is true for `kind: regex`, so select does not ask a model. | PC-17 |
+
+17 guards, 17 controls, none missing, no control mapped to two guards. PC-1 has two variants and PC-2 has three. The other controls have one variant. 20 variants.
+
+### Positive controls
+
+Filter for every variant: `/*/*/ReviewRegexCheckTests/<method>`. Baseline and restored: exit 0, executed 1, passed 1, failed 0, skipped 0. Mutant: exit 1, executed 1, passed 0, failed 1, skipped 0, and the failed assertion is the one named here. A compile error, an earlier throw, or a second failed assertion is not a red result. Restore the source before the next variant. Fresh build each phase. Zero child processes.
+
+| PC | Variant | Case | Compiling defect and reachability | Oracle |
+|---|---|---|---|---|
+| PC-1 | v1 | `invalid_pattern_is_refused_at_parse` | Return the check without compiling `(a)\1`. | `Check.ShouldBeNull()` receives a check. |
+| PC-1 | v2 | same | Keep `Check` null and drop the source path from the error text. The catalogue arrangement still sees that error. | The error assertion that requires the source path fails. |
+| PC-2 | v1 | `kind_regex_stores_the_pattern` | In the reparse `with`, omit `Kind`. Pattern and `CompiledPattern` stay copied. The parse assertions still pass. | `Kind` is `regex` fails. |
+| PC-2 | v2 | same | Copy `Kind`, omit `Pattern`. | `Pattern` is `\r$` fails. |
+| PC-2 | v3 | same | Copy `Kind` and `Pattern`, set `CompiledPattern` null. | `CompiledPattern.ShouldNotBeNull()` fails. |
+| PC-3 | v1 | same | Construct the regex without `RegexOptions.NonBacktracking`. Assert the flag before the catastrophic call. | `HasFlag(RegexOptions.NonBacktracking)` fails. |
+| PC-4 | v1 | same | Pass `Regex.InfiniteMatchTimeout`. The flag assertion still passes. | `MatchTimeout.ShouldBe(TimeSpan.FromMilliseconds(100))` fails. |
+| PC-5 | v1 | `pattern_over_1024_characters_is_refused` | Accept 1025 characters. | `Check.ShouldBeNull()` receives a check. |
+| PC-6 | v1 | `line_over_8192_characters_is_not_matched` | Match an added line longer than 8192. The 300-file and 2000-line arrangements use short lines, so they still pass. | The 8192 arrangement's empty-findings assertion receives one finding. |
+| PC-7 | v1 | same | Raise the file cap from 300 to 301. | The file-301 arrangement's empty-findings assertion receives one finding. |
+| PC-8 | v1 | same | Raise the per-file cap from 2000 to 2001. | The line-2001 arrangement's empty-findings assertion receives one finding. |
+| PC-9 | v1 | `tag_only_triggers_are_refused` | Accept tag-only triggers. | `Check.ShouldBeNull()` receives a check. |
+| PC-10 | v1 | `first_matching_added_line_is_the_anchor_and_the_body_counts_the_rest` | Emit one finding per matching added line. | `ShouldHaveSingleItem()` receives 2. |
+| PC-11 | v1 | `deterministic_findings_take_the_normal_path` | Ignore the regex output. The conventions-only assertion still passes when it runs first. | The regex-only assertion that requires `regex checks` fails. |
+| PC-12 | v1 | `regex_group_skips_the_verifier_and_is_not_a_model_candidate` | `IsDeterministicGroup` returns false for `regex-checks`. `file-conventions` stays true. Both verify and the semantic-fold exclusion call this helper; binding required after Code confirms those two call sites. | `IsDeterministicGroup("regex-checks").ShouldBeTrue()` fails. |
+| PC-13 | v1 | same | On `CodeHostException`, `return NodeResult.Fail`. The `TooLarge` arrangement still returns success. | `Kind.ShouldBe(Succeeded)` on the Unavailable arrangement fails. |
+| PC-14 | v1 | same | On a null diff, `return NodeResult.Fail`. The Unavailable arrangement still returns success. | `Kind.ShouldBe(Succeeded)` on the TooLarge arrangement fails. |
+| PC-15 | v1 | `cr_at_end_of_an_added_line_is_one_finding_on_that_line` | Strip a trailing `\r` before `IsMatch`. | `ShouldHaveSingleItem()` receives an empty list. |
+| PC-16 | v1 | `removed_and_context_lines_are_not_scanned` | Treat a leading space as an added line. | The empty-findings assertion receives one finding. |
+| PC-17 | v1 | `regex_group_skips_the_verifier_and_is_not_a_model_candidate` | `EvaluatedInCode` returns false for a regex check. The group assertions still pass. | `EvaluatedInCode` true for the regex check fails. |
+
+### Out of scope
+
+`NeedsHumanApproval` loading `requiresHuman` from a regex finding is D-5 and has no Unit method in the closed roster. The only existing caller witness is `ReviewEndToEndApiTests`, which stays Integration and is not a checkpoint row. This design does not add a 19th `[Test]`.
+
+Real GitHub, a posted review comment, shadow measurement, and a backtracking fallback are out of scope. `ReviewDiffAnchors` still strips CR when it locates an anchor; collate locates by line first. An overlay that skips `conventions` and also wants to skip this check must skip `regex-checks` itself.
+
+CARD-2185 (`docs/superpowers/plans/2026-12-10-card-2185-shipped-range-selection-plan.md` at `7936cd4aaa4172958372ad977a474c0c8265a42c` on `origin/feat/card-task-47f71c95`) also edits `SimpleChangeAsync` and `SelectChecksAsync`. Code for CARD-2280 goes first. This card replaces the conventions return at `ReviewIntakeSteps.cs:204-210` with `DeterministicNormalReason`, and it inserts `EvaluatedInCode` at the top of the `SelectChecksAsync` loop. It does not edit `FilesForSelection`, `NormalReason`, `TemplateBumpsAsync`, or the rule-verdict return. CARD-2185 inserts the shipped gate after that verdict and builds the file union before the loop.
+
+### Existing tests affected
+
+No migration, public DTO, route, operation label, remote script, or statement budget. CARD-1782 has nothing to add for those kinds.
+
+Inside CP-2: `ReviewRegexCheckTests` (18 new), `ReviewFileConventionsTests` (40), `ReviewWorkflowValidatorTests` (19, both files), `ReviewWorkflowOverlayTests` (14), `ReviewLayerBundleTests` (6). None of those classes has `[Arguments]`. The class-prefix filter matches no second test class.
+
+`ReviewEndToEndApiTests` is `[Category("Integration")]` and uses the shared Postgres factory. It is not a checkpoint row. S2 inserts `("regex-checks", "Succeeded", null)` immediately after each `("conventions", "Succeeded", null)` in:
+
+- `tests/Antiphon.Tests/Review/ReviewEndToEndApiTests.cs:149`
+- `tests/Antiphon.Tests/Review/ReviewEndToEndApiTests.cs:287`
+- `tests/Antiphon.Tests/Review/ReviewEndToEndApiTests.cs:327`
+- `tests/Antiphon.Tests/Review/ReviewEndToEndApiTests.SimpleChange.cs:52`
+- `tests/Antiphon.Tests/Review/ReviewEndToEndApiTests.SimpleChange.cs:109`
+
+`ReviewCheckParserTests` is the nearest parser fixture. Its hash method stays green. R-4 repeats that hash oracle inside the closed roster, so the class is not a sixth checkpoint class.
+
+### Cost
+
+Ordinary Code floor is the checkpoint column: 8 + 10 = 18 minutes. Derived total timeout is `max(30, 2*18+10)` = 46 minutes. No `totalTimeoutMinutes` override. Derived row timeouts are `max(15, 3*EstimatedMinutes)`: 24 minutes for CP-1 and 30 minutes for CP-2. The R5 budget stays 8 and 10. Slot wait stays outside those minutes.
+
+The estimate is the plan's one cold `tests/Antiphon.Tests` compile sample of about 217 seconds, doubled for CP-1. CP-2 is that compile plus the 97 in-memory cases, taken as under a minute. This is one sample, not a measured p95. CP-1's receipt replaces it. A row whose measured work exceeds 30 minutes gets a Debug task with the receipt.
+
+PC floor is Mutation, after land: 20 variants, two phases of red and green after a green baseline, each phase one method and one build. This dispatch did not measure that loop. At the same compile sample, one variant's red plus restore plus green is about 2 times 8 minutes of build, and the 20 variants stay serial. That cost is Mutation's, not the Code floor.
+
+R10: each new arrangement starts zero child processes. Parser, `Evaluate`, `LoadLocal`, `LoadAsync` with `ScriptedCodeHost`, and `CheckAsync` with `DiffFailure` stay in process. The temp instance directory is file IO. No per-test process fixture, no shared expensive setup, no exact command-text assertion, and no pass or fail on elapsed time. No seam or budget gap to send back to Plan.
+
+### Checkpoints
+
+CP-1 and CP-2 use different `After` groups, so each has its own build. The output names are `bin-c2280-red/` and `bin-c2280-green/`. Neither name contains the substring `ref`. Neither directory exists in this worktree. The tool refuses a directory that already exists, so Code keeps these names for a run that creates them. One filter per row. CP-2's pipes are escaped for the importer. The class operands are parenthesized and each ends with `*`.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2280-red/` | red | `/*/*/ReviewRegexCheckTests/cr_at_end_of_an_added_line_is_one_finding_on_that_line` | V-1 | 1 failed, 0 passed | 1 | 8 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2280-green/` | green | `/*/*/(ReviewRegexCheckTests*)\|(ReviewFileConventionsTests*)\|(ReviewWorkflowValidatorTests*)\|(ReviewWorkflowOverlayTests*)\|(ReviewLayerBundleTests*)/*` | V-1 through V-14, R-1 through R-7 | 97 passed, 0 failed, 0 skipped | 97 | 10 |
