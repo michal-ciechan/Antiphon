@@ -16,12 +16,12 @@ Rejected: deleting the lock before verify, and adding `.lock` to the extension s
 
 ## File slices
 
-- S1 test: `tests/Antiphon.Tests/Checkpoints/CheckpointEvidenceContentTests.cs` method `C2406_zero_byte_cleanup_lock_passes_verify_pack`. Red before the policy change.
+- S1 test: `tests/Antiphon.Tests/Checkpoints/CheckpointEvidenceContentTests.cs` method `C2406_zero_byte_cleanup_lock_passes_verify_pack`. That file is compiled by `tests/Antiphon.Tests.Checkpoints` (`Compile Include="../Antiphon.Tests/Checkpoints/**/*.cs"`), not by `tests/Antiphon.Tests`. Red before the policy change.
 - S2 fix: `tools/Antiphon.Checkpoints/Evidence/EvidenceContentPolicy.cs` only.
 
 ## Performance budget
 
-One isolated build of `tests/Antiphon.Tests` and one class filter. EstimatedMinutes 15. No repeat. No full assembly.
+One isolated build of `tests/Antiphon.Tests.Checkpoints` and one class filter. EstimatedMinutes 15. No repeat. No full assembly.
 
 ## Verification design
 
@@ -38,4 +38,4 @@ The red run is this same row at the S1 commit: V-1 fails and V-2 holds. The gree
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2406-evidence/` | cleanup-lock | `/*/*/CheckpointEvidenceContentTests/*` | V-1, V-2 | 12 passed, 0 failed, 0 skipped | 12 | 15 |
+| CP-1 | S2 | `tests/Antiphon.Tests.Checkpoints -> bin-c2406-pack/` | cleanup-lock | `/*/*/CheckpointEvidenceContentTests/*` | V-1, V-2 | 12 passed, 0 failed, 0 skipped | 12 | 15 |
