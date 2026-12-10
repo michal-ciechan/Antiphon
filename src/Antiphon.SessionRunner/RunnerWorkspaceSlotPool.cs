@@ -880,6 +880,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (!scan.Complete)
             parts.Add("scan incomplete");
         parts.AddRange(scan.Holders.Select(holder => $"pid={holder.Pid} argv0={holder.Argv0} kind={holder.Kind}"));
+        if (!scan.Complete && scan.Observation is { } observation)
+        {
+            var exit = observation.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none";
+            var timedOut = observation.TimedOut ? "true" : "false";
+            parts.Add("budgetMs=" + observation.BudgetMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " exit=" + exit + " timedOut=" + timedOut + " stderr=" + observation.Stderr);
+        }
         return string.Join("; ", parts);
     }
 
