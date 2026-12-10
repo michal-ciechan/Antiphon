@@ -115,11 +115,70 @@ public sealed class ReviewService(
         var runs = await store.ListRunsAsync(Scope, activeOnly ? filter with { Activity = ReviewRunActivity.Active } : filter, ct);
         var finished = await store.CountRunsAsync(Scope, filter with { Activity = ReviewRunActivity.Finished }, ct);
         var summaries = await SummariesAsync(runs, ct);
+        await SetViewerTeamsAsync(summaries, ct);
         return new ReviewRunListDto(summaries, summaries.Count, activeOnly, finished, activeOnly ? finished : 0, days);
     }
 
     /// <summary>GitHub #116: a failed run last updated before this counts as finished.</summary>
     private DateTime FailedActiveSince(int days) => Now().AddDays(-Math.Max(0, days));
+
+    /// <summary>
+    /// GitHub #226: for each run waiting on a person, the owner teams the viewer belongs to. The viewer's configured teams
+    /// (<c>Review:Viewers</c>, the ones the review queue uses) answer first; a team they do not list is asked of the code host when
+    /// it can read team membership (cached). When neither can answer, <see cref="ReviewRunSummaryDto.ViewerTeams"/> stays null.
+    /// </summary>
+    private async Task SetViewerTeamsAsync(List<ReviewRunSummaryDto> summaries, CancellationToken ct)
+    {
+        var configured = viewer.Teams.Select(t => ReviewTriggerSnapshot.NormalizeTeam(t) ?? t.Trim().TrimStart('@').ToLowerInvariant()).ToList();
+        foreach (var summary in summaries)
+        {
+            var owners = summary.Subject.Owners.Where(o => o.Kind == "Team").Select(o => o.Name).ToList();
+            var waitsOnHuman = summary.Status is not (ReviewRunStatus.Merged or ReviewRunStatus.Closed or ReviewRunStatus.Failed)
+                && (summary.OpenGate is not null || summary.WaitingOn == ReviewWaitingOn.Humans);
+            if (owners.Count == 0 || !waitsOnHuman)
+                continue;
+            var known = configured.Count > 0;
+            var mine = new List<string>();
+            foreach (var owner in owners)
+            {
+                var slug = ReviewTriggerSnapshot.NormalizeTeam(owner);
+                var shortName = (slug ?? owner.TrimStart('@')).Split('/')[^1].ToLowerInvariant();
+                if (configured.Any(t => t == slug || t == shortName))
+                {
+                    mine.Add(owner);
+                    continue;
+                }
+
+                if (slug is null || triggerSnapshot is null || !CanReadTeams(summary.Subject))
+                    continue;
+                known = true;
+                try
+                {
+                    if (await triggerSnapshot.IsTeamMemberAsync(new ReviewPollingRepo { Host = summary.Subject.Host, Repo = summary.Subject.Repo }, slug,
+                            viewer.Login, ct))
+                        mine.Add(owner);
+                }
+                catch (CodeHostException ex)
+                {
+                    logger?.LogWarning(ex, "Could not read whether {Login} is in {Team}", viewer.Login, slug);
+                }
+            }
+
+            summary.ViewerTeams = known ? mine : null;
+        }
+    }
+
+    private bool CanReadTeams(ReviewSubjectDto subject)
+    {
+        try
+        {
+            return router.Resolve(subject.Host, subject.Repo, subject.PrNumber, null, null).Host.Capabilities.CanReadTeamMembership;
+        }
+        catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
 
     public async Task<ReviewListDto<ReviewRunSummaryDto>> GetSummariesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {
@@ -2854,6 +2913,15 @@ public sealed class ReviewService(
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(m => m.Model!).Order(StringComparer.Ordinal).ToList());
         var open = (await db.ReviewGates.AsNoTracking().Where(g => ids.Contains(g.RunId) && g.Status != ReviewQueueItemStatus.Done).ToListAsync(ct))
             .GroupBy(g => g.RunId).ToDictionary(g => g.Key, g => g.ToList());
+        // GitHub #226: who each open gate's ask is addressed to by name, for the runs list's "Waiting for me".
+        var openGateIds = open.Values.SelectMany(g => g).Select(g => g.Id.ToString("D")).ToList();
+        var addressed = openGateIds.Count == 0 ? [] : (await (
+                from a in db.Set<Ask>().AsNoTracking()
+                join r in db.Set<AskRecipient>().AsNoTracking() on a.Id equals r.AskId
+                where a.SubjectKind == AskService.GateSubjectKind && a.State == AskState.Open && openGateIds.Contains(a.SubjectId)
+                select new { a.SubjectId, r.Login }).ToListAsync(ct))
+            .GroupBy(x => x.SubjectId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(x => x.Login).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
         var gates = new Dictionary<Guid, ReviewOpenGateDto?>();
         var pinned = new Dictionary<Guid, WorkflowDefinition>();
         foreach (var run in runs.Where(r => open.ContainsKey(r.Id)))
@@ -2867,7 +2935,9 @@ public sealed class ReviewService(
                     pinned[key] = workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
             }
 
-            gates[run.Id] = ReviewOpenGateDto.From(open[run.Id], workflow);
+            gates[run.Id] = ReviewOpenGateDto.From(open[run.Id], workflow) is { } gate
+                ? gate with { AddressedTo = addressed.GetValueOrDefault(gate.Id.ToString("D")) ?? [] }
+                : null;
         }
 
         var executingIds = runs.Where(IsExecuting).Select(r => r.Id).ToList();

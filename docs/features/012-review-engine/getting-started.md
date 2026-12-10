@@ -226,6 +226,22 @@ so a copied link opens the same view. The KPI cards do not follow the switch: "I
 fixes or at a gate) and "Waiting on humans" are about runs in progress, and "Avg rounds", "Cost today", "Per accepted
 finding" and "Models in use" are over all runs, finished ones included, which their labels say.
 
+The list is split by who must act (GitHub #226), over the runs the filters leave:
+
+- **Waiting for me**: runs whose open gate you claimed or whose gate ask is addressed to you, and runs on your own PR
+  waiting on you, the author. The count is in the page title (`(2) Reviews`) and on the **Sections** switch.
+- **Waiting for <team>**: one section per team of yours (from `GET /api/review-me` `teams`: the sign-in groups or
+  `Review:Viewers`) that owns the change (its resolved code owners), with runs waiting on a person. **Pick up** claims the
+  gate (`POST /api/review-gates/{id}/assign` with your login): the run moves to your "Waiting for me", and the rest of the
+  team sees it as "claimed by you". A run owned by two of your teams is in both sections. With no team membership known, every
+  owner team gets a section.
+- **Waiting for anyone**: runs waiting on a person that no team of yours owns.
+- **Everything else**: runs waiting on the bot or another author, running, or finished, in the table or board, collapsed by
+  default.
+
+Each section shows its count and collapses; **Flat list** returns to the single grid. Both choices are kept per person in
+this browser.
+
 **`Review:Auth`** (sign-in, section 7.1)
 
 | Key | Meaning |

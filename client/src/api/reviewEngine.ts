@@ -143,6 +143,8 @@ export interface ReviewRunSummaryDto {
   activeExecutions?: { nodeId: string; itemKey: string | null; startedAt: string | null }[]
   /** GitHub #90: the gate the run is parked on, or null */
   openGate?: ReviewOpenGateDto | null
+  /** GitHub #226: the run's owner teams the viewer belongs to; absent when unknown (every owner team is shown). */
+  viewerTeams?: string[] | null
   /** GitHub #88: a dry run sends nothing to the code host */
   dryRun?: boolean
   behindHeadSha?: string | null
@@ -179,6 +181,10 @@ export interface ReviewOpenGateDto {
   title: string
   assignee: string | null
   openedAt: string
+  /** GitHub #226: the assignee's login (the gate's claim); null when unassigned. */
+  assigneeLogin?: string | null
+  /** GitHub #226: the logins the gate's open ask is addressed to by name. */
+  addressedTo?: string[]
 }
 
 /** GitHub #88: one write a dry run would have sent to the code host. */

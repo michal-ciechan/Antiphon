@@ -82,6 +82,13 @@ public class ReviewRunSummaryDto
     /// <summary>GitHub #90: the gate the run is parked on, or null.</summary>
     public ReviewOpenGateDto? OpenGate { get; init; }
 
+    /// <summary>
+    /// GitHub #226, runs list only: which of the run's owner teams the viewer belongs to (per <c>Review:Viewers</c> teams, else the
+    /// code host's team membership), for the "Waiting for my teams" sections. Null when the run has no team owner, does not wait on
+    /// a person, or the viewer's membership cannot be known (the page then shows every owner team).
+    /// </summary>
+    public IReadOnlyList<string>? ViewerTeams { get; set; }
+
     public IReadOnlyList<ReviewActiveExecutionDto> ActiveExecutions { get; init; } = [];
 
     /// <summary>GitHub #88: a dry run sends nothing to the code host.</summary>
@@ -110,6 +117,12 @@ public sealed record ReviewActiveExecutionDto(string NodeId, string? ItemKey, Da
 /// <summary>GitHub #90: which gate a parked run waits on, with a readable title.</summary>
 public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? NodeId, string Title, string? Assignee, DateTime OpenedAt)
 {
+    /// <summary>GitHub #226: the assignee's login (the gate's claim), for the runs list's "Waiting for me" and "claimed by"; null when unassigned.</summary>
+    public string? AssigneeLogin { get; init; }
+
+    /// <summary>GitHub #226: the logins the gate's open ask is addressed to by name (the runs list's "Waiting for me").</summary>
+    public IReadOnlyList<string> AddressedTo { get; init; } = [];
+
     /// <summary>
     /// The readable gate name: per kind, with the bot-round-limit review named for what it is; a custom node takes its workflow
     /// node's own title (CARD-2214, GitHub #90 item 3) and keeps its id only when the node has none.
@@ -136,7 +149,10 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
         .Where(g => g.Status != ReviewQueueItemStatus.Done)
         .OrderByDescending(g => g.OpenedAt)
         .Select(g => new ReviewOpenGateDto(g.Id, g.Kind, g.NodeId,
-            TitleFor(g.Kind, g.NodeId, g.NodeId is { } node ? workflow?.Node(node)?.Title : null), g.AssigneeDisplayName ?? g.AssigneeLogin, g.OpenedAt))
+            TitleFor(g.Kind, g.NodeId, g.NodeId is { } node ? workflow?.Node(node)?.Title : null), g.AssigneeDisplayName ?? g.AssigneeLogin, g.OpenedAt)
+        {
+            AssigneeLogin = g.AssigneeLogin,
+        })
         .FirstOrDefault();
 }
 

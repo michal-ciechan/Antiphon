@@ -17760,14 +17760,14 @@
       "reason": "cap",
       "owed": 11,
       "first": [
+        "ReviewEngineRouteDocumentationTests",
         "ReviewPackComparisonTests",
         "ReviewPollingApiTests",
         "ReviewSignInApiTests",
         "SpaFallbackTests",
         "TaskPlatformDispatchTests",
         "CardGrillApiTests",
-        "ChannelFollowUpAttachmentTests",
-        "ChannelMachineTurnTextTests"
+        "ChannelFollowUpAttachmentTests"
       ],
       "owedClasses": [
         "CardGrillApiTests",
@@ -17775,7 +17775,7 @@
         "ChannelMachineTurnTextTests",
         "ChannelOutboundMaterializationTests",
         "GrokRulesLiveMappedDispatchTests",
-        "ReviewEndToEndApiTests",
+        "ReviewEngineRouteDocumentationTests",
         "ReviewPackComparisonTests",
         "ReviewPollingApiTests",
         "ReviewSignInApiTests",
@@ -32682,6 +32682,14 @@
       ]
     },
     {
+      "path": "server/Application/Services/AskInboundHostedService.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "ReviewOnlyModeTests",
+        "ReviewOnlyStartupCompositionTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/AskService.cs",
       "classes": [
         "CardGrillApiTests",
@@ -33760,6 +33768,7 @@
         "AgentWorkspaceProvisionerTests",
         "BootStallDocumentationTests",
         "CheckInterpreterProvisionerTests",
+        "CheckSpecialistLaunchPolicyTests",
         "InstructionBundleTests",
         "SpecialistToolPolicyLaunchTests",
         "SpecialistToolPolicyTests",
@@ -47571,7 +47580,7 @@
         "IncidentPageNotifierTests",
         "IncidentPageNotifierUnitTests",
         "KafkaInboundCommitTests",
-        "ReviewEngineRouteDocumentationTests",
+        "ReviewEndToEndApiTests",
         "TrackerSyncNotifierTests"
       ]
     },

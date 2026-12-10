@@ -32,6 +32,9 @@ public sealed class AskService(
     TimeProvider time,
     ILogger<AskService> logger) : IAskService
 {
+    /// <summary>The subject kind of a review gate's ask; its subject id is the gate id ("D" form). GitHub #226 reads it back.</summary>
+    public const string GateSubjectKind = "review-gate";
+
     public const string System = "antiphon";
     public const int MaxText = 20_000;
     private const int MaxReason = 4000;
@@ -333,7 +336,7 @@ public sealed class AskService(
 
         body.Append("\n[Open the review in Antiphon](").Append(link).Append(')');
         return new OpenAskRequest(
-            AskKinds.ReviewGate, "review-gate", gate.GateId.ToString("D"), link,
+            AskKinds.ReviewGate, GateSubjectKind, gate.GateId.ToString("D"), link,
             $"{pr}: {kind} - {gate.Title}", body.ToString(), AskActions.ReviewGate(gate.Kind), recipients,
             $"review-gate:{gate.GateId:D}", System, AllowsPrompt: true,
             new Dictionary<string, string?>

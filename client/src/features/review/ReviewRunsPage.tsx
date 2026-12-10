@@ -1,6 +1,6 @@
 import { Badge, Box, Button, Chip, Group, Loader, Paper, SegmentedControl, Select, Skeleton, Stack, Switch, Text, TextInput, UnstyledButton } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { TbDatabaseImport, TbFilterOff, TbPlus, TbSearch, TbSend, TbX } from 'react-icons/tb'
 import { Link, useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../api/client'
@@ -22,8 +22,10 @@ import { PollingStrip } from './runs/PollingStrip'
 import { RunsBoard } from './runs/RunsBoard'
 import { RunsKpiStrip } from './runs/RunsKpiStrip'
 import { RunsTable } from './runs/RunsTable'
+import { RunSectionsView } from './runs/RunSections'
+import { readSectionsPrefs, sectionRuns, storeSectionsPrefs, type RunSectionsPrefs } from './runs/runSectionModel'
 import { useNow } from './useNow'
-import { useReviewKpis, useReviewRuns, useSeedReviewDemo } from './useReview'
+import { useReviewKpis, useReviewMe, useReviewRuns, useSeedReviewDemo } from './useReview'
 import { useReviewUiStore, type RunsView } from './useReviewUiStore'
 
 function ActiveFilters({ shown, total }: { shown: number; total: number }) {
@@ -412,6 +414,29 @@ function RunsList({
   const patch = useReviewUiStore((s) => s.patchRunsFilters)
   const total = rows.reduce((sum, r) => sum + r.costUsd, 0)
   const totalSplit = { actual: rows.reduce((sum, r) => sum + r.costActualUsd, 0), estimate: rows.reduce((sum, r) => sum + r.costEstimatedUsd, 0) }
+  // GitHub #226: sections by who must act (the default), over the filtered rows; a toggle returns to the flat grid. Both choices are
+  // kept per person in this browser.
+  const me = useReviewMe().data
+  const login = me?.login ?? ''
+  const [prefs, setPrefs] = useState<RunSectionsPrefs | null>(null)
+  useEffect(() => {
+    if (login) setPrefs(readSectionsPrefs(login))
+  }, [login])
+  const updatePrefs = (next: RunSectionsPrefs) => {
+    setPrefs(next)
+    if (login) storeSectionsPrefs(login, next)
+  }
+  const sections = useMemo(() => (me ? sectionRuns(rows, { login: me.login, teams: me.teams ?? [] }) : null), [rows, me])
+  const sectioned = !!sections && !!prefs && !prefs.flat
+  useEffect(() => {
+    if (!sections) return
+    const previous = document.title
+    document.title = sections.me.length > 0 ? `(${sections.me.length}) Reviews · Antiphon` : 'Reviews · Antiphon'
+    return () => {
+      document.title = previous
+    }
+  }, [sections])
+  const grid = (runs: ReviewRunSummaryDto[]) => (view === 'table' ? <RunsTable runs={runs} now={now} /> : <RunsBoard runs={runs} now={now} />)
   return (
     <>
       {kpis.error && !kpis.data ? (
@@ -446,9 +471,33 @@ function RunsList({
         </Group>
       </Group>
 
-      <ActiveFilters shown={rows.length} total={base.length} />
+      <Group justify="space-between" gap="xs">
+        <ActiveFilters shown={rows.length} total={base.length} />
+        {sections && prefs && (
+          <SegmentedControl
+            size="xs"
+            value={prefs.flat ? 'flat' : 'sections'}
+            onChange={(v) => updatePrefs({ ...prefs, flat: v === 'flat' })}
+            data={[
+              { value: 'sections', label: `Sections${sections.me.length > 0 ? ` · ${sections.me.length} for me` : ''}` },
+              { value: 'flat', label: 'Flat list' },
+            ]}
+            data-testid="review-runs-sections-toggle"
+          />
+        )}
+      </Group>
 
-      {view === 'table' ? <RunsTable runs={rows} now={now} /> : <RunsBoard runs={rows} now={now} />}
+      {sectioned ? (
+        <RunSectionsView
+          sections={sections}
+          login={login}
+          collapsed={prefs.collapsed}
+          onCollapse={(key, closed) => updatePrefs({ ...prefs, collapsed: { ...prefs.collapsed, [key]: closed } })}
+          rest={grid(sections.rest)}
+        />
+      ) : (
+        grid(rows)
+      )}
 
       <Group justify="space-between" px={4}>
         <Text size="xs" c="dimmed">

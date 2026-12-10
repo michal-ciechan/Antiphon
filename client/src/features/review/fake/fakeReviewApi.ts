@@ -399,7 +399,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
     const gate = run.gates.filter((g) => g.status !== 'Done').sort((a, b) => Date.parse(b.openedAt) - Date.parse(a.openedAt))[0]
     if (!gate) return null
     const nodeId = gateNodeOf(run)?.nodeId ?? FAKE_GATE_NODE[gate.kind] ?? null
-    return { id: gate.id, kind: gate.kind, nodeId, title: gateTitle(gate.kind, nodeId), assignee: gate.assigneeDisplayName ?? gate.assigneeLogin, openedAt: gate.openedAt }
+    return { id: gate.id, kind: gate.kind, nodeId, title: gateTitle(gate.kind, nodeId), assignee: gate.assigneeDisplayName ?? gate.assigneeLogin, openedAt: gate.openedAt, assigneeLogin: gate.assigneeLogin ?? null, addressedTo: [] }
   }
 
   // ---------------------------------------------------------------- findings
