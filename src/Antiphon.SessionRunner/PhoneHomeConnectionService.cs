@@ -59,6 +59,22 @@ public sealed class PhoneHomeConnectionService : BackgroundService
 
     internal int RegistrationAttempts { get; private set; }
     internal Random ReconnectRandom { get; init; } = Random.Shared;
+    private readonly object _creditGate = new();
+    private DateTimeOffset _creditUtc;
+    private int _livenessEnded;
+    private int _deadlineWaits;
+    private int _acceptedFrames;
+
+    internal DateTimeOffset HeartbeatCreditUtc
+    {
+        get { lock (_creditGate) return _creditUtc; }
+    }
+
+    /// <summary>Test seam. Incremented only after the deadline timer exists.</summary>
+    internal int DeadlineWaitsStarted => Volatile.Read(ref _deadlineWaits);
+
+    /// <summary>Test seam. Incremented after a frame has updated credit or been ignored.</summary>
+    internal int AcceptedFrames => Volatile.Read(ref _acceptedFrames);
     internal IReadOnlyList<PhoneHomeFrame> SentMutations => _sentMutations;
     public long Epoch => Interlocked.Read(ref _epoch);
     public int InFlight => Volatile.Read(ref _inFlight);
@@ -195,14 +211,17 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         registrationTiming?.Complete();
         registrationTiming?.Dispose();
         var connectedAt = _clock.GetTimestamp();
-        await RunConnectedAsync(ws, ticket.Epoch, ticket.EventWindow, ct);
+        var deadline = ticket.HeartbeatDeadlineSeconds is int seconds && seconds > 0
+            ? TimeSpan.FromSeconds(seconds)
+            : (TimeSpan?)null;
+        await RunConnectedAsync(ws, ticket.Epoch, ticket.EventWindow, deadline, ct);
         return _clock.GetElapsedTime(connectedAt);
     }
 
     /// <summary>
     /// One connected socket, from the server-owned epoch until the first of its receive,
-    /// heartbeat and event loops ends. Split from <see cref="RunConnectionAsync"/> so a scripted
-    /// socket can drive a connection's end without a registration round trip.
+    /// heartbeat, event, or armed-deadline loops ends. Split from <see cref="RunConnectionAsync"/>
+    /// so a scripted socket can drive a connection's end without a registration round trip.
     /// </summary>
     internal Task RunConnectedAsync(WebSocket ws, long epoch, CancellationToken ct) =>
         RunConnectedAsync(ws, epoch, null, ct);
@@ -235,9 +254,23 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         _subscription = reader as ISessionRunnerEventLease;
         var requests = new ConcurrentDictionary<Guid, Task>();
         var writer = new PhoneHomeConnectionWriter(ws, _settings.Limits.MaxMessageUtf8Bytes);
+        Interlocked.Exchange(ref _livenessEnded, 0);
+        Interlocked.Exchange(ref _deadlineWaits, 0);
+        Interlocked.Exchange(ref _acceptedFrames, 0);
+        Task? liveness = null;
+        if (heartbeatDeadline is { } deadline && deadline > TimeSpan.Zero)
+        {
+            lock (_creditGate)
+                _creditUtc = _clock.GetUtcNow();
+            liveness = LivenessLoopAsync(writer, deadline, connectionCts.Token);
+        }
+
         var receive = ReceiveLoopAsync(writer, epoch, window, requests, connectionCts.Token);
         var heartbeat = HeartbeatLoopAsync(writer, epoch, connectionCts.Token);
         var events = EventLoopAsync(writer, epoch, reader, window, connectionCts.Token);
+        var participants = new List<Task> { receive, heartbeat, events };
+        if (liveness is not null)
+            participants.Add(liveness);
         Task? ended = null;
         var pendingEvents = 0;
         var pendingBytes = 0;
@@ -246,7 +279,7 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         string? peerCloseDescription = null;
         try
         {
-            ended = await Task.WhenAny(receive, heartbeat, events);
+            ended = await Task.WhenAny(participants);
             // CARD-0679 D-4: measured before the cancel below closes the subscription, which
             // releases every event it still held.
             if (reader is ISessionRunnerEventLease lease)
@@ -269,7 +302,7 @@ public sealed class PhoneHomeConnectionService : BackgroundService
             CancelWaiters(epoch);
             // Cancellation releases a credit waiter before any socket disposal. The receive loop
             // stops adding request tasks before the request join is taken.
-            try { await Task.WhenAll(receive, heartbeat, events); } catch { /* classified below */ }
+            try { await Task.WhenAll(participants); } catch { /* classified below */ }
             try { await Task.WhenAll(requests.Values); } catch { /* each dispatch logs its own fault */ }
             // CARD-0631 D-4: the close handshake goes through the writer's gate, so it never
             // overlaps a reply or heartbeat that is still being written.
@@ -284,8 +317,14 @@ public sealed class PhoneHomeConnectionService : BackgroundService
 
         // CARD-0679 D-4: one line per connection end, naming the loop that ended it. An overflow
         // cancels all three loops at once, so whichever finished first is incidental: the
-        // subscription the events loop drains is what failed.
-        var loop = overflow ? "events" : ended == receive ? "receive" : ended == heartbeat ? "heartbeat" : "events";
+        // subscription the events loop drains is what failed. CARD-2398: an armed abort does the
+        // same to the other loops, so the flag, not which task won WhenAny, names liveness.
+        var livenessEnded = Volatile.Read(ref _livenessEnded) != 0;
+        var loop = livenessEnded ? "liveness"
+            : overflow ? "events"
+            : ended == receive ? "receive"
+            : ended == heartbeat ? "heartbeat"
+            : "events";
         var fault = ended switch
         {
             { IsFaulted: true, Exception: { } faulted } => $"{faulted.GetBaseException().GetType().Name}: {faulted.GetBaseException().Message}",
@@ -331,7 +370,16 @@ public sealed class PhoneHomeConnectionService : BackgroundService
             var frame = await PhoneHomeFraming.ReadFrameAsync(ws, _settings.Limits.MaxMessageUtf8Bytes, ct);
             if (frame is null)
                 break;
+            if (frame.Kind == PhoneHomeFrameKind.HeartbeatAck && frame.Epoch == epoch)
+            {
+                lock (_creditGate)
+                    _creditUtc = _clock.GetUtcNow();
+            }
+
+            Interlocked.Increment(ref _acceptedFrames);
             if (frame.Epoch != epoch)
+                continue;
+            if (frame.Kind == PhoneHomeFrameKind.HeartbeatAck)
                 continue;
             if (frame.Kind == PhoneHomeFrameKind.EventWindow)
             {
@@ -460,6 +508,39 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         var payload = PhoneHomeEventPayload.Prepare(evt.Json);
         return writer.SendAsync(new PhoneHomeFrame(
             PhoneHomeFrameKind.Event, epoch, Guid.Empty, EventName: evt.EventName, Payload: payload), ct);
+    }
+
+    /// <summary>
+    /// CARD-2398 D-3. A positive deadline arms one credit at connect. A same-epoch ack moves it.
+    /// Silence through the deadline aborts and returns, so reconnect stays on the normal path.
+    /// The wait counter moves only after the delay timer has been created.
+    /// </summary>
+    private async Task LivenessLoopAsync(PhoneHomeConnectionWriter writer, TimeSpan deadline, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && writer.Socket.State == WebSocketState.Open)
+        {
+            DateTimeOffset credit;
+            lock (_creditGate)
+                credit = _creditUtc;
+            var elapsed = _clock.GetUtcNow() - credit;
+            if (elapsed >= deadline)
+            {
+                Interlocked.Exchange(ref _livenessEnded, 1);
+                writer.Abort();
+                return;
+            }
+
+            var wait = Task.Delay(deadline - elapsed, _clock, ct);
+            Interlocked.Increment(ref _deadlineWaits);
+            try
+            {
+                await wait;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+        }
     }
 
     private async Task HeartbeatLoopAsync(PhoneHomeConnectionWriter writer, long epoch, CancellationToken ct)
