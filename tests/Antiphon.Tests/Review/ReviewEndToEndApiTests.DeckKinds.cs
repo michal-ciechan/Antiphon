@@ -103,7 +103,8 @@ public partial class ReviewEndToEndApiTests
         factory.Completions.Prompted = (request, options, _) => Task.FromResult(DeckKindAnswer(request, options));
         try
         {
-            policy.Deck = new ReviewDeckPolicySettings { CommentCard = true };
+            // Whole decks per kind (GitHub #218's outline-first open is covered in DeckLazy).
+            policy.Deck = new ReviewDeckPolicySettings { CommentCard = true, PerSlide = false };
             settings.PublicBaseUrl = "https://antiphon.test";
             var pr = factory.Host.Open(21901, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
             var calls = DeckModelCalls();

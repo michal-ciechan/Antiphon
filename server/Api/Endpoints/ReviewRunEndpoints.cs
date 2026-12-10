@@ -481,6 +481,11 @@ public static class ReviewRunEndpoints
         runs.MapPost("/{id:guid}/decks/{deckId:guid}/slides/{slide:int}/regenerate", async (Guid id, Guid deckId, int slide, ReviewDeckService decks,
             CancellationToken ct) => Results.Ok(await decks.RegenerateSlideAsync(id, deckId, slide, ct))).AllowRepositoryReview();
 
+        // GitHub #218 (reopened): open one slide (1-based) of an outline-first deck: a written slide with no call, a pending one written now
+        // with one call for that slide only and kept in the deck for every later viewer.
+        runs.MapPost("/{id:guid}/decks/{deckId:guid}/slides/{slide:int}/open", async (Guid id, Guid deckId, int slide, ReviewDeckService decks,
+            CancellationToken ct) => Results.Ok(await decks.OpenSlideAsync(id, deckId, slide, ct))).AllowRepositoryReview();
+
         runs.MapGet("/{id:guid}/decks/{deckId:guid}", async (Guid id, Guid deckId, HttpContext http, ReviewDeckService decks, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";

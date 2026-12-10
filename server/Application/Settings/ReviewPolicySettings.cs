@@ -634,6 +634,41 @@ public sealed class ReviewDeckPolicySettings
 
     /// <summary>The smallest <see cref="BudgetChars"/> accepted.</summary>
     public const int MinBudgetChars = 500;
+
+    /// <summary>
+    /// GitHub #218 (reopened): <c>deck.perSlide</c>. True (null reads as true): a lazy open makes one small outline call and stores the deck
+    /// with each model-written slide pending; opening a slide writes that slide only (one call), cached in the deck for every later viewer.
+    /// False: a lazy open writes every slide in one call (the first cut's behaviour). On-demand generation, rebuilds, incremental updates,
+    /// auto decks and decks over several pull requests always write whole decks.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PerSlide { get; set; }
+
+    /// <summary>
+    /// GitHub #218 (reopened): <c>deck.prefetchNext</c>. True: opening slide N in the Deck tab also opens slide N+1 in the background, so it is
+    /// ready when the reader moves on (one more slide call). Null reads as false (the default): only the slide being viewed is written.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PrefetchNext { get; set; }
+
+    /// <summary>
+    /// GitHub #218 (reopened): <c>deck.chain</c>, the completion chain lazy and auto decks (outline, slide, whole deck and regenerate calls)
+    /// run on when the workflow has no deck node, so the deck's model can be set apart from verify. Null keeps the default completion chain
+    /// (<c>completions-cheap</c>), as before. A graph's deck node uses its own chain.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Chain { get; set; }
+
+    /// <summary>
+    /// GitHub #218 (reopened): <c>deck.timeoutSeconds</c>, the time one deck call may take on each provider of its chain, in place of the
+    /// provider's own <c>TimeoutSeconds</c> (which verify shares). Null keeps the provider's. A whole deck writes about 11k output tokens, so
+    /// a slow model needs more than the 120 s default; a per-slide call is far smaller.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? TimeoutSeconds { get; set; }
+
+    /// <summary>The smallest <see cref="TimeoutSeconds"/> accepted.</summary>
+    public const int MinTimeoutSeconds = 5;
 }
 
 /// <summary>

@@ -41,8 +41,12 @@ public partial class ReviewEndToEndApiTests
                 : request.Instructions.Contains(ReviewDeckBuilder.SlideRequestMarker)
                     ? new CompletionResult(SlideAnswer, new DecisionUsage(400, 100), 0.0005m, "actual", new DecisionServedBy(options.ProviderId, "Http", ScriptedCompletions.Model))
                     : null);
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        var original = policy.Deck;
         try
         {
+            // GitHub #218 (reopened): deck.perSlide false keeps the whole-deck open this test covers; outline-first is the default (below).
+            policy.Deck = new ReviewDeckPolicySettings { PerSlide = false };
             factory.Host.Open(21801, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
             var (decks, slides) = (DeckCalls(), SlideCalls());
             var id = await WalkPublishAsync(21801, PublishGraph(new Dictionary<string, object?>()),
@@ -127,8 +131,137 @@ public partial class ReviewEndToEndApiTests
         }
         finally
         {
+            policy.Deck = original;
             factory.Completions.Prompted = null;
         }
+    }
+
+    private const string OutlineAnswer = """
+        {"headline":"Release the lease after the save","flows":[{"title":"Save then release"}],"questions":false}
+        """;
+
+    private const string RolloutSlideAnswer = """
+        {"rollout":[{"text":"Ship behind the existing lease flag","label":"inferred"}],"contracts":[]}
+        """;
+
+    /// <summary>
+    /// GitHub #218 (reopened): with <c>deck.perSlide</c> on (the default) the first open makes ONE outline call and no whole-deck call: code's
+    /// slides are written, the model's slides are pending placeholders. Opening slide 3 writes slide 3 only (one slide call), keeps every
+    /// other slide as it was, adds the call's cost to the deck, and a second viewer opening it is served from the deck with no call.
+    /// Prefetch is off by default (no other slide is written), <c>deck.prefetchNext</c> reaches the client when set, and <c>deck.chain</c>
+    /// and <c>deck.timeoutSeconds</c> pick the deck's own chain and call timeout apart from verify's.
+    /// </summary>
+    [Test]
+    public async Task C218_Per_slide_deck_writes_an_outline_then_only_the_opened_slide_on_its_own_chain()
+    {
+        var candidate = PublishCandidate("A", "The lock is released before the flush", 13) with { Check = "SEED-0004" };
+        var seen = new List<(string Kind, string Provider, string Correlation, int? Timeout)>();
+        string KindOf(CompletionRequest r) => r.Instructions.Contains(ReviewDeckBuilder.OutlineRequestMarker) ? "outline"
+            : r.Instructions.Contains(ReviewDeckBuilder.WriteSlideRequestMarker) ? "write"
+            : r.Instructions.Contains(ReviewDeckBuilder.SlideRequestMarker) ? "regenerate"
+            : r.Instructions.Contains(ReviewDeckBuilder.RequestMarker) ? "deck" : "other";
+        int Calls(string kind) => seen.Count(s => s.Kind == kind);
+        factory.Completions.Prompted = (request, options, _) =>
+        {
+            var kind = KindOf(request);
+            if (kind != "other")
+                lock (seen)
+                    seen.Add((kind, options.ProviderId, request.CorrelationId ?? "", request.TimeoutSeconds));
+            var served = new DecisionServedBy(options.ProviderId, "Http", ScriptedCompletions.Model);
+            return Task.FromResult<CompletionResult?>(kind switch
+            {
+                "outline" => new CompletionResult(OutlineAnswer, new DecisionUsage(300, 40), 0.0003m, "actual", served),
+                "write" when request.Inputs.Any(i => i.Name == "deck.slide" && i.Body.Contains("Rollout")) =>
+                    new CompletionResult(RolloutSlideAnswer, new DecisionUsage(400, 80), 0.0004m, "actual", served),
+                "write" => new CompletionResult(SlideAnswer, new DecisionUsage(400, 80), 0.0004m, "actual", served),
+                "deck" => new CompletionResult(DeckAnswer, new DecisionUsage(900, 300), 0.002m, "actual", served),
+                _ => null,
+            });
+        };
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        var completionSettings = factory.Services.GetRequiredService<IOptions<ReviewCompletionSettings>>().Value;
+        var original = policy.Deck;
+        completionSettings.Providers["scripted-deck"] = new ReviewCompletionProvider { Dialect = "scripted", Model = ScriptedCompletions.Model };
+        try
+        {
+            // The deck's own chain (its own provider, apart from verify's), with a call timeout of its own.
+            completionSettings.Chains["deck-own"] = [new ReviewDecisionChainEntry { Provider = "scripted-deck" }];
+            policy.Deck = new ReviewDeckPolicySettings { Chain = "deck-own", TimeoutSeconds = 300 };
+            factory.Host.Open(21804, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
+            var id = await WalkPublishAsync(21804, PublishGraph(new Dictionary<string, object?>()),
+            [
+                Producer("collate", ReviewNodeKind.Join, 1, new CollateOutput([candidate], [], [])),
+                Producer("verify", ReviewNodeKind.Completion, 2, new VerifyOutput([candidate.Cid], [], true)),
+            ]);
+            using var client = factory.CreateClient();
+            var list = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/decks");
+            list.GetProperty("perSlide").GetBoolean().ShouldBeTrue("outline-first is the default");
+            list.GetProperty("prefetchNext").GetBoolean().ShouldBeFalse("prefetching the next slide is off by default");
+
+            // First open: one outline call, no whole-deck call; the model's slides are pending.
+            var opened = await OpenAsync(client, id, null);
+            opened.GetProperty("cached").GetBoolean().ShouldBeFalse();
+            opened.GetProperty("modelCalls").GetInt32().ShouldBe(1);
+            (Calls("outline"), Calls("deck"), Calls("write")).ShouldBe((1, 0, 0));
+            var deckId = opened.GetProperty("deck").GetProperty("id").GetString()!;
+            opened.GetProperty("deck").GetProperty("costUsd").GetDecimal().ShouldBe(0.0003m);
+            var outline = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/decks/{deckId}");
+            ReviewDeckSchema.Validate(outline.GetProperty("story")).ShouldBeEmpty();
+            var kickers = outline.GetProperty("story").GetProperty("slides").EnumerateArray().Select(s => s.GetProperty("kicker").GetString()).ToList();
+            var pending = opened.GetProperty("pendingSlides").EnumerateArray().Select(p => p.GetInt32()).ToList();
+            pending.ShouldBe(kickers.Select((k, i) => (k, n: i + 1)).Where(x => x.k is "The change" or "Call path" or "Questions" or "Rollout").Select(x => x.n).ToList());
+            outline.GetProperty("story").GetProperty("slides")[0].GetProperty("title").GetString().ShouldBe("Release the lease after the save",
+                "the outline's headline titles the change slide");
+            kickers.ShouldContain("Test plan", "code's slides are written in full");
+
+            // Opening slide 3 writes slide 3 only: one slide call, every other slide unchanged, the cost added to the deck.
+            var rollout = kickers.IndexOf("Rollout") + 1;
+            var slideBefore = outline.GetProperty("story").GetProperty("slides").EnumerateArray().Select(s => s.GetRawText()).ToList();
+            var third = await OpenSlideAsync(client, id, deckId, rollout);
+            third.GetProperty("cached").GetBoolean().ShouldBeFalse();
+            third.GetProperty("modelCalls").GetInt32().ShouldBe(1);
+            (Calls("outline"), Calls("deck"), Calls("write")).ShouldBe((1, 0, 1), "opening one slide writes that slide only");
+            seen.Single(s => s.Kind == "write").Correlation.ShouldEndWith($"-{rollout}");
+            var slidesAfter = third.GetProperty("deck").GetProperty("story").GetProperty("slides").EnumerateArray().Select(s => s.GetRawText()).ToList();
+            slidesAfter[rollout - 1].ShouldContain("Ship behind the existing lease flag");
+            slidesAfter.Where((_, i) => i != rollout - 1).ShouldBe(slideBefore.Where((_, i) => i != rollout - 1), "every other slide is unchanged");
+            third.GetProperty("deck").GetProperty("story").GetProperty("pending").EnumerateArray().Select(p => p.GetInt32() + 1).ShouldNotContain(rollout);
+            third.GetProperty("deck").GetProperty("deck").GetProperty("costUsd").GetDecimal().ShouldBe(0.0007m, "the slide's call is part of the deck's cost");
+            ReviewDeckSchema.Validate(third.GetProperty("deck").GetProperty("story")).ShouldBeEmpty();
+
+            // Opened again, and by a second viewer: from the deck, no call. A code-written slide never needs a call.
+            (await OpenSlideAsync(client, id, deckId, rollout)).GetProperty("cached").GetBoolean().ShouldBeTrue();
+            (await OpenSlideAsync(client, id, deckId, rollout, "lee")).GetProperty("modelCalls").GetInt32().ShouldBe(0);
+            (await OpenSlideAsync(client, id, deckId, kickers.IndexOf("Test plan") + 1)).GetProperty("cached").GetBoolean().ShouldBeTrue();
+            (await OpenAsync(client, id, "lee")).GetProperty("cached").GetBoolean().ShouldBeTrue();
+            Calls("write").ShouldBe(1, "prefetch is off: no other slide was written");
+
+            // Every deck call ran on deck.chain, and a slide out of range is refused.
+            seen.ShouldAllBe(s => s.Provider == "scripted-deck" && s.Timeout == 300);
+            using (var outside = await client.PostAsync($"/api/review-runs/{id}/decks/{deckId}/slides/{kickers.Count + 1}/open", null))
+                outside.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+            // deck.prefetchNext reaches the Deck tab; deck.perSlide false is a whole deck again.
+            policy.Deck = new ReviewDeckPolicySettings { PrefetchNext = true };
+            (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/decks")).GetProperty("prefetchNext").GetBoolean().ShouldBeTrue();
+        }
+        finally
+        {
+            policy.Deck = original;
+            completionSettings.Chains.Remove("deck-own");
+            completionSettings.Providers.Remove("scripted-deck");
+            factory.Completions.Prompted = null;
+        }
+    }
+
+    private async Task<JsonElement> OpenSlideAsync(HttpClient client, Guid runId, string deckId, int slide, string? viewer = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/review-runs/{runId}/decks/{deckId}/slides/{slide}/open");
+        if (viewer is not null)
+            request.Headers.Add(ReviewViewer.HeaderName, viewer);
+        using var response = await client.SendAsync(request);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
     /// <summary>

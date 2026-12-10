@@ -269,6 +269,9 @@ public sealed class ReviewDeckTests
         public Task UpdateSlidesAsync(Guid id, string storyJson, string slideVersionsJson, decimal regenerationCostUsd, CancellationToken ct) =>
             Task.CompletedTask;
 
+        public Task UpdateOpenedSlideAsync(Guid id, string storyJson, decimal costUsd, long inputTokens, long outputTokens, string? model,
+            CancellationToken ct) => Task.CompletedTask;
+
         public Task<decimal?> RecentCostAsync(string repo, CancellationToken ct) => Task.FromResult<decimal?>(null);
 
         public Task AddMembersAsync(IReadOnlyList<ReviewDeckMember> members, CancellationToken ct) => Task.CompletedTask;

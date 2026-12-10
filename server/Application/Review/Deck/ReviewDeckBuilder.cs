@@ -192,10 +192,119 @@ public static class ReviewDeckBuilder
         + (s.Refs.Count > 0 ? $" at {string.Join(", ", s.Refs.Select(r => $"{r.Path}:{r.Line}"))}" : "")));
 
     /// <summary>
-    /// GitHub #218: the request for one slide: the deck so far as context, the slide and the fields it is made from, the files, the
-    /// seeded questions and a shorter diff. It costs less than the whole deck and never resends the PR body.
+    /// GitHub #218 (reopened): marks the outline call of an outline-first deck (it contains neither <see cref="RequestMarker"/> nor
+    /// <see cref="SlideRequestMarker"/>, so the three kinds of deck call can be told apart).
     /// </summary>
-    public static CompletionRequest SlideRequest(ReviewDeckDraft draft, string storyJson, int index, DeckSlide slide, string section)
+    public const string OutlineRequestMarker = "Plan the slides of a pull request explainer deck";
+
+    /// <summary>GitHub #218 (reopened): marks the call that writes one pending slide of an outline-first deck the first time it is opened.</summary>
+    public const string WriteSlideRequestMarker = "Write one deck slide";
+
+    internal const string OutlineShape = """
+        {"headline":"","flows":[{"title":""}],"questions":true}
+        """;
+
+    private static readonly string OutlineInstructions = $"""
+        {OutlineRequestMarker}: plan a short slide deck a reviewer reads before the diff. Do NOT write the slides; each one is written
+        later, when someone opens it. Give the deck's headline (at most 12 words), the titles of up to two flow diagrams of the request
+        or call path the change touches (none when there is no meaningful path), and whether the change needs questions for the author
+        beyond the seeded ones. Answer with exactly one JSON object and nothing else:
+        {OutlineShape}
+        """;
+
+    private static readonly string WriteSlideInstructions = $"""
+        {WriteSlideRequestMarker}: a reviewer opened one slide of an explainer deck for a pull request that has not been written yet. The
+        deck so far is in deck.story (slides not written yet hold placeholders); deck.slide names the slide. Write only the fields that
+        slide is made from, listed in deck.slide; leave every other field out.
+        {Rules}
+        Answer with exactly one JSON object and nothing else, with only the slide's fields of this shape:
+        {AnswerShape}
+        """;
+
+    /// <summary>GitHub #218 (reopened): the placeholder text of a slide an outline-first deck has not written yet.</summary>
+    public const string PendingText = "Not written yet: this slide is written the first time someone opens it.";
+
+    /// <summary>
+    /// GitHub #218 (reopened): the outline call: the PR, the files, categorise, the seeded questions and a short diff, asking only for the
+    /// headline, the flow titles and whether more questions are needed. Its answer is small, so it is fast on any model.
+    /// </summary>
+    public static CompletionRequest OutlineRequest(ReviewDeckDraft draft)
+    {
+        var full = draft.Request;
+        var inputs = full.Inputs.Where(i => i.Name is "deck.pr" or "deck.files" or "deck.categorise" or "deck.seeded-questions").ToList();
+        inputs.Add(new("deck.diff", draft.Inputs.Diff is null ? ReviewPromptInputs.Unavailable : ReviewPromptContext.CapLines(draft.Inputs.Diff, 8_000)));
+        var instructions = draft.Prompt is { StyleChanged: true } prompt ? ReviewDeckPrompts.WithStyle(OutlineInstructions, prompt) : OutlineInstructions;
+        return new CompletionRequest(instructions, inputs, "text");
+    }
+
+    /// <summary>GitHub #218 (reopened): null when <paramref name="text"/> is an outline the engine can use; otherwise why not.</summary>
+    public static string? RejectOutline(string text) => TryParseOutline(text, out _, out var reason) ? null : reason;
+
+    internal static bool TryParseOutline(string text, out DeckOutline outline, out string reason)
+    {
+        outline = null!;
+        var start = text.IndexOf('{');
+        var end = text.LastIndexOf('}');
+        if (start < 0 || end <= start)
+        {
+            reason = "The answer holds no JSON object.";
+            return false;
+        }
+
+        try
+        {
+            outline = JsonSerializer.Deserialize<DeckOutline>(text[start..(end + 1)], AnswerJson)!;
+        }
+        catch (JsonException ex)
+        {
+            reason = $"The answer is not the outline's JSON: {ex.Message}";
+            return false;
+        }
+
+        if (outline?.Headline is not { Length: > 0 })
+        {
+            reason = "headline is required.";
+            return false;
+        }
+
+        reason = "";
+        return true;
+    }
+
+    /// <summary>
+    /// GitHub #218 (reopened): the outline-first deck: code's slides written in full (the files, read-first, test plan), and every slide
+    /// the model writes holding a placeholder from the outline (its headline, its flow titles), listed in <see cref="DeckStory.Pending"/>.
+    /// Built by the same assembly as a whole deck from a placeholder answer, so its slides are the ones a whole deck would have.
+    /// </summary>
+    public static async Task<ReviewDeckResult> AssembleOutlineAsync(ReviewDeckDraft draft, string outlineText,
+        Func<string, CancellationToken, Task<string?>> readFile, CancellationToken ct)
+    {
+        if (!TryParseOutline(outlineText, out var outline, out var reason))
+            throw new FormatException(reason);
+        var placeholder = new AnswerText(PendingText, "missing");
+        var flows = (outline.Flows ?? []).Where(f => !string.IsNullOrWhiteSpace(f.Title)).Take(2)
+            .Select(f => new AnswerFlow(f.Title, [new AnswerNode("n1", "Not written yet", "same", null, [], null, null)], [])).ToList();
+        var questions = draft.Seeds.Count == 0 && outline.Questions == true
+            ? new List<AnswerQuestion> { new("question", PendingText, "", "missing", []) }
+            : [];
+        var answer = new DeckAnswer(new AnswerSummary(Clip(outline.Headline, 120), PendingText, "missing", [], new AnswerRisk("low", "")), flows,
+            [], questions, [placeholder], [], [placeholder], [placeholder], [placeholder]);
+        var result = await AssembleAsync(draft, answer, readFile, ct);
+        var pending = result.Story.Slides.Select((s, i) => (s, i)).Where(x => SectionOf(x.s) is not null).Select(x => x.i).ToList();
+        return result with { Story = result.Story with { Pending = pending } };
+    }
+
+    /// <summary>GitHub #218 (reopened): the outline's answer.</summary>
+    internal sealed record DeckOutline(string? Headline, IReadOnlyList<DeckOutlineFlow>? Flows, bool? Questions);
+
+    internal sealed record DeckOutlineFlow(string? Title);
+
+    /// <summary>
+    /// GitHub #218: the request for one slide: the deck so far as context, the slide and the fields it is made from, the files, the
+    /// seeded questions and a shorter diff. It costs less than the whole deck and never resends the PR body. GitHub #218 (reopened):
+    /// <paramref name="first"/> writes a pending slide for the first time (an outline-first deck) rather than rewriting a written one.
+    /// </summary>
+    public static CompletionRequest SlideRequest(ReviewDeckDraft draft, string storyJson, int index, DeckSlide slide, string section, bool first = false)
     {
         var fields = section switch
         {
@@ -209,7 +318,8 @@ public static class ReviewDeckBuilder
         };
         var files = string.Join("\n", draft.Hunks.Files.Select(f =>
             $"{f.Path} [{f.Kind}, {f.Status}] hunks: {string.Join(",", draft.Hunks.Hunks.Where(h => h.Path == f.Path).Select(h => h.Id))}"));
-        var instructions = draft.Prompt is { StyleChanged: true } prompt ? ReviewDeckPrompts.WithStyle(SlideInstructions, prompt) : SlideInstructions;
+        var text = first ? WriteSlideInstructions : SlideInstructions;
+        var instructions = draft.Prompt is { StyleChanged: true } prompt ? ReviewDeckPrompts.WithStyle(text, prompt) : text;
         return new CompletionRequest(instructions,
         [
             new("deck.slide", $"slide {index + 1}: {slide.Kicker} - {slide.Title}\nwrite: {fields}"),

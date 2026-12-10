@@ -890,6 +890,22 @@ validator message and getting-started were updated, and the tests now prove the 
 **Principle (the agent's reading):** A header that is harmless when ignored and useful when routed on should be on by default.
 
 ---
+## 2026-12-09/10 - Who writes the code, and when the tests run
+
+**Steers, in order:**
+1. "For all work use grok, including checking, fixing and others." The agent had been coding issues itself; all implementation,
+   checking and fixing moved to Grok through the standalone runner, with the agent orchestrating, reviewing and landing.
+2. "Can we do all the code using grok first? And then run batches of tests... warm building just what changed, commit and move
+   on." The agent had been building and testing each Phase 9 class before the next. Now each class is ported with an incremental
+   server build only and committed; the test project is built and the tests run in batches once the code is done.
+3. "After current task, can we pick up GitHub issues locally, and GitHub issues take priority", then "or not even subagent, just
+   directly in our context." Issues now come before Phase 9 and the agent codes them itself in its own session; Grok keeps the
+   Phase 9 port.
+
+**Principle (the agent's reading):** Keep the slow, mechanical port moving in the background with as few full builds as possible,
+and handle the owner's live requests directly, where the owner can watch them.
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the

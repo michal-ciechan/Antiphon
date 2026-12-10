@@ -142,6 +142,8 @@ public partial class ReviewEndToEndApiTests
         var diffFailure = factory.Host.DiffFailure;
         try
         {
+            // GitHub #218 (reopened): these are whole-deck updates; outline-first decks are covered in DeckLazy.
+            policy.Deck = new ReviewDeckPolicySettings { PerSlide = false };
             var pr = factory.Host.Open(21851, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
             pr.Heads[second] = (DeckFilesAtSecondHead, DeckDiffAtSecondHead);
             pr.Ranges[(HeadSha, second)] = ([new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 0), new("src/Retry.cs", CodeHostFileStatus.Added, 4, 0)], DeckInterdiff);
@@ -236,7 +238,7 @@ public partial class ReviewEndToEndApiTests
             factory.Host.DiffFailure = diffFailure;
 
             // Over the budget: one call per touched slide group (and one for the new file), then a merge call; each call's usage is recorded.
-            policy.Deck = new ReviewDeckPolicySettings { BudgetChars = 600 };
+            policy.Deck = new ReviewDeckPolicySettings { BudgetChars = 600, PerSlide = false };
             pr.Heads[fourth] = ([.. DeckFilesAtSecondHead, new("src/Backoff.cs", CodeHostFileStatus.Added, 3, 0)], DeckDiffAtSecondHead + "\n" + BackoffSection);
             pr.Ranges[(third, fourth)] = ([new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 0), new("src/Backoff.cs", CodeHostFileStatus.Added, 3, 0)],
                 DeckInterdiff.Split("diff --git a/src/Retry.cs")[0] + BackoffSection);
@@ -278,7 +280,7 @@ public partial class ReviewEndToEndApiTests
                 .ShouldNotContain(i => i.Name == "deck.previous", "a rebuild does not send the previous deck");
 
             // deck.incremental: false writes a new deck from scratch even with a previous one.
-            policy.Deck = new ReviewDeckPolicySettings { Incremental = false };
+            policy.Deck = new ReviewDeckPolicySettings { Incremental = false, PerSlide = false };
             (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/decks")).GetProperty("incremental").GetBoolean().ShouldBeFalse();
             using (var plain = await client.PostAsJsonAsync($"/api/review-runs/{id}/decks", new { focus = (string?)null }))
             {

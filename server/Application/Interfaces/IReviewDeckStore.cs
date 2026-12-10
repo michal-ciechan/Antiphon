@@ -63,6 +63,13 @@ public interface IReviewDeckStore
     /// <summary>GitHub #218: stores a regenerated slide: the deck's story, its slide versions and the regenerations' total cost.</summary>
     Task UpdateSlidesAsync(Guid id, string storyJson, string slideVersionsJson, decimal regenerationCostUsd, CancellationToken ct);
 
+    /// <summary>
+    /// GitHub #218 (reopened): stores a slide written on open: the deck's story (the slide in place, no longer pending), and adds the
+    /// slide call's cost and tokens to the deck's own (a written slide is part of the deck, not a regeneration). <paramref name="model"/>
+    /// fills the deck's model when it has none yet.
+    /// </summary>
+    Task UpdateOpenedSlideAsync(Guid id, string storyJson, decimal costUsd, long inputTokens, long outputTokens, string? model, CancellationToken ct);
+
     /// <summary>GitHub #218: the mean cost of the repo's last few generated decks, for the "Generate deck" estimate; null for none.</summary>
     Task<decimal?> RecentCostAsync(string repo, CancellationToken ct);
 }

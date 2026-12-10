@@ -140,6 +140,29 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
         await db.SaveChangesAsync(ct);
     }
 
+    public async Task UpdateOpenedSlideAsync(Guid id, string storyJson, decimal costUsd, long inputTokens, long outputTokens, string? model,
+        CancellationToken ct)
+    {
+        var deck = await db.ReviewDecks.FirstOrDefaultAsync(d => d.Id == id, ct)
+            ?? throw new InvalidOperationException($"Review deck {id} is gone.");
+        if (deck.StoredInParts)
+        {
+            db.ReviewDeckParts.RemoveRange(await db.ReviewDeckParts.Where(p => p.DeckId == id && (p.Name == "story" || p.Name.StartsWith("slide/")))
+                .ToListAsync(ct));
+            db.ReviewDeckParts.AddRange(Split(id, storyJson, "story", "slide/", "slides", 0));
+        }
+        else
+        {
+            deck.StoryJson = storyJson;
+        }
+
+        deck.CostUsd += costUsd;
+        deck.InputTokens += inputTokens;
+        deck.OutputTokens += outputTokens;
+        deck.Model ??= model;
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task<decimal?> RecentCostAsync(string repo, CancellationToken ct)
     {
         var costs = await db.ReviewDecks.AsNoTracking().Where(d => d.Repo == repo && d.CostUsd > 0)

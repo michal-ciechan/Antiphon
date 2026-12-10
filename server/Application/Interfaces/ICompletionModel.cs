@@ -33,6 +33,12 @@ public sealed record CompletionRequest(string Instructions, IReadOnlyList<Comple
     /// is the same call.
     /// </summary>
     public string? CorrelationId { get; init; }
+
+    /// <summary>
+    /// GitHub #218 (reopened): the time this one call may take on each provider of its chain, in place of the provider's own
+    /// <c>TimeoutSeconds</c> (a deck call's <c>deck.timeoutSeconds</c>). Null keeps the provider's. Metadata: never sent to the model.
+    /// </summary>
+    public int? TimeoutSeconds { get; init; }
 }
 
 public sealed record CompletionOptions(string ProviderId, string? Model = null, TimeSpan? Timeout = null);

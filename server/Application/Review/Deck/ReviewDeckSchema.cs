@@ -29,6 +29,7 @@ public static class ReviewDeckSchema
             "kind": { "enum": ["release", "summary", "linked", "release-range", null] },
             "prs": { "type": "array", "description": "GitHub #219: a deck over several pull requests, each at its pinned head SHA." },
             "prompts": { "type": "object", "description": "GitHub #220: the deck prompt version and the layer that supplied the style and the slide text." },
+            "pending": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "description": "GitHub #218: 0-based slides an outline-first deck writes when they are opened." },
             "pr": {
               "type": "object",
               "required": ["host", "repo", "title", "baseSha", "headSha", "chips"],

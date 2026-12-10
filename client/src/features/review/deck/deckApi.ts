@@ -110,6 +110,8 @@ export interface DeckStory {
   prs?: DeckPr[] | null
   /** GitHub #220: the prompt version and the layer that supplied the style and the slide text. */
   prompts?: DeckPromptStamp | null
+  /** GitHub #218 (reopened): 0-based slides of an outline-first deck not written yet; each is written the first time it is opened. */
+  pending?: number[] | null
 }
 export interface DeckFile {
   path: string
@@ -268,6 +270,9 @@ export interface DeckList {
   budgetChars?: number
   /** GitHub #219: every deck kind with its own state. */
   kinds?: DeckKindState[] | null
+  /** GitHub #218 (reopened): `deck.perSlide` (outline first, each slide written on open) and `deck.prefetchNext` (also write the next one). */
+  perSlide?: boolean
+  prefetchNext?: boolean
 }
 /** GitHub #218: one version of a regenerated slide (version 1 is the deck's own). */
 export interface DeckSlideVersion {
@@ -295,6 +300,15 @@ export interface DeckDetail {
 }
 export interface DeckOpen {
   deck: DeckSummary
+  cached: boolean
+  modelCalls: number
+  /** GitHub #218 (reopened): 1-based slides not written yet. */
+  pendingSlides?: number[]
+}
+/** GitHub #218 (reopened): one slide opened: the deck after it, and whether writing it took a call. */
+export interface DeckSlideOpened {
+  deck: DeckDetail
+  slide: number
   cached: boolean
   modelCalls: number
 }
@@ -325,6 +339,8 @@ export const deckApi = {
   multi: (runId: string, request: DeckMultiRequest) => apiPost<DeckOpen>(`/review-runs/${enc(runId)}/decks/multi`, request),
   regenerateSlide: (runId: string, deckId: string, slide: number) =>
     apiPost<DeckSlideRegenerated>(`/review-runs/${enc(runId)}/decks/${enc(deckId)}/slides/${slide}/regenerate`, {}),
+  openSlide: (runId: string, deckId: string, slide: number) =>
+    apiPost<DeckSlideOpened>(`/review-runs/${enc(runId)}/decks/${enc(deckId)}/slides/${slide}/open`, {}),
   preferences: () => apiGet<ReviewPreferences>('/review-preferences'),
   setPreferences: (deckGeneration: 'never' | 'lazy' | null) => apiPut<ReviewPreferences>('/review-preferences', { deckGeneration }),
 }
@@ -372,6 +388,30 @@ export function useRegenerateSlide(runId: string, deckId: string) {
       void client.invalidateQueries({ queryKey: deckKeys.list(runId), exact: true })
     },
   })
+}
+
+/** GitHub #218 (reopened): writes a pending slide (1-based) of an outline-first deck; a written slide is served with no call. */
+export function useOpenSlide(runId: string, deckId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (slide: number) => deckApi.openSlide(runId, deckId, slide),
+    onSuccess: (result) => {
+      if (!result.cached) client.setQueryData(deckKeys.deck(runId, deckId), result.deck)
+      void client.invalidateQueries({ queryKey: deckKeys.list(runId), exact: true })
+    },
+  })
+}
+
+/**
+ * GitHub #218 (reopened): the 1-based slides to write when slide `index` (0-based) is shown: that slide when pending, and the next one
+ * as well when `prefetchNext` is on and it is pending too.
+ */
+export function slidesToOpen(story: DeckStory, index: number, prefetchNext: boolean): number[] {
+  const pending = new Set(story.pending ?? [])
+  const out: number[] = []
+  if (pending.has(index)) out.push(index + 1)
+  if (prefetchNext && pending.has(index + 1)) out.push(index + 2)
+  return out
 }
 
 export function useReviewPreferences() {

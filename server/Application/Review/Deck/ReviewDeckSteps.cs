@@ -47,6 +47,105 @@ public static class ReviewDeckSteps
     /// <summary>The reviewer deck kind (GitHub #219 adds release, summary, linked and release-range: <see cref="ReviewDeckKinds"/>).</summary>
     public const string ReviewerKind = ReviewDeckKinds.Reviewer;
 
+    /// <summary>GitHub #218 (reopened): a deck written outline first, each slide on its first open.</summary>
+    public const string PerSlideMode = "per-slide";
+
+    /// <summary>The run's deck policy (<c>deck.*</c>) for its repo, or null when no layer sets one.</summary>
+    internal static ReviewDeckPolicySettings? DeckPolicy(ReviewWalk walk) => walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.Deck;
+
+    /// <summary>
+    /// GitHub #218 (reopened): the chain a deck call runs on: the graph's deck node's chain when it has one, else <c>deck.chain</c>, else
+    /// the default completion chain (the first cut's behaviour).
+    /// </summary>
+    internal static string ChainFor(ReviewWalk walk, WorkflowDefinition workflow) =>
+        workflow.Nodes.FirstOrDefault(n => n.Run == Step) is { } node ? walk.ChainName(node)
+            : DeckPolicy(walk)?.Chain is { Length: > 0 } chain ? chain.Trim() : ReviewCompletionSettings.DefaultChain;
+
+    /// <summary>GitHub #218 (reopened): a deck call with <c>deck.timeoutSeconds</c> in place of each provider's own timeout, when set.</summary>
+    internal static CompletionRequest Timed(ReviewWalk walk, CompletionRequest request) =>
+        DeckPolicy(walk)?.TimeoutSeconds is { } seconds ? request with { TimeoutSeconds = Math.Max(ReviewDeckPolicySettings.MinTimeoutSeconds, seconds) } : request;
+
+    /// <summary>
+    /// GitHub #218 (reopened): whether a lazy open of <paramref name="kind"/> writes the outline only (<c>deck.perSlide</c>, on by default).
+    /// A summary card is one slide, so it is always written whole.
+    /// </summary>
+    internal static bool PerSlide(ReviewPolicySettings policy, string kind) =>
+        policy.Deck?.PerSlide != false && kind is ReviewDeckKinds.Reviewer or ReviewDeckKinds.Release;
+
+    /// <summary>
+    /// GitHub #218 (reopened): the outline-first deck: one small outline call (the headline, the flow titles, whether more questions are
+    /// needed), stored with code's slides written and the model's slides pending. Each pending slide is written the first time someone
+    /// opens it (<see cref="WriteSlideAsync"/>).
+    /// </summary>
+    internal static async Task<ReviewDeckGenerated> OutlineAsync(ReviewWalk walk, string chain, string source, string? createdBy, string kind,
+        CancellationToken ct)
+    {
+        var inputs = await InputsAsync(walk, null, ct);
+        var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, kind, ct);
+        var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), kind, prompt);
+        var answered = await walk.Services.GetRequiredService<CompletionChain>().CompleteAsync(chain,
+            Timed(walk, ReviewDeckBuilder.OutlineRequest(draft)) with { CorrelationId = $"deck-outline-{kind}-{walk.Run.Id:N}-{walk.Iteration.Iteration}" },
+            ReviewDeckBuilder.RejectOutline, 0, ct);
+        var head = inputs.HeadSha;
+        var result = await ReviewDeckBuilder.AssembleOutlineAsync(draft, answered.Text, (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
+        var story = result.Story with { Prompts = prompt.Stamp };
+        prompt.Record(walk);
+        var deck = new ReviewDeck
+        {
+            Id = Guid.NewGuid(), RunId = walk.Run.Id, Repo = inputs.Repo, PrNumber = inputs.Number, HeadSha = head,
+            BaseSha = inputs.BaseSha, Iteration = walk.Iteration.Iteration, Kind = kind, PromptVersion = prompt.Version,
+            InputTokens = answered.Calls.Sum(c => c.InputTokens), OutputTokens = answered.Calls.Sum(c => c.OutputTokens),
+            Title = TitleOf(kind, inputs, head), FocusFile = draft.FocusFile, Source = source, CreatedBy = createdBy, Slides = story.Slides.Count,
+            StoryJson = JsonSerializer.Serialize(story, ReviewWalk.Json), HunksJson = JsonSerializer.Serialize(result.Hunks, ReviewWalk.Json),
+            ProblemsJson = JsonSerializer.Serialize(result.Problems, ReviewWalk.Json), Model = answered.ServedBy.ResolvedModel, CostUsd = answered.CostUsd,
+            CreatedAt = walk.Now(), UpdateMode = PerSlideMode,
+        };
+        await using (var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<IReviewDeckStore>().AddAsync(deck, ct);
+        return new ReviewDeckGenerated(deck, result.Problems, NodeUsage.From(answered.Calls, answered.CostUsd));
+    }
+
+    /// <summary>
+    /// GitHub #218 (reopened): writes pending slide <paramref name="index"/> of an outline-first deck: one call that sends the deck so far
+    /// and asks for that slide's fields only, checked against the diff like a whole deck. Returns the slide and the call; the caller
+    /// stores it (under its own lock, so two slides written at once do not overwrite each other).
+    /// </summary>
+    internal static async Task<(DeckSlide Slide, CompletionChainResult Answered)> WriteSlideAsync(ReviewWalk walk, ReviewDeck deck, int index,
+        string chain, CancellationToken ct)
+    {
+        var story = JsonSerializer.Deserialize<DeckStory>(deck.StoryJson, ReviewWalk.Json)
+            ?? throw new InvalidOperationException("The deck's story cannot be read.");
+        if (index < 0 || index >= story.Slides.Count)
+            throw new ArgumentOutOfRangeException(nameof(index), $"The deck has {story.Slides.Count} slides.");
+        var slide = story.Slides[index];
+        var section = ReviewDeckBuilder.SectionOf(slide)
+            ?? throw new InvalidOperationException($"Slide {index + 1} ({slide.Kicker}) is written by code from the diff, not by the model.");
+        var flowIndex = story.Slides.Take(index).Count(s => s.Kicker == "Call path");
+        var inputs = await InputsAsync(walk, deck.FocusFile, ct);
+        var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, deck.Kind, ct);
+        var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), deck.Kind, prompt);
+        var request = ReviewDeckBuilder.SlideRequest(draft, deck.StoryJson, index, slide, section, first: true);
+        var answered = await walk.Services.GetRequiredService<CompletionChain>().CompleteAsync(chain,
+            Timed(walk, request) with { CorrelationId = $"deck-open-{deck.Id:N}-{index + 1}" }, ReviewDeckBuilder.RejectSlideAnswer(section), 0, ct);
+        var head = inputs.HeadSha;
+        var (made, _) = await ReviewDeckBuilder.AssembleSlideAsync(draft, answered.Text, section, flowIndex,
+            (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
+        return (made ?? throw new FormatException($"The answer made no {slide.Kicker} slide."), answered);
+    }
+
+    /// <summary>GitHub #218 (reopened): whether a deck's story still has slides an outline-first deck has not written.</summary>
+    internal static bool HasPending(string storyJson)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<DeckStory>(storyJson, ReviewWalk.Json)?.Pending is { Count: > 0 };
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>GitHub #218: the run's deck generation setting for <paramref name="kind"/> (no viewer preference: the run's own).</summary>
     internal static ReviewDeckGenerationSetting SettingOf(ReviewWalk walk, string kind = ReviewerKind) =>
         ReviewDeckGeneration.Resolve(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy, walk.Run.EffectivePolicy, kind, null);
@@ -93,7 +192,7 @@ public static class ReviewDeckSteps
 
         var completions = walk.Services.GetRequiredService<CompletionChain>();
         var correlation = kind == ReviewerKind ? $"deck-{walk.Run.Id:N}-{walk.Iteration.Iteration}" : $"deck-{kind}-{walk.Run.Id:N}-{walk.Iteration.Iteration}";
-        var answered = await completions.CompleteAsync(chain, draft.Request with { CorrelationId = correlation },
+        var answered = await completions.CompleteAsync(chain, Timed(walk, draft.Request) with { CorrelationId = correlation },
             ReviewDeckBuilder.RejectAnswerFor(kind), 0, ct);
         var head = inputs.HeadSha;
         var result = await ReviewDeckBuilder.AssembleAsync(draft, answered.Text, (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
@@ -153,7 +252,8 @@ public static class ReviewDeckSteps
         {
             if (header.RunId != walk.Run.Id && visible is not null && !await visible(header.RunId))
                 continue;
-            if (await store.FindAsync(header.Id, ct) is { } deck && ReviewDeckPrevious.Parse(deck) is not null)
+            // GitHub #218 (reopened): an outline-first deck with slides still pending holds placeholders, not slides to carry forward.
+            if (await store.FindAsync(header.Id, ct) is { } deck && ReviewDeckPrevious.Parse(deck) is not null && !HasPending(deck.StoryJson))
                 return deck;
         }
 
@@ -228,7 +328,7 @@ public static class ReviewDeckSteps
         async Task CallAsync(string name, CompletionRequest request, IReadOnlySet<string>? scope, bool mayAdd)
         {
             number++;
-            var answered = await completions.CompleteAsync(chain, request with { CorrelationId = $"deck-{walk.Run.Id:N}-{walk.Iteration.Iteration}-u{number}" },
+            var answered = await completions.CompleteAsync(chain, Timed(walk, request) with { CorrelationId = $"deck-{walk.Run.Id:N}-{walk.Iteration.Iteration}-u{number}" },
                 ReviewDeckIncremental.RejectUpdate, 0, ct);
             calls.AddRange(answered.Calls);
             usages.Add(Usage(name, answered, ReviewDeckIncremental.RequestChars(request)));
@@ -330,7 +430,7 @@ public static class ReviewDeckSteps
 
         try
         {
-            var made = await GenerateAsync(walk, ReviewCompletionSettings.DefaultChain, null, AutoSource, execution.Id, null, ct,
+            var made = await GenerateAsync(walk, ChainFor(walk, walk.Workflow), null, AutoSource, execution.Id, null, ct,
                 await PreviousAsync(walk, null, ct, kind), kind: kind);
             return result with
             {
@@ -449,7 +549,7 @@ public static class ReviewDeckSteps
         var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), deck.Kind, prompt);
         var request = ReviewDeckBuilder.SlideRequest(draft, deck.StoryJson, index, slide, section);
         var answered = await walk.Services.GetRequiredService<CompletionChain>().CompleteAsync(chain,
-            request with { CorrelationId = $"deck-slide-{deck.Id:N}-{index + 1}" }, ReviewDeckBuilder.RejectSlideAnswer(section), 0, ct);
+            Timed(walk, request) with { CorrelationId = $"deck-slide-{deck.Id:N}-{index + 1}" }, ReviewDeckBuilder.RejectSlideAnswer(section), 0, ct);
         var head = inputs.HeadSha;
         var (made, problems) = await ReviewDeckBuilder.AssembleSlideAsync(draft, answered.Text, section, flowIndex,
             (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
@@ -468,7 +568,10 @@ public static class ReviewDeckSteps
 
         var slides = story.Slides.ToList();
         slides[index] = made;
-        deck.StoryJson = JsonSerializer.Serialize(story with { Slides = slides, Prompts = prompt.Stamp }, ReviewWalk.Json);
+        // GitHub #218 (reopened): regenerating a pending slide writes it, so it is no longer pending.
+        var pending = story.Pending?.Where(p => p != index).ToList();
+        deck.StoryJson = JsonSerializer.Serialize(story with { Slides = slides, Prompts = prompt.Stamp, Pending = pending is { Count: > 0 } ? pending : null },
+            ReviewWalk.Json);
         prompt.Record(walk);
         deck.SlideVersionsJson = JsonSerializer.Serialize(versions, ReviewWalk.Json);
         deck.RegenerationCostUsd += answered.CostUsd;

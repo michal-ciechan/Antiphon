@@ -55,7 +55,7 @@ public sealed record ReviewDeckMultiRequest(string? Kind, IReadOnlyList<string>?
 public sealed record ReviewDeckListDto(Guid RunId, IReadOnlyList<ReviewDeckSummaryDto> Decks, string? DeckNode,
     ReviewDeckGenerationSetting? Generation = null, string? HeadSha = null, string? PromptVersion = null, string State = "none",
     Guid? CurrentDeckId = null, decimal? EstimatedCostUsd = null, bool Incremental = true, int BudgetChars = 0,
-    IReadOnlyList<ReviewDeckKindStateDto>? Kinds = null);
+    IReadOnlyList<ReviewDeckKindStateDto>? Kinds = null, bool PerSlide = true, bool PrefetchNext = false);
 
 /// <summary>
 /// GitHub #217: one deck with its story and hunks JSON and the engine's notes. GitHub #218: <see cref="SlideVersions"/> holds every version
@@ -74,7 +74,17 @@ public sealed record ReviewDeckGenerateRequest(string? Focus, bool Rebuild = fal
 /// GitHub #218: what opening the deck gave: the deck at the run's head and prompt version, whether it came from the cache (no model call)
 /// and how many model calls opening it made (0 from the cache, else the one generation call and any fallbacks of its chain).
 /// </summary>
-public sealed record ReviewDeckOpenDto(ReviewDeckSummaryDto Deck, bool Cached, int ModelCalls);
+public sealed record ReviewDeckOpenDto(ReviewDeckSummaryDto Deck, bool Cached, int ModelCalls)
+{
+    /// <summary>GitHub #218 (reopened): the 1-based slides of an outline-first deck not written yet (each is written when opened).</summary>
+    public IReadOnlyList<int> PendingSlides { get; init; } = [];
+}
+
+/// <summary>
+/// GitHub #218 (reopened): what opening one slide gave: the deck after it, whether the slide was already written (no call) and how many
+/// model calls writing it made.
+/// </summary>
+public sealed record ReviewDeckSlideOpenedDto(ReviewDeckDto Deck, int Slide, bool Cached, int ModelCalls);
 
 /// <summary>GitHub #218: a regenerated slide: the deck after it and the new version with its model, tokens and cost.</summary>
 public sealed record ReviewDeckSlideRegeneratedDto(ReviewDeckDto Deck, ReviewDeckSlideVersion Version);
@@ -132,9 +142,11 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
                 kind.Scope == ReviewDeckKinds.PrScope ? $"/reviews/{runId:D}/decks/current?kind={kind.Id}" : null));
         }
 
+        var deckPolicy = RunPolicy(run).ForRepo(run.Subject.Repo).Policy;
         return new ReviewDeckListDto(runId, rows, node, setting, head,
             versions.GetValueOrDefault(ReviewDeckKinds.Reviewer) ?? ReviewDeckBuilder.PromptVersion, state, current?.Id,
-            await decks.RecentCostAsync(run.Subject.Repo, ct), incremental.Enabled, incremental.BudgetChars, kinds);
+            await decks.RecentCostAsync(run.Subject.Repo, ct), incremental.Enabled, incremental.BudgetChars, kinds,
+            deckPolicy.Deck?.PerSlide != false, deckPolicy.Deck?.PrefetchNext == true);
     }
 
     public async Task<ReviewDeckDto> GetAsync(Guid runId, Guid deckId, CancellationToken ct)
@@ -191,9 +203,17 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         try
         {
             if (await CachedAsync(run, head, deckKind, promptVersion, ct) is { } cached)
-                return new ReviewDeckOpenDto(Summary(cached, runId, head, currentPrompt: promptVersion), true, 0);
-            var made = await GenerateForAsync(run, null, ReviewDeckSteps.LazySource, false, deckKind, ct);
-            return new ReviewDeckOpenDto(Summary(Header(made.Deck), runId, head, currentPrompt: made.Deck.PromptVersion), false, made.Usage.Calls.Count);
+                return new ReviewDeckOpenDto(Summary(cached, runId, head, currentPrompt: promptVersion), true, 0)
+                {
+                    PendingSlides = PendingOf((await decks.FindAsync(cached.Id, ct))?.StoryJson),
+                };
+            // GitHub #218 (reopened): outline first (deck.perSlide, on by default): one small call, each slide written when it is opened.
+            var outline = ReviewDeckSteps.PerSlide(RunPolicy(run).ForRepo(run.Subject.Repo).Policy, deckKind);
+            var made = await GenerateForAsync(run, null, ReviewDeckSteps.LazySource, false, deckKind, ct, outline);
+            return new ReviewDeckOpenDto(Summary(Header(made.Deck), runId, head, currentPrompt: made.Deck.PromptVersion), false, made.Usage.Calls.Count)
+            {
+                PendingSlides = PendingOf(made.Deck.StoryJson),
+            };
         }
         finally
         {
@@ -266,7 +286,8 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         }
     }
 
-    private async Task<ReviewDeckGenerated> GenerateForAsync(ReviewRun run, string? focus, string source, bool rebuild, string kind, CancellationToken ct)
+    private async Task<ReviewDeckGenerated> GenerateForAsync(ReviewRun run, string? focus, string source, bool rebuild, string kind, CancellationToken ct,
+        bool outline = false)
     {
         var iteration = run.Iterations.MaxBy(i => i.Iteration)
             ?? throw new ConflictException("The run has no iteration to explain yet.", "review_deck_no_iteration");
@@ -278,6 +299,10 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
             // GitHub #218 follow-up: an update of the newest readable deck of the PR at an earlier head, unless rebuilding or deck.incremental is off.
             var scope = reads.ScopeFor(viewer);
             var previous = rebuild ? null : await ReviewDeckSteps.PreviousAsync(walk, id => store.RunVisibleAsync(scope, id, ct), ct, kind);
+            // GitHub #218 (reopened): a first deck of the PR opened lazily is written outline first; an update of a previous deck stays one
+            // update (its unchanged slides are carried, so there is little left to write).
+            if (outline && previous is null)
+                return await ReviewDeckSteps.OutlineAsync(walk, chain, source, viewer.Login, kind, ct);
             return await ReviewDeckSteps.GenerateAsync(walk, chain, focus, source, null, viewer.Login, ct, previous, rebuild, kind);
         }
         catch (DecisionChainException ex)
@@ -285,10 +310,111 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
             throw new ServiceUnavailableException($"The deck chain '{chain}' gave no usable answer: {DecisionChainException.SummarizeCalls(ex.Calls)}",
                 "review_deck_model_failed");
         }
+        catch (FormatException ex)
+        {
+            throw new ServiceUnavailableException($"The deck chain '{chain}' gave no usable answer: {ex.Message}", "review_deck_model_failed");
+        }
     }
 
-    private static string ChainOf(ReviewWalk walk, Workflows.WorkflowDefinition workflow) =>
-        workflow.Nodes.FirstOrDefault(n => n.Run == ReviewDeckSteps.Step) is { } node ? walk.ChainName(node) : ReviewCompletionSettings.DefaultChain;
+    /// <summary>GitHub #218 (reopened): the deck node's chain, else <c>deck.chain</c>, else the default completion chain.</summary>
+    private static string ChainOf(ReviewWalk walk, Workflows.WorkflowDefinition workflow) => ReviewDeckSteps.ChainFor(walk, workflow);
+
+    /// <summary>GitHub #218 (reopened): the 1-based pending slides of a deck's story.</summary>
+    private static IReadOnlyList<int> PendingOf(string? storyJson)
+    {
+        if (string.IsNullOrWhiteSpace(storyJson))
+            return [];
+        try
+        {
+            return JsonSerializer.Deserialize<DeckStory>(storyJson, ReviewWalk.Json)?.Pending?.Select(i => i + 1).ToList() ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    // GitHub #218 (reopened): one write of a slide at a time per deck and slide (two viewers opening it make one call), and one story save
+    // at a time per deck (two slides written at once both land).
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> WritingSlide = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> SavingStory = new();
+
+    /// <summary>
+    /// GitHub #218 (reopened): opens slide <paramref name="slide"/> (1-based) of a deck. A written slide is served with no call; a pending
+    /// slide of an outline-first deck is written now with one call (that slide only), stored in the deck for every later viewer, and its
+    /// cost added to the deck's.
+    /// </summary>
+    public async Task<ReviewDeckSlideOpenedDto> OpenSlideAsync(Guid runId, Guid deckId, int slide, CancellationToken ct)
+    {
+        var (run, deck) = await DeckAsync(runId, deckId, ct);
+        RequireEnabled(await SettingAsync(run, ct, deck.Kind));
+        var index = slide - 1;
+        if (index < 0 || index >= deck.Slides)
+            throw new BadRequestException($"The deck has {deck.Slides} slides.");
+        if (!PendingOf(deck.StoryJson).Contains(slide))
+            return new ReviewDeckSlideOpenedDto(Detail(deck, runId, HeadOf(run), null), slide, true, 0);
+
+        var gate = WritingSlide.GetOrAdd($"{deckId:N}|{slide}", _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            // Another viewer may have written it while this one waited.
+            deck = await decks.FindAsync(deckId, ct) ?? throw new NotFoundException("Review deck", deckId);
+            if (!PendingOf(deck.StoryJson).Contains(slide))
+                return new ReviewDeckSlideOpenedDto(Detail(deck, runId, HeadOf(run), null), slide, true, 0);
+
+            var iteration = run.Iterations.FirstOrDefault(i => i.Iteration == deck.Iteration) ?? run.Iterations.MaxBy(i => i.Iteration)
+                ?? throw new ConflictException("The run has no iteration to explain yet.", "review_deck_no_iteration");
+            var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
+            var walk = new ReviewWalk(services, walkStore, work, run, iteration, workflow, time);
+            var chain = ChainOf(walk, workflow);
+            DeckSlide written;
+            CompletionChainResult answered;
+            try
+            {
+                (written, answered) = await ReviewDeckSteps.WriteSlideAsync(walk, deck, index, chain, ct);
+            }
+            catch (DecisionChainException ex)
+            {
+                throw new ServiceUnavailableException($"The deck chain '{chain}' gave no usable slide: {DecisionChainException.SummarizeCalls(ex.Calls)}",
+                    "review_deck_model_failed");
+            }
+            catch (FormatException ex)
+            {
+                throw new ServiceUnavailableException($"The deck chain gave no usable slide: {ex.Message}", "review_deck_model_failed");
+            }
+
+            var save = SavingStory.GetOrAdd(deckId, _ => new SemaphoreSlim(1, 1));
+            await save.WaitAsync(ct);
+            try
+            {
+                // The story as stored now (another slide may have been written meanwhile), with this slide in place.
+                var current = await decks.FindAsync(deckId, ct) ?? throw new NotFoundException("Review deck", deckId);
+                var story = JsonSerializer.Deserialize<DeckStory>(current.StoryJson, ReviewWalk.Json)
+                    ?? throw new ConflictException("The deck's story cannot be read.", "review_deck_unreadable");
+                var slides = story.Slides.ToList();
+                slides[index] = written;
+                var pending = story.Pending?.Where(p => p != index).ToList();
+                var json = JsonSerializer.Serialize(story with { Slides = slides, Pending = pending is { Count: > 0 } ? pending : null }, ReviewWalk.Json);
+                var (input, output) = (answered.Calls.Sum(c => c.InputTokens), answered.Calls.Sum(c => c.OutputTokens));
+                await decks.UpdateOpenedSlideAsync(deckId, json, answered.CostUsd, input, output, answered.ServedBy.ResolvedModel, ct);
+                current.StoryJson = json;
+                current.CostUsd += answered.CostUsd;
+                current.InputTokens += input;
+                current.OutputTokens += output;
+                current.Model ??= answered.ServedBy.ResolvedModel;
+                return new ReviewDeckSlideOpenedDto(Detail(current, runId, HeadOf(run), null), slide, false, answered.Calls.Count);
+            }
+            finally
+            {
+                save.Release();
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
 
     /// <summary>The newest readable deck under the run's cache key for <paramref name="kind"/>, or null.</summary>
     private async Task<ReviewDeckHeader?> CachedAsync(ReviewRun run, string head, string kind, string promptVersion, CancellationToken ct)
@@ -503,7 +629,8 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         try
         {
             answered = await services.GetRequiredService<CompletionChain>().CompleteAsync(chain,
-                draft.Request with { CorrelationId = $"deck-{kind}-{run.Id:N}-{iteration.Iteration}" }, ReviewDeckMulti.RejectAnswer(kind), 0, ct);
+                ReviewDeckSteps.Timed(walk, draft.Request) with { CorrelationId = $"deck-{kind}-{run.Id:N}-{iteration.Iteration}" },
+                ReviewDeckMulti.RejectAnswer(kind), 0, ct);
         }
         catch (DecisionChainException ex)
         {

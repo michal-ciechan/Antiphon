@@ -24,6 +24,13 @@ public sealed record DeckStory(int Version, DeckPr Pr, IReadOnlyList<DeckSlide> 
     /// <summary>GitHub #220: the prompt version and the layer that supplied the style and the slide text. Null on a deck written before that.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReviewDeckPromptStamp? Prompts { get; init; }
+
+    /// <summary>
+    /// GitHub #218 (reopened): the 0-based indexes of slides an outline-first deck has not written yet. Such a slide holds a placeholder
+    /// from the outline; opening it writes it (one slide call) and drops it from this list. Null or empty: every slide is written.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<int>? Pending { get; init; }
 }
 
 /// <summary>The PR a deck explains, at its pinned SHAs. <see cref="Url"/> is the code host's PR page, the root of every deep link.</summary>

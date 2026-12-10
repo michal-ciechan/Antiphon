@@ -90,7 +90,7 @@ public sealed class CompletionChain(
                 continue;
             }
 
-            var timeout = TimeSpan.FromSeconds(Math.Max(1, provider.TimeoutSeconds));
+            var timeout = TimeSpan.FromSeconds(Math.Max(1, request.TimeoutSeconds ?? provider.TimeoutSeconds));
             var started = Stopwatch.GetTimestamp();
             var startedAt = _time.GetUtcNow().UtcDateTime;
             CompletionResult result;
