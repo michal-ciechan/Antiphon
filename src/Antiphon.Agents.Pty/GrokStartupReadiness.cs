@@ -188,6 +188,12 @@ public sealed class GrokReadyWaitOptions
     public Action<GrokStartupSnapshot>? OnSignIn { get; init; }
 
     /// <summary>
+    /// A snapshot read that threw. The wait retries one fault inside the deadline
+    /// and leaves the exception off <see cref="GrokStartupFailure"/>.
+    /// </summary>
+    public Action<Exception>? OnSnapshotFault { get; init; }
+
+    /// <summary>
     /// The screen classifier (rendered screen, raw output). Default: the first-launch dashboard
     /// <see cref="GrokStartupScreen.Classify"/>; a resumed conversation uses
     /// <see cref="GrokStartupScreen.ClassifyResumed"/> (GitHub #187).
@@ -203,6 +209,8 @@ public sealed class GrokReadyWaitOptions
 /// elapsed during the preceding poll, so a sign-in screen records its launch block.
 /// A snapshot that is still pending is cancelled and is not awaited past the budget.
 /// A snapshot that is not consumed has its fault observed before any completion test.
+/// One snapshot fault inside the deadline is retried immediately. A second fault,
+/// or a fault once the deadline is exhausted, is <see cref="GrokStartupReason.SnapshotFailure"/>.
 /// </summary>
 public static class GrokReadyWait
 {
@@ -242,12 +250,24 @@ public static class GrokReadyWait
             new(tracker.LastReason, last, elapsed - windowStarted,
                 tracker.PositiveObservations, tracker.McpEverSeen);
 
+        var snapshotRetried = false;
+
         bool Fail(GrokStartupReason outcome)
         {
             options.OnFailure?.Invoke(new GrokStartupFailure(outcome,
                 CurrentWindow(time.GetElapsedTime(started)), signInSeen,
                 workingExtended ? workingCeiling : null, firstWindow));
             return false;
+        }
+
+        // Both fault sites share this flag. The retry does not delay.
+        bool ConsumeSnapshotRetry(Exception ex)
+        {
+            options.OnSnapshotFault?.Invoke(ex);
+            if (snapshotRetried) return false;
+            if (time.GetElapsedTime(started) >= deadline) return false;
+            snapshotRetried = true;
+            return true;
         }
 
         bool ContinuePastDeadline(TimeSpan elapsed)
@@ -300,16 +320,21 @@ public static class GrokReadyWait
                 // The poll woke after the budget. Classify a frame that is already complete.
                 // A fault is observed before that test. Cancel a read that is still
                 // pending; do not await it.
-                if (!TryTakeCompleted(snapshotAsync, ct, out frame, out var faulted))
+                if (!TryTakeCompleted(snapshotAsync, ct, out frame, out var faulted, out var snapshotError))
                 {
-                    if (!faulted && outerRemaining <= TimeSpan.Zero
+                    if (faulted)
+                    {
+                        if (snapshotError is not null && ConsumeSnapshotRetry(snapshotError))
+                            continue;
+                        return Fail(GrokStartupReason.SnapshotFailure);
+                    }
+
+                    if (outerRemaining <= TimeSpan.Zero
                         && ContinuePastDeadline(time.GetElapsedTime(started)))
                         continue;
-                    return Fail(faulted
-                        ? GrokStartupReason.SnapshotFailure
-                        : outerRemaining <= TimeSpan.Zero
-                            ? GrokStartupReason.Deadline
-                            : GrokStartupReason.Trust);
+                    return Fail(outerRemaining <= TimeSpan.Zero
+                        ? GrokStartupReason.Deadline
+                        : GrokStartupReason.Trust);
                 }
             }
             else
@@ -325,8 +350,9 @@ public static class GrokReadyWait
                     return Fail(trustAt is not null && options.TrustSettle > TimeSpan.Zero
                         ? GrokStartupReason.Trust : GrokStartupReason.Deadline);
                 }
-                catch (Exception) when (!ct.IsCancellationRequested)
+                catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
+                    if (ConsumeSnapshotRetry(ex)) continue;
                     return Fail(GrokStartupReason.SnapshotFailure);
                 }
             }
@@ -401,7 +427,7 @@ public static class GrokReadyWait
     }
 
     private static bool TryTakeCompleted<T>(Func<CancellationToken, Task<T>> operation, CancellationToken ct,
-        out T? value, out bool faulted)
+        out T? value, out bool faulted, out Exception? error)
     {
         using var gate = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
@@ -417,11 +443,13 @@ public static class GrokReadyWait
             {
                 value = work.GetAwaiter().GetResult();
                 faulted = false;
+                error = null;
                 return true;
             }
 
             value = default;
             faulted = work.IsFaulted;
+            error = work.Exception?.GetBaseException();
             return false;
         }
         finally

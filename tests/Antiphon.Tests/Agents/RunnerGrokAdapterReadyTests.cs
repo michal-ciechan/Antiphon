@@ -808,20 +808,23 @@ public class RunnerGrokAdapterReadyTests
                 "grok-startup-*.txt").Single());
             lastFrameClient.SnapshotReads.ShouldBe(1, "readsAfterFailureDecision");
             lastCapture.ShouldContain("frameSequence: 1");
-            var readyFrame = Ready; // Load the fixture before entering the timed wait.
             var failureClock = new PollGateClock();
             var failureReads = 0;
             GrokStartupReason? failureOutcome = null;
+            // One in-budget fault is retried immediately, so every read throws.
             var snapshotFailureWait = GrokReadyWait.WaitAsync(_ =>
             {
-                if (++failureReads == 2) throw new IOException("snapshot failure sentinel");
-                return Task.FromResult<GrokStartupSnapshot?>(new(readyFrame, "", failureReads, DateTime.UtcNow));
+                failureReads++;
+                return Task.FromException<GrokStartupSnapshot?>(
+                    new IOException("snapshot failure sentinel"));
             }, new GrokReadyWaitOptions { MaxWait = TimeSpan.FromSeconds(5),
                 Settle = TimeSpan.Zero, PollInterval = TimeSpan.FromMilliseconds(1),
                 TimeProvider = failureClock,
                 OnFailure = failure => failureOutcome = failure.Outcome });
-            await failureClock.PollInstalled(1).WaitAsync(TimeSpan.FromSeconds(5));
-            failureClock.Advance(TimeSpan.FromMilliseconds(1));
+            var failureRaced = await Task.WhenAny(snapshotFailureWait, failureClock.PollInstalled(1))
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            if (failureRaced != snapshotFailureWait)
+                failureClock.Advance(TimeSpan.FromSeconds(5));
             var snapshotFailureReady = await snapshotFailureWait.WaitAsync(TimeSpan.FromSeconds(5));
             failureReads.ShouldBe(2, "snapshotFailureReads");
             failureOutcome.ShouldBe(GrokStartupReason.SnapshotFailure, "snapshotFailureOutcome");
@@ -830,7 +833,8 @@ public class RunnerGrokAdapterReadyTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
-    // CARD-2400 S4. The first snapshot fault fails ready today. The poll is not awaited first.
+    // CARD-2400 S4. One snapshot fault inside the deadline still reaches Ready.
+    // The poll is not awaited first.
     [Test]
     public async Task C2400_One_snapshot_fault_still_reaches_Ready()
     {
