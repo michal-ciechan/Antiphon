@@ -1456,9 +1456,14 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
     {
         var names = new Dictionary<int, string>();
         var skipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // SDK 10.0.404 -v:d prints the skip under the Target header, without a project number.
+        string? diagnosticProject = null;
         foreach (var raw in log.Split('\n'))
         {
             var line = raw.Trim();
+            var target = Regex.Match(line, @"^Target ""[^""]+"" in file "".+"" from project ""([^""]+\.csproj)""");
+            if (target.Success)
+                diagnosticProject = Path.GetFileName(target.Groups[1].Value);
             var building = Regex.Match(line, @"Project ""([^""]+\.csproj)"" \((\d+)(?::\d+)?\) is building ""([^""]+\.csproj)"" \((\d+)");
             if (building.Success)
             {
@@ -1468,9 +1473,12 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
             var self = Regex.Match(line, @"^(\d+)>Project ""([^""]+\.csproj)""");
             if (self.Success)
                 names[int.Parse(self.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)] = Path.GetFileName(self.Groups[2].Value);
-            var skippedLine = Regex.Match(line, @"^(\d+)>" + Regex.Escape(skip));
-            if (skippedLine.Success && names.TryGetValue(int.Parse(skippedLine.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), out var project))
+            var numbered = Regex.Match(line, @"^(\d+)>" + Regex.Escape(skip));
+            if (numbered.Success
+                && names.TryGetValue(int.Parse(numbered.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), out var project))
                 skipped.Add(project);
+            else if ((numbered.Success || line.EndsWith(skip, StringComparison.Ordinal)) && diagnosticProject is not null)
+                skipped.Add(diagnosticProject);
         }
         return skipped;
     }
