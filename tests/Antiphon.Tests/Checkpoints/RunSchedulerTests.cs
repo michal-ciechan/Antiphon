@@ -716,12 +716,88 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         }
     }
 
-    private Task<SchedulerResult> Schedule(FakeDriver driver, CheckpointManifest manifest, IReadOnlyList<CheckpointSpec> rows, int width, bool serialAll = false)
+    [Test]
+    public async Task C2378_SameAfterGroup_second_row_reuses_the_first_bin()
+    {
+        var same = await ScheduleRows(Pair("tests/Antiphon.Tests", "tests/Antiphon.Tests", ["S1"], ["S1"]));
+        same.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(1, "one producing build for the group");
+        same.Driver.Calls.Single(CheckpointFixtures.IsBuild).Arguments.ShouldContain("--property:OutputPath=bin-a/");
+        var sameRuns = same.Driver.Calls.Where(CheckpointFixtures.IsRun).ToArray();
+        sameRuns.Length.ShouldBe(2);
+        sameRuns[1].Arguments.Any(arg => arg.Contains("bin-a", StringComparison.Ordinal)).ShouldBeTrue("the second row runs the first bin");
+        sameRuns[1].Arguments.Any(arg => arg.Contains("bin-b", StringComparison.Ordinal)).ShouldBeFalse("the second bin is not built or run");
+        var sameAlias = same.Result.Rows.Single(row => row.Id == "CP-2");
+        sameAlias.BuildState.ShouldBe("reused");
+        sameAlias.Line.ShouldContain("build=reused");
+        sameAlias.Line.ShouldContain("buildSource=verified");
+
+        var otherAfter = await ScheduleRows(Pair("tests/Antiphon.Tests", "tests/Antiphon.Tests", ["S1"], ["S2"]));
+        otherAfter.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(2, "a different After is a second fresh bin");
+        otherAfter.Driver.Calls.Where(CheckpointFixtures.IsBuild).SelectMany(call => call.Arguments)
+            .ShouldContain("--property:OutputPath=bin-b/");
+        otherAfter.Result.Rows.Single(row => row.Id == "CP-2").BuildState.ShouldBe("ok");
+
+        var otherRepeat = await ScheduleRows(Pair("tests/Antiphon.Tests", "tests/Antiphon.Tests", ["S1"], ["S1"], repeatB: 2), root =>
+        {
+            var project = Path.Combine(root, "tests", "Antiphon.Tests");
+            Directory.CreateDirectory(project);
+            File.WriteAllText(Path.Combine(project, "Antiphon.Tests.csproj"), """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <ItemGroup>
+                    <PackageReference Include="TUnit" Version="0.0.0" />
+                  </ItemGroup>
+                </Project>
+                """);
+        });
+        otherRepeat.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(2, "a different Repeat is a second fresh bin");
+        otherRepeat.Driver.Calls.Where(CheckpointFixtures.IsBuild).SelectMany(call => call.Arguments)
+            .ShouldContain("--property:OutputPath=bin-b/");
+
+        var otherProject = await ScheduleRows(Pair("tests/Antiphon.Tests", "tests/Other.Tests", ["S1"], ["S1"]));
+        otherProject.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(2, "a different project keeps its own bin");
+        otherProject.Driver.Calls.Where(CheckpointFixtures.IsBuild).SelectMany(call => call.Arguments)
+            .ShouldContain("--property:OutputPath=bin-b/");
+        otherProject.Result.Rows.Single(row => row.Id == "CP-2").BuildState.ShouldBe("ok");
+
+        var failedDriver = InstantDriver(driver => driver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(1, "", ""))));
+        var failedManifest = Pair("tests/Antiphon.Tests", "tests/Antiphon.Tests", ["S1"], ["S1"]);
+        var failed = await Schedule(failedDriver, failedManifest, failedManifest.Checkpoints, width: 2);
+        failedDriver.Count(CheckpointFixtures.IsBuild).ShouldBe(1, "the alias is not launched after the producer fails");
+        failedDriver.Count(CheckpointFixtures.IsRun).ShouldBe(0);
+        var failedAlias = failed.Rows.Single(row => row.Id == "CP-2");
+        failedAlias.BuildState.ShouldNotBe("reused");
+        failedAlias.Line.ShouldNotContain("build=reused");
+    }
+
+    private static CheckpointManifest Pair(string projectA, string projectB, string[] afterA, string[] afterB, int repeatB = 1)
+    {
+        var manifest = new CheckpointManifest();
+        manifest.Builds.Add(new BuildSpec { Id = "bin-a", Project = projectA, OutputPath = "bin-a/" });
+        manifest.Builds.Add(new BuildSpec { Id = "bin-b", Project = projectB, OutputPath = "bin-b/" });
+        var first = CheckpointFixtures.Row("CP-1", "bin-a");
+        first.After = [.. afterA];
+        var second = CheckpointFixtures.Row("CP-2", "bin-b");
+        second.After = [.. afterB];
+        second.Repeat = repeatB;
+        manifest.Checkpoints.Add(first);
+        manifest.Checkpoints.Add(second);
+        return manifest;
+    }
+
+    private async Task<(SchedulerResult Result, FakeDriver Driver)> ScheduleRows(CheckpointManifest manifest, Action<string>? prepare = null)
+    {
+        var driver = InstantDriver();
+        var result = await Schedule(driver, manifest, manifest.Checkpoints, width: 2, prepare: prepare);
+        return (result, driver);
+    }
+
+    private Task<SchedulerResult> Schedule(FakeDriver driver, CheckpointManifest manifest, IReadOnlyList<CheckpointSpec> rows, int width, bool serialAll = false, Action<string>? prepare = null)
     {
         var root = TempDir();
         foreach (var row in rows)
             row.Expect = [];
         foreach (var build in manifest.Builds) Directory.CreateDirectory(ProjectWriteRoots.DirectoryOf(Path.GetFullPath(Path.Combine(root, build.Project))));
+        prepare?.Invoke(root);
         var scheduler = new RunScheduler(driver, new FakePlatform());
         return scheduler.RunAsync(new SchedulerRequest
         {
