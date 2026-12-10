@@ -16,6 +16,7 @@ public sealed class RunnerClaudeAdapter : IAgentProtocolAdapter, IAttachableProt
     private const string IdleTitleSignal = "\x1b]0;✳";
 
     private readonly RunnerTerminalSession _terminal;
+    private readonly ISessionRunnerClient _client;
     private readonly AgentRegistrySettings _settings;
     private readonly DeliveryVerificationSettings _verification;
     private readonly ILogger? _logger;
@@ -25,6 +26,8 @@ public sealed class RunnerClaudeAdapter : IAgentProtocolAdapter, IAttachableProt
     private string? _cwd;
     private AgentLaunchBlock? _launchBlock;
     private ClaudeEffortIntent _effortIntent = new();
+    private bool _permissionBypassLaunch;
+    private string? _exe;
 
     public RunnerClaudeAdapter(
         ISessionRunnerClient client,
@@ -33,6 +36,7 @@ public sealed class RunnerClaudeAdapter : IAgentProtocolAdapter, IAttachableProt
         ILogger? logger = null,
         TimeProvider? time = null)
     {
+        _client = client;
         _terminal = new RunnerTerminalSession(client);
         _settings = options.Value;
         _verification = (supervisionSettings?.Value ?? new SupervisionSettings()).DeliveryVerification;
@@ -59,6 +63,9 @@ public sealed class RunnerClaudeAdapter : IAgentProtocolAdapter, IAttachableProt
         _started = true;
         _cwd = spec.Cwd;
         _effortIntent = ClaudeEffortIntent.Read(spec.Args);
+        // CARD-2402 D-7: the fact is this process's own argv, never the profile's current template.
+        _permissionBypassLaunch = ClaudeBlockingPromptDetector.IsPermissionBypassLaunch(spec.Args);
+        _exe = spec.Exe;
         await _terminal.StartAsync(spec, ct);
     }
 
@@ -68,6 +75,19 @@ public sealed class RunnerClaudeAdapter : IAgentProtocolAdapter, IAttachableProt
             throw new InvalidOperationException("RunnerClaudeAdapter already started.");
         _started = true;
         await _terminal.AttachAsync(sessionId, ct);
+        // CARD-2402 D-7: attach has no argv; the runner sidecar recorded it at launch. Only an
+        // explicit true answers the bypass dialog; null (older runner, no sidecar) and false do not.
+        try
+        {
+            _permissionBypassLaunch = (await _client.GetAsync(sessionId, ct)).PermissionBypassLaunch == true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _permissionBypassLaunch = false;
+            _logger?.LogWarning(ex,
+                "Session {SessionId}: could not read the bypass launch fact on attach; the bypass dialog stays unanswered.",
+                sessionId);
+        }
     }
 
     public async Task<bool> KillAsync(TimeSpan timeout, CancellationToken ct) =>
@@ -193,7 +213,7 @@ public sealed class RunnerClaudeAdapter : IAgentProtocolAdapter, IAttachableProt
         var probeClock = System.Diagnostics.Stopwatch.StartNew();
         var result = await ClaudeStartupReadiness.RunAsync(
             probeToken,
-            _terminal.SnapshotScreenAsync, _terminal.WriteStartupAsync, _effortIntent,
+            _terminal.SnapshotScreenAsync, WriteStartupOrBypassAsync, _effortIntent,
             new ClaudeReadinessOptions(
                 ComposerProbeOptions.FromMilliseconds(_settings.ClaudeInputProbeTimeoutMs,
                     _settings.ClaudeInputProbePollIntervalMs, _settings.ClaudeInputProbeRetypeIntervalMs,
@@ -201,8 +221,15 @@ public sealed class RunnerClaudeAdapter : IAgentProtocolAdapter, IAttachableProt
                 TimeSpan.FromMilliseconds(_settings.ClaudeTrustPromptSettleMs),
                 TimeSpan.FromMilliseconds(_settings.ClaudeEffortPromptSettleMs),
                 TimeSpan.FromMilliseconds(_settings.ClaudeReadyMaxWaitMs)),
-            message => _logger?.LogInformation("Claude startup: {Detail}", message), Exited, ct, _time);
-        if (result.Outcome == ClaudeReadinessOutcome.EffortFailed)
+            message => _logger?.LogInformation("Claude startup: {Detail}", message), Exited, ct, _time,
+            _permissionBypassLaunch,
+            detail => _logger?.LogInformation(
+                "Session {SessionId} accepted bypass-permissions dialog ({Detail}); exe={Exe} cliVersion={CliVersion}",
+                _terminal.SessionId, detail, _exe ?? "unknown (attached)", "unknown"));
+        if (result.Outcome == ClaudeReadinessOutcome.BypassFailed)
+            _launchBlock = new(AgentLaunchBlockKind.BypassDialogNotCleared,
+                ClaudeBlockingPromptDetector.FormatBypassDialogNotClearedReason(result.Detail));
+        else if (result.Outcome == ClaudeReadinessOutcome.EffortFailed)
             _launchBlock = new(AgentLaunchBlockKind.EffortDialogNotCleared, result.Detail);
         else if (result.Outcome == ClaudeReadinessOutcome.TrustFailed)
             _launchBlock = new(AgentLaunchBlockKind.TrustDialogNotCleared,
@@ -216,6 +243,25 @@ public sealed class RunnerClaudeAdapter : IAgentProtocolAdapter, IAttachableProt
                 await _terminal.SnapshotScreenAsync(ct));
         else if (!result.Ready) _logger?.LogError("Claude startup failed: {Outcome}; {Detail}", result.Outcome, result.Detail);
         return result.Ready;
+    }
+
+    /// <summary>
+    /// CARD-2402 D-6: on a bypass launch, a key for the bypass warning goes out under
+    /// <see cref="ClaudeDialogInputIntent.StartupBypassAccept"/>, which the runner re-checks with
+    /// <see cref="ClaudeDialogActions.AllowsBypassKey"/>. Every other startup key keeps the
+    /// existing startup writer.
+    /// </summary>
+    private async Task WriteStartupOrBypassAsync(string input, CancellationToken ct)
+    {
+        if (_permissionBypassLaunch
+            && ClaudeBlockingPromptDetector.Detect(await _terminal.SnapshotScreenAsync(ct))?.Kind
+                == ClaudeBlockingPromptKind.BypassPermissionsWarning)
+        {
+            await _terminal.WriteGuardedAsync(input, ct, ClaudeDialogInputIntent.StartupBypassAccept);
+            return;
+        }
+
+        await _terminal.WriteStartupAsync(input, ct);
     }
 
     public async Task<AgentTurnResult> WaitForTurnCompleteAsync(CancellationToken ct)

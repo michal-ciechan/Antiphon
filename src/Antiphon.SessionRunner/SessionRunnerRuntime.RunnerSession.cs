@@ -176,6 +176,7 @@ public sealed partial class SessionRunnerRuntime
                     ClaudeDialogInputIntent.StartupEffortKeep => ClaudeDialogActions.AllowsEffortKey(screen, request.Input, ClaudeEffortOption.Keep),
                     ClaudeDialogInputIntent.StartupEffortSwitch => ClaudeDialogActions.AllowsEffortKey(screen, request.Input, ClaudeEffortOption.Switch),
                     ClaudeDialogInputIntent.RemoteControlDismiss => request.Input == "\u001b" && ClaudeRemoteControlMenu.AllowsDismiss(screen),
+                    ClaudeDialogInputIntent.StartupBypassAccept => ClaudeDialogActions.AllowsBypassKey(screen, request.Input),
                     _ => false
                 };
                 return allowed ? null : ConditionalInputOutcomes.ModalBlocked;
@@ -725,6 +726,7 @@ public sealed partial class SessionRunnerRuntime
                     AgentName = agentName,
                     ChildStartUtc = childStartUtc,
                     ResumeLaunch = resumeLaunch,
+                    PermissionBypassLaunch = TranscriptSidecar.IsPermissionBypassLaunch(request.Args),
                     TranscriptPath = null,
                     How = null,
                 }, request);
@@ -1604,7 +1606,8 @@ public sealed partial class SessionRunnerRuntime
                         VerificationBinding: VerificationBinding,
                         AcceptedStartedAt: _acceptedStartedAt,
                         ExitSignal: _exitSignal, ExitStopIntent: _exitStopIntent,
-                        TaskConversations: _sidecar?.TaskConversations);
+                        TaskConversations: _sidecar?.TaskConversations,
+                        PermissionBypassLaunch: _sidecar?.PermissionBypassLaunch);
             }
         }
 

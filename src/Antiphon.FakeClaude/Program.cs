@@ -101,6 +101,11 @@ namespace Antiphon.FakeClaude;
 ///    settled six delegated tasks on their own preamble (CARD-0046). Default OFF: the one-record
 ///    shape is also real (measured 40% of fable's <c>end_turn</c> responses, 78% of opus's), and it
 ///    is what every existing transcript test counts.
+///  * <b>Bypass Permissions warning</b> (OPT-IN, <c>ANTIPHON_FAKE_BYPASS_DIALOG=1</c>, CARD-2402) —
+///    before the banner, paint Claude 2.1.341's "WARNING: Claude Code running in Bypass Permissions
+///    mode" dialog with the highlight on <c>No, exit</c>. <c>j</c>, Down and Ctrl+N move it to
+///    <c>Yes, I accept</c> (the trust ladder; the stand-in for the CLI keys, M-1 measured Down on the
+///    real CLI). Enter on No and Esc exit 1; Enter on Yes clears the screen and continues to the banner.
 ///
 /// <para><b>Why timing, not read boundaries.</b> ConPTY does not preserve write boundaries as read
 /// boundaries — a single <c>WriteFile("body\r")</c> can surface to the child as one read or several, and
@@ -219,6 +224,10 @@ internal static class Program
         // serializer/file-cache warm-up (first record's stamp minus this one) on a real failure.
         if (!string.IsNullOrEmpty(transcriptPath))
             AppendTiming(transcriptPath, 0, "\"process-start\"", gaveUp: false);
+
+        if (Environment.GetEnvironmentVariable("ANTIPHON_FAKE_BYPASS_DIALOG") == "1"
+            && RunBypassPermissionsDialog(Write) is var bypassExit && bypassExit != 0)
+            return bypassExit;
 
         // Startup banner, then quiet — lets the quiet-period readiness detector settle.
         Write(banner + "\r\n");
@@ -681,6 +690,62 @@ internal static class Program
     // read "working" forever — live miss 2026-07-31); real shape pinned by
     // ClaudeLocalCommandCanaryTests. Slash SKILLS (e.g. /remote-control) are NOT in this set —
     // they submit as real turns.
+    /// <summary>
+    /// CARD-2402: the Bypass Permissions warning, read synchronously before the stdin reader starts.
+    /// Returns 0 once accepted (Enter on Yes), 1 for Enter on No, Esc or EOF.
+    /// </summary>
+    private static int RunBypassPermissionsDialog(Action<string> write)
+    {
+        var onYes = false;
+        void Paint()
+        {
+            var rows = new[]
+            {
+                new string('─', 120),
+                "  WARNING: Claude Code running in Bypass Permissions mode",
+                "",
+                "  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous",
+                "  commands.",
+                "  This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be",
+                "  restored if damaged.",
+                "",
+                "  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.",
+                "",
+                "  https://code.claude.com/docs/en/security",
+                "",
+                onYes ? "    No, exit" : "  ❯ No, exit",
+                onYes ? "  ❯ Yes, I accept" : "    Yes, I accept",
+                "",
+                "  enter to confirm · esc to cancel",
+            };
+            write("\x1b[2J\x1b[H" + string.Join("\r\n", rows));
+        }
+
+        Paint();
+        var stdin = OperatingSystem.IsLinux() ? null : Console.OpenStandardInput();
+        var buf = new byte[256];
+        while (true)
+        {
+            int n;
+            try { n = ReadStdinChunk(stdin, buf); }
+            catch { return 1; }
+            if (n <= 0) return 1;
+            var chunk = Encoding.UTF8.GetString(buf, 0, n);
+            if (chunk.Contains("\x1b[B") || chunk.Contains('j') || chunk.Contains('\x0e'))
+            {
+                if (!onYes) { onYes = true; Paint(); }
+                continue;
+            }
+            if (chunk.Contains('\r') || chunk.Contains('\n'))
+            {
+                if (!onYes) return 1;
+                write("\x1b[2J\x1b[H");
+                return 0;
+            }
+            if (chunk == "\x1b") return 1;
+        }
+    }
+
     private static readonly string[] LocalCommands = ["/clear", "/model", "/status", "/help", "/config"];
 
     // OPT-IN API-error stub (CARD-0072): which class kills a turn, and which turn dies. Read once —
