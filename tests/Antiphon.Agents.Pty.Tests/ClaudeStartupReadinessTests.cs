@@ -187,4 +187,97 @@ public class ClaudeStartupReadinessTests
         else { await cts.CancelAsync(); await Should.ThrowAsync<OperationCanceledException>(async () => await task); }
         fake.Writes.Count.ShouldBe(count);
     }
+
+    // CARD-2402 S2 / D-5: the bypass warning is answered only for a flagged launch, and only by
+    // moving the highlight to Yes before one Enter. The screen flips inside the write callback,
+    // so a successful poll returns on the next snapshot; the short budgets bound the failures.
+    [Test]
+    public async Task C2402_BypassLaunch_moves_to_yes_and_enters_once()
+    {
+        var screen = new BypassScreen();
+        var result = await screen.ReadyAsync(permissionBypassLaunch: true);
+        screen.Enters.ShouldBe(1, screen.Evidence);
+        screen.Writes.ShouldBe(["j", "\r"], screen.Evidence);
+        result.Outcome.ShouldBe(ClaudeReadinessOutcome.Ready, screen.Evidence);
+        result.Ready.ShouldBeTrue(screen.Evidence);
+        screen.Accepted.ShouldBe(1, "one success line per accepted dialog\n" + screen.Evidence);
+    }
+
+    [Test]
+    public async Task C2402_FlagOff_does_not_write()
+    {
+        var screen = new BypassScreen();
+        var result = await screen.ReadyAsync(permissionBypassLaunch: false);
+        screen.Writes.Count.ShouldBe(0, screen.Evidence);
+        result.Outcome.ShouldBe(ClaudeReadinessOutcome.NotAnswerable, screen.Evidence);
+    }
+
+    [Test]
+    public async Task C2402_LookAlike_does_not_write()
+    {
+        var screen = new BypassScreen { Title = BypassPermissionsFixture.ChangedTitle };
+        var result = await screen.ReadyAsync(permissionBypassLaunch: true);
+        screen.Writes.Count.ShouldBe(0, screen.Evidence);
+        result.Outcome.ShouldBe(ClaudeReadinessOutcome.NotAnswerable, screen.Evidence);
+    }
+
+    [Test]
+    public async Task C2402_NoHighlight_never_sends_enter()
+    {
+        var screen = new BypassScreen { MovesOn = null };
+        var result = await screen.ReadyAsync(permissionBypassLaunch: true);
+        screen.Enters.ShouldBe(0, screen.Evidence);
+        result.Outcome.ShouldBe(ClaudeReadinessOutcome.BypassFailed, screen.Evidence);
+        result.Ready.ShouldBeFalse(screen.Evidence);
+        screen.Exited.ShouldBeFalse("Enter on No exits the CLI\n" + screen.Evidence);
+    }
+
+    [Test]
+    public async Task C2402_StuckYes_sends_at_most_two_enters_then_blocks()
+    {
+        var screen = new BypassScreen { OnYes = true, ClearsOnEnter = false };
+        var result = await screen.ReadyAsync(permissionBypassLaunch: true);
+        screen.Enters.ShouldBe(2, screen.Evidence);
+        result.Outcome.ShouldBe(ClaudeReadinessOutcome.BypassFailed, screen.Evidence);
+        result.Ready.ShouldBeFalse(screen.Evidence);
+    }
+
+    /// <summary>The bypass warning as a scripted screen: moves to Yes on one key, clears on Enter-on-Yes.</summary>
+    private sealed class BypassScreen
+    {
+        public string Title { get; init; } = BypassPermissionsFixture.Title;
+        public bool OnYes { get; set; }
+        public string? MovesOn { get; init; } = "j";
+        public bool ClearsOnEnter { get; init; } = true;
+        public bool Cleared { get; private set; }
+        public bool Exited { get; private set; }
+        public int Accepted { get; private set; }
+        public List<string> Writes { get; } = [];
+        public List<string> Trace { get; } = [];
+        public int Enters => Writes.Count(w => w == "\r");
+        public string Evidence => string.Join("\n", Trace);
+
+        public Task<string> SnapshotAsync(CancellationToken ct) => Task.FromResult(
+            Cleared ? BypassPermissionsFixture.Composer : BypassPermissionsFixture.Screen(OnYes, title: Title));
+
+        public Task WriteAsync(string key, CancellationToken ct)
+        {
+            Writes.Add(key);
+            Trace.Add($"write {ClaudeTrustDialogKeys.Name(key)} (onYes={OnYes})");
+            if (Cleared) return Task.CompletedTask;
+            if (key == MovesOn && !OnYes) OnYes = true;
+            else if (key == "\r" && !OnYes) Exited = true;
+            else if (key == "\r" && ClearsOnEnter) Cleared = true;
+            return Task.CompletedTask;
+        }
+
+        public Task<ClaudeReadinessResult> ReadyAsync(bool permissionBypassLaunch) => ClaudeStartupReadiness.RunAsync(
+            "zzdeadbeef", SnapshotAsync, WriteAsync, new ClaudeEffortIntent(),
+            new ClaudeReadinessOptions(ComposerProbeOptions.FromMilliseconds(0, 25, 1000, 500, 3),
+                TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(400))
+            { HighlightSettle = TimeSpan.FromMilliseconds(50) },
+            Trace.Add, new TaskCompletionSource().Task, CancellationToken.None,
+            permissionBypassLaunch: permissionBypassLaunch,
+            onBypassAccepted: detail => { Accepted++; Trace.Add("accepted: " + detail); });
+    }
 }

@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace Antiphon.Agents.Pty;
 
-public enum ClaudeReadinessOutcome { Ready, NotAnswerable, TrustFailed, EffortFailed, ProbeFailed, Exited }
+public enum ClaudeReadinessOutcome { Ready, NotAnswerable, TrustFailed, EffortFailed, ProbeFailed, Exited, BypassFailed }
 public sealed record ClaudeReadinessResult(ClaudeReadinessOutcome Outcome, string Detail, int Writes = 0,
     ClaudeTrustDialogLayout TrustLayout = ClaudeTrustDialogLayout.Unknown)
 {
@@ -10,7 +10,11 @@ public sealed record ClaudeReadinessResult(ClaudeReadinessOutcome Outcome, strin
 }
 
 public sealed record ClaudeReadinessOptions(ComposerProbeOptions Probe, TimeSpan TrustBudget,
-    TimeSpan EffortBudget, TimeSpan DisabledProbeBudget);
+    TimeSpan EffortBudget, TimeSpan DisabledProbeBudget)
+{
+    /// <summary>Per-key highlight poll for the startup dialogs; null is <see cref="ClaudeTrustDialogKeys.HighlightSettle"/>.</summary>
+    public TimeSpan? HighlightSettle { get; init; }
+}
 
 /// <summary>One post-floor deadline and token-write allowance across every startup modal.</summary>
 public static class ClaudeStartupReadiness
@@ -19,7 +23,7 @@ public static class ClaudeStartupReadiness
         string probeToken, Func<CancellationToken, Task<string>> snapshotScreen,
         Func<string, CancellationToken, Task> write, ClaudeEffortIntent intent,
         ClaudeReadinessOptions options, Action<string>? log, Task exited, CancellationToken ct,
-        TimeProvider? time = null)
+        TimeProvider? time = null, bool permissionBypassLaunch = false, Action<string>? onBypassAccepted = null)
     {
         var clock = Stopwatch.StartNew();
         var enabled = options.Probe.Timeout > TimeSpan.Zero;
