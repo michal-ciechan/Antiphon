@@ -245,10 +245,10 @@ Closed list. One heading. One isolated build per row, and the two rows cannot sh
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---|---|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2410-red/` | c2410-hold-red | `/*/*/ReviewBotRoundLimitGateHoldTests/*` | V-1, V-2, V-3, V-4, V-5, R-1, R-2, R-3, R-4, R-5 | ReviewBotRoundLimitGateHoldTests; 7 executed, 4 failed, 3 passed; push method fails Unassigned but was Done | 7 | 8 | true |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2410/` | c2410-hold | `/*/*/ReviewBotRoundLimitGateHoldTests/*` | V-1, V-2, V-3, V-4, V-5, R-1, R-2, R-3, R-4, R-5 | ReviewBotRoundLimitGateHoldTests; 7 executed, 7 passed, 0 failed | 7 | 8 | true |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2410-red/` | c2410-hold-red | `/*/*/ReviewBotRoundLimitGateHoldTests/*` | V-1, V-2, V-3, V-4, V-5, R-1, R-2, R-3, R-4, R-5 | ReviewBotRoundLimitGateHoldTests; 7 executed, 4 failed, 3 passed; push method fails Unassigned but was Done | 9 | 8 | true |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2410/` | c2410-hold | `/*/*/ReviewBotRoundLimitGateHoldTests/*` | V-1, V-2, V-3, V-4, V-5, R-1, R-2, R-3, R-4, R-5 | ReviewBotRoundLimitGateHoldTests; 9 executed, 9 passed, 0 failed | 9 | 8 | true |
 
-`Min` is 7 because seven `[Test]` methods execute. None are `[Arguments]`. Extra cases inside a method are one execution. The filter is one class, so the roster token is `ReviewBotRoundLimitGateHoldTests`. No other class has that name. The class carries `[Category("Integration")]` only.
+`Min` is 9 because nine `[Test]` methods execute: the original seven, the approve race, and the overlapping update-only reasons. None are `[Arguments]`. Extra cases inside a method are one execution. The filter is one class, so the roster token is `ReviewBotRoundLimitGateHoldTests`. No other class has that name. The class carries `[Category("Integration")]` only.
 
 CP-1, from the S1 commit. Exit 1 is the witness.
 

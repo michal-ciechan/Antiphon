@@ -200,6 +200,90 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         (await RunAsync(merged.RunId, ct)).Status.ShouldBe(ReviewRunStatus.Merged);
     }
 
+    /// <summary>
+    /// The hold commits after <see cref="ReviewService.DecideAsync"/> has read a null
+    /// <c>BehindHeadSha</c> and before <see cref="ReviewService.BeforeDecideWriteLockAsync"/> returns
+    /// into the run write lock. Seam: <see cref="ReviewService.BeforeDecideWriteLockAsync"/>.
+    /// </summary>
+    [Test]
+    [NotInParallel("card-2410-hold-seam")]
+    public async Task Approve_that_races_the_hold_commit_is_review_gate_head_moved(CancellationToken ct)
+    {
+        var seeded = await SeedAsync(ct);
+        seeded.Pr.Push(PushedHead, [], "");
+        var fresh = await factory.Host.GetPullRequestAsync(new CodeHostTarget("github", ReviewHost.GitHub, Repo, seeded.Number), ct);
+        ReviewService.BeforeDecideWriteLockAsync = async (gateId, token) =>
+        {
+            if (gateId != seeded.GateId)
+                return;
+            await RefreshUpdateOnlyAsync(seeded.RunId, fresh, token);
+        };
+        try
+        {
+            using var client = factory.CreateClient();
+            using var response = await client.PostAsJsonAsync($"/api/review-gates/{seeded.GateId}/decision", new { decision = "Approve" }, ct);
+            var body = await response.Content.ReadAsStringAsync(ct);
+            var gate = await GateAsync(seeded.RunId, ct);
+            var run = await RunAsync(seeded.RunId, ct);
+            response.StatusCode.ShouldBe(HttpStatusCode.Conflict,
+                $"body={body}; gateStatus={gate.Status}; gateDecision={gate.Decision}; runStatus={run.Status}");
+            response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+            var problem = JsonSerializer.Deserialize<JsonElement>(body);
+            problem.GetProperty("code").GetString().ShouldBe("review_gate_head_moved");
+            gate.Status.ShouldBe(ReviewQueueItemStatus.Unassigned);
+            gate.Decision.ShouldBeNull();
+            run.Status.ShouldBe(ReviewRunStatus.AtGate);
+        }
+        finally
+        {
+            ReviewService.BeforeDecideWriteLockAsync = null;
+        }
+    }
+
+    /// <summary>
+    /// Two update-only pushes pass the claimed save, then both append <c>head now</c> before either
+    /// reason save. Seam: <see cref="ReviewService.BeforeHoldReasonSaveAsync"/>.
+    /// </summary>
+    [Test]
+    [NotInParallel("card-2410-hold-seam")]
+    public async Task Overlapping_update_only_pushes_keep_both_head_now_reasons(CancellationToken ct)
+    {
+        var seeded = await SeedAsync(ct);
+        seeded.Pr.Push(PushedHead, [], "");
+        var first = await factory.Host.GetPullRequestAsync(new CodeHostTarget("github", ReviewHost.GitHub, Repo, seeded.Number), ct);
+        seeded.Pr.Push(SecondHead, [], "");
+        var second = await factory.Host.GetPullRequestAsync(new CodeHostTarget("github", ReviewHost.GitHub, Repo, seeded.Number), ct);
+
+        using var barrier = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        barrier.CancelAfter(TimeSpan.FromSeconds(30));
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = 0;
+        ReviewService.BeforeHoldReasonSaveAsync = async (runId, token) =>
+        {
+            if (runId != seeded.RunId)
+                return;
+            if (Interlocked.Increment(ref entered) == 1)
+                await release.Task.WaitAsync(token);
+            else
+                release.TrySetResult();
+        };
+        try
+        {
+            await Task.WhenAll(
+                RefreshUpdateOnlyAsync(seeded.RunId, first, barrier.Token),
+                RefreshUpdateOnlyAsync(seeded.RunId, second, barrier.Token));
+        }
+        finally
+        {
+            ReviewService.BeforeHoldReasonSaveAsync = null;
+        }
+
+        var gate = await GateAsync(seeded.RunId, ct);
+        gate.Status.ShouldBe(ReviewQueueItemStatus.Unassigned);
+        gate.Reasons.ShouldContain($"head now {ReviewIntake.Short(PushedHead)}");
+        gate.Reasons.ShouldContain($"head now {ReviewIntake.Short(SecondHead)}");
+    }
+
     [Test]
     public async Task Approve_with_no_new_head_still_accepts(CancellationToken ct)
     {
@@ -228,6 +312,13 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         var run = await RunAsync(runId, ct);
         run.Round.ShouldBe(4);
         run.Iterations.ShouldContain(iteration => iteration.Trigger == "push");
+    }
+
+    private async Task RefreshUpdateOnlyAsync(Guid runId, CodeHostPullRequest fresh, CancellationToken ct)
+    {
+        await using var scope = ReviewSystemViewer.CreateScope(factory.Services.GetRequiredService<IServiceScopeFactory>(), "antiphon");
+        var service = scope.ServiceProvider.GetRequiredService<ReviewService>();
+        await service.RefreshAsync(runId, null, ct, fresh: fresh, updateOnly: true);
     }
 
     private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
