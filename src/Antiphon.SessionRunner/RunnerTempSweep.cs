@@ -10,13 +10,15 @@ namespace Antiphon.SessionRunner;
 /// CARD-1677 S2. One registered temp family: an exact regex anchored by <c>^</c> and <c>\z</c> (never <c>$</c>, which also
 /// matches before a final line feed) over a top-level temp name (or, with
 /// <see cref="Container"/>, over <c>&lt;container&gt;/&lt;child&gt;</c> at depth 2), and the repository file whose
-/// <see cref="Literal"/> creates it. <see cref="Producer"/> is null only for the CLI harness family (D-12)
-/// and the .NET SDK empty-directory family (CARD-1981).
+/// <see cref="Literal"/> creates it. <see cref="Producer"/> is null for the CLI harness family (D-12),
+/// the .NET SDK empty-directory family (CARD-1981), and the four historical clone families (CARD-2126).
+/// The harness and SDK families stay off unless flagged. The historical families are on, wait 48 hours,
+/// and use <see cref="InventoryCeiling"/> instead of the global 1 GiB walk.
 /// </summary>
 public sealed record TempFamily(
     string Id, string Pattern, string? Producer, string? Literal, string Sample,
     string? Container = null, bool DefaultEnabled = true, bool RequiresMirrorAbsent = false,
-    int MinAgeHours = 0, bool FilesOnly = false)
+    int MinAgeHours = 0, bool FilesOnly = false, long? InventoryCeiling = null)
 {
     private Regex? _regex;
 
@@ -57,6 +59,10 @@ public sealed class RunnerTempSweep
     public const string ReviewClone = "review-clone";
     public const string SessionAnsi = "session-ansi";
     public const string DotnetSdkEmpty = "dotnet-sdk-empty";
+    public const string LandClone = "land-clone";
+    public const string MasterClone = "master-clone";
+    public const string RcCheckout = "rc-checkout";
+    public const string CardWt = "card-wt";
     private const int DotnetSdkEmptyUid = 1654;
 
     /// <summary>
@@ -136,6 +142,15 @@ public sealed class RunnerTempSweep
         // named with six [A-Za-z0-9] characters. No repository file creates it. Off unless flagged.
         new(DotnetSdkEmpty, "^[A-Za-z0-9]{6}\\z", null, null, "Ab12Cd",
             DefaultEnabled: false, MinAgeHours: 1),
+        // CARD-2126. Historical clones with no repository producer. On by default. A null LiveOwners list keeps them.
+        new(LandClone, @"^antiphon-[0-9a-f]{8}-land\.[A-Za-z0-9]{6}\z", null, null,
+            "antiphon-d3005598-land.bIYSW6", MinAgeHours: 48, InventoryCeiling: 20L << 30),
+        new(MasterClone, @"^antiphon-[0-9a-f]{8}-master\.[A-Za-z0-9]{6}\z", null, null,
+            "antiphon-77ea6da9-master.zN4vha", MinAgeHours: 48, InventoryCeiling: 20L << 30),
+        new(RcCheckout, @"^antiphon-rc[0-9]{1,4}-[0-9a-f]{8}\z", null, null,
+            "antiphon-rc25-9e44e4dd", MinAgeHours: 48, InventoryCeiling: 20L << 30),
+        new(CardWt, @"^c[0-9]{4}-[A-Za-z0-9]{1,32}-wt\z", null, null,
+            "c2152-red-wt", MinAgeHours: 48, InventoryCeiling: 20L << 30),
     ];
 
     private static readonly string[] DeniedExact =
@@ -151,6 +166,7 @@ public sealed class RunnerTempSweep
     private static readonly Regex HexRun = new("[0-9a-f]{8,}", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex DigitRun = new(@"(?<![A-Za-z0-9])[0-9]+(?![A-Za-z0-9])", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex RandomName = new(@"^(?:MSBuildTemp)?[A-Za-z0-9]{6}\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex EightHex = new("[0-9a-f]{8}", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private readonly string _tempRoot;
     private readonly IReadOnlyList<TempFamily> _families;
@@ -451,7 +467,7 @@ public sealed class RunnerTempSweep
                     return;
                 }
             }
-            var walk = Walk(path, evidence is not null, reviewClone);
+            var walk = Walk(path, evidence is not null, reviewClone, family.InventoryCeiling);
             if (walk.Reason is not null)
             {
                 Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, walk.Reason, walk.Bytes, walk.Newest, Detail: walk.Detail, Root: root));
@@ -497,6 +513,13 @@ public sealed class RunnerTempSweep
         foreach (var (facts, _) in ordered)
         {
             ct.ThrowIfCancellationRequested();
+            // A historical clone with an unknown or matching live owner is refused before the tick
+            // budget, and that refusal does not spend a removal slot.
+            if (KeptForLiveOwner(facts, evidence))
+            {
+                Keep(Candidate(facts, TempSweepCodes.Kept, "owner_not_terminal"));
+                continue;
+            }
             if (Stopwatch.GetElapsedTime(started) > _limits.TimeBudget)
             {
                 Keep(Candidate(facts, TempSweepCodes.Kept, TempSweepCodes.TickBudget));
@@ -580,6 +603,26 @@ public sealed class RunnerTempSweep
 
     private static TempSweepCandidate Candidate(Facts facts, string verdict, string? reason) =>
         new(facts.Name, facts.Family.Id, verdict, reason, facts.Bytes, facts.Newest, Root: facts.Root);
+
+    private static bool KeptForLiveOwner(Facts facts, EvidenceRetentionRequest? evidence)
+    {
+        if (facts.Family.Id is not (LandClone or MasterClone or RcCheckout or CardWt))
+            return false;
+        var live = evidence?.LiveOwners;
+        if (live is null)
+            return true;
+        if (facts.Family.Id == CardWt)
+            return false;
+        var prefix = EightHex.Match(facts.Name);
+        if (!prefix.Success)
+            return true;
+        foreach (var id in live)
+        {
+            if (id.ToString("N").StartsWith(prefix.Value, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
 
     private async Task<string?> SpecialRefusalAsync(Facts facts, EvidenceRetentionRequest? evidence, CancellationToken ct)
     {
@@ -675,7 +718,7 @@ public sealed class RunnerTempSweep
     /// newest regular-file write (the newest directory write only when there is no regular file at all).
     /// A link is never descended; a socket, FIFO or device keeps the entry.
     /// </summary>
-    private WalkResult Walk(string path, bool protectedContent = false, bool reviewClone = false)
+    private WalkResult Walk(string path, bool protectedContent = false, bool reviewClone = false, long? inventoryCeiling = null)
     {
         var cloneGitDepth = reviewClone && Directory.Exists(Path.Combine(path, ".git")) ? 1 : 2;
         FileSystemInfo root;
@@ -731,7 +774,12 @@ public sealed class RunnerTempSweep
                 if (!IsRegular(file))
                     return new WalkResult(TempSweepCodes.UnprovenContent, bytes, null, false, "non-regular " + Relative(path, info.FullName));
                 bytes += file.Length;
-                if (bytes > (protectedContent && reviewClone ? Math.Max(_limits.InventoryBytes, 20L << 30) : _limits.InventoryBytes))
+                var byteLimit = _limits.InventoryBytes;
+                if (protectedContent && inventoryCeiling is long ceiling)
+                    byteLimit = Math.Max(byteLimit, ceiling);
+                else if (protectedContent && reviewClone)
+                    byteLimit = Math.Max(byteLimit, 20L << 30);
+                if (bytes > byteLimit)
                     return new WalkResult(TempSweepCodes.InventoryLimit, bytes, null, false, "bytes");
                 newestFile = Max(newestFile, file.LastWriteTimeUtc);
             }
@@ -863,7 +911,8 @@ public sealed class RunnerTempSweep
                 {
                     if (!RunnerCompletedCardWorkspaceRemoval.UnlinkedPath(facts.Path))
                         return (TempSweepCodes.Symlink, null);
-                    var latest = Walk(facts.Path, protectedContent: true, reviewClone: facts.Family.Id == ReviewClone);
+                    var latest = Walk(facts.Path, protectedContent: true, reviewClone: facts.Family.Id == ReviewClone,
+                        inventoryCeiling: facts.Family.InventoryCeiling);
                     if (latest.Reason is not null || latest.Newest != facts.Newest || latest.Bytes != facts.Bytes)
                         return (TempSweepCodes.ChangedSinceInventory, null);
                 }

@@ -35,6 +35,7 @@ public sealed class RunnerWorktreeRetentionService
     public const string LaneInventory = "RunnerInventory";
     public const string LaneTemp = "RunnerTemp";
     public const string EventPrefix = "runner_mirror_retained";
+    private const int LiveOwnerCap = 1000;
 
     // \z, never $: in .NET $ also matches just before a final newline (review d0b57b9c A-3). A name holding a
     // control character is refused before either pattern sees it (WorkspaceRetentionNames).
@@ -624,7 +625,21 @@ public sealed class RunnerWorktreeRetentionService
                 await SaveRowsAsync();
                 return;
             }
-            evidence = new(owners.Select(owner => owner.Id).ToArray(), policy.ReceiptAgeHours, policy.Exemptions.ToArray(), emergency);
+            IReadOnlyList<Guid>? liveOwners;
+            try
+            {
+                var ids = await _store.ListLiveOwnerIdsAsync(runnerId, ct);
+                liveOwners = ids.Count > LiveOwnerCap ? null : ids;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                liveOwners = null;
+                _logger.LogWarning(
+                    "Runner temp sweep {RunnerId} live-owner query failed: {Reason}", runnerId, ex.Message);
+            }
+
+            evidence = new(owners.Select(owner => owner.Id).ToArray(), policy.ReceiptAgeHours,
+                policy.Exemptions.ToArray(), emergency, liveOwners);
             if (sweepExecute)
                 generations = owners.ToDictionary(owner => owner.Id, owner => owner.ConcurrencyToken);
         }

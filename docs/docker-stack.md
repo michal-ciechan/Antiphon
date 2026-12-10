@@ -1357,6 +1357,8 @@ and the terminal owner's task generation before unlink. An unavailable authority
 the sweep. The runner retains a disposition receipt on its state volume and retries reconciliation
 on the next contact.
 
+CARD-2126 adds four historical families with no repository producer: `land-clone` (`antiphon-<8 hex>-land.<6>`), `master-clone` (`antiphon-<8 hex>-master.<6>`), `rc-checkout` (`antiphon-rc<digits>-<8 hex>`), and `card-wt` (`c<4 digits>-<token>-wt`, no hyphen inside the token). Each waits 48 hours. Their inventory ceiling is 20 GiB and applies only to those four; the global walk stays 1 GiB. A null `LiveOwners` list keeps all four (`owner_not_terminal`). `TempSweep.Execute` stays false.
+
 | Material | Minimum age | Eligibility |
 |---|---:|---|
 | Task evidence and slot receipts | 7 days | `/work/{evidence,review-evidence,code-evidence,merge-evidence,test-evidence}/task-<id>` or `/work/retained/<32hex>`. The server census and runner's task API reread must identify a terminal owner. The slot receipt setting can extend this age. |

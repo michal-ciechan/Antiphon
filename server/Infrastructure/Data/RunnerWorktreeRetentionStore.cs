@@ -210,6 +210,14 @@ public sealed class RunnerWorktreeRetentionStore(AppDbContext db) : IRunnerWorkt
         return owners.Select(owner => (owner.Id, owner.ConcurrencyToken)).ToList();
     }
 
+    public Task<List<Guid>> ListLiveOwnerIdsAsync(string runnerId, CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking()
+            .Where(task => task.RunnerId == runnerId && !Terminal.Contains(task.Status))
+            .OrderBy(task => task.Id)
+            .Select(task => task.Id)
+            .Take(1001)
+            .ToListAsync(ct);
+
     public Task<Guid?> FindEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct) =>
         EligibleEvidenceOwners(runnerId, cutoff).Where(task => task.Id == taskId)
             .Select(task => (Guid?)task.ConcurrencyToken).SingleOrDefaultAsync(ct);

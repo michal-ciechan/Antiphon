@@ -79,6 +79,9 @@ public interface IRunnerWorktreeRetentionStore
     /// <summary>The runner's evidence owners finished by <paramref name="cutoff"/>, by id, at most 100 001 (one past the census limit).</summary>
     Task<List<(Guid Id, Guid ConcurrencyToken)>> ListEvidenceOwnersAsync(string runnerId, DateTime cutoff, CancellationToken ct);
 
+    /// <summary>Non-terminal tasks on this runner, by id, at most 1001 (one past the live-owner cap).</summary>
+    Task<List<Guid>> ListLiveOwnerIdsAsync(string runnerId, CancellationToken ct);
+
     /// <summary>The evidence owner's concurrency token, or null when the task is not an eligible owner.</summary>
     Task<Guid?> FindEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct);
 

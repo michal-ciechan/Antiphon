@@ -147,7 +147,8 @@ public sealed record TempSweepDisposition(Guid Id, Guid RunId, Guid BatchId, str
     string Path, string Family, long Bytes, string Outcome);
 
 public sealed record EvidenceRetentionRequest(
-    IReadOnlyList<Guid> Owners, int ReceiptAgeHours, IReadOnlyList<string> Exemptions, bool Emergency = false);
+    IReadOnlyList<Guid> Owners, int ReceiptAgeHours, IReadOnlyList<string> Exemptions, bool Emergency = false,
+    IReadOnlyList<Guid>? LiveOwners = null);
 
 public sealed record RunnerRetentionOwnerStatus(Guid TaskId, string RunnerId, bool Terminal);
 
