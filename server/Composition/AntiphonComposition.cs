@@ -1524,6 +1524,11 @@ internal static class AntiphonComposition
                 UseProxy = false,
             })
             .RemoveAllLoggers();
+        builder.Services.AddSingleton<ReviewViewerIdentityCatalog>();
+        builder.Services.AddSingleton<IReviewViewerIdentityCatalog>(sp => sp.GetRequiredService<ReviewViewerIdentityCatalog>());
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewViewerIdentityCatalog>());
+        builder.Services.AddScoped<IReviewViewerIdentityStore, ReviewViewerIdentityStore>();
+        builder.Services.AddScoped<ReviewViewerIdentityService>();
         builder.Services.AddSingleton<ReviewIdentityMapper>();
         // GitHub #117: approval facts. Sources answer in registration order after the path and change-ticket facts; a GitHub #103
         // extension or a catalog resolver adds its own IReviewFactsSource after the built-in static one.

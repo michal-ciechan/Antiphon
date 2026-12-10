@@ -615,6 +615,18 @@ public static class ReviewRunEndpoints
         review.MapGet("/api/review-me", (ReviewService service) => Results.Ok(service.GetViewer()))
             .AllowRepositoryReview();
 
+        // GitHub #97: the viewer's own saved code-host login. The key is the viewer, never a field of the body.
+        review.MapGet("/api/me/identities", (HttpContext http, ReviewViewerIdentityService identities) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(identities.Get());
+        }).AllowRepositoryReview();
+        review.MapPut("/api/me/identities", (HttpContext http, ReviewViewerIdentityUpdate update, ReviewViewerIdentityService identities) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(identities.Put(update));
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4 * 1024)).AllowRepositoryReview();
+
         // GitHub #218: the viewer's own preferences (deck generation never or lazy; it only lowers the policy's setting).
         review.MapGet("/api/review-preferences", async (HttpContext http, ReviewPreferenceService preferences, CancellationToken ct) =>
         {

@@ -40,6 +40,9 @@ public partial class AppDbContext
     /// <summary>GitHub #218: each review viewer's own preferences (deck generation).</summary>
     public DbSet<ReviewUserPreference> ReviewUserPreferences => Set<ReviewUserPreference>();
 
+    /// <summary>GitHub #97: a login a viewer saved for their own identity, one row per identity and host.</summary>
+    public DbSet<ReviewViewerIdentity> ReviewViewerIdentities => Set<ReviewViewerIdentity>();
+
     public DbSet<ReviewOutboxEvent> ReviewOutboxEvents => Set<ReviewOutboxEvent>();
 
     public DbSet<ReviewConfigObservation> ReviewConfigObservations => Set<ReviewConfigObservation>();
@@ -315,6 +318,15 @@ public partial class AppDbContext
             e.HasKey(p => p.Login);
             e.Property(p => p.Login).HasMaxLength(200);
             e.Property(p => p.DeckGeneration).HasMaxLength(16);
+        });
+
+        model.Entity<ReviewViewerIdentity>(e =>
+        {
+            e.ToTable("ReviewViewerIdentities");
+            e.HasKey(row => new { row.Identity, row.Host });
+            e.Property(row => row.Identity).HasMaxLength(200);
+            e.Property(row => row.Host).HasMaxLength(32);
+            e.Property(row => row.Login).HasMaxLength(200);
         });
 
         model.Entity<ReviewOutboxEvent>(e =>

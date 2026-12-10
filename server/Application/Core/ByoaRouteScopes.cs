@@ -39,6 +39,9 @@ public static class ByoaRouteScopes
         new("*", "/api/api-keys/**", null, Denied: true, Note: OutOfReach),
         new("*", "/api/delegation-capabilities/**", null, Denied: true, Note: OutOfReach),
         new("*", "/api/review-auth/**", null, Denied: true, Note: OutOfReach),
+        // GitHub #97: a key never stores a login for the person who made it. The same refusal as sign-in.
+        new("GET", "/api/me/identities", null, Denied: true, Note: OutOfReach),
+        new("PUT", "/api/me/identities", null, Denied: true, Note: OutOfReach),
         new("*", "/api/settings/**", null, Denied: true, Note: OutOfReach),
         new("*", "/api/agent-tui/**", null, Denied: true, Note: OutOfReach),
         new("*", "/api/operator/**", null, Denied: true, Note: OutOfReach),
