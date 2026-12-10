@@ -1,3 +1,4 @@
+using System.Globalization;
 using Antiphon.HostCleanup.Checkpoints;
 
 namespace Antiphon.Checkpoints;
@@ -88,6 +89,7 @@ public sealed class RunScheduler
             build => build.Id,
             build => new BuildProgress { Id = build.Id, State = "pending" },
             StringComparer.Ordinal);
+        AliasEquivalentBuilds(request);
         var neededBuilds = request.Rows.Where(row => !row.IsCommand).Select(row => row.Build).ToHashSet(StringComparer.Ordinal);
         foreach (var build in buildStates.Values.Where(build => !neededBuilds.Contains(build.Id)))
             build.State = "unused";
@@ -930,6 +932,43 @@ public sealed class RunScheduler
         }
 
         return null;
+    }
+
+    // One producing build per project, After selection and repeat. Later rows run that bin.
+    private static void AliasEquivalentBuilds(SchedulerRequest request)
+    {
+        var producers = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var row in request.Rows)
+        {
+            if (row.IsCommand || row.Build is not { Length: > 0 } buildId)
+                continue;
+            var spec = request.Manifest.Builds.FirstOrDefault(build =>
+                string.Equals(build.Id, buildId, StringComparison.Ordinal));
+            if (spec is null || string.IsNullOrWhiteSpace(spec.Project))
+                continue;
+            var key = NormalizeProject(spec.Project) + "\n" + string.Join(",", row.After) + "\n"
+                + row.Repeat.ToString(CultureInfo.InvariantCulture);
+            if (!producers.TryAdd(key, buildId))
+                row.Build = producers[key];
+        }
+    }
+
+    private static string NormalizeProject(string project)
+    {
+        var text = project.Trim().Trim('`').Replace('\\', '/');
+        while (text.StartsWith("./", StringComparison.Ordinal))
+            text = text[2..];
+        text = text.TrimEnd('/');
+        var slash = text.LastIndexOf('/');
+        if (slash > 0 && text.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+        {
+            var name = text[(slash + 1)..^".csproj".Length];
+            var parent = text[..slash];
+            if (string.Equals(parent[(parent.LastIndexOf('/') + 1)..], name, StringComparison.OrdinalIgnoreCase))
+                text = parent;
+        }
+
+        return text;
     }
 
     private static bool BuildFailed(CheckpointSpec row, Dictionary<string, BuildProgress> builds) =>
