@@ -19,6 +19,7 @@ public static class PhoneHomeProtocol
     public const int DefaultMaxPendingEventBytes = 16 * 1024 * 1024;
     public const int DefaultHeartbeatSeconds = 15;
     public const int DefaultLeaseSeconds = 90;
+    public const int DefaultHeartbeatDeadlineSeconds = 60;
 
     /// <summary>CARD-0716 D-1: how long a stopping host waits for the close handshake before Abort.</summary>
     public const int CloseHandshakeSeconds = 3;
@@ -530,6 +531,7 @@ public enum PhoneHomeFrameKind
     Event = 4,
     Heartbeat = 5,
     EventWindow = 6,
+    HeartbeatAck = 7,
 }
 
 public static class PhoneHomeProblemTypes
@@ -660,7 +662,8 @@ public sealed record PhoneHomeRegistrationResponse(
     Guid RunnerStoreId,
     Guid ProcessBootId,
     long Epoch,
-    PhoneHomeEventWindowOptions? EventWindow = null);
+    PhoneHomeEventWindowOptions? EventWindow = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? HeartbeatDeadlineSeconds = null);
 
 public sealed record PhoneHomeFrame(
     PhoneHomeFrameKind Kind,
