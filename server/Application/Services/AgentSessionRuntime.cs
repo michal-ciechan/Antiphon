@@ -1074,33 +1074,37 @@ public sealed partial class AgentSessionRuntime
         try
         {
             SessionStateSnapshot stamp;
+            RecoveryRow frontier;
             using (var lease = await _states.BeginWriteAsync(sessionId, ct))
             {
-                before = await ReadRecoveryObservationAsync(sessionId, ct);
+                before = await ReadRecoveryObservationAsync(sessionId, ct, loadFrontier: true);
                 if (before is null || !before.LocalRunning)
                     return Result(TranscriptRecoveryOutcome.Unknown, "ownership_unavailable");
                 generation = before.Generation;
                 postSequence = before.Stamp.MaxSequence ?? 0;
                 stamp = lease.Snapshot;
+                if (before.Frontier is not RecoveryRow found)
+                    return Result(TranscriptRecoveryOutcome.Unknown, "activity_frontier_beyond_bound");
+                frontier = found;
             }
 
             // T13 commits through ordinary ingestion while this HTTP pull is held.
-            var snapshot = await _runnerClient.GetTranscriptAsync(sessionId, ct);
+            // At most two bounded pages. A refusal is not folded and is not asked again.
+            var snapshot = await AcceptProbePageAsync(sessionId, ct);
             ct.ThrowIfCancellationRequested();
+            if (snapshot.PageRefusal is { } refusal)
+                return Result(TranscriptRecoveryOutcome.Unknown, refusal);
             if (snapshot.SessionId != sessionId || snapshot.Entries.Any(e => e.SessionId != sessionId))
                 return Result(TranscriptRecoveryOutcome.Unknown, "session_mismatch");
             if (snapshot.AcceptedStartedAt is null || !SessionGeneration.Equal(snapshot.AcceptedStartedAt, generation))
                 return Result(TranscriptRecoveryOutcome.Unknown, "generation_mismatch");
-            if (snapshot.Entries.Count == 0 || snapshot.LastSequence != snapshot.Entries[^1].Sequence)
+            if (!ProbePageAccepted(snapshot))
                 return Result(TranscriptRecoveryOutcome.Unknown, "incomplete_snapshot");
 
             // T13 protects the whole revision, including annotations. T16 proves runner
             // coverage can omit those server-only annotation rows.
-            var frontier = before.Tail.LastOrDefault(row => RecoveryActivity(sessionId, row));
-            if (frontier is not null && !snapshot.Entries.Any(e => RecoveryIdentityMatches(frontier, e)))
-                return Result(TranscriptRecoveryOutcome.Unknown, "frontier_missing");
-            if (frontier is null)
-                return Result(TranscriptRecoveryOutcome.Unknown, "activity_frontier_absent");
+            if (!snapshot.Entries.Any(e => RecoveryIdentityMatches(frontier, e)))
+                return Result(TranscriptRecoveryOutcome.Unknown, "frontier_outside_page");
 
             // T14/T16 classify returned source order independently of rebased durable sequences.
             var runnerState = new SessionStateSnapshot(sessionId).Append(snapshot.Entries.Select((e, index) =>
@@ -1109,7 +1113,7 @@ public sealed partial class AgentSessionRuntime
 
             using (var lease = await _states.BeginWriteAsync(sessionId, ct))
             {
-                var current = await ReadRecoveryObservationAsync(sessionId, ct, before.Full);
+                var current = await ReadRecoveryObservationAsync(sessionId, ct, loadFrontier: false);
                 postSequence = current?.Stamp.MaxSequence ?? postSequence;
                 if (current is null || !current.LocalRunning || !SessionGeneration.Equal(current.Generation, generation)
                     || current.RunnerId != before.RunnerId || current.RunnerStoreId != before.RunnerStoreId
@@ -1175,28 +1179,24 @@ public sealed partial class AgentSessionRuntime
         string? ApiErrorTimeZoneId, string? Model, int? ModelCalls, DateTime CreatedAt);
 
     private sealed record RecoveryObservation(DateTime Generation, SessionStatus Status, string? RunnerId,
-        Guid? RunnerStoreId, string? RunnerCwd, TranscriptRecoveryRead.Stamp Stamp, RecoveryRow[] Tail, bool Full,
-        long AddedCount = 0)
+        Guid? RunnerStoreId, string? RunnerCwd, TranscriptRecoveryRead.Stamp Stamp, RecoveryRow[] Tail,
+        RecoveryRow? Frontier, long AddedCount = 0)
     {
         public bool LocalRunning => Status == SessionStatus.Running && Generation != default
             && (string.IsNullOrWhiteSpace(RunnerId) || RunnerId == PhoneHomeProtocol.LocalRunnerId)
             && RunnerStoreId is null && RunnerCwd is null;
     }
 
-    // A full observation is today's whole-array comparison. Otherwise the stamp
-    // (count, max sequence, first row, top row) and the tail must both match.
-    // S2 and S3 land together.
+    // The stamp (max sequence, first row, top row, longer-than-tail) and the 64-row tail must both match.
     private static bool RecoveryUnchanged(RecoveryObservation left, RecoveryObservation right) =>
-        left.Full || right.Full
-            ? left.Tail.SequenceEqual(right.Tail)
-            : left.Stamp == right.Stamp && left.Tail.SequenceEqual(right.Tail);
+        left.Stamp == right.Stamp && left.Tail.SequenceEqual(right.Tail);
 
     private async Task<RecoveryObservation?> ReadRecoveryObservationAsync(
-        Guid sessionId, CancellationToken ct, bool whole = false)
+        Guid sessionId, CancellationToken ct, bool loadFrontier)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await ReadRecoveryObservationAsync(db, sessionId, ct, whole);
+        return await ReadRecoveryObservationAsync(db, sessionId, ct, loadFrontier);
     }
 
     private async Task<RecoveryObservation?> ReadAddedRecoveryAsync(Guid sessionId, long beforeMax, CancellationToken ct)
@@ -1208,39 +1208,54 @@ public sealed partial class AgentSessionRuntime
         if (session is null) return null;
         var added = await TranscriptRecoveryRead.ReadAddedAsync(db, sessionId, beforeMax, ct);
         return new(session.StartedAt, session.Status, session.RunnerId, session.RunnerStoreId, session.RunnerCwd,
-            added.Stamp, [], false, added.AddedCount);
+            added.Stamp, [], null, added.AddedCount);
     }
 
     private static async Task<RecoveryObservation?> ReadRecoveryObservationAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct, bool whole = false)
+        AppDbContext db, Guid sessionId, CancellationToken ct, bool loadFrontier)
     {
         var session = await db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId)
             .Select(s => new { s.StartedAt, s.Status, s.RunnerId, s.RunnerStoreId, s.RunnerCwd }).SingleOrDefaultAsync(ct);
         if (session is null) return null;
-        if (!whole)
-        {
-            var (stamp, observed) = await TranscriptRecoveryRead.ReadTailAsync(db, sessionId, ct);
-            var tail = observed.Select(ToRecoveryRow).ToArray();
-            // No activity in the newest K rows of a longer session: today's whole read (W-7).
-            if (tail.Any(row => RecoveryActivity(sessionId, row)) || stamp.Count <= TranscriptRecoveryRead.TailRows)
-                return new(session.StartedAt, session.Status, session.RunnerId, session.RunnerStoreId, session.RunnerCwd,
-                    stamp, tail, false);
-        }
+        var (stamp, observed) = await TranscriptRecoveryRead.ReadTailAsync(db, sessionId, ct);
+        var tail = observed.Select(ToRecoveryRow).ToArray();
+        var frontier = loadFrontier ? await ResolveFrontierAsync(db, sessionId, stamp, tail, ct) : null;
+        return new(session.StartedAt, session.Status, session.RunnerId, session.RunnerStoreId, session.RunnerCwd,
+            stamp, tail, frontier);
+    }
 
-        var rows = await db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId)
-            .OrderBy(t => t.Sequence).Select(t => new RecoveryRow(t.Id, t.Sequence, t.Kind, t.Uuid, t.ParentUuid,
+    // Newest activity in the tail, or in older keyset pages until MaxRows rows have been examined.
+    private static async Task<RecoveryRow?> ResolveFrontierAsync(
+        AppDbContext db, Guid sessionId, TranscriptRecoveryRead.Stamp stamp, RecoveryRow[] tail, CancellationToken ct)
+    {
+        var inTail = tail.LastOrDefault(row => RecoveryActivity(sessionId, row));
+        if (inTail is not null || !stamp.LongerThanTail || tail.Length == 0) return inTail;
+        var examined = tail.Length;
+        var before = tail[0].Sequence;
+        while (examined < TranscriptPage.MaxRows)
+        {
+            var take = Math.Min(TranscriptRecoveryRead.TailRows, TranscriptPage.MaxRows - examined);
+            var page = await TranscriptRecoveryRead.ReadFrontierPageAsync(db, sessionId, before, take, ct);
+            if (page.Length == 0) return null;
+            foreach (var row in page)
+            {
+                if (RecoveryActivity(sessionId, row.Kind, row.Text, row.Timestamp))
+                    return await ReadFrontierRowAsync(db, row.Id, ct);
+            }
+            examined += page.Length;
+            if (page.Length < take) return null;
+            before = page[^1].Sequence;
+        }
+        return null;
+    }
+
+    private static Task<RecoveryRow?> ReadFrontierRowAsync(AppDbContext db, Guid id, CancellationToken ct) =>
+        db.TranscriptEntries.AsNoTracking().Where(t => t.Id == id)
+            .Select(t => new RecoveryRow(t.Id, t.Sequence, t.Kind, t.Uuid, t.ParentUuid,
                 t.Timestamp, t.Role, t.Text, t.ToolName, t.ToolInput, t.ToolUseId, t.ToolIsError, t.StopReason,
                 t.ApiCallId, t.InputTokens, t.OutputTokens, t.CacheReadTokens, t.CacheCreationTokens, t.IsApiError,
                 t.ApiErrorClass, t.ApiErrorStatus, t.ApiErrorTimeZoneId, t.Model, t.ModelCalls, t.CreatedAt))
-            .ToArrayAsync(ct);
-        var fullStamp = new TranscriptRecoveryRead.Stamp(
-            rows.Length,
-            rows.Length == 0 ? null : rows[^1].Sequence,
-            rows.Length == 0 ? null : rows[0].Id,
-            rows.Length == 0 ? null : rows[^1].Id);
-        return new(session.StartedAt, session.Status, session.RunnerId, session.RunnerStoreId, session.RunnerCwd,
-            fullStamp, rows, true);
-    }
+            .SingleOrDefaultAsync(ct);
 
     private static RecoveryRow ToRecoveryRow(TranscriptRecoveryRead.ObservedRow row) => new(
         row.Id, row.Sequence, row.Kind, row.Uuid, row.ParentUuid, row.Timestamp, row.Role, row.Text,
@@ -1248,9 +1263,33 @@ public sealed partial class AgentSessionRuntime
         row.InputTokens, row.OutputTokens, row.CacheReadTokens, row.CacheCreationTokens, row.IsApiError,
         row.ApiErrorClass, row.ApiErrorStatus, row.ApiErrorTimeZoneId, row.Model, row.ModelCalls, row.CreatedAt);
 
-    private static bool RecoveryActivity(Guid sessionId, RecoveryRow row) => new SessionStateSnapshot(sessionId)
-        .Append([new TranscriptEntry { AgentSessionId = sessionId, Sequence = 1, Kind = row.Kind,
-            Text = row.Text, Timestamp = row.Timestamp }]).HasActivity;
+    private static bool RecoveryActivity(Guid sessionId, RecoveryRow row) =>
+        RecoveryActivity(sessionId, row.Kind, row.Text, row.Timestamp);
+
+    private static bool RecoveryActivity(Guid sessionId, string kind, string? text, DateTime? timestamp) =>
+        new SessionStateSnapshot(sessionId)
+            .Append([new TranscriptEntry { AgentSessionId = sessionId, Sequence = 1, Kind = kind,
+                Text = text, Timestamp = timestamp }]).HasActivity;
+
+    private async Task<SessionRunnerTranscriptDto> AcceptProbePageAsync(Guid sessionId, CancellationToken ct)
+    {
+        var page = await _runnerClient.GetReceiptTranscriptAsync(sessionId, 0, null, ct);
+        if (page.PageRefusal is not null || ProbePageAccepted(page)) return page;
+        if (string.IsNullOrEmpty(page.Stream) || !ProbePageStopsBefore(page))
+            return page with { PageRefusal = "incomplete_snapshot" };
+        var since = page.LastSequence > TranscriptPage.MaxRows ? page.LastSequence - TranscriptPage.MaxRows : 0;
+        var tail = await _runnerClient.GetReceiptTranscriptAsync(sessionId, since, page.Stream, ct);
+        if (tail.PageRefusal is null && tail.PageStart == since
+            && string.Equals(tail.Stream, page.Stream, StringComparison.Ordinal) && ProbePageAccepted(tail))
+            return tail;
+        return tail with { PageRefusal = tail.PageRefusal ?? "incomplete_snapshot" };
+    }
+
+    private static bool ProbePageAccepted(SessionRunnerTranscriptDto page) =>
+        page.PageRefusal is null && page.Entries.Count > 0 && page.LastSequence == page.Entries[^1].Sequence;
+
+    private static bool ProbePageStopsBefore(SessionRunnerTranscriptDto page) =>
+        page.Entries.Count == 0 || page.Entries[^1].Sequence < page.LastSequence;
 
     private static bool RecoveryIdentityMatches(RecoveryRow row, SessionRunnerTranscriptEvent e) =>
         row.Uuid is not null ? row.Uuid == e.Uuid && row.Kind == e.Kind : e.Uuid is null
@@ -1616,7 +1655,7 @@ public sealed partial class AgentSessionRuntime
                 return PersistResult.Empty with { RecoveryFenceRejection = "ownership_changed_at_commit" };
             if (expectedRecovery is not null)
             {
-                var fenced = await ReadRecoveryObservationAsync(db, sessionId, CancellationToken.None, expectedRecovery.Full);
+                var fenced = await ReadRecoveryObservationAsync(db, sessionId, CancellationToken.None, loadFrontier: false);
                 if (fenced is null || !fenced.LocalRunning
                     || !SessionGeneration.Equal(fenced.Generation, expectedRecovery.Generation)
                     || fenced.RunnerId != expectedRecovery.RunnerId || fenced.RunnerStoreId != expectedRecovery.RunnerStoreId
