@@ -143,9 +143,28 @@ public sealed class RowRunner
         var properties = (request.ResolvedBuildProperties ?? BuildStep.PropertyArguments(
             request.Properties, _platform.IsWindows, request.Repeat,
             request.Repeat > 1 ? RepeatRequest.CanonicalProject(request.WorkingDirectory, request.Project!) : null)).ToList();
+        var originalProperties = properties.ToList();
+        CheckpointIntermediateCache.Entry? partition = null;
+        if (!request.NoBuild && request.IntermediateCache is not null && string.IsNullOrWhiteSpace(request.Command)
+            && !string.IsNullOrWhiteSpace(request.Project) && !string.IsNullOrWhiteSpace(request.OutputPath))
+            partition = request.IntermediateCache.Prepare(request.Project, originalProperties, cancellationToken: cancellationToken);
         var runOutput = request.OutputPath ?? "";
+        List<string>? coldProperties = null;
         if (!string.IsNullOrWhiteSpace(request.Project) && !string.IsNullOrWhiteSpace(request.OutputPath))
-            runOutput = BuildStep.AppendSharedLayout(properties, request.WorkingDirectory, request.Project, request.OutputPath).Owned;
+        {
+            coldProperties = originalProperties.ToList();
+            var coldLayout = BuildStep.AppendSharedLayout(coldProperties, request.WorkingDirectory, request.Project, request.OutputPath);
+            if (partition is null)
+            {
+                properties = coldProperties;
+                runOutput = coldLayout.Owned;
+            }
+            else
+            {
+                properties = originalProperties.ToList();
+                runOutput = BuildStep.AppendSharedLayout(properties, request.WorkingDirectory, request.Project, request.OutputPath, partition.Path).Owned;
+            }
+        }
         if (request.SourceBoundary?.Invoke() == false)
             return SourceFailure(request, buffer, combined);
         CheckpointBuildBinding? binding = null;
@@ -232,6 +251,13 @@ public sealed class RowRunner
                     combined.WriteLine($"CHECKPOINT {request.Name} refused: {invalidated}");
                     combined.WriteLine($"CHECKPOINT {request.Name} EXIT CODE: 2");
                     return Finish(ExitCodes.Invalid, "failed", "", buffer, 0, [], null, null, false, "build-failed");
+                }
+                if (partition is not null && !partition.Invalidate(cancellationToken))
+                {
+                    properties = coldProperties!.ToList();
+                    binding = CheckpointBuildBinding.Expected(request.WorkingDirectory, request.Project!,
+                        request.OutputPath!, properties, request.Source.Start);
+                    partition = null;
                 }
             }
             if (request.BeforeLaunch is not null)
@@ -321,6 +347,7 @@ public sealed class RowRunner
                     refused.OutputCustodyRefusal = written;
                     return WithTiming(refused, BuildOutcome(ExitCodes.Invalid, buildSeconds, false));
                 }
+                partition?.Publish(cancellationToken);
             }
             request.Source.BuildSource = "verified";
         }
@@ -537,6 +564,7 @@ public sealed class RowRunner
             Name = request.Name,
             Commit = request.Commit,
             Build = buildState,
+            Cache = request.NoBuild ? null : (CheckpointIntermediateCache.UsesManagedRoot(properties) ? "attached" : "cold"),
             Filter = request.Filter!,
             Executed = parsed.Executed.ToString(),
             Passed = parsed.Passed.ToString(),

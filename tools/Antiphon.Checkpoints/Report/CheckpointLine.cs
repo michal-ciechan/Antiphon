@@ -5,6 +5,7 @@ public sealed class CheckpointLineModel
     public string Name { get; init; } = "";
     public string Commit { get; init; } = new string('0', 40);
     public string Build { get; init; } = "ok";
+    public string? Cache { get; init; }
     public string Filter { get; init; } = "";
     public string? Executed { get; init; }
     public string? Passed { get; init; }
@@ -31,8 +32,9 @@ public static class CheckpointLine
         var failed = model.Failed ?? (model.Command || model.Timeout is not null ? "n/a" : "0");
         var skipped = model.Skipped ?? (model.Command || model.Timeout is not null ? "n/a" : "0");
         var trx = model.Trx ?? "n/a";
+        var cache = string.IsNullOrEmpty(model.Cache) ? "" : " cache=" + model.Cache;
         var line =
-            $"CHECKPOINT {model.Name} commit={model.Commit} build={model.Build} filter={model.Filter} " +
+            $"CHECKPOINT {model.Name} commit={model.Commit} build={model.Build}{cache} filter={model.Filter} " +
             $"executed={executed} passed={passed} failed={failed} skipped={skipped} trx={trx}";
         if (model.Timeout is not null)
             line += " timeout=" + model.Timeout;
