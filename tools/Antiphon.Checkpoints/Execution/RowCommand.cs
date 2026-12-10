@@ -256,6 +256,7 @@ internal static class RowCommand
                 alternative.Cache?.Dispose();
         }
         using var replayCache = replay?.Cache;
+        using var producingCache = OpenProducingCache();
         if (replay is not null)
         {
             row.Build = "reused";
@@ -315,7 +316,7 @@ internal static class RowCommand
                 Properties = input.Properties,
                 ResolvedBuildProperties = properties,
                 CleanProject = input.CleanProject,
-                IntermediateCache = replayCache,
+                IntermediateCache = input.NoBuild ? replayCache : producingCache,
                 BuildObservation = observed,
                 Commit = row.Commit,
                 Source = source,
@@ -380,6 +381,34 @@ internal static class RowCommand
                     observedResult?.Timings?.TestHostWallSeconds);
                 runtime.BuildObservationPublication.Queue(token => observation.PublishAsync(
                     runtime.BuildObservationJournal, Console.Error.WriteLine, cancellationToken: token), runtime.TimeProvider);
+            }
+        }
+
+        CheckpointIntermediateCache? OpenProducingCache()
+        {
+            if (input.NoBuild)
+                return null;
+            IReadOnlyList<string> layout;
+            try
+            {
+                layout = BuildStep.PropertyArguments(input.Properties, platform.IsWindows, input.Repeat, input.CanonicalProject);
+            }
+            catch (ManifestValidationException)
+            {
+                return null;
+            }
+
+            if (CheckpointIntermediateCache.OverridesLayout(layout))
+                return null;
+            try
+            {
+                return CheckpointIntermediateCache.TryOpen(repo, start, input.ExpectedSourceSha, reason => console.WriteLine(reason));
+            }
+            catch (Exception ex) when (CheckpointIntermediateCache.IsCacheFailure(ex))
+            {
+                console.WriteLine("checkpoint cache refused: " +
+                    (ex is CheckpointCacheRefusal refusal ? refusal.Message : ex.GetType().Name));
+                return null;
             }
         }
     }

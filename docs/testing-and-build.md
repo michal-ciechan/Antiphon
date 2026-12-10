@@ -964,7 +964,8 @@ scheduled builds and their no-build hosts use the cache. A later build ID uses
 its private layout while earlier rows can still evaluate the same partition.
 The warm layout requires a positive broker grant and a verified partition or
 an absent partition and seal. An existing partition with missing, empty or
-mismatched evidence builds cold.
+mismatched evidence builds cold. A producing standalone row with an expected SHA
+uses this cache, and the partition key still includes the commit and the fingerprint.
 
 The driver invalidates a reusable seal after source, output, owner, ledger and
 graph preflight, immediately before starting the SDK build. Refused preflight
