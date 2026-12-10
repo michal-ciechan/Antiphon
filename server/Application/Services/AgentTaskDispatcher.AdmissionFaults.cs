@@ -23,6 +23,7 @@ public sealed partial class AgentTaskDispatcher
     {
         if (AdmissionPostgresFailure(ex) is { } pg)
             return pg.SqlState is "55P03" or "40P01" or "40001" or "57014" or "57P01" or "57P02" or "57P03"
+                or "53300" or "53400"
                 || pg.SqlState.StartsWith("08", StringComparison.Ordinal);
         for (var current = ex; current is not null; current = current.InnerException)
             if (current is TimeoutException || current is NpgsqlException { IsTransient: true })
