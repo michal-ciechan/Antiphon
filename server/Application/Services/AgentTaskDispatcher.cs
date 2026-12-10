@@ -1859,7 +1859,9 @@ public sealed partial class AgentTaskDispatcher
             .Where(t => t.AgentId == agent.Id
                 && t.Id != task.Id
                 && t.AgentSessionId == session
-                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working))
+                && (t.Status == AgentTaskStatus.Dispatched
+                    || t.Status == AgentTaskStatus.Working
+                    || t.Status == AgentTaskStatus.Blocked))
             .OrderByDescending(t => t.DispatchedAt)
             .ThenByDescending(t => t.CreatedAt)
             .FirstOrDefaultAsync(ct);
@@ -9459,7 +9461,9 @@ public sealed partial class AgentTaskDispatcher
             t => t.AgentId == standing.Id
                 && t.Id != claimed.Id
                 && t.AgentSessionId == session
-                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working),
+                && (t.Status == AgentTaskStatus.Dispatched
+                    || t.Status == AgentTaskStatus.Working
+                    || t.Status == AgentTaskStatus.Blocked),
             ct);
         if (busy)
             return ReuseOutcome.WaitForAgent;
@@ -9471,6 +9475,14 @@ public sealed partial class AgentTaskDispatcher
             return standing.AlwaysOn ? ReuseOutcome.WaitForAgent : ReuseOutcome.SpawnFresh;
         if (await RefuseParallelAsync(claimed, ct))
             return await FinishParallelReuseAsync(claimed, ct);
+        // The placement has decided to deliver. Lock the session's previous bearer before
+        // any write. A still-open owner keeps that hash and this task waits.
+        var previous = await LockPreviousTokenOwnerAsync(claimed, session, ct);
+        if (previous is not null
+            && (previous.Status == AgentTaskStatus.Dispatched
+                || previous.Status == AgentTaskStatus.Working
+                || previous.Status == AgentTaskStatus.Blocked))
+            return ReuseOutcome.WaitForAgent;
         WarnIfStandingInheritedEnvDiffers(claimed, standing, now);
 
         claimed.AgentName = standing.Name;
@@ -9495,13 +9507,17 @@ public sealed partial class AgentTaskDispatcher
         claimed.ConcurrencyToken = Guid.NewGuid();
         ArmFirstCheck(claimed, now);
 
-        // The task's own bearer token is discarded rather than rebound, and only after the
-        // caller commits: a standing agent's session was not launched by the dispatcher, so its
-        // environment carries no ANTIPHON_TASK_TOKEN and never can (a live process's env cannot
-        // change). Correlation therefore rides the brief's marker alone — which is all settlement
-        // needs, and all a specialist reading a bundle uses.
+        // The live process still presents the previous task's raw token — env can't change.
+        // Move that hash onto this task and clear it on the previous row in the same save,
+        // so the assignment endpoint resolves the bearer to the work now on the session.
+        // This task's unused token is discarded after the caller commits.
+        if (previous is not null)
+        {
+            claimed.TokenHash = previous.TokenHash;
+            previous.TokenHash = null;
+        }
 
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _db.AgentTaskEvents.Add(new AgentTaskEvent)
         {
             Id = Guid.NewGuid(),
             AgentTaskId = claimed.Id,
