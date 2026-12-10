@@ -18,6 +18,13 @@ public enum ClaudeBlockingPromptKind
 
     EffortChoice = 4,
     Question = 5,
+
+    /// <summary>
+    /// CARD-2402: "WARNING: Claude Code running in Bypass Permissions mode" with the unnumbered
+    /// <c>No, exit</c> / <c>Yes, I accept</c> options. Answered only for a launch whose own argv
+    /// carried <c>--dangerously-skip-permissions</c>.
+    /// </summary>
+    BypassPermissionsWarning = 6,
 }
 
 /// <summary>

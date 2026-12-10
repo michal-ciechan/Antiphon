@@ -256,4 +256,50 @@ public class ClaudeDialogObservationTests
         yield return ("codex update 0.158", CodexStartupFixtures.V0158UpdateModal);
         yield return ("codex signed out", CodexStartupFixtures.V0156SignedOut);
     }
+
+    // CARD-2402 S1: the live Bypass Permissions warning (Claude 2.1.341) is its own kind. Both
+    // markers are real: the runner snapshot drew ASCII '>', the modern ConPTY drew '❯'.
+    [Test]
+    public void C2402_CapturedBypassScreen_is_blocked_with_bypass_kind()
+    {
+        foreach (var marker in new[] { '❯', '>' })
+        {
+            var screen = BypassPermissionsFixture.Screen(marker: marker);
+            var observation = ClaudeDialogObservation.Observe(screen);
+            observation.State.ShouldBe(ClaudeDialogState.Blocked, $"marker {marker}");
+            observation.CanCancel.ShouldBe(true, $"marker {marker}");
+            observation.Kind.ShouldBe(ClaudeBlockingPromptKind.BypassPermissionsWarning, $"marker {marker}");
+            ClaudeBlockingPromptDetector.Detect(screen)!.Kind
+                .ShouldBe(ClaudeBlockingPromptKind.BypassPermissionsWarning, $"marker {marker}");
+        }
+    }
+
+    [Test]
+    public void C2402_ChangedWording_stays_a_generic_choice()
+    {
+        var onNo = BypassPermissionsFixture.Screen(title: BypassPermissionsFixture.ChangedTitle);
+        var onYes = BypassPermissionsFixture.Screen(onYes: true, title: BypassPermissionsFixture.ChangedTitle);
+        foreach (var screen in new[] { onNo, onYes })
+        {
+            ClaudeDialogObservation.Observe(screen).Kind.ShouldNotBe(ClaudeBlockingPromptKind.BypassPermissionsWarning);
+            ClaudeBlockingPromptDetector.Detect(screen)!.Kind.ShouldBe(ClaudeBlockingPromptKind.Choice);
+        }
+        ClaudeDialogActions.AllowsBypassKey(onYes, "\r").ShouldBeFalse("Enter on a changed title is never a bypass accept");
+        foreach (var key in ClaudeTrustDialogKeys.HighlightNextCandidates)
+            ClaudeDialogActions.AllowsBypassKey(onNo, key).ShouldBeFalse($"{ClaudeTrustDialogKeys.Name(key)} on a changed title");
+    }
+
+    [Test]
+    public void C2402_NumberedBypassMenu_is_not_the_bypass_kind()
+    {
+        foreach (var marker in new[] { '❯', '>' })
+        {
+            var screen = BypassPermissionsFixture.NumberedScreen(marker);
+            screen.ShouldContain("1. Yes, I accept");
+            ClaudeBlockingPromptDetector.Detect(screen)!.Kind
+                .ShouldNotBe(ClaudeBlockingPromptKind.BypassPermissionsWarning, $"marker {marker}");
+            ClaudeDialogObservation.Observe(screen).Kind
+                .ShouldNotBe(ClaudeBlockingPromptKind.BypassPermissionsWarning, $"marker {marker}");
+        }
+    }
 }
