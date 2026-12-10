@@ -1090,6 +1090,16 @@ public sealed class GitHubCodeHost(
         AuthorAssociation = Text(pr, "author_association"),
     };
 
+    /// <summary>
+    /// CARD-2412: a submitted review with a body, or null for a pending review, an empty body, or any other state.
+    /// The stub records nothing until the parser is filled in.
+    /// </summary>
+    public static CodeHostSubmittedReview? ParseSubmittedReview(JsonElement review)
+    {
+        _ = review;
+        return null;
+    }
+
     /// <summary>A comment on a PR, or null for a comment on an issue.</summary>
     public static CodeHostConversationComment? ParseConversationComment(JsonElement comment)
     {
