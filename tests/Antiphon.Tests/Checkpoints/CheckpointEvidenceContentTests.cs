@@ -115,4 +115,69 @@ public sealed class CheckpointEvidenceContentTests
             OwnedTempRoot.Release(root);
         }
     }
+
+    [Test]
+    public async Task C2406_zero_byte_cleanup_lock_passes_verify_pack()
+    {
+        // A run directory with a zero-byte .cleanup.lock must pass --verify-pack.
+        // A nonempty .cleanup.lock, a zero-byte file of any other name, and an unknown extension must still fail.
+        var sha = new string('a', 40);
+        var failures = new List<string>();
+        await Admit(true, ".cleanup.lock", 0);
+        await Admit(false, ".cleanup.lock", 1);
+        await Admit(false, ".other.lock", 0);
+        await Admit(false, "payload.bin", 1);
+        failures.ShouldBeEmpty(string.Join('\n', failures));
+
+        async Task Admit(bool pass, string name, int bytes)
+        {
+            var root = OwnedTempRoot.CreateOwned();
+            try
+            {
+                var observation = new SourceObservation(sha, 0, new string('b', 64), DateTimeOffset.UnixEpoch, "known");
+                var source = new SourceEvidence { Start = observation, End = observation, State = "clean", BuildSource = "verified" };
+                ReportWriter.WriteFiles(root, new ReportModel
+                {
+                    RunId = "c2406",
+                    Commit = sha,
+                    Source = source,
+                    Rows =
+                    [
+                        new ReportRow
+                        {
+                            Id = "CP-1", State = "green", Source = source,
+                            Executed = 1, Passed = 1, Failed = 0, Skipped = 0,
+                            Line = "CHECKPOINT CP-1 commit=" + sha + " source=" + sha
+                                + " dirty=0 sourceState=clean buildSource=verified executed=1 passed=1 failed=0 skipped=0",
+                        },
+                    ],
+                });
+                var added = Path.Combine(root, name);
+                await using (var file = File.Create(added))
+                {
+                    if (bytes > 0)
+                        file.WriteByte(0x58);
+                }
+
+                using var output = new StringWriter();
+                var exit = await Program.RunAsync(
+                    ["validate", "--evidence", Path.Combine(root, "report.json"), "--expected-source-sha", sha, "--verify-pack", "--repo-root", root],
+                    new CheckpointApp.Runtime { Output = output });
+                var text = output.ToString().Trim();
+                if (pass)
+                {
+                    if (exit != 0 || !text.Contains("CHECKPOINT SOURCE VALID", StringComparison.Ordinal))
+                        failures.Add("a run directory with a zero-byte .cleanup.lock must pass --verify-pack: exit=" + exit + " " + text);
+                }
+                else if (exit != 2 || !text.Contains("reason=evidence_file_type", StringComparison.Ordinal))
+                {
+                    failures.Add(name + " (" + bytes + " bytes) must still fail evidence_file_type: exit=" + exit + " " + text);
+                }
+            }
+            finally
+            {
+                OwnedTempRoot.Release(root);
+            }
+        }
+    }
 }
