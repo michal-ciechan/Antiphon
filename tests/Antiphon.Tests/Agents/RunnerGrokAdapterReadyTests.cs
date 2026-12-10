@@ -830,6 +830,87 @@ public class RunnerGrokAdapterReadyTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    // CARD-2400 S4. The first snapshot fault fails ready today. The poll is not awaited first.
+    [Test]
+    public async Task C2400_One_snapshot_fault_still_reaches_Ready()
+    {
+        var clock = new PollGateClock();
+        var logger = new TestLogger();
+        var client = new ScriptedClient([Ready], raw: "c2400-screen-sentinel",
+            fault: count => count == 1 ? new IOException("c2400-snapshot-fault") : null);
+        await using var adapter = NewAdapter(client, max: 5000, settle: 0, logger: logger, time: clock);
+        await adapter.StartAsync(Spec(), CancellationToken.None);
+        var wait = adapter.WaitForReadyAsync(CancellationToken.None);
+        var raced = await Task.WhenAny(wait, clock.PollInstalled(1)).WaitAsync(TimeSpan.FromSeconds(5));
+        bool ready;
+        if (raced == wait)
+            ready = await wait;
+        else
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(50));
+            ready = await wait.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        ready.ShouldBeTrue("oneSnapshotFault");
+        var logged = string.Join("\n", logger.Messages);
+        logged.Contains("c2400-snapshot-fault", StringComparison.Ordinal).ShouldBeTrue("snapshotFaultLogged");
+        logged.Contains("c2400-screen-sentinel", StringComparison.Ordinal).ShouldBeFalse("snapshotFaultLogged");
+
+        var retryClock = new PollGateClock();
+        var throws = 0;
+        GrokStartupReason? retryOutcome = null;
+        var retryWait = GrokReadyWait.WaitAsync(_ =>
+        {
+            if (++throws <= 2)
+                throw new IOException("c2400-second-fault");
+            return Task.FromResult<GrokStartupSnapshot?>(new(Ready, "", throws, DateTime.UtcNow));
+        }, new GrokReadyWaitOptions
+        {
+            MaxWait = TimeSpan.FromSeconds(5),
+            Settle = TimeSpan.Zero,
+            PollInterval = TimeSpan.FromMilliseconds(1),
+            TimeProvider = retryClock,
+            OnFailure = failure => retryOutcome = failure.Outcome,
+        });
+        var retryRaced = await Task.WhenAny(retryWait, retryClock.PollInstalled(1)).WaitAsync(TimeSpan.FromSeconds(5));
+        bool retryReady;
+        if (retryRaced == retryWait)
+            retryReady = await retryWait;
+        else
+        {
+            retryClock.Advance(TimeSpan.FromMilliseconds(1));
+            retryReady = await retryWait.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        retryReady.ShouldBeFalse("snapshotFailureStays");
+        retryOutcome.ShouldBe(GrokStartupReason.SnapshotFailure, "snapshotFailureStays");
+
+        var deadlineClock = new PollGateClock();
+        var deadlineReads = 0;
+        GrokStartupReason? deadlineOutcome = null;
+        var deadlineWait = GrokReadyWait.WaitAsync(_ =>
+        {
+            deadlineReads++;
+            if (deadlineReads == 1)
+                return Task.FromResult<GrokStartupSnapshot?>(new("not ready", "", 1, DateTime.UtcNow));
+            if (deadlineReads == 2)
+                return Task.FromException<GrokStartupSnapshot?>(new IOException("c2400-deadline-fault"));
+            return Task.FromResult<GrokStartupSnapshot?>(new(Ready, "", deadlineReads, DateTime.UtcNow));
+        }, new GrokReadyWaitOptions
+        {
+            MaxWait = TimeSpan.FromSeconds(5),
+            Settle = TimeSpan.Zero,
+            PollInterval = TimeSpan.FromMilliseconds(1),
+            TimeProvider = deadlineClock,
+            OnFailure = failure => deadlineOutcome = failure.Outcome,
+        });
+        await deadlineClock.PollInstalled(1).WaitAsync(TimeSpan.FromSeconds(5));
+        deadlineClock.Advance(TimeSpan.FromSeconds(6));
+        var deadlineReady = await deadlineWait.WaitAsync(TimeSpan.FromSeconds(5));
+        deadlineReady.ShouldBeFalse("deadlineExhausted");
+        deadlineOutcome.ShouldBe(GrokStartupReason.SnapshotFailure, "deadlineExhausted");
+    }
+
     private static RunnerGrokAdapter NewAdapter(ScriptedClient client, int max = 5000,
         int settle = 50, int trust = 3000, string? captureDirectory = null,
         ILogger? logger = null, TimeProvider? time = null) => new(client,
@@ -856,7 +937,7 @@ public class RunnerGrokAdapterReadyTests
         new Dictionary<string, string>(), "/tmp", 120, 30, SessionId: Guid.NewGuid());
 
     private sealed class ScriptedClient(IReadOnlyList<string> screens, string? raw = null,
-        bool loop = false, Action<int>? onSnapshot = null) : ISessionRunnerClient
+        bool loop = false, Action<int>? onSnapshot = null, Func<int, Exception?>? fault = null) : ISessionRunnerClient
     {
         private int _index;
         public int StartCalls { get; private set; }
@@ -887,6 +968,9 @@ public class RunnerGrokAdapterReadyTests
             _index++;
             SnapshotReads++;
             onSnapshot?.Invoke(SnapshotReads);
+            var thrown = fault?.Invoke(SnapshotReads);
+            if (thrown is not null)
+                throw thrown;
             return Task.FromResult(new SessionRunnerSnapshotDto(id, raw ?? screen, screen,
                 SnapshotReads, DateTime.UtcNow.AddMinutes(-1)));
         }
