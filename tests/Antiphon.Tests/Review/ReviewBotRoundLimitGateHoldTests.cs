@@ -241,8 +241,8 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
     }
 
     /// <summary>
-    /// Two update-only pushes pass the claimed save, then both append <c>head now</c> before either
-    /// reason save. Seam: <see cref="ReviewService.BeforeHoldReasonSaveAsync"/>.
+    /// Two update-only pushes both reach <see cref="ReviewService.BeforeHoldReasonSaveAsync"/> after
+    /// their locked saves. Each <c>head now</c> reason has to survive the other push.
     /// </summary>
     [Test]
     [NotInParallel("card-2410-hold-seam")]

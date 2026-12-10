@@ -733,13 +733,28 @@ public sealed class ReviewService(
             run.Subject.HeadRef = pr.HeadRef;
             var wasBehind = run.BehindHeadSha is not null;
             var newlyBehind = moved && !string.Equals(run.BehindHeadSha, pr.HeadSha, StringComparison.OrdinalIgnoreCase);
+            // CARD-2410: the head-now reason commits in this same locked save. Saving it afterwards
+            // drops one reason when two poller updates overlap.
+            await using var claimed = await db.Database.BeginTransactionAsync(ct);
+            await ReviewWalkStore.LockRunWriteAsync(db, id, ct);
+            var claimedStatus = await db.ReviewRuns.AsNoTracking().Where(row => row.Id == id).Select(row => row.Status).SingleAsync(ct);
+            if (claimedStatus is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+            {
+                db.ChangeTracker.Clear();
+                return;
+            }
+
+            await DropRepeatedBotEventsAsync(ct);
             run.BehindHeadSha = moved ? pr.HeadSha : null;
             run.BehindSince = moved ? run.BehindSince ?? now : null;
-            if (!await SaveClaimedAsync(id, requireUnfinished: true, ct))
-                return;
+            var held = newlyBehind && await AppendBotRoundLimitReasonAsync(run, pr, now, ct);
+            await db.SaveChangesAsync(ct);
+            await claimed.CommitAsync(ct);
             if (retargeted)
                 triggerSnapshot?.TrackingChanged();
             ReportSync();
+            if (held && BeforeHoldReasonSaveAsync is { } beforeHoldSave)
+                await beforeHoldSave(id, ct);
             if (newlyBehind)
             {
                 onChange?.Invoke(pr);
@@ -747,8 +762,10 @@ public sealed class ReviewService(
                 // posted once, when the run first falls behind, so a busy PR is not flooded with one per push.
                 // CARD-2410: an open bot-round-limit gate keeps its own text. A recheck comment would be a lie,
                 // because POST /rounds stays review_run_at_gate.
-                if (!await HoldBotRoundLimitHeadAsync(run, pr, now, comment: !wasBehind, ct))
+                if (!held)
                     await AnnounceBehindAsync(run, pr.HeadSha, comment: !wasBehind, ct);
+                else
+                    await AnnounceBotRoundLimitHoldAsync(run, pr, comment: !wasBehind, ct);
             }
             await PublishAsync(id, ct);
             return;
@@ -2112,33 +2129,57 @@ public sealed class ReviewService(
     internal static Func<Guid, CancellationToken, Task>? BeforeDecideWriteLockAsync { get; set; }
 
     /// <summary>
-    /// Test-only seam. Runs after a hold has appended its <c>head now</c> reason and before that reason
-    /// is saved. Production leaves this null.
+    /// Test-only seam. An update-only push calls this after the locked save that commits the behind
+    /// columns and the <c>head now</c> reason, before the announcement. The full refresh calls it after
+    /// the reason is appended and before its save, still inside the caller's run write lock.
+    /// Production leaves this null.
     /// </summary>
     internal static Func<Guid, CancellationToken, Task>? BeforeHoldReasonSaveAsync { get; set; }
 
     /// <summary>
-    /// Records the new head on an open bot-round-limit gate and leaves the gate open. Returns false when
-    /// this run has no such gate, so the caller keeps today's supersede or <see cref="AnnounceBehindAsync"/>.
-    /// The status and the one comment are best-effort, as the behind announcement already is.
+    /// Appends <c>head now</c> on an open bot-round-limit gate. The caller holds the run write lock.
+    /// Reasons are re-read from that locked row so an overlapping push cannot drop one. Returns false
+    /// when this run has no such gate.
     /// </summary>
-    private async Task<bool> HoldBotRoundLimitHeadAsync(ReviewRun run, CodeHostPullRequest pr, DateTime now, bool comment, CancellationToken ct)
+    private async Task<bool> AppendBotRoundLimitReasonAsync(ReviewRun run, CodeHostPullRequest pr, DateTime now, CancellationToken ct)
     {
         var open = await db.ReviewGates.Where(g => g.RunId == run.Id && g.Status != ReviewQueueItemStatus.Done).ToListAsync(ct);
         var gate = open.FirstOrDefault(candidate => IsBotRoundLimitHold(run, candidate));
         if (gate is null)
             return false;
 
+        var stored = await db.ReviewGates.AsNoTracking().Where(g => g.Id == gate.Id).Select(g => g.Reasons).SingleAsync(ct);
+        var reason = $"head now {ReviewIntake.Short(pr.HeadSha)}";
+        var merged = stored.ToList();
+        if (!merged.Contains(reason))
+            merged.Add(reason);
+        gate.Reasons = merged;
         run.BehindHeadSha = pr.HeadSha;
         run.BehindSince ??= now;
         run.UpdatedAt = now;
-        var reason = $"head now {ReviewIntake.Short(pr.HeadSha)}";
-        if (!gate.Reasons.Contains(reason))
-            gate.Reasons = [.. gate.Reasons, reason];
+        return true;
+    }
+
+    /// <summary>
+    /// Records the new head on an open bot-round-limit gate and leaves the gate open. Returns false when
+    /// this run has no such gate, so the caller keeps today's supersede or <see cref="AnnounceBehindAsync"/>.
+    /// The caller holds the run write lock. The status and the one comment are best-effort, as the behind
+    /// announcement already is.
+    /// </summary>
+    private async Task<bool> HoldBotRoundLimitHeadAsync(ReviewRun run, CodeHostPullRequest pr, DateTime now, bool comment, CancellationToken ct)
+    {
+        if (!await AppendBotRoundLimitReasonAsync(run, pr, now, ct))
+            return false;
         if (BeforeHoldReasonSaveAsync is { } beforeHoldSave)
             await beforeHoldSave(run.Id, ct);
         await db.SaveChangesAsync(ct);
+        await AnnounceBotRoundLimitHoldAsync(run, pr, comment, ct);
+        return true;
+    }
 
+    /// <summary>Best-effort pending status and one comment for an open bot-round-limit hold (CARD-2410).</summary>
+    private async Task AnnounceBotRoundLimitHoldAsync(ReviewRun run, CodeHostPullRequest pr, bool comment, CancellationToken ct)
+    {
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, pr.HeadSha);
         if (binding.Host.Capabilities.SupportsCommitStatuses)
         {
@@ -2166,8 +2207,6 @@ public sealed class ReviewService(
                 logger?.LogWarning(ex, "Could not post bot-round-limit hold for review run {RunId}", run.Id);
             }
         }
-
-        return true;
     }
 
     /// <summary>A re-review returns the commit approval check to pending. The prior approving review remains on the code host.</summary>
@@ -2902,6 +2941,26 @@ public sealed class ReviewService(
             {
                 db.ChangeTracker.Clear();
                 throw new ConflictException($"Review gate {gateId} is already decided.", "review_gate_decided");
+            }
+
+            // CARD-2410: the early BehindHeadSha read is stale once a hold commits in the gap before this lock.
+            // The tracked gate is already staged Done; the hold predicate has to see the locked row.
+            if (request.Decision == ReviewGateDecision.Approve)
+            {
+                var behindHead = await db.ReviewRuns.AsNoTracking().Where(row => row.Id == run.Id).Select(row => row.BehindHeadSha).SingleAsync(ct);
+                if (behindHead is not null && IsBotRoundLimitHold(run, new ReviewGate
+                    {
+                        Status = current,
+                        Kind = gate.Kind,
+                        NodeId = gate.NodeId,
+                        Iteration = gate.Iteration,
+                    }))
+                {
+                    db.ChangeTracker.Clear();
+                    throw new ConflictException(
+                        $"The PR head has moved to {ReviewIntake.Short(behindHead)}; Approve cannot accept the reviewed head. Ask for another round or close the review.",
+                        "review_gate_head_moved");
+                }
             }
 
             await db.SaveChangesAsync(ct);
