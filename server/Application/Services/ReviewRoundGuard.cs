@@ -33,7 +33,8 @@ public static partial class ReviewRoundGuard
     // horizontal whitespace, then DecisionToken and nothing else. Case-sensitive, so a different
     // case, the underscore code, a trailing word, or the same words mid-sentence do not match.
     // operator-decision:review-round-limit matches because the space after the colon is optional.
-    [GeneratedRegex(@"^[ \t]*operator-decision:[ \t]*review-round-limit[ \t]*$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    // Multiline $ matches before LF, so a CRLF line needs the optional CR or the CR stays unmatched.
+    [GeneratedRegex(@"^[ \t]*operator-decision:[ \t]*review-round-limit[ \t]*\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex DecisionLine();
 
     /// <summary>
