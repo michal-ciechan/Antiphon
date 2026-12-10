@@ -985,6 +985,182 @@ public class AgentTaskPoolTests
     }
 
     [Test]
+    public async Task blocked_read_only_occupant_keeps_the_shared_follow_up_queued()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var cs = schema.ConnectionString;
+        var (dispatcher, _, provider) = CreateHarness(connectionString: cs);
+        await using var services = provider;
+        var (agentId, sessionId) = await SeedWarmAgentAsync(
+            workspace.Path, AgentModelLevel.Medium, idleMinutes: 0, connectionString: cs);
+        AgentTask occupant;
+        string agentName;
+        await using (var db = CreateContext(cs))
+        {
+            var agent = await db.Agents.SingleAsync(a => a.Id == agentId);
+            agent.IsPoolDelegate = false;
+            agent.AlwaysOn = true;
+            agent.Status = AgentStatus.Running;
+            agent.PoolIdleSince = null;
+            agentName = agent.Name;
+            occupant = new AgentTask
+            {
+                Id = Guid.NewGuid(),
+                Title = "standing occupant",
+                Goal = "standing occupant",
+                Role = AgentTaskRole.Docs,
+                AgentKind = AgentKind.ClaudeCode,
+                ModelLevel = AgentModelLevel.Medium,
+                Workspace = WorkspaceMode.ReadOnly,
+                WorkingDirectory = workspace.Path,
+                AgentId = agentId,
+                AgentSessionId = sessionId,
+                Status = AgentTaskStatus.Blocked,
+                DispatchedAt = DateTime.UtcNow.AddMinutes(-5),
+                CreatedAt = DateTime.UtcNow.AddMinutes(-6),
+            };
+            occupant.RootTaskId = occupant.Id;
+            db.AgentTasks.Add(occupant);
+            await db.SaveChangesAsync();
+        }
+
+        var followUp = await SeedQueuedTaskAsync(
+            workspace.Path, AgentModelLevel.Medium, pinnedAgentId: agentId, connectionString: cs);
+
+        await dispatcher.TickAsync(CancellationToken.None);
+
+        await using var verify = CreateContext(cs);
+        (await verify.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == followUp.Id)).Status
+            .ShouldBe(AgentTaskStatus.Queued);
+        var held = await HeldAsync(verify, followUp.Id);
+        held.Count.ShouldBe(1);
+        held[0].Detail.ShouldBe(DispatchHoldDetails.StandingAgentBusy(
+            agentName, DelegationReportFormatter.Short(occupant.Id), AgentTaskStatus.Blocked));
+    }
+
+    [Test]
+    public async Task settled_credential_is_rebound_before_the_follow_up_starts()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var cs = schema.ConnectionString;
+        var (dispatcher, _, provider) = CreateHarness(connectionString: cs);
+        await using var services = provider;
+        var (agentId, sessionId) = await SeedWarmAgentAsync(
+            workspace.Path, AgentModelLevel.Medium, idleMinutes: 0, connectionString: cs);
+        var (rawToken, hash) = AgentTaskService.NewToken();
+        AgentTask occupant;
+        await using (var db = CreateContext(cs))
+        {
+            var agent = await db.Agents.SingleAsync(a => a.Id == agentId);
+            agent.IsPoolDelegate = false;
+            agent.AlwaysOn = true;
+            agent.Status = AgentStatus.Running;
+            agent.PoolIdleSince = null;
+            occupant = new AgentTask
+            {
+                Id = Guid.NewGuid(),
+                Title = "standing occupant",
+                Goal = "standing occupant",
+                Role = AgentTaskRole.Docs,
+                AgentKind = AgentKind.ClaudeCode,
+                ModelLevel = AgentModelLevel.Medium,
+                Workspace = WorkspaceMode.ReadOnly,
+                WorkingDirectory = workspace.Path,
+                AgentId = agentId,
+                AgentSessionId = sessionId,
+                Status = AgentTaskStatus.Succeeded,
+                TokenHash = hash,
+                DispatchedAt = DateTime.UtcNow.AddMinutes(-5),
+                CompletedAt = DateTime.UtcNow.AddMinutes(-1),
+                CreatedAt = DateTime.UtcNow.AddMinutes(-6),
+            };
+            occupant.RootTaskId = occupant.Id;
+            db.AgentTasks.Add(occupant);
+            await db.SaveChangesAsync();
+        }
+
+        var followUp = await SeedQueuedTaskAsync(
+            workspace.Path, AgentModelLevel.Medium, pinnedAgentId: agentId, connectionString: cs);
+
+        await dispatcher.TickAsync(CancellationToken.None);
+
+        await using var verify = CreateContext(cs);
+        var delivered = await verify.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == followUp.Id);
+        delivered.Status.ShouldBe(AgentTaskStatus.Dispatched);
+        delivered.AgentSessionId.ShouldBe(sessionId);
+        var dispatched = await verify.AgentTaskEvents.AsNoTracking().SingleAsync(
+            e => e.AgentTaskId == followUp.Id && e.Type == AgentTaskEventType.Dispatched);
+        dispatched.Detail.ShouldStartWith("Delivered into standing agent");
+        (await verify.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == occupant.Id)).TokenHash
+            .ShouldBeNull();
+        delivered.TokenHash.ShouldBe(hash);
+        (await verify.AgentTasks.CountAsync(t => t.TokenHash == hash)).ShouldBe(1);
+
+        var environment = new Dictionary<string, string>
+        {
+            ["ANTIPHON_SESSION_ID"] = sessionId.ToString("D"),
+            ["ANTIPHON_TASK_TOKEN"] = rawToken,
+            ["ANTIPHON_TASK_ID"] = occupant.Id.ToString("D"),
+            ["ANTIPHON_API"] = "http://assignment.test",
+        };
+        var tool = Directory.CreateDirectory(Path.Combine(workspace.Path, "tool-source")).FullName;
+        File.Copy(typeof(CheckpointTool.CheckpointApp).Assembly.Location, Path.Combine(tool, "Antiphon.Checkpoints.dll"));
+        using var handler = new CheckpointOwnerHttpHandler(async (message, ct) =>
+        {
+            message.Method.ShouldBe(HttpMethod.Get);
+            message.RequestUri!.PathAndQuery.ShouldBe(AgentTaskAssignmentEndpointTests.Route);
+            var token = message.Headers.GetValues(AgentTaskEndpoints.TokenHeader).Single();
+            (token == rawToken).ShouldBeTrue();
+            await using var scope = provider.CreateAsyncScope();
+            var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
+            var http = new DefaultHttpContext();
+            http.Request.Headers[AgentTaskEndpoints.TokenHeader] = token;
+            try
+            {
+                var result = await AgentTaskEndpoints.ReadCurrentAssignmentAsync(http, service, ct);
+                var value = ((IValueHttpResult)result).Value;
+                return new((HttpStatusCode)((IStatusCodeHttpResult)result).StatusCode!.Value)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(value, JsonSerializerOptions.Web)),
+                };
+            }
+            catch (ForbiddenException)
+            {
+                return new(HttpStatusCode.Forbidden);
+            }
+        });
+        var manifest = new CheckpointTool.CheckpointManifest
+        {
+            Checkpoints = [new() { Id = "CP-1", After = ["proof"], Command = "true", EstimatedMinutes = 1 }],
+        };
+        var time = DateTimeOffset.UtcNow;
+        var launches = 0;
+        using var output = new StringWriter();
+        var started = await CheckpointTool.CheckpointApp.StartAsync(manifest, new CheckpointTool.RunRequest { Slots = "off" },
+            workspace.Path, output, new CheckpointTool.CheckpointApp.Runtime
+            {
+                EnvironmentLookup = environment.GetValueOrDefault,
+                OwnerHandler = handler,
+                OwnerClock = () => time,
+                OwnerUncertaintyBudget = TimeSpan.FromSeconds(6),
+                Delay = (span, ct) => { ct.ThrowIfCancellationRequested(); time += span; return Task.CompletedTask; },
+                SourceCapture = _ => CheckpointFixtures.CleanSource(),
+                SourceBranch = "standing-placement",
+                ToolDirectory = tool,
+                Launch = _ => { launches++; return Environment.ProcessId; },
+            });
+
+        started.ExitCode.ShouldBe(CheckpointTool.ExitCodes.Green, output.ToString());
+        launches.ShouldBe(1);
+        var pinned = JsonSerializer.Deserialize<CheckpointTool.RunRequest>(
+            File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointTool.CheckpointApp.Json)!;
+        pinned.OwnerTaskId.ShouldBe(delivered.Id.ToString("D"));
+        pinned.OwnerAttempt.ShouldBe(delivered.Attempt);
+    }
+
+    [Test]
     public async Task a_pinned_agent_wait_escalates_through_held_aged()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
