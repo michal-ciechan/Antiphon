@@ -84,6 +84,8 @@ public static partial class ClaudeBlockingPromptDetector
 
         while (enters < BypassMaxEnters)
         {
+            // The readiness deadline ends the accept even when the snapshot source ignores the token.
+            ct.ThrowIfCancellationRequested();
             var screen = await snapshotScreen(ct);
             if (!StillUp(screen))
                 return (true, $"{Sent()}; Enter={enters}; dialog cleared", enters);
