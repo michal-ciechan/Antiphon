@@ -214,6 +214,10 @@ public sealed class RunnerGrokAdapter : IAgentProtocolAdapter, IAttachableProtoc
                         GrokSignInPromptDetector.BlockReason(home), home);
                 },
                 OnFailure = StoreStartupCapture,
+                OnSnapshotFault = ex => _logger?.LogWarning(
+                    ex,
+                    "Session {SessionId} Grok startup snapshot failed inside the ready deadline",
+                    _terminal.SessionId),
                 Classify = classify,
             },
             (input, token) => _terminal.WriteAsync(input, token),
