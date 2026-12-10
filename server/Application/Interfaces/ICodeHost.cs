@@ -365,6 +365,20 @@ public sealed record CodeHostConversationComment(
     string Body,
     DateTime CreatedAt);
 
+/// <summary>
+/// CARD-2412: one submitted pull-request review (<c>COMMENTED</c>, <c>CHANGES_REQUESTED</c> or <c>APPROVED</c>).
+/// Pending reviews and empty bodies are not listed.
+/// </summary>
+public sealed record CodeHostSubmittedReview(
+    string Id,
+    int PrNumber,
+    string AuthorLogin,
+    string AuthorAssociation,
+    string Body,
+    string State,
+    DateTime SubmittedAt,
+    string? Url = null);
+
 /// <summary><c>from...to</c>: the resolved ends, their merge base, the ahead and behind counts, and the changed files.</summary>
 public sealed record CodeHostComparison(
     string FromSha,
