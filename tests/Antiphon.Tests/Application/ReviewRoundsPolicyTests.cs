@@ -145,10 +145,12 @@ public sealed class ReviewRoundsPolicyTests
     }
 
     /// <summary>
-    /// CARD-2152. The operator decision is one whole line. The first four goals match; the last four do not.
+    /// CARD-2152. The operator decision is one whole line, including a CRLF line.
+    /// The first five goals match; the last four do not.
     /// </summary>
     [Test]
     [Arguments("operator-decision: review-round-limit", true)]
+    [Arguments("operator-decision: review-round-limit\r\n", true)]
     [Arguments(" \toperator-decision: review-round-limit\t ", true)]
     [Arguments("round: 4 of 3\noperator-decision: review-round-limit", true)]
     [Arguments("operator-decision:review-round-limit", true)]
