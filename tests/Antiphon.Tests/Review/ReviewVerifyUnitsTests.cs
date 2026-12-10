@@ -996,6 +996,229 @@ public class ReviewVerifyUnitsTests
         ReviewEvals.Score(new ReviewEvalCase { Name = "pack-mode" }, state).PackMode.ShouldBe(mode.ToString());
     }
 
+    [Test]
+    public async Task Ranked_template_asks_configured_context_relevance_chain()
+    {
+        var model = new RelevanceModel();
+        using var world = RankedWorld(model, [DecisionModelScorer()]);
+        SeedPinHeads(world);
+        var walk = world.CreateWalk();
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+
+        var output = result.Output.ShouldBeOfType<VerifyOutput>();
+        var ranked = output.ContextSelections.ShouldNotBeNull().Single();
+        ranked.Scorer.ShouldBe("decision-model:context-relevance");
+        model.Count.ShouldBeGreaterThan(0);
+        model.Requests.ShouldContain(request => request.State.Contains("Release timing", StringComparison.Ordinal));
+        ranked.Units.Count.ShouldBeGreaterThan(1);
+        ranked.Units.ShouldAllBe(unit => unit.Score == 950);
+        ranked.Units[0].Anchor.ShouldBeTrue();
+        ranked.Fallback.ShouldBeNull();
+        var questionCount = model.Requests.Sum(request => request.Questions.Count);
+        var usage = result.Usage.ShouldNotBeNull();
+        usage.InputTokens.ShouldBe(500 + 100L * questionCount);
+        usage.OutputTokens.ShouldBe(50);
+        usage.CostUsd.ShouldBe(0.001m + 0.0001m * questionCount);
+        usage.Calls.Count(call => call.Chain == "context-relevance").ShouldBe(model.Count);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Ranked_template_skips_decision_calls_without_a_decision_model_scorer(bool heuristicOnly)
+    {
+        var model = new RelevanceModel();
+        using var world = RankedWorld(model, heuristicOnly ? [HeuristicScorer()] : null);
+        SeedPinHeads(world);
+
+        var (_, output) = await world.VerifyAsync();
+
+        output.ContextSelections.ShouldNotBeNull().Single().Scorer.ShouldBe("template-heuristic");
+        model.Count.ShouldBe(0);
+        model.Requests.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Ranked_template_uses_heuristic_after_abandoned_decision_scorer()
+    {
+        await AssertAbandoned(RelevanceModel.Answer.Refuse, count => count.ShouldBeGreaterThan(0),
+            fallback => fallback.ShouldContain("no readable score"));
+        await AssertAbandoned(RelevanceModel.Answer.Timeout, count => count.ShouldBe(1),
+            fallback => fallback.ShouldContain("timeout"));
+    }
+
+    [Test]
+    public async Task Ranked_template_check_id_skips_the_decision_chain()
+    {
+        var model = new RelevanceModel();
+        using var world = RankedWorld(model, [DecisionModelScorer()],
+            """{{ units.ranked("lease", 256) }}""");
+        SeedPinHeads(world);
+        world.Host.FileContents[("base", ".antiphon/review/checks/lease.md")] = """
+            ---
+            id: lease
+            title: Lease
+            severity: major
+            ---
+            # @model: Check
+            Check the lease.
+            """;
+
+        var (request, output) = await world.VerifyAsync();
+
+        model.Count.ShouldBe(0);
+        model.Requests.ShouldBeEmpty();
+        var body = request.Inputs.Single(input => input.Name == "review-context").Body;
+        body.ShouldContain("score=");
+        body.ShouldContain("Lease.Release");
+        output.ContextSelections?.ShouldAllBe(selection => selection.Scorer == "template-heuristic");
+    }
+
+    [Test]
+    public async Task Ranked_pack_evidence_stays_on_the_template_heuristic()
+    {
+        var model = new RelevanceModel();
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100,
+            scorers: [DecisionModelScorer()], decisionModel: _ => model,
+            packMode: ReviewPackContextMode.UnitsPerCheck);
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease { void ReleaseLease() {} }";
+        world.Host.FileContents[("base", ".antiphon/review/checks/lease.md")] = """
+            ---
+            id: lease
+            title: Check lease
+            severity: major
+            triggers:
+              globs: [Lease.cs]
+            ---
+            # @model: Check
+            Inspect lease evidence.
+            """;
+        var walk = world.CreateWalk();
+        var selectNode = walk.Workflow.Nodes.Single(node => node.Run == ReviewWorkflowSteps.SelectChecks);
+        walk.Run.Nodes.Add(new ReviewNodeExecution
+        {
+            NodeId = selectNode.Id, Status = ReviewNodeStatus.Succeeded, Iteration = 1, Sequence = 2,
+            OutputJson = ReviewWalk.ToJson(new SelectOutput("fixture", [],
+                [new("lease", "lease", "", ReviewSeverity.Major, null, true, "")])),
+        });
+        var groupNode = walk.Workflow.Nodes.Single(node => node.Run == ReviewWorkflowSteps.GroupChecks);
+        var groups = (await ReviewSelectionSteps.GroupChecksAsync(walk, groupNode, new(), CancellationToken.None))
+            .Output.ShouldBeOfType<GroupOutput>();
+        var checks = (await walk.ChecksAsync(CancellationToken.None)).Checks.ToDictionary(check => check.Id);
+        var scope = await walk.ScopeAsync(CancellationToken.None);
+
+        var (content, _) = await ReviewSelectionSteps.ComposePackAsync(walk, groups.Groups.Single(), checks, "shared\n", [],
+            "policy", scope, 256, CancellationToken.None);
+
+        model.Count.ShouldBe(0);
+        content.ShouldContain("Ranked head units");
+        content.ShouldContain("ReleaseLease");
+    }
+
+    [Test]
+    public async Task Ranked_template_honours_the_caller_cancellation_token()
+    {
+        var model = new RelevanceModel();
+        using var world = RankedWorld(model, [DecisionModelScorer()]);
+        SeedPinHeads(world);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        var cancelledWalk = world.CreateWalk();
+
+        var thrown = await Should.ThrowAsync<Exception>(() =>
+            ReviewReviewSteps.VerifyAsync(cancelledWalk, cancelledWalk.Workflow.Node("verify")!, new(), cancelled.Token));
+        thrown.ShouldBeAssignableTo<OperationCanceledException>();
+        thrown.ShouldNotBeOfType<TimeoutException>();
+
+        using var live = new CancellationTokenSource();
+        var walk = world.CreateWalk();
+        await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), live.Token);
+        model.Count.ShouldBeGreaterThan(0);
+        var caller = model.CallerToken.ShouldNotBeNull();
+        live.Cancel();
+        caller.IsCancellationRequested.ShouldBeTrue();
+    }
+
+    [Test]
+    public void Context_selection_defaults_stay_diff_and_tree_sitter_off()
+    {
+        var settings = new ReviewContextSelectionSettings();
+        settings.Verify.Mode.ShouldBe(ReviewVerifyContextMode.Diff);
+        settings.Splitters.TreeSitterEnabled.ShouldBeFalse();
+        settings.Verify.Scorers.ShouldBeEmpty();
+    }
+
+    private static VerifyWorld RankedWorld(RelevanceModel model, ReviewContextScorerSettings[]? scorers, string? template = null) =>
+        new(ReviewVerifyContextMode.Diff, 100,
+            template ?? """{{ units.ranked("C1", 1000, {"pool":"changed-files"}) }}""",
+            scorers: scorers, decisionModel: _ => model);
+
+    private static void SeedPinHeads(VerifyWorld world)
+    {
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease {\n void Release() { Unlock(); }\n void Unrelated() {}\n}";
+        world.Host.FileContents[("head", "Caller.cs")] = "class Caller { void Unrelated() { Release(); } }";
+        world.Host.FileContents[("base", "Lease.cs")] = "class Lease { void Stale() {} }";
+    }
+
+    private static ReviewContextScorerSettings DecisionModelScorer() =>
+        new() { Kind = ReviewContextScorerKind.DecisionModel };
+
+    private static ReviewContextScorerSettings HeuristicScorer() =>
+        new() { Kind = ReviewContextScorerKind.Heuristic };
+
+    private static async Task AssertAbandoned(RelevanceModel.Answer answer, Action<int> count, Action<string> fallback)
+    {
+        var model = new RelevanceModel { Behavior = answer };
+        using var world = RankedWorld(model, [DecisionModelScorer()]);
+        SeedPinHeads(world);
+        var walk = world.CreateWalk();
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+
+        var ranked = result.Output.ShouldBeOfType<VerifyOutput>().ContextSelections.ShouldNotBeNull().Single();
+        ranked.Scorer.ShouldBe("template-heuristic");
+        count(model.Count);
+        fallback(ranked.Fallback.ShouldNotBeNull());
+    }
+
+    private sealed class RelevanceModel : IDecisionModel
+    {
+        public enum Answer { Yes, Refuse, Timeout }
+
+        public Answer Behavior { get; init; } = Answer.Yes;
+        public int Count { get; private set; }
+        public List<DecisionRequest> Requests { get; } = [];
+        public CancellationToken? CallerToken { get; private set; }
+
+        public bool Serves(string dialect) => true;
+
+        public Task<DecisionResult> DecideAsync(DecisionRequest request, DecisionOptions options, CancellationToken ct)
+        {
+            Count++;
+            Requests.Add(request);
+            CallerToken = options.CallerCancellationToken;
+            if (Behavior == Answer.Timeout)
+                throw new DecisionProviderException(DecisionFailureKind.Timeout, "No answer within 1s.")
+                {
+                    PublicDiagnostic = "No answer within 1s.",
+                };
+            if (Behavior == Answer.Refuse)
+                return Task.FromResult(Empty(options));
+
+            var answers = request.Questions.ToDictionary(question => question.Name, question => new DecisionAnswer(
+                question.Name, DecisionQuestionKind.Noul, "yes", 0.95,
+                new Dictionary<string, double> { ["yes"] = 0.95, ["no"] = 0.05 }, false), StringComparer.Ordinal);
+            var questions = request.Questions.Count;
+            return Task.FromResult(new DecisionResult(answers, new DecisionUsage(100L * questions, 0), 0.0001m * questions,
+                "actual", new DecisionServedBy(options.ProviderId, "Http", "relevance-scripted")));
+        }
+
+        private static DecisionResult Empty(DecisionOptions options) =>
+            new(new Dictionary<string, DecisionAnswer>(StringComparer.Ordinal), new DecisionUsage(0, 0), 0m, "actual",
+                new DecisionServedBy(options.ProviderId, "Http", "relevance-scripted"));
+    }
+
     private sealed class VerifyWorld : IDisposable
     {
         private readonly ServiceProvider _services;
