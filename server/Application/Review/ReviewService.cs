@@ -745,7 +745,10 @@ public sealed class ReviewService(
                 onChange?.Invoke(pr);
                 // Every new head needs the pending status (a status belongs to a commit); the PR comment is
                 // posted once, when the run first falls behind, so a busy PR is not flooded with one per push.
-                await AnnounceBehindAsync(run, pr.HeadSha, comment: !wasBehind, ct);
+                // CARD-2410: an open bot-round-limit gate keeps its own text. A recheck comment would be a lie,
+                // because POST /rounds stays review_run_at_gate.
+                if (!await HoldBotRoundLimitHeadAsync(run, pr, now, comment: !wasBehind, ct))
+                    await AnnounceBehindAsync(run, pr.HeadSha, comment: !wasBehind, ct);
             }
             await PublishAsync(id, ct);
             return;
@@ -809,6 +812,16 @@ public sealed class ReviewService(
             await ReviewWalkStore.LockRunWriteAsync(db, id, ct);
             if (await db.ReviewIterations.AnyAsync(iteration => iteration.RunId == id && iteration.Iteration > current.Iteration, ct))
                 return;
+
+            // CARD-2410: a push does not close an open bot-round-limit human-review gate and does not start a round.
+            if (moved && await HoldBotRoundLimitHeadAsync(run, pr, now, comment: run.BehindHeadSha is null, ct))
+            {
+                await iterationWrite!.CommitAsync(ct);
+                ReportSync();
+                onChange?.Invoke(pr);
+                await PublishAsync(id, ct);
+                return;
+            }
 
             if (moved)
             {
@@ -930,7 +943,16 @@ public sealed class ReviewService(
             throw new ConflictException($"Review run {run.Id} was never read from a code host (demo data); it takes no rounds.", "review_run_not_walked");
 
         var parked = Parked(run, current);
-        if (run.BehindHeadSha is null && (run.Status == ReviewRunStatus.AtGate || parked is { Kind: ReviewNodeKind.Gate }))
+        // CARD-2410: once a push records BehindHeadSha, the old bypass would let POST /rounds supersede the
+        // bot-round-limit gate. That hold stays review_run_at_gate. Every other gate keeps the bypass.
+        var botRoundLimitHold = false;
+        if (run.BehindHeadSha is not null)
+        {
+            var open = await db.ReviewGates.Where(g => g.RunId == run.Id && g.Status != ReviewQueueItemStatus.Done).ToListAsync(ct);
+            botRoundLimitHold = open.Any(gate => IsBotRoundLimitHold(run, gate));
+        }
+
+        if (botRoundLimitHold || (run.BehindHeadSha is null && (run.Status == ReviewRunStatus.AtGate || parked is { Kind: ReviewNodeKind.Gate })))
         {
             var gateNode = parked?.Kind == ReviewNodeKind.Gate ? parked.NodeId : "human";
             throw new ConflictException(
@@ -2037,6 +2059,10 @@ public sealed class ReviewService(
 
     internal const string BehindDescription = "New commits since the review; comment /antiphon recheck";
 
+    /// <summary>Commit-status text while an open bot-round-limit human-review gate stays open across a push (CARD-2410).</summary>
+    internal const string BotRoundLimitHoldDescription =
+        "Human review is still required; a push does not close this gate";
+
     private async Task AnnounceBehindAsync(ReviewRun run, string head, bool comment, CancellationToken ct)
     {
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
@@ -2065,6 +2091,69 @@ public sealed class ReviewService(
                 logger?.LogWarning(ex, "Could not post behind summary for review run {RunId}", run.Id);
             }
         }
+    }
+
+    /// <summary>
+    /// True only for an open <c>human-review</c> gate whose iteration routed <c>bot-round-limit</c>.
+    /// The reason string and the gate title are not the predicate (CARD-2410).
+    /// </summary>
+    private static bool IsBotRoundLimitHold(ReviewRun run, ReviewGate gate) =>
+        gate.Status != ReviewQueueItemStatus.Done
+        && gate.Kind == ReviewGateKind.ReviewGate
+        && string.Equals(gate.NodeId, "human-review", StringComparison.Ordinal)
+        && run.Nodes.Any(node => node.Iteration == gate.Iteration
+            && node.Status == ReviewNodeStatus.Succeeded
+            && node.Outcome == ReviewRoundsPolicy.RouteBotRoundLimit);
+
+    /// <summary>
+    /// Records the new head on an open bot-round-limit gate and leaves the gate open. Returns false when
+    /// this run has no such gate, so the caller keeps today's supersede or <see cref="AnnounceBehindAsync"/>.
+    /// The status and the one comment are best-effort, as the behind announcement already is.
+    /// </summary>
+    private async Task<bool> HoldBotRoundLimitHeadAsync(ReviewRun run, CodeHostPullRequest pr, DateTime now, bool comment, CancellationToken ct)
+    {
+        var open = await db.ReviewGates.Where(g => g.RunId == run.Id && g.Status != ReviewQueueItemStatus.Done).ToListAsync(ct);
+        var gate = open.FirstOrDefault(candidate => IsBotRoundLimitHold(run, candidate));
+        if (gate is null)
+            return false;
+
+        run.BehindHeadSha = pr.HeadSha;
+        run.BehindSince ??= now;
+        run.UpdatedAt = now;
+        var reason = $"head now {ReviewIntake.Short(pr.HeadSha)}";
+        if (!gate.Reasons.Contains(reason))
+            gate.Reasons = [.. gate.Reasons, reason];
+        await db.SaveChangesAsync(ct);
+
+        var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, pr.HeadSha);
+        if (binding.Host.Capabilities.SupportsCommitStatuses)
+        {
+            try
+            {
+                var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
+                await binding.Host.SetCommitStatusAsync(binding.Target, pr.HeadSha,
+                    new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, BotRoundLimitHoldDescription, link), ct);
+            }
+            catch (CodeHostException ex)
+            {
+                logger?.LogWarning(ex, "Could not set bot-round-limit hold status for review run {RunId}", run.Id);
+            }
+        }
+
+        if (comment && binding.Host.Capabilities.CanPostConversation)
+        {
+            try
+            {
+                await binding.Host.PostConversationCommentAsync(binding.Target,
+                    $"**Antiphon review is waiting for a person**\n\n{BotRoundLimitHoldDescription}.", ct);
+            }
+            catch (CodeHostException ex)
+            {
+                logger?.LogWarning(ex, "Could not post bot-round-limit hold for review run {RunId}", run.Id);
+            }
+        }
+
+        return true;
     }
 
     /// <summary>A re-review returns the commit approval check to pending. The prior approving review remains on the code host.</summary>
@@ -2705,6 +2794,11 @@ public sealed class ReviewService(
             throw new ForbiddenException(refusal, "review_gate_repo_permission");
         if (allowed.FirstOrDefault(rule => rule.Decision == request.Decision) is not { } decision)
             throw new ConflictException($"Gate {gate.Id} does not allow {request.Decision}.", "review_gate_decision_not_allowed");
+        // CARD-2410: Approve would stamp the reviewed head. Another round or close is how the new head is handled.
+        if (request.Decision == ReviewGateDecision.Approve && run.BehindHeadSha is not null && IsBotRoundLimitHold(run, gate))
+            throw new ConflictException(
+                $"The PR head has moved to {ReviewIntake.Short(run.BehindHeadSha)}; Approve cannot accept the reviewed head. Ask for another round or close the review.",
+                "review_gate_head_moved");
 
         var now = Now();
         var steer = string.IsNullOrWhiteSpace(request.SteerPrompt) ? null : request.SteerPrompt.Trim();
@@ -2743,6 +2837,8 @@ public sealed class ReviewService(
                 run.WaitingOn = null;
                 break;
             case ReviewGateTransition.StartIteration:
+                run.BehindHeadSha = null;
+                run.BehindSince = null;
                 run.Round += 1;
                 run.BotOnlyRounds = 0;
                 run.Status = ReviewRunStatus.Queued;
@@ -2769,6 +2865,8 @@ public sealed class ReviewService(
                 db.ReviewNodeExecutions.Add(pending);
                 break;
             case ReviewGateTransition.Close:
+                run.BehindHeadSha = null;
+                run.BehindSince = null;
                 run.Status = ReviewRunStatus.Closed;
                 run.Stage = ReviewStage.Done;
                 run.WaitingOn = null;
