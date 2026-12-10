@@ -47,7 +47,7 @@ public partial class ReviewEndToEndApiTests
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
 
         var run = await WaitForGateAsync(client, id, "MergeGate");
-        Outcomes(run, 1).Take(7).ShouldBe(
+        Outcomes(run, 1).Take(8).ShouldBe(
         [
             ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("conventions", "Succeeded", null), ("regex-checks", "Succeeded", null), ("simple-change", "Succeeded", "simple"),
             ("needs-human-approval", "Succeeded", "no"), ("bot-approve", "Succeeded", null),
@@ -104,7 +104,7 @@ public partial class ReviewEndToEndApiTests
 
         var run = await WaitForGateAsync(client, await StartAsync(client, LargeDeploymentsRepo, number), "ApprovalGate");
 
-        Outcomes(run, 1).Take(6).ShouldBe(
+        Outcomes(run, 1).Take(7).ShouldBe(
         [
             ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("conventions", "Succeeded", null), ("regex-checks", "Succeeded", null), ("simple-change", "Succeeded", "simple"),
             ("needs-human-approval", "Succeeded", "yes"),
