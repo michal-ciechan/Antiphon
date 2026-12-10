@@ -1505,13 +1505,21 @@ public sealed partial class AgentSessionRuntime
             // changing the (UUID, kind) identity or event order; one DbContext is used serially.
             // Chunk emits no batches for an empty set, so null-UUID-only input needs no UUID read.
             var uuidBatches = incomingUuids.Chunk(512).ToArray();
+            // CARD-2395. Only null-uuid queue kinds leave the sequence probe. The first 512 hashes
+            // ride in the prelude; further chunks follow the UUID chunk loop.
+            var identityBatches = entries.Where(IsNullUuidQueue)
+                .Select(TranscriptNullUuidIdentityHash.Compute)
+                .Distinct(StringComparer.Ordinal)
+                .Chunk(512)
+                .ToArray();
 
             // CARD-1403 S3: one command reads the session (FK safety: only persist for sessions the
             // DB actually knows about, which skips test/transient ids), the first UUID chunk, the
             // null-UUID sequences and the stored max. Each further UUID chunk is its own command.
             var prelude = await TranscriptIngestPrelude.ReadAsync(
                 db, sessionId, uuidBatches.FirstOrDefault() ?? [], incomingSeqs,
-                recordCandidate, prefixCount > 0 ? memo!.PrefixStoredMaxSequence : null, ct);
+                recordCandidate, prefixCount > 0 ? memo!.PrefixStoredMaxSequence : null,
+                identityBatches.FirstOrDefault() ?? [], ct);
             if (prelude.StartedAt is not DateTime startedAt)
                 return PersistResult.Empty with { RecoveryFenceRejection = expectedRecovery is null ? null : "ownership_changed_at_commit" };
 
@@ -1541,6 +1549,16 @@ public sealed partial class AgentSessionRuntime
                 seenUuids.UnionWith(existing.Select(x => (x.Uuid!, x.Kind)));
             }
             var seenSeqs = prelude.Sequences;
+            var seenNullUuid = prelude.NullUuidIdentities ?? new HashSet<string>(StringComparer.Ordinal);
+            foreach (var identityBatch in identityBatches.Skip(1))
+            {
+                var existing = await db.TranscriptNullUuidIdentities
+                    .TagWith(TranscriptIngestPrelude.IdentityTag)
+                    .Where(t => t.AgentSessionId == sessionId && identityBatch.Contains(t.Identity))
+                    .Select(t => t.Identity)
+                    .ToListAsync(ct);
+                seenNullUuid.UnionWith(existing);
+            }
 
             // Stored sequences stay strictly monotonic per SESSION: a new tailer generation's
             // restarted numbering is rebased past the session's current max, so "latest turn"
@@ -1550,13 +1568,31 @@ public sealed partial class AgentSessionRuntime
 
             var now = SessionGeneration.Normalize(_timeProvider.GetUtcNow().UtcDateTime);
             var pending = new List<(TranscriptEntry Row, SessionRunnerTranscriptEvent Source)>();
+            var queueIdentities = new Dictionary<TranscriptEntry, TranscriptNullUuidIdentity>();
             for (var sourceIndex = 0; sourceIndex < entries.Count; sourceIndex++)
             {
                 var e = entries[sourceIndex];
+                TranscriptNullUuidIdentity? queueIdentity = null;
                 if (e.Uuid is not null)
                 {
                     if (!seenUuids.Add((e.Uuid, e.Kind)))
                         continue; // already persisted, or a duplicate within this batch
+                }
+                else if (IsNullUuidQueue(e))
+                {
+                    // Identity first, then today's sequence drop. A sequence hit does not record an
+                    // identity: a queue row already stored at its runner sequence stays one row.
+                    var identity = TranscriptNullUuidIdentityHash.Compute(e);
+                    if (seenNullUuid.Contains(identity))
+                        continue;
+                    if (!seenSeqs.Add(e.Sequence))
+                        continue;
+                    seenNullUuid.Add(identity);
+                    queueIdentity = new TranscriptNullUuidIdentity
+                    {
+                        AgentSessionId = sessionId,
+                        Identity = identity,
+                    };
                 }
                 else if (!seenSeqs.Add(e.Sequence))
                 {
@@ -1596,6 +1632,11 @@ public sealed partial class AgentSessionRuntime
                     CreatedAt = now,
                 };
                 db.TranscriptEntries.Add(row);
+                if (queueIdentity is not null)
+                {
+                    queueIdentities.Add(row, queueIdentity);
+                    db.TranscriptNullUuidIdentities.Add(queueIdentity);
+                }
                 pending.Add((row, originalEntries[sourceIndex]));
             }
 
@@ -1645,7 +1686,8 @@ public sealed partial class AgentSessionRuntime
             catch (DbUpdateException batchFailure)
             {
                 db.ChangeTracker.Clear();
-                var fallback = await PersistRowsIndividuallyAsync(db, sessionId, pending, batchFailure, startedAt, ct);
+                var fallback = await PersistRowsIndividuallyAsync(
+                    db, sessionId, pending, queueIdentities, batchFailure, startedAt, ct);
                 if (recoveryTransaction is not null) await recoveryTransaction.CommitAsync(ct);
                 return fallback with { AcceptedGeneration = startedAt };
             }
@@ -1706,10 +1748,14 @@ public sealed partial class AgentSessionRuntime
         }
     }
 
+    private static bool IsNullUuidQueue(SessionRunnerTranscriptEvent e) =>
+        e.Uuid is null && e.Kind is TranscriptKinds.QueueEnqueue or TranscriptKinds.QueueDequeue or TranscriptKinds.QueueRemove;
+
     private async Task<PersistResult> PersistRowsIndividuallyAsync(
         AppDbContext db,
         Guid sessionId,
         List<(TranscriptEntry Row, SessionRunnerTranscriptEvent Source)> rows,
+        Dictionary<TranscriptEntry, TranscriptNullUuidIdentity> queueIdentities,
         DbUpdateException batchFailure, DateTime generation, CancellationToken ct)
     {
         var landed = new List<SessionRunnerTranscriptEvent>();
@@ -1720,6 +1766,8 @@ public sealed partial class AgentSessionRuntime
         foreach (var (row, source) in rows)
         {
             db.TranscriptEntries.Add(row);
+            if (queueIdentities.TryGetValue(row, out var identity))
+                db.TranscriptNullUuidIdentities.Add(identity);
             await AdmitActionsAsync(db, sessionId, [(row, source)], generation, ct);
             try
             {
@@ -1756,6 +1804,8 @@ public sealed partial class AgentSessionRuntime
                 var detail = PersistFailureDetail(rowFailure);
                 ApplyPersistStub(row, detail);
                 db.TranscriptEntries.Add(row);
+                if (queueIdentities.TryGetValue(row, out var stubIdentity))
+                    db.TranscriptNullUuidIdentities.Add(stubIdentity);
                 await AdmitActionsAsync(db, sessionId, [(row, source)], generation, ct);
                 try
                 {

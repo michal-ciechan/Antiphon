@@ -538,6 +538,10 @@ public partial class AgentSessionRuntimeTests
         (await f.Runtime.PersistTranscriptAsync(f.SessionId, [first, tenth, other])).LastStoredSeq.ShouldNotBeNull();
         var rows = await f.RowsAsync();
         rows.Where(r => r.Kind == TranscriptKinds.QueueEnqueue).Select(r => r.Text).OrderBy(t => t).ShouldBe(["brief", "other"]);
+        await using (var db = f.Db())
+        {
+            (await db.TranscriptNullUuidIdentities.CountAsync(i => i.AgentSessionId == f.SessionId)).ShouldBe(2);
+        }
         rows.Count(r => r.Uuid == "gap-1").ShouldBe(1);
         rows.Count(r => r.Uuid == "gap-10").ShouldBe(1);
         f.Logs.ShouldNotContain(l => l.Contains("Failed to persist"));
@@ -844,6 +848,7 @@ public partial class AgentSessionRuntimeTests
             await Runtime.DisposeSessionAsync(SessionId);
             await using var db = Db();
             await db.SessionRuntimeActions.Where(a => a.AgentSessionId == SessionId).ExecuteDeleteAsync();
+            await db.TranscriptNullUuidIdentities.Where(i => i.AgentSessionId == SessionId).ExecuteDeleteAsync();
             await db.TranscriptEntries.Where(t => t.AgentSessionId == SessionId).ExecuteDeleteAsync();
             await db.AgentSessions.Where(s => s.Id == SessionId).ExecuteDeleteAsync();
             await provider.DisposeAsync();
