@@ -785,6 +785,160 @@ public sealed class C0824WorkspaceSlotResetTests
         return reflog;
     }
 
+    [Test]
+    public async Task C2403_CleanPushedReleaseSurvivesOneIncompleteResetScan(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ScriptedResetScan();
+        var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        scans.Arm(new HolderScan(true, []), new HolderScan(false, []));
+
+        var outcome = await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct);
+
+        outcome.Outcome.ShouldBe("released");
+        pool.Ledger().Slot(lease.SlotId)!.Path.ShouldBe(lease.Path);
+        pool.Ledger().QuarantinedDirectories.Count(entry => entry.IsOpen).ShouldBe(0);
+        scans.UnlinkScans.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task C2403_NamedHolderDuringResetStillQuarantines(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ScriptedResetScan();
+        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true), processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        scans.Arm(new HolderScan(true, []), new HolderScan(false, [new WorkspaceSlotHolder(4242, "sleep", "cwd")]));
+
+        var outcome = await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct);
+
+        outcome.Outcome.ShouldBe("quarantined");
+        Directory.Exists(lease.Path).ShouldBeTrue();
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("pid=4242");
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+        scans.UnlinkScans.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task C2403_UnpushedCommitStillQuarantines(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ScriptedResetScan();
+        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true), processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        ScratchGit.CheckoutNewBranch(lease.Path, "side");
+        Plant(lease.Path, "side.txt", "side work");
+        ScratchGit.CommitPath(lease.Path, "side.txt", "side", "c0824");
+        ScratchGit.CheckoutBranch(lease.Path, BranchA);
+        ScratchGit.DeleteBranch(lease.Path, "side");
+        ScratchGit.Push(lease.Path, "refs/heads/" + BranchA + ":refs/heads/" + BranchA);
+        scans.Arm();
+
+        var outcome = await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct);
+
+        outcome.Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Class.ShouldBe("custody");
+        entry.Reason.ShouldBe("unpushed");
+        Directory.Exists(lease.Path).ShouldBeTrue();
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+        scans.UnlinkScans.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task C2403_SettledScanIncompleteQuarantineAutoReleasesWhenScanCompletes(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ScriptedResetScan();
+        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true), processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        scans.ArmExhausted();
+
+        var outcome = await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct);
+
+        outcome.Outcome.ShouldBe("quarantined");
+        Directory.Exists(lease.Path).ShouldBeTrue();
+        var quarantined = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        quarantined.Class.ShouldBe("filesystem");
+        quarantined.Reason.ShouldBe("reset");
+        quarantined.Error.ShouldContain("scan incomplete");
+        quarantined.Error.ShouldNotContain("pid=");
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.IsOpen.ShouldBeFalse();
+        entry.Disposition.ShouldBe("Pushed");
+        Directory.Exists(lease.Path).ShouldBeFalse();
+        scans.UnlinkScans.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task C2403_ScanIncompleteQuarantineStaysOpenWithoutScheduledExecution(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ScriptedResetScan();
+        var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        scans.ArmExhausted();
+
+        var outcome = await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct);
+
+        outcome.Outcome.ShouldBe("quarantined");
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+        Directory.Exists(lease.Path).ShouldBeTrue();
+        scans.UnlinkScans.ShouldBe(0);
+    }
+
+    /// <summary>Post-lease holder results. Scans before <see cref="ScriptedResetScan.Arm"/> stay complete and empty.</summary>
+    private sealed class ScriptedResetScan : IWorkspaceSlotProcessProbe, IWorkspaceHolderScan
+    {
+        private readonly Queue<HolderScan> _scripted = new();
+        private bool _armed;
+
+        public int UnlinkScans { get; private set; }
+
+        public void Arm(params HolderScan[] scans)
+        {
+            _armed = true;
+            foreach (var scan in scans)
+                _scripted.Enqueue(scan);
+        }
+
+        public void ArmExhausted(HolderScan? incomplete = null)
+        {
+            var miss = incomplete ?? new HolderScan(false, []);
+            Arm(new HolderScan(true, []), miss, miss, miss, miss);
+        }
+
+        public HolderScan Scan(string path) => Scan(path, CancellationToken.None);
+
+        public HolderScan Scan(string path, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!_armed || _scripted.Count == 0)
+                return new HolderScan(true, []);
+            return _scripted.Dequeue();
+        }
+
+        public HolderScan ScanForUnlink(string path, CancellationToken ct)
+        {
+            UnlinkScans++;
+            return new HolderScan(true, []);
+        }
+
+        public IReadOnlyList<WorkspaceSlotHolder> Holders(string path) => Scan(path).Holders;
+    }
+
     private static string OpenRows(RunnerWorkspaceSlotPool pool) =>
         string.Join(" | ", pool.Ledger().QuarantinedDirectories.Where(entry => entry.IsOpen).Select(entry =>
             entry.Class + "/" + entry.Reason + " " + entry.Path + " " + entry.Error));
