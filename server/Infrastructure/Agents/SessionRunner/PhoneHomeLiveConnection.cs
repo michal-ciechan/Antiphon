@@ -130,8 +130,13 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
     private readonly Action<PhoneHomeLiveConnection, RunnerRepositoryMaintenanceStatus>? _repositoryMaintenanceObserved;
     public TimeProvider Clock { get; }
 
-    /// <summary>CARD-2398. The registration deadline, stored and not yet acted on.</summary>
+    /// <summary>CARD-2398. Positive values arm the server watchdog and the heartbeat ack.</summary>
     internal TimeSpan? HeartbeatDeadline { get; }
+
+    private int _heartbeatDeadlineWaits;
+
+    /// <summary>Test seam. Incremented only after the deadline timer exists.</summary>
+    internal int HeartbeatDeadlineWaits => Volatile.Read(ref _heartbeatDeadlineWaits);
 
     public DateTimeOffset LastHeartbeatUtc { get; private set; }
     public bool DispatchEligible { get; set; }
@@ -520,8 +525,11 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
         Interlocked.Exchange(ref _receiveLoopRunning, 1);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, _creditStop.Token);
         Task? receiving = null;
+        Task? watchdog = null;
         try
         {
+            if (HeartbeatDeadline is { } deadline && deadline > TimeSpan.Zero)
+                watchdog = HeartbeatDeadlineLoopAsync(deadline, stop.Token);
             if (EventWindow is null)
             {
                 await ReceiveLoopCoreAsync(ct, logger);
@@ -529,7 +537,10 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
             }
             _creditWriter = Task.Run(() => CreditWriterAsync(stop.Token), CancellationToken.None);
             receiving = ReceiveLoopCoreAsync(ct, logger);
-            if (await Task.WhenAny(receiving, _creditWriter) == _creditWriter)
+            var racers = new List<Task> { receiving, _creditWriter };
+            if (watchdog is not null)
+                racers.Add(watchdog);
+            if (await Task.WhenAny(racers) == _creditWriter)
             {
                 if (!receiving.IsCompleted)
                     TryAbortSocket(IsIntentionalWriterStop());
@@ -540,6 +551,10 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
         finally
         {
             stop.Cancel();
+            if (watchdog is not null)
+                try { await watchdog; }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+                catch { /* the receive path owns the socket fault */ }
             if (_creditWriter is not null)
                 try { await _creditWriter; } catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
                 catch { /* the owning receive path classifies the writer fault */ }
@@ -562,6 +577,50 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
     private static async Task ObserveReceiveCompletionAsync(Task receiving) =>
         await receiving.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
+    /// <summary>
+    /// CARD-2398. Silence since the last heartbeat aborts the socket. The wait counter moves
+    /// only after the delay timer exists. The disconnect reason is written before the abort.
+    /// </summary>
+    private async Task HeartbeatDeadlineLoopAsync(TimeSpan deadline, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && _socket.State == WebSocketState.Open)
+        {
+            var elapsed = Clock.GetUtcNow() - LastHeartbeatUtc;
+            if (elapsed >= deadline)
+            {
+                TryRecordDisconnect("heartbeat_deadline");
+                TryAbortSocket(intentional: false);
+                return;
+            }
+
+            var wait = Task.Delay(deadline - elapsed, Clock, ct);
+            Interlocked.Increment(ref _heartbeatDeadlineWaits);
+            try
+            {
+                await wait;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+        }
+    }
+
+    private async Task WriteHeartbeatAckAsync(PhoneHomeFrame heartbeat, CancellationToken ct)
+    {
+        await _send.WaitAsync(ct);
+        try
+        {
+            await PhoneHomeFraming.WriteFrameAsync(_socket,
+                new PhoneHomeFrame(PhoneHomeFrameKind.HeartbeatAck, heartbeat.Epoch, heartbeat.RequestId),
+                _limits.MaxMessageUtf8Bytes, ct);
+        }
+        finally
+        {
+            _send.Release();
+        }
+    }
+
     private async Task ReceiveLoopCoreAsync(CancellationToken ct, ILogger? logger)
     {
         Func<PhoneHomeFrame, bool> isReceiptResult = IsReceiptResult;
@@ -575,6 +634,8 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
             if (frame.Kind == PhoneHomeFrameKind.Heartbeat)
             {
                 NoteHeartbeat(Clock.GetUtcNow());
+                if (HeartbeatDeadline is { } active && active > TimeSpan.Zero)
+                    await WriteHeartbeatAckAsync(frame, ct);
                 // A timed-out capacity reply can arrive after the runner persisted its new value.
                 // Its next heartbeat is the runner's durable authority, bounded by this entry.
                 if (frame.Payload is { } payload)

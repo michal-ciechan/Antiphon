@@ -53,6 +53,13 @@ public sealed class PhoneHomeRunnerSettings
     public int LeaseSeconds { get; set; } = PhoneHomeProtocol.DefaultLeaseSeconds;
 
     /// <summary>
+    /// CARD-2398. Seconds of silence before a phone-home socket is aborted. 0 is the rollback:
+    /// no advertisement, no ack, and no abort. A positive value must be at least twice
+    /// <see cref="HeartbeatSeconds"/> and strictly below <see cref="LeaseSeconds"/>.
+    /// </summary>
+    public int HeartbeatDeadlineSeconds { get; set; } = PhoneHomeProtocol.DefaultHeartbeatDeadlineSeconds;
+
+    /// <summary>
     /// CARD-1424 D-2/D-8: after an ambiguous failed desktop capabilities probe (deadline, limiter,
     /// circuit, transport), the desktop row keeps its last good answer while that answer is at most
     /// this old. A definite failure (refused, HTTP status, bad body) goes stale at once. <c>0</c> is
@@ -335,6 +342,13 @@ public static class PhoneHomeRunnerSettingsRules
             failures.Add("PhoneHomeRunner:HeartbeatSeconds must be positive.");
         if (options.LeaseSeconds <= 0)
             failures.Add("PhoneHomeRunner:LeaseSeconds must be positive.");
+        if (options.HeartbeatDeadlineSeconds != 0)
+        {
+            if (options.HeartbeatDeadlineSeconds < options.HeartbeatSeconds * 2)
+                failures.Add("PhoneHomeRunner:HeartbeatDeadlineSeconds must be at least twice HeartbeatSeconds.");
+            if (options.HeartbeatDeadlineSeconds >= options.LeaseSeconds)
+                failures.Add("PhoneHomeRunner:HeartbeatDeadlineSeconds must be strictly below LeaseSeconds.");
+        }
         if (options.CatchUpRetrySeconds < 1)
             failures.Add("PhoneHomeRunner:CatchUpRetrySeconds must be at least 1.");
         if (options.OwnerCacheNegativeSeconds < 0)
