@@ -130,18 +130,135 @@ R10. The new method starts zero git, dotnet, shell, or phone-home processes. Ass
 
 Ordinary Code floor: 28 minutes, the sum of `EstimatedMinutes`. Authoring: 50 minutes. Code `--expect-about`: 78 minutes.
 
-## Checkpoints
+## Verification design
 
-The closed rows are the one `### Checkpoints` table. TestDesign adds the verification design around this table and does not add a second `### Checkpoints` heading. Red and green are different commits, so they do not share a build. `Min` is the executed count. Failed tests count as executed. There are no `[Arguments]` rows. The new method name was checked against the four existing methods in `ReviewLayerSelectionTests`: no suffix collision.
+Appended by TestDesign. Decisions D-1 through D-9 and slices S1-red and S1 are unchanged. This is the only `### Checkpoints` heading. Red and green are different commits, so the rows do not share a build. Payloads below are unbound until Code writes the method: binding required after Code.
+
+### Inspection
+
+| Bodies read | Boundary |
+|---|---|
+| `ReviewLayerSelectionTests` (lines 20–279): `[Category("Unit")]`, four `[Test]` methods, no `[Arguments]`, `BaseSha`, `PayCheck`, `Services`, `FacetHost` | V-1 through V-7 on the new method. R-5 on the four existing methods. The new name `A_changed_path_reads_one_repo_path_bundle_after_the_repo_root` shares no prefix with those four, and none of them is a prefix of it. No second class has this name. |
+| `ScriptedCodeHost.ListFilesAsync` and `ReadFileAsync` (`ReviewEndToEndFakes.cs` 247–269). Listing is a prefix of `FileContents` keys. A missing read throws `Unsupported`, which `ReviewBundleReader.ReadOrNullAsync` turns into a missing file. | The recipe's one host. `CanReadFiles` starts false on the type and the new method sets it true, as the team method does. |
+| `ReviewBundleReader.ReadRepoAsync` (411–435) reads `RepoOnlyFiles`, which includes `layer.yaml` (`ReviewBundleLayout` 51). `ReadAsync` (350–371) keeps `InLayout` files (53–57): `checks/**/*.md` and `prompts/**/*.md`. | V-1 reads the root `layer.yaml`. V-3 and V-6 read the winner folder only. A sibling path folder is outside that prefix. |
+| `ReviewBundleLayerFile.Parse` (102–118) reads name, parent, selectors, pins, guards, facetOrder, and merge. A `paths:` key is unread today, so the root bundle still loads and no path bundle is stamped. | V-1's unfixed red. A YAML exception before the stamp `ShouldBe` is a stub. |
+| `ReviewLayerResolver.ResolveAsync` repo block (277–297) and `LoadAsync` repo branch (461–468). Kind `path` does not exist. `ReviewLayerKinds.All` ends at `Repo` (22). | V-1, V-2, V-4. |
+| `ReviewCheckCatalogue.BundleLayers` skips `repo` (186). `Layer` applies bundle layers, then the repo checks, then `ApplyRemaining` (307–320). Repo checks are listed from `.antiphon/review/checks` on the host (47–58), separate from bundle `CheckFiles`. | V-5. The same host has to be the catalogue binding. |
+| `ReviewPolicyResolver` (69–99), `ReviewReviewerInstructions.LoadAsync` (84–100), `ReviewSelectionSteps` (445–452), `ReviewEffectiveConfigService.InstructionsAsync` (401–408), `TemplatesAsync` (426–461), definers (270–281), `ReviewStateTemplate.LayeredTemplateAsync` (68–93) | Excluded from V/R. Each treats every non-repo bundle as before the repo root. See Out of scope. |
+| `ReviewGuards.From` first `repo` index (308). `ReviewLayerFileOverride.Problem` allows repo, team, and org (88). `ReviewConfigBundleStamp.Explain` (651–658) names team and facets only. `ReviewBundle.Label` (278) and stamp `Label` (589–590) collapse every repo entry to `repo@<sha12>`. | R-5 for `Explain()`. The path label formula is D-3 and is not asserted as its own V. |
+| `ReviewLayerTeams.Mapped` normalizes `\` and a leading `/` (123) and builds `Matcher` with `StringComparison.Ordinal` and `AddInclude` (145–149). `ReviewLayerSettings.IsFacetName` (325–327). `IsConfigured` is true when `RepoBundle` is true (227). | The recipe's names and globs. |
+| `TestDbFixtureAssemblyHook.InitializeAsync` (11–22) calls `TestDbFixture.InitializeAsync` once per assembly run. | Phase owner for both rows. This class opens no schema. |
+
+### Delivery inventory
+
+No new queue and no session input. There is no UserPrompt transcript. Request text, a queue insert, and an ack are not receipts.
+
+The new await is the code-host read. The producer is `ReviewLayerResolver.ResolveAsync` after the repo-root block. The destination is the stamp's bundle list, then `ReviewCheckCatalogue.LoadAsync` on those bundles. The persistence boundary is the existing `ConfigBundles` JSON; a selected run gains a kind string `path`. Recovery is `LoadAsync` of that stamp at the same base SHA. The receipt is the path bundle's `prompts/reviewer.md` text coming back from that reload (V-4), and `PAY-0001`'s title after the catalogue layers the bundles (V-5).
+
+Substitute: one `ScriptedCodeHost` file map. Busy, already-eligible, and enqueue-failure cases do not apply. A host exception that stamps no path bundle is the same shape as the repo-root catch at 293–296 and has no assertion in this method.
+
+### Test recipe
+
+One new `[Test]` on `ReviewLayerSelectionTests`: `A_changed_path_reads_one_repo_path_bundle_after_the_repo_root`. Classification: Unit, the class category. No `[Category("Slow")]`, no Integration, no `[Arguments]`, no `[Timeout]`. Executed count is 1. The method starts zero git, dotnet, shell, or phone-home processes.
+
+Arrange one `ScriptedCodeHost`, set `CanReadFiles` true, and pass that same instance to `Services` and to the catalogue's `CodeHostBinding`. `ReviewSettings.Layers` is `RepoBundle = true` and nothing else. `Problems()` is empty. `BaseSha` is the class constant `d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3`.
+
+`FileContents` at that SHA:
+
+- `.antiphon/review/layer.yaml` lists `services` with `match: ["services/**"]`, then `payments` with `match: ["services/payments/**"]`.
+- `.antiphon/review/checks/pay/PAY-0001.md` is the class `PayCheck` with the title line replaced by `Root amounts`.
+- `.antiphon/review/paths/payments/checks/pay/PAY-0001.md` is the same file with the title line replaced by `Path amounts`.
+- `.antiphon/review/paths/payments/prompts/reviewer.md` is `Payments path rule.`
+- `.antiphon/review/paths/services/prompts/reviewer.md` is `Services path rule.`
+
+`services` and `payments` pass `IsFacetName`. The globs contain no `\` and no leading `/`. `services/payments/Pay.cs` matches both globs and the longer one is `services/payments/**`. `services/search/Find.cs` matches `services/**` only. `README.md` matches neither. Listing `.antiphon/review/paths/payments` does not return the services files.
+
+Resolve `acme/widgets` at `BaseSha`, PR number 7, through `ReviewLayerResolver` and the `Services` router. Assertion order, so the unfixed run stops on the first one:
+
+1. Stamp tuples, V-1.
+2. The path entry's `Sha`, `Pinned`, `Ref`, and `Selected`, V-2.
+3. That bundle's `prompts/reviewer.md`, V-3.
+4. `LoadAsync` of that stamp at the same base returns that prompt, V-4.
+5. `ReviewCheckCatalogue.LoadAsync` on the same host and the resolved bundles: the check whose id is `PAY-0001` has title `Path amounts`, V-5.
+6. A second resolve with `services/payments/Pay.cs` and `services/search/Find.cs` stamps `.antiphon/review/paths/services` and that bundle's prompt is `Services path rule.`, V-6.
+7. A third resolve with `README.md` stamps the repo root and no path entry, V-7.
+
+The catalogue is `new ReviewCheckCatalogue(Options.Create(new ReviewSettings()), NullLogger<ReviewCheckCatalogue>.Instance)`, the construction the team method uses. Seeds may load. The oracle is the `PAY-0001` title, and no seed file defines that id.
+
+### Proves it works now
+
+| ID | Recipe / variant / case | Oracle, reachability, classification |
+|---|---|---|
+| V-1 | Payments-wins. One changed path `services/payments/Pay.cs`. Case `A_changed_path_reads_one_repo_path_bundle_after_the_repo_root`. | `layers.Stamp!.Bundles.Select(b => (b.Kind, b.Path)).ShouldBe` of `(ReviewLayerKinds.Repo, ReviewBundleLayout.RepoRoot)` then `("path", ".antiphon/review/paths/payments")`. Unfixed red at this assertion: the stamp has only the repo tuple. Unit. |
+| V-2 | Same arrange, after V-1. | `Sha` is `BaseSha`, `Pinned` is true, `Ref` is null, `Selected` is `path payments (owns 1 of 1 changed files (services/payments/**))`. Unfixed: not reached. Unit. |
+| V-3 | Same arrange, after V-2. | The path bundle's `prompts/reviewer.md` is `Payments path rule.` Unfixed: not reached. Unit. |
+| V-4 | Same stamp, `LoadAsync` at `BaseSha`. | The reloaded bundle's `prompts/reviewer.md` is `Payments path rule.` Problems empty. Unfixed: not reached. Unit. |
+| V-5 | Same host, catalogue `LoadAsync` with the resolved bundles. | `PAY-0001` title is `Path amounts`. A stamp that still layers the path check before the repo check leaves `Root amounts` and fails here, after V-1 has passed. Unfixed: not reached. Unit. |
+| V-6 | Tie. Changed paths `services/payments/Pay.cs` and `services/search/Find.cs`. | Stamp path `.antiphon/review/paths/services` and prompt `Services path rule.` Unfixed: not reached. Unit. |
+| V-7 | No match. Changed path `README.md`. | Stamp is the repo root and contains no path entry. Unfixed: not reached. Unit. |
+
+### Guards the regression
+
+- R-1: the path entry records the base SHA, `Pinned` true, `Ref` null, and the D-3 `Selected` sentence. V-2.
+- R-2: the stamped folder's reviewer prompt is what was read, and `LoadAsync` at the same base returns it. V-3 and V-4.
+- R-3: equal ownership takes the earlier manifest entry. V-6.
+- R-4: a changed path that matches nothing adds no path bundle. V-7.
+- R-5: the four existing methods stay green on both commits, including their exact `Explain()` strings. They arrange no `paths:` manifest.
+
+### Guard inventory
+
+| ID | Decision and guard | Control |
+|---|---|---|
+| G-1 | D-3 and D-4. The winning path bundle is stamped immediately after the repo root. | PC-1 |
+| G-2 | D-6 checks. The path bundle's check replaces the repo check of the same id. | PC-2 |
+| G-3 | D-2. Longest glob owns a path; a tie takes the earlier manifest entry; no owned path stamps nothing. | PC-3 |
+
+guards=3, mapped=3, missing=0, duplicate PC maps=0.
+
+### Positive controls
+
+Code runs V/R only. Review judges these recipes before land. SourceLanding Mutation runs every variant after land, on the landed SHA, one variant at a time. Each variant is baseline, compiling edit, red, restore, green. A fresh build for each phase. Local inherited execution only. Zero executed tests, a compile error, or a failure at an earlier assertion than the one named here is not that variant's red. Restore every edit before the next variant. Do not use the other four methods as the red witness.
+
+The method does not exist yet. Classification of every variant is `higher-tier-required` / `binding-missing` until Code binds the file, the inserted lines, and the assertion text. The command is the one in the Mutation pack.
+
+| PC | Variant | Compiling defect and reachability | Oracle |
+|---|---|---|---|
+| PC-1 | v1 | G-1. In `ResolveAsync`, do not add the path bundle after the repo root. | The stamp `ShouldBe` receives only `(ReviewLayerKinds.Repo, ReviewBundleLayout.RepoRoot)`. V-2 through V-7 are not reached. |
+| PC-2 | v1 | G-2. In `ReviewCheckCatalogue.Layer`, skip the after-repo path apply and leave the path bundle's checks in the before-repo bucket (or drop the after-repo loop). The stamp, the prompt, and `LoadAsync` still pass. | `PAY-0001` title is `Root amounts`. V-6 and V-7 are not reached. |
+| PC-3 | v1 | G-3 longest glob. When several entries match one path, keep the earlier manifest entry and ignore glob length. `services/**` is earlier and matches `services/payments/Pay.cs`. | The stamp `ShouldBe` receives `.antiphon/review/paths/services`. V-2 through V-7 are not reached. |
+| PC-3 | v2 | G-3 tie. When two entries own the same number of changed paths, keep the later manifest entry. The one-file case still selects payments, so V-1 through V-5 pass. | The two-file stamp is `.antiphon/review/paths/payments`. V-6 expects `.antiphon/review/paths/services`. |
+| PC-3 | v3 | G-3 none. When no changed path matches, stamp the first manifest entry. The payments case and the tie still have owners, so V-1 through V-6 pass. | The `README.md` stamp contains `(path, .antiphon/review/paths/services)`. V-7 expects no path entry. |
+
+| PC | Filter |
+|---|---|
+| PC-1 | `/*/*/ReviewLayerSelectionTests/A_changed_path_reads_one_repo_path_bundle_after_the_repo_root` |
+| PC-2 | `/*/*/ReviewLayerSelectionTests/A_changed_path_reads_one_repo_path_bundle_after_the_repo_root` |
+| PC-3 | `/*/*/ReviewLayerSelectionTests/A_changed_path_reads_one_repo_path_bundle_after_the_repo_root` |
+
+### Out of scope
+
+- D-6 policy, reviewer instructions, templates, and definers. Those four sites still place every non-repo bundle before the repo root. This method never calls them, so a missed edit stays green on both rows. Review reads those edits. That is an adequacy gap. No new method is added to close it.
+- D-5 when the iteration base differs from the stamped SHA, the hash-mismatch problem, and an empty `baseSha`. V-4 uses the same `BaseSha` the stamp recorded.
+- A host failure while reading the path folder. The repo-root catch at 293–296 is the shape D-4 copies. This method sets `CanReadFiles` and supplies the files.
+- A `paths:` value that is not a sequence, a name that fails `IsFacetName`, and a blank, backslash, or rooted glob. The recipe uses two valid entries.
+- An empty winner folder. Both winners in this method have a prompt file.
+- `Explain()` appending `Selected`. The four existing methods pin their current strings, and this method does not assert `Explain()`.
+- Learn proposals, prompt-change writes, re-merge, and the first-repo categorise questions (`ReviewFinalPrompts.cs` 633 and 668). D-8.
+- The four Acceptance bullets. R-5.
+- Session input, parking, migration, route, settings key, runner deploy, and client bundle. D-8 and D-9.
+
+### Existing tests affected
+
+`ReviewLayerSelectionTests`. The four existing methods stay as they are and stay green. `tests/impacted-classes.json` has no row for this class or for the S1 files. No class is owed at Final from that table. No migration, public DTO field, route, operation label, remote script, or statement budget.
 
 ### Checkpoints
 
+The closed rows are this table. `Min` is the executed count. Failed tests count as executed. There are no `[Arguments]` rows. CP-1 and CP-2 differ in `After`, so each has its own build. A green CP-1 is a stub. CP-1's failed test is `A_changed_path_reads_one_repo_path_bundle_after_the_repo_root`, and its first failing assertion is the V-1 stamp `ShouldBe`. A zero-test TRX is not a red witness.
+
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-red | `tests/Antiphon.Tests -> bin-c2337-red/` | path-red | `/*/*/ReviewLayerSelectionTests/*` | path bundle absent on the base; four acceptance methods stay green | 5 executed, 4 passed, 1 failed, 0 skipped, exit 1 | 5 | 14 |
-| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2337/` | path-green | `/*/*/ReviewLayerSelectionTests/*` | one path bundle after the repo root, and the path check wins; four acceptance methods stay green | 5 executed, 5 passed, 0 failed, 0 skipped, exit 0 | 5 | 14 |
-
-A green CP-1 is a stub and does not count. CP-1's failed test is `A_changed_path_reads_one_repo_path_bundle_after_the_repo_root`. Its first failing assertion is the stamp `ShouldBe` of `(repo, .antiphon/review)` then `(path, .antiphon/review/paths/payments)`. A zero-test TRX is not a red witness.
+| CP-1 | S1-red | `tests/Antiphon.Tests -> bin-c2337-red/` | path-red | `/*/*/ReviewLayerSelectionTests/*` | V-1 red, R-5 | 5 executed, 4 passed, 1 failed, 0 skipped, exit 1 | 5 | 14 |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2337/` | path-green | `/*/*/ReviewLayerSelectionTests/*` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, R-1, R-2, R-3, R-4, R-5 | 5 executed, 5 passed, 0 failed, 0 skipped, exit 0 | 5 | 14 |
 
 Code runs one invocation per commit:
 
@@ -153,9 +270,18 @@ Direct `dotnet build` stays on native `bin/` and `obj/` and does not pass `Outpu
 
 Lane is the default portable Linux-capable placement. The card's platform is Any.
 
+The derived per-row ceiling is `max(15, 3 * EstimatedMinutes)` = 42 minutes. The derived total for both rows is `max(30, 2 * 28 + 10)` = 66 minutes. Each Code invocation passes one `--after` and runs one row. No `totalTimeoutMinutes` and no `totalTimeoutOverrideReason`. Do not add an explicit row timeout. `EstimatedMinutes` 14 is provisional: there is no measured p95 for the new method. The 2026-11-30 census (median 507 seconds, p90 784 seconds, n=105) is not this SHA. CARD-1404 owns that gap. Slot wait stays outside the 14. A row observed over 30 minutes gets a Debug task.
+
+### Cost
+
+- Ordinary V/R floor (Code) = 14 + 14 = **28 minutes** estimated. `--expect-about` for Code stays 78 minutes (28 + the plan's 50 minutes of authoring). Code does not pay the PC floor.
+- PC floor (Mutation) = **140 minutes** estimated, unmeasured. Five variants (PC-1, PC-2, PC-3 v1, PC-3 v2, PC-3 v3), each a red phase and a restored green phase. Each phase uses the row's 14 minutes because the `Antiphon.Tests` build dominates and no incremental p95 was measured. 10 × 14 = 140. A mutant loop re-leases per build.
+- Method scope against the five-method class saves the other four methods' bodies. Those bodies start zero processes. No measured body p95, so the saving is seconds per phase, not minutes. Build time is not saved. Zero build-time savings.
+- R10. The new method starts zero git, dotnet, shell, or phone-home processes. Setup is `ScriptedCodeHost`, one `ServiceCollection`, and in-process resolver and catalogue calls. The assembly hook starts `TestDbFixture` once per checkpoint run, outside the case. Assertions are stamp tuples, `Selected`, prompt text, and the check title. No command text. The in-process host is the seam the plan already chose. No seam or budget gap sends this back to Plan.
+
 ## Mutation pack
 
-SourceLanding, after Review. Not part of the checkpoint table. The two controls touch different files and the same test method, so they run one at a time, restored between them. Each red and each green is method-scoped:
+SourceLanding, after Review. Not part of the checkpoint table. The closed control list is the Positive controls table in Verification design: PC-1, PC-2, and three PC-3 variants. PC-1 and PC-3 edit `ReviewLayerResolver`. PC-2 edits `ReviewCheckCatalogue`. All five variants use the same test method, so they run one at a time, restored between them. Each red and each green is method-scoped:
 
 `scripts/antiphon build-slot --label pc -- dotnet run --project tests/Antiphon.Tests -- --treenode-filter "/*/*/ReviewLayerSelectionTests/A_changed_path_reads_one_repo_path_bundle_after_the_repo_root*"`
 
@@ -163,6 +289,9 @@ A build failure or zero tests is not a positive-control red. The red is exit 1 o
 
 - **PC-1, selection.** In `ReviewLayerResolver.ResolveAsync`, do not add the path bundle after the repo root. Red: the stamp `ShouldBe` receives only `(repo, .antiphon/review)`. Restore. Green: both tuples, exit 0.
 - **PC-2, order.** In `ReviewCheckCatalogue.Layer`, skip the after-repo path-bundle apply and leave the path bundle's checks in the before-repo bucket (or drop the after-repo loop). Red: `PAY-0001` title is `Root amounts`. Restore. Green: title is `Path amounts`, exit 0.
+- **PC-3 v1, longest glob.** When several entries match one path, keep the earlier manifest entry and ignore glob length. Red: the stamp `ShouldBe` receives `.antiphon/review/paths/services`. Restore. Green: the payments path, exit 0.
+- **PC-3 v2, tie.** When two entries own the same number of changed paths, keep the later manifest entry. The one-file case still selects payments. Red: the two-file stamp is `.antiphon/review/paths/payments`. Restore. Green: `.antiphon/review/paths/services`, exit 0.
+- **PC-3 v3, no match.** When no changed path matches, stamp the first manifest entry. The payments case and the tie still have owners. Red: the `README.md` stamp contains `.antiphon/review/paths/services`. Restore. Green: repo root only, exit 0.
 
 ## Restart and deploy
 
