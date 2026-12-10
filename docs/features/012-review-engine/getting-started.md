@@ -2648,6 +2648,7 @@ two layers conflict, the later one wins:
 5. **Layer bundles** (GitHub #174): each org, team and facet bundle's `prompts/reviewer.md`, in layer order, titled
    `Layer <kind> <name>@<sha12>` (see "Layered configuration bundles" below). None unless `Review:Layers` is set.
 6. **The repo's own** `.antiphon/review/prompts/reviewer.md` at the base SHA, when the code host can read files.
+7. **The path bundle** (CARD-2337): that run's `.antiphon/review/paths/<name>/prompts/reviewer.md`, after the repo file.
 
 ```json
 "Review": {
@@ -2676,7 +2677,8 @@ every run is configured exactly as before.
 `Org` bundle); the run's **team** from `Teams` (see "Teams and facets per run" below: the run's choice, the repo-to-team
 map, else the repo's layer team, the team policy layers and trigger rules use); language/framework **facets** whose
 selectors match the PR's production files (GitHub #175); the repo's own `.antiphon/review/` at the base SHA (D-8: never
-the head's), with its `policyPaths`; then the run's own and an eval variant's overrides.
+the head's), with its `policyPaths`; then one path bundle, the `.antiphon/review/paths/<name>/` folder the repo's
+`layer.yaml` `paths:` list selects by glob; then the run's own and an eval variant's overrides.
 
 **One layout for every bundle:**
 
@@ -2782,6 +2784,21 @@ or excluding a facet on a run request needs policy admin rights (it can narrow t
 }
 ```
 
+**One path bundle per run (CARD-2337).** The reviewed repo's `.antiphon/review/layer.yaml` may name path bundles. Each
+entry is a `name` and `match` (repo-relative globs). Antiphon reads at most one folder, `.antiphon/review/paths/<name>/`,
+at the base SHA, using the ordinary bundle layout, and applies it after the repo root. A changed path belongs to the
+longest glob that matches it. The entry that owns the most changed paths wins; a tie takes the earlier entry. A change
+that matches nothing adds no path bundle.
+
+```yaml
+# .antiphon/review/layer.yaml
+paths:
+  - name: services
+    match: ["services/**"]
+  - name: payments
+    match: ["services/payments/**"]
+```
+
 **Moving `Review:RepoReviewerInstructions` into team bundles.** Today's instance files and settings stay the org level
 unchanged. An entry's text moves to the team bundle's `prompts/reviewer.md`, and its `Repos` list moves as it is into a
 `RepoTeams` entry for that team (both list `owner/name`, `owner/*` or `*`); then delete the entry. The team's prompt
@@ -2790,7 +2807,8 @@ reaches that team's repos only, after the instance's layers.
 **How each kind resolves:**
 
 - **Policy**: each bundle's `policy.yaml` is a policy layer (GitHub #160): the org bundle after the stored org layer, the
-  team bundle after the stored team layer, facets after the team, before the graph layers and the repo file. A layer
+  team bundle after the stored team layer, facets after the team, before the graph layers and the repo file. A path
+  bundle's `policy.yaml` is a repo-scoped layer after the repo file's `policyPaths` and before the risk tier. A layer
   that breaks an instance guard or the schema is left out with a warning, like a stored layer.
   With `PolicyEdits: pull-request` (below) the bundle's `policy.yaml` is the org or team layer and the stored layer is not read.
 
@@ -2821,7 +2839,8 @@ Guards follow the same files: an org or team bundle's `layer.yaml` `guards:` (Gi
 (facets, graph, the repo file, run overrides) to its policy bounds and to its locked checks, workflow nodes, minimum model
 tiers and prompt anchors; a lower layer can only add guards, never drop or loosen a parent's.
 - **Checks**: seeds, pinned sources and instance checks, then each bundle in layer order (its `checks/` add or replace by
-  id, then its `checks.patch.yaml` patches everything below it), then the repo's checks and the repo bundle's patch. A
+  id, then its `checks.patch.yaml` patches everything below it), then the repo's checks and the repo bundle's patch,
+  then the path bundle's checks, `checks.patch.yaml` and check prompt patches. A
   patched check records the layer (`changed by team acme/payments@<sha12>`); a disabled one has status `disabled` and is
   never a candidate. An id no lower layer defines is reported in the select summary, never ignored.
 
@@ -2831,7 +2850,7 @@ tiers and prompt anchors; a lower layer can only add guards, never drop or loose
     SEED-0001: { severity: minor, requiresHuman: true, status: shadow, model: { tier: deep }, triggers: { globs: ["src/**"] } }
   ```
 - **Prompts**: each bundle's `prompts/reviewer.md` joins the reviewer instructions after the instance's layers and
-  before the repo's own file. A bundle's `prompts/<name>.tpl` replaces the state template below it whole, and its
+  before the repo's own file. The path bundle's `prompts/reviewer.md` joins after the repo file. A bundle's `prompts/<name>.tpl` replaces the state template below it whole, and its
   `prompts/*.patch.md` change one named section of a prompt below it: see "Anchored prompt patches" below.
 - **Models**: each bundle's `models.yaml` lies over `Review:Reviewers` by key, in layer order, under a run's or eval
   variant's own routes. A bundle whose routes name an unknown tier or an unsafe profile is left out with a warning.

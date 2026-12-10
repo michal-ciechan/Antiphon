@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -145,7 +146,8 @@ public sealed record ReviewResolvedLayers(IReadOnlyList<ReviewBundle> Bundles, R
 /// <summary>
 /// GitHub #174: resolves the layer stack of one run: system defaults and the org/instance layer (today's instance settings and
 /// files, then <c>Review:Layers:Org</c>), the run's team from <c>Review:Layers:Teams</c>, the facets <see cref="IReviewFacetSelector"/>
-/// picks, the repo's <c>.antiphon/review/</c> at the base SHA, then the run's and eval variant's candidates. Bundles are read through
+/// picks, the repo's <c>.antiphon/review/</c> at the base SHA, then one path bundle selected from that repo's <c>layer.yaml</c>
+/// <c>paths:</c> (CARD-2337), then the run's and eval variant's candidates. Bundles are read through
 /// the code host's file reads at a pinned commit, or at the commit a floating ref resolves to now (GitHub #67's source machinery),
 /// and the run is stamped with exactly what was read, so its later steps read the same commits.
 /// GitHub #175: the team is the one the run (or its eval variant) chooses, else the explicit map <c>Review:Layers:RepoTeams</c>
@@ -288,6 +290,24 @@ public sealed class ReviewLayerResolver(
                     if (files.Count > 0)
                         bundles.Add(new ReviewBundle(ReviewLayerKinds.Repo, context.Repo, context.Host, context.Repo, ReviewBundleLayout.RepoRoot, baseSha,
                             true, null, files, []) { Selected = "the repo's .antiphon/review at the base SHA" });
+                    if (files.TryGetValue(ReviewBundleLayout.LayerFile, out var layerText)
+                        && ChoosePath(ReviewBundleLayerFile.Parse(layerText, $"repo {ReviewBundleLayout.RepoRoot}@{ReviewBundle.Short(baseSha)}", problems).Paths,
+                            context.ChangedPaths) is { } winner)
+                    {
+                        var folder = ReviewBundleLayout.RepoRoot + "/" + ReviewBundleLayout.PathsFolder + winner.Name;
+                        var selected = $"path {winner.Name} (owns {winner.Owned} of {winner.Total} changed files ({winner.Glob}))";
+                        try
+                        {
+                            var (pathFiles, _) = await ReviewBundleReader.ReadAsync(binding.Host, binding.Target, baseSha, folder,
+                                $"path {winner.Name}", problems, ct);
+                            bundles.Add(new ReviewBundle(ReviewLayerKinds.Path, winner.Name, context.Host, context.Repo, folder, baseSha,
+                                true, null, pathFiles, []) { Selected = selected });
+                        }
+                        catch (CodeHostException ex)
+                        {
+                            problems.Add($"path {winner.Name}: {folder}@{ReviewBundle.Short(baseSha)} could not be read ({ex.Message}); the path bundle was left out.");
+                        }
+                    }
                 }
             }
             catch (CodeHostException ex)
@@ -445,8 +465,8 @@ public sealed class ReviewLayerResolver(
     }
 
     /// <summary>
-    /// The run's bundles again, at the commits its stamp recorded: the org, team and facet bundles as stamped, and the repo bundle at
-    /// <paramref name="baseSha"/> (the iteration's base, as the repo's checks are read). A bundle that cannot be read is reported.
+    /// The run's bundles again, at the commits its stamp recorded: the org, team and facet bundles as stamped, and the repo and path
+    /// bundles at <paramref name="baseSha"/> (the iteration's base, as the repo's checks are read). A bundle that cannot be read is reported.
     /// </summary>
     public async Task<IReadOnlyList<ReviewBundle>> LoadAsync(ReviewConfigBundleStamp stamp, CodeHostBinding run, string baseSha, List<string> problems,
         CancellationToken ct, IReadOnlyList<ReviewLayerFileOverride>? files = null)
@@ -465,6 +485,21 @@ public sealed class ReviewLayerResolver(
                     var repoFiles = await ReviewBundleReader.ReadRepoAsync(run.Host, run.Target, baseSha, ct);
                     bundles.AddRange(ReviewLayerFileOverride.Apply([new ReviewBundle(entry.Kind, entry.Name, entry.Host, entry.Repo, entry.Path, baseSha, true,
                         null, repoFiles, []) { Selected = entry.Selected }], Candidates(entry.Kind)));
+                    continue;
+                }
+
+                if (entry.Kind == ReviewLayerKinds.Path)
+                {
+                    if (baseSha.Length == 0)
+                        continue;
+                    var pathBinding = router.Resolve(entry.Host, entry.Repo, null, null, null);
+                    var (pathFiles, pathFacets) = await ReviewBundleReader.ReadAsync(pathBinding.Host, pathBinding.Target, baseSha, entry.Path,
+                        $"{entry.Kind} {entry.Name}", problems, ct);
+                    var pathBundle = new ReviewBundle(entry.Kind, entry.Name, entry.Host, entry.Repo, entry.Path, baseSha, entry.Pinned,
+                        entry.Ref, pathFiles, pathFacets) { Candidate = entry.Candidate == true, Selected = entry.Selected };
+                    if (pathBundle.Hash != entry.Hash)
+                        problems.Add($"{pathBundle.Label} reads differently from intake (hash {ReviewBundle.Short(entry.Hash)}, now {ReviewBundle.Short(pathBundle.Hash)}).");
+                    bundles.Add(pathBundle);
                     continue;
                 }
 
@@ -543,6 +578,66 @@ public sealed class ReviewLayerResolver(
     /// <summary>GitHub #175: one bundle folder that holds a facet: the facets source's folder for it, or an org/team bundle's <c>facets/&lt;name&gt;/</c>.</summary>
     private sealed record FacetHolder(string Name, ReviewHost Host, string Repo, string Root, string Sha, bool Pinned, string? Ref, string Of,
         string? LayerYaml, bool Shared);
+
+    /// <summary>CARD-2337: the one path bundle a run reads, and the glob named in its <c>Selected</c> line.</summary>
+    private sealed record PathWinner(string Name, int Owned, int Total, string Glob);
+
+    /// <summary>
+    /// The entry that owns the most changed paths. A path belongs to the longest glob that matches it; equal ownership keeps the
+    /// earlier manifest entry. The named glob is the winner's glob that matched the most of its files (a longer glob, then ordinal).
+    /// </summary>
+    private static PathWinner? ChoosePath(IReadOnlyList<ReviewBundlePathEntry> entries, IReadOnlyList<string> changedPaths)
+    {
+        if (entries.Count == 0 || changedPaths.Count == 0)
+            return null;
+        var matchers = entries.Select(entry => entry.Match.Select(glob => (Glob: glob, Matcher: GlobMatcher(glob))).ToArray()).ToArray();
+        var owned = new int[entries.Count];
+        var hits = new Dictionary<string, int>[entries.Count];
+        for (var i = 0; i < entries.Count; i++)
+            hits[i] = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var path in changedPaths.Select(changed => changed.Replace('\\', '/').TrimStart('/')))
+        {
+            var best = -1;
+            var bestLength = -1;
+            for (var i = 0; i < matchers.Length; i++)
+            {
+                foreach (var (glob, matcher) in matchers[i])
+                {
+                    if (glob.Length <= bestLength || !matcher.Match(path).HasMatches)
+                        continue;
+                    best = i;
+                    bestLength = glob.Length;
+                }
+            }
+
+            if (best < 0)
+                continue;
+            owned[best]++;
+            var winning = matchers[best].Where(candidate => candidate.Matcher.Match(path).HasMatches)
+                .OrderByDescending(candidate => candidate.Glob.Length).ThenBy(candidate => candidate.Glob, StringComparer.Ordinal).First();
+            hits[best][winning.Glob] = hits[best].GetValueOrDefault(winning.Glob) + 1;
+        }
+
+        var winner = -1;
+        for (var i = 0; i < owned.Length; i++)
+        {
+            if (owned[i] > 0 && (winner < 0 || owned[i] > owned[winner]))
+                winner = i;
+        }
+
+        if (winner < 0)
+            return null;
+        var named = hits[winner].OrderByDescending(hit => hit.Value).ThenByDescending(hit => hit.Key.Length)
+            .ThenBy(hit => hit.Key, StringComparer.Ordinal).First().Key;
+        return new PathWinner(entries[winner].Name, owned[winner], changedPaths.Count, named);
+    }
+
+    private static Matcher GlobMatcher(string glob)
+    {
+        var matcher = new Matcher(StringComparison.Ordinal);
+        matcher.AddInclude(glob);
+        return matcher;
+    }
 }
 
 /// <summary>

@@ -9,7 +9,8 @@ namespace Antiphon.Server.Application.Settings;
 /// <c>facets/&lt;name&gt;/</c> and <c>sources.lock</c>. Layers, lowest first: system defaults, the org/instance layer (today's instance
 /// settings and files, then <see cref="Org"/>), the run's team (<see cref="Teams"/>; chosen by the run, <see cref="RepoTeams"/>, else
 /// the repo's layer team), the language/framework facets whose selectors match the PR's production files (GitHub #175), the
-/// repo's own <c>.antiphon/review/</c> at the base SHA, then run and eval overrides.
+/// repo's own <c>.antiphon/review/</c> at the base SHA, then one path bundle selected by glob from that repo's
+/// <c>layer.yaml</c> <c>paths:</c> list, then run and eval overrides.
 /// Nothing is configured by default, and then every run reads its configuration exactly as before.
 /// </summary>
 public sealed class ReviewLayerSettings

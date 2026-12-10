@@ -267,18 +267,25 @@ public sealed class ReviewEffectiveConfigService(
         var seeds = catalogue.LoadSeeds([]).Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var seedsUsed = review.IncludeSeeds || set.Checks.Any(c => c.Layer == "seed");
         var local = catalogue.LoadLocal().Checks.ToDictionary(c => c.Id, c => c.Layer, StringComparer.OrdinalIgnoreCase);
-        var ordered = bundles.Where(b => b.Kind != ReviewLayerKinds.Repo).ToList();
+        var above = bundles.Where(b => ReviewLayerKinds.AboveRepo(b.Kind)).ToList();
+        var pathBundles = bundles.Where(b => b.Kind == ReviewLayerKinds.Path).ToList();
+        var ordered = above.Concat(pathBundles).ToList();
         var bundleIds = ordered.Select(b => b.CheckFiles.Select(f => ReviewCheckParser.Parse(f.Text, f.Relative).Check?.Id)
             .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase)).ToList();
         var patches = new List<(string Layer, int Order, ReviewChecksPatch Patch)>();
-        for (var i = 0; i < ordered.Count; i++)
+        for (var i = 0; i < above.Count; i++)
         {
-            if (ReviewChecksPatch.Parse(ordered[i].File(ReviewBundleLayout.ChecksPatchFile), ordered[i].Label, []) is { } patch)
-                patches.Add((ordered[i].Label, i, patch));
+            if (ReviewChecksPatch.Parse(above[i].File(ReviewBundleLayout.ChecksPatchFile), above[i].Label, []) is { } patch)
+                patches.Add((above[i].Label, i, patch));
         }
 
         if (repoBundle is not null && ReviewChecksPatch.Parse(repoBundle.File(ReviewBundleLayout.ChecksPatchFile), repoBundle.Label, []) is { } repoPatch)
-            patches.Add((repoBundle.Label, ordered.Count, repoPatch));
+            patches.Add((repoBundle.Label, above.Count, repoPatch));
+        for (var i = 0; i < pathBundles.Count; i++)
+        {
+            if (ReviewChecksPatch.Parse(pathBundles[i].File(ReviewBundleLayout.ChecksPatchFile), pathBundles[i].Label, []) is { } pathPatch)
+                patches.Add((pathBundles[i].Label, above.Count + 1 + i, pathPatch));
+        }
         var byId = checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
         IReadOnlyList<(string Layer, int Order)> Definers(string id)
         {
@@ -289,16 +296,22 @@ public sealed class ReviewEffectiveConfigService(
                 list.Add((final.Layer, -2));
             if (local.TryGetValue(id, out var low) && low == "instance")
                 list.Add(("instance", -1));
-            for (var i = 0; i < ordered.Count; i++)
+            for (var i = 0; i < above.Count; i++)
             {
                 if (bundleIds[i].Contains(id))
-                    list.Add((ordered[i].Label, i));
+                    list.Add((above[i].Label, i));
             }
 
             if (final is not null && final.Layer == "repo")
-                list.Add((repoLabel, ordered.Count));
+                list.Add((repoLabel, above.Count));
+            for (var i = 0; i < pathBundles.Count; i++)
+            {
+                if (bundleIds[above.Count + i].Contains(id))
+                    list.Add((pathBundles[i].Label, above.Count + 1 + i));
+            }
+
             if (final is not null && (list.Count == 0 || list[^1].Layer != LayerOf(final)))
-                list.Add((LayerOf(final), ordered.Count + 1));
+                list.Add((LayerOf(final), above.Count + pathBundles.Count + 1));
             return list;
         }
 
@@ -399,13 +412,16 @@ public sealed class ReviewEffectiveConfigService(
             ? await ReviewSources.LoadInstructionsAsync(router, sources, problems, ct, pins is null ? null : await ReviewSourcePins.EffectiveAsync(pins, sources, ct))
             : [];
         var bundlePrompts = bundles
-            .Where(b => b.Kind != ReviewLayerKinds.Repo && (patchSet is { IsEmpty: false } || b.File(ReviewBundleLayout.ReviewerPrompt) is not null))
+            .Where(b => ReviewLayerKinds.AboveRepo(b.Kind) && (patchSet is { IsEmpty: false } || b.File(ReviewBundleLayout.ReviewerPrompt) is not null))
+            .Select(b => (ReviewReviewerInstructions.BundlePrefix + b.Label, b.File(ReviewBundleLayout.ReviewerPrompt) ?? "")).ToList();
+        var pathPrompts = bundles
+            .Where(b => b.Kind == ReviewLayerKinds.Path && (patchSet is { IsEmpty: false } || b.File(ReviewBundleLayout.ReviewerPrompt) is not null))
             .Select(b => (ReviewReviewerInstructions.BundlePrefix + b.Label, b.File(ReviewBundleLayout.ReviewerPrompt) ?? "")).ToList();
         try
         {
             return await ReviewReviewerInstructions.LoadAsync(review.ReviewerInstructionsPath, inputs.Binding.Host, inputs.Binding.Target, inputs.BaseSha, ct,
                 sourceLayers, review.RepoReviewerInstructions, review.TrustContextFor(inputs.Binding.Target.Repo), bundlePrompts, patchSet,
-                bundles.FirstOrDefault(b => b.Kind == ReviewLayerKinds.Repo)?.Label);
+                bundles.FirstOrDefault(b => b.Kind == ReviewLayerKinds.Repo)?.Label, pathPrompts);
         }
         catch (CodeHostException ex)
         {
@@ -445,7 +461,7 @@ public sealed class ReviewEffectiveConfigService(
             if (instance.GetValueOrDefault(name) is { } text)
                 resolution.Add("instance", ReviewPromptAnchors.Parse(text, "instance"));
             var touched = set.For(target).Any();
-            foreach (var bundle in bundles.Where(b => b.Kind != ReviewLayerKinds.Repo))
+            foreach (var bundle in bundles.Where(b => ReviewLayerKinds.AboveRepo(b.Kind)))
             {
                 if (bundle.TemplateFile(name) is { } copy)
                 {
@@ -459,6 +475,17 @@ public sealed class ReviewEffectiveConfigService(
             if (await RepoFileAsync(inputs, $"{ReviewBundleLayout.RepoRoot}/{ReviewBundleLayout.PromptsFolder}{name}.tpl", ct) is { } repoCopy)
                 resolution.Replace("repo", ReviewPromptAnchors.Parse(repoCopy, "repo"));
             resolution.ApplyLayer(bundles.FirstOrDefault(b => b.Kind == ReviewLayerKinds.Repo)?.Label);
+            foreach (var bundle in bundles.Where(b => b.Kind == ReviewLayerKinds.Path))
+            {
+                if (bundle.TemplateFile(name) is { } copy)
+                {
+                    resolution.Replace(bundle.Label, ReviewPromptAnchors.Parse(copy, bundle.Label));
+                    touched = true;
+                }
+
+                resolution.ApplyLayer(bundle.Label);
+            }
+
             resolution.ApplyRemaining();
             if (resolution.Documents.Count == 0)
                 continue;

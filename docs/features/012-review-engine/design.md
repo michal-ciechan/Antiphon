@@ -1518,7 +1518,8 @@ repo wins:
   the resolution order, and the 2-teams promotion already has the company layer as its target.
 - **As built (GitHub #174), and where it differs from the above.**
   - The order is system defaults, then the org/instance layer, then the team, then facets, then the repo, then run and
-    eval overrides. The instance is no longer a layer between the team and the repo: today's instance settings and
+    eval overrides. After the repo root, one path bundle is selected from that repo's `layer.yaml` `paths:` manifest.
+    The instance is no longer a layer between the team and the repo: today's instance settings and
     files are the org level, with the org bundle over them, so a team layer wins over the instance.
   - Bundle sources are settings (`Review:Layers:Org`, `Teams` with a `default` path template, `Facets`), not `Org` and
     `Team` entities; each is a repo, a folder, and a pinned `Sha` or a floating `Ref` resolved at intake. The team is

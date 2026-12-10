@@ -89,6 +89,9 @@ public sealed class ReviewPolicyResolver(
                 declarations.Add(ReviewRiskTierDeclaration.Of(file.RiskTiers[i], ReviewPolicyLayering.RepoLayer, $"repo riskTiers[{i}]"));
         }
 
+        // CARD-2337: the path bundle's policy.yaml is a repo-scoped layer after the repo file and before the risk tier.
+        AddBundles(Layers.ReviewLayerKinds.Path, ReviewPolicyLayering.RepoLayer);
+
         // GitHub #196: the risk tier's policy block goes after the repo file, before the repo's guards and the run overrides.
         var tierIndex = layers.Count;
 

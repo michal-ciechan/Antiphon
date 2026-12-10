@@ -443,13 +443,16 @@ public static class ReviewSelectionSteps
         var bundles = await walk.BundlesAsync(ct);
         var patchSet = bundles.Count == 0 ? null : Layers.ReviewPromptPatchSet.From(bundles, reviewSettings.Layers);
         var bundlePrompts = bundles
-            .Where(b => b.Kind != Layers.ReviewLayerKinds.Repo && (patchSet is { IsEmpty: false } || b.File(Layers.ReviewBundleLayout.ReviewerPrompt) is not null))
+            .Where(b => Layers.ReviewLayerKinds.AboveRepo(b.Kind) && (patchSet is { IsEmpty: false } || b.File(Layers.ReviewBundleLayout.ReviewerPrompt) is not null))
+            .Select(b => (ReviewReviewerInstructions.BundlePrefix + b.Label, b.File(Layers.ReviewBundleLayout.ReviewerPrompt) ?? "")).ToList();
+        var pathPrompts = bundles
+            .Where(b => b.Kind == Layers.ReviewLayerKinds.Path && (patchSet is { IsEmpty: false } || b.File(Layers.ReviewBundleLayout.ReviewerPrompt) is not null))
             .Select(b => (ReviewReviewerInstructions.BundlePrefix + b.Label, b.File(Layers.ReviewBundleLayout.ReviewerPrompt) ?? "")).ToList();
         var instructions = await ReviewReviewerInstructions.LoadAsync(
             reviewSettings.ReviewerInstructionsPath, walk.Host, walk.Binding.Target,
             walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, ct, sourceLayers, reviewSettings.RepoReviewerInstructions,
             reviewSettings.TrustContextFor(walk.Binding.Target.Repo), bundlePrompts, patchSet,
-            bundles.FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo)?.Label);
+            bundles.FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo)?.Label, pathPrompts);
         var (briefPatches, promptConflicts) = RecordPromptPatches(walk, patchSet, instructions);
 
         var store = walk.Store;

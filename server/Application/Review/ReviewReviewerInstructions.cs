@@ -54,10 +54,12 @@ public static class ReviewReviewerInstructions
     /// reviewer prompt may be listed with empty text, so its patches apply at its place in the layer order.</param>
     /// <param name="patches">GitHub #176: the run's layer patches; those of <c>reviewer</c> apply after their layer's own text.</param>
     /// <param name="repoLayer">GitHub #176: the repo bundle's label: its patches apply after the repo's own file.</param>
+    /// <param name="afterRepo">CARD-2337: path-bundle reviewer prompts, inserted after the repo file and before composition.</param>
     public static async Task<ReviewerInstructions> LoadAsync(string? instancePath, ICodeHost host, CodeHostTarget target, string baseSha,
         CancellationToken ct, IReadOnlyList<(string Name, string Text)>? sourceLayers = null,
         IReadOnlyList<ReviewRepoInstructionsSettings>? repoInstructions = null, string? trustContext = null,
-        IReadOnlyList<(string Name, string Text)>? bundleLayers = null, ReviewPromptPatchSet? patches = null, string? repoLayer = null)
+        IReadOnlyList<(string Name, string Text)>? bundleLayers = null, ReviewPromptPatchSet? patches = null, string? repoLayer = null,
+        IReadOnlyList<(string Name, string Text)>? afterRepo = null)
     {
         // GitHub #67: instructions from pinned external sources come first, under the instance and repo layers.
         var layers = new List<(string Name, string Text)>(sourceLayers ?? []);
@@ -98,6 +100,8 @@ public static class ReviewReviewerInstructions
                 // No repo layer.
             }
         }
+
+        layers.AddRange((afterRepo ?? []).Where(l => patched || !string.IsNullOrWhiteSpace(l.Text)));
 
         return Compose(layers, patches, repoLayer);
     }

@@ -71,12 +71,13 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         // GitHub #179: the guards of the instance and every layer; a lower layer cannot disable, replace or weaken a locked check.
         var guards = Layers.ReviewGuardSet.From(settings.Value.Layers, bundles ?? []);
         var bundleLayers = BundleLayers(bundles ?? [], problems, prompts);
+        var pathLayers = PathLayers(bundles ?? [], problems, prompts);
         var repoBundle = bundles?.FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo);
         var repoPatch = repoBundle is not null
             ? Layers.ReviewChecksPatch.Parse(repoBundle.File(Layers.ReviewBundleLayout.ChecksPatchFile), repoBundle.Label, problems)
             : null;
         var includeSeeds = settings.Value.IncludeSeeds;
-        var seeds = includeSeeds || instance.Count + repo.Count + external.Count + bundleLayers.Sum(l => l.Checks.Count) == 0 ? LoadSeeds(problems) : [];
+        var seeds = includeSeeds || instance.Count + repo.Count + external.Count + bundleLayers.Sum(l => l.Checks.Count) + pathLayers.Sum(l => l.Checks.Count) == 0 ? LoadSeeds(problems) : [];
         // GitHub #179 point 4: with layers or guards configured, the built-in layer review checks (a change to a bundle's prompts, policy,
         // checks, workflow or guards) join the seeds; their triggers make them candidates only when a PR changes such files.
         if (settings.Value.Layers is { } layered && (layered.IsConfigured || !(layered.Guards ?? new()).IsEmpty))
@@ -85,10 +86,11 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         // GitHub #177: each layer's checks patch against the checks below it (current, drifted, a check gone).
         var layerItems = new List<Layers.ReviewLayerItemState>();
         var decisions = new List<Layers.ReviewGuardDecision>();
-        var (checks, sources) = bundleLayers.Count == 0 && repoPatch is null && checkPatches is null && !guards.Any(Layers.ReviewGuardKinds.Checks)
+        var (checks, sources) = bundleLayers.Count == 0 && pathLayers.Count == 0 && repoPatch is null && checkPatches is null
+            && !guards.Any(Layers.ReviewGuardKinds.Checks)
             ? Layer(seeds, external, instance, repo)
             : Layer(seeds, external, instance, bundleLayers, repo, repoPatch, problems, checkPatches, layerItems, repoBundle?.Lock, guards, decisions,
-                repoBundle?.Label ?? (baseSha.Length > 0 ? $"repo@{Layers.ReviewBundle.Short(baseSha)}" : null));
+                repoBundle?.Label ?? (baseSha.Length > 0 ? $"repo@{Layers.ReviewBundle.Short(baseSha)}" : null), pathLayers);
         if (observe && configEvents is { Enabled: true })
         {
             var target = binding.Target;
@@ -177,13 +179,25 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
 
     /// <summary>GitHub #174: the org, team and facet bundles' checks (source <c>layer:&lt;label&gt;:&lt;path&gt;</c>) and patches, in layer order.</summary>
     internal List<BundleCheckLayer> BundleLayers(IReadOnlyList<Layers.ReviewBundle> bundles, List<string> problems,
-        Layers.ReviewPromptPatchSet? prompts = null)
+        Layers.ReviewPromptPatchSet? prompts = null) =>
+        CollectCheckLayers(bundles, problems, prompts, path: false);
+
+    /// <summary>CARD-2337: the path bundles' checks and patches, applied after the repo root.</summary>
+    internal List<BundleCheckLayer> PathLayers(IReadOnlyList<Layers.ReviewBundle> bundles, List<string> problems,
+        Layers.ReviewPromptPatchSet? prompts = null) =>
+        CollectCheckLayers(bundles, problems, prompts, path: true);
+
+    private List<BundleCheckLayer> CollectCheckLayers(IReadOnlyList<Layers.ReviewBundle> bundles, List<string> problems,
+        Layers.ReviewPromptPatchSet? prompts, bool path)
     {
         var layers = new List<BundleCheckLayer>();
         for (var index = 0; index < bundles.Count; index++)
         {
             var bundle = bundles[index];
-            if (bundle.Kind == Layers.ReviewLayerKinds.Repo)
+            var include = path
+                ? bundle.Kind == Layers.ReviewLayerKinds.Path
+                : bundle.Kind is not (Layers.ReviewLayerKinds.Repo or Layers.ReviewLayerKinds.Path);
+            if (!include)
                 continue;
             var checks = new List<ReviewCheck>();
             foreach (var (relative, text) in bundle.CheckFiles)
@@ -289,7 +303,8 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
     internal static (IReadOnlyList<ReviewCheck> Checks, string Sources) Layer(IReadOnlyList<ReviewCheck> seeds, IReadOnlyList<ReviewCheck> external,
         IReadOnlyList<ReviewCheck> instance, IReadOnlyList<BundleCheckLayer> bundles, IReadOnlyList<ReviewCheck> repo, Layers.ReviewChecksPatch? repoPatch,
         List<string> problems, CheckPromptPatcher? checkPatches = null, List<Layers.ReviewLayerItemState>? items = null, Layers.ReviewLayerLock? repoLock = null,
-        Layers.ReviewGuardSet? guards = null, List<Layers.ReviewGuardDecision>? decisions = null, string? repoName = null)
+        Layers.ReviewGuardSet? guards = null, List<Layers.ReviewGuardDecision>? decisions = null, string? repoName = null,
+        IReadOnlyList<BundleCheckLayer>? pathLayers = null)
     {
         var byId = new Dictionary<string, ReviewCheck>(StringComparer.OrdinalIgnoreCase);
         foreach (var check in seeds.Concat(external).Concat(instance))
@@ -313,8 +328,19 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
             Track(repoPatch.Label, repoPatch, repoLock ?? Layers.ReviewLayerLock.Empty);
         repoPatch?.Apply(byId, problems, guards, repoIndex, decisions);
         if (checkPatches is not null)
-        {
             checkPatches.ApplyLayer(checkPatches.RepoLabel, byId);
+        foreach (var layer in pathLayers ?? [])
+        {
+            foreach (var check in layer.Checks)
+                Put(check, layer.Label, layer.Index);
+            if (layer.Patch is { } pathPatch)
+                Track(layer.Label, pathPatch, layer.Lock);
+            layer.Patch?.Apply(byId, problems, guards, layer.Index, decisions);
+            checkPatches?.ApplyLayer(layer.Label, byId);
+        }
+
+        if (checkPatches is not null)
+        {
             checkPatches.ApplyRemaining(byId);
             problems.AddRange(checkPatches.Entries().SelectMany(e => e.Conflicts()));
         }

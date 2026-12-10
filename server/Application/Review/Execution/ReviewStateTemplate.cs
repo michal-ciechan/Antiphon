@@ -73,7 +73,7 @@ internal static class ReviewStateTemplate
         var source = "instance";
         if (instance is not null)
             resolution.Add("instance", Layers.ReviewPromptAnchors.Parse(instance, "instance"));
-        foreach (var bundle in bundles.Where(b => b.Kind != Layers.ReviewLayerKinds.Repo))
+        foreach (var bundle in bundles.Where(b => Layers.ReviewLayerKinds.AboveRepo(b.Kind)))
         {
             if (bundle.TemplateFile(name) is { } copy)
             {
@@ -91,6 +91,17 @@ internal static class ReviewStateTemplate
         }
 
         resolution.ApplyLayer(bundles.FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo)?.Label);
+        foreach (var bundle in bundles.Where(b => b.Kind == Layers.ReviewLayerKinds.Path))
+        {
+            if (bundle.TemplateFile(name) is { } copy)
+            {
+                resolution.Replace(bundle.Label, Layers.ReviewPromptAnchors.Parse(copy, bundle.Label));
+                source = bundle.Label;
+            }
+
+            resolution.ApplyLayer(bundle.Label);
+        }
+
         resolution.ApplyRemaining();
         walk.RecordPrompt(resolution.Entry());
         foreach (var conflict in resolution.Entry().Conflicts())
