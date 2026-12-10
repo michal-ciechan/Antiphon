@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
@@ -27,12 +28,16 @@ public sealed class ReviewStateTemplateTests
         ];
 
         var rendered = await RenderChangedAsync(files);
+        var lines = JsonSerializer.Deserialize<string>(rendered["Untrusted data (JSON string): ".Length..])!;
 
-        rendered.ShouldContain("M src/Lease.cs csharp (+3 -1)");
-        rendered.ShouldContain("M Src/Lease.CS csharp (+1 -0)");
-        rendered.ShouldContain("A data.bin (+4 -0)\\n");
-        rendered.ShouldContain("D src/Gone.cs csharp (+0 -12)");
-        rendered.ShouldContain("R old/Widget.cs -> docs/Widget.md markdown (+2 -2)");
+        lines.ShouldContain("M src/Lease.cs csharp (+3 -1)");
+        lines.ShouldBe("""
+            M src/Lease.cs csharp (+3 -1)
+            M Src/Lease.CS csharp (+1 -0)
+            A data.bin (+4 -0)
+            D src/Gone.cs csharp (+0 -12)
+            R old/Widget.cs -> docs/Widget.md markdown (+2 -2)
+            """);
 
         ReviewIntake.FileLine(files[0]).ShouldBe("M src/Lease.cs (+3 -1)");
         var categorise = ReviewCategorisation.BuildState("Title", "body", "full", files, (string?)null, null);
