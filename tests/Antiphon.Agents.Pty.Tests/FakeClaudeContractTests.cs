@@ -902,6 +902,63 @@ public class FakeClaudeContractTests
         }
     }
 
+    // CARD-2402 S3 / V-17: ANTIPHON_FAKE_BYPASS_DIALOG=1 paints Claude 2.1.341's Bypass Permissions
+    // warning before the banner. Enter on No and Esc exit nonzero (the real CLI's No/cancel); the
+    // ladder keys move the highlight to Yes; only Enter on Yes reaches the ready banner. The ladder
+    // is the stand-in for the CLI keys; M-1 measured Down moving it on the real CLI.
+    [Test]
+    public async Task C2402_BypassDialog_reaches_ready_only_after_accept()
+    {
+        SkipIfUnavailable();
+
+        foreach (var (name, key) in new[] { ("Enter on No", "\r"), ("Esc", "\x1b") })
+        {
+            await using var refused = await LaunchBypassFakeAsync();
+            await refused.WriteAsync(key);
+            var code = await refused.Exited.WaitAsync(TimeSpan.FromSeconds(2));
+            code.ShouldNotBe(0, $"{name} must exit, not accept");
+            refused.SnapshotText().ShouldNotContain("Fake Claude ready", customMessage: name);
+        }
+
+        foreach (var key in new[] { "\x1b[B", "\x0e" })
+        {
+            await using var moved = await LaunchBypassFakeAsync();
+            await moved.WriteAsync(key);
+            (await moved.WaitForScreenAsync(
+                s => ClaudeBlockingPromptDetector.ReadBypassHighlight(s) == ClaudeTrustDialogHighlight.Yes,
+                TimeSpan.FromSeconds(5))).ShouldBeTrue($"{ClaudeTrustDialogKeys.Name(key)} moves the highlight: " + moved.SnapshotScreen());
+            await moved.KillAsync(TimeSpan.FromSeconds(2));
+        }
+
+        await using var runner = await LaunchBypassFakeAsync();
+        await runner.WriteAsync("j");
+        (await runner.WaitForScreenAsync(
+            s => ClaudeBlockingPromptDetector.ReadBypassHighlight(s) == ClaudeTrustDialogHighlight.Yes,
+            TimeSpan.FromSeconds(5))).ShouldBeTrue("j moves the highlight: " + runner.SnapshotScreen());
+        runner.SnapshotText().ShouldNotContain("Fake Claude ready", customMessage: "no banner before the accept");
+        await runner.WriteAsync("\r");
+        (await runner.WaitForOutputAsync(s => s.Contains("Fake Claude ready"), TimeSpan.FromSeconds(45)))
+            .ShouldBeTrue("Enter on Yes reaches the ready banner: " + runner.SnapshotScreen());
+        (await runner.WaitForScreenAsync(s => !ClaudeBlockingPromptDetector.IsBlocked(s), TimeSpan.FromSeconds(5)))
+            .ShouldBeTrue("the warning is gone after the accept: " + runner.SnapshotScreen());
+        runner.Exited.IsCompleted.ShouldBeFalse();
+        await runner.KillAsync(TimeSpan.FromSeconds(2));
+    }
+
+    /// <summary>Launch with the bypass warning armed; returns once the warning is on screen with No highlighted.</summary>
+    private static async Task<PtyAgentRunner> LaunchBypassFakeAsync()
+    {
+        var runner = new PtyAgentRunner("inbox");
+        await runner.StartAsync(FakeClaudeExe, Array.Empty<string>(), cols: 120, rows: 30,
+            env: new Dictionary<string, string> { ["ANTIPHON_FAKE_BYPASS_DIALOG"] = "1" });
+        var warning = await runner.WaitForScreenAsync(
+            s => ClaudeBlockingPromptDetector.Detect(s)?.Kind == ClaudeBlockingPromptKind.BypassPermissionsWarning
+                && ClaudeBlockingPromptDetector.ReadBypassHighlight(s) == ClaudeTrustDialogHighlight.No,
+            TimeSpan.FromSeconds(45));
+        warning.ShouldBeTrue("the bypass warning is visible before any accept write: " + runner.SnapshotScreen());
+        return runner;
+    }
+
     /// <summary>The env var, named once — the pty integration suite arms the same model.</summary>
     private const string SwallowEnterVar = "ANTIPHON_FAKE_SWALLOW_ENTER";
 

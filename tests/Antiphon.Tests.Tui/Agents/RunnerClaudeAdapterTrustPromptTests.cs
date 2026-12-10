@@ -219,7 +219,87 @@ public class RunnerClaudeAdapterTrustPromptTests
         client.Inputs.ShouldBeEmpty("a disabled probe writes nothing at all");
     }
 
-    private static RunnerClaudeAdapter NewAdapter(ISessionRunnerClient client, int probeTimeoutMs = 3000) => new(
+    // CARD-2402 S2/S4: the Bypass Permissions warning is answered only for a launch that asked for
+    // bypass: StartAsync's own args, or the runner sidecar's projection on attach.
+    private const string BypassFlag = "--dangerously-skip-permissions";
+
+    [Test]
+    public async Task C2402_Start_with_bypass_flag_accepts()
+    {
+        var client = new BypassRunnerClient();
+        await using (var adapter = NewAdapter(client, trustSettleMs: 200))
+        {
+            var spec = NewSpec() with { Args = [BypassFlag] };
+            await adapter.StartAsync(spec, CancellationToken.None);
+
+            var ready = await adapter.WaitForReadyAsync(CancellationToken.None);
+
+            ready.ShouldBeTrue(client.Evidence);
+            adapter.LaunchBlock.ShouldBeNull();
+            ClaudeBlockingPromptDetector.IsBlocked(adapter.SnapshotRenderedScreen())
+                .ShouldBeFalse("ready must mean the warning was accepted, not skipped\n" + client.Evidence);
+            client.Inputs.Take(2).ShouldBe(["j", "\r"], client.Evidence);
+            client.Enters.ShouldBe(1, client.Evidence);
+            client.Intents.Take(2).ShouldBe([ClaudeDialogInputIntent.StartupBypassAccept, ClaudeDialogInputIntent.StartupBypassAccept]);
+            client.Exited.ShouldBeFalse();
+        }
+
+        var stuck = new BypassRunnerClient { OnYes = true, ClearsOnEnter = false };
+        await using (var adapter = NewAdapter(stuck, trustSettleMs: 200))
+        {
+            await adapter.StartAsync(NewSpec() with { Args = [BypassFlag] }, CancellationToken.None);
+
+            (await adapter.WaitForReadyAsync(CancellationToken.None)).ShouldBeFalse(stuck.Evidence);
+            adapter.LaunchBlock.ShouldNotBeNull();
+            adapter.LaunchBlock!.Kind.ShouldBe(AgentLaunchBlockKind.BypassDialogNotCleared);
+            stuck.Enters.ShouldBe(2, stuck.Evidence);
+            stuck.Intents.ShouldAllBe(i => i == ClaudeDialogInputIntent.StartupBypassAccept);
+        }
+    }
+
+    [Test]
+    public async Task C2402_Attach_with_sidecar_flag_accepts()
+    {
+        var client = new BypassRunnerClient { PermissionBypassLaunch = true };
+        await using var adapter = NewAdapter(client, trustSettleMs: 200);
+        await adapter.AttachAsync(Guid.NewGuid(), CancellationToken.None);
+
+        (await adapter.WaitForReadyAsync(CancellationToken.None)).ShouldBeTrue(client.Evidence);
+        ClaudeBlockingPromptDetector.IsBlocked(adapter.SnapshotRenderedScreen())
+            .ShouldBeFalse("the sidecar says this launch asked for bypass\n" + client.Evidence);
+        client.Inputs.Take(2).ShouldBe(["j", "\r"], client.Evidence);
+        client.Intents.Take(2).ShouldBe([ClaudeDialogInputIntent.StartupBypassAccept, ClaudeDialogInputIntent.StartupBypassAccept]);
+    }
+
+    [Test]
+    public async Task C2402_Attach_without_flag_does_not_write()
+    {
+        foreach (var value in new bool?[] { null, false })
+        {
+            var client = new BypassRunnerClient { PermissionBypassLaunch = value };
+            await using var adapter = NewAdapter(client, trustSettleMs: 200);
+            await adapter.AttachAsync(Guid.NewGuid(), CancellationToken.None);
+
+            (await adapter.WaitForReadyAsync(CancellationToken.None))
+                .ShouldBeTrue($"PermissionBypassLaunch={value?.ToString() ?? "null"} keeps today's NotAnswerable pass-through");
+            client.Inputs.Count.ShouldBe(0, $"PermissionBypassLaunch={value?.ToString() ?? "null"}\n" + client.Evidence);
+            adapter.LaunchBlock.ShouldBeNull();
+        }
+    }
+
+    [Test]
+    public async Task C2402_LookAlike_on_bypass_launch_does_not_write()
+    {
+        var client = new BypassRunnerClient { Title = "WARNING: Claude Code running in restricted mode" };
+        await using var adapter = NewAdapter(client, trustSettleMs: 200);
+        await adapter.StartAsync(NewSpec() with { Args = [BypassFlag] }, CancellationToken.None);
+
+        (await adapter.WaitForReadyAsync(CancellationToken.None)).ShouldBeTrue(client.Evidence);
+        client.Inputs.Count.ShouldBe(0, client.Evidence);
+    }
+
+    private static RunnerClaudeAdapter NewAdapter(ISessionRunnerClient client, int probeTimeoutMs = 3000,
+        int? trustSettleMs = null) => new(
         client,
         Options.Create(new AgentRegistrySettings
         {
@@ -232,6 +312,7 @@ public class RunnerClaudeAdapterTrustPromptTests
             ClaudeInputProbePollIntervalMs = 25,
             ClaudeInputProbeRetypeIntervalMs = 1000,
             ClaudeInputProbeClearTimeoutMs = 500,
+            ClaudeTrustPromptSettleMs = trustSettleMs ?? new AgentRegistrySettings().ClaudeTrustPromptSettleMs,
         }),
         Options.Create(new SupervisionSettings()));
 
@@ -396,6 +477,105 @@ public class RunnerClaudeAdapterTrustPromptTests
 
                  Enter to confirm · Esc to cancel
                 """;
+        }
+
+        public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct) =>
+            Task.FromResult(new SessionRunnerTranscriptDto(sessionId, [], 0));
+
+        public Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct) => Task.CompletedTask;
+
+        public Task ResizeAsync(Guid sessionId, int cols, int rows, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<SessionRunnerSessionDto> KillAsync(Guid sessionId, CancellationToken ct) =>
+            Task.FromResult(new SessionRunnerSessionDto(
+                sessionId, null, DateTime.UtcNow, "Exited", 0, AgentExitReason.KilledByRequest, _sequence));
+
+        public async IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            await Task.CompletedTask;
+            yield break;
+        }
+    }
+
+    /// <summary>
+    /// CARD-2402: Claude 2.1.341's Bypass Permissions warning behind a scripted runner. The highlight
+    /// starts on No (marker ❯, as M-1 rendered it); <see cref="MovesOn"/> moves it to Yes; Enter on
+    /// Yes clears to a composer that echoes and honours Ctrl+U; Enter on No records <see cref="Exited"/>.
+    /// Every conditional write records its intent.
+    /// </summary>
+    private sealed class BypassRunnerClient : ISessionRunnerClient
+    {
+        private readonly ScriptedClaudeInputGuard _guard = new();
+        private readonly DateTime _startedAt = DateTime.UtcNow;
+        private bool _dialog = true;
+        private string _composer = string.Empty;
+        private long _sequence;
+
+        public string Title { get; init; } = "WARNING: Claude Code running in Bypass Permissions mode";
+        public bool OnYes { get; set; }
+        public string? MovesOn { get; init; } = "j";
+        public bool ClearsOnEnter { get; init; } = true;
+        public bool? PermissionBypassLaunch { get; init; }
+        public bool Exited { get; private set; }
+        public List<string> Inputs { get; } = [];
+        public List<ClaudeDialogInputIntent> Intents { get; } = [];
+        public int Enters => Inputs.Count(i => i == "\r");
+        public string Evidence => "inputs=[" + string.Join(",", Inputs.Select(i => ClaudeTrustDialogKeys.Name(i) == "key" ? i : ClaudeTrustDialogKeys.Name(i)))
+            + "] intents=[" + string.Join(",", Intents) + "]\n" + Screen;
+
+        public string Screen => _dialog ? Dialog() : ScriptedClaudeInputGuard.Composer(_composer);
+
+        private string Dialog() =>
+            new string('─', 120) + "\n"
+            + $"  {Title}\n\n"
+            + "  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous\n"
+            + "  commands.\n\n"
+            + "  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.\n\n"
+            + "  https://code.claude.com/docs/en/security\n\n"
+            + (OnYes ? "    No, exit\n  ❯ Yes, I accept\n" : "  ❯ No, exit\n    Yes, I accept\n")
+            + "\n  enter to confirm · esc to cancel";
+
+        public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct)
+        { _guard.Bind(spec.AcceptedStartedAt); return GetAsync(sessionId, ct); }
+
+        public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<SessionRunnerSessionDto>>([]);
+
+        public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct) =>
+            Task.FromResult(new SessionRunnerSessionDto(
+                sessionId, 4321, _startedAt, "Running", null, AgentExitReason.Unknown, _sequence,
+                AcceptedStartedAt: _guard.AcceptedStartedAt, PermissionBypassLaunch: PermissionBypassLaunch));
+
+        public Task<SessionRunnerBufferDto> GetBufferAsync(Guid sessionId, CancellationToken ct) =>
+            Task.FromResult(new SessionRunnerBufferDto(sessionId, "", _sequence));
+
+        public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct) =>
+            Task.FromResult(new SessionRunnerSnapshotDto(sessionId, Screen, Screen, _sequence, _startedAt,
+                _guard.AcceptedStartedAt, _guard.Observe(sessionId, _sequence, Screen)));
+
+        public Task<RunnerConditionalInputResult> SendConditionalInputAsync(Guid sessionId,
+            RunnerConditionalInputRequest request, CancellationToken ct)
+        {
+            Intents.Add(request.DialogIntent);
+            return _guard.WriteAsync(sessionId, request, _sequence, Screen,
+                (input, token) => SendInputAsync(sessionId, input, token), ct);
+        }
+
+        public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct)
+        {
+            Inputs.Add(input);
+            _sequence++;
+            if (_dialog)
+            {
+                if (input == MovesOn && !OnYes) OnYes = true;
+                else if (input == "\r" && !OnYes) Exited = true;
+                else if (input == "\r" && ClearsOnEnter) _dialog = false;
+                return Task.CompletedTask;
+            }
+            if (input == ComposerInputProbe.KillLine) _composer = string.Empty;
+            else _composer += input;
+            return Task.CompletedTask;
         }
 
         public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct) =>

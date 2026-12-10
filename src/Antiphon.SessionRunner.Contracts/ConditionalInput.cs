@@ -30,7 +30,8 @@ public sealed record RunnerConditionalInputRequest(
     RunnerTaskLaunch? TaskLaunch = null);
 
 // Finite internal maintenance actions; none can carry arbitrary task text into a dialog.
-public enum ClaudeDialogInputIntent { None, StartupTrust, StartupEffortKeep, StartupEffortSwitch, UnsafeDeleteNo, RemoteControlDismiss }
+// CARD-2402: StartupBypassAccept is appended; an older runner's default arm refuses it.
+public enum ClaudeDialogInputIntent { None, StartupTrust, StartupEffortKeep, StartupEffortSwitch, UnsafeDeleteNo, RemoteControlDismiss, StartupBypassAccept }
 
 public sealed record RunnerConditionalInputResult(
     Guid SessionId,

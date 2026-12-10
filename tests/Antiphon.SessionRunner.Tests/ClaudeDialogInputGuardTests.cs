@@ -329,6 +329,56 @@ public class ClaudeDialogInputGuardTests
         }
     }
 
+    // CARD-2402 D-6 / V-18: StartupBypassAccept writes only the measured accept keys, only on the
+    // exact bypass warning. Down is the key M-1 measured moving the highlight on Claude 2.1.341.
+    [Test]
+    public async Task C2402_StartupBypassAccept_allows_only_the_measured_keys()
+    {
+        await using var f = new Fixture();
+        async Task<string> SendBypassAsync(string input)
+        {
+            var request = await f.RequestAsync(input);
+            return (await f.Runtime.SendConditionalInputAsync(f.Id,
+                request with { DialogIntent = ClaudeDialogInputIntent.StartupBypassAccept }, CancellationToken.None)).Outcome;
+        }
+
+        f.Session.RenderDialogScreenForTest(BypassScreen(onYes: false));
+        (await SendBypassAsync("\r")).ShouldBe(ConditionalInputOutcomes.ModalBlocked, "Enter on No exits the CLI");
+        f.Child.Inputs.ShouldBeEmpty();
+
+        (await SendBypassAsync("\x1b[B")).ShouldBe(ConditionalInputOutcomes.Written, "a ladder key on No moves the highlight");
+        f.Child.Inputs.ShouldBe(["\x1b[B"]);
+
+        f.Session.RenderDialogScreenForTest(BypassScreen(onYes: true));
+        (await SendBypassAsync("\r")).ShouldBe(ConditionalInputOutcomes.Written, "Enter on Yes accepts");
+        f.Child.Inputs.ShouldBe(["\x1b[B", "\r"]);
+
+        f.Session.RenderDialogScreenForTest(BypassScreen(onYes: false));
+        (await SendBypassAsync("y")).ShouldBe(ConditionalInputOutcomes.ModalBlocked, "y is not on the candidate list");
+
+        f.Session.RenderDialogScreenForTest(BypassScreen(onYes: false).Replace("❯ No, exit", "  No, exit"));
+        (await SendBypassAsync("\r")).ShouldBe(ConditionalInputOutcomes.ModalBlocked, "no marker is Unknown, never Yes");
+
+        f.Session.RenderDialogScreenForTest(TrustListScreen(onYes: true));
+        (await SendBypassAsync("\r")).ShouldBe(ConditionalInputOutcomes.ModalBlocked, "the bypass intent never answers trust");
+        f.Session.RenderDialogScreenForTest(TrustListScreen(onYes: false));
+        (await SendBypassAsync("j")).ShouldBe(ConditionalInputOutcomes.ModalBlocked, "the bypass intent never answers trust");
+        f.Child.Inputs.ShouldBe(["\x1b[B", "\r"], "every refused arrangement leaves zero bytes");
+    }
+
+    private static string BypassScreen(bool onYes) =>
+        new string('─', 100) + "\n"
+        + "  WARNING: Claude Code running in Bypass Permissions mode\n\n"
+        + "  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.\n\n"
+        + "  https://code.claude.com/docs/en/security\n\n"
+        + (onYes ? "    No, exit\n  ❯ Yes, I accept\n" : "  ❯ No, exit\n    Yes, I accept\n")
+        + "\n  enter to confirm · esc to cancel";
+
+    private static string TrustListScreen(bool onYes) =>
+        "Quick safety check: Is this a project you created or one you trust?\n"
+        + (onYes ? "  No, exit\n❯ Yes, I trust this folder\n" : "❯ No, exit\n  Yes, I trust this folder\n")
+        + "Enter to confirm · Esc to cancel";
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "c680-" + Guid.NewGuid().ToString("N"));

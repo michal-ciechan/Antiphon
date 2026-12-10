@@ -37,6 +37,15 @@ public sealed record TranscriptSidecar
     /// <summary>True when the launch was <c>--resume</c>/<c>--continue</c>: rule C3 is waived (copied history predates it).</summary>
     public bool ResumeLaunch { get; init; }
 
+    /// <summary>
+    /// CARD-2402 D-7: the Claude launch's own argv carried <c>--dangerously-skip-permissions</c>.
+    /// An older sidecar omits it and reads false, so an attach never answers the bypass dialog for it.
+    /// </summary>
+    public bool PermissionBypassLaunch { get; init; }
+
+    /// <summary>The exact bypass flag token (split on <c>=</c>); a longer token that contains it does not match.</summary>
+    public static bool IsPermissionBypassLaunch(IReadOnlyList<string> args) => false;
+
     /// <summary>The bound transcript, or null while the session has not produced one yet.</summary>
     public string? TranscriptPath { get; init; }
 

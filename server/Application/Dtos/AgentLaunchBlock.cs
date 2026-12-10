@@ -14,4 +14,7 @@ public enum AgentLaunchBlockKind
     ProviderSignInRequired = 1,
     TrustDialogNotCleared = 2,
     EffortDialogNotCleared = 3,
+
+    /// <summary>CARD-2402: a bypass launch's "Bypass Permissions mode" warning was not accepted.</summary>
+    BypassDialogNotCleared = 4,
 }

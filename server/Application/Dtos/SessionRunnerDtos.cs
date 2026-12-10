@@ -39,7 +39,9 @@ public sealed record SessionRunnerSessionDto(
     global::Antiphon.SessionRunner.Contracts.VerificationExecutionBinding? VerificationBinding = null,
     int? ExitSignal = null,
     ProcessStopIntentDto? ExitStopIntent = null,
-    IReadOnlyList<RunnerTaskConversation>? TaskConversations = null);
+    IReadOnlyList<RunnerTaskConversation>? TaskConversations = null,
+    // CARD-2402 D-7: runner sidecar launch fact. Null (older runner) and false never answer.
+    bool? PermissionBypassLaunch = null);
 
 public sealed record SessionRunnerBufferDto(
     Guid SessionId,
