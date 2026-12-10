@@ -397,16 +397,24 @@ probe timeout 10, four workers and page size 128. T28/T29 in
 T18/T19 bind configured monotonic evidence age, independently of UTC changes;
 T20 protects that age from keepalives, cache reads, queue attempts and another
 session's transcript activity. A successful checked Working observation refreshes
-the age; Unknown retains debt and retries no faster than the poll (T24).
+the age. Unknown retains debt. The first Unknown retries at the poll (T24).
+Each further consecutive Unknown doubles that wait, at most three times, and
+the wait never exceeds the interval. With the defaults that is 15, 30, 60,
+then 120 seconds. Checked Working and recovered idle clear the streak. A new
+directory entry, including a generation change, starts at streak 0.
 
-CARD-1969 reads each probe observation as one snapshot: a stamp of the session
-row count, maximum sequence, first row id and top row id, plus the newest 64
-full rows (`rt.recovery.observe`). The frontier is the newest activity row in
-that tail. When those 64 rows hold no activity and the session is longer, the
-probe reads the whole session, as before. An in-place update, or a replacement
-at the same sequence, below that tail is not observed; no production writer
-does either. The probe does not treat a `UserPrompt` as present or absent below
-the tail. Transcript-confirmed `UserPrompt` evidence remains the delivery verdict.
+CARD-1969 reads each probe observation as one snapshot: a stamp of the maximum
+sequence, first row id, top row id, and whether the session is longer than the
+64-row tail, plus those newest 64 full rows (`rt.recovery.observe`). The
+frontier is the newest activity row inside a 512-row window. When the tail has
+no activity and the session is longer, the probe walks older rows in keyset
+pages of 64, selecting id, sequence, kind, timestamp, and the first 80
+characters of text (`rt.recovery.frontier`), and stops at the first activity
+row or at 512 rows including the tail. It does not read the whole session. An
+in-place update or a replacement at the same sequence inside that tail is
+observed. A delete below the tail is not. The probe does not treat a
+`UserPrompt` as present or absent below the tail. Transcript-confirmed
+`UserPrompt` evidence remains the delivery verdict.
 
 The independent hosted driver reconstructs cold local Running Working sessions
 from durable rows (T26/T30). Discovery and reconciliation each read one bounded

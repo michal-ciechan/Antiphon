@@ -33,6 +33,7 @@ public sealed class StaleWorkingTranscriptRecovery(
         public DateTime Generation { get; } = generation;
         public long DiscoveredAt { get; } = discoveredAt;
         public long? LastSuccess, LastAttempt;
+        public int UnknownStreak;
         public LinkedListNode<Entry>? Pending;
     }
     private sealed class Operation(Entry entry, long started)
@@ -154,6 +155,15 @@ public sealed class StaleWorkingTranscriptRecovery(
     private double Age(Entry entry) => clock.GetElapsedTime(entry.LastSuccess ?? entry.DiscoveredAt).TotalSeconds;
     private bool Due(Entry entry) => entry.LastSuccess is null || Age(entry) >= _settings.IntervalSeconds;
 
+    // First Unknown waits one poll. Each further consecutive Unknown doubles that wait, at most three times,
+    // and the wait never exceeds the interval. A non-Unknown outcome clears the streak.
+    private double RetryWaitSeconds(Entry entry)
+    {
+        var steps = entry.UnknownStreak <= 1 ? 0 : Math.Min(entry.UnknownStreak - 1, 3);
+        var wait = steps == 0 ? _settings.PollSeconds : (long)_settings.PollSeconds << steps;
+        return wait > _settings.IntervalSeconds ? _settings.IntervalSeconds : wait;
+    }
+
     private void Admit(CancellationToken ct)
     {
         // Workers refill once per Tick, not on probe completion. T62 binds the host
@@ -162,7 +172,7 @@ public sealed class StaleWorkingTranscriptRecovery(
         foreach (var entry in _directory.Values)
         {
             if (!Due(entry) || entry.Pending is not null || _owned.TryGetValue(entry.SessionId, out var owned) && ReferenceEquals(owned.Entry, entry)) continue;
-            if (entry.LastAttempt is long attempt && clock.GetElapsedTime(attempt).TotalSeconds < _settings.PollSeconds) continue;
+            if (entry.LastAttempt is long attempt && clock.GetElapsedTime(attempt).TotalSeconds < RetryWaitSeconds(entry)) continue;
             entry.Pending = _pending.AddLast(entry);
         }
         var remaining = _pending.Count;
@@ -208,7 +218,13 @@ public sealed class StaleWorkingTranscriptRecovery(
             lock (_gate)
             {
                 var current = _directory.TryGetValue(entry.SessionId, out var tracked) && ReferenceEquals(tracked, entry);
-                if (current && result.Outcome != TranscriptRecoveryOutcome.Unknown) entry.LastSuccess = clock.GetTimestamp();
+                if (current && result.Outcome != TranscriptRecoveryOutcome.Unknown)
+                {
+                    entry.LastSuccess = clock.GetTimestamp();
+                    entry.UnknownStreak = 0;
+                }
+                else if (current)
+                    entry.UnknownStreak++;
                 // Reconciliation may observe the committed idle verdict and remove
                 // this entry before the checked probe returns. Directory membership
                 // controls future scheduling, never this operation's owned wakeup.
