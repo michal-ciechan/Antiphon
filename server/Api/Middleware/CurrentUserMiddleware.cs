@@ -1,11 +1,18 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Settings;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Serilog.Context;
 
 namespace Antiphon.Server.Api.Middleware;
 
 /// <summary>
-/// Resolves ICurrentUser to the hardcoded default admin user and extracts client IP
-/// from HttpContext.Connection.RemoteIpAddress. Logs the IP on every request (NFR11).
+/// Resolves ICurrentUser for the request and extracts client IP from
+/// HttpContext.Connection.RemoteIpAddress. Logs the IP on every request (NFR11).
+/// UserId stays the seeded admin. UserName is that admin unless a trusted-proxy
+/// header maps to a login of at most <see cref="MaxRecordedProxyNameLength"/> characters.
+/// The header grants no rights.
 /// </summary>
 public class CurrentUserMiddleware
 {
@@ -18,6 +25,12 @@ public class CurrentUserMiddleware
     /// </summary>
     public static readonly Guid DefaultAdminId = new("a0000000-0000-0000-0000-000000000001");
     public const string DefaultAdminUserName = "admin";
+
+    /// <summary>
+    /// Longest mapped proxy login stored on <see cref="ICurrentUser.UserName"/>.
+    /// Abandon refuses an actor longer than 200 characters, and the operator-token suffix is 17.
+    /// </summary>
+    public const int MaxRecordedProxyNameLength = 183;
 
     public CurrentUserMiddleware(RequestDelegate next, ILogger<CurrentUserMiddleware> logger)
     {
@@ -32,7 +45,21 @@ public class CurrentUserMiddleware
         _logger.LogInformation("Request from {ClientIp}: {Method} {Path}",
             ipAddress, context.Request.Method, context.Request.Path);
 
-        var currentUser = new DefaultCurrentUser(DefaultAdminId, DefaultAdminUserName, ipAddress);
+        var userName = DefaultAdminUserName;
+        var services = context.RequestServices;
+        if (services is not null && services.GetService<IOptions<ReviewSettings>>() is { } reviewOptions)
+        {
+            var settings = reviewOptions.Value;
+            var headerName = string.IsNullOrWhiteSpace(settings.ViewerHeaderName)
+                ? ReviewViewer.HeaderName
+                : settings.ViewerHeaderName.Trim();
+            string? header = context.Request.Headers.TryGetValue(headerName, out var value) ? value.ToString() : null;
+            var login = ReviewViewer.HeaderViewerLogin(settings, header, services.GetService<ReviewIdentityMapper>());
+            if (!string.IsNullOrEmpty(login) && login.Length <= MaxRecordedProxyNameLength)
+                userName = login;
+        }
+
+        var currentUser = new DefaultCurrentUser(DefaultAdminId, userName, ipAddress);
 
         // Register the resolved user into the DI scope so services can inject ICurrentUser
         context.Items["CurrentUser"] = currentUser;

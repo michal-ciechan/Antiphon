@@ -12,8 +12,9 @@ and is named here.
 ## 0. Authentication
 
 In the default `Review:Auth:Mode=None`, the review sign-in gate lets requests through and
-`CurrentUserMiddleware` resolves the application user to the seeded admin
-(`a0000000-0000-0000-0000-000000000001`, `admin`). In `GitHub` mode, the
+`CurrentUserMiddleware` resolves `UserId` to the seeded admin
+`a0000000-0000-0000-0000-000000000001`. `UserName` is `admin` unless this trusted-proxy
+header path stamps the mapped login. In `GitHub` mode, the
 `antiphon.review.session` cookie is required for `/api` and `/hubs` requests.
 `/api/review-auth/*` and `/api/version` remain open. A request without a valid session returns
 401 `{ error: "sign_in_required", title, signInUrl }` with `signInUrl` set to

@@ -38,6 +38,21 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
 
     public const string DisplayNameClaim = "antiphon:display-name";
 
+    /// <summary>
+    /// The mapped login a trusted-proxy header names, or null when the header is off, GitHub sign-in is on,
+    /// the header is missing or blank, or mapping yields an empty login. <see cref="Resolve"/> uses this for the
+    /// header branch and still maps that same raw header itself. A null mapper keeps the trimmed header.
+    /// </summary>
+    public static string? HeaderViewerLogin(ReviewSettings settings, string? header, ReviewIdentityMapper? mapper = null)
+    {
+        if (!settings.AllowViewerHeader || settings.Auth.IsGitHub || string.IsNullOrWhiteSpace(header))
+            return null;
+
+        var trimmed = header.Trim();
+        var login = mapper is null ? trimmed : mapper.Map(trimmed).Login;
+        return string.IsNullOrEmpty(login) ? null : login;
+    }
+
     public static ReviewViewer Resolve(ReviewSettings settings, string? header, string fallbackLogin, ClaimsPrincipal? user = null,
         ReviewIdentityMapper? mapper = null, string? displayNameHeader = null, string? emailHeader = null)
     {
@@ -57,8 +72,10 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
             && !string.IsNullOrWhiteSpace(identity.Name))
             return FromPrincipal(settings, user, identity.Name!) with { LoginSource = "code-host sign-in" };
 
-        var name = settings.AllowViewerHeader && !settings.Auth.IsGitHub && !string.IsNullOrWhiteSpace(header)
-            ? header.Trim()
+        // The helper decides the header branch. Resolve still maps this raw header itself.
+        var headerLogin = HeaderViewerLogin(settings, header, mapper);
+        var name = headerLogin is not null
+            ? header!.Trim()
             : !string.IsNullOrWhiteSpace(settings.DefaultViewerLogin) ? settings.DefaultViewerLogin.Trim() : fallbackLogin;
         // GitHub #97: an identity-provider name becomes the code-host login that runs, owners and gates use.
         var mapped = mapper?.Map(name) ?? new ReviewMappedLogin(name, "identity");
@@ -66,7 +83,7 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
         if (!settings.Viewers.TryGetValue(login, out var known))
             settings.Viewers.TryGetValue(name, out known);
         // GitHub #96: a trusted proxy's display-name and e-mail headers count only for a header-named viewer.
-        var fromHeader = settings.AllowViewerHeader && !settings.Auth.IsGitHub && !string.IsNullOrWhiteSpace(header);
+        var fromHeader = headerLogin is not null;
         var displayName = known?.DisplayName ?? (fromHeader && !string.IsNullOrWhiteSpace(displayNameHeader) ? displayNameHeader.Trim() : null);
         return new ReviewViewer(login, displayName, known?.Teams ?? [])
         {
