@@ -593,7 +593,8 @@ internal static class AntiphonComposition
             sp.GetService<IRunnerEligibilityObserver>(),
             sp.GetRequiredService<DesktopRunnerHostPollClient>(),
             sp.GetRequiredService<IAgentKindIntegrations>(),
-            desktopRunnerOff: desktopRunnerOff));
+            desktopRunnerOff: desktopRunnerOff,
+            hostStats: sp.GetRequiredService<HostStatsCache>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
         builder.Services.AddSingleton<ISessionRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
         builder.Services.AddSingleton<IPhoneHomeRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());

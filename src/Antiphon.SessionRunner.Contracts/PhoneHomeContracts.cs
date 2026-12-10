@@ -183,7 +183,9 @@ public sealed record PhoneHomeSetCapacityResponse(int Capacity, bool Persisted, 
 public sealed record PhoneHomeCapacityHeartbeat(int Capacity, RunnerCodexCliVersionDto? CodexCli = null,
     PhoneHomeProducerPressure? EventPressure = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    RunnerRepositoryMaintenanceStatus? RepositoryMaintenance = null);
+    RunnerRepositoryMaintenanceStatus? RepositoryMaintenance = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    RunnerHostStatsDto? HostStats = null);
 
 public sealed record PhoneHomeProducerPressure(bool WaitingForCredit, int PendingEvents, int PendingBytes);
 
