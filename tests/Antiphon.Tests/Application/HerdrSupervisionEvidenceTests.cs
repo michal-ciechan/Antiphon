@@ -39,8 +39,8 @@ public class HerdrSupervisionFailureEvidenceTests
             : new ConflictException("same prose for every code", code)).ShouldBe(expected);
 
     [Test]
-    public void Domain_enum_has_exactly_four_members_in_declared_order() =>
-        Enum.GetNames<HerdrSupervisionFailureKind>().ShouldBe(["NonQualifying", "PaneClosed", "ChildGone", "DetectTimeout"]);
+    public void Domain_enum_members_match_the_declared_contract() =>
+        Enum.GetNames<HerdrSupervisionFailureKind>().ShouldBe(["NonQualifying", "PaneClosed", "ChildGone", "DetectTimeout", "ServerUnreachable"]);
 
     [Test]
     public void HerdrFailureLimit_defaults_to_three() => new SupervisionSettings().HerdrFailureLimit.ShouldBe(3);
