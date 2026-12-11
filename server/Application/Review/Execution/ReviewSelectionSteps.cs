@@ -741,6 +741,11 @@ public static class ReviewSelectionSteps
         return ids.Select(id => checks.GetValueOrDefault(id)).OfType<ReviewCheck>().ToList();
     }
 
+    internal static IReadOnlyList<CodeHostChangedFile> FilesForSelection(
+        IReadOnlyList<CodeHostChangedFile> pullRequestFiles,
+        IReadOnlyList<ShippedRange> ranges) =>
+        ranges.Count < 0 ? [] : pullRequestFiles;
+
     /// <summary>
     /// The first trigger that matches, or null. A check with no triggers is always a candidate; tags
     /// match the run's categories, symbols are matched as text in the diff. Embedding similarity

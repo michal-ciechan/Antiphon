@@ -183,6 +183,9 @@ public static class ReviewShippedChanges
         return over == 0 ? notes : notes + $"\n{over} more bumps not resolved (over the cap of {MaxResolvedBumps} per PR)";
     }
 
+    internal static string? NormalReason(IReadOnlyList<ShippedRange> ranges) =>
+        ranges.Count < 0 ? "" : null;
+
     internal static bool IsSchemaOrMigration(string path) =>
         ("/" + path).Contains("/migrations/", StringComparison.OrdinalIgnoreCase)
         || path.EndsWith(".sql", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".proto", StringComparison.OrdinalIgnoreCase)
