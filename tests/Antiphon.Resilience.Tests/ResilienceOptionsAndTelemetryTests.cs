@@ -104,9 +104,14 @@ public class ResilienceOptionsAndTelemetryTests
     [Test]
     public async Task Host_registers_the_resilience_meter()
     {
-        // The host's metric registration moved with the DI split (P0-I) into the composition entry points.
-        var program = await File.ReadAllTextAsync(Path.Combine(RepoRoot, "server", "Composition", "AntiphonComposition.cs"));
-        program.ShouldContain(".WithMetrics(metrics => metrics.AddAntiphonResilienceMetrics())");
+        // Host registration is AddAntiphonOpenTelemetry. The resilience meter is inside that method's .WithMetrics block.
+        var composition = await File.ReadAllTextAsync(Path.Combine(RepoRoot, "server", "Composition", "AntiphonComposition.cs"));
+        composition.ShouldContain("builder.AddAntiphonOpenTelemetry();");
+        var observability = await File.ReadAllTextAsync(Path.Combine(RepoRoot, "server", "Composition", "ObservabilityComposition.cs"));
+        var metrics = observability.IndexOf(".WithMetrics(", StringComparison.Ordinal);
+        var resilience = observability.IndexOf(".AddAntiphonResilienceMetrics()", StringComparison.Ordinal);
+        metrics.ShouldBeGreaterThanOrEqualTo(0);
+        resilience.ShouldBeGreaterThan(metrics);
     }
 
     [Test]
