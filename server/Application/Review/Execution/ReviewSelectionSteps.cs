@@ -119,11 +119,12 @@ public static class ReviewSelectionSteps
         var set = await walk.ChecksAsync(ct);
         var scope = await walk.ScopeAsync(ct);
         var diff = await walk.DiffAsync(scope, ct) ?? "";
+        var selectionFiles = FilesForSelection(scope.Files, await walk.TemplateBumpRangesAsync(ct));
         var policy = walk.Policy;
         var bar = ReviewRoundsPolicy.BarFor(policy, walk.Run.Round);
         var minimum = ReviewRoundsPolicy.MinSeverity(bar);
         var tags = walk.Run.Categories.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var languages = scope.Files.Select(f => Languages.GetValueOrDefault(Path.GetExtension(f.Path))).OfType<string>()
+        var languages = selectionFiles.Select(f => Languages.GetValueOrDefault(Path.GetExtension(f.Path))).OfType<string>()
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var records = new List<CheckSelection>();
@@ -148,7 +149,7 @@ public static class ReviewSelectionSteps
                 continue;
             }
 
-            if (Trigger(check, scope.Files, languages, tags, diff) is not { } why)
+            if (Trigger(check, selectionFiles, languages, tags, diff) is not { } why)
             {
                 records.Add(Record(check, null, false, "no trigger matched"));
                 continue;
@@ -712,19 +713,9 @@ public static class ReviewSelectionSteps
         }
     }
 
-    /// <summary>GitHub #95: the repo's ShippedSources bumps in the whole PR, resolved to their source ranges; none when not configured.</summary>
-    private static async Task<IReadOnlyList<ShippedRange>> ShippedRangesAsync(ReviewWalk walk, CancellationToken ct)
-    {
-        var sources = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.ShippedSources;
-        if (sources is not { Count: > 0 } || !walk.Host.Capabilities.CanReadFiles)
-            return [];
-        var range = walk.WholeRange;
-        var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, range, ct);
-        var bumps = await ReviewShippedChanges.DetectAsync(walk.Host, walk.Binding.Target, range, files, sources, ct);
-        return bumps.Count == 0
-            ? []
-            : await ReviewShippedChanges.ResolveAsync(walk.Services.GetRequiredService<CodeHostRouter>(), walk.Run.Subject.Host, bumps, ct);
-    }
+    /// <summary>GitHub #95: the walk's cached shipped ranges. The first caller resolves them; later callers reuse that list.</summary>
+    private static Task<IReadOnlyList<ShippedRange>> ShippedRangesAsync(ReviewWalk walk, CancellationToken ct) =>
+        walk.TemplateBumpRangesAsync(ct);
 
     /// <summary>CARD-2280: <c>kind: regex</c> is evaluated in code. Select does not ask a model whether it applies.</summary>
     internal static bool EvaluatedInCode(ReviewCheck check) =>
@@ -741,10 +732,35 @@ public static class ReviewSelectionSteps
         return ids.Select(id => checks.GetValueOrDefault(id)).OfType<ReviewCheck>().ToList();
     }
 
+    /// <summary>
+    /// Pull-request files, then every file of a resolved comparison. A path already present keeps the pull-request object.
+    /// A failed compare, a missing comparison, and a bump past the cap contribute no paths.
+    /// </summary>
     internal static IReadOnlyList<CodeHostChangedFile> FilesForSelection(
         IReadOnlyList<CodeHostChangedFile> pullRequestFiles,
-        IReadOnlyList<ShippedRange> ranges) =>
-        ranges.Count < 0 ? [] : pullRequestFiles;
+        IReadOnlyList<ShippedRange> ranges)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var files = new List<CodeHostChangedFile>(pullRequestFiles.Count);
+        foreach (var file in pullRequestFiles)
+        {
+            if (seen.Add(file.Path))
+                files.Add(file);
+        }
+
+        foreach (var range in ranges)
+        {
+            if (range.OverCap || range.Failure is not null || range.Comparison is null)
+                continue;
+            foreach (var file in range.Comparison.Files)
+            {
+                if (seen.Add(file.Path))
+                    files.Add(file);
+            }
+        }
+
+        return files;
+    }
 
     /// <summary>
     /// The first trigger that matches, or null. A check with no triggers is always a candidate; tags

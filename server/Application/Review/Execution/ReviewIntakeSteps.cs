@@ -237,6 +237,11 @@ public static class ReviewIntakeSteps
         if (!verdict.Simple)
             return Normal($"Not a simple change: {verdict.Broken}", verdict);
 
+        // GitHub #95: a resolved migration or schema path is not a simple change. An unresolved range is not this gate.
+        var shipped = ReviewShippedChanges.NormalReason(await walk.TemplateBumpRangesAsync(ct));
+        if (shipped is not null)
+            return Normal(shipped, verdict with { Simple = false, Broken = "shipped range" });
+
         var ids = string.Join(", ", verdict.RuleIds);
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Success, $"Simple change ({ids}): no model review", ct);
         return NodeResult.Ok("simple", $"simple-change: {ids} ({verdict.Files.Count} files; policy: {source})",

@@ -658,7 +658,7 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
         if (sources is not { Count: > 0 } || !Host.Capabilities.CanReadFiles)
             return _templateBumps = [];
         return _templateBumps = await ReviewShippedChanges.DetectAsync(Host, Binding.Target,
-            WholeRange, await WholeFilesAsync(ct), sources, ct);
+            WholeRange, await Host.ListChangedFilesAsync(Binding.Target, WholeRange, ct), sources, ct);
     }
 
     internal async Task<IReadOnlyList<ShippedRange>> TemplateBumpRangesAsync(CancellationToken ct)

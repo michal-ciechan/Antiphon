@@ -2467,11 +2467,12 @@ The packs step's summary says `reviewed bump 1.2.100 -> 1.2.150 = owner/orders v
 (12 commits, 40 files)`. When the refs can't be found, it says `source range not resolved`. At most
 five bumps per PR are resolved (each costs two code-host calls and adds its files and diff to every
 pack); the rest are listed by name under "Not resolved: over the cap", and the summary counts them.
-A change that keeps the value's text (only its quoting or tag) is not a bump. A PR the simple-change
-rules accept skips the packs step, so it gets no shipped-changes review: keep `ShippedSources` keys
-out of simple-change rules when the shipped code should be reviewed. Not built
-yet: resolvers from OCI image labels or a CI build lookup, a separate check catalogue selection for
-the range, and deployment-specific checks.
+A change that keeps the value's text (only its quoting or tag) is not a bump. A resolved migration
+or schema path takes the normal review, and that range's paths enter check selection. An unresolved
+range does not: a missing compare and a bump past the cap add no paths and leave a matching
+simple-change rule simple. The packs summary line is unchanged. Not built yet: resolvers from OCI
+image labels or a CI build lookup, a release-notes link, non-YAML bump detection, the commit list
+in the pack, and deployment-specific checks.
 
 ### Dependency graph (GitHub #222)
 
