@@ -212,7 +212,7 @@ public partial class ReviewEndToEndApiTests
                 var pending = await OverlayPinsAsync(pendingDb);
                 pending.Count.ShouldBe(1);
                 pending[0].Action.ShouldBe("Pending");
-                pending[0].MergeMethod.ShouldBeOneOf(null, "agent");
+                pending[0].MergeMethod.ShouldBeOneOf([null, "agent"], "pending merge method is null or agent");
                 (await OutboxCountAsync(pendingDb)).ShouldBe(0);
 
                 using var invalid = await client.PostAsJsonAsync("/api/review-workflow-overlay/remerge/accept",
