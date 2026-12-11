@@ -566,7 +566,23 @@ public sealed class NightlyNativeOwnershipTests
             var cleanup = native.Finish();
             if (failure is not null) throw new ShouldAssertException(failure.Message + "\nRetained evidence: " + native.Results, failure);
             cleanup.ShouldBeEmpty("Retained evidence: " + native.Results);
-            Directory.Delete(native.Results, recursive: true);
+            // The drain reader disposes native.log.*.tmp before the owner completes. Windows can still
+            // report that handle as in use for a short interval (qualification 9d694af1 group-132). The
+            // drain deadline stays in the test body; only this evidence-directory delete is retried.
+            var deadline = DateTime.UtcNow.AddSeconds(2);
+            while (true)
+            {
+                try
+                {
+                    if (Directory.Exists(native.Results))
+                        Directory.Delete(native.Results, recursive: true);
+                    return;
+                }
+                catch (IOException) when (Directory.Exists(native.Results) && DateTime.UtcNow < deadline)
+                {
+                    Thread.Sleep(50);
+                }
+            }
         }, cancellationToken);
     }
 
