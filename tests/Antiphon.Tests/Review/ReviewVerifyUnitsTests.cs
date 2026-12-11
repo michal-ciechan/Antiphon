@@ -1141,6 +1141,74 @@ public class ReviewVerifyUnitsTests
     }
 
     [Test]
+    public async Task Ranked_template_slow_scorer_uses_the_heuristic_when_the_render_wait_ends()
+    {
+        var model = new RelevanceModel { Behavior = RelevanceModel.Answer.Block };
+        using var world = RankedWorld(model, [DecisionModelScorer()]);
+        SeedPinHeads(world);
+        using var deadline = new CancellationTokenSource();
+        var walk = world.CreateWalk();
+        var usages = new List<NodeUsage>();
+        var contexts = new List<ReviewFindingContext>();
+        var render = ReviewStateTemplate.TryBuildAsync(walk, "verify", CancellationToken.None,
+            findingContexts: contexts, usages: usages, renderDeadline: deadline.Token);
+        try
+        {
+            var enteredBudget = Task.Delay(TimeSpan.FromSeconds(30));
+            var started = await Task.WhenAny(model.Entered.Task, render, enteredBudget);
+            if (ReferenceEquals(started, enteredBudget))
+                throw new TimeoutException("the scorer was not entered within 30s");
+            if (!ReferenceEquals(started, model.Entered.Task))
+                await render;
+            deadline.Cancel();
+            var state = await render;
+
+            state.ShouldContain("score=");
+            state.ShouldContain("Release");
+            state.ShouldNotContain("score=950");
+            var ranked = contexts.ShouldHaveSingleItem();
+            ranked.Scorer.ShouldBe("template-heuristic");
+            ranked.Fallback.ShouldNotBeNull().ShouldContain("render deadline");
+            model.CallerToken.ShouldNotBeNull().IsCancellationRequested.ShouldBeTrue();
+            model.ObservedCancellation.Task.IsCompleted.ShouldBeTrue();
+            usages.ShouldBeEmpty();
+
+            model.Release.TrySetResult();
+            await model.Completed.Task;
+            usages.ShouldBeEmpty();
+            ranked.Scorer.ShouldBe("template-heuristic");
+            ranked.Fallback.ShouldNotBeNull().ShouldContain("render deadline");
+            state.ShouldNotContain("score=950");
+        }
+        finally
+        {
+            model.Release.TrySetResult();
+        }
+    }
+
+    [Test]
+    public async Task Ranked_template_unrelated_slow_read_keeps_the_render_deadline()
+    {
+        using var world = RankedWorld(new RelevanceModel(), null, "{{ repo.agents_md() }}");
+        using var deadline = new CancellationTokenSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        world.Host.BeforeRead = (path, token) =>
+        {
+            if (!string.Equals(path, "AGENTS.md", StringComparison.Ordinal))
+                return Task.CompletedTask;
+            entered.TrySetResult();
+            return Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+        var walk = world.CreateWalk();
+        var render = ReviewStateTemplate.TryBuildAsync(walk, "verify", CancellationToken.None, renderDeadline: deadline.Token);
+
+        await entered.Task;
+        deadline.Cancel();
+        var thrown = await Should.ThrowAsync<TimeoutException>(() => render);
+        thrown.Message.ShouldContain("render deadline");
+    }
+
+    [Test]
     public void Context_selection_defaults_stay_diff_and_tree_sitter_off()
     {
         var settings = new ReviewContextSelectionSettings();
@@ -1184,12 +1252,16 @@ public class ReviewVerifyUnitsTests
 
     private sealed class RelevanceModel : IDecisionModel
     {
-        public enum Answer { Yes, Refuse, Timeout }
+        public enum Answer { Yes, Refuse, Timeout, Block }
 
         public Answer Behavior { get; init; } = Answer.Yes;
         public int Count { get; private set; }
         public List<DecisionRequest> Requests { get; } = [];
         public CancellationToken? CallerToken { get; private set; }
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ObservedCancellation { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public bool Serves(string dialect) => true;
 
@@ -1205,13 +1277,30 @@ public class ReviewVerifyUnitsTests
                 };
             if (Behavior == Answer.Refuse)
                 return Task.FromResult(Empty(options));
+            if (Behavior == Answer.Block)
+            {
+                Entered.TrySetResult();
+                (options.CallerCancellationToken ?? CancellationToken.None).Register(() => ObservedCancellation.TrySetResult());
+                return Release.Task.ContinueWith(
+                    _ =>
+                    {
+                        Completed.TrySetResult();
+                        return Yes(request, options);
+                    },
+                    CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
 
+            return Task.FromResult(Yes(request, options));
+        }
+
+        private static DecisionResult Yes(DecisionRequest request, DecisionOptions options)
+        {
             var answers = request.Questions.ToDictionary(question => question.Name, question => new DecisionAnswer(
                 question.Name, DecisionQuestionKind.Noul, "yes", 0.95,
                 new Dictionary<string, double> { ["yes"] = 0.95, ["no"] = 0.05 }, false), StringComparer.Ordinal);
             var questions = request.Questions.Count;
-            return Task.FromResult(new DecisionResult(answers, new DecisionUsage(100L * questions, 0), 0.0001m * questions,
-                "actual", new DecisionServedBy(options.ProviderId, "Http", "relevance-scripted")));
+            return new DecisionResult(answers, new DecisionUsage(100L * questions, 0), 0.0001m * questions,
+                "actual", new DecisionServedBy(options.ProviderId, "Http", "relevance-scripted"));
         }
 
         private static DecisionResult Empty(DecisionOptions options) =>
