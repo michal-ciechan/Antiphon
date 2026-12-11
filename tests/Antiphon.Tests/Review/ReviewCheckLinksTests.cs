@@ -331,10 +331,10 @@ public class ReviewCheckLinksTests
             [new CheckSelection("DATA_CHECK", Title, "data", ReviewSeverity.Major, selected ? 0.9 : null, selected, reason)])));
 
     private static ReviewCheckOutputRow ShadowSelection(Guid run, DateTime at, int iteration, int sequence, bool shadowSelected, bool selected,
-        double? probability, string reason) =>
+        double? probability, string reason, string id = "DATA_CHECK") =>
         new(run, iteration, sequence, at, ReviewWalk.ToJson(new SelectOutput("instance", [],
         [
-            new CheckSelection("DATA_CHECK", Title, "data", ReviewSeverity.Major, probability, selected, reason)
+            new CheckSelection(id, Title, "data", ReviewSeverity.Major, probability, selected, reason)
             {
                 Shadow = true,
                 ShadowSelected = shadowSelected,
@@ -369,7 +369,7 @@ public class ReviewCheckLinksTests
                 return Task.FromResult(new List<ReviewCheckOutputRow>
                 {
                     ShadowSelection(runId, new DateTime(2026, 12, 10, 11, 0, 0, DateTimeKind.Utc), 1, 2, shadowSelected: true, selected: false, 0.91,
-                        "glob matched db/m.sql; applies p=0.91"),
+                        "glob matched db/m.sql; applies p=0.91", "SEED-0001"),
                 });
             }
 
