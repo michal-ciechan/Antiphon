@@ -242,7 +242,8 @@ public partial class ReviewEndToEndApiTests
             var after = await CreateRunAsync(client, 21644);
             Publish(await GraphAsync(client, after)).GetProperty("description").GetString().ShouldBe("instance tune");
 
-            await using var services = factory.Services.CreateAsyncScope();
+            // A plain scope has no HTTP user, so ReviewViewer throws (the scheduled-learn witness). The system scope is how this host resolves ReviewService outside a request.
+            await using var services = ReviewSystemViewer.CreateScope(factory.Services.GetRequiredService<IServiceScopeFactory>(), "ops");
             services.ServiceProvider.GetRequiredService<ReviewService>().ShouldNotBeNull();
             services.ServiceProvider.GetRequiredService<IReviewLayerMergeAgent>().ShouldNotBeNull();
             services.ServiceProvider.GetRequiredService<IOptions<ReviewCompletionSettings>>().Value.Chains
