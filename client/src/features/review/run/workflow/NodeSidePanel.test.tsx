@@ -175,6 +175,42 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
     expect(screen.queryByRole('table', { name: 'Scores' })).toBeNull()
     expect(screen.getByText('legacy summary')).toBeTruthy()
   })
+
+  it("shows each candidate's probability, reason and a rejected check", () => {
+    const { container } = renderPanel(execution({
+      summary: null,
+      decision: {
+        changeKind: null,
+        scores: null,
+        categories: null,
+        selectedChecks: null,
+        candidates: [
+          { id: 'sec-01', title: 'Validate input', selected: true, probability: 0.9, reason: 'touches parsing' },
+          { id: 'perf-02', title: 'Hot loop', selected: false, probability: 0.1, reason: 'no loops' },
+          { id: 'shadow-01', title: 'Shadow path', selected: false, shadow: true, shadowSelected: true, reason: '<img src=x onerror=alert(1)>' },
+        ],
+        candidatesOmitted: 1,
+      } as NonNullable<NodeExecutionDto['decision']>,
+    }))
+
+    const list = screen.queryByRole('list', { name: 'Check selection' })
+    expect(list).not.toBeNull()
+    if (list === null) return
+    const items = within(list).getAllByRole('listitem').map((item) => item.textContent ?? '')
+    expect(items).toHaveLength(3)
+    expect(items[0]).toContain('sec-01')
+    expect(items[0]).toContain('selected')
+    expect(items[0]).toContain('p 90%')
+    expect(items[0]).toContain('touches parsing')
+    expect(items[1]).toContain('perf-02')
+    expect(items[1]).toContain('not selected')
+    expect(items[1]).not.toContain('shadow')
+    expect(items[2]).toContain('shadow-01')
+    expect(items[2]).toContain('shadow selected')
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.textContent).toContain('<img src=x onerror=alert(1)>')
+    expect(screen.getByText('1 more rejected checks are on the execution output')).toBeTruthy()
+  })
 })
 
 describe('NodeSidePanel approval rationale (GitHub #117)', () => {
@@ -210,6 +246,47 @@ describe('NodeSidePanel approval rationale (GitHub #117)', () => {
     )
 
     expect(screen.queryAllByRole('group', { name: 'Approval rationale' })).toHaveLength(0)
+  })
+
+  it('shows the verdict, including a false required and a not-checked list', () => {
+    const reason = 'the PR is large (size L, LargeSizes)'
+    const { container, unmount } = renderFor(approvalDef, execution({
+      nodeId: approvalDef.id,
+      kind: 'Code',
+      summary: null,
+      approval: {
+        rationale: null,
+        facts: null,
+        factNotes: null,
+        required: false,
+        reasons: [reason],
+        notChecked: ['ci-green'],
+      } as NonNullable<NodeExecutionDto['approval']>,
+    }))
+
+    expect(container.querySelector('[data-field="human-required"]')?.textContent).toBe('No human required')
+    expect(screen.getByText(reason)).toBeTruthy()
+    expect(screen.getByText('ci-green')).toBeTruthy()
+    unmount()
+
+    const required = renderFor(approvalDef, execution({
+      nodeId: approvalDef.id,
+      kind: 'Code',
+      summary: null,
+      approval: { rationale: null, facts: null, factNotes: null, required: true } as NonNullable<NodeExecutionDto['approval']>,
+    }))
+    expect(required.container.querySelector('[data-field="human-required"]')?.textContent).toBe('Human required')
+    expect(required.container.querySelector('[data-field="rationale"]')).toBeNull()
+    required.unmount()
+
+    const unchecked = renderFor(approvalDef, execution({
+      nodeId: approvalDef.id,
+      kind: 'Code',
+      summary: null,
+      approval: { rationale: null, facts: null, factNotes: null, notChecked: ['ci-green'] } as NonNullable<NodeExecutionDto['approval']>,
+    }))
+    expect(unchecked.container.textContent).toContain('ci-green')
+    expect(unchecked.container.querySelector('[data-field="human-required"]')).toBeNull()
   })
 })
 
