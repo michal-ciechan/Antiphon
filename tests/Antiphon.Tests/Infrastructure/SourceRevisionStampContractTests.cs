@@ -124,7 +124,7 @@ public sealed class SourceRevisionStampContractTests
         restart.ShouldContain("var devArguments = new List<string> { \"dev-aspire\" };");
         restart.ShouldContain("return 5;");
         restart.ShouldContain("server build unverified");
-        var verified = restart.IndexOf("if (dashUrl != null && backendOk && verified)", StringComparison.Ordinal);
+        var verified = restart.IndexOf("if (dashUrl != null && backendHealthy && verified)", StringComparison.Ordinal);
         var success = restart.IndexOf("return 0;", verified, StringComparison.Ordinal);
         verified.ShouldBeGreaterThanOrEqualTo(0);
         success.ShouldBeGreaterThan(verified);
