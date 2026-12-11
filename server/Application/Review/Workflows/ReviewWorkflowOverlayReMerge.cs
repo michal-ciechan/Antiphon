@@ -143,6 +143,7 @@ internal sealed class DbWorkflowOverlayLedger(AppDbContext db, ReviewWorkflowSer
     public async Task AddPinAsync(ReviewSourcePinEvent pin, CancellationToken ct)
     {
         db.ReviewSourcePinEvents.Add(pin);
+        RecordAccepted(pin);
         await db.SaveChangesAsync(ct);
     }
 
@@ -152,7 +153,19 @@ internal sealed class DbWorkflowOverlayLedger(AppDbContext db, ReviewWorkflowSer
     {
         db.ReviewSourcePinEvents.Remove(pending);
         db.ReviewSourcePinEvents.Add(accepted);
+        RecordAccepted(accepted);
         await db.SaveChangesAsync(ct);
+    }
+
+    // The save interceptor that owns this arm is registered only when review Kafka events are on.
+    // Enqueue is that arm, and it dedupes when the interceptor also runs on the same save.
+    private void RecordAccepted(ReviewSourcePinEvent pin)
+    {
+        if (pin.Action != ReviewSourcePins.Accepted)
+            return;
+        ReviewOutboxCapture.Enqueue(db, Guid.Empty, "review.source.pin_moved",
+            new { pin.Id, pin.SourceName, pin.FromSha, pin.ToSha, pin.ConfigSha, pin.Actor },
+            "review:source:" + pin.SourceName);
     }
 
     public async Task RememberAsync(WorkflowDefinition graph, string name, CancellationToken ct)
