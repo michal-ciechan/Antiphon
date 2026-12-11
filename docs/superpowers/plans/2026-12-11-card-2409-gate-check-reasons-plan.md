@@ -146,7 +146,7 @@ Actual is false: the stored verdict has `reasons` and no `checkReasons`. If the 
 
 Implement D-1 through D-6 on the server, plus the kafka-events rows. Extend the S1 method so the item at `checkReasons[0]` has `kind` `check-requires-human`, `checkId` `SOME_CHECK`, `title` `The change adds, removes or rewires resources and needs a person`, and `severity` `Major`. Call `GateAsync` on that walk with a host whose status and comment calls succeed without a network. The stored `GateOutput.CheckReasons` has the same item. Add the created `ReviewGate` to the in-memory context `ReviewOutboxNodeEffectsTests` already uses (`CreateContext` stays private; copy the small helper into the new file). Capture. `review.gate.opened` has `checkReasons[0]` with that id, title and severity. On the same tracked gate, set an assignee and capture (`assigned`), set `Decision` and capture (`decided`), then set `Status` to `Done` with `Decision` null and capture (`superseded`). All three payloads carry the same `checkReasons[0].checkId`.
 
-Add `Free_text_reasons_stay_on_the_string_list`. A gate whose `Reasons` are `check SOME_CHECK requires a human` and `head now abcdef0`, and whose `CheckReasonsJson` is the SOME_CHECK object, captures an opened event whose `checkReasons` has only that check. The payload has no `reasons` property. `gate.Reasons` is unchanged and still contains `head now abcdef0`. A `NodeExecutionDto` projected from an `ApprovalVerdict` serialized without `checkReasons` has `CheckReasons` null and does not throw. A gate with a null column omits `checkReasons` on the event. Commit and push S2 before CP-2. The migration scaffold is the unlisted build named above, in this slice, before the green row.
+Add `Free_text_reasons_stay_on_the_string_list`. A gate whose `Reasons` are `check SOME_CHECK requires a human` and `head now abcdef0`, and whose `CheckReasonsJson` is the SOME_CHECK object, captures an opened event whose `checkReasons` has only that check. The payload has no `reasons` property. `gate.Reasons` is unchanged and still contains `head now abcdef0`. A `NodeExecutionDto` projected from an `ApprovalVerdict` serialized without `checkReasons` has `CheckReasons` null and does not throw. A gate with a null column omits `checkReasons` on the event. Commit and push S2 before CP-2. The migration scaffold is the unlisted build named above, in this slice, before the green row. The same two methods carry the extra assertions in Verification design (the sibling clause of V-1, V-3's `superseded:` sentence, V-9, V-10, V-11). Do not add a third method.
 
 ### S3 — client red
 
@@ -154,40 +154,142 @@ Add one test to `NodeSidePanel.test.tsx` and nothing else. `shows a check link a
 
 ### S4 — client green
 
-Implement the client half of D-3 through D-5. The S3 test then finds `check-link-SOME_CHECK` whose text includes `SOME_CHECK` and the title. A second render with `checkReasons` omitted still finds the summary text and does not find `check-link-SOME_CHECK`.
+Implement the client half of D-3 through D-5. The S3 test's title is that sentence plus ` <b>not-html</b>` (V-12). It finds `check-link-SOME_CHECK` whose text includes `SOME_CHECK` and that title, with no `b` element, and the link label stays the stored title when `GET /api/review-checks/:id` returns `RENAMED`. A second render with `checkReasons` omitted still finds the summary text and does not find `check-link-SOME_CHECK`.
 
-`OpenGateSurfaces.test.tsx` gains three tests. The queue row renders two check reasons, each as `check-link-{id}` with its title, and renders `head now abcdef0` as text. The header renders those links next to the waiting badge. The table and the board render `data-testid="open-gate-check-count"` with text `2`, and the hover card contains both links and both titles. A run whose `openGate` has no `checkReasons` renders no count.
+`OpenGateSurfaces.test.tsx` gains three tests. `queue and header show every check reason title and leave head now as text`: the queue row renders two check reasons, each as `check-link-{id}` with its title, and renders `head now abcdef0` as text; the header renders those links next to the waiting badge. `table and board show the check count and hover titles`: both render `data-testid="open-gate-check-count"` with text `2`, and the hover card contains both links and both titles. `renders no check count when openGate has no checkReasons`: no count.
 
-`GatePanel.test.tsx` gains two tests. With `checkReasons` set, the panel shows `check-link-SOME_CHECK` and the title. With `checkReasons` omitted, the id is still a `check-link-SOME_CHECK` and the title text is absent. Commit and push S4 before CP-4.
+`GatePanel.test.tsx` gains two tests. `shows the stored title beside the check link`: with `checkReasons` set, the panel shows `check-link-SOME_CHECK` and the title. `keeps the id link and omits the title when checkReasons is absent`: the id is still a `check-link-SOME_CHECK` and the title text is absent. Commit and push S4 before CP-4.
 
-## Checkpoint roster
+## Verification design
 
-TestDesign owns `## Verification design` and may adjust this roster. This table is the closed input. It is not a folded verification section, and Code does not run it until that section exists.
+Appended to the plan. The decisions, files and slices above stay the fix. Counts below were read on this branch at `c152db74125f191aeb3d907346ec97ee82fe950f`: `NodeSidePanel.test.tsx` has 24 `it` calls, `OpenGateSurfaces.test.tsx` has 7, and `GatePanel.test.tsx` does not exist yet.
 
-| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
-| --- | --- | --- | --- | --- | --- | --- | ---: | ---: |
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2409-s1/` | reasons-red | `/*/*/Card2409CheckReasonTests/*` | V-1 | exit 1; 1 executed, 1 failed; first failure `TryGetProperty("checkReasons")` false | 1 | 14 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2409-s2/` | reasons-green | `/*/*/Card2409CheckReasonTests/*` | V-1, V-2, V-3, V-8 | 2 executed, 0 failed | 2 | 14 |
-| CP-3 | S3 | n/a | panel-red | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/workflow/NodeSidePanel.test.tsx` | V-4 | exit 1; 25 tests; the new test failed; 24 passed | n/a | 6 |
-| CP-4 | S4 | n/a | surfaces-green | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review src/features/review/run/workflow/NodeSidePanel.test.tsx src/features/review/OpenGateSurfaces.test.tsx src/features/review/run/GatePanel.test.tsx` | V-4, V-5, V-6, V-7, R-1 | `CLIENT TESTS EXIT CODE: 0`; 37 passed, 0 failed | n/a | 6 |
+### Inspection
 
-No `--platform`, no `--runner`. CP-1 and CP-2 cannot share a build. No `totalTimeoutMinutes`. A whole-table run is not a Code selection: each `After` is its own run. Derived row ceilings are `max(15, 3 * EstimatedMinutes)`: 42, 42, 18 and 18 minutes. The sum of `EstimatedMinutes` is 40. Each row is under 30 minutes. After CARD-2180 lands, add that card's new `NodeSidePanel` tests to the 24 and 25 counts and to the 37. The filter strings stay the same.
+- `ReviewDecideSteps.NeedsHumanApprovalAsync` requires-human loop (177-178) and unverified-high loop (205-210); `GateReasons` (558-568); `GateAsync` create path (439-472) | Write-time sentences and the new list. V-1, V-9, V-10, V-11. Dry-run returns at 429-436 before `AddGate`: same `GateOutput` list, no row, no PC.
+- `ReviewGate.Reasons` (`ReviewEngine.cs` 696) and `ReviewService.ToDto(ReviewNodeExecution)` (3363-3384), `ToDto(ReviewGate)` (3426-3434) | String list copied through; structured list is a new sibling. V-1, V-3, V-8, R-2.
+- `ReviewOutboxCapture` gate object and the four `Enqueue` calls (160-174), `Enqueue` (329-342), `CapText` 4096 (277-284, not applied to check titles), `ReviewOutboxDispatcher.DispatchNextAsync` (106-148) | Payload additive on the existing outbox row. V-2, V-8, R-2. Dispatcher retry, advisory lock and dead-letter are not edited and are excluded.
+- `CheckLink` / `CheckReasonText` (`CheckLink.tsx` 112-164) and `splitCheckReason` (`checkPaths.ts` 17-26) | Label is the `title` prop; the fallback linker passes no title. V-4 through V-7, V-12, R-1, R-3.
+- `NodeSidePanel.test.tsx` (24 tests), `OpenGateSurfaces.test.tsx` (7), `ReviewOutboxNodeEffectsTests` capture via `ReviewOutboxEvents.Local`, `ReviewEndToEndFakes.ScriptedCodeHost` | Nearest fixtures. No new test file exists yet. `ScriptedCodeHost.ListChangedFilesAsync` is in-process.
 
-The V-ids the table covers, for TestDesign to expand:
+### Delivery inventory
 
-- V-1. The approval output and the gate output of one human-required check carry `checkReasons[0]` with id `SOME_CHECK`, the stored title and severity `Major`.
-- V-2. `review.gate.opened`, `assigned`, `decided` and `superseded` carry that same item. An old gate omits the property.
-- V-3. `gates[].reasons` and the gate entity's `Reasons` still contain `head now abcdef0`. That sentence is not a `checkReasons` item. An old execution projects `checkReasons` null and does not throw.
-- V-4. The node panel's Executions output has `check-link-SOME_CHECK` and the title. An execution with no `checkReasons` keeps the summary `<pre>` and has no such link.
-- V-5. The gate panel shows the title after the linked id, and omits the title when `checkReasons` is absent.
-- V-6. The queue shows every check reason as a link with its title, and shows `head now abcdef0` as text.
-- V-7. The header shows the links and titles next to the waiting badge. The runs table and the board show the count `2` and a hover that lists the links and titles. No `checkReasons` shows no count.
-- V-8. A null column and a missing output property do not throw.
-- R-1. An execution that already has a summary and no `checkReasons` still shows that summary.
+The four `review.gate.*` types already exist. This card adds an optional `checkReasons` array to their payload. It does not add a queue, a topic or a session input. There is no `UserPrompt` transcript.
+
+| Producer | Destination | Persistence boundary | Recovery and receipt |
+| --- | --- | --- | --- |
+| `NeedsHumanApprovalAsync` and `GateAsync` | Verdict `OutputJson`, `GateOutput`, and `ReviewGates.CheckReasonsJson` on the row `GateAsync` inserts | Same save as the gate. Null when every source list is null. No backfill. | CP-2 reads the verdict JSON, `GateOutput.CheckReasons` and the in-memory column. A failed save leaves the new column uncommitted with the row. |
+| `ReviewOutboxCapture.Enqueue` | `ReviewOutboxEvents` row, then `DispatchNextAsync` publishes `row.Data` after `AttachTranscriptLinksAsync` on topic `review-events` | The outbox `Data` JSON. Existing properties stay. `checkReasons` is added only when the column parses to a list. | Substitute, the same one `ReviewOutboxNodeEffectsTests` uses: `ReviewOutboxEvents.Local` after `Capture`, keyed by `Type` + `Data`. That JSON is what the dispatcher forwards. It is not a Kafka consumer offset. Busy (`pg_try_advisory_xact_lock` false), already-eligible (`NextAttemptAt` in the future) and publish-exception retry stay on `DispatchNextAsync`, which this card does not change, so those three real-queue cases are not new rows. A consumer that reads only the existing properties still sees id, node, iteration, kind, assignee, decision, decidedBy and steerPrompt. These events still have no string `reasons`. |
+
+Restart. The column is nullable, with no default and no data SQL. A previous server's insert omits it and PostgreSQL stores null. Old rows and a missing `checkReasons` property take the V-8 path. `Database.Migrate()` applies `Up` on startup. A master land does not restart a host (D-8), so titles appear only on rows the new server writes.
+
+### Proves it works now
+
+- V-1: One requires-human check is stored as `{ kind: check-requires-human, checkId: SOME_CHECK, title: The change adds, removes or rewires resources and needs a person, severity: Major }` on the approval output, on `GateOutput.CheckReasons`, and on the new gate column. `reasons` elements stay JSON strings, including `check SOME_CHECK requires a human`. On the execution DTO, `checkReasons` is a sibling of `approval` and is not a property of `approval`. | server, in-memory walk | CP-2 `Approval_and_gate_outputs_carry_the_check_id_title_and_severity` | `checkReasons[0]` equals that object; root `reasons[0]` is the sentence; DTO `CheckReasons` is set; serialized `approval` has no `checkReasons`.
+- V-2: `review.gate.opened`, `assigned`, `decided` and `superseded` each carry that `checkReasons[0].checkId`. A null column omits the property rather than sending `[]`. | server, outbox substitute | CP-2, both methods | the four payloads have the id; the null-column payload has no `checkReasons` property.
+- V-3: `Reasons` still contains `check SOME_CHECK requires a human`, `head now abcdef0` and `superseded: a later round`. None of those sentences is a `checkReasons` item. The event payload has no `reasons` property. | server | CP-2 `Free_text_reasons_stay_on_the_string_list` | the three strings are on `gate.Reasons`; `checkReasons` has only the check; `payload.TryGetProperty("reasons")` is false.
+- V-4: The Executions list shows `check-link-SOME_CHECK` and the stored title above the summary `<pre>`. An execution with no `checkReasons` keeps the summary and has no such link. | client | CP-3 red, CP-4 green, `shows a check link and its title in the Executions output` | red: `getByTestId('check-link-SOME_CHECK')` throws. Green: the link text includes `SOME_CHECK` and the title; the omitted render finds the summary and not the link.
+- V-5: The gate panel shows the title after the linked id, and omits the title when `checkReasons` is absent. | client | CP-4 `shows the stored title beside the check link` and `keeps the id link and omits the title when checkReasons is absent` | title present, then absent, as those names say.
+- V-6: The queue shows every check reason as a link with its title, and shows `head now abcdef0` as text. The `+N` suffix is gone. | client | CP-4 `queue and header show every check reason title and leave head now as text` | two `check-link-*` nodes with titles; the head-now sentence is text.
+- V-7: The header shows those links and titles next to the waiting badge. The runs table and the board show `open-gate-check-count` text `2` and a hover that lists both links and both titles. No `checkReasons` shows no count. | client | CP-4, the queue/header test and the two count tests | badge remains; count is `2`; the empty open gate has no count node.
+- V-8: A missing output property, a null column, a non-array and a `JsonException` project null and do not throw. | server | CP-2 `Free_text_reasons_stay_on_the_string_list` | `CheckReasons` is null; the capture returns.
+- V-9: A selected check with severity at least Major, not `requiresHuman`, left unverified while `HumanRequiredWhenUnverifiedHighSeverity` is on, adds kind `check-unverified-high` with that check's id, title and severity name, beside the existing unverified sentence. | server | CP-2, the approval method, S2 fixture only | `checkReasons` contains that second item. S1's fixture has no unverified list, so CP-1 does not require it.
+- V-10: That unverified check's title is 4097 characters and ends with ` <b>not-html</b>`. The approval JSON, the column and `review.gate.opened` store it unchanged. | server | CP-2, the approval method | stored title length is 4097 and the suffix is present. This is the rejected 240 cap and `CapText`'s 4096 cut, both refused by exact equality.
+- V-11: After the gate is open, the test writes a sentinel into `CheckReasonsJson` and calls `GateAsync` again. The sentinel remains. | server | CP-2, the approval method | column JSON is still the sentinel.
+- V-12: The panel title string is the SOME_CHECK sentence plus ` <b>not-html</b>`. The link's `textContent` includes both, and the link contains no `b` element. `GET /api/review-checks/:id` returns a check whose title is `RENAMED`; after that response settles, the link label still has the stored sentence and does not have `RENAMED`. A 404 body leaves the stored sentence as well. | client | CP-4, the NodeSidePanel test | `querySelector('b')` is null; `RENAMED` is absent from the link.
+
+### Guards the regression
+
+- R-1: An execution that already has a summary and no `checkReasons` still shows that summary. | the second render in `shows a check link and its title in the Executions output`.
+- R-2: Projecting a gate does not rebuild `Reasons` from `checkReasons`. | `Free_text_reasons_stay_on_the_string_list` finds `head now abcdef0` and `superseded: a later round` on `gate.Reasons`.
+- R-3: A missing `checkReasons` does not invent a title or a count. | `keeps the id link and omits the title when checkReasons is absent` (link text is the id, title sentence absent) and `renders no check count when openGate has no checkReasons` (no `open-gate-check-count`).
+
+### Guard inventory
+
+- G-1: D-2. The stored title is `check.Title` at the moment the requires-human sentence is appended. | PC-1
+- G-2: D-6. The four gate events carry `checkReasons` when the column parses to a list. | PC-2
+- G-3: D-5 and D-6. Missing, null, non-array or unreadable `checkReasons` yields null and does not throw. | PC-3
+- G-4: D-1 and D-5. `Reasons` stays the sentence list, including `head now` and `superseded:`. | PC-4
+- G-5: D-2 and D-5. The visible label is the stored title, including when the live check title differs or the check GET fails. | PC-5
+- G-6: D-5. `CheckReasonText` stays title-less, so a missing list renders as today. | PC-6
+- G-7: A title that contains markup is rendered as text. | PC-7
+- G-8: D-3. The stored title is not cut at 240 characters or by `CapText` (4096). | PC-8
+- G-9: D-6. A null column omits `checkReasons` on the event. An empty array is a different shape. | PC-9
+- G-10: The unverified-high loop stores that check's id, title, severity name and kind `check-unverified-high`. | PC-10
+- G-11: D-2. `GateAsync` does not rewrite `CheckReasonsJson` on a gate that is already open. | PC-11
+- G-12: D-4. `checkReasons` is a sibling of `approval` and of `reasons`. It is not a field of `approval`, and `approval.reasons` stays the string list CARD-2180 projects. | PC-12
+
+guards=12, mapped=12, missing=0, duplicate PC maps=0.
+
+### Positive controls
+
+SourceLanding, after Review. Not a checkpoint row. One variant at a time, method-scoped, restored before the next. A build or fixture error is not a red. The code these defects edit does not exist yet: Code binds the file and the edited statement to the Code SHA before handoff. Code runs V/R. Review judges the recipes. Mutation runs break, red, restore, green.
+
+Server filter, approval method: `/*/*/Card2409CheckReasonTests/Approval_and_gate_outputs_carry_the_check_id_title_and_severity`
+
+Server filter, free-text method: `/*/*/Card2409CheckReasonTests/Free_text_reasons_stay_on_the_string_list`
+
+Client filters are the `scripts/antiphon test-client` commands below. Each is one Vitest name.
+
+- PC-1: break G-1 by storing `check.Id` in the title inside the requires-human loop. Recipe: one-line assignment. Variant: title field only. Case: approval method. Oracle: `checkReasons[0].title` equals the SOME_CHECK sentence. Reachability: that check has `requiresHuman: true` and is selected. Classification: wrong stored title. Red: title is `SOME_CHECK`.
+- PC-2: break G-2 by skipping the `checkReasons` add in `ReviewOutboxCapture`. Case: approval method, `review.gate.opened`. Oracle: `checkReasons[0].checkId` is `SOME_CHECK`. Reachability: the new gate's column parses to a list and `Capture` runs. Classification: dropped payload. Red: the property is absent. The null-column assertion stays absent and is not this red.
+- PC-3: break G-3 by throwing in `ReviewCheckReasonJson` when `checkReasons` is missing. Case: `Free_text_reasons_stay_on_the_string_list`. Oracle: the old execution's `CheckReasons` is null and the method returns. Reachability: the verdict JSON has `reasons` and no `checkReasons`. Classification: throw on an old shape. Red: the test throws.
+- PC-4: break G-4 by building the gate's `Reasons` from `checkReasons` only. Case: free-text method. Oracle: `gate.Reasons` contains `head now abcdef0` and `superseded: a later round`, and `checkReasons` does not. Reachability: the planted gate has both sentences and one check item. Classification: string list replaced. Red: a sentence is gone from `Reasons`, or a sentence appears as a check item.
+- PC-5: break G-5 by rendering the execution `CheckLink` with `showTitle` false. Variant 2, same method, separate cycle: set the link title from the loaded check (`RENAMED`) when `GET /api/review-checks/:id` succeeds. Case: `shows a check link and its title in the Executions output`. Command: `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/workflow/NodeSidePanel.test.tsx -t 'shows a check link and its title'`. Oracle: link text includes the stored sentence and, after the GET settles, does not include `RENAMED`. Reachability: the execution JSON has the item; MSW returns title `RENAMED`. Classification: label is not the stored title. Red: variant 1 text is `SOME_CHECK` alone; variant 2 text includes `RENAMED`.
+- PC-6: break G-6 by passing `showTitle` and `title={checkId}` from `CheckReasonText`. Case: `keeps the id link and omits the title when checkReasons is absent`. Command: `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/GatePanel.test.tsx -t 'omits the title when checkReasons is absent'`. Oracle: the link text is the id once and the stored sentence is absent. Reachability: the panel's `checkReasons` prop is omitted and the reason string is `check SOME_CHECK requires a human`. Classification: old row grows a title. Red: the link text is `SOME_CHECK SOME_CHECK`.
+- PC-7: break G-7 by rendering the stored title through `dangerouslySetInnerHTML`. Case: the NodeSidePanel test named under PC-5, same command. Oracle: link `textContent` includes `<b>not-html</b>` and `querySelector('b')` is null. Reachability: the fixture title ends with that suffix. Classification: markup parsed as HTML. Red: the link contains a `b` element.
+- PC-8: break G-8 by storing `check.Title[..240]` when the title is longer. Case: approval method. Oracle: the unverified item's title length is 4097 and it ends with ` <b>not-html</b>`. Reachability: that check is selected, unverified, and severity Major. Classification: truncated title. Red: length is 240.
+- PC-9: break G-9 by adding `checkReasons: []` on the event when the column does not parse to a list. Case: free-text method's null-column capture. Oracle: the payload has no `checkReasons` property. Reachability: `CheckReasonsJson` is null and `Capture` runs. Classification: old event grows an empty array. Red: the property is present.
+- PC-10: break G-10 by appending the unverified sentence and not the structured item. Case: approval method. Oracle: `checkReasons` contains kind `check-unverified-high` for that check id. Reachability: S2 plants the collate unverified id and the policy flag stays on. Classification: second writer dropped. Red: the kind is absent. S1 does not plant this check, so this PC runs only on the S2 SHA.
+- PC-11: break G-11 by assigning `CheckReasonsJson` from the new list on the already-open branch. Case: approval method. Oracle: the sentinel written before the second `GateAsync` is still the column value. Reachability: the first call inserts the gate; the test then overwrites the column; the second call finds it open. Classification: stored title replaced. Red: the column equals the new serialization.
+- PC-12: break G-12 by writing `checkReasons` only under a nested `approval` object and leaving it off the verdict root and the execution DTO sibling. Do not edit `NodeApprovalFields`. Case: approval method. Oracle: root `TryGetProperty("checkReasons")` is true, DTO `CheckReasons` is set, and `approval` has no `checkReasons`. Reachability: `ToDto(ReviewNodeExecution)` parses `OutputJson`. Classification: field collision with `approval.reasons`. Red: the root property is missing or the DTO sibling is null.
+
+### Out of scope
+
+- `ReviewGateSummary` still shortens a check to `{id} check`. The acceptance list does not change `antiphon/approval`.
+- PR comment links stay #202. `CheckReasonText` call sites that pass only a string do not gain a title.
+- `review.needs_human.decided` already carries the string list. This card does not change that event.
+- `DispatchNextAsync` busy, already-eligible and publish-failure paths. The outbox substitute above is the receipt this card adds.
+- `SummariesAsync`, `NodeApprovalFields`, catalogue parsing, and a read-time title lookup. Rejected in D-1 and D-2.
+- No backfill and no host restart. A dry run stores the list on `GateOutput` and inserts no gate row; that branch writes no column, so it has no PC. The approval method still asserts it.
+- Executing `Down`. Production never runs it. See the migration note.
+
+### Existing tests affected
+
+No existing test method changes. New server class `Card2409CheckReasonTests`. Client: one new `it` in `NodeSidePanel.test.tsx`, three new `it`s in `OpenGateSurfaces.test.tsx`, and a new `GatePanel.test.tsx` with two `it`s.
+
+CARD-1782 land selection, not Code rows. Code does not add a checkpoint for them:
+
+- `migrations`: `AppDbContextModelTests`, `MigrationWindowGuardTests`, `BaselineEquivalenceTests`, `LegacyMigrationChainTests`, `WholeMigrationHistoryTests`.
+- `persistence-model-checks`: `AppDbContextModelTests`, `SessionTranscriptSummaryMigrationInvariantTests`.
+- `contracts`: `ContractSnapshotTests` does not snapshot `GET /api/review-runs`.
+
+Migration note. Scaffold with the command in the plan's existing-tests section. That scaffold is one unlisted build, reported as schema generation, before CP-2. On this base the latest id is `20261210171506_AddReviewViewerIdentities`. If master has a newer id when Code starts, remove the unpublished migration and re-scaffold so the new id sorts last. Code reads `Up` and `Down` and reports the operations: `Up` adds nullable `jsonb` `CheckReasonsJson` on `ReviewGates` and has no data SQL; `Down` drops only that column. Do not add a test that calls `MigrateAsync(<target>)`, `IMigrator.MigrateAsync`, `MigrationDatabase.ClonePredecessorAsync`, `.Down(`, or `CreateIsolatedSchemaAsync` followed by a backwards `MigrateAsync`. The downgrade selector would then owe that fixture, and a `Down` that throws fails every rewind of a tip clone. Empty-to-tip and tip-to-tip stay on the migrations lane (`tests/Antiphon.Migrations.Tests`), which is nightly and rc, not this Code task. Merge runs `scripts/antiphon impacted-classes --range <base>..<tip> --json` and the migrations row it emits. A reviewer who only reruns `Card2409CheckReasonTests` has not reviewed the migration.
+
+### Checkpoints
+
+Closed list. One `### Checkpoints` heading. Run each row once, after its `After` slice is committed, with `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-11-card-2409-gate-check-reasons-plan.md --expected-source-sha <committed HEAD> --rows CP-n`. CP-1 runs at the S1 commit only: exit 1 is the witness. Do not re-run CP-1 at the S2 SHA. A later failure is fixed and that same CP is re-run. No `--platform` and no `--runner`. Command rows run under `/bin/sh -lc` (Windows `cmd.exe /d /s /c`). The commands contain no `#`.
+
+CP-1 and CP-2 each build `tests/Antiphon.Tests` into their own fresh `bin-c2409-s1/` and `bin-c2409-s2/`. The names contain no `ref` substring. A reused `CP-n` build is refused because S1 and S2 are different `After` groups. Client rows are command rows: Build `n/a`, Min `n/a`, and they take their own slot inside `test-client`. `Serial` true keeps a combined run from overlapping the two Vitest processes. Code runs one `After` at a time, so the four rows are four runs.
+
+On this base CP-3 is 25 tests (24 existing plus the new one) and CP-4 is 37 (25 + 7 existing OpenGate tests + 3 new + 2 GatePanel). After CARD-2180 lands, add that card's new `NodeSidePanel` `it` count to the 24, the 25 and the 37. The filter strings stay the same.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
+| --- | --- | --- | --- | --- | --- | --- | ---: | ---: | --- |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2409-s1/` | reasons-red | `/*/*/Card2409CheckReasonTests/*` | V-1 | exit 1; 1 executed, 1 failed; first failure is `TryGetProperty("checkReasons")` false | 1 | 14 | false |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2409-s2/` | reasons-green | `/*/*/Card2409CheckReasonTests/*` | V-1, V-2, V-3, V-8, V-9, V-10, V-11, R-2 | 2 executed, 0 failed | 2 | 14 | false |
+| CP-3 | S3 | n/a | panel-red | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/workflow/NodeSidePanel.test.tsx` | V-4 | exit 1; 25 tests on base 4e3bfb2e; the new test failed; 24 passed | n/a | 6 | true |
+| CP-4 | S4 | n/a | surfaces-green | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review src/features/review/run/workflow/NodeSidePanel.test.tsx src/features/review/OpenGateSurfaces.test.tsx src/features/review/run/GatePanel.test.tsx` | V-4, V-5, V-6, V-7, V-12, R-1, R-3 | `CLIENT TESTS EXIT CODE: 0`; 37 passed, 0 failed on base 4e3bfb2e | n/a | 6 | true |
 
 ### Cost
 
-The ordinary Code floor is 14 + 14 + 6 + 6 = 40 minutes. S1 is CP-1 (14). S2 is CP-2 (14). S3 is CP-3 (6). S4 is CP-4 (6). Each is under 30 minutes, so the card stays one Code task (D-7). A selection or run observed over 30 minutes gets a Debug task with that timing. Slot wait is outside `EstimatedMinutes`. Exit 4 is reported and is not retried unleased.
+Ordinary V/R floor is 14 + 14 + 6 + 6 = 40 minutes. S1 is CP-1, S2 is CP-2, S3 is CP-3, S4 is CP-4. Each row is under 30 minutes, so the card stays one Code task (D-7). Derived row deadlines are `max(15, 3 * EstimatedMinutes)`: 42, 42, 18 and 18 minutes. No `totalTimeoutMinutes` line. A single-row run's derived total is `max(30, 2 * EstimatedMinutes + 10)`: 38, 38, 30 and 30 minutes. A whole-table run, which is not the Code selection, derives `max(30, 2 * 40 + 10)` = 90 minutes. Slot wait is outside the 40. Exit 4 is reported and is not retried unleased.
+
+No p95 was measured at this SHA. The 14 and 6 minute figures stay the plan's provisional estimates (checkpoint-build census p90 784 seconds plus startup for the server rows; nearest `test-client` shape for the client rows). They are not raised to a 2x census figure. If a row's wall exceeds its `EstimatedMinutes`, the Code report records the measured minutes.
+
+PC floor, provisional, same per-row estimates, red build plus green build, nothing credited for incremental compile. Nine server cycles (PC-1, PC-2, PC-8, PC-10, PC-11 and PC-12 on the approval method; PC-3, PC-4 and PC-9 on the free-text method) at 28 minutes. Four client cycles (PC-5 variant 1, PC-5 variant 2, PC-6 and PC-7) at 12 minutes. That is 9 * 28 + 4 * 12 = 252 + 48 = 300 minutes. Mutation is post-land and is not part of the 40 minute Code floor.
+
+R10. Each new server test starts no child process: `ScriptedCodeHost`, an in-memory context, and a catalogue read from a temp directory. Count a git or dotnet child as a seam gap if the walk actually starts one; the plan does not. Each client test starts no child of its own. `npm ci`, when `client/node_modules` is missing, is once per worktree and is outside the 6 minutes. No seam sends this card back to Plan.
 
 ## Performance budget
 
@@ -207,15 +309,7 @@ and
 
 `/*/*/Card2409CheckReasonTests/Free_text_reasons_stay_on_the_string_list`
 
-The client control uses:
-
-`scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/workflow/NodeSidePanel.test.tsx -t 'shows a check link and its title'`
-
-- **PC-1, the title is the id.** In the `requires a human` loop, store `check.Id` in the title. Detecting: the approval test's title equals `The change adds, removes or rewires resources and needs a person`. Red: the title is `SOME_CHECK`. Restore. Green: the title is the sentence.
-- **PC-2, the event drops the list.** Skip adding `checkReasons` in `ReviewOutboxCapture`. Detecting: `review.gate.opened` has `checkReasons[0].checkId` `SOME_CHECK`. Red: the property is absent. Restore. Green: the property is present. The old-gate assertion still sees the property absent.
-- **PC-3, a missing property throws.** `ReviewCheckReasonJson` throws when `checkReasons` is missing. Detecting: the free-text test's old execution projects null and does not throw. Red: the test throws. Restore. Green: the property is null.
-- **PC-4, the string list loses `head now`.** The gate projection builds `reasons` from `checkReasons` only. Detecting: `Free_text_reasons_stay_on_the_string_list` still finds `head now abcdef0` on `gate.Reasons`, and the event's `checkReasons` does not contain that sentence. Red: the string is gone from `Reasons`, or it appears as a check item. Restore. Green: the string remains on `Reasons` only.
-- **PC-5, the link hides the title.** Render the execution check with `showTitle` false. Detecting: the client test's link text includes the title sentence. Red: the text is `SOME_CHECK` alone. Restore. Green: the title follows the id.
+The client controls and the twelve PC recipes are the closed pack under Verification design, Positive controls. Do not run a fifth, older recipe from this section.
 
 ## Activation
 
