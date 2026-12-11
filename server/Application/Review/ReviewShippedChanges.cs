@@ -183,8 +183,25 @@ public static class ReviewShippedChanges
         return over == 0 ? notes : notes + $"\n{over} more bumps not resolved (over the cap of {MaxResolvedBumps} per PR)";
     }
 
-    internal static string? NormalReason(IReadOnlyList<ShippedRange> ranges) =>
-        ranges.Count < 0 ? "" : null;
+    /// <summary>
+    /// The first migration or schema path in a resolved comparison, in range order then file order, or null.
+    /// A failed compare, a missing comparison, and a bump past the cap add nothing.
+    /// </summary>
+    internal static string? NormalReason(IReadOnlyList<ShippedRange> ranges)
+    {
+        foreach (var range in ranges)
+        {
+            if (range.OverCap || range.Failure is not null || range.Comparison is null)
+                continue;
+            foreach (var file in range.Comparison.Files)
+            {
+                if (IsSchemaOrMigration(file.Path))
+                    return $"shipped range contains a migration or schema path ({file.Path}): the normal review";
+            }
+        }
+
+        return null;
+    }
 
     internal static bool IsSchemaOrMigration(string path) =>
         ("/" + path).Contains("/migrations/", StringComparison.OrdinalIgnoreCase)
