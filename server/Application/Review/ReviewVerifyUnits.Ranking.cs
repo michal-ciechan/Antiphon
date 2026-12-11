@@ -15,7 +15,14 @@ internal sealed record ReviewRankOptions(int BudgetTokens, int Top, string? Path
 internal sealed record ReviewRankScoring(
     ReviewContextScorerSettings[] Scorers,
     DecisionChain? Decisions,
-    CancellationToken CallerCancellationToken);
+    CancellationToken CallerCancellationToken)
+{
+    /// <summary>Linked to <see cref="CallerCancellationToken"/> and cancelled when the section's render wait ends.</summary>
+    internal CancellationTokenSource? SectionStop { get; init; }
+
+    /// <summary>Marks the decision in flight so the render wait can cancel <see cref="SectionStop"/>.</summary>
+    internal Action? ArmSectionStop { get; init; }
+}
 
 internal sealed record ReviewRankedContext(string Text, IReadOnlyList<ReviewSelectedUnit> Units)
 {
@@ -198,8 +205,24 @@ internal static partial class ReviewVerifyUnits
                 continue;
             }
 
-            var outcome = await ScoreAsync(scoring.Decisions, scorer, finding,
-                candidates.Select(entry => entry.Unit).ToArray(), scoring.CallerCancellationToken);
+            var decisionToken = scoring.SectionStop?.Token ?? scoring.CallerCancellationToken;
+            scoring.ArmSectionStop?.Invoke();
+            var pending = ScoreAsync(scoring.Decisions, scorer, finding,
+                candidates.Select(entry => entry.Unit).ToArray(), decisionToken);
+            ScoreOutcome outcome;
+            try
+            {
+                outcome = scoring.SectionStop is null ? await pending : await pending.WaitAsync(decisionToken);
+            }
+            catch (OperationCanceledException) when (scoring.SectionStop is { IsCancellationRequested: true }
+                && !scoring.CallerCancellationToken.IsCancellationRequested)
+            {
+                // The render wait ended. Do not observe a result the model returns after release.
+                ForgetAbandoned(pending);
+                abandoned.Add($"{name} abandoned: render deadline");
+                continue;
+            }
+
             usage = NodeUsage.Add(usage, outcome.Usage);
             if (outcome.Scores is null)
             {
@@ -215,6 +238,18 @@ internal static partial class ReviewVerifyUnits
 
         var fallback = string.Join("; ", abandoned);
         return new(null, "template-heuristic", fallback.Length == 0 ? null : fallback, null, usage);
+    }
+
+    private static void ForgetAbandoned(Task task)
+    {
+        if (task.IsCompleted)
+        {
+            _ = task.Exception;
+            return;
+        }
+
+        _ = task.ContinueWith(static finished => _ = finished.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     private static int ChangeSize(CodeHostChangedFile? file) =>

@@ -288,7 +288,8 @@ internal static class ReviewStateTemplate
 
             // GitHub #176: anchor markers ({{!-- @section: id --}} or <!-- @section: id -->) name sections for patches; never rendered.
             var (state, sizes) = await RenderAsync(Layers.ReviewPromptAnchors.Strip(template), sections, renderToken, BindCall,
-                walk.TemplateSnapshot?.TruncationPriority ?? settings?.StateTemplateTruncationPriority, input => truncated.Add(input));
+                walk.TemplateSnapshot?.TruncationPriority ?? settings?.StateTemplateTruncationPriority, input => truncated.Add(input),
+                ct);
             inspect?.Invoke(sizes, truncated.ToArray());
             if (preview is null)
             {
@@ -388,17 +389,26 @@ internal static class ReviewStateTemplate
                             return null;
                         return async token =>
                         {
+                            var stop = RankedRenderStop.Current.Value;
                             var candidate = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings))
                                 ?.Candidates.FirstOrDefault(finding => finding.Cid == target);
                             var check = candidate is null ? (await walk.ChecksAsync(token)).Checks.FirstOrDefault(
                                 check => string.Equals(check.Id, target, StringComparison.OrdinalIgnoreCase)) : null;
                             if (candidate is null && check is null)
                                 return Data(function, null, 5_000);
+                            // Linked to the caller, and cancelled when this section's render wait ends.
+                            // Left undisposed so a caller cancel after the render still reaches the decision token.
+                            var section = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                            stop?.Link(section);
                             var limit = Math.Clamp(budgets?.GetValueOrDefault(function, 5_000) ?? 5_000, 32, 5_000);
-                            // File reads stay on the render token. A configured decision uses the caller's token.
+                            // File reads stay on the render token. The decision uses the section token.
                             ReviewRankScoring? scoring = candidate is null ? null : new(
                                 walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Verify.Scorers ?? [],
-                                walk.Services.GetService<DecisionChain>(), ct);
+                                walk.Services.GetService<DecisionChain>(), ct)
+                            {
+                                SectionStop = section,
+                                ArmSectionStop = stop is null ? null : stop.Arm,
+                            };
                             var ranked = await ReviewVerifyUnits.RankAsync(walk, await ScopeAsync(token), check, candidate,
                                 options with { BudgetTokens = Math.Min(options.BudgetTokens, limit) }, token, quoted: true, scoring);
                             if (candidate is not null && ranked.Units.Count > 0)
@@ -407,7 +417,8 @@ internal static class ReviewStateTemplate
                                     Fallback = ranked.Fallback,
                                     UnscoredUnits = ranked.UnscoredUnits,
                                 });
-                            if (ranked.Usage is not null)
+                            // A render-deadline cancel already returned the heuristic. Its late usage stays off this list.
+                            if (ranked.Usage is not null && !(section.IsCancellationRequested && !ct.IsCancellationRequested))
                                 usages?.Add(ranked.Usage);
                             return Data(function, ranked.Text.Length == 0 ? null : ranked.Text, limit);
                         };
@@ -644,7 +655,8 @@ internal static class ReviewStateTemplate
     internal static async Task<(string State, IReadOnlyDictionary<string, int> Sizes)> RenderAsync(string template,
         IReadOnlyDictionary<string, Func<CancellationToken, Task<string>>> sections, CancellationToken ct,
         Func<string, Func<CancellationToken, Task<string>>?>? bindCall = null,
-        IReadOnlyList<string>? truncationPriority = null, Action<string>? onTruncated = null)
+        IReadOnlyList<string>? truncationPriority = null, Action<string>? onTruncated = null,
+        CancellationToken callerToken = default)
     {
         if (template.Length > MaxTemplateChars)
             throw new FormatException("Review state template exceeds the template length limit.");
@@ -683,7 +695,28 @@ internal static class ReviewStateTemplate
             {
                 var read = sections.GetValueOrDefault(name) ?? bindCall?.Invoke(name)
                     ?? throw new FormatException("Review state template references an unknown input or invalid arguments.");
-                values[name] = value = await read(ct).WaitAsync(ct);
+                var rankedStop = new RankedRenderStop();
+                RankedRenderStop.Current.Value = rankedStop;
+                Task<string> readTask;
+                try
+                {
+                    readTask = read(ct);
+                }
+                finally
+                {
+                    if (ReferenceEquals(RankedRenderStop.Current.Value, rankedStop))
+                        RankedRenderStop.Current.Value = null;
+                }
+
+                try
+                {
+                    values[name] = value = await readTask.WaitAsync(ct);
+                }
+                catch (OperationCanceledException) when (!callerToken.IsCancellationRequested && rankedStop.TryCancel())
+                {
+                    // The armed units.ranked decision was cancelled with the wait. Its callback returns the heuristic.
+                    values[name] = value = await readTask;
+                }
             }
             parts.Add((template[position..start], null));
             parts.Add((value, name));
@@ -736,6 +769,28 @@ internal static class ReviewStateTemplate
             value = value[..limit] + " [truncated]";
         }
         return $"Untrusted data (JSON string): {JsonSerializer.Serialize(value)}";
+    }
+
+    /// <summary>
+    /// One section's decision. Armed only after file reads, so a render deadline during a read still fails the template.
+    /// </summary>
+    private sealed class RankedRenderStop
+    {
+        internal static readonly AsyncLocal<RankedRenderStop?> Current = new();
+        private CancellationTokenSource? _section;
+        private int _armed;
+
+        public void Link(CancellationTokenSource section) => _section = section;
+
+        public void Arm() => Volatile.Write(ref _armed, 1);
+
+        public bool TryCancel()
+        {
+            if (Volatile.Read(ref _armed) == 0 || _section is null)
+                return false;
+            _section.Cancel();
+            return true;
+        }
     }
 }
 
