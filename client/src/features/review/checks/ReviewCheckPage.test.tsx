@@ -54,23 +54,58 @@ const detail: CheckDetail = {
     findings: [{ runId: RUN, key: 'F1', title: 'Drops a column', severity: 'Major', status: 'Open' }],
   },
   recentRuns: [
-    { runId: RUN, repo: 'acme/widgets', prNumber: 7, title: 'Drop legacy table', status: 'AtGate', at: '2026-12-07T12:00:00Z', selected: true, reason: 'glob matched db/m.sql; applies p=0.91', findings: 1, dismissed: 0 },
+    { runId: RUN, repo: 'acme/widgets', prNumber: 7, title: 'Drop legacy table', status: 'AtGate', at: '2026-12-07T12:00:00Z', selected: true, shadowSelected: true, reason: 'glob matched db/m.sql; applies p=0.91', findings: 1, dismissed: 0 },
+    { runId: 'run-shadow-no', repo: 'acme/widgets', prNumber: 8, title: 'Leave the column', status: 'Closed', at: '2026-12-06T12:00:00Z', selected: false, shadowSelected: false, reason: 'no trigger matched', findings: 0, dismissed: 0 },
   ],
-  stats: { windowDays: 90, runsSelected: 4, runsWithFindings: 1, findingRate: 0.25, findings: 2, dismissed: 1, disputed: 0, dismissalRate: 0.5 },
+  stats: {
+    windowDays: 90,
+    runsSelected: 4,
+    runsWithFindings: 1,
+    findingRate: 0.25,
+    findings: 2,
+    dismissed: 1,
+    disputed: 0,
+    dismissalRate: 0.5,
+    shadowRuns: 5,
+    shadowCandidateRuns: 1,
+    candidateRate: 0.2,
+    shadowSelectedRuns: 1,
+    shadowSelectedRate: 1,
+    shadowPass: 0,
+    shadowFinding: 1,
+    shadowUnverified: 0,
+    shadowNotApplicable: 0,
+  },
   problems: [],
 }
 
 function serve() {
+  return serveDetail(detail)
+}
+
+function serveDetail(payload: CheckDetail) {
   const requests: string[] = []
   server.use(
     http.get('/api/review-checks/:id', ({ params, request }) => {
       requests.push(`${params.id}${new URL(request.url).search}`)
       return params.id === 'DATA_CHECK'
-        ? HttpResponse.json(detail)
+        ? HttpResponse.json(payload)
         : HttpResponse.json({ title: 'Not Found', status: 404 }, { status: 404, headers: { 'Content-Type': 'application/problem+json' } })
     }),
   )
   return requests
+}
+
+async function renderCheck(payload: CheckDetail) {
+  serveDetail(payload)
+  window.history.replaceState(null, '', checkPagePath('DATA_CHECK', RUN))
+  const view = renderWithProviders(
+    <Routes>
+      <Route path="/review-checks/:checkId" element={<ReviewCheckPage />} />
+    </Routes>,
+  )
+  await settleQueries(view.queryClient)
+  return view
 }
 
 describe('check links and the check page (GitHub #202)', () => {
@@ -129,10 +164,60 @@ describe('check links and the check page (GitHub #202)', () => {
     expect(screen.getByTestId('check-source')).toHaveTextContent('abc123abc123')
     expect(screen.getByTestId('check-stats')).toHaveTextContent('25%')
     expect(screen.getByTestId('check-stats')).toHaveTextContent('50%')
+    expect(screen.getByTestId('check-stats')).not.toHaveTextContent('20%')
+    expect(screen.getByTestId('check-shadow-stats')).toHaveTextContent('20%')
+    expect(screen.getByTestId('check-shadow-stats')).toHaveTextContent('Shadow-selected rate')
+    expect(screen.getByTestId('check-shadow-stats')).toHaveTextContent('100%')
+    expect(screen.getByTestId('check-recent-runs')).toHaveTextContent('Shadow')
+    expect(screen.getByTestId('check-recent-runs')).toHaveTextContent('yes')
+    expect(screen.getByTestId('check-recent-runs')).toHaveTextContent('no')
+    expect(screen.getByTestId('check-page')).not.toHaveTextContent('Promote to active')
+    expect(screen.getByTestId('check-page')).not.toHaveTextContent('selected30d')
     expect(screen.getByTestId('check-recent-runs')).toHaveTextContent('acme/widgets #7')
     expect(screen.getByTestId('check-text')).toHaveTextContent('Look for migrations that drop data.')
     expect(screen.getByTestId('check-run-context')).toHaveTextContent('selected: glob matched db/m.sql')
     expect(screen.getByText(/F1 · Major · Open · Drops a column/)).toBeInTheDocument()
+  })
+
+  test('a check with no shadow record does not show a zero rate', async () => {
+    const cleared: CheckDetail = {
+      ...detail,
+      stats: {
+        ...detail.stats,
+        shadowRuns: null,
+        shadowCandidateRuns: null,
+        candidateRate: null,
+        shadowSelectedRuns: null,
+        shadowSelectedRate: null,
+        shadowPass: null,
+        shadowFinding: null,
+        shadowUnverified: null,
+        shadowNotApplicable: null,
+      },
+    }
+    const first = await renderCheck(cleared)
+    const node = screen.getByTestId('check-shadow-stats')
+    expect(node).toHaveTextContent('No shadow record in the last 90 days.')
+    expect(node).not.toHaveTextContent('0%')
+    first.unmount()
+
+    const omitted: CheckDetail = {
+      ...detail,
+      stats: {
+        windowDays: 90,
+        runsSelected: 4,
+        runsWithFindings: 1,
+        findingRate: 0.25,
+        findings: 2,
+        dismissed: 1,
+        disputed: 0,
+        dismissalRate: 0.5,
+      },
+    }
+    await renderCheck(omitted)
+    const again = screen.getByTestId('check-shadow-stats')
+    expect(again).toHaveTextContent('No shadow record in the last 90 days.')
+    expect(again).not.toHaveTextContent('0%')
   })
 
   test('an unknown check is "No such check"', async () => {

@@ -21,16 +21,18 @@ public sealed record ReviewCheckDetailFinding(Guid RunId, string Key, string Tit
 /// check was selected and why (<see cref="Reason"/>, the select step's reason), and how many findings it raised there.
 /// </summary>
 public sealed record ReviewCheckRecentRun(Guid RunId, string Repo, int? PrNumber, string Title, string Status, DateTime? At, bool? Selected,
-    string? Reason, int Findings, int Dismissed);
+    string? Reason, int Findings, int Dismissed, bool? ShadowSelected = null);
 
 /// <summary>
 /// GitHub #202: a check's rates over the recent window (<see cref="WindowDays"/>) in the runs the viewer may read: the runs it was
 /// selected in and those where it raised findings, <see cref="FindingRate"/> (runs with findings over runs selected; null when it
 /// was never selected), its findings and how many were dismissed or disputed, <see cref="DismissalRate"/> (dismissed over
-/// findings; null without findings).
+/// findings; null without findings). GitHub #210: the shadow fields are null when the loaded rows have no shadow record.
 /// </summary>
 public sealed record ReviewCheckStats(int WindowDays, int RunsSelected, int RunsWithFindings, double? FindingRate, int Findings, int Dismissed,
-    int Disputed, double? DismissalRate);
+    int Disputed, double? DismissalRate, int? ShadowRuns = null, int? ShadowCandidateRuns = null, double? CandidateRate = null,
+    int? ShadowSelectedRuns = null, double? ShadowSelectedRate = null, int? ShadowPass = null, int? ShadowFinding = null,
+    int? ShadowUnverified = null, int? ShadowNotApplicable = null);
 
 /// <summary>
 /// GitHub #202: the check on one run: whether the select step picked it (<see cref="Selected"/>, null when it was not a candidate),
@@ -198,6 +200,13 @@ public static class ReviewCheckDetails
     /// </summary>
     public static string CandidateSelection(string id) =>
         JsonSerializer.Serialize(new { candidates = new[] { new { id } } }, ReviewWalk.Json);
+
+    /// <summary>
+    /// The JSON document a collate step's stored output contains when a shadow check has a row
+    /// (<c>{"shadowChecks":[{"check":"DATA_CHECK"}]}</c>), for a jsonb containment match (GitHub #210).
+    /// </summary>
+    public static string ShadowCheckSelection(string id) =>
+        JsonSerializer.Serialize(new { shadowChecks = new[] { new { check = id } } }, ReviewWalk.Json);
 
     /// <summary>The check from the instance catalogue (built-in, instance, pinned sources), with the route the instance gives it.</summary>
     public static ReviewCheckDetailDto Instance(ReviewCheck check, ReviewModelRoute? route)

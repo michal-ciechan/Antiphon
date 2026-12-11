@@ -29,6 +29,8 @@ export interface CheckRecentRun {
   reason?: string | null
   findings: number
   dismissed: number
+  /** null: no shadow property, or the check was not a shadow check on the latest selection */
+  shadowSelected?: boolean | null
 }
 
 export interface CheckStats {
@@ -40,6 +42,16 @@ export interface CheckStats {
   dismissed: number
   disputed: number
   dismissalRate?: number | null
+  /** Null when the loaded runs have no shadow record. */
+  shadowRuns?: number | null
+  shadowCandidateRuns?: number | null
+  candidateRate?: number | null
+  shadowSelectedRuns?: number | null
+  shadowSelectedRate?: number | null
+  shadowPass?: number | null
+  shadowFinding?: number | null
+  shadowUnverified?: number | null
+  shadowNotApplicable?: number | null
 }
 
 /** GitHub #202: the check on one run: why it was selected and its result. */
