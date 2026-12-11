@@ -474,12 +474,32 @@ export interface DecisionCheckDto {
   derivedFrom?: string | null
 }
 
+/** CARD-2180: one stored select candidate. A missing key stays absent, including a stored false or a probability of 0. */
+export interface DecisionCandidateDto {
+  id: string
+  title?: string | null
+  category?: string | null
+  /** Stored enum name (`Major`, `Minor`), not a client enum. */
+  severity?: string | null
+  layer?: string | null
+  derivedFrom?: string | null
+  probability?: number | null
+  selected?: boolean | null
+  shadow?: boolean | null
+  shadowSelected?: boolean | null
+  reason?: string | null
+}
+
 /** Categorise fills changeKind, scores and categories; select fills selectedChecks. */
 export interface NodeDecisionDto {
   changeKind: string | null
   scores: DecisionScoresDto | null
   categories: string[] | null
   selectedChecks: DecisionCheckDto[] | null
+  /** CARD-2180: selected, shadow-selected, then at most 32 rejected. Absent on older rows. */
+  candidates?: DecisionCandidateDto[] | null
+  /** CARD-2180: rejected candidates left off this list. Absent when `candidates` itself is absent; 0 when none were dropped. */
+  candidatesOmitted?: number | null
   answers?: DecisionAnswerTrace[] | null
   /** GitHub #128: every chain call a Decision or Completion execution stored (bounded); absent or null for older rows. */
   calls?: DecisionCallTrace[] | null
@@ -612,6 +632,11 @@ export interface NodeApprovalDto {
   rationale: string | null
   facts: NodeFactDto[] | null
   factNotes: string[] | null
+  /** CARD-2180: the stored verdict. Absent when the row did not store `required`, including a bot approval. */
+  required?: boolean | null
+  reasons?: string[] | null
+  notChecked?: string[] | null
+  policySource?: string | null
 }
 
 export interface NodeFactDto {

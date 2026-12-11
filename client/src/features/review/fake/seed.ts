@@ -7,6 +7,8 @@ import type {
   FindingStatus,
   GateDecision,
   GateKind,
+  NodeApprovalDto,
+  NodeDecisionDto,
   NodeExecutionDto,
   NodeStatus,
   QueueItemStatus,
@@ -24,6 +26,7 @@ import type {
   Transport,
   WaitingOn,
 } from '../../../api/reviewEngine'
+import { botApproval, candidateDecision, noHumanApproval } from './nodeDecisionFixture'
 import { DEFAULT_WORKFLOW, NODE_KIND_BY_ID } from './workflowSeed'
 
 /**
@@ -195,7 +198,16 @@ export function makeExec(
   status: NodeStatus,
   startMinAgo: number | null,
   durationMin: number | null,
-  extra: { model?: ModelKey; inputTokens?: number; outputTokens?: number; summary?: string | null; itemKey?: string | null; outcome?: string | null } = {},
+  extra: {
+    model?: ModelKey
+    inputTokens?: number
+    outputTokens?: number
+    summary?: string | null
+    itemKey?: string | null
+    outcome?: string | null
+    decision?: NodeDecisionDto | null
+    approval?: NodeApprovalDto | null
+  } = {},
 ): NodeExecutionDto {
   const m = extra.model ? FAKE_MODELS[extra.model] : null
   const inputTokens = extra.inputTokens ?? 0
@@ -218,6 +230,8 @@ export function makeExec(
     startedAt: startMinAgo === null ? null : iso(f.now, startMinAgo),
     completedAt: done && startMinAgo !== null && durationMin !== null ? iso(f.now, Math.max(0, startMinAgo - durationMin)) : null,
     summary: extra.summary ?? null,
+    ...(extra.decision ? { decision: extra.decision } : {}),
+    ...(extra.approval ? { approval: extra.approval } : {}),
   }
 }
 
@@ -264,7 +278,11 @@ export function synthIteration(f: ExecFactory, spec: IterationSpec, seed: string
   const step = (nodeId: string, status: NodeStatus = 'Succeeded', summary?: string, outcome?: string) => {
     const d = stepDetail(nodeId, spec, `${seed}:${it}:${nodeId}`)
     const dur = DURATION_MIN[nodeId] ?? 0.05
-    out.push(makeExec(f, nodeId, it, status, t, status === 'Running' || status === 'Waiting' ? null : dur, { ...d, summary: summary ?? d.summary, outcome }))
+    const decision = nodeId === 'select' ? candidateDecision : undefined
+    const approval = nodeId === 'needs-human-approval' ? noHumanApproval : nodeId === 'bot-approve' ? botApproval : undefined
+    out.push(makeExec(f, nodeId, it, status, t, status === 'Running' || status === 'Waiting' ? null : dur, {
+      ...d, summary: summary ?? d.summary, outcome, decision, approval,
+    }))
     t -= dur
   }
 
@@ -427,7 +445,7 @@ function run618Nodes(f: ExecFactory): NodeExecutionDto[] {
     x(f, 'intake', 1, 'Succeeded', it1, 0.2, { summary: 'base 1f20c9e · head 8d3e012 · csharp, sql · areas: ledger, refunds · size L' }),
     x(f, 'delta', 1, 'Succeeded', it1 - 0.2, 0.05, { summary: 'full (first iteration)' }),
     x(f, 'categorise', 1, 'Succeeded', it1 - 0.3, 0.05, { model: 'jev', inputTokens: 18_200, outputTokens: 300, summary: 'feature · data 5 · reach 3 · rollback 4' }),
-    x(f, 'select', 1, 'Succeeded', it1 - 0.4, 0.1, { model: 'jev', inputTokens: 41_000, outputTokens: 1_300, summary: '171 candidates, 2 calls → 13 selected' }),
+    x(f, 'select', 1, 'Succeeded', it1 - 0.4, 0.1, { model: 'jev', inputTokens: 41_000, outputTokens: 1_300, summary: '171 candidates, 2 calls → 13 selected', decision: candidateDecision }),
     x(f, 'group', 1, 'Succeeded', it1 - 0.5, 0.02, { summary: '4 groups' }),
     x(f, 'packs', 1, 'Succeeded', it1 - 0.6, 0.35, { summary: 'prefix 54.1k tokens · 18 files' }),
     x(f, 'review', 1, 'Succeeded', it1 - 1, 8.5, { summary: '4/4 reviewers done · policy all' }),
@@ -447,7 +465,7 @@ function run618Nodes(f: ExecFactory): NodeExecutionDto[] {
     x(f, 'intake', 2, 'Succeeded', it2, 0.1, { summary: 'head 4a77b10' }),
     x(f, 'delta', 2, 'Succeeded', it2 - 0.1, 0.15, { summary: '4 files changed since 8d3e012 · 3 findings re-anchored, 1 outdated' }),
     x(f, 'categorise', 2, 'Succeeded', it2 - 0.25, 0, { summary: 'inputs hash unchanged → reused from iteration 1' }),
-    x(f, 'select', 2, 'Succeeded', it2 - 0.3, 0.2, { model: 'jev', inputTokens: 22_100, outputTokens: 800, summary: 'delta: 58 candidates → 6 (round 2 bar drops nits)' }),
+    x(f, 'select', 2, 'Succeeded', it2 - 0.3, 0.2, { model: 'jev', inputTokens: 22_100, outputTokens: 800, summary: 'delta: 58 candidates → 6 (round 2 bar drops nits)', decision: candidateDecision }),
     x(f, 'group', 2, 'Succeeded', it2 - 0.5, 0.02, { summary: '2 groups' }),
     x(f, 'packs', 2, 'Succeeded', it2 - 0.55, 0.15, { summary: 'prefix 38.0k · reused 61% of chunks' }),
     x(f, 'review', 2, 'Succeeded', it2 - 0.7, 5, { summary: '2/2 reviewers done · policy all' }),
@@ -463,7 +481,7 @@ function run618Nodes(f: ExecFactory): NodeExecutionDto[] {
     x(f, 'intake', 3, 'Succeeded', it3, 0.1, { summary: 'head e41b07c · steer from Hugo Martin' }),
     x(f, 'delta', 3, 'Succeeded', it3 - 0.1, 0.1, { summary: '2 files changed since 4a77b10 · 2 open findings still present' }),
     x(f, 'categorise', 3, 'Succeeded', it3 - 0.2, 0.06, { model: 'jev', inputTokens: 19_900, outputTokens: 320, summary: '2 questions escalated Jev → luna (confidence < 0.60)' }),
-    x(f, 'select', 3, 'Succeeded', it3 - 0.3, 0.07, { model: 'jev', inputTokens: 40_300, outputTokens: 1_250, summary: '163 candidates → 11 (round 3 bar: major+)' }),
+    x(f, 'select', 3, 'Succeeded', it3 - 0.3, 0.07, { model: 'jev', inputTokens: 40_300, outputTokens: 1_250, summary: '163 candidates → 11 (round 3 bar: major+)', decision: candidateDecision }),
     x(f, 'group', 3, 'Succeeded', it3 - 0.4, 0.02, { summary: '4 groups: security, concurrency, data, general' }),
     x(f, 'packs', 3, 'Succeeded', it3 - 0.45, 0.2, { summary: 'prefix 51.7k · 14 of 17 candidates included' }),
     x(f, 'review', 3, 'Running', it3 - 0.6, null, { summary: '3/4 reviewers done · policy all' }),
