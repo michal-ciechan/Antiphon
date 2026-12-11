@@ -139,8 +139,11 @@ public sealed class ReviewCheckDetailService(
             throw reads.NotFound("Review check", id);
         var scope = reads.ScopeFor(viewer);
         var since = time.GetUtcNow().UtcDateTime.AddDays(-WindowDays);
-        var outputs = await store.OutputsContainingAsync(scope, ReviewCheckDetails.CandidateSelection(id), since, MaxRows, ct);
+        var selectOutputs = await store.OutputsContainingAsync(scope, ReviewCheckDetails.CandidateSelection(id), since, MaxRows, ct);
+        // The select query is capped at 500. A collate row for the same check can sit outside that list, so it is a second read at the same bound.
+        var shadowOutputs = await store.OutputsContainingAsync(scope, ReviewCheckDetails.ShadowCheckSelection(id), since, MaxRows, ct);
         var findings = await store.FindingsAsync(scope, id, since, MaxRows, ct);
+        var outputs = selectOutputs.Concat(shadowOutputs).ToList();
 
         ReviewCheckDetailDto? detail = null;
         if (runId is { } requested)
@@ -295,6 +298,8 @@ public static class ReviewCheckDetails
         var selectedAnywhere = Selections(id, outputs).Where(s => s.Candidate.Selected).Select(s => s.Row.RunId).ToHashSet();
         var byRun = findings.GroupBy(f => f.RunId).ToDictionary(g => g.Key, g => g.ToList());
         var known = runs.ToDictionary(r => r.Id);
+        // CheckSelection.Shadow deserializes false when the property was absent, so the stored property is the shadow record.
+        var storedShadow = latest.ToDictionary(pair => pair.Key, pair => ReadStoredShadow(pair.Value.Row.OutputJson, id));
         var recent = RunsNewestFirst(id, outputs, findings).Where(known.ContainsKey).Select(runId =>
         {
             var run = known[runId];
@@ -303,18 +308,47 @@ public static class ReviewCheckDetails
             DateTime? at = picked ? selection.Row.At : null;
             if (raised.Count > 0 && (at is null || raised.Max(f => f.CreatedAt) > at))
                 at = raised.Max(f => f.CreatedAt);
+            bool? shadowSelected = null;
+            if (storedShadow.TryGetValue(runId, out var stored) && stored is { Shadow: true } flag)
+                shadowSelected = flag.ShadowSelected;
             return new ReviewCheckRecentRun(runId, run.Subject.Repo, run.Subject.PrNumber, run.Subject.Title, run.Status.ToString(), at ?? run.UpdatedAt,
                 picked ? selectedAnywhere.Contains(runId) : null, picked ? selection.Candidate.Reason : null, raised.Count,
-                raised.Count(f => f.Status == ReviewFindingStatus.Dismissed));
+                raised.Count(f => f.Status == ReviewFindingStatus.Dismissed), shadowSelected);
         }).ToList();
 
         var runsSelected = selectedAnywhere.Count;
         var runsWithFindings = byRun.Count;
         var dismissed = findings.Count(f => f.Status == ReviewFindingStatus.Dismissed);
         var disputed = findings.Count(f => f.Status == ReviewFindingStatus.Disputed);
+        var shadowPopulation = storedShadow.Values.Count(s => s is not null);
+        int? shadowRuns = shadowPopulation == 0 ? null : shadowPopulation;
+        var shadowCandidates = 0;
+        var shadowSelectedRuns = 0;
+        if (shadowRuns is not null)
+        {
+            foreach (var (runId, selection) in latest)
+            {
+                if (storedShadow[runId] is not { } shadow || !IsShadowCandidate(shadow, selection.Candidate.Reason))
+                    continue;
+                shadowCandidates++;
+                if (shadow.ShadowSelected)
+                    shadowSelectedRuns++;
+            }
+        }
+
+        var outcomes = CountedShadowStatuses(id, outputs, latest);
+        var counted = shadowRuns is not null || outcomes.Count > 0;
         var stats = new ReviewCheckStats(windowDays, runsSelected, runsWithFindings,
             runsSelected == 0 ? null : Math.Min(1.0, (double)selectedAnywhere.Count(byRun.ContainsKey) / runsSelected),
-            findings.Count, dismissed, disputed, findings.Count == 0 ? null : (double)dismissed / findings.Count);
+            findings.Count, dismissed, disputed, findings.Count == 0 ? null : (double)dismissed / findings.Count,
+            shadowRuns, shadowRuns is null ? null : shadowCandidates,
+            shadowRuns is null ? null : (double)shadowCandidates / shadowPopulation,
+            shadowRuns is null ? null : shadowSelectedRuns,
+            shadowRuns is null || shadowCandidates == 0 ? null : (double)shadowSelectedRuns / shadowCandidates,
+            counted ? outcomes.Values.Count(status => status == "pass") : null,
+            counted ? outcomes.Values.Count(status => status == "finding") : null,
+            counted ? outcomes.Values.Count(status => status == "unverified") : null,
+            counted ? outcomes.Values.Count(status => status == "n/a") : null);
         return (recent, stats);
     }
 
@@ -352,6 +386,119 @@ public static class ReviewCheckDetails
         return new ReviewCheckRunContext(run.Id, iteration, candidate?.Selected, trigger, candidate?.Probability, reason, status, detail, raised);
 
         static int Rank(string s) => Array.IndexOf(StatusOrder, s) is var i and >= 0 ? i : StatusOrder.Length;
+    }
+
+    /// <summary>The latest collate status for this check, counted only when that node's iteration is the run's latest select iteration.</summary>
+    private static Dictionary<Guid, string?> CountedShadowStatuses(string id, IReadOnlyList<ReviewCheckOutputRow> outputs,
+        IReadOnlyDictionary<Guid, (ReviewCheckOutputRow Row, CheckSelection Candidate)> latest)
+    {
+        var best = new Dictionary<Guid, (int Iteration, int Sequence, string? Status)>();
+        foreach (var row in outputs)
+        {
+            // A missing result means this document is not a collate row for the check. A null status means the row matched and every status was unknown.
+            if (ReadCollateStatus(row.OutputJson, id) is not { } read)
+                continue;
+            if (!best.TryGetValue(row.RunId, out var current)
+                || row.Iteration > current.Iteration
+                || (row.Iteration == current.Iteration && row.Sequence > current.Sequence))
+                best[row.RunId] = (row.Iteration, row.Sequence, read.Status);
+        }
+
+        var counted = new Dictionary<Guid, string?>();
+        foreach (var (runId, node) in best)
+        {
+            // An older collate iteration is not a fallback when the latest one belongs to a different select iteration.
+            if (latest.TryGetValue(runId, out var select) && node.Iteration == select.Row.Iteration)
+                counted[runId] = node.Status;
+        }
+
+        return counted;
+    }
+
+    private readonly record struct StoredShadow(bool Shadow, bool ShadowSelected);
+
+    private readonly record struct CollateStatus(string? Status);
+
+    /// <summary>The stored <c>shadow</c> bool on this check's candidate, or null when that property is absent or not a bool.</summary>
+    private static StoredShadow? ReadStoredShadow(string? json, string id)
+    {
+        if (string.IsNullOrEmpty(json))
+            return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array)
+                return null;
+            foreach (var candidate in candidates.EnumerateArray())
+            {
+                if (candidate.ValueKind != JsonValueKind.Object
+                    || !candidate.TryGetProperty("id", out var candidateId)
+                    || candidateId.ValueKind != JsonValueKind.String
+                    || !string.Equals(candidateId.GetString(), id, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!candidate.TryGetProperty("shadow", out var shadow) || shadow.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    return null;
+                var selected = candidate.TryGetProperty("shadowSelected", out var flag) && flag.ValueKind == JsonValueKind.True;
+                return new StoredShadow(shadow.ValueKind == JsonValueKind.True, selected);
+            }
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        return null;
+    }
+
+    /// <summary>A shadow run is a candidate unless it was not selected and the reason is the trigger miss or a severity bar.</summary>
+    private static bool IsShadowCandidate(StoredShadow shadow, string? reason)
+    {
+        if (!shadow.Shadow)
+            return false;
+        if (shadow.ShadowSelected)
+            return true;
+        return reason != "no trigger matched" && reason?.StartsWith("severity ", StringComparison.Ordinal) != true;
+    }
+
+    /// <summary>The check's collapsed shadow status on this collate document, or null when the document has no row for it.</summary>
+    private static CollateStatus? ReadCollateStatus(string? json, string id)
+    {
+        if (string.IsNullOrEmpty(json))
+            return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("shadowChecks", out var checks) || checks.ValueKind != JsonValueKind.Array)
+                return null;
+            string? best = null;
+            var bestRank = StatusOrder.Length;
+            var seen = false;
+            foreach (var row in checks.EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.Object
+                    || !row.TryGetProperty("check", out var check)
+                    || check.ValueKind != JsonValueKind.String
+                    || !string.Equals(check.GetString(), id, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                seen = true;
+                if (!row.TryGetProperty("status", out var status) || status.ValueKind != JsonValueKind.String)
+                    continue;
+                var text = status.GetString();
+                for (var i = 0; i < StatusOrder.Length; i++)
+                {
+                    if (!string.Equals(StatusOrder[i], text, StringComparison.OrdinalIgnoreCase) || i >= bestRank)
+                        continue;
+                    bestRank = i;
+                    best = StatusOrder[i];
+                }
+            }
+
+            return seen ? new CollateStatus(best) : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static IEnumerable<(ReviewCheckOutputRow Row, CheckSelection Candidate)> Selections(string id, IReadOnlyList<ReviewCheckOutputRow> outputs)

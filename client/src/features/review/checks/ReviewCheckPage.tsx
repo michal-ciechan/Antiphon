@@ -175,6 +175,57 @@ function Stats({ detail }: { detail: CheckDetail }) {
   )
 }
 
+function ShadowStats({ detail }: { detail: CheckDetail }) {
+  const s = detail.stats
+  const recorded = [
+    s.shadowRuns,
+    s.shadowCandidateRuns,
+    s.candidateRate,
+    s.shadowSelectedRuns,
+    s.shadowSelectedRate,
+    s.shadowPass,
+    s.shadowFinding,
+    s.shadowUnverified,
+    s.shadowNotApplicable,
+  ].some((value) => value != null)
+  if (!recorded)
+    return (
+      <Stack gap={4} data-testid="check-shadow-stats">
+        <Text size="xs" c="dimmed">
+          No shadow record in the last {s.windowDays} days.
+        </Text>
+      </Stack>
+    )
+  const count = (n: number | null | undefined) => (n == null ? 'n/a' : String(n))
+  const tiles: [string, string][] = [
+    ['Shadow runs', count(s.shadowRuns)],
+    ['Shadow candidates', count(s.shadowCandidateRuns)],
+    ['Candidate rate', percent(s.candidateRate)],
+    ['Shadow selected', count(s.shadowSelectedRuns)],
+    ['Shadow-selected rate', percent(s.shadowSelectedRate)],
+    ['Pass', count(s.shadowPass)],
+    ['Finding', count(s.shadowFinding)],
+    ['Unverified', count(s.shadowUnverified)],
+    ['n/a', count(s.shadowNotApplicable)],
+  ]
+  return (
+    <Stack gap={4} data-testid="check-shadow-stats">
+      <SimpleGrid cols={{ base: 2, sm: 3, md: 5 }} spacing="xs">
+        {tiles.map(([label, value]) => (
+          <Paper key={label} withBorder p="xs">
+            <Text size="xs" c="dimmed">
+              {label}
+            </Text>
+            <Text size="sm" fw={600}>
+              {value}
+            </Text>
+          </Paper>
+        ))}
+      </SimpleGrid>
+    </Stack>
+  )
+}
+
 function RecentRuns({ detail }: { detail: CheckDetail }) {
   if (detail.recentRuns.length === 0)
     return (
@@ -188,6 +239,7 @@ function RecentRuns({ detail }: { detail: CheckDetail }) {
         <Table.Tr>
           <Table.Th>Run</Table.Th>
           <Table.Th>Selected</Table.Th>
+          <Table.Th>Shadow</Table.Th>
           <Table.Th>Why</Table.Th>
           <Table.Th>Findings</Table.Th>
           <Table.Th>When</Table.Th>
@@ -206,6 +258,7 @@ function RecentRuns({ detail }: { detail: CheckDetail }) {
               </Text>
             </Table.Td>
             <Table.Td>{r.selected == null ? '' : r.selected ? 'yes' : 'no'}</Table.Td>
+            <Table.Td>{r.shadowSelected == null ? '' : r.shadowSelected ? 'yes' : 'no'}</Table.Td>
             <Table.Td>{r.reason}</Table.Td>
             <Table.Td>
               {r.findings}
@@ -353,6 +406,12 @@ export function ReviewCheckPage() {
           Finding and dismissal rates
         </Text>
         <Stats detail={d} />
+      </Stack>
+      <Stack gap={4}>
+        <Text size="sm" fw={600}>
+          Shadow statistics
+        </Text>
+        <ShadowStats detail={d} />
       </Stack>
       <Stack gap={4}>
         <Text size="sm" fw={600}>
