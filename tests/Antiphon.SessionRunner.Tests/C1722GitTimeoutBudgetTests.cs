@@ -111,6 +111,19 @@ public sealed class C1722GitTimeoutBudgetTests
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2368_NestedGitFilePreservesOnlyCopy), 1.235)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2368_LegacyArtifactsKeepExternalAlternate), 1.063)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2368_LegacyRefsStayProtected), 1.268)]
+    // CARD-2403: five Linux samples per method at e16613617fb6c6cd9199de841fd898bc3c7a8f08.
+    // /tmp/c9534242-p95 run1-run5. One-minute load at each start was 3.13-8.29, under the gate of 16.
+    // Nearest-rank p95 (n=5) is the longest sample, rounded up to milliseconds. The 60s class floor stands.
+    // ProbeCaptures and ProbeTimeout run the holder probe under the class timeout. PureMethods keeps the
+    // 15s budget, so these two stay on the measured 60s table. The census has no other exemption.
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_CleanPushedReleaseSurvivesOneIncompleteResetScan), 1.715)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_NamedHolderDuringResetStillQuarantines), 1.412)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_UnpushedCommitStillQuarantines), 1.447)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_SettledScanIncompleteQuarantineAutoReleasesWhenScanCompletes), 1.607)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_ScanIncompleteQuarantineStaysOpenWithoutScheduledExecution), 1.416)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_ExhaustedIncompleteScanRecordsProbeDetail), 1.589)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_ProbeCapturesExitAndStderr), 0.037)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_ProbeTimeoutIsIncomplete), 0.226)]
     [Arguments(typeof(C0824WorkspaceSlotNativeRehomeTests), nameof(C0824WorkspaceSlotNativeRehomeTests.C2126_Release_preserves_unreadable_ignored_file), 0.524)]
     [Arguments(typeof(C0824WorkspaceSlotRehomeTests), nameof(C0824WorkspaceSlotRehomeTests.C2126_Quarantine_restart_only_removes_the_original_registration), 4.226)]
     [Arguments(typeof(C1677RetentionDispatchTests), nameof(C1677RetentionDispatchTests.Recent_use_by_this_runner_keeps_the_tree), 1.543)]
