@@ -366,9 +366,18 @@ public sealed record ReviewCredentialKeyDto(
 
 /// <summary>
 /// GitHub #117: an approval step's rationale (why no person is needed, in business terms) and the facts it was built from.
+/// CARD-2180 adds the stored verdict: <see cref="Required"/>, <see cref="Reasons"/>, <see cref="NotChecked"/> and
+/// <see cref="PolicySource"/>. A missing key stays null; a stored false or an empty list stays as stored.
 /// Null for other executions and older rows.
 /// </summary>
-public sealed record NodeApprovalDto(string? Rationale, IReadOnlyList<NodeFactDto>? Facts, IReadOnlyList<string>? FactNotes);
+public sealed record NodeApprovalDto(
+    string? Rationale,
+    IReadOnlyList<NodeFactDto>? Facts,
+    IReadOnlyList<string>? FactNotes,
+    bool? Required = null,
+    IReadOnlyList<string>? Reasons = null,
+    IReadOnlyList<string>? NotChecked = null,
+    string? PolicySource = null);
 
 /// <summary>GitHub #117: one fact (<c>env</c>, <c>app.riskCategory</c>, <c>change.ticket</c>), its values and the source that answered.</summary>
 public sealed record NodeFactDto(string Key, IReadOnlyList<string> Values, string Source);
@@ -378,6 +387,8 @@ public sealed record NodeFactDto(string Key, IReadOnlyList<string> Values, strin
 /// categories, and select's chosen checks. Null for other executions and for output it cannot read.
 /// GitHub #128: <see cref="Calls"/> is every chain call a Decision or Completion execution stored (bounded, null for older
 /// rows), like a Prompt execution's attempts; <see cref="CallsOmitted"/> counts calls left out by the cap.
+/// CARD-2180: <see cref="Candidates"/> is every selected and shadow-selected candidate plus at most 32 rejected;
+/// <see cref="CandidatesOmitted"/> is how many rejected were left out, null when the execution stored no candidates array.
 /// </summary>
 public sealed record NodeDecisionDto(
     string? ChangeKind,
@@ -386,13 +397,32 @@ public sealed record NodeDecisionDto(
     IReadOnlyList<DecisionCheckDto>? SelectedChecks,
     IReadOnlyList<Decisions.DecisionAnswerTrace>? Answers = null,
     IReadOnlyList<Decisions.DecisionCallTrace>? Calls = null,
-    int CallsOmitted = 0);
+    int CallsOmitted = 0,
+    IReadOnlyList<DecisionCandidateDto>? Candidates = null,
+    int? CandidatesOmitted = null);
 
 /// <summary>The categorise blast radius, each on a 1-5 scale.</summary>
 public sealed record DecisionScoresDto(int Reach, int ExternalContract, int Data, int RollbackAtRelease, int ReversalAfterMonths, int Exposure);
 
 /// <summary>A selected check; <see cref="DerivedFrom"/> is the source it was converted from (GitHub #119).</summary>
 public sealed record DecisionCheckDto(string Id, string? Title, string? Layer = null, string? DerivedFrom = null);
+
+/// <summary>
+/// CARD-2180: one stored select candidate. Missing keys stay null, including a non-boolean <see cref="Selected"/>
+/// and a non-numeric <see cref="Probability"/>. <see cref="Severity"/> is the stored enum name.
+/// </summary>
+public sealed record DecisionCandidateDto(
+    string Id,
+    string? Title = null,
+    string? Category = null,
+    string? Severity = null,
+    string? Layer = null,
+    string? DerivedFrom = null,
+    double? Probability = null,
+    bool? Selected = null,
+    bool? Shadow = null,
+    bool? ShadowSelected = null,
+    string? Reason = null);
 
 /// <summary>
 /// A Prompt execution's stored output (GH-63): the accepted schema values (null after a failure), every

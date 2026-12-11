@@ -755,7 +755,12 @@ public class ReviewWorkflowApiTests(ReviewWorkflowApiTests.Factory factory)
                     ]))),
                     Row("legacy-decision", ReviewNodeKind.Decision, 4, null),
                     Row("odd-decision", ReviewNodeKind.Decision, 5, """{"changeKind":7,"candidates":"none","reach":"high"}"""),
-                    Row("group", ReviewNodeKind.Code, 6, ReviewWalk.ToJson(new GroupOutput([new ReviewGroup("fixture", [], false, "Low", 1)]))));
+                    Row("group", ReviewNodeKind.Code, 6, ReviewWalk.ToJson(new GroupOutput([new ReviewGroup("fixture", [], false, "Low", 1)]))),
+                    Row("needs-human-approval", ReviewNodeKind.Code, 7, ReviewWalk.ToJson(new ApprovalVerdict(
+                        true, ["the PR is large (size L, LargeSizes)"], ["author is new to the repo"], "instance"))),
+                    Row("bot-approve", ReviewNodeKind.Code, 8, ReviewWalk.ToJson(
+                        new ApprovalRecord(new string('c', 40), null, "antiphon[bot]", ["ci-green", "no-open-human-threads"]))),
+                    Row("rationale-only", ReviewNodeKind.Code, 9, """{"rationale":"because"}"""));
                 await db.SaveChangesAsync();
             }
 
@@ -781,6 +786,20 @@ public class ReviewWorkflowApiTests(ReviewWorkflowApiTests.Factory factory)
             var selected = select.GetProperty("selectedChecks").EnumerateArray().ToList();
             selected.Select(c => (c.GetProperty("id").GetString(), c.GetProperty("title").GetString()))
                 .ShouldBe([("sec-01", "Validate input")]);
+            var projected = select.GetProperty("candidates").EnumerateArray().ToList();
+            projected.Count.ShouldBe(2);
+            var perf = projected.Single(row => row.GetProperty("id").GetString() == "perf-02");
+            perf.GetProperty("selected").GetBoolean().ShouldBeFalse();
+            perf.GetProperty("probability").GetDouble().ShouldBe(0.1);
+            perf.GetProperty("reason").GetString().ShouldBe("no loops");
+            select.GetProperty("candidatesOmitted").GetInt32().ShouldBe(0);
+
+            nodes["needs-human-approval"].GetProperty("approval").GetProperty("required").GetBoolean().ShouldBeTrue();
+            nodes["bot-approve"].GetProperty("approval").GetProperty("notChecked").EnumerateArray().Select(item => item.GetString())
+                .ShouldContain("ci-green");
+            var because = nodes["rationale-only"].GetProperty("approval");
+            because.GetProperty("rationale").GetString().ShouldBe("because");
+            Absent(because, "required").ShouldBeTrue();
 
             foreach (var other in new[] { "legacy-decision", "odd-decision", "group", "intake" })
                 Absent(nodes[other], "decision").ShouldBeTrue(other);
