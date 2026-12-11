@@ -50,7 +50,9 @@ public sealed class ReviewService(
     IReviewStoredCredentialStore? storedCredentials = null,
     ReviewPolicyResolver? policyResolver = null,
     Layers.ReviewLayerResolver? layerResolver = null,
-    Decisions.CompletionChain? completions = null)
+    Decisions.CompletionChain? completions = null,
+    IReviewLayerMergeAgent? overlayMergeAgent = null,
+    IOptions<ReviewLayerSettings>? overlayLayers = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -70,6 +72,17 @@ public sealed class ReviewService(
     // CARD-1729 Phase 9: scoped reads go through the review store over this service's context, so a
     // tracked read and the SaveChanges after it share one unit of work.
     private readonly IReviewStore store = new ReviewStore(db);
+
+    private readonly ReviewWorkflowOverlayReMerge _overlayRemerge = new(
+        new DbWorkflowOverlayLedger(db, workflows),
+        overlayMergeAgent,
+        overlayLayers?.Value ?? settings.Value.Layers,
+        viewer,
+        time,
+        workflows,
+        settings);
+
+    private OverlayIntake? _instanceIntake;
 
     private ReviewRunScope Scope => reads.ScopeFor(viewer);
 
@@ -2132,9 +2145,21 @@ public sealed class ReviewService(
         }
 
         var effective = await EnsureEffectiveRevisionAsync(ct);
-        var (instanceGraph, _, instanceOverlay) = workflows.ResolveEffective();
-        if (instanceOverlay is { Applied: true })
-            skipped?.AddRange(instanceOverlay.Skipped.Select(s => s with { Layer = Layers.ReviewGuardSet.InstanceLayer }));
+        WorkflowDefinition? instanceGraph;
+        WorkflowOverlayResult? instanceOverlay;
+        if (_instanceIntake is { } intake)
+        {
+            instanceGraph = intake.GraphForIntake;
+            instanceOverlay = intake.Overlay;
+            if (intake.RecordSkips && instanceOverlay is { Applied: true })
+                skipped?.AddRange(instanceOverlay.Skipped.Select(s => s with { Layer = Layers.ReviewGuardSet.InstanceLayer }));
+        }
+        else
+        {
+            (instanceGraph, _, instanceOverlay) = workflows.ResolveEffective();
+            if (instanceOverlay is { Applied: true })
+                skipped?.AddRange(instanceOverlay.Skipped.Select(s => s with { Layer = Layers.ReviewGuardSet.InstanceLayer }));
+        }
         if (overlays is { Count: > 0 })
         {
             var baseline = instanceGraph ?? await workflows.LoadPinnedAsync(store, effective.Id, ct);
@@ -2162,6 +2187,36 @@ public sealed class ReviewService(
     public async Task<(Guid Id, string Hash)> EnsureEffectiveRevisionAsync(CancellationToken ct)
     {
         var (workflow, name, overlay) = workflows.ResolveEffective();
+        if (overlay is { Rebased: true })
+        {
+            var path = settings.Value.WorkflowOverlayPath;
+            string? text = null;
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                try
+                {
+                    text = File.ReadAllText(path.Trim());
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    text = null;
+                }
+            }
+
+            if (text is not null)
+            {
+                var taken = await _overlayRemerge.IntakeAsync(text, path, ct);
+                _instanceIntake = taken;
+                workflow = taken.Graph;
+                if (taken.Name is { } takenName)
+                    name = takenName;
+            }
+            else
+                _instanceIntake = OverlayIntake.FromResolved(workflow, overlay);
+        }
+        else
+            _instanceIntake = OverlayIntake.FromResolved(workflow, overlay);
+
         (Guid Id, string Hash) effective;
         if (overlay is null && workflow is not null)
             effective = (await EnsureDefaultRevisionAsync(ct), workflows.DefaultHash);

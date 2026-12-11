@@ -25,6 +25,7 @@ using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Cache;
+using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -1600,6 +1601,15 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewSignInStore, ReviewSignInStore>();
         builder.Services.AddScoped<ReviewSignInService>();
         builder.Services.AddScoped<ReviewService>();
+        // CARD-2164: the route gate. ReviewService builds its own from the same process lock (no admission is passed).
+        builder.Services.AddScoped(sp => new ReviewWorkflowOverlayReMerge(
+            new DbWorkflowOverlayLedger(sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<ReviewWorkflowService>()),
+            sp.GetService<IReviewLayerMergeAgent>(),
+            sp.GetRequiredService<IOptions<ReviewSettings>>().Value.Layers,
+            sp.GetRequiredService<ReviewViewer>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ReviewWorkflowService>(),
+            sp.GetRequiredService<IOptions<ReviewSettings>>()));
         builder.Services.AddScoped<ReviewEvalService>();
         builder.Services.AddScoped<IReviewEvalScoreStore, ReviewEvalScoreStore>();
         // GitHub #165: named eval variants, eval case runs by their labels, and imported runs. A host without a database resolves no store.

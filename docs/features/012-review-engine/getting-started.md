@@ -4708,11 +4708,9 @@ These are in [design.md](design.md) but not in the code:
 - Sign-in with anything but GitHub, and checking who may decide a gate by team or trust. Sign-in
   checks repo access only.
 - Expanding `@org/team` owners through the GitHub teams API; gate queues by team.
-- Repo-level `policy.yaml`, prompts, groups and workflow (`.antiphon/review/`); only `checks/` is read.
+- A repository `.antiphon/review/` bundle is read when `Review:Layers` is on (`workflow.yaml` as that layer's overlay; `checks/`, `prompts/reviewer.md`, and `policy.yaml` stay with the readers that already own them).
 - Saving workflow edits from the UI.
-- For the workflow overlay: a custom command node (GitHub #80, #81), and a re-merge gate for the
-  instance overlay file (`Review:WorkflowOverlayPath`). A layer bundle's `workflow.yaml` already
-  re-merges through the agent, with a gate, a pull request and an audit (GitHub #68, #177).
+- When `Review:WorkflowOverlayPath` extends an older default, a clean three-way result activates and a conflict or a low-confidence agent merge opens a gate (approve, edit, or reject) while runs keep the last good graph; the audit is a `ReviewSourcePinEvent` (method, confidence, approver) and there is no pull request. A custom command node is still not built.
 - Learn proposals and escalated disputes as gates.
 - Seat decision providers.
 - AI conflict resolution when updating a branch.
