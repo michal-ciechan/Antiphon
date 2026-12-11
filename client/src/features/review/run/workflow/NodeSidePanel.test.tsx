@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { NodeExecutionDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
+import { botApproval, candidateDecision, humanRequiredApproval, noHumanApproval } from '../../fake/nodeDecisionFixture'
 import { NodeSidePanel } from './NodeSidePanel'
 
 const def: WorkflowNodeDto = { id: 'categorise', kind: 'Decision', run: 'Categorise', description: 'Categorise the change.', params: {} }
@@ -179,18 +180,7 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
   it("shows each candidate's probability, reason and a rejected check", () => {
     const { container } = renderPanel(execution({
       summary: null,
-      decision: {
-        changeKind: null,
-        scores: null,
-        categories: null,
-        selectedChecks: null,
-        candidates: [
-          { id: 'sec-01', title: 'Validate input', selected: true, probability: 0.9, reason: 'touches parsing' },
-          { id: 'perf-02', title: 'Hot loop', selected: false, probability: 0.1, reason: 'no loops' },
-          { id: 'shadow-01', title: 'Shadow path', selected: false, shadow: true, shadowSelected: true, reason: '<img src=x onerror=alert(1)>' },
-        ],
-        candidatesOmitted: 1,
-      } as NonNullable<NodeExecutionDto['decision']>,
+      decision: candidateDecision,
     }))
 
     const list = screen.queryByRole('list', { name: 'Check selection' })
@@ -254,14 +244,7 @@ describe('NodeSidePanel approval rationale (GitHub #117)', () => {
       nodeId: approvalDef.id,
       kind: 'Code',
       summary: null,
-      approval: {
-        rationale: null,
-        facts: null,
-        factNotes: null,
-        required: false,
-        reasons: [reason],
-        notChecked: ['ci-green'],
-      } as NonNullable<NodeExecutionDto['approval']>,
+      approval: noHumanApproval,
     }))
 
     expect(container.querySelector('[data-field="human-required"]')?.textContent).toBe('No human required')
@@ -273,7 +256,7 @@ describe('NodeSidePanel approval rationale (GitHub #117)', () => {
       nodeId: approvalDef.id,
       kind: 'Code',
       summary: null,
-      approval: { rationale: null, facts: null, factNotes: null, required: true } as NonNullable<NodeExecutionDto['approval']>,
+      approval: humanRequiredApproval,
     }))
     expect(required.container.querySelector('[data-field="human-required"]')?.textContent).toBe('Human required')
     expect(required.container.querySelector('[data-field="rationale"]')).toBeNull()
@@ -283,7 +266,7 @@ describe('NodeSidePanel approval rationale (GitHub #117)', () => {
       nodeId: approvalDef.id,
       kind: 'Code',
       summary: null,
-      approval: { rationale: null, facts: null, factNotes: null, notChecked: ['ci-green'] } as NonNullable<NodeExecutionDto['approval']>,
+      approval: botApproval,
     }))
     expect(unchecked.container.textContent).toContain('ci-green')
     expect(unchecked.container.querySelector('[data-field="human-required"]')).toBeNull()

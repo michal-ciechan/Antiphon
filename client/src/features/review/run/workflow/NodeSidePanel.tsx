@@ -3,7 +3,7 @@ import { useState, type ReactNode, type Ref } from 'react'
 import { Link } from 'react-router'
 import { TbAlertTriangle } from 'react-icons/tb'
 import { reviewEngineKeys } from '../../../../api/reviewEngine'
-import type { ContextPlanDto, DecisionScoresDto, DiagnosticSeverity, NodeApprovalDto, NodeDecisionDto, NodeExecutionDto, NodePromptDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
+import type { ContextPlanDto, DecisionCandidateDto, DecisionScoresDto, DiagnosticSeverity, NodeApprovalDto, NodeDecisionDto, NodeExecutionDto, NodePromptDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
 import { CheckLink } from '../../checks/CheckLink'
 import { CostText } from '../../components/CostText'
 import { SectionLabel } from '../../components/SectionLabel'
@@ -267,8 +267,17 @@ const SCORE_LABELS: ReadonlyArray<readonly [keyof DecisionScoresDto, string]> = 
 /** The decision fields worth showing: null when the execution recorded none (other kinds, older rows). */
 function decisionFields(decision: NodeDecisionDto | null | undefined): NodeDecisionDto | null {
   if (!decision) return null
-  const shown = Boolean(decision.changeKind) || Boolean(decision.scores) || Boolean(decision.categories?.length) || Boolean(decision.selectedChecks?.length) || Boolean(decision.answers?.length)
+  const shown = Boolean(decision.changeKind) || Boolean(decision.scores) || Boolean(decision.categories?.length) || Boolean(decision.selectedChecks?.length) || Boolean(decision.answers?.length) || Boolean(decision.candidates?.length)
   return shown ? decision : null
+}
+
+/** CARD-2180: a null `selected` omits the word. A shadow check that was chosen says `shadow selected`. */
+function candidateStatus(candidate: DecisionCandidateDto): string | null {
+  if (candidate.selected == null) return null
+  if (candidate.selected) return 'selected'
+  if (candidate.shadowSelected) return 'shadow selected'
+  if (candidate.shadow) return 'not selected · shadow'
+  return 'not selected'
 }
 
 function formatProbability(value: number | null | undefined): string {
@@ -281,7 +290,7 @@ function formatPlain(value: number): string {
 }
 
 function DecisionFields({ decision, runId }: { decision: NodeDecisionDto; runId?: string }) {
-  const { changeKind, scores, categories, selectedChecks, answers } = decision
+  const { changeKind, scores, categories, selectedChecks, answers, candidates, candidatesOmitted } = decision
   return (
     <Stack gap={4} role="group" aria-label="Decision fields">
       {changeKind && (
@@ -358,7 +367,28 @@ function DecisionFields({ decision, runId }: { decision: NodeDecisionDto; runId?
           </Text>
         </Box>
       )}
-      {selectedChecks && selectedChecks.length > 0 && (
+      {candidates && candidates.length > 0 ? (
+        <Box>
+          <Text size="xs" c="dimmed">Check selection</Text>
+          <Text component="ul" aria-label="Check selection" my={0} pl="md" size="xs" style={WRAP_OUTPUT}>
+            {candidates.map((candidate, index) => {
+              const status = candidateStatus(candidate)
+              return (
+                <li key={index}>
+                  <CheckLink checkId={candidate.id} runId={runId} title={candidate.title} />
+                  {candidate.title ? ` · ${candidate.title}` : ''}
+                  {status ? ` ${status}` : ''}
+                  {candidate.probability != null ? ` p ${formatProbability(candidate.probability)}` : ''}
+                  {candidate.reason ? <div>{candidate.reason}</div> : null}
+                </li>
+              )
+            })}
+          </Text>
+          {candidatesOmitted != null && candidatesOmitted > 0 && (
+            <Text size="xs">{candidatesOmitted} more rejected checks are on the execution output</Text>
+          )}
+        </Box>
+      ) : selectedChecks && selectedChecks.length > 0 && (
         <Box>
           <Text size="xs" c="dimmed">Selected checks</Text>
           <Text component="ul" aria-label="Selected checks" my={0} pl="md" size="xs" style={WRAP_OUTPUT}>
@@ -378,18 +408,40 @@ function DecisionFields({ decision, runId }: { decision: NodeDecisionDto; runId?
   )
 }
 
-/** The approval fields worth showing (GitHub #117): null when the execution recorded no rationale, facts or notes. */
+/** The approval fields worth showing (GitHub #117, CARD-2180): null when the execution recorded none of them. */
 function approvalFields(approval: NodeApprovalDto | null | undefined): NodeApprovalDto | null {
   if (!approval) return null
   const shown = Boolean(approval.rationale) || Boolean(approval.facts?.length) || Boolean(approval.factNotes?.length)
+    || typeof approval.required === 'boolean' || Boolean(approval.policySource)
+    || Boolean(approval.reasons?.length) || Boolean(approval.notChecked?.length)
   return shown ? approval : null
 }
 
 /** GitHub #117: why no person was needed, in the organisation's terms, and the facts that said so. */
 function ApprovalFields({ approval }: { approval: NodeApprovalDto }) {
-  const { rationale, facts, factNotes } = approval
+  const { rationale, facts, factNotes, required, reasons, notChecked, policySource } = approval
   return (
     <Stack gap={4} role="group" aria-label="Approval rationale">
+      {typeof required === 'boolean' && (
+        <Text size="xs" data-field="human-required">{required ? 'Human required' : 'No human required'}</Text>
+      )}
+      {policySource ? <Text size="xs">Policy {policySource}</Text> : null}
+      {reasons && reasons.length > 0 && (
+        <Box>
+          <Text size="xs" c="dimmed">Reasons</Text>
+          <Text component="ul" aria-label="Reasons" my={0} pl="md" size="xs" style={WRAP_OUTPUT}>
+            {reasons.map((reason, index) => <li key={index}>{reason}</li>)}
+          </Text>
+        </Box>
+      )}
+      {notChecked && notChecked.length > 0 && (
+        <Box>
+          <Text size="xs" c="dimmed">Not checked</Text>
+          <Text component="ul" aria-label="Not checked" my={0} pl="md" size="xs" style={WRAP_OUTPUT}>
+            {notChecked.map((item, index) => <li key={index}>{item}</li>)}
+          </Text>
+        </Box>
+      )}
       {rationale && (
         <Box>
           <Text size="xs" c="dimmed">Rationale</Text>
