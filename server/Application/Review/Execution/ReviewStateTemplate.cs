@@ -148,10 +148,15 @@ internal static class ReviewStateTemplate
 
     internal static async Task<string?> TryBuildAsync(ReviewWalk walk, string name, CancellationToken ct, DeltaScope? scope = null,
         List<ReviewFindingContext>? findingContexts = null, string? preview = null,
-        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null, List<NodeUsage>? usages = null)
+        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null, List<NodeUsage>? usages = null,
+        CancellationToken renderDeadline = default)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        // A cancelable renderDeadline replaces the 10-second budget. Production callers leave it default.
+        using var timeout = renderDeadline.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(ct, renderDeadline)
+            : CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (!renderDeadline.CanBeCanceled)
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
         var renderToken = timeout.Token;
         try
         {
