@@ -27,6 +27,12 @@ public static class NodeDecisionFields
     /// <summary>GitHub #128: each stored text value (chain, provider, transport, model, outcome, basis, question name) is cut to this length.</summary>
     public const int MaxStoredText = 128;
 
+    /// <summary>CARD-2180: rejected candidates returned on the run, after every selected and shadow-selected row.</summary>
+    public const int MaxReturnedRejectedCandidates = 32;
+
+    /// <summary>CARD-2180: each newly projected string is cut to this length. A cut value ends with an ellipsis.</summary>
+    public const int MaxProjectedText = 240;
+
     internal const string AnswersKey = "decisionAnswers";
     internal const string CallsKey = "decisionCalls";
     internal const string CallsOmittedKey = "decisionCallsOmitted";
@@ -137,9 +143,11 @@ public static class NodeDecisionFields
             var scores = Scores(root);
             var categories = Strings(root, "categories");
             var selected = SelectedChecks(root);
+            var (candidates, candidatesOmitted) = ReadCandidates(root);
             return changeKind is null && scores is null && categories is null && selected is null && answers is null && storedCalls is null
+                && candidates is null
                 ? null
-                : new NodeDecisionDto(changeKind, scores, categories, selected, answers, storedCalls, omitted);
+                : new NodeDecisionDto(changeKind, scores, categories, selected, answers, storedCalls, omitted, candidates, candidatesOmitted);
         }
         catch (JsonException)
         {
@@ -166,6 +174,87 @@ public static class NodeDecisionFields
         var length = char.IsHighSurrogate(value[MaxStoredText - 1]) ? MaxStoredText - 1 : MaxStoredText;
         return value[..length];
     }
+
+    /// <summary>
+    /// <paramref name="value"/> cut to <see cref="MaxProjectedText"/> characters. A longer value keeps 239 code units
+    /// (238 when the next unit would split a surrogate pair) and ends with an ellipsis.
+    /// </summary>
+    internal static string ProjectText(string value)
+    {
+        if (value.Length <= MaxProjectedText)
+            return value;
+        var budget = MaxProjectedText - 1;
+        var length = char.IsHighSurrogate(value[budget - 1]) ? budget - 1 : budget;
+        return string.Concat(value.AsSpan(0, length), "\u2026");
+    }
+
+    /// <summary>
+    /// Selected and shadow-selected candidates, in stored order, then at most <see cref="MaxReturnedRejectedCandidates"/>
+    /// rejected candidates (highest numeric probability first, ties by stored index, then rows with no probability).
+    /// Both results stay null when <c>candidates</c> is missing or not an array.
+    /// </summary>
+    private static (IReadOnlyList<DecisionCandidateDto>? Candidates, int? Omitted) ReadCandidates(JsonElement root)
+    {
+        if (!root.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array)
+            return (null, null);
+
+        var selected = new List<DecisionCandidateDto>();
+        var shadowSelected = new List<DecisionCandidateDto>();
+        var untyped = new List<DecisionCandidateDto>();
+        var scored = new List<(int Index, double Probability, DecisionCandidateDto Candidate)>();
+        var unscored = new List<DecisionCandidateDto>();
+        var index = 0;
+        foreach (var candidate in candidates.EnumerateArray())
+        {
+            var stored = index++;
+            if (candidate.ValueKind != JsonValueKind.Object || String(candidate, "id") is not { } rawId)
+                continue;
+            var row = new DecisionCandidateDto(
+                ProjectText(rawId),
+                Project(candidate, "title"),
+                Project(candidate, "category"),
+                Project(candidate, "severity"),
+                Project(candidate, "layer"),
+                Project(candidate, "derivedFrom"),
+                Number(candidate, "probability"),
+                Bool(candidate, "selected"),
+                Bool(candidate, "shadow"),
+                Bool(candidate, "shadowSelected"),
+                Project(candidate, "reason"));
+            if (row.Selected == true)
+                selected.Add(row);
+            else if (row.ShadowSelected == true)
+                shadowSelected.Add(row);
+            else if (row.Selected is null)
+                untyped.Add(row);
+            else if (row.Probability is { } probability)
+                scored.Add((stored, probability, row));
+            else
+                unscored.Add(row);
+        }
+
+        var rejected = scored
+            .OrderByDescending(row => row.Probability)
+            .ThenBy(row => row.Index)
+            .Select(row => row.Candidate)
+            .Concat(unscored)
+            .ToList();
+        var kept = rejected.Take(MaxReturnedRejectedCandidates).ToList();
+        return (selected.Concat(shadowSelected).Concat(untyped).Concat(kept).ToList(), rejected.Count - kept.Count);
+    }
+
+    private static string? Project(JsonElement element, string name) =>
+        String(element, name) is { } value ? ProjectText(value) : null;
+
+    private static bool? Bool(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean()
+            : null;
+
+    private static double? Number(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number)
+            ? number
+            : null;
 
     private static DecisionScoresDto? Scores(JsonElement root) =>
         Int(root, "reach") is { } reach

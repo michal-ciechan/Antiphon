@@ -6,7 +6,8 @@ namespace Antiphon.Server.Application.Review;
 
 /// <summary>
 /// Reads the approval rationale and facts (GitHub #117) of a stored code execution for the run view: needs-human-approval's
-/// <c>rationale</c> and <c>facts</c>, and bot-approve's <c>rationale</c>. Read by shape, so a renamed step still shows them;
+/// <c>rationale</c> and <c>facts</c>, and bot-approve's <c>rationale</c>. CARD-2180 also reads <c>required</c>, <c>reasons</c>,
+/// <c>notChecked</c> and <c>policySource</c>; a missing key stays null. Read by shape, so a renamed step still shows them;
 /// any other output, or output that does not parse, yields null and the execution renders as before.
 /// </summary>
 public static class NodeApprovalFields
@@ -34,7 +35,19 @@ public static class NodeApprovalFields
                     notes = noted.EnumerateArray().Where(n => n.ValueKind == JsonValueKind.String).Select(n => n.GetString()!).ToList();
             }
 
-            return rationale is null && facts is null && notes is null ? null : new NodeApprovalDto(rationale, facts, notes);
+            var required = root.TryGetProperty("required", out var flag) && flag.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? flag.GetBoolean()
+                : (bool?)null;
+            var reasons = Strings(root, "reasons");
+            var notChecked = Strings(root, "notChecked");
+            var policySource = root.TryGetProperty("policySource", out var policy) && policy.ValueKind == JsonValueKind.String
+                ? NodeDecisionFields.ProjectText(policy.GetString()!)
+                : null;
+
+            return rationale is null && facts is null && notes is null && required is null && reasons is null && notChecked is null
+                && policySource is null
+                ? null
+                : new NodeApprovalDto(rationale, facts, notes, required, reasons, notChecked, policySource);
         }
         catch (JsonException)
         {
@@ -51,4 +64,10 @@ public static class NodeApprovalFields
         var source = fact.TryGetProperty("source", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString()! : "";
         return new NodeFactDto(key.GetString()!, values.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!).ToList(), source);
     }
+
+    private static IReadOnlyList<string>? Strings(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array
+            ? value.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String)
+                .Select(item => NodeDecisionFields.ProjectText(item.GetString()!)).ToList()
+            : null;
 }
