@@ -3,8 +3,12 @@ using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Tests.TestHelpers.Ports;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -105,23 +109,35 @@ public class ReviewCheckLinksTests
     public void Recent_runs_and_rates_count_selections_and_findings_per_run()
     {
         var (a, b, c) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var (d, e, f, g) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         var now = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
         var outputs = new List<ReviewCheckOutputRow>
         {
             Selection(a, now.AddHours(-3), selected: true, "glob matched db/m.sql; applies p=0.91"),
             Selection(b, now.AddHours(-2), selected: true, "glob matched db/x.sql; applies p=0.80"),
             Selection(c, now.AddHours(-1), selected: false, "no trigger matched"),
+            ShadowSelection(d, now.AddHours(-4), 1, 2, shadowSelected: true, selected: false, 0.91, "glob matched db/m.sql; applies p=0.91"),
+            Collate(d, now.AddHours(-4), 1, 9,
+                new ShadowCheckResult("shadow-data", "DATA_CHECK", "pass", "clean"),
+                new ShadowCheckResult("shadow-data", "DATA_CHECK", "finding", "drops a column")),
+            ShadowSelection(e, now.AddHours(-5), 1, 2, shadowSelected: false, selected: false, null, "no trigger matched"),
+            new(f, 1, 2, now.AddHours(-6), LegacySelect),
+            ShadowSelection(g, now.AddHours(-7), 1, 2, shadowSelected: true, selected: false, null, "glob matched db/m.sql; refused by every entry, included"),
+            ShadowSelection(a, now.AddHours(-3).AddMinutes(-30), 1, 1, shadowSelected: true, selected: false, 0.91, "glob matched db/m.sql; applies p=0.91"),
+            new(Guid.NewGuid(), 1, 1, now, "{"),
+            new(Guid.NewGuid(), 1, 1, now, ""),
+            Collate(e, now.AddHours(-5), 2, 9, new ShadowCheckResult("shadow-data", "DATA_CHECK", "unverified", "late")),
         };
         var findings = new List<ReviewCheckFindingRow>
         {
             new(a, "F1", "Drops a column", ReviewSeverity.Major, ReviewFindingStatus.Dismissed, now.AddHours(-3)),
             new(a, "F2", "No down step", ReviewSeverity.Minor, ReviewFindingStatus.Fixed, now.AddHours(-3)),
         };
-        var runs = new[] { a, b, c }.Select(id => new ReviewRun { Id = id, Subject = new ReviewSubject { Repo = "acme/widgets", PrNumber = 7, Title = "PR" } }).ToList();
+        var runs = new[] { a, b, c, d, e, f, g }.Select(id => new ReviewRun { Id = id, Subject = new ReviewSubject { Repo = "acme/widgets", PrNumber = 7, Title = "PR" } }).ToList();
 
         var (recent, stats) = ReviewCheckDetails.History("DATA_CHECK", outputs, findings, runs, 90);
 
-        recent.Select(r => r.RunId).ShouldBe([c, b, a]);
+        recent.Select(r => r.RunId).ShouldBe([c, b, a, d, e, f, g]);
         recent[0].Selected.ShouldBe(false);
         recent[2].Findings.ShouldBe(2);
         recent[2].Dismissed.ShouldBe(1);
@@ -131,6 +147,150 @@ public class ReviewCheckLinksTests
         stats.FindingRate.ShouldBe(0.5);
         stats.Findings.ShouldBe(2);
         stats.DismissalRate.ShouldBe(0.5);
+        stats.CandidateRate.ShouldBe(2.0 / 6.0);
+        stats.ShadowRuns.ShouldBe(6);
+        stats.ShadowCandidateRuns.ShouldBe(2);
+        stats.ShadowSelectedRuns.ShouldBe(2);
+        stats.ShadowSelectedRate.ShouldBe(1.0);
+        stats.ShadowPass.ShouldBe(0);
+        stats.ShadowFinding.ShouldBe(1);
+        stats.ShadowUnverified.ShouldBe(0);
+        stats.ShadowNotApplicable.ShouldBe(0);
+        recent.Single(r => r.RunId == d).ShadowSelected.ShouldBe(true);
+        recent.Single(r => r.RunId == e).ShadowSelected.ShouldBe(false);
+        recent.Single(r => r.RunId == g).ShadowSelected.ShouldBe(true);
+        recent.Single(r => r.RunId == a).ShadowSelected.ShouldBeNull();
+        recent.Single(r => r.RunId == f).ShadowSelected.ShouldBeNull();
+        ReviewCheckDetails.ShadowCheckSelection("DATA_CHECK").ShouldBe("{\"shadowChecks\":[{\"check\":\"DATA_CHECK\"}]}");
+
+        var legacy = new List<ReviewCheckOutputRow> { new(f, 1, 2, now.AddHours(-6), LegacySelect) };
+        var (_, legacyStats) = ReviewCheckDetails.History("DATA_CHECK", legacy, [], [], 90);
+        legacyStats.CandidateRate.ShouldBeNull();
+        legacyStats.ShadowFinding.ShouldBeNull();
+        legacyStats.ShadowRuns.ShouldBeNull();
+
+        recent.Single(r => r.RunId == b).ShadowSelected.ShouldBeNull();
+        recent.Single(r => r.RunId == c).ShadowSelected.ShouldBeNull();
+        var untouched = new ReviewCheckStats(90, 2, 1, 0.5, 2, 1, 0, 0.5);
+        untouched.ShadowRuns.ShouldBeNull();
+        untouched.ShadowCandidateRuns.ShouldBeNull();
+        untouched.CandidateRate.ShouldBeNull();
+        untouched.ShadowSelectedRuns.ShouldBeNull();
+        untouched.ShadowSelectedRate.ShouldBeNull();
+        untouched.ShadowPass.ShouldBeNull();
+        untouched.ShadowFinding.ShouldBeNull();
+        untouched.ShadowUnverified.ShouldBeNull();
+        untouched.ShadowNotApplicable.ShouldBeNull();
+        new ReviewCheckRecentRun(a, "acme/widgets", 7, "PR", "Closed", now, true, "reason", 0, 0).ShadowSelected.ShouldBeNull();
+
+        var zeroCandidates = ReviewCheckDetails.History("DATA_CHECK",
+            [ShadowSelection(Guid.NewGuid(), now, 1, 2, shadowSelected: false, selected: false, null, "no trigger matched")], [], [], 90).Stats;
+        zeroCandidates.ShadowRuns.ShouldBe(1);
+        zeroCandidates.ShadowCandidateRuns.ShouldBe(0);
+        zeroCandidates.CandidateRate.ShouldBe(0.0);
+        zeroCandidates.ShadowSelectedRate.ShouldBeNull();
+        zeroCandidates.ShadowPass.ShouldBe(0);
+        zeroCandidates.ShadowFinding.ShouldBe(0);
+        zeroCandidates.ShadowUnverified.ShouldBe(0);
+        zeroCandidates.ShadowNotApplicable.ShouldBe(0);
+
+        var zeroSelected = ReviewCheckDetails.History("DATA_CHECK",
+            [ShadowSelection(Guid.NewGuid(), now, 1, 2, shadowSelected: false, selected: false, 0.10, "glob matched db/m.sql; applies p=0.10")], [], [], 90).Stats;
+        zeroSelected.CandidateRate.ShouldBe(1.0);
+        zeroSelected.ShadowSelectedRuns.ShouldBe(0);
+        zeroSelected.ShadowSelectedRate.ShouldBe(0.0);
+        zeroSelected.ShadowPass.ShouldBe(0);
+        zeroSelected.ShadowFinding.ShouldBe(0);
+        zeroSelected.ShadowUnverified.ShouldBe(0);
+        zeroSelected.ShadowNotApplicable.ShouldBe(0);
+
+        var (u, n, m) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var outcomes = ReviewCheckDetails.History("DATA_CHECK",
+        [
+            ShadowSelection(u, now, 1, 2, shadowSelected: true, selected: false, 0.91, "glob matched db/m.sql; applies p=0.91"),
+            Collate(u, now, 1, 9, new ShadowCheckResult("shadow-data", "data_check", "Unverified", "late")),
+            ShadowSelection(n, now.AddMinutes(-1), 1, 2, shadowSelected: true, selected: false, 0.91, "glob matched db/m.sql; applies p=0.91"),
+            Collate(n, now.AddMinutes(-1), 1, 9, new ShadowCheckResult("shadow-data", "DATA_CHECK", "n/a", "aside")),
+            ShadowSelection(m, now.AddMinutes(-2), 1, 2, shadowSelected: true, selected: false, 0.91, "glob matched db/m.sql; applies p=0.91"),
+            Collate(m, now.AddMinutes(-2), 1, 9, new ShadowCheckResult("shadow-data", "DATA_CHECK", "maybe", "unknown")),
+        ], [], [], 90).Stats;
+        outcomes.ShadowNotApplicable.ShouldBe(1);
+        outcomes.ShadowUnverified.ShouldBe(1);
+        outcomes.ShadowPass.ShouldBe(0);
+        outcomes.ShadowFinding.ShouldBe(0);
+        outcomes.ShadowRuns.ShouldBe(3);
+        outcomes.CandidateRate.ShouldBe(1.0);
+        outcomes.ShadowSelectedRate.ShouldBe(1.0);
+
+        var (q, s, t) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var reasons = ReviewCheckDetails.History("DATA_CHECK",
+        [
+            ShadowSelection(q, now, 1, 2, shadowSelected: false, selected: false, null, "severity Major cannot clear round 1's bar (Major)"),
+            ShadowSelection(s, now.AddMinutes(-1), 1, 2, shadowSelected: true, selected: false, null, "glob matched db/m.sql; shadow selection unavailable"),
+            ShadowSelection(t, now.AddMinutes(-2), 1, 2, shadowSelected: true, selected: false, null, "glob matched db/m.sql; selection unavailable, included"),
+        ], [], [], 90).Stats;
+        reasons.CandidateRate.ShouldBe(2.0 / 3.0);
+        reasons.ShadowRuns.ShouldBe(3);
+        reasons.ShadowCandidateRuns.ShouldBe(2);
+        reasons.ShadowSelectedRuns.ShouldBe(2);
+        reasons.ShadowSelectedRate.ShouldBe(1.0);
+
+        var cappedRun = Guid.NewGuid();
+        var capped = ReviewCheckDetails.History("DATA_CHECK",
+        [
+            new ReviewCheckOutputRow(cappedRun, 1, 2, now, LegacySelect),
+            Collate(cappedRun, now, 1, 9, new ShadowCheckResult("shadow-data", "DATA_CHECK", "finding", "drops a column")),
+        ], [], [], 90).Stats;
+        capped.ShadowRuns.ShouldBeNull();
+        capped.CandidateRate.ShouldBeNull();
+        capped.ShadowSelectedRate.ShouldBeNull();
+        capped.ShadowFinding.ShouldBe(1);
+        capped.ShadowPass.ShouldBe(0);
+        capped.ShadowUnverified.ShouldBe(0);
+        capped.ShadowNotApplicable.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task The_containment_read_is_bounded_at_500_rows_and_90_days()
+    {
+        var runId = Guid.Parse("00000000-0000-0000-0000-000000002373");
+        var memory = new InMemoryReviewStore();
+        memory.Runs.Add(new ReviewRun
+        {
+            Id = runId,
+            Subject = new ReviewSubject { Repo = "acme/widgets", Title = "PR" },
+            Status = ReviewRunStatus.Closed,
+            UpdatedAt = new DateTime(2026, 12, 10, 11, 0, 0, DateTimeKind.Utc),
+        });
+        var recorded = new RecordingCheckStore(runId);
+        var service = new ReviewCheckDetailService(
+            null!,
+            new ReviewCheckCatalogue(Options.Create(new ReviewSettings()), NullLogger<ReviewCheckCatalogue>.Instance),
+            memory,
+            recorded,
+            new ReviewReadScope(null!, Options.Create(new ReviewSettings()), null!),
+            new ReviewViewer("tester", null, []),
+            Options.Create(new ReviewReviewerSettings()),
+            new FixedUtc(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero)));
+
+        var detail = await service.GetAsync("SEED-0001", null, CancellationToken.None);
+
+        var since = new DateTime(2026, 9, 11, 12, 0, 0, DateTimeKind.Utc);
+        recorded.Outputs[0].Contained.ShouldBe(ReviewCheckDetails.CandidateSelection("SEED-0001"));
+        recorded.Outputs[0].Take.ShouldBe(500);
+        recorded.Outputs[0].Since.ShouldBe(since);
+        recorded.Outputs.Count.ShouldBe(2);
+        recorded.Outputs[1].Contained.ShouldBe(ReviewCheckDetails.ShadowCheckSelection("SEED-0001"));
+        recorded.Outputs[1].Take.ShouldBe(500);
+        recorded.Outputs[1].Since.ShouldBe(since);
+        recorded.Findings.Count.ShouldBe(1);
+        recorded.Findings[0].Take.ShouldBe(500);
+        recorded.Findings[0].Since.ShouldBe(since);
+        detail.Stats.WindowDays.ShouldBe(90);
+        detail.Stats.ShadowRuns.ShouldBe(1);
+        detail.Stats.ShadowPass.ShouldBe(1);
+        detail.Stats.CandidateRate.ShouldBe(1.0);
+        detail.Stats.RunsSelected.ShouldBe(0);
     }
 
     [Test]
@@ -163,7 +323,66 @@ public class ReviewCheckLinksTests
         other.Result.ShouldBeNull();
     }
 
+    private const string LegacySelect =
+        """{"sources":"seed","problems":[],"candidates":[{"id":"DATA_CHECK","title":"t","category":"c","severity":"Major","probability":0.9,"selected":false,"reason":"no trigger matched"}]}""";
+
     private static ReviewCheckOutputRow Selection(Guid run, DateTime at, bool selected, string reason) =>
         new(run, 1, 2, at, ReviewWalk.ToJson(new SelectOutput("instance", [],
             [new CheckSelection("DATA_CHECK", Title, "data", ReviewSeverity.Major, selected ? 0.9 : null, selected, reason)])));
+
+    private static ReviewCheckOutputRow ShadowSelection(Guid run, DateTime at, int iteration, int sequence, bool shadowSelected, bool selected,
+        double? probability, string reason) =>
+        new(run, iteration, sequence, at, ReviewWalk.ToJson(new SelectOutput("instance", [],
+        [
+            new CheckSelection("DATA_CHECK", Title, "data", ReviewSeverity.Major, probability, selected, reason)
+            {
+                Shadow = true,
+                ShadowSelected = shadowSelected,
+            },
+        ])));
+
+    private static ReviewCheckOutputRow Collate(Guid run, DateTime at, int iteration, int sequence, params ShadowCheckResult[] checks) =>
+        new(run, iteration, sequence, at, ReviewWalk.ToJson(new CollateOutput([], [], []) { ShadowChecks = checks }));
+
+    private sealed class FixedUtc(DateTimeOffset instant) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => instant;
+    }
+
+    private sealed class RecordingCheckStore(Guid runId) : IReviewCheckStore
+    {
+        public List<(string Contained, DateTime Since, int Take)> Outputs { get; } = [];
+        public List<(DateTime Since, int Take)> Findings { get; } = [];
+
+        public Task<List<ReviewCheckFindingRow>> FindingsAsync(ReviewRunScope scope, string checkId, DateTime since, int take, CancellationToken ct)
+        {
+            Findings.Add((since, take));
+            return Task.FromResult(new List<ReviewCheckFindingRow>());
+        }
+
+        public Task<List<ReviewCheckOutputRow>> OutputsContainingAsync(ReviewRunScope scope, string contained, DateTime since, int take,
+            CancellationToken ct)
+        {
+            Outputs.Add((contained, since, take));
+            if (contained == ReviewCheckDetails.CandidateSelection("SEED-0001"))
+            {
+                return Task.FromResult(new List<ReviewCheckOutputRow>
+                {
+                    ShadowSelection(runId, new DateTime(2026, 12, 10, 11, 0, 0, DateTimeKind.Utc), 1, 2, shadowSelected: true, selected: false, 0.91,
+                        "glob matched db/m.sql; applies p=0.91"),
+                });
+            }
+
+            if (contained == ReviewCheckDetails.ShadowCheckSelection("SEED-0001"))
+            {
+                return Task.FromResult(new List<ReviewCheckOutputRow>
+                {
+                    Collate(runId, new DateTime(2026, 12, 10, 11, 0, 0, DateTimeKind.Utc), 1, 9,
+                        new ShadowCheckResult("shadow-data", "SEED-0001", "pass", null)),
+                });
+            }
+
+            return Task.FromResult(new List<ReviewCheckOutputRow>());
+        }
+    }
 }
