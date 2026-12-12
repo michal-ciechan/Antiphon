@@ -45,8 +45,8 @@ public sealed class ReviewGateAskIdentityDeliveryTests
     [Test]
     public async Task A_gate_ask_identity_paragraph_reaches_the_existing_recipients_after_recovery(CancellationToken ct)
     {
-        using var fixturePhase = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "c2187-delivery-fixtures");
         await using var broker = new RedpandaBuilder(SharedRedpandaBroker.Image).Build();
+        using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "c2187-broker-start"))
         using (var startup = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             startup.CancelAfter(TimeSpan.FromSeconds(120));
@@ -67,7 +67,8 @@ public sealed class ReviewGateAskIdentityDeliveryTests
         await using var factory = new Factory(producer, fault);
         using var client = factory.CreateClient();
         await using var slack = new FakeSlackServer();
-        await slack.StartAsync();
+        using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "c2187-slack-start"))
+            await slack.StartAsync();
         using var http = new HttpClient();
         await using var adapter = new SlackChannelAdapter(http, new SlackSettings
         {
@@ -77,7 +78,6 @@ public sealed class ReviewGateAskIdentityDeliveryTests
         {
             BootstrapServers = bootstrap, OutboundTopic = topic, ConsumerGroup = topic, AutoOffsetReset = "Earliest",
         }), NullLogger<GatewayOutboundService>.Instance);
-        fixturePhase.Dispose();
 
         // The initial broker enqueue happens while the gateway consumer has not been started.
         var busy = await SeedAsync(factory, 21871, "busy", "busy.person", "D0C2187BUSY", [], ct);
@@ -104,7 +104,7 @@ public sealed class ReviewGateAskIdentityDeliveryTests
             readyText.ShouldNotContain("<https://example.invalid|literal>");
             readyText.ShouldNotContain("<https://owner.example.invalid|owner>");
             readyText.ShouldNotContain("<@U0C2187>");
-            readyText.ShouldNotContain(LongOwner, "the chat cap drops an incomplete identity line");
+            readyText.ShouldNotContain(LongOwner, Case.Sensitive, "the chat cap drops an incomplete identity line");
             slack.SentMessages.ShouldNotContain(m => m.Channel == AliasConversation);
 
             var recovery = await SeedAsync(factory, 21873, "recovery", "retry.person", "D0C2187RETRY", [], ct);
@@ -115,7 +115,7 @@ public sealed class ReviewGateAskIdentityDeliveryTests
             await BarrierAsync("after-refusal");
             Receipts(original.Id).ShouldBeEmpty("no outbound copy was accepted before recovery");
 
-            // Route in a fresh scope, with a fresh sender wrapper and the same durable ask and topic.
+            // Recreate the scoped router and store with the same durable ask and topic.
             using (TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "c2187-retry-publish"))
             {
                 await using var restarted = factory.Services.CreateAsyncScope();
@@ -302,7 +302,7 @@ public sealed class ReviewGateAskIdentityDeliveryTests
 
         public bool ShouldRefuse(ChannelReply reply)
         {
-            if (reply.Ask is null || reply.ConversationId != Conversation)
+            if (Conversation is null || reply.Ask is null || reply.ConversationId != Conversation)
                 return false;
             Conversation = null;
             RefusedAsk = reply.Ask.Id;
@@ -325,7 +325,11 @@ public sealed class ReviewGateAskIdentityDeliveryTests
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
             services.RemoveAll<IAntiphonMessagingProducer>();
-            services.AddScoped<IAntiphonMessagingProducer>(_ => new OneShotProducer(producer, fault));
+            services.AddSingleton<IAntiphonMessagingProducer>(new OneShotProducer(producer, fault));
+            services.PostConfigure<AntiphonMessagingOptions>(settings => settings.Enabled = false);
+            services.PostConfigure<ChannelBridgeSettings>(settings => settings.Enabled = false);
+            services.PostConfigure<ReviewKafkaEventSettings>(settings => settings.Enabled = false);
+            services.PostConfigure<ReviewTriggerSettings>(settings => settings.Kafka.Enabled = false);
             services.RemoveAll<ICodeHost>();
             services.AddSingleton<ICodeHost>(new ScriptedCodeHost());
             foreach (var hosted in services.Where(d => d.ServiceType == typeof(IHostedService) &&
