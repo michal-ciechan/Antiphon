@@ -128,9 +128,12 @@ describe('GH90 open gate surfaces', () => {
     const runId = runIdFor(612)
     server.use(
       http.get('/api/review-me', () => HttpResponse.json({ login: 'asmith', displayName: 'A Smith', teams: ['payments-core'] })),
-      http.get('/api/review-queue', () => HttpResponse.json(queue.map((item) => item.run.id === runId
-        ? { ...item, gate: { ...item.gate, reasons, checkReasons: checks } }
-        : item))),
+      http.get('/api/review-queue', () => HttpResponse.json({
+        ...queue,
+        items: queue.items.map((item) => item.run.id === runId
+          ? { ...item, gate: { ...item.gate, reasons, checkReasons: checks } }
+          : item),
+      })),
     )
     useReviewUiStore.getState().setQueueScope('All')
     const { queryClient } = renderWithProviders(<ReviewQueuePage />)
