@@ -383,12 +383,12 @@ public sealed class AskService(
             !value.StartsWith("www.", StringComparison.OrdinalIgnoreCase))
             return value;
 
-        // Slack and Telegram preserve inline code. Spell out delimiters and controls so the value stays on one line.
+        // Keep the code span for Slack and Telegram. Teams reads Markdown delimiters inside it.
         var text = new StringBuilder(value.Length + 2).Append('`');
         foreach (var c in value)
         {
-            if (c == '`' || char.IsControl(c) || char.GetUnicodeCategory(c) is
-                UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
+            if (c is '`' or '[' or ']' or '(' or ')' or '*' or '_' || char.IsControl(c) ||
+                char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
                 text.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
             else
                 text.Append(c);

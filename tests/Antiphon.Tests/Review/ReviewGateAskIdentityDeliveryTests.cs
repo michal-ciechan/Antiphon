@@ -32,11 +32,16 @@ namespace Antiphon.Tests.Review;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class ReviewGateAskIdentityDeliveryTests
 {
+    private const string LiteralAlias = "[literal](https://example.invalid)";
+    private const string LiteralAliasDisplay = @"`\u005Bliteral\u005D\u0028https://example.invalid\u0029`";
     private const string OwnerLogin = "[owner](https://owner.example.invalid)";
+    private const string OwnerLoginDisplay = @"`\u005Bowner\u005D\u0028https://owner.example.invalid\u0029`";
     private const string OwnerAlias = "<@U0C2187>\nnext`";
     private const string OwnerAliasDisplay = @"<@U0C2187>\u000Anext\u0060";
     private const string LongOwner = "clipped-owner";
-    private static readonly string LongAlias = "[clip](https://clipped.example.invalid)" + new string('x', 2500);
+    private static readonly string LongAliasSuffix = new('x', 2500);
+    private static readonly string LongAlias = "[clip](https://clipped.example.invalid)" + LongAliasSuffix;
+    private static readonly string LongAliasDisplay = @"`\u005Bclip\u005D\u0028https://clipped.example.invalid\u0029" + LongAliasSuffix + "`";
     private const string OutsideHost = "c2187-other-host";
     private const string AliasConversation = "D0C2187ALIAS";
     private const string BarrierConversation = "D0C2187BARRIER";
@@ -92,14 +97,13 @@ public sealed class ReviewGateAskIdentityDeliveryTests
             AssertReceipt(busy, delayedAsk.Id, "busy.person", ownerLine: null);
             await AssertReplayAsync(factory, busy, delayedAsk, ct);
 
-            const string literalAlias = "[literal](https://example.invalid)";
-            var ready = await SeedAsync(factory, 21872, "ready", literalAlias, "D0C2187READY", [OwnerLogin, LongOwner], ct);
-            await LinkAsync(factory, literalAlias, AliasConversation, ct);
+            var ready = await SeedAsync(factory, 21872, "ready", LiteralAlias, "D0C2187READY", [OwnerLogin, LongOwner], ct);
+            await LinkAsync(factory, LiteralAlias, AliasConversation, ct);
             await SweepAsync(factory, ct);
             var readyAsk = await ReadAskAsync(factory, ready, ct);
             await BarrierAsync("after-ready");
-            AssertReceipt(ready, readyAsk.Id, "`" + literalAlias + "`",
-                "`" + OwnerLogin + "`: `&lt;@U0C2187&gt;\\u000Anext\\u0060` (override), `" + OwnerLogin + "` (identity)");
+            AssertReceipt(ready, readyAsk.Id, LiteralAliasDisplay,
+                $"{OwnerLoginDisplay}: `&lt;@U0C2187&gt;\\u000Anext\\u0060` (override), {OwnerLoginDisplay} (identity)");
             var readyText = Receipts(readyAsk.Id).ShouldHaveSingleItem().Text!;
             readyText.ShouldNotContain("<https://example.invalid|literal>");
             readyText.ShouldNotContain("<https://owner.example.invalid|owner>");
@@ -246,13 +250,13 @@ public sealed class ReviewGateAskIdentityDeliveryTests
         ask.Subject.Id.ShouldBe(gateId.ToString("D"));
         ask.CanAct.ShouldBeTrue();
         ask.Recipients.ShouldBe([new AskRecipientDto(gate.Login, "assigned to the gate")]);
-        var aliasDisplay = gate.Alias.StartsWith('[') ? "`" + gate.Alias + "`" : gate.Alias;
+        var aliasDisplay = gate.Alias == LiteralAlias ? LiteralAliasDisplay : gate.Alias;
         var body = $"\n\n{Heading}\n{gate.Login}: {aliasDisplay} (user), {gate.Login} (identity)";
         var data = $"{gate.Login}={gate.Alias}:user,{gate.Login}:identity";
         if (gate.Candidate.OwnerUsers.Count > 0)
         {
-            body += $"\n`{OwnerLogin}`: `{OwnerAliasDisplay}` (override), `{OwnerLogin}` (identity)";
-            body += $"\n{LongOwner}: `{LongAlias}` (override), {LongOwner} (identity)";
+            body += $"\n{OwnerLoginDisplay}: `{OwnerAliasDisplay}` (override), {OwnerLoginDisplay} (identity)";
+            body += $"\n{LongOwner}: {LongAliasDisplay} (override), {LongOwner} (identity)";
             data += $";{OwnerLogin}={OwnerAlias}:override,{OwnerLogin}:identity;{LongOwner}={LongAlias}:override,{LongOwner}:identity";
         }
         ask.Body.ShouldEndWith(body);
