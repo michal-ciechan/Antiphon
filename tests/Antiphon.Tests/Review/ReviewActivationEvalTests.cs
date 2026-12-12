@@ -135,7 +135,9 @@ public sealed class ReviewActivationEvalTests
         host.FileContents[("ccccccc", "checks/new.md")] =
             "---\nid: NEW\ntitle: New check\nseverity: minor\n---\n# @reviewer: Check\nCheck the new behavior.\n";
         var options = Options.Create(new ReviewSettings { Sources = [source], IncludeSeeds = false });
-        var router = new CodeHostRouter([host], Options.Create(new ReviewCodeHostSettings()));
+        var hosts = new ReviewCodeHostSettings();
+        hosts.ApplyDefaults();
+        var router = new CodeHostRouter([host], Options.Create(hosts));
         var catalogue = new ReviewCheckCatalogue(options, NullLogger<ReviewCheckCatalogue>.Instance, router, store);
         var binding = router.Resolve(ReviewHost.GitHub, "acme/widgets", null, null, null);
         var proposedChecks = await catalogue.LoadAsync(binding, "", CancellationToken.None);
