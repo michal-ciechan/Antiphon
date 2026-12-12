@@ -5,6 +5,9 @@ using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -12,9 +15,18 @@ using Shouldly;
 
 namespace Antiphon.Tests.Review;
 
-[Category("Unit")]
+[Category("Integration")]
 public sealed class ReviewActivationEvalTests
 {
+    private const string CaseYaml = """
+        host: Local
+        repo: acme/widgets
+        baseSha: aaaaaaaa
+        headSha: bbbbbbbb
+        expect:
+          maxPosted: 0
+        """;
+
     [Test]
     public async Task C2183_A_regression_does_not_admit()
     {
@@ -87,6 +99,99 @@ public sealed class ReviewActivationEvalTests
         ReviewActivationEval.Allows(true, clean, 0, 0, "zz", "bb", "aa", "bb").ShouldBeFalse();
         ReviewActivationEval.Allows(true, clean, 0, 0, "aa", "bb", "aa", "cc").ShouldBeFalse();
         ReviewActivationEval.Allows(true, clean, 0, 0, "", "bb", "", "bb").ShouldBeFalse();
+    }
+
+    [Test]
+    public Task C2183_An_empty_comparison_rejects_the_stored_draft(CancellationToken ct) =>
+        AssertIncompleteComparisonAsync([("removed", null)], currentCase: null, comparedCases: [], ct);
+
+    [Test]
+    public Task C2183_Fewer_comparison_rows_than_runs_reject_the_stored_draft(CancellationToken ct) =>
+        AssertIncompleteComparisonAsync([("retained", null), ("removed", null)], currentCase: "retained", comparedCases: ["retained"], ct);
+
+    [Test]
+    public Task C2183_An_unreadable_snapshot_dropped_from_both_evals_rejects_the_stored_draft(CancellationToken ct) =>
+        AssertIncompleteComparisonAsync([("retained", CaseYaml), ("removed", "host: [")], currentCase: null,
+            comparedCases: ["retained"], ct);
+
+    private static async Task AssertIncompleteComparisonAsync(
+        (string Name, string? Snapshot)[] runs, string? currentCase, string[] comparedCases, CancellationToken ct)
+    {
+        const string suite = "golden";
+        const string key = "acme";
+        const string proposedPolicy = """{ "crossCheckDedupeLines": 2 }""";
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var root = Directory.CreateTempSubdirectory("activation-eval-");
+        try
+        {
+            var cases = root.CreateSubdirectory(suite);
+            if (currentCase is not null)
+                await File.WriteAllTextAsync(Path.Combine(cases.FullName, currentCase + ".yaml"), CaseYaml, ct);
+
+            var review = Options.Create(new ReviewSettings { EvalSuitesPath = root.FullName });
+            var dbOptions = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+            var services = new ServiceCollection();
+            services.AddScoped(_ => new AppDbContext(dbOptions));
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
+            services.AddScoped<IReviewActivationEvalStore, ReviewActivationEvalStore>();
+            services.AddScoped<IReviewEvalStore, ReviewEvalStore>();
+            services.AddScoped<IReviewPolicyStore, ReviewPolicyStore>();
+            services.AddScoped<ReviewSystemViewer>();
+            var workflows = new ReviewWorkflowService(Options.Create(new ReviewDecisionSettings()), Options.Create(new ReviewCompletionSettings()),
+                Options.Create(new ReviewPolicySettings()), review, NullLogger<ReviewWorkflowService>.Instance);
+            services.AddScoped(sp =>
+            {
+                var db = sp.GetRequiredService<AppDbContext>();
+                var store = new ReviewStore(db);
+                return new ReviewEvalService(new ReviewEvalScoreStore(db), null!, workflows,
+                    sp.GetRequiredService<ReviewSystemViewer>().Viewer!, new ReviewReadScope(store, review, null!), store, review,
+                    evalStore: sp.GetRequiredService<IReviewEvalStore>());
+            });
+            await using var provider = services.BuildServiceProvider();
+            var scopes = provider.GetRequiredService<IServiceScopeFactory>();
+            var gate = new ReviewActivationEvalGate(scopes, Options.Create(new ReviewActivationEvalSettings { Enabled = true }), review,
+                TimeProvider.System, new ReviewExecutorSignal(), NullLogger<ReviewActivationEvalGate>.Instance);
+            var hold = (await gate.HoldPolicyAsync("org", key, proposedPolicy, null, "tester", ct)).ShouldNotBeNull();
+
+            string? originalDraft;
+            await using (var seed = ReviewSystemViewer.CreateScope(scopes, "tester"))
+            {
+                var db = seed.ServiceProvider.GetRequiredService<AppDbContext>();
+                var pending = await db.ReviewSourcePinEvents.SingleAsync(row => row.Id == hold.Id, ct);
+                originalDraft = pending.Draft.ShouldNotBeNull();
+                // Resume a running comparison with already-finished dry runs on matching revisions.
+                pending.Note = "The activation comparison is running.";
+                foreach (var evalId in new[] { hold.BaselineEvalId, hold.CandidateEvalId })
+                foreach (var (name, snapshot) in runs)
+                    db.ReviewRuns.Add(new ReviewRun
+                    {
+                        Subject = new ReviewSubject { Host = ReviewHost.Local, Repo = "acme/widgets", BaseSha = "aaaaaaaa", HeadSha = "bbbbbbbb" },
+                        DryRun = true, Stage = ReviewStage.Done, Status = ReviewRunStatus.Approved,
+                        EvalId = evalId, EvalSuite = suite, EvalCase = name, EvalRepeat = 1,
+                        EvalCaseSnapshot = snapshot, EvalCaseHash = ReviewEvals.CaseHash(snapshot ?? CaseYaml),
+                    });
+                await db.SaveChangesAsync(ct);
+
+                var scorer = seed.ServiceProvider.GetRequiredService<ReviewEvalService>();
+                var result = await scorer.LayerCandidateAsync(hold.CandidateEvalId, hold.BaselineEvalId, "Activation eval", ct);
+                result.Cases.Select(row => row.Case).ShouldBe(comparedCases);
+                result.Cases.ShouldAllBe(row => row.BaselineState == "scored" && row.CandidateState == "scored");
+            }
+
+            await gate.AdvanceAsync(ct);
+
+            await using var verify = provider.CreateAsyncScope();
+            var persisted = await verify.ServiceProvider.GetRequiredService<AppDbContext>().ReviewSourcePinEvents.SingleAsync(row => row.Id == hold.Id, ct);
+            var live = await verify.ServiceProvider.GetRequiredService<IReviewPolicyStore>().FindAsync("org", key, ct);
+            (persisted.Action, persisted.Note, live?.PolicyJson).ShouldBe(
+                (ReviewSourcePins.Rejected, "The activation comparison did not score every suite case.", (string?)null));
+            persisted.Draft.ShouldBe(originalDraft);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     [Test]
