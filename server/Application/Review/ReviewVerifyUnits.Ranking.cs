@@ -25,6 +25,9 @@ internal sealed record ReviewRankScoring(
 
     /// <summary>The abandoned decision task disposes <see cref="SectionStop"/> when that task completes.</summary>
     internal bool AbandonOwnsSectionStop { get; set; }
+
+    /// <summary>Disposes <see cref="SectionStop"/> under its owner gate. Null disposes the source directly.</summary>
+    internal Action? DisposeSection { get; init; }
 }
 
 internal sealed record ReviewRankedContext(string Text, IReadOnlyList<ReviewSelectedUnit> Units)
@@ -257,18 +260,26 @@ internal static partial class ReviewVerifyUnits
             if (forgotten.Count > 0)
             {
                 scoring.AbandonOwnsSectionStop = true;
-                ForgetAbandoned(forgotten.Count == 1 ? forgotten[0] : Task.WhenAll(forgotten), scoring.SectionStop);
+                ForgetAbandoned(forgotten.Count == 1 ? forgotten[0] : Task.WhenAll(forgotten), scoring.SectionStop, scoring.DisposeSection);
             }
         }
     }
 
-    private static void ForgetAbandoned(Task task, CancellationTokenSource? section)
+    private static void ForgetAbandoned(Task task, CancellationTokenSource? section, Action? dispose)
     {
+        void Release()
+        {
+            if (dispose is not null)
+                dispose();
+            else
+                section?.Dispose();
+        }
+
         if (task.IsCompleted)
         {
             if (task.IsFaulted)
                 _ = task.Exception;
-            section?.Dispose();
+            Release();
             return;
         }
 
@@ -276,7 +287,7 @@ internal static partial class ReviewVerifyUnits
         {
             if (finished.IsFaulted)
                 _ = finished.Exception;
-            section?.Dispose();
+            Release();
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
