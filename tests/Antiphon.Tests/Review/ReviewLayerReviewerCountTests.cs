@@ -98,7 +98,9 @@ public class ReviewLayerReviewerCountTests
                 Providers = { ["fixture"] = new() { Dialect = "scripted", Model = ScriptedCompletions.Model } },
                 Chains = { ["count-fixture"] = [new() { Provider = "fixture" }] },
             };
-            Chain.Answer = _ => ScriptedReviewer.Document(["chained"], []);
+            Chain.Prompted = (_, _, _) => Task.FromResult<CompletionResult?>(new CompletionResult(
+                ScriptedReviewer.Document(["chained"], []), new DecisionUsage(1, 1), 0m, "fixture",
+                new DecisionServedBy("fixture", "Http", ScriptedCompletions.Model)));
             _services = new ServiceCollection()
                 .AddSingleton(review)
                 .AddSingleton(Options.Create(new ReviewPolicySettings()))
