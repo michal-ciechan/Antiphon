@@ -203,7 +203,8 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         // confirm it with the bot Fixed event that resolves its thread, or reject it and reopen the finding.
         var claimed = settings.TrustAuthorFixed ? new HashSet<ReviewFinding>() : findings.Where(ReviewRoundsPolicy.IsClaimedFixed).ToHashSet();
         var open = findings.Where(f => (ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) || claimed.Contains(f))
-                && !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase))
+                && !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)
+                && !ReviewDisputeSettlement.AwaitingSettlement(f))
             .OrderBy(f => f.CreatedAt).ToList();
         if (open.Count == 0)
             return new(new FixVerifyReport("none", null, scope.LastReviewedHead, scope.Head, []), [], 0m, null);
@@ -870,7 +871,9 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 break;
             case FixVerifyVerdicts.NotFixed:
                 detail = $"still present at {headShort}{linkedAt}";
-                Event(ReviewFindingAction.Reply, $"Still present at {headShort}{at} after the author's change ({by}).{movedNote}", reply: true);
+                Event(ReviewFindingAction.Reply, ReviewDisputeSettlement.IsUpheld(finding)
+                    ? $"Still present at {headShort}{at}; the dispute was upheld and the finding stands ({by}).{movedNote}"
+                    : $"Still present at {headShort}{at} after the author's change ({by}).{movedNote}", reply: true);
                 break;
             case FixVerifyVerdicts.Outdated when claim:
                 // The person said fixed and the code it is about is gone: confirmed, so the thread is resolved.
@@ -898,7 +901,10 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 };
                 var rest = leaning == FixVerifyVerdicts.Partly ? $"; still open: {finding.Title}" : "";
                 var keep = claim ? $"{who}'s Fixed stays unconfirmed until a later check"
-                    : leaning == FixVerifyVerdicts.Fixed ? "the finding stays open, and a person may resolve this thread" : "the finding stays open";
+                    : leaning == FixVerifyVerdicts.Fixed ? "the finding stays open, and a person may resolve this thread"
+                    : leaning == FixVerifyVerdicts.NotFixed && ReviewDisputeSettlement.IsUpheld(finding)
+                        ? "the dispute was upheld and the finding stands"
+                        : "the finding stays open";
                 detail = $"{shortLead}, {what}{linkedAt}{rest}";
                 Event(ReviewFindingAction.Reply,
                     $"{lead} (p={leanedAt:0.00}, below the {settings.Threshold:0.00} bar): {what}{at}{rest}; {keep} (Antiphon's fix check{model}).{movedNote}",

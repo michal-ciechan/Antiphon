@@ -56,6 +56,35 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
             foreach (var evt in finding.Events.Where(e => e.SyncState == ReviewSyncState.Pending).OrderBy(e => e.CreatedAt))
             {
                 handled++;
+                // GitHub #228: a settlement event with no thread is one conversation comment of the event text.
+                if (finding.ExternalCommentId is null && evt.Text?.Contains("(dispute settlement ", StringComparison.Ordinal) == true)
+                {
+                    if (binding is null || subject.PrNumber is null || !binding.Host.Capabilities.CanPostConversation)
+                    {
+                        evt.SyncState = ReviewSyncState.NotApplicable;
+                        continue;
+                    }
+
+                    var posted = router.AuditWrites(binding, run.Id, run.HeadSha);
+                    try
+                    {
+                        await posted.Host.PostConversationCommentAsync(posted.Target, evt.Text, ct);
+                        evt.SyncState = ReviewSyncState.Synced;
+                    }
+                    catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.Unavailable or CodeHostFailureKind.RateLimited)
+                    {
+                        logger.LogWarning("Review finding {Key}: settlement comment not synced yet ({Message}); retrying on the next pass", finding.Key, ex.Message);
+                        break;
+                    }
+                    catch (CodeHostException ex)
+                    {
+                        logger.LogWarning("Review finding {Key}: settlement comment rejected by the code host ({Message})", finding.Key, ex.Message);
+                        evt.SyncState = ReviewSyncState.Failed;
+                    }
+
+                    continue;
+                }
+
                 if (binding is null || !binding.Host.Capabilities.CanReplyToThreads || finding.ExternalCommentId is null || subject.PrNumber is null)
                 {
                     evt.SyncState = ReviewSyncState.NotApplicable;

@@ -53,6 +53,62 @@ public sealed class ReviewFindingSyncUnitTests
         events.PublishedEvents.Count.ShouldBe(1);
     }
 
+    [Test]
+    public async Task Summary_only_settlement_is_one_capped_conversation_comment()
+    {
+        var runId = Guid.NewGuid();
+        var settlement = Pending("F1", "Dismissed.\n\n(dispute settlement F1 dismissed)", runId);
+        var ordinary = Pending("F2", "Still looking.", runId);
+        var (sync, _, pr) = Hosted([settlement, ordinary], runId);
+
+        (await sync.SyncAsync(default)).ShouldBe(2);
+
+        pr.ConversationReplies.ShouldBe([settlement.Events[0].Text!]);
+        settlement.Events[0].SyncState.ShouldBe(ReviewSyncState.Synced);
+        ordinary.Events[0].SyncState.ShouldBe(ReviewSyncState.NotApplicable);
+    }
+
+    [Test]
+    public async Task Summary_settlement_stays_pending_when_the_post_is_unavailable()
+    {
+        var runId = Guid.NewGuid();
+        var settlement = Pending("F1", "Dismissed.\n\n(dispute settlement F1 dismissed)", runId);
+        var (sync, host, _) = Hosted([settlement], runId);
+        host.BeforeConversationReply = (_, _) => throw new CodeHostException(CodeHostFailureKind.Unavailable, "down");
+
+        (await sync.SyncAsync(default)).ShouldBe(1);
+
+        settlement.Events[0].SyncState.ShouldBe(ReviewSyncState.Pending);
+    }
+
+    private static ReviewFinding Pending(string key, string text, Guid runId)
+    {
+        var finding = new ReviewFinding { Id = Guid.NewGuid(), RunId = runId, Key = key };
+        finding.Events.Add(new ReviewFindingEvent
+        {
+            Id = Guid.NewGuid(),
+            FindingId = finding.Id,
+            Action = key == "F2" ? ReviewFindingAction.Reply : ReviewFindingAction.Dismiss,
+            Text = text,
+            SyncState = ReviewSyncState.Pending,
+            CreatedAt = DateTime.UtcNow,
+        });
+        return finding;
+    }
+
+    private static (ReviewFindingSync Sync, ScriptedCodeHost Host, ScriptedPr Pr) Hosted(IReadOnlyList<ReviewFinding> findings, Guid runId)
+    {
+        var host = new ScriptedCodeHost();
+        var pr = host.Open(1, "Dispute", "author", new string('a', 40), new string('b', 40), [], "");
+        var codeHosts = new ReviewCodeHostSettings();
+        codeHosts.ApplyDefaults();
+        var subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "org/repo", PrNumber = 1 };
+        var store = new FakeStore(findings.ToList(), [new ReviewFindingSyncRun(runId, subject, null, "head")]);
+        var sync = new ReviewFindingSync(store, new CountingWork(), new CodeHostRouter([host], Options.Create(codeHosts)), new MockEventBus(),
+            TimeProvider.System, Options.Create(new ReviewSettings()), NullLogger<ReviewFindingSync>.Instance, Options.Create(new ReviewPolicySettings()));
+        return (sync, host, pr);
+    }
+
     private static ReviewFindingSync Sync(IReviewFindingSyncStore store, IUnitOfWork work, MockEventBus events) => new(store, work,
         new CodeHostRouter([], Options.Create(new ReviewCodeHostSettings())), events, TimeProvider.System, Options.Create(new ReviewSettings()),
         NullLogger<ReviewFindingSync>.Instance, Options.Create(new ReviewPolicySettings()));

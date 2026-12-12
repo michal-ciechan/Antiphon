@@ -189,6 +189,7 @@ public static class ReviewPolicyLayering
         settings.ApprovalExtensionCalls ??= [];
         settings.AuthorMayDecideRepos ??= [];
         settings.FixVerify ??= new();
+        settings.Disputes ??= new();
         settings.ReplyIntent ??= new();
         if (settings.FileConventions is { } conventions)
         {
@@ -784,6 +785,7 @@ public static class ReviewPolicyLayering
         ("authorMayDecideRepos", Loosen.ListAdd),
         ("noHuman", Loosen.AnyChange),
         ("fixVerify.trustAuthorFixed", Loosen.TurnOn),
+        ("disputes.mode", Loosen.AnyChange),
     ];
 
     /// <summary>The gates <paramref name="after"/> lowers against <paramref name="before"/>, described.</summary>

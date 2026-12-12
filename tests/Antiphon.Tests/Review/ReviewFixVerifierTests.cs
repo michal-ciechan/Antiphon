@@ -676,6 +676,60 @@ public class ReviewFixVerifierTests
         return "diff --git a/src/AccrualKind.cs b/src/AccrualKind.cs\n--- a/src/AccrualKind.cs\n+++ b/src/AccrualKind.cs\n" + body;
     }
 
+    [Test]
+    public async Task Unsettled_dispute_is_not_asked_and_posts_no_still_present()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var model = new ProviderDecisions().Answer("cheap", "fix_f2", "partly", 0.9);
+        var f1 = Finding("F1", "src/Lease.cs", "finally { _lock.Release(); }", 13, "c1");
+        f1.Status = ReviewFindingStatus.Disputed;
+        var f2 = Finding("F2", "src/Lease.cs", "_released = true;", 20, null);
+        var events = new List<ReviewFindingEvent>();
+
+        await Verifier(model).VerifyAsync(host, Target, Scope(), [f1, f2], _ => Task.FromResult<string?>("replacement"),
+            (_, e) => events.Add(e), null, CancellationToken.None);
+
+        model.Requests.SelectMany(r => r.Request.Questions.Select(q => q.Name)).ShouldNotContain("fix_f1");
+        model.Requests.SelectMany(r => r.Request.Questions.Select(q => q.Name)).ShouldContain("fix_f2");
+        events.Any(e => e.FindingId == f1.Id).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task Upheld_dispute_not_fixed_does_not_say_after_the_authors_change()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var model = new ProviderDecisions().Answer("cheap", "fix_f1", "not-fixed", 0.91);
+        var f1 = Finding("F1", "src/Lease.cs", "try { await _db.SaveChangesAsync(ct); await _flush; }", 12, "c1");
+        f1.Status = ReviewFindingStatus.Disputed;
+        f1.Events.Add(new ReviewFindingEvent
+        {
+            Id = Guid.NewGuid(),
+            FindingId = f1.Id,
+            Action = ReviewFindingAction.Reply,
+            ActorLogin = "ops",
+            Text = "(dispute settlement F1 upheld)",
+            CreatedAt = Now,
+        });
+        var events = new List<ReviewFindingEvent>();
+        var files = new Dictionary<string, string?>
+        {
+            ["src/Lease.cs"] = string.Join('\n', Enumerable.Range(1, 10).Select(i => $"// {i}"))
+                + "\n    {\n        try { await _db.SaveChangesAsync(ct); await _flush; }\n        finally { _lock.Release(); }\n",
+        };
+
+        await Verifier(model).VerifyAsync(host, Target, Scope(), [f1], p => Task.FromResult(files[p]),
+            (_, e) => events.Add(e), null, CancellationToken.None);
+
+        var reply = events.Single(e => e.FindingId == f1.Id);
+        reply.Text.ShouldContain("the dispute was upheld and the finding stands");
+        reply.Text.ShouldNotContain("after the author's change");
+        f1.Status.ShouldBe(ReviewFindingStatus.Disputed);
+    }
+
     private static Task<string?> NoFiles(string path) => throw new CodeHostException(CodeHostFailureKind.Unsupported, "no file reads");
 
     private static (ScriptedCodeHost Host, ScriptedPr Pr) Host()

@@ -56,7 +56,8 @@ public static class ReviewFinishCheck
         var verdicts = new List<ReviewFinishVerdict>();
         if (!trustAuthor)
             await CheckClaimsAsync(outcome, finalHead, findings, readAtFinalHead, now, addEvent, livePullRequest, files, verdicts);
-        var open = findings.Where(f => ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)).OrderBy(f => f.CreatedAt).ToList();
+        var open = findings.Where(f => ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)
+                && !ReviewDisputeSettlement.AwaitingSettlement(f)).OrderBy(f => f.CreatedAt).ToList();
         foreach (var finding in open.Where(f => !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)))
         {
             var anchor = finding.Anchor.Trim();

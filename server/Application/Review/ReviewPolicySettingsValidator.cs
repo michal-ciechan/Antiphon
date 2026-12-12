@@ -27,6 +27,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         if (options.FixVerify is { } fixVerify && (double.IsNaN(fixVerify.Threshold) || fixVerify.Threshold is < 0 or > 1))
             problems.Add($"{root}:FixVerify:Threshold must be between 0 and 1.");
         ReplyMinConfidence(problems, root, options.FixVerify?.ReplyMinConfidence);
+        DisputeMode(problems, root, options.Disputes?.Mode);
         if (options.ReplyIntent is { } replyIntent && (double.IsNaN(replyIntent.StandingThreshold) || replyIntent.StandingThreshold is < 0 or > 1))
             problems.Add($"{root}:ReplyIntent:StandingThreshold must be between 0 and 1.");
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout, options.CostTurnsWarnAt);
@@ -83,6 +84,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             CarryForward(problems, $"{root}:Repos:{repo}", entry.Rounds);
             DeckGeneration(problems, $"{root}:Repos:{repo}", entry.Deck);
             ReplyMinConfidence(problems, $"{root}:Repos:{repo}", entry.FixVerify?.ReplyMinConfidence);
+            DisputeMode(problems, $"{root}:Repos:{repo}", entry.Disputes?.Mode);
             problems.AddRange(entry.FileConventions?.Problems($"{root}:Repos:{repo}:FileConventions") ?? []);
         }
         return problems;
@@ -120,6 +122,17 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             + "another in a later round. " + (carryForward == ReviewCarryForward.RaisedRound
                 ? "Rounds:CarryForward raisedRound holds each open finding to the row and score of the round that raised it."
                 : "With Rounds:CarryForward currentRound an open finding can drop below a later row's bar without being fixed."));
+    }
+
+    /// <summary>GitHub #228: Disputes:Mode is gate or model; null (unset) passes and reads as gate.</summary>
+    private static void DisputeMode(List<string> problems, string prefix, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return;
+        var mode = value.Trim();
+        if (mode.Equals("gate", StringComparison.OrdinalIgnoreCase) || mode.Equals("model", StringComparison.OrdinalIgnoreCase))
+            return;
+        problems.Add($"{prefix}:Disputes:Mode '{value}' is not gate or model.");
     }
 
     /// <summary>GitHub #66: FixVerify:ReplyMinConfidence is between 0 and 1; null (a repo that leaves it unset) passes.</summary>

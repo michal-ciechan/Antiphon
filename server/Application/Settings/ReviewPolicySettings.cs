@@ -300,6 +300,12 @@ public sealed class ReviewPolicySettings
     public ReviewFixVerifySettings FixVerify { get; set; } = new();
 
     /// <summary>
+    /// GitHub #228: how a disputed finding is settled. <c>gate</c> (the default) asks a person.
+    /// <c>model</c> may dismiss a non-blocker, non-bypass finding at confidence 0.8 or above.
+    /// </summary>
+    public ReviewDisputeSettings Disputes { get; set; } = new();
+
+    /// <summary>
     /// GitHub #190: how a person's reply on Antiphon's own finding thread is classified (fixed, false positive, wrong direction,
     /// standing instruction, ...). Instance-wide (<c>Review:Policy:ReplyIntent</c>).
     /// </summary>
@@ -423,6 +429,7 @@ public sealed class ReviewPolicySettings
         policy.RiskTiers = entry.RiskTiers ?? RiskTiers;
         policy.Rounds = entry.Rounds ?? Rounds;
         policy.Deck = entry.Deck ?? Deck;
+        policy.Disputes = (Disputes ?? new()).With(entry.Disputes);
         policy.FixVerify = (FixVerify ?? new()).With(entry.FixVerify);
         return new(policy, $"{SectionName}:Repos:{key}");
     }
@@ -573,6 +580,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #66: this repo's fix-check reply settings; each member set replaces the instance member.</summary>
     public ReviewRepoFixVerifySettings? FixVerify { get; set; }
+
+    /// <summary>GitHub #228: this repo's dispute settlement; each member set replaces the instance member.</summary>
+    public ReviewRepoDisputeSettings? Disputes { get; set; }
 }
 
 /// <summary>GitHub #200: <c>Review:Policy:Rounds</c> (and <c>rounds</c> in a policy layer).</summary>
@@ -903,6 +913,40 @@ public sealed class ReviewRepoFixVerifySettings
     public bool? ReplyOnUnverified { get; set; }
 
     public double? ReplyMinConfidence { get; set; }
+}
+
+/// <summary>
+/// GitHub #228: <c>Review:Policy:Disputes</c>. <c>gate</c> asks a person to settle every disputed finding.
+/// <c>model</c> may dismiss a non-blocker, non-bypass finding when the answer is confident.
+/// </summary>
+public sealed class ReviewDisputeSettings
+{
+    /// <summary><c>gate</c> or <c>model</c>. Null reads as <c>gate</c>; any other value fails startup.</summary>
+    public string? Mode { get; set; } = "gate";
+
+    /// <summary>The decision chain asked when <see cref="Mode"/> is <c>model</c>.</summary>
+    public string Chain { get; set; } = "decisions-default";
+
+    /// <summary>A copy with the members a <c>Review:Policy:Repos</c> entry sets.</summary>
+    public ReviewDisputeSettings With(ReviewRepoDisputeSettings? repo)
+    {
+        if (repo is null)
+            return this;
+        var copy = (ReviewDisputeSettings)MemberwiseClone();
+        if (repo.Mode is not null)
+            copy.Mode = repo.Mode;
+        if (repo.Chain is not null)
+            copy.Chain = repo.Chain;
+        return copy;
+    }
+}
+
+/// <summary>GitHub #228: a <c>Review:Policy:Repos:&lt;repo&gt;:Disputes</c> entry; a member left unset keeps the instance value.</summary>
+public sealed class ReviewRepoDisputeSettings
+{
+    public string? Mode { get; set; }
+
+    public string? Chain { get; set; }
 }
 
 /// <summary>
