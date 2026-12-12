@@ -150,6 +150,7 @@ public partial class ReviewLayerReviewerCountTests
             var baseline = await db.TranscriptEntries.Where(entry => entry.AgentSessionId == launch.SessionId)
                 .Select(entry => (long?)entry.Sequence).MaxAsync(ct) ?? 0;
             var spec = launch.Spec.WithNativeClaudeDialog();
+            spec.Exe.ShouldBe(RemoteControlPtyLane.FakeClaudeExe);
             var env = new Dictionary<string, string>(spec.Env)
             {
                 ["ANTIPHON_FAKE_TRANSCRIPT_PATH"] = transcript,
@@ -206,9 +207,9 @@ public partial class ReviewLayerReviewerCountTests
             stored.Text.ShouldBe(childPrompt);
             var brief = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(row => row.ExecutionTaskId == task.Id, ct);
             PromptSubmissionMatch.IsCompleteIn(brief.Body, childPrompt).ShouldBeTrue("the child received the full queued prompt");
-            var receivedGoal = childPrompt;
-            if (DispatchBriefEvidence.TryReadPointerLocation(childPrompt, TypedBodySpill.TryReadOpeningTaskMarker(childPrompt), out var relative))
-                receivedGoal = await File.ReadAllTextAsync(Path.Combine(task.WorkingDirectory, relative), ct);
+            DispatchBriefEvidence.TryReadPointerLocation(childPrompt, TypedBodySpill.TryReadOpeningTaskMarker(childPrompt), out var spillPath)
+                .ShouldBeTrue("the recipient received a pointer to the complete brief");
+            var receivedGoal = await File.ReadAllTextAsync(Path.Combine(spec.Cwd, spillPath!), ct);
             PromptSubmissionMatch.IsCompleteIn(task.Goal, receivedGoal).ShouldBeTrue("the received prompt or spill contains the producer's full goal");
             receivedGoal.ShouldContain("--- context pack ---");
             PromptSubmissionMatch.IsCompleteIn(pack.Content, receivedGoal).ShouldBeTrue("the recipient saw the complete pack");
@@ -330,7 +331,10 @@ public partial class ReviewLayerReviewerCountTests
                 settings.Enabled = true;
                 settings.PoolEnabled = false;
                 settings.AllowedRoots = [_repo.Path];
-                settings.BriefInlineMaxBytes = 12_000;
+                // The native fake's composer only shows the viewport. Exercise the normal
+                // spill-pointer delivery path while keeping full-brief and pack assertions.
+                settings.BriefInlineMaxBytes = 900;
+                settings.UnixPtyBriefInlineMaxBytes = 900;
             });
             services.PostConfigure<AgentRegistrySettings>(settings =>
             {
