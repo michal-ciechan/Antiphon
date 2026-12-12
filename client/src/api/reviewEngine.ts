@@ -744,6 +744,11 @@ export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
    */
   reviewerActivity?: ReviewReviewerActivityDto | null
   /**
+   * GitHub #233: the ShowCost footer's layout for the run page, whatever ShowCost is: the headline, one Markdown list item per round
+   * (newest first) and the run totals, as the PR bodies show them, with no round left out.
+   */
+  costFooter?: ReviewCostFooterDto | null
+  /**
    * GitHub #172 follow-up: each iteration's context metrics from its collate (the context plan's shared section over the groups,
    * the packs' tokens, the reviewers' prompt-cache reads and writes and prefix hit, their reads and the reads the plan avoided),
    * for every run whoever started it. Empty or absent when no collate recorded them.
@@ -805,6 +810,17 @@ export interface ReviewContextMetricsDto {
   openedSkipped: number
   /** Per group, the files the plan held that it did not open (at most the reads it saved). */
   readsAvoided: number
+}
+
+/**
+ * GitHub #233: the cost footer's parts. `rounds` holds one Markdown list item per round, newest first (a called-out reviewer call is an
+ * indented sub-item); `earlierRounds` says how many older rounds a posted footer left out; `totals` is the last item.
+ */
+export interface ReviewCostFooterDto {
+  headline: string
+  rounds: string[]
+  earlierRounds?: string | null
+  totals: string
 }
 
 /** GitHub #201: a run's reviewer calls; `turnsWarnAt` is the effective Review:Policy:CostTurnsWarnAt. */

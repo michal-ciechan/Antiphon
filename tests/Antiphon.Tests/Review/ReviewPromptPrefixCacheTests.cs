@@ -283,9 +283,12 @@ public class ReviewPromptPrefixCacheTests
         var usage = ReviewRunUsage.From(run, iteration, now);
         var footer = usage.Footer(display, "publish", 1, null);
 
-        footer.ShouldContain(" · prefix hit: security 0 of 14.5k tokens (first turn 0 read, 36.8k written); "
+        // GitHub #233: a compact list under the round bullet; the first-turn read and write stay in the reviewers.prefixHits slot.
+        footer.ShouldContain($"- Round 1 · &#36;1.20 · 4 model calls · prefix hit: security 0/14.5k, {ReviewSummaryRenderer.Literal("data-loss")} 0/14.5k, "
+            + "style 14.5k/14.5k · work 0s\n");
+        usage.PrefixHitText().ShouldBe("security 0 of 14.5k tokens (first turn 0 read, 36.8k written); "
             + $"{ReviewSummaryRenderer.Literal("data-loss")} 0 of 14.5k tokens (first turn 4.5k read, 32.2k written); "
-            + "style 14.5k of 14.5k tokens (first turn 19k read, 17.7k written) · ");
+            + "style 14.5k of 14.5k tokens (first turn 19k read, 17.7k written)");
         usage.Slot("reviewers.prefixHits", display).ShouldBe(usage.PrefixHitText());
         run.Nodes.RemoveAll(n => n.ItemKey != "delegated");
         ReviewRunUsage.From(run, iteration, now).Footer(display, "publish", 1, null).ShouldNotContain("prefix hit");

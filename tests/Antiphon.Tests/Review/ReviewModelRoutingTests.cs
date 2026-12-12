@@ -341,11 +341,12 @@ public class ReviewModelRoutingTests
 
         var footer = ReviewRunUsage.From(run, iteration, now).Footer(display, "publish", 1, null);
 
-        footer.ShouldContain(" · reviewers: correctness claude&#45;sonnet (tier standard from severity), "
-            + $"{ReviewSummaryRenderer.Literal("style@cheap")} claude&#45;haiku (tier cheap from check) · round 1");
+        footer.ShouldContain(" · reviewer models: correctness claude&#45;sonnet (tier standard from severity), "
+            + $"{ReviewSummaryRenderer.Literal("style@cheap")} claude&#45;haiku (tier cheap from check) · work 0s",
+            Case.Sensitive, "GitHub #233: under the round bullet of the iteration it ran in");
 
         run.Nodes.RemoveAt(1);
-        ReviewRunUsage.From(run, iteration, now).Footer(display, "publish", 1, null).ShouldNotContain("reviewers:",
+        ReviewRunUsage.From(run, iteration, now).Footer(display, "publish", 1, null).ShouldNotContain("reviewer models:",
             Case.Sensitive, "only the severity rule ran: the line is what it was");
     }
 

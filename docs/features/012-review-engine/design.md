@@ -760,8 +760,15 @@ at the tag that hold the code identifiers the finding names, scored as `package-
   a model. Actual (billed) and estimated (API-equivalent, D-20) cost are always shown apart. A call
   is an execution that recorded usage and was not a model-call cache hit. `summary` fills the
   summary-template usage slots (`cost.*`, `tokens.*`, `calls`, `models`; `duration.*` and `runLink`
-  need no setting). `footer` also ends the default summary with one fixed line and the bot approval
-  body with another. A clean run posts no summary, so its cost reaches the PR on the approval.
+  need no setting). `footer` also ends the default summary and the bot approval body with a cost
+  footer. GitHub #233: the footer is one visible headline (total cost, rounds, model calls, work and
+  waited time, run link) and a collapsed `<details>` block with one bullet per round, newest first
+  (cost, model calls, each reviewer group's prefix hit, turns and tool calls, capped calls, work and
+  waited time, the calls to look at as sub-bullets) and a run-totals bullet (actual and estimated,
+  models, price tables, prompt cache, escalations, reviewer activity, model time, time since start).
+  It takes at most 12,000 characters, leaving the oldest rounds out first for an "N earlier rounds in
+  the run page" bullet, so a long run's summary fits the code host's comment limit. The run page
+  shows the same parts with every round, and the fix check's verdicts are their own list above it. A clean run posts no summary, so its cost reaches the PR on the approval.
   Publish runs before route and decide, so the summary figures are labelled **cost up to publish**.
   The approval line, written later, says **cost up to approval**. `off` leaves every posted body
   byte for byte as before. Amounts have 2 decimal places, or 4 under 0.01, behind a configurable
@@ -769,7 +776,7 @@ at the tag that hold the code identifiers the finding names, scored as `package-
   `ShowCost` or `CostLayout`, or an unusable symbol, stops startup. Not built: editing the summary
   in place when the run finishes (`ShowCost:UpdateOnComplete`), because `ICodeHost` has no
   operation to edit a posted review body. Escalated decision answers (GitHub #132) are read from
-  the GitHub #104 answer traces stored in the executions' output: the footer adds their count and
+  the GitHub #104 answer traces stored in the executions' output: the footer's totals add their count and
   the models that answered (left out when none escalated), and the `decisions.escalations` section
   slot lists them. When every execution with an escalated answer stored its chain calls (GitHub
   #128, section 7.4), the footer also gives the extra cost of the escalated calls, as in

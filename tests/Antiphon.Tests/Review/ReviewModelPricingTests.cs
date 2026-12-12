@@ -180,13 +180,13 @@ public class ReviewModelPricingTests
         var display = new ReviewCostDisplay(ReviewCostDisplay.Footer, "$", ReviewCostDisplay.Compact);
 
         var usage = ReviewRunUsage.From(run, iteration, now);
-        usage.Footer(display, "publish", 1, null).ShouldContain(" · priced: 1 price table, 1 CLI, 1 unpriced · round 1");
+        usage.Footer(display, "publish", 1, null).ShouldContain(" · priced: 1 price table, 1 CLI, 1 unpriced · 30s since start");
 
         run.Nodes.RemoveAt(0);
         run.Nodes.RemoveAt(0);
         // GitHub #152 follow-up: the CLI's own figure is a table too (its built-in one, which differs by CLI version), so the line
         // says so once any call recorded its source; a run with none recorded keeps the line it had.
-        ReviewRunUsage.From(run, iteration, now).Footer(display, "publish", 1, null).ShouldContain(" · priced: 1 CLI · round 1");
+        ReviewRunUsage.From(run, iteration, now).Footer(display, "publish", 1, null).ShouldContain(" · priced: 1 CLI · 30s since start");
         run.Nodes[0].CostSource = null;
         ReviewRunUsage.From(run, iteration, now).Footer(display, "publish", 1, null)
             .ShouldNotContain("priced:", Case.Sensitive, "no call recorded where its cost came from: the line is what it was");
@@ -312,7 +312,7 @@ public class ReviewModelPricingTests
 
         // The table names are written as Markdown-safe literals, like every other configured or CLI-reported name in the line.
         ReviewRunUsage.From(run, iteration, now).Footer(display, "publish", 1, null).ShouldContain(
-            $" · priced: 2 price table ({ReviewSummaryRenderer.Literal("gateway 2026-12")}), 1 CLI ({ReviewSummaryRenderer.Literal("claude-code 2.1.261")}) · round 1");
+            $" · priced: 2 price table ({ReviewSummaryRenderer.Literal("gateway 2026-12")}), 1 CLI ({ReviewSummaryRenderer.Literal("claude-code 2.1.261")}) · 30s since start");
 
         var a = new ReviewEvalCaseScore("a", Guid.NewGuid(), "scored", [], 1, 0, 9.1m)
         {

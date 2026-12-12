@@ -44,13 +44,17 @@ internal sealed record ReviewRunTiming(TimeSpan Work, TimeSpan Models, IReadOnly
         _ => null,
     };
 
-    public static ReviewRunTiming From(ReviewRun run, WorkflowDefinition? workflow, DateTime now)
+    /// <summary>
+    /// The run's timing at <paramref name="now"/>. GitHub #233: <paramref name="include"/> keeps only some executions (one round's
+    /// iterations, for the footer's round bullets); null keeps every one.
+    /// </summary>
+    public static ReviewRunTiming From(ReviewRun run, WorkflowDefinition? workflow, DateTime now, Func<ReviewNodeExecution, bool>? include = null)
     {
         var work = new List<(DateTime Start, DateTime End)>();
         var models = new List<(DateTime Start, DateTime End)>();
         var untimedModels = TimeSpan.Zero;
         var waited = Parties.ToDictionary(p => p, _ => TimeSpan.Zero, StringComparer.Ordinal);
-        foreach (var execution in run.Nodes)
+        foreach (var execution in include is null ? run.Nodes : run.Nodes.Where(include))
         {
             var span = Span(execution, now);
             if (IsWait(execution, workflow))

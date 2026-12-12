@@ -223,7 +223,7 @@ internal static class ReviewSummaryRenderer
             text.Append(newline).Append(verification).Append(newline);
         // GitHub #115: the fix check's verdicts, including those of summary-only findings that have no thread to be told in.
         if (fixCheck is not null)
-            text.Append(newline).Append(fixCheck).Append(newline);
+            text.Append(newline).Append(fixCheck.ReplaceLineEndings(newline)).Append(newline);
         // GitHub #200: every still-open finding from earlier rounds, with its fix verdict; none adds nothing.
         if (carried is not null)
             text.Append(newline).Append(carried).Append(newline);

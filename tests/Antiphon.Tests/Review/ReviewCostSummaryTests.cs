@@ -157,20 +157,31 @@ public class ReviewCostSummaryTests
     }
 
     [Test]
-    public void Footer_mode_adds_one_labelled_line_to_the_default_summary_and_the_approval_body()
+    public void Footer_mode_adds_a_headline_and_a_collapsed_block_to_the_default_summary_and_the_approval_body()
     {
         var policy = new ReviewPolicySettings { ShowCost = "footer" };
         var walk = Walk(policy);
         var url = ReviewRunUrl.Create(PublicBaseUrl, walk.Run.Id);
-        var line = $"Cost up to publish: &#36;0.40 actual · &#36;0.04 estimated · 4 model calls · models: {Models} · round 2 · work 0s · 3m12s since start · [run](<{url}>)";
         var nl = Environment.NewLine;
+        // GitHub #233: iterations 2 and 3 are round 2; the cached reviewer answer is not a call.
+        var line = $"""
+            Cost up to publish: &#36;0.44 (&#36;0.40 actual, &#36;0.04 estimated) · 2 rounds · 4 model calls · work 0s · [run](<{url}>)
+
+            <details><summary>Cost and cache details</summary>
+
+            - Round 2 · &#36;0.42 · 2 model calls · work 0s
+            - Round 1 · &#36;0.02 · 2 model calls · work 0s
+            - Run totals · &#36;0.40 actual · &#36;0.04 estimated · 4 model calls · models: {Models} · 3m12s since start
+
+            </details>
+            """.ReplaceLineEndings(nl);
 
         Render(walk, null).ShouldBe($"**Antiphon review**, round 2 (iteration 3){nl}{nl}Findings:{nl}- **F1** major · `path`: kept{nl}{nl}{line}{nl}");
         Render(walk, "{{findings}}\n").ShouldBe("Findings:\n- **F1** major · path: kept\n",
             "an authored template places the figures with slots; the footer is for the default summary");
 
         var footer = ReviewRunUsage.FooterFor(walk, policy, "approval").ShouldNotBeNull();
-        footer.ShouldBe(line.Replace("up to publish", "up to approval"));
+        footer.ShouldBe(line.Replace("up to publish", "up to approval").ReplaceLineEndings("\n"));
         ReviewDecideSteps.ApprovalBody(2, [], "No person needed.", footer)
             .ShouldBe($"Approved by Antiphon: round 2 is clean and no rule needs a human.\n\nNo person needed.\n\n{footer}");
     }
@@ -189,9 +200,11 @@ public class ReviewCostSummaryTests
         var url = ReviewRunUrl.Create(PublicBaseUrl, walk.Run.Id);
 
         ReviewRunUsage.From(walk).CachedCalls.ShouldBe(5);
-        ReviewRunUsage.FooterFor(walk, policy, "publish").ShouldBe(
-            $"Cost up to publish: &#36;0.00 actual · &#36;0.00 estimated · served from the model cache (5 calls) · models: {Models}"
-            + $" · 2 escalated decision answers, answered by claude&#45;sonnet, jev&#45;http · round 2 · work 0s · 3m12s since start · [run](<{url}>)");
+        var cached = ReviewRunUsage.FooterFor(walk, policy, "publish").ShouldNotBeNull();
+        cached.ShouldStartWith($"Cost up to publish: &#36;0.00 · 2 rounds · served from the model cache (5 calls) · work 0s · [run](<{url}>)\n");
+        cached.ShouldContain("\n- Round 2 · &#36;0.00 · served from the model cache (3 calls) · work 0s\n- Round 1 · &#36;0.00 · served from the model cache (2 calls) · work 0s\n");
+        cached.ShouldContain($"\n- Run totals · &#36;0.00 actual · &#36;0.00 estimated · served from the model cache (5 calls) · models: {Models}"
+            + " · 2 escalated decision answers, answered by claude&#45;sonnet, jev&#45;http · 3m12s since start\n");
 
         var one = Walk(policy);
         foreach (var node in one.Run.Nodes.Where(n => n.Model is not null && n.NodeId != "verify").ToList())
@@ -221,11 +234,20 @@ public class ReviewCostSummaryTests
         var url = ReviewRunUrl.Create(PublicBaseUrl, walk.Run.Id);
         var nl = Environment.NewLine;
 
-        var line = $"Cost up to publish: &#36;0.40 actual · &#36;0.04 estimated · 4 model calls · models: {Models}"
-            + $" · 2 escalated decision answers, answered by claude&#45;sonnet, jev&#45;http · round 2 · work 0s · 3m12s since start · [run](<{url}>)";
+        var line = $"""
+            Cost up to publish: &#36;0.44 (&#36;0.40 actual, &#36;0.04 estimated) · 2 rounds · 4 model calls · work 0s · [run](<{url}>)
+
+            <details><summary>Cost and cache details</summary>
+
+            - Round 2 · &#36;0.42 · 2 model calls · work 0s
+            - Round 1 · &#36;0.02 · 2 model calls · work 0s
+            - Run totals · &#36;0.40 actual · &#36;0.04 estimated · 4 model calls · models: {Models} · 2 escalated decision answers, answered by claude&#45;sonnet, jev&#45;http · 3m12s since start
+
+            </details>
+            """.ReplaceLineEndings(nl);
         Render(walk, null).ShouldBe($"**Antiphon review**, round 2 (iteration 3){nl}{nl}Findings:{nl}- **F1** major · `path`: kept{nl}{nl}{line}{nl}",
             "the trace-only executions add no cost or calls; a confident answer is not counted");
-        ReviewRunUsage.FooterFor(walk, policy, "approval").ShouldBe(line.Replace("up to publish", "up to approval"));
+        ReviewRunUsage.FooterFor(walk, policy, "approval").ShouldBe(line.Replace("up to publish", "up to approval").ReplaceLineEndings("\n"));
 
         Render(walk, "{{findings}}\n\n{{decisions.escalations}}\n").ShouldEndWith("""
             **Escalated decision answers, up to publish**
@@ -248,7 +270,7 @@ public class ReviewCostSummaryTests
         var one = Walk(policy);
         one.Run.Nodes.Add(Traces("categorise", 7, Trace("changeKind", ["jev-http"], "claude-cli", "claude-sonnet")));
         ReviewRunUsage.FooterFor(one, policy, "publish").ShouldNotBeNull()
-            .ShouldContain(" · 1 escalated decision answer, answered by claude&#45;sonnet · round 2");
+            .ShouldContain(" · 1 escalated decision answer, answered by claude&#45;sonnet · 3m12s since start");
 
         var hidden = WithEscalations(Walk(new()));
         Render(hidden, "{{findings}}\n\n{{decisions.escalations}}\n").ShouldBe("Findings:\n- **F1** major · path: kept\n\n\n",
@@ -267,14 +289,14 @@ public class ReviewCostSummaryTests
         var walk = WithStoredCalls(Walk(policy));
 
         ReviewRunUsage.FooterFor(walk, policy, "publish").ShouldNotBeNull().ShouldContain(
-            " · 2 escalated decision answers (+&#36;0.0042), answered by claude&#45;sonnet, jev&#45;http · round 2",
+            " · 2 escalated decision answers (+&#36;0.0042), answered by claude&#45;sonnet, jev&#45;http · 3m12s since start",
             Case.Sensitive, "only the second categorise call re-asked an answered question; a skipped first entry costs nothing extra");
         ReviewRunUsage.From(walk).EscalationCostUsd.ShouldBe(0.0042m);
 
         var older = WithStoredCalls(Walk(policy));
         older.Run.Nodes.Add(Traces("categorise", 9, Trace("reach", ["jev-http"], "claude-cli", "claude-sonnet")));
         ReviewRunUsage.FooterFor(older, policy, "publish").ShouldNotBeNull()
-            .ShouldContain(" · 3 escalated decision answers, answered by claude&#45;sonnet, jev&#45;http · round 2", Case.Sensitive,
+            .ShouldContain(" · 3 escalated decision answers, answered by claude&#45;sonnet, jev&#45;http · 3m12s since start", Case.Sensitive,
                 "one escalated execution without stored calls keeps the line without a partial figure");
 
         var capped = Walk(policy);
@@ -283,7 +305,8 @@ public class ReviewCostSummaryTests
         capped.Run.Nodes.Add(WithCalls("categorise", 7, [Trace("changeKind", ["jev-http"], "claude-cli", "claude-sonnet")], many));
         ReviewRunUsage.From(capped).EscalationCostUsd.ShouldBeNull("calls past the cap are not stored, so the figure would be partial");
         ReviewRunUsage.FooterFor(capped, policy, "publish").ShouldNotBeNull()
-            .ShouldContain(" · 1 escalated decision answer, answered by claude&#45;sonnet · round 2");
+            .ShouldContain(" · 1 escalated decision answer, answered by claude&#45;sonnet · model time ", Case.Sensitive,
+                "the stored calls' latency is model time in the totals");
 
         ReviewRunUsage.From(Walk(policy)).EscalationCostUsd.ShouldBeNull("no answer escalated");
     }
@@ -316,8 +339,10 @@ public class ReviewCostSummaryTests
         var policy = new ReviewPolicySettings { ShowCost = "footer" };
         var walk = TimedWalk(policy, At(11, 18, 8));
         var footer = ReviewRunUsage.FooterFor(walk, policy, "approval").ShouldNotBeNull();
-        footer.ShouldContain(" · round 2 · work 2m12s (models 1m04s) · waited 1h24m on author · 1h27m since start · [run](<");
-        footer.ShouldNotContain("round 2 · 1h27m", Case.Sensitive, "no bare wall-clock figure");
+        // GitHub #233: work and waited in the headline, each round's in its bullet, the model time and wall clock in the totals.
+        footer.ShouldStartWith("Cost up to approval: &#36;0.03 · 2 rounds · 3 model calls · work 2m12s · waited 1h24m on author · [run](<");
+        footer.ShouldContain("\n- Round 2 · &#36;0.00 · 0 model calls · work 42s\n- Round 1 · &#36;0.03 · 3 model calls · work 1m30s · waited 1h24m on author\n");
+        footer.ShouldContain(" · model time 1m04s · 1h27m since start\n");
 
         var timing = ReviewRunUsage.From(walk).Timing;
         timing.Work.ShouldBe(TimeSpan.FromMilliseconds(132_800), "the fan-out and its reviewer overlap and count once; the gaps are queued time");
@@ -336,7 +361,9 @@ public class ReviewCostSummaryTests
         // A person at an open gate: the wait is still counted up to now, and each party's share is named.
         var gated = TimedWalk(policy, At(11, 23, 8), gate: true);
         ReviewRunUsage.FooterFor(gated, policy, "approval").ShouldNotBeNull()
-            .ShouldContain(" · work 2m12s (models 1m04s) · waited 1h29m (1h24m on author, 5m00s on a person) · 1h32m since start");
+            .ShouldContain(" · work 2m12s · waited 1h29m (author 1h24m, people 5m00s) · [run](<", Case.Sensitive, "each party's share in the headline");
+        ReviewRunUsage.FooterFor(gated, policy, "approval").ShouldNotBeNull()
+            .ShouldContain("\n- Round 2 · &#36;0.00 · 0 model calls · work 42s · waited 5m00s on a person\n");
 
         // A wait node names who it waits on with waitsOn; an unknown party is invalid.
         var graph = ReviewWorkflowYaml.LoadDefault();
@@ -363,13 +390,13 @@ public class ReviewCostSummaryTests
         }).Build().GetSection(ReviewPolicySettings.SectionName).Get<ReviewPolicySettings>()!;
 
         policy.ShowCost.ShouldBe("off", "the instance default");
-        Render(Walk(policy, "acme/costs"), null).ShouldContain("Cost up to publish: €0.40 actual · €0.04 estimated");
+        Render(Walk(policy, "acme/costs"), null).ShouldContain("Cost up to publish: €0.44 (€0.40 actual, €0.04 estimated)");
         Render(Walk(policy, "acme/widgets"), null).ShouldNotContain("Cost up to");
         policy.ForRepo("acme/costs").Policy.CostLayout.ShouldBe("compact", "an unset display setting keeps the instance value");
 
         policy.ShowCost = "footer";
         Render(Walk(policy, "acme/quiet"), null).ShouldNotContain("Cost up to", Case.Sensitive, "the repo turns it off");
-        Render(Walk(policy, "acme/widgets"), null).ShouldContain("Cost up to publish: &#36;0.40");
+        Render(Walk(policy, "acme/widgets"), null).ShouldContain("Cost up to publish: &#36;0.44");
     }
 
     [Test]

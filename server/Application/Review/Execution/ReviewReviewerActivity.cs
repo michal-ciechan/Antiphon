@@ -82,17 +82,18 @@ public sealed record ReviewReviewerActivity(IReadOnlyList<ReviewReviewerCall> Ca
 
     /// <summary>
     /// The footer's part: <c>3 calls, 41 turns (max 27: correctness), 38 tool calls (Read 22, Grep 14, Glob 2)</c>; null when no
-    /// reviewer call counted any. Group and tool names are literal text.
+    /// reviewer call counted any. Group and tool names are literal text. GitHub #233: without <paramref name="largest"/> the max part is
+    /// left out (the footer's run totals, where no reviewer group entry sits outside its round).
     /// </summary>
-    public string? Text()
+    public string? Text(bool largest = true)
     {
         if (Calls.Count == 0)
             return null;
         var text = new StringBuilder()
             .Append(Calls.Count == 1 ? "1 call" : $"{Count(Calls.Count)} calls").Append(", ")
             .Append(Count(Turns)).Append(Turns == 1 ? " turn" : " turns");
-        if (Calls.Count > 1 && Largest is { } largest)
-            text.Append(" (max ").Append(Count(largest.Turns)).Append(": ").Append(Name(largest)).Append(')');
+        if (largest && Calls.Count > 1 && Largest is { } max)
+            text.Append(" (max ").Append(Count(max.Turns)).Append(": ").Append(Name(max)).Append(')');
         text.Append(", ").Append(Count(ToolCalls)).Append(ToolCalls == 1 ? " tool call" : " tool calls");
         if (Tools.Count > 0)
             text.Append(" (").Append(string.Join(", ", Tools.Select(t => $"{ReviewSummaryRenderer.Literal(t.Key)} {Count(t.Value)}"))).Append(')');
@@ -107,9 +108,10 @@ public sealed record ReviewReviewerActivity(IReadOnlyList<ReviewReviewerCall> Ca
     public IReadOnlyList<string> Callouts(int turnsWarnAt, string? runUrl) =>
         Flagged(turnsWarnAt).Select(call => Callout(call, runUrl)).ToList();
 
-    internal string Callout(ReviewReviewerCall call, string? runUrl)
+    /// <summary>One call to look at; GitHub #233: without <paramref name="iterationLabel"/> (under its round bullet) the group has no iteration.</summary>
+    internal string Callout(ReviewReviewerCall call, string? runUrl, bool iterationLabel = true)
     {
-        var text = new StringBuilder(Name(call)).Append(" took ")
+        var text = new StringBuilder(iterationLabel ? Name(call) : ReviewSummaryRenderer.Literal(call.Group)).Append(" took ")
             .Append(Count(call.Turns)).Append(call.Turns == 1 ? " turn" : " turns").Append(" and ")
             .Append(Count(call.ToolCalls)).Append(call.ToolCalls == 1 ? " tool call" : " tool calls");
         if (call.FileReads is { } fileReads)

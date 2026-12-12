@@ -12,6 +12,7 @@ import { RoundPips } from '../components/RoundPips'
 import { fmtAgo, runCostSplit, shortSha } from '../reviewFormat'
 import { displayedRunStatus, WAITING_ON_META } from '../reviewMeta'
 import { useReconcileReviewRun } from '../useReview'
+import { RenderedMarkdown } from '../../../shared/RenderedMarkdown'
 
 /** GitHub #66: reply on and resolve the PR's review threads against the current head; works on a merged or closed run too. */
 function ReconcileButton({ runId }: { runId: string }) {
@@ -92,6 +93,25 @@ export function ConfigHashes({ run }: { run: ReviewRunDetailDto }) {
           </Text>
         ))}
       </Group>
+    </Box>
+  )
+}
+
+/**
+ * GitHub #233: the cost footer as the PR bodies lay it out: the headline line, then a collapsed block with one bullet per round
+ * (newest first, each reviewer group's prefix hit and the calls to look at under it) and the run totals. Nothing for a run without it.
+ */
+export function RunCostFooter({ run }: { run: ReviewRunDetailDto }) {
+  const footer = run.costFooter
+  if (!footer) return null
+  const items = [...footer.rounds, ...(footer.earlierRounds ? [footer.earlierRounds] : []), footer.totals]
+  return (
+    <Box fz="xs" data-testid="review-run-cost-footer" style={{ lineHeight: 1.4 }}>
+      <RenderedMarkdown>{footer.headline}</RenderedMarkdown>
+      <details data-testid="review-run-cost-details">
+        <summary style={{ cursor: 'pointer' }}>Cost and cache details</summary>
+        <RenderedMarkdown>{items.map((item) => `- ${item}`).join('\n')}</RenderedMarkdown>
+      </details>
     </Box>
   )
 }
@@ -333,6 +353,7 @@ export function RunHeader({
           </Badge>
         ))}
       </Group>
+      <RunCostFooter run={run} />
     </Stack>
   )
 }

@@ -202,6 +202,12 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
     public ReviewReviewerActivityDto? ReviewerActivity { get; init; }
 
     /// <summary>
+    /// GitHub #233: the ShowCost footer's layout for the run page, whatever ShowCost is: the headline, one bullet per round (newest
+    /// first) and the run totals, as Markdown with the posted footer's text; no round is left out.
+    /// </summary>
+    public ReviewCostFooterDto? CostFooter { get; init; }
+
+    /// <summary>
     /// GitHub #172 follow-up: each iteration's context metrics from its collate (the context plan's mode and shared section over the
     /// groups, the packs' tokens, the reviewers' prompt-cache reads and writes and prefix hit, their reads and the reads the plan
     /// avoided), for every run whoever started it; empty when no collate recorded them.
@@ -217,6 +223,14 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
     /// <summary>GitHub #210: each shadow check's status row from its reviewer, per iteration; empty when no shadow check was reviewed.</summary>
     public IReadOnlyList<Execution.ReviewShadowCheckDto> ShadowChecks { get; init; } = [];
 }
+
+/// <summary>
+/// GitHub #233: the cost footer's parts, as the PR bodies and the run page show them. <see cref="Headline"/> is the one visible line;
+/// <see cref="Rounds"/> holds one Markdown list item per round, newest first (a called-out reviewer call is an indented sub-item);
+/// <see cref="EarlierRounds"/> says how many older rounds a posted footer left out to stay in the comment limit (null when none);
+/// <see cref="Totals"/> is the last item.
+/// </summary>
+public sealed record ReviewCostFooterDto(string Headline, IReadOnlyList<string> Rounds, string? EarlierRounds, string Totals);
 
 /// <summary>
 /// GitHub #201: what a run's reviewer calls did. <see cref="TurnsWarnAt"/> is the effective <c>Review:Policy:CostTurnsWarnAt</c>; a

@@ -13,6 +13,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Review;
 
 /// <summary>GitHub #228: disputed findings are settled (concede, hold, escalate), and the PR author's accepted-risk policy.</summary>
+[Category("Unit")]
 public sealed class ReviewDisputesTests
 {
     private const string Chain = "decisions-default";

@@ -87,25 +87,30 @@ public class ReviewReviewerActivityTests
         var walk = Walk(policy, out var correctness, out var security);
         var url = ReviewRunUrl.Create(PublicBaseUrl, walk.Run.Id);
 
-        var lines = ReviewRunUsage.FooterFor(walk, policy, "approval").ShouldNotBeNull().Split('\n');
+        var footer = ReviewRunUsage.FooterFor(walk, policy, "approval").ShouldNotBeNull();
 
-        lines[0].ShouldStartWith("Cost up to approval: ");
-        lines[0].ShouldContain(" · reviewers: 3 calls, 134 turns (max 101: security), 132 tool calls (Read 85, Grep 46, Glob 1) · round 1 · ");
-        lines[0].ShouldContain(" · 1 capped call: security MaxTurns 100 reached (", Case.Sensitive, "the #164 part is unchanged");
-        lines.Skip(1).ShouldBe([
-            $"- correctness took 27 turns and 27 tool calls, 22 file reads (14 of files not in the pack) · [transcript](<{url}/executions/{correctness.Id:D}/transcript>)",
-            $"- security took 101 turns and 100 tool calls, 60 file reads (3 of files not in the pack); capped: MaxTurns 100 reached · [transcript](<{url}/executions/{security.Id:D}/transcript>)",
-        ]);
+        // GitHub #233, the one-round snapshot: the headline, then the round bullet with its called-out calls as sub-bullets and the totals.
+        footer.ShouldBe($"""
+            Cost up to approval: &#36;0.30 · 1 round · 3 model calls · work 0s · [run](<{url}>)
+
+            <details><summary>Cost and cache details</summary>
+
+            - Round 1 · &#36;0.30 · 3 model calls · reviewers: 134 turns, 132 tool calls · 1 capped call: security MaxTurns 100 reached (101 turns, 2,100,000 input tokens, $1.20, 8.8 min) · work 0s
+              - correctness took 27 turns and 27 tool calls, 22 file reads (14 of files not in the pack) · [transcript](<{url}/executions/{correctness.Id:D}/transcript>)
+              - security took 101 turns and 100 tool calls, 60 file reads (3 of files not in the pack); capped: MaxTurns 100 reached · [transcript](<{url}/executions/{security.Id:D}/transcript>)
+            - Run totals · &#36;0.30 actual · &#36;0.00 estimated · 3 model calls · models: claude&#45;x · reviewers: 3 calls, 134 turns, 132 tool calls (Read 85, Grep 46, Glob 1) · 5m00s since start
+
+            </details>
+            """.ReplaceLineEndings("\n"));
 
         var nl = Environment.NewLine;
-        var summary = Render(walk, null);
-        summary.ShouldContain($"{lines[0].Replace("up to approval", "up to publish")}{nl}- correctness took 27 turns");
+        Render(walk, null).ShouldContain(footer.Replace("up to approval", "up to publish").ReplaceLineEndings(nl));
         ReviewDecideSteps.ApprovalBody(1, [], null, ReviewRunUsage.FooterFor(walk, policy, "approval"))
-            .ShouldEndWith(string.Join("\n", lines), Case.Sensitive);
+            .ShouldEndWith(footer, Case.Sensitive);
 
         var noReads = Walk(policy, out _, out _, reads: false);
-        ReviewRunUsage.FooterFor(noReads, policy, "approval").ShouldNotBeNull().Split('\n')[1]
-            .ShouldBe($"- correctness took 27 turns and 27 tool calls · [transcript](<{ReviewRunUrl.Create(PublicBaseUrl, noReads.Run.Id)}/executions/{noReads.Run.Nodes.Single(n => n.ItemKey == "correctness").Id:D}/transcript>)",
+        ReviewRunUsage.FooterFor(noReads, policy, "approval").ShouldNotBeNull().Split('\n')[5]
+            .ShouldBe($"  - correctness took 27 turns and 27 tool calls · [transcript](<{ReviewRunUrl.Create(PublicBaseUrl, noReads.Run.Id)}/executions/{noReads.Run.Nodes.Single(n => n.ItemKey == "correctness").Id:D}/transcript>)",
                 "without retained transcripts the context ledger knows no reads");
     }
 

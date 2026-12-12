@@ -187,13 +187,17 @@ public static class ReviewFixVerifySteps
             : "");
     }
 
-    /// <summary>GitHub #115: the round summary's fix-check line, for the PR; null when nothing was judged.</summary>
+    /// <summary>
+    /// GitHub #115: the round summary's fix check, for the PR; null when nothing was judged. GitHub #233: a short list of its own, one
+    /// line per finding (<c>- F8 not verified (leans fixed, p=0.70), still open</c>) under a <c>**Fix check**</c> heading, joined by
+    /// <c>\n</c> (the summary renderer uses its own line ending).
+    /// </summary>
     public static string? SummarySection(FixVerifyReport? report)
     {
         var judged = report?.Verdicts.Where(v => v.Verdict != FixVerifyVerdicts.Untouched).ToList() ?? [];
         if (judged.Count == 0)
             return null;
-        return "**Fix check** · " + string.Join("; ", judged.Select(v => v.Verdict switch
+        return "**Fix check**" + string.Concat(judged.Select(v => "\n- " + v.Verdict switch
         {
             FixVerifyVerdicts.Fixed => $"{v.Key} fixed{In(v)}",
             FixVerifyVerdicts.Partly => $"{v.Key} partly fixed{In(v)}, still open",

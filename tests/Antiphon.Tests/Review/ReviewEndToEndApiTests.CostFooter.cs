@@ -37,7 +37,15 @@ public partial class ReviewEndToEndApiTests
             var summary = Body(writes, "review");
             var approval = Body(writes, "approve");
             var link = Regex.Escape($" · [run](<https://antiphon.test/reviews/{id}>)");
-            var line = @"Cost up to {0}: &#36;\d+\.\d{{2,4}} actual · &#36;(?<estimated>\d+\.\d{{2,4}}) estimated · \d+ model calls · models: [^\n]*claude&#45;scripted[^\n]* · round 1 · work \d+(s|m\d\ds)( \(models \d+(s|m\d\ds)\))? · \d+(s|m\d\ds) since start" + link;
+            // GitHub #233: one headline line, then the collapsed block with the round bullet and the run totals.
+            const string Money = @"&#36;\d+\.\d{{2,4}}";
+            const string Time = @"\d+(s|m\d\ds)";
+            var line = @"Cost up to {0}: (" + Money + @" \(" + Money + @" actual, &#36;(?<estimated>\d+\.\d{{2,4}}) estimated\)|&#36;(?<estimated>\d+\.\d{{2,4}}) estimated)"
+                + @" · 1 round · \d+ model calls? · work " + Time + "( · waited [^\n]*)?" + link + @"\r?\n\r?\n"
+                + @"<details><summary>Cost and cache details</summary>\r?\n\r?\n"
+                + @"- Round 1 · " + Money + @" · \d+ model calls? · [^\n]*work " + Time + @"[^\n]*\r?\n(  - [^\n]*\r?\n)*"
+                + @"- Run totals · " + Money + " actual · " + Money + @" estimated · \d+ model calls? · models: [^\n]*claude&#45;scripted[^\n]* · "
+                + Time + @" since start\r?\n\r?\n</details>";
 
             var published = Regex.Match(summary, string.Format(line, "publish") + @"\r?\n$");
             published.Success.ShouldBeTrue(summary);
