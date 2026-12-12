@@ -24,6 +24,7 @@ public partial class AppDbContext
     /// <summary>GitHub #172: files reviewers opened or searched, per run iteration and group, from their transcripts.</summary>
     public DbSet<ReviewContextRead> ReviewContextReads => Set<ReviewContextRead>();
     public DbSet<ReviewSourcePinEvent> ReviewSourcePinEvents => Set<ReviewSourcePinEvent>();
+    public DbSet<ReviewLayerEvidenceRecord> ReviewLayerEvidence => Set<ReviewLayerEvidenceRecord>();
     public DbSet<ReviewModelCacheEntry> ReviewModelCacheEntries => Set<ReviewModelCacheEntry>();
 
     public DbSet<ReviewArtifactBlob> ReviewArtifactBlobs => Set<ReviewArtifactBlob>();
@@ -360,6 +361,36 @@ public partial class AppDbContext
             e.Property(p => p.NewHash).HasMaxLength(64);
             e.Property(p => p.PullRequestUrl).HasMaxLength(500);
             e.HasIndex(p => new { p.SourceName, p.At });
+        });
+
+        model.Entity<ReviewLayerEvidenceRecord>(e =>
+        {
+            e.ToTable("ReviewLayerEvidence", table =>
+            {
+                table.HasCheckConstraint("CK_ReviewLayerEvidence_Version", "\"Version\" >= 0");
+                table.HasCheckConstraint("CK_ReviewLayerEvidence_State", "\"State\" BETWEEN 0 AND 8");
+                table.HasCheckConstraint("CK_ReviewLayerEvidence_DraftSize", $"octet_length(\"Draft\") <= {ReviewLayerEvidenceRecord.MaxDraftBytes}");
+            });
+            e.HasKey(row => row.Id);
+            e.HasIndex(row => row.ProposalKey).IsUnique();
+            e.HasIndex(row => new { row.LastPolledAt, row.Version, row.Id }).HasFilter("\"State\" < 7");
+            e.HasIndex(row => new { row.SourceName, row.State });
+            e.Property(row => row.ProposalKey).HasMaxLength(64);
+            e.Property(row => row.SourceIdentity).HasMaxLength(64);
+            e.Property(row => row.SourceName).HasMaxLength(200);
+            e.Property(row => row.ConfigSha).HasMaxLength(64);
+            e.Property(row => row.FromSha).HasMaxLength(64);
+            e.Property(row => row.ToSha).HasMaxLength(64);
+            e.Property(row => row.OriginalGate).HasMaxLength(32);
+            e.Property(row => row.Suite).HasMaxLength(200);
+            e.Property(row => row.RepositoryKey).HasMaxLength(512);
+            e.Property(row => row.HeadSha).HasMaxLength(64);
+            e.Property(row => row.BaselineEvalId).HasMaxLength(64);
+            e.Property(row => row.CandidateEvalId).HasMaxLength(64);
+            e.Property(row => row.Outcome).HasMaxLength(32);
+            e.Property(row => row.CommentBody).HasMaxLength(ReviewLayerEvidenceRecord.MaxCommentChars);
+            e.Property(row => row.CommentId).HasMaxLength(200);
+            e.Property(row => row.MergeSha).HasMaxLength(64);
         });
 
         model.Entity<ReviewPollingCommandClaim>(e =>

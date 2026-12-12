@@ -181,14 +181,28 @@ public sealed class ReviewLayerEvidenceEvals(IServiceScopeFactory scopes) : IRev
     {
         await using var scope = scopes.CreateAsyncScope();
         var started = await Evals(scope.ServiceProvider).StartLayerCandidateAsync(new ReviewLayerCandidateEvalRequest(request.Layer, request.Name,
-            Ref: request.Ref, Sha: request.Sha, Suite: request.Suite, Description: request.Description), ct);
+            Repo: request.Repo, Path: request.Path, Ref: request.Ref, Sha: request.Sha, Suite: request.Suite, Description: request.Description), ct);
         return new ReviewLayerEvidenceStarted(started.Variant, started.Suite, started.BaselineEvalId, started.CandidateEvalId);
     }
 
-    public async Task<ReviewLayerEvidenceResult> ResultAsync(string baselineEvalId, string candidateEvalId, string title, CancellationToken ct)
+    public async Task<ReviewLayerEvidenceResult> ResultAsync(string baselineEvalId, string candidateEvalId, string title,
+        ReviewLayerEvidenceRequest expected, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var result = await Evals(scope.ServiceProvider).LayerCandidateAsync(candidateEvalId, baselineEvalId, title, ct);
+        var services = scope.ServiceProvider;
+        var result = await Evals(services).LayerCandidateAsync(candidateEvalId, baselineEvalId, title, ct);
+        if (result.Pending == 0)
+        {
+            var runs = await services.GetRequiredService<IReviewStore>().ListRunsAsync(ReviewRunScope.Instance,
+                new ReviewRunFilter { Eval = new ReviewRunEvalFilter(EvalId: candidateEvalId) }, ct);
+            var candidateBundles = runs.SelectMany(run => ReviewConfigBundleStamp.Read(run.ConfigBundles)?.Bundles ?? [])
+                .Where(bundle => bundle.Candidate == true && bundle.Kind == expected.Layer).ToList();
+            if (result.Suite != expected.Suite || candidateBundles.Count == 0 || candidateBundles.Any(bundle =>
+                    !string.Equals(bundle.Sha, expected.Sha, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(bundle.Repo, expected.Repo, StringComparison.OrdinalIgnoreCase) || bundle.Path != expected.Path
+                    || (expected.Name is not null && !string.Equals(bundle.Name, expected.Name, StringComparison.OrdinalIgnoreCase))))
+                return new ReviewLayerEvidenceResult(0, null, [], null, null);
+        }
         return new ReviewLayerEvidenceResult(result.Pending, result.Decision, result.Reasons, result.Summary, result.Markdown);
     }
 

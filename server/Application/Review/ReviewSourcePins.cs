@@ -114,7 +114,8 @@ public sealed class ReviewSourcePinService(
     ReviewReadScope reads,
     TimeProvider time,
     CompletionChain completions,
-    CodeHostRouter? router = null)
+    CodeHostRouter? router = null,
+    IReviewLayerEvidenceStore? evidenceStore = null)
 {
     public Task<ReviewSourcePinEventDto> AcceptAsync(string name, ReviewSourceDecisionRequest request, CancellationToken ct) =>
         DecideAsync(name, request, ReviewSourcePins.Accepted, ct);
@@ -172,15 +173,26 @@ public sealed class ReviewSourcePinService(
     private async Task<ReviewSourcePinEventDto> DecideAsync(string name, ReviewSourceDecisionRequest request, string action, CancellationToken ct)
     {
         Require();
+        var isLayer = name.StartsWith(Layers.ReviewLayerWatch.NamePrefix, StringComparison.Ordinal);
+        await using var ownership = isLayer && evidenceStore is not null ? await evidenceStore.TryLockSourceAsync(name, ct) : null;
+        if (isLayer && evidenceStore is not null && (ownership is null || await evidenceStore.HasUnresolvedMergeAsync(name, ct)))
+            throw new ConflictException("This watched source has a delivery or pin decision in progress.", "review_source_decision_in_progress");
         // A decision always names the upstream commit it is on; a missing toSha matches none.
         var (source, status) = await MovedAsync(name, request.ToSha ?? "", ct);
         var proposed = watcher.DraftFor(name, status.UpstreamSha);
+        var stored = isLayer && router is not null && evidenceStore is not null
+            && watcher.LayerSources.FirstOrDefault(layer => layer.Source.Name == name) is { } watched
+            ? await watcher.StoredEvidenceAsync(evidenceStore, router, watched, status, ct) : null;
+        if (stored is not null)
+            proposed = Layers.ReviewLayerEvidenceRecovery.Draft(stored);
+        else if (isLayer && proposed?.Evidence is not null)
+            proposed = null;
         var (draft, origin) = action == ReviewSourcePins.Accepted
             ? ReviewSourcePins.AcceptedDraft(request.Draft, proposed)
             : (null, null);
         var flagged = ReviewSourceOutputsDto.Of(source).Lines();
         // GitHub #68: a person accepting a layer re-merge delivered as a pull request approves the pull request: Antiphon merges it.
-        var merged = action == ReviewSourcePins.Accepted ? await MergePullRequestAsync(name, proposed, ct) : null;
+        var merged = action == ReviewSourcePins.Accepted ? await MergePullRequestAsync(name, proposed, stored, ct) : null;
         var note = string.Join(" ", new[] { request.Note, merged }.Where(n => !string.IsNullOrWhiteSpace(n)));
 
         var row = new ReviewSourcePinEvent
@@ -208,7 +220,7 @@ public sealed class ReviewSourcePinService(
     /// GitHub #68: merges the re-merge pull request of a watched layer upstream's proposal (best effort); returns what happened, or null when the
     /// proposal has no pull request.
     /// </summary>
-    private async Task<string?> MergePullRequestAsync(string name, ReviewSourceDraftDto? proposed, CancellationToken ct)
+    private async Task<string?> MergePullRequestAsync(string name, ReviewSourceDraftDto? proposed, ReviewLayerEvidenceRecord? stored, CancellationToken ct)
     {
         if (proposed?.PullRequestNumber is not { } number || router is null
             || watcher.LayerSources.FirstOrDefault(l => l.Source.Name == name) is not { } layer)
@@ -216,14 +228,17 @@ public sealed class ReviewSourcePinService(
         try
         {
             var binding = router.Resolve(layer.LayerSource.Host, layer.LayerSource.Repo.Trim(), number, null, null);
-            var target = binding.Target with { PrNumber = number };
+            var target = binding.Target with { PrNumber = number, Repository = CodeHostRepositoryIdentity.Parse(stored?.RepositoryKey) };
             if (!binding.Host.Capabilities.CanMerge)
                 return $"(The code host cannot merge pull request #{number}; merge it by hand.)";
             var pr = await binding.Host.GetPullRequestAsync(target, ct);
             if (pr.State != CodeHostPullRequestState.Open)
                 return $"(Pull request #{number} is {pr.State.ToString().ToLowerInvariant()}.)";
+            if (stored?.HeadSha is { } evaluatedHead && (!string.Equals(pr.HeadSha, evaluatedHead, StringComparison.OrdinalIgnoreCase)
+                || pr.Repository?.Key != stored.RepositoryKey))
+                return $"(Pull request #{number} has changed since the evaluated proposal.)";
             // GitHub #68 (owner steer 2026-12-08): the merge commit carries the justification and the person who accepted it.
-            var merge = await binding.Host.MergeAsync(target, pr.HeadSha, "squash",
+            var merge = await binding.Host.MergeAsync(target, stored?.HeadSha ?? pr.HeadSha, "squash",
                 Layers.ReviewLayerMergePullRequests.MergeCommit(layer, proposed, viewer.Login), ct);
             return merge.Merged ? $"(Merged pull request #{number}.)" : $"(Pull request #{number} was not merged: {merge.Message})";
         }
