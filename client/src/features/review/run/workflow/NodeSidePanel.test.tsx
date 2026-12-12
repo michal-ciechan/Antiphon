@@ -271,6 +271,22 @@ describe('NodeSidePanel approval rationale (GitHub #117)', () => {
     expect(unchecked.container.textContent).toContain('ci-green')
     expect(unchecked.container.querySelector('[data-field="human-required"]')).toBeNull()
   })
+
+  it('shows a check link and its title in the Executions output', () => {
+    const summary = 'A human must approve: check SOME_CHECK requires a human (policy: instance)'
+    const row = execution({ nodeId: approvalDef.id, kind: 'Code', summary })
+    renderFor(approvalDef, {
+      ...row,
+      checkReasons: [{
+        kind: 'check-requires-human',
+        checkId: 'SOME_CHECK',
+        title: 'The change adds, removes or rewires resources and needs a person',
+        severity: 'Major',
+      }],
+    } as NodeExecutionDto)
+
+    expect(screen.getByTestId('check-link-SOME_CHECK')).toBeTruthy()
+  })
 })
 
 describe('NodeSidePanel prompt execution (GH-63)', () => {
