@@ -519,6 +519,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
                 s.Repos[LargeDeploymentsRepo] = new() { SimpleChange = [ImageBumpRule], LargeSizes = ["XS"] };
                 s.Repos[InfraTeamRepo] = new() { HumanRequiredCategories = ["security"] };
                 s.Repos[ShippedDeploymentsRepo] = new() { ShippedSources = [OrdersSource] };
+                s.Repos[PackageConsumerRepo] = new() { PackageSources = [IdentityPackages] };
                 s.Repos[RationaleRepo] = new() { SimpleChange = [RationaleImageBumpRule], Facts = RationaleFacts };
             });
         }

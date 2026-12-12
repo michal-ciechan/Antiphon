@@ -227,6 +227,7 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         var acquired = false;
         string? directory = null;
         string? repoPath = null;
+        IReadOnlyList<(string RepoPath, string Directory)> packages = [];
         try
         {
             if (follow is not null)
@@ -247,6 +248,8 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     ? new ReviewCheckoutRemote(request.Repo, CreateMirror: path == CliReviewAgentRunner.MirrorPath(options.MirrorRoot, request.Repo))
                     : null;
                 await _checkout.AddAsync(path, remote, request.Host == ReviewHost.GitHub ? request.PrNumber : null, request.HeadSha, directory, stopping);
+                // GitHub #232: the first-party package sources the packs offered, which the tool loop reads like the head.
+                packages = await ReviewPackageFolders.AddAsync(_checkout, options, request, directory, _logger, stopping);
             }
             else if (toolsOn)
             {
@@ -333,6 +336,7 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             if (directory is not null && repoPath is not null)
             {
                 using var cleanup = new CancellationTokenSource(CleanupBudget);
+                await ReviewPackageFolders.RemoveAsync(_checkout, packages, cleanup.Token);
                 await _checkout.RemoveAsync(repoPath, directory, cleanup.Token);
                 TryDelete(directory);
             }

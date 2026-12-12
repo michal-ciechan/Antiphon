@@ -259,6 +259,39 @@ public sealed class GitHubCodeHost(
             .ToList();
     }
 
+    /// <summary>GitHub #232: <c>GET tags</c>, up to three pages of 100, as the API orders them.</summary>
+    public async Task<IReadOnlyList<CodeHostTag>?> ListTagsAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        var tags = new List<CodeHostTag>();
+        for (var page = 1; page <= 3; page++)
+        {
+            using var doc = ParseArray(await GetAsync(target, $"{RepoPath(target)}/tags?per_page={PageSize}&page={page}", JsonMediaType, ct), "tag list");
+            var count = 0;
+            foreach (var tag in doc.RootElement.EnumerateArray())
+            {
+                count++;
+                if (Text(tag, "name") is { Length: > 0 } name && tag.TryGetProperty("commit", out var commit) && Text(commit, "sha") is { Length: > 0 } sha)
+                    tags.Add(new CodeHostTag(name, sha));
+            }
+
+            if (count < PageSize)
+                break;
+        }
+
+        return tags;
+    }
+
+    /// <summary>GitHub #232: <c>GET releases</c>, the newest 30, drafts left out.</summary>
+    public async Task<IReadOnlyList<CodeHostRelease>?> ListReleasesAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        using var doc = ParseArray(await GetAsync(target, $"{RepoPath(target)}/releases?per_page=30", JsonMediaType, ct), "release list");
+        return doc.RootElement.EnumerateArray()
+            .Where(r => !(r.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True))
+            .Select(r => new CodeHostRelease(Text(r, "tag_name") ?? "", Text(r, "name"), Text(r, "body"), Time(r, "published_at")))
+            .Where(r => r.TagName.Length > 0)
+            .ToList();
+    }
+
     /// <summary>
     /// <c>GET compare/{from}...{to}</c>: <c>merge_base_commit</c>, <c>ahead_by</c>, <c>behind_by</c> and up to 300 files. The head commit is
     /// the last commit listed; with none ahead (<c>ref...ref</c>, or a head behind the base) the head is the merge base (GitHub #177 follow-up:

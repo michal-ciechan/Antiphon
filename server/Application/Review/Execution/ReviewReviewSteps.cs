@@ -319,6 +319,8 @@ public static class ReviewReviewSteps
         var runTransport = walk.Overrides?.ReviewerTransport;
         // GitHub #173 follow-up: the context plan's coverage of the packs and the run's own tool-loop mode, for the api reviewers.
         var coverage = packsOutput?.Coverage;
+        // GitHub #232: the offered first-party package sources, checked out read-only into the reviewers' working folder.
+        var packageCheckouts = ReviewPackageSources.Checkouts(packsOutput?.PackageSources);
         var runToolLoop = walk.Overrides?.ReviewerToolLoop;
         foreach (var group in groups)
         {
@@ -361,7 +363,8 @@ public static class ReviewReviewSteps
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
                         ReviewArtifactLocation.For(walk.Run, child),
                         packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
-                        group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches, coverage, runToolLoop),
+                        group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches, coverage, runToolLoop)
+                        { PackageCheckouts = packageCheckouts.Count == 0 ? null : packageCheckouts },
                         resumeFallback: model.ChainFallback is not null, ct);
                     var result = outcome.Result;
                     if (outcome.Trace is { } trace)
@@ -980,11 +983,20 @@ public static class ReviewReviewSteps
         // GitHub #211: a finding about a parsed value gets the code that writes the data its reader parses (the plan's producers).
         var producers = await ReviewParsedData.VerifyContextsAsync(walk, candidates,
             walk.Services.GetService<IOptions<ReviewContextPlanSettings>>()?.Value ?? new ReviewContextPlanSettings(), ct);
+        // GitHub #232: a finding that names a first-party package gets the package's units, at the tag the head resolves, that hold the
+        // code identifiers it names. Absent unless PackageSources mapped a package, so other verifies keep today's prompt and inputs.
+        var packageSources = ReviewWalk.Output<PacksOutput>(walk.LatestOf(ReviewWorkflowSteps.BuildPacks))?.PackageSources;
+        var packageUnits = await ReviewPackageSources.VerifyContextsAsync(walk.Host, walk.Binding.Target, packageSources, candidates,
+            walk.Services.GetServices<IReviewUnitSplitter>(), ct);
+        var packageSection = packageSources is { Count: > 0 }
+            && candidates.Any(c => packageSources.Any(p => ReviewPackageSources.Names(p, $"{c.Title}\n{c.Body}\n{c.Anchor}")))
+            ? ReviewPackageSources.VerifySection(packageSources) : "";
         var covered = units.Select(context => context.Selection.CandidateId).ToHashSet(StringComparer.Ordinal);
         var fallback = candidates.Where(candidate => !covered.Contains(candidate.Cid)).ToList();
         var diff = templateContext is not null || fallback.Count == 0 ? null
             : VerifyContext(fallback, await walk.DiffAsync(walk.WholeRange, ct), walk.Policy.DiffWindowChars);
-        var allSelections = units.Select(context => context.Selection).Concat(templateSelections).Concat(producers.Select(p => p.Selection)).ToList();
+        var allSelections = units.Select(context => context.Selection).Concat(templateSelections).Concat(producers.Select(p => p.Selection))
+            .Concat(packageUnits.Select(p => p.Selection)).ToList();
         var selections = allSelections.Count == 0 ? null : allSelections;
         var contextFallbacks = unranked.Count == 0 ? null : unranked;
         var description = templateContext is not null ? "the configured verify template"
@@ -995,6 +1007,10 @@ public static class ReviewReviewSteps
             : units.Count == 0 ? "the diff" : "the supplied head context (matched by finding ID) and any diff";
         if (producers.Count > 0)
             evidence += " and the producers of parsed data (matched by finding ID)";
+        if (packageUnits.Count > 0)
+            evidence += " and the source of first-party packages (matched by finding ID)";
+        else if (packageSection.Length > 0)
+            evidence += " and the first-party package sources";
         // GitHub #222: the same resolved graph the packs carried. Absent unless a dependency manifest changed, so other verifies
         // keep today's prompt and inputs.
         var dependencyGraph = ReviewWalk.Output<PacksOutput>(walk.LatestOf(ReviewWorkflowSteps.BuildPacks))?.DependencyGraph;
@@ -1018,6 +1034,13 @@ public static class ReviewReviewSteps
                     + "Do not lower facts_ for that reason.\n";
             }
 
+            if (packageUnits.Any(context => asked.Any(c => c.Cid == context.Selection.CandidateId)))
+            {
+                instructions += "\npackage-source inputs are a first-party package's own code at the version the reviewed head resolves. A finding about "
+                    + "that package's behaviour which this code confirms rests on checked facts, not speculation: do not lower facts_ because the "
+                    + "package is outside the diff.\n";
+            }
+
             return new(instructions,
             [
                 new CompletionInput("findings", string.Join("\n\n", asked.Select(c =>
@@ -1029,8 +1052,11 @@ public static class ReviewReviewSteps
                     .Select(context => new CompletionInput($"head-context.{context.Selection.CandidateId}", context.Text) { ArtifactSource = "file" }),
                 .. producers.Where(context => asked.Any(c => c.Cid == context.Selection.CandidateId))
                     .Select(context => new CompletionInput($"producers.{context.Selection.CandidateId}", context.Text) { ArtifactSource = "file" }),
+                .. packageUnits.Where(context => asked.Any(c => c.Cid == context.Selection.CandidateId))
+                    .Select(context => new CompletionInput($"package-source.{context.Selection.CandidateId}", context.Text) { ArtifactSource = "file" }),
                 .. (diff is null || asked.All(c => covered.Contains(c.Cid)) ? [] : new[] { new CompletionInput("diff", diff.Text) { ArtifactSource = "diff" } }),
                 .. (string.IsNullOrWhiteSpace(dependencyGraph) ? [] : new[] { new CompletionInput("dependency-graph", dependencyGraph) { ArtifactSource = "dependency-graph" } }),
+                .. (packageSection.Length == 0 ? [] : new[] { new CompletionInput("package-sources", packageSection) { ArtifactSource = "package-sources" } }),
             ],
             "decision-response/1.0") { HasArtifactSources = true, CorrelationId = correlationId };
         }

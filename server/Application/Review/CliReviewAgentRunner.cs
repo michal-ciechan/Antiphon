@@ -237,7 +237,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 ? new ReviewCheckoutRemote(request.Repo, CreateMirror: repoPath is not null && repoPath == MirrorPath(options.MirrorRoot, request.Repo))
                 : null;
             await AcquireFolderAsync(directory, repoPath, ct => _checkout.AddAsync(repoPath!, remote,
-                request.Host == ReviewHost.GitHub ? request.PrNumber : null, request.HeadSha, directory, ct), stopping);
+                request.Host == ReviewHost.GitHub ? request.PrNumber : null, request.HeadSha, directory, ct), stopping,
+                ct => ReviewPackageFolders.AddAsync(_checkout, options, request, directory, _logger, ct));
 
             string? systemFile = null;
             try
@@ -440,7 +441,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     /// GitHub #162: joins the shared folder <paramref name="directory"/>, cutting it first when no reviewer holds it (the checkout, or
     /// an empty folder without a repo; a folder left behind by a lost run is removed first). Reviewers only read, so they share it.
     /// </summary>
-    private async Task AcquireFolderAsync(string directory, string? repoPath, Func<CancellationToken, Task> add, CancellationToken ct)
+    private async Task AcquireFolderAsync(string directory, string? repoPath, Func<CancellationToken, Task> add, CancellationToken ct,
+        Func<CancellationToken, Task<IReadOnlyList<(string RepoPath, string Directory)>>>? packages = null)
     {
         SharedFolder folder;
         lock (_folders)
@@ -459,17 +461,24 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 if (folder.Users == 0)
                 {
                     if (Directory.Exists(directory))
-                        await RemoveFolderAsync(directory, repoPath);
+                        await RemoveFolderAsync(directory, repoPath, folder);
+                    var cut = false;
                     try
                     {
                         if (repoPath is not null)
                             await add(ct);
                         else
                             Directory.CreateDirectory(directory);
+                        cut = true;
+                        // GitHub #232: the first-party package sources the packs offered, read-only beside the reviewed code.
+                        folder.Packages = packages is null ? [] : await packages(ct);
                     }
                     catch
                     {
-                        TryDelete(directory);
+                        if (cut)
+                            await RemoveFolderAsync(directory, repoPath, folder);
+                        else
+                            TryDelete(directory);
                         throw;
                     }
                 }
@@ -501,7 +510,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         try
         {
             if (--folder.Users == 0)
-                await RemoveFolderAsync(directory, repoPath);
+                await RemoveFolderAsync(directory, repoPath, folder);
         }
         finally
         {
@@ -519,9 +528,11 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
     }
 
-    private async Task RemoveFolderAsync(string directory, string? repoPath)
+    private async Task RemoveFolderAsync(string directory, string? repoPath, SharedFolder folder)
     {
         using var cleanup = new CancellationTokenSource(CleanupBudget);
+        await ReviewPackageFolders.RemoveAsync(_checkout, folder.Packages, cleanup.Token);
+        folder.Packages = [];
         if (repoPath is not null)
             await _checkout.RemoveAsync(repoPath, directory, cleanup.Token);
         TryDelete(directory);
@@ -762,6 +773,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         public SemaphoreSlim Gate { get; } = new(1, 1);
         public int Users { get; set; }
         public int References { get; set; }
+
+        /// <summary>GitHub #232: the package checkouts cut into the folder, removed before it.</summary>
+        public IReadOnlyList<(string RepoPath, string Directory)> Packages { get; set; } = [];
     }
 
     private sealed class Run(string model)

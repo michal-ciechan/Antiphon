@@ -509,7 +509,15 @@ public sealed class GitReviewCheckout(ILogger<GitReviewCheckout> logger, IReview
 
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.OrdinalIgnoreCase);
 
-    public async Task AddAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string headSha, string directory, CancellationToken ct)
+    public Task AddAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string headSha, string directory, CancellationToken ct) =>
+        AddAsync(repoPath, remote, prNumber, headSha, directory, fetchSha: false, ct);
+
+    /// <summary>GitHub #232: a package repo's commit has no PR to fetch it by, so a mirror without it fetches the SHA itself.</summary>
+    public Task AddCommitAsync(string repoPath, ReviewCheckoutRemote remote, string sha, string directory, CancellationToken ct) =>
+        AddAsync(repoPath, remote, null, sha, directory, fetchSha: true, ct);
+
+    private async Task AddAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string headSha, string directory, bool fetchSha,
+        CancellationToken ct)
     {
         var gate = Gate(repoPath);
         await gate.WaitAsync(ct);
@@ -520,6 +528,14 @@ public sealed class GitReviewCheckout(ILogger<GitReviewCheckout> logger, IReview
             {
                 credential = await MirrorCredentialAsync(remote.Repo, ct);
                 await CreateMirrorAsync(repoPath, new Uri(credential.WebRoot, remote.Repo.Trim() + ".git"), ct);
+            }
+
+            if (fetchSha && remote is not null && !await ResolvesAsync(repoPath, headSha, ct))
+            {
+                credential ??= await CredentialAsync(remote.Repo, ct);
+                var fetched = await GitAsync(repoPath, ["fetch", "--no-tags", "origin", headSha], FetchTimeout, ct, FetchEnvironment(credential));
+                if (!fetched.Succeeded)
+                    throw new ReviewAgentRunnerException($"Fetching {headSha} from origin into {repoPath} failed: {fetched.Diagnostic}");
             }
 
             if (!await ResolvesAsync(repoPath, headSha, ct))

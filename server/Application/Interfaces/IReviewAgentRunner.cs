@@ -62,7 +62,17 @@ public sealed record ReviewAgentRequest(
     string? Transport = null,
     IReadOnlyList<ReviewPromptPatch>? BriefPatches = null,
     ReviewPackCoverage? PackCoverage = null,
-    string? ToolLoop = null);
+    string? ToolLoop = null)
+{
+    /// <summary>
+    /// GitHub #232: read-only checkouts of first-party package sources to add to the reviewer's working folder (the same list for every
+    /// group of the iteration, since the folder is shared); a transport without a checkout ignores them. Null: none.
+    /// </summary>
+    public IReadOnlyList<ReviewPackageCheckout>? PackageCheckouts { get; init; }
+}
+
+/// <summary>GitHub #232: a read-only checkout a reviewer's working folder gets: <see cref="Repo"/> at <see cref="Sha"/> in <see cref="Folder"/>.</summary>
+public sealed record ReviewPackageCheckout(string Repo, string Sha, string Folder);
 
 /// <summary>
 /// GitHub #173 follow-up: whether a reviewer pack holds what the change needs, as the context plan (#172) placed it: the changed

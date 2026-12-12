@@ -194,6 +194,13 @@ public sealed class ReviewPolicySettings
     public List<ReviewShippedSource>? ShippedSources { get; set; }
 
     /// <summary>
+    /// GitHub #232: first-party packages whose source reviewers and the verifier may read. A package the change's projects resolve
+    /// whose id starts with an entry's <see cref="ReviewPackageSource.IdPrefix"/> is checked out read-only from the entry's repo at
+    /// the tag its version maps to. Lists merge by <c>idPrefix</c>; usually set at the instance or a team layer.
+    /// </summary>
+    public List<ReviewPackageSource>? PackageSources { get; set; }
+
+    /// <summary>
     /// GitHub #93: how a finding anchored outside the diff is posted. <c>off</c> (the default, the legacy placement): in the
     /// summary; <c>same-file</c>: a thread on an innocent diff line of its own file when the file is in the diff; <c>any-file</c>:
     /// also on another changed file.
@@ -407,6 +414,7 @@ public sealed class ReviewPolicySettings
         policy.WorthDemotedInline = entry.WorthDemotedInline ?? WorthDemotedInline;
         policy.SimpleChange = entry.SimpleChange ?? SimpleChange;
         policy.ShippedSources = entry.ShippedSources ?? ShippedSources;
+        policy.PackageSources = entry.PackageSources ?? PackageSources;
         policy.ProxyAnchor = entry.ProxyAnchor ?? ProxyAnchor;
         policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
         policy.Approval = entry.Approval ?? Approval;
@@ -512,6 +520,9 @@ public sealed class ReviewRepoPolicySettings
     public List<ReviewSimpleChangeRule>? SimpleChange { get; set; }
 
     public List<ReviewShippedSource>? ShippedSources { get; set; }
+
+    /// <summary>GitHub #232: this repo's <see cref="ReviewPolicySettings.PackageSources"/>.</summary>
+    public List<ReviewPackageSource>? PackageSources { get; set; }
 
     public string? ProxyAnchor { get; set; }
 
@@ -1031,6 +1042,25 @@ public sealed class ReviewShippedSource
 
     /// <summary>The ref for a version: <c>{version}</c> (the default) or, for example, <c>v{version}</c> or <c>release/{version}</c>.</summary>
     public string RefTemplate { get; set; } = "{version}";
+}
+
+/// <summary>
+/// GitHub #232: where a first-party package's source lives. A resolved package whose id starts with <see cref="IdPrefix"/>
+/// (case-insensitive; the longest matching prefix wins) maps to <see cref="Repo"/> at the tag <see cref="TagPattern"/> names.
+/// </summary>
+public sealed class ReviewPackageSource
+{
+    /// <summary>The package id prefix, for example <c>Acme.Identity</c> or <c>Acme.</c>.</summary>
+    public string IdPrefix { get; set; } = "";
+
+    /// <summary><c>owner/name</c> of the repo the packages are built from, on the reviewed repo's code host.</summary>
+    public string Repo { get; set; } = "";
+
+    /// <summary>The tag for a version: <c>v{version}</c> (the default), or for example <c>{id}/{version}</c> or <c>release-{version}</c>.</summary>
+    public string TagPattern { get; set; } = "v{version}";
+
+    /// <summary>Folders of <see cref="Repo"/> that hold the package source (a monorepo); empty: the whole repo.</summary>
+    public List<string> Paths { get; set; } = [];
 }
 
 /// <summary>

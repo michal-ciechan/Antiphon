@@ -410,6 +410,55 @@ public class ClaudeCliTransportTests
         Directory.Delete(root, recursive: true);
     }
 
+    /// <summary>
+    /// GitHub #232: the first-party package sources the packs offered are cut into the reviewers' shared folder from their mirrors at the tag's
+    /// commit, beside the reviewed code; one that cannot be checked out is left out and the reviewer still runs; they go before the folder.
+    /// </summary>
+    [Test]
+    public async Task C232_offered_package_sources_are_cut_into_the_shared_folder_and_removed_before_it()
+    {
+        var root = NewRoot();
+        var mirrors = Path.Combine(root, "mirrors");
+        var cli = new FakeClaudeCli(_ => Task.FromResult(new ClaudeCliResult(Findings, "claude-sonnet-5-5", 10, 5, 0.01m)));
+        var checkout = new FakeCheckout { Fail = path => path.Contains("other", StringComparison.Ordinal) };
+        var settings = new ReviewAgentSettings
+        {
+            MirrorRoot = mirrors,
+            Repos = [new ReviewAgentRepo { Repo = "acme/widgets", LocalPath = @"C:\repos\widgets" }],
+        };
+        using var runner = new CliReviewAgentRunner(cli, checkout, Options.Create(settings), TimeProvider.System,
+            NullLogger<CliReviewAgentRunner>.Instance, root);
+        var identitySha = new string('c', 40);
+        var otherSha = new string('d', 40);
+        var request = Request("## Diff\n+ x", tier: "standard") with
+        {
+            PackageCheckouts =
+            [
+                new ReviewPackageCheckout("acme/identity", identitySha, ".antiphon-packages/Acme.Identity@1.5.3"),
+                new ReviewPackageCheckout("acme/other", otherSha, ".antiphon-packages/Acme.Other@2.0.0"),
+            ],
+        };
+
+        var started = await runner.RunAsync(request, CancellationToken.None);
+        await runner.Completion(started.Handle!)!.WaitAsync(TimeSpan.FromSeconds(30));
+        (await runner.RunAsync(request with { Handle = started.Handle }, CancellationToken.None)).Status.ShouldBe(ReviewAgentStatus.Completed);
+
+        var sent = cli.Requests.ShouldHaveSingleItem();
+        var identity = CliReviewAgentRunner.MirrorPath(mirrors, "acme/identity")!;
+        var other = CliReviewAgentRunner.MirrorPath(mirrors, "acme/other")!;
+        var package = Path.Combine(sent.WorkingDirectory, ".antiphon-packages", "Acme.Identity@1.5.3");
+        checkout.Calls.ShouldBe(
+        [
+            $"add C:\\repos\\widgets 7 {request.HeadSha} {sent.WorkingDirectory}",
+            $"add {identity}  {identitySha} {package}",
+            $"add {other}  {otherSha} {Path.Combine(sent.WorkingDirectory, ".antiphon-packages", "Acme.Other@2.0.0")}",
+            $"remove {identity} {package}",
+            $"remove C:\\repos\\widgets {sent.WorkingDirectory}",
+        ], "the failed package is left out and the reviewer still runs; the package worktree goes before the folder");
+        checkout.Remotes[1].ShouldBe(new ReviewCheckoutRemote("acme/identity", CreateMirror: true));
+        Directory.Delete(root, recursive: true);
+    }
+
     [Test]
     public async Task An_unknown_handle_says_the_run_was_lost_and_to_refresh()
     {
@@ -456,6 +505,9 @@ public class ClaudeCliTransportTests
 
         public List<ReviewCheckoutRemote?> Remotes { get; } = [];
 
+        /// <summary>GitHub #232: a repo path whose checkout fails.</summary>
+        public Func<string, bool>? Fail { get; init; }
+
         public Task AddAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string headSha, string directory, CancellationToken ct)
         {
             lock (Calls)
@@ -463,6 +515,8 @@ public class ClaudeCliTransportTests
                 Calls.Add($"add {repoPath} {prNumber} {headSha} {directory}");
                 Remotes.Add(remote);
             }
+            if (Fail?.Invoke(repoPath) == true)
+                throw new ReviewAgentRunnerException($"git worktree add at {headSha} in {repoPath} failed: scripted");
             Directory.CreateDirectory(directory);
             return Task.CompletedTask;
         }

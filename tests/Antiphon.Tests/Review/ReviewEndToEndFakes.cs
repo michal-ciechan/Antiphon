@@ -284,6 +284,18 @@ public sealed class ScriptedCodeHost : ICodeHost
                 .Select(k => k.Path).ToList())
             : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
 
+    /// <summary>GitHub #232: a repo's tags (newest first); a repo with none scripted lists none (null, like a host that cannot).</summary>
+    public ConcurrentDictionary<string, IReadOnlyList<CodeHostTag>> Tags { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>GitHub #232: a repo's releases (newest first); null when none are scripted.</summary>
+    public ConcurrentDictionary<string, IReadOnlyList<CodeHostRelease>> Releases { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Task<IReadOnlyList<CodeHostTag>?> ListTagsAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult(Tags.TryGetValue(target.Repo, out var tags) ? tags : null);
+
+    public Task<IReadOnlyList<CodeHostRelease>?> ListReleasesAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult(Releases.TryGetValue(target.Repo, out var releases) ? releases : null);
+
     /// <summary>File contents by (sha, path); any other read is refused as unsupported.</summary>
     public ConcurrentDictionary<(string Sha, string Path), string> FileContents { get; } = new();
 

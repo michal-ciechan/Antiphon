@@ -1822,6 +1822,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and sends nothing to the code host. Set it per repo under `Repos` to shadow a repo before going live. See [Dry runs (review without posting)](#dry-runs-review-without-posting). |
 | `ReplyToOthersThreads`, `ResolveOthersThreads`, `ThreadVerdictChain` | true, false, `decisions-default` | GitHub #66. Reconcile gives each open thread another reviewer opened a verdict from this chain. An addressed thread is resolved only with `ResolveOthersThreads`. A not-addressed thread gets a "still open" reply while `ReplyToOthersThreads` is on. |
 | `Disputes` (`Enabled`, `AuthorAcceptsRisk`, `Chain`, `Threshold`, `MaxHolds`) | true, `adjudicate`, `decisions-default`, 0.8, 1 | GitHub #228. Settles disputed findings right after the thread sync that recorded the dispute (section 7.7). The adjudicator asks `Chain` per finding to concede, hold or escalate. It concedes by dismissing the finding with a bot event that resolves the thread, and records a `dispute-conceded` learn signal. It holds by reopening the finding with a reply that says why. It escalates by listing the finding on the run's DisputedFindings gate. An answer below `Threshold`, no answer, a blocker it would concede, and a dispute after `MaxHolds` holds all escalate. `AuthorAcceptsRisk` (`accept`, `adjudicate` or `hold`) is what the PR author's own by-design or accepted-risk reply does on a non-blocker. Every member can be set per repo under `Repos:<repo>:Disputes`, and in policy layers (`disputes.authorAcceptsRisk`). A learn proposal that changes `authorAcceptsRisk` counts as lowering a gate. `Enabled: false` stops the adjudicator, and disputes then wait for a person. |
+| `PackageSources` (`IdPrefix`, `Repo`, `TagPattern`, `Paths`) | none | GitHub #232. Maps first-party package ids to the repository they are built from, so the reviewers whose checks name a package or whose pack references it get a read-only checkout of its source at the resolved version (`.antiphon-packages/<id>@<version>/`), the newer versions' release notes and commits, and the verifier gets the package units a finding names. `TagPattern` defaults to `v{version}`. Lists merge by `IdPrefix`; set per repo under `Repos:<repo>:PackageSources`. See "First-party package sources" in section 8. |
 | `ReplyIntent` (`Enabled`, `Chain`, `StandingThreshold`, `InstructionChain`) | true, `decisions-default`, 0.5, (none) | GitHub #190. What a person's reply on Antiphon's own finding thread means: fixed or will fix, accepted, false positive, by design or accepted risk, wrong direction (the problem is real, the suggestion is wrong), standing instruction, question or other, plus whether it also gives a standing instruction (p(yes) at or above `StandingThreshold`) and where that applies (this PR, a path glob, the repo, the team). One batched call to `Chain` per thread sync. An unambiguous one-sentence "fixed" or "by design" keeps the regex reading with no call; a refused answer or a chain that is down falls back to the regexes, as does `Enabled: false`. The instruction text is the reply without quoted lines, or a rewrite by the completion chain `InstructionChain` when set. Each classification is stored on the finding event and as a learn signal (`review.learn.signal_recorded`); the run page shows it on the reply and takes a correction. Instance-wide. |
 | `ShowCost` | off | GitHub #114. Run cost, tokens, models and duration on the PR, from the usage stored on the node executions, with no model call. `off` posts every body exactly as before, and the template usage slots render empty. `summary` renders the usage slots in a Publish summary template ("Configuring the PR review summary"). `footer` also adds one line to the default summary (not to an authored template) and to the bot approval body. Because a clean run posts no summary, the approval is where its cost shows. The line looks like `Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · 2 escalated decision answers, answered by c · round 2 · work 2m12s (models 1m04s) · waited 1h24m on author · 1h27m since start · [run](link)`. When the model-call cache (GitHub #118) served every call, the count reads `served from the model cache (5 calls)` instead of `0 model calls`. Its time is labelled and comes work first (GitHub #194): `work` is the engine's own step time and `models` the model calls inside it (shown once they took a second); `waited` is the time in wait nodes and gates, shown only when the run waited, with each party's share in brackets when it waited on more than one (`waited 1h29m (1h24m on author, 5m00s on a person)`); `since start` is the wall clock since the run started, waits included. The `duration.*` summary slots give each part. The escalation part (GitHub #132) counts the decision answers that a later chain entry gave (the GitHub #104 answer traces) and names the models that gave them; it is left out when none escalated. When those executions stored their chain calls (GitHub #128), it also gives the extra cost of the calls that re-asked escalated questions, as in `2 escalated decision answers (+$0.01), answered by c`. Executions recorded before GitHub #128, or with more calls than the stored cap, keep the line without that figure. Either way the cost is already inside the actual and estimated totals. The approval line says `Cost up to approval`, because it is written after route and decide. Any other value stops startup. A repo can set its own value under `Repos`. Editing the summary in place when the run finishes (`ShowCost:UpdateOnComplete`) is not built: the code host interface has no operation to edit a posted review body. |
 | `CostTurnsWarnAt` | 20 | GitHub #201 (the issue's `ShowCost:TurnsWarnAt`). With `ShowCost` `footer`, the cost line's `reviewers:` part sums the one-shot (`cli`) and `api` reviewer calls' agent turns and tool calls (`reviewers: 3 calls, 41 turns (max 27: correctness), 38 tool calls (Read 22, Grep 14, Glob 2)`), and every call of this many turns or more, and every capped call (GitHub #164), gets its own line under it: `- correctness took 27 turns and 38 tool calls, 22 file reads (14 of files not in the pack); capped: ... · [transcript](link)`. The reads, and those of files the pack did not hold, come from the context ledger (GitHub #172), so they show only when transcripts are retained; the link is the call's transcript page (GitHub #199) when `PublicBaseUrl` is set. 0 calls out capped calls only; a negative value stops startup. A repo can set its own under `Repos`, and a policy layer or run override as `costTurnsWarnAt`. Delegated and chain-routed reviewers count no turns. The run page header (Reviewers), the node panel, `GET /api/review-runs/{id}` (`reviewerActivity`, node `activity`) and the node events (`activity`, `reviewerReads`) carry the same numbers. |
@@ -2544,6 +2545,74 @@ projects and four restores are read; the rest are counted. A pull request that c
 manifest gets no section, so its packs stay as they were. Not in this cut: sandboxed `npm`, `pip`
 and `go mod graph` restores when those ecosystems have no lock file, and `pnpm-lock.yaml`,
 `yarn.lock` and `Pipfile.lock` parsers. A change to one of those locks is named as unread.
+
+### First-party package sources (GitHub #232)
+
+A change often relies on what a shared library does: a package built in another repository of
+your organisation and consumed from your feed. The reviewer worktree is a checkout of the reviewed
+repository only, so without this a reviewer can only guess what the package does, and the verifier
+drops a finding that rests on the guess as speculation. `PackageSources` maps package ids to the
+repository they are built from:
+
+```json
+{
+  "Review": {
+    "Policy": {
+      "PackageSources": [
+        { "IdPrefix": "Acme.Identity", "Repo": "acme/identity", "TagPattern": "v{version}", "Paths": ["src"] },
+        { "IdPrefix": "Acme.", "Repo": "acme/platform", "TagPattern": "{id}/{version}" }
+      ]
+    }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `IdPrefix` | A package id prefix (case-insensitive). When several match, the longest wins. |
+| `Repo` | `owner/name` of the repository the packages are built from, on the reviewed repo's code host. The host's credential must be able to read it. |
+| `TagPattern` | The tag a version maps to: `{version}` and `{id}` are replaced. Default `v{version}`. |
+| `Paths` | The folders of `Repo` that hold the package source (a monorepo). Empty: the whole repository. |
+
+The list merges by `IdPrefix` across layers, so a team layer can add its own packages, and a repo
+entry under `Repos` replaces the list for that repo.
+
+What happens in a run:
+
+1. **Versions.** The packs step reads the projects nearest to the changed files at the head: a
+   `packages.lock.json` when there is one, otherwise the declared versions (the project file and
+   `Directory.Packages.props`), or `package-lock.json` (else `package.json`) for npm. At most
+   eight projects and six packages per change. It reads the base too, so a version the pull
+   request changes is marked as a bump. A floating or range version (`1.*`, `[1.5,2.0)`) has no
+   exact version to check out; the section says so, and a lock file fixes it.
+2. **Source.** Each package whose id matches maps to its repository and tag, and the tag to its
+   commit. With no such tag the section says so and names the nearest lower tag. Newer tagged
+   versions are listed with their release notes, and the commit subjects between the resolved tag
+   (or the nearest lower one) and the newest, so a reviewer can see that a later version changed
+   the behaviour.
+3. **Who gets it.** A package goes to the reviewer groups whose checks name it (its id, or the
+   first two segments of its id as a namespace, such as `Acme.Identity.`) or whose pack references
+   it. A package the pull request bumps goes to every group. Those groups' packs get a "First-party
+   package sources" section after the shared prefix, so the shared prefix and the other packs do
+   not change.
+4. **Read access.** For the `cli` reviewers, and the `api` reviewers whose tool loop is on, each
+   offered package whose tag resolved is checked out read-only into the reviewer's working folder
+   at `.antiphon-packages/<id>@<version>/`. It is cut from the package repo's mirror under
+   `Review:Agents:MirrorRoot` (or its `LocalPath` under `Review:Agents:Repos`), fetched by the tag's
+   commit, and removed with the folder. A package that cannot be checked out is logged and left out,
+   and the reviewer still runs; its pack tells it to use the listed notes and commits instead. The
+   `delegation` transport and chain reviewers (which answer from the pack with no checkout) get the
+   section only.
+5. **Verify.** A finding that names a package gets that package's code as `package-source.<id>`
+   context: the units, at the tag, that hold the code identifiers the finding names (such as
+   `OnTokenValidated`), from up to three of the package's source files (test files are left out).
+   The verifier is told that this is the package's own code at the resolved version, so a finding
+   it confirms rests on checked facts. Every verify that has a finding naming a package also gets
+   the section as a `package-sources` input. A run with no `PackageSources`, or none that matched,
+   keeps its packs and verify prompts byte-identical.
+
+The packs-step summary has a `Package sources:` line: each package, its repository and tag (or why
+it was not checked out), how many groups it was offered to, and the newest version.
 
 ## 9. Tuning the review: checks and prompts
 

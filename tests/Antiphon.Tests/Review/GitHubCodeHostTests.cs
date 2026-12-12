@@ -29,6 +29,32 @@ public class GitHubCodeHostTests
           "head": { "ref": "fix/lock", "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } }
         """;
 
+    /// <summary>GitHub #232: a package repo's tags (with their commits, paged) and its published releases, drafts left out.</summary>
+    [Test]
+    public async Task C232_tags_page_through_with_their_commits_and_releases_leave_out_drafts()
+    {
+        var firstPage = "[" + string.Join(",", Enumerable.Range(0, 100).Select(i => "{\"name\":\"v1." + i + ".0\",\"commit\":{\"sha\":\"s" + i + "\"}}")) + "]";
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repos/acme/identity/tags?per_page=100&page=1" => Json(HttpStatusCode.OK, firstPage),
+            "/api/v3/repos/acme/identity/tags?per_page=100&page=2" => Json(HttpStatusCode.OK, """[{"name":"v0.9.0","commit":{"sha":"old"}}]"""),
+            "/api/v3/repos/acme/identity/releases?per_page=30" => Json(HttpStatusCode.OK, """
+                [{"tag_name":"v1.7.0","name":"1.7.0","body":"Let signed tokens through.","draft":false,"published_at":"2026-08-01T10:00:00Z"},
+                 {"tag_name":"v1.8.0","name":"next","body":"wip","draft":true}]
+                """),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+        var host = Host(handler);
+        var repo = Target with { Repo = "acme/identity", PrNumber = null };
+
+        var tags = await host.ListTagsAsync(repo, CancellationToken.None);
+        var releases = await host.ListReleasesAsync(repo, CancellationToken.None);
+
+        tags!.Count.ShouldBe(101, "a full page asks for the next one");
+        (tags[0], tags[^1]).ShouldBe((new CodeHostTag("v1.0.0", "s0"), new CodeHostTag("v0.9.0", "old")));
+        releases.ShouldBe([new CodeHostRelease("v1.7.0", "1.7.0", "Let signed tokens through.", new DateTime(2026, 8, 1, 10, 0, 0, DateTimeKind.Utc))]);
+    }
+
     [Test]
     public async Task Template_evidence_reads_repository_metadata_and_pinned_check_results()
     {

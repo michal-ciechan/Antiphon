@@ -96,6 +96,20 @@ public interface ICodeHost
         Task.FromResult<IReadOnlyList<CodeHostCommit>?>(null);
 
     /// <summary>
+    /// GitHub #232: the repository's tags and the commit each names, newest first as the host lists them (at most
+    /// <c>300</c>), so a first-party package's resolved version maps to its source. Null when the host cannot list tags.
+    /// </summary>
+    Task<IReadOnlyList<CodeHostTag>?> ListTagsAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostTag>?>(null);
+
+    /// <summary>
+    /// GitHub #232: the repository's published releases (tag, title and notes), newest first, at most <c>30</c>. Null when the
+    /// host has no releases.
+    /// </summary>
+    Task<IReadOnlyList<CodeHostRelease>?> ListReleasesAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostRelease>?>(null);
+
+    /// <summary>
     /// CARD-2219: the login reviews are posted as on this host (a GitHub App's <c>&lt;slug&gt;[bot]</c> or the token owner), so a
     /// thread Antiphon opened is never taken for another reviewer's. Null when the host cannot tell.
     /// </summary>
@@ -413,6 +427,12 @@ public sealed record CodeHostPostedComment(string Path, int Line, string Comment
 public sealed record CodeHostPostedReview(string ReviewId, string? Url, IReadOnlyList<CodeHostPostedComment> Comments);
 
 public sealed record CodeHostThreadReply(string CommentId, string? Url);
+
+/// <summary>GitHub #232: a tag and the commit it names.</summary>
+public sealed record CodeHostTag(string Name, string Sha);
+
+/// <summary>GitHub #232: a published release: its tag, title and notes (markdown, as written).</summary>
+public sealed record CodeHostRelease(string TagName, string? Name, string? Body, DateTime? PublishedAt);
 
 /// <summary>GitHub #115: one commit of a range: its SHA, its parents (the first is the branch it was made on) and its message.</summary>
 public sealed record CodeHostCommit(string Sha, IReadOnlyList<string> Parents, string Message)

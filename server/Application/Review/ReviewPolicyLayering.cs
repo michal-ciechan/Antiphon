@@ -122,6 +122,8 @@ public static class ReviewPolicyLayering
         ["post"] = "round",
         ["simpleChange"] = "id",
         ["shippedSources"] = "sourceRepo",
+        // GitHub #232: package sources merge by id prefix.
+        ["packageSources"] = "idPrefix",
         // GitHub #196: riskTiers.tiers rows merge by tier name.
         ["tiers"] = "name",
     };

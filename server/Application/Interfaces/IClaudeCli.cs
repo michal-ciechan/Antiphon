@@ -166,6 +166,13 @@ public interface IReviewCheckout
     /// </summary>
     Task AddAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string headSha, string directory, CancellationToken ct);
 
+    /// <summary>
+    /// GitHub #232: a detached worktree of another repository at a commit (a first-party package's release tag), fetched from origin by
+    /// its SHA when the mirror does not have it yet. Throws <see cref="ReviewAgentRunnerException"/> as <see cref="AddAsync"/> does.
+    /// </summary>
+    Task AddCommitAsync(string repoPath, ReviewCheckoutRemote remote, string sha, string directory, CancellationToken ct) =>
+        AddAsync(repoPath, remote, null, sha, directory, ct);
+
     /// <summary>Removes the worktree and prunes; never throws (a failure is logged).</summary>
     Task RemoveAsync(string repoPath, string directory, CancellationToken ct);
 }

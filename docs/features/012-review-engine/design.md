@@ -702,6 +702,18 @@ groups = 79.2k ...`). Collate records `contextMetrics` on every run (plan mode, 
 the groups, prompt-cache reads and writes, prefix hit, reads held and missed, reads avoided), which is on the run DTO, the
 trace and the `{{reviewers.context}}` slot.
 
+#### 4.6.3 First-party package sources (GitHub #232)
+
+A change that relies on a shared library built in another repository of the organisation cannot be checked from a checkout of
+the reviewed repository. With `Review:Policy:PackageSources` (id prefix, repository, tag pattern, optional paths), the packs
+step reads the changed files' nearest projects at the head (lock file, else declared versions) and the base, maps each matching
+package to its repository and tag (the tag's commit from the host's tag list), and lists the newer tagged versions with their
+release notes and the commit log from the resolved tag, or the nearest lower one, to the newest. A package goes to the groups
+whose checks name it or whose pack references it (all groups when the change bumps it), as a section after the shared prefix.
+The `cli` reviewers and the `api` tool loop get each offered package checked out read-only from its mirror at
+`.antiphon-packages/<id>@<version>/` in their working folder. Verify gets, for a finding that names a package, the package units
+at the tag that hold the code identifiers the finding names, scored as `package-source`.
+
 ### 4.7 Reviewers
 
 - Read-only agent sessions on runner seats, with a checkout at the head SHA from the repo mirror.

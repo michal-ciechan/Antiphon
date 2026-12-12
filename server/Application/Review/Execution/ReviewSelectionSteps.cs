@@ -89,6 +89,13 @@ public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs
     /// verifier reads again. Null when the pull request changes no dependency manifest.
     /// </summary>
     public string? DependencyGraph { get; init; }
+
+    /// <summary>
+    /// GitHub #232: the first-party packages the change's projects resolve, mapped to their source, and the groups each was offered to.
+    /// The review step checks out the offered ones into the reviewers' working folder; verify reads the units a finding names. Null when
+    /// <c>PackageSources</c> maps none.
+    /// </summary>
+    public IReadOnlyList<ResolvedPackageSource>? PackageSources { get; init; }
 }
 
 /// <summary>Check selection, grouping and context packs (design 4.4 to 4.6).</summary>
@@ -435,6 +442,10 @@ public static class ReviewSelectionSteps
             spans.Add(new("dependency-graph", prefix.Length, dependency.Section.Length));
             prefix += dependency.Section;
         }
+        // GitHub #232: first-party packages the change's projects resolve, mapped to their source. Each goes to the groups whose checks
+        // name it or whose pack references it (all groups when the change bumps it), after the shared prefix, so other packs and the
+        // prefix stay byte-identical.
+        IReadOnlyList<ResolvedPackageSource> packageSources = groups.Count == 0 ? [] : await PackageSourcesAsync(walk, ct);
         // GitHub #80: what the analyzers already reported, so reviewers do not repeat it.
         var sarif = ReviewSarif.PackSection(ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewSarif.Step))?.Findings ?? []);
         spans.Add(new("analyzer-output", prefix.Length, sarif.Length));
@@ -475,11 +486,18 @@ public static class ReviewSelectionSteps
         }
         var existing = await store.TrackedContextPacksAsync(walk.Key, iteration, ct);
 
+        if (packageSources.Count > 0)
+        {
+            packageSources = ReviewPackageSources.Offer(packageSources, groups.Select(g => (g.Key, prefix + Suffix(g, checks, packDiff, planPack),
+                (IReadOnlyList<ReviewCheck>)g.CheckIds.Select(id => checks.GetValueOrDefault(id)).OfType<ReviewCheck>().ToList())).ToList());
+        }
+
         var refs = new List<PackRef>();
         foreach (var group in groups)
         {
             var (content, reference) = await ComposePackAsync(walk, group, checks, prefix, spans, instructions.Section,
-                perCheck ? scope : null, grouping?.PackBudgetTokens ?? 4_000, ct, packDiff, planPack, instructions.SectionSpans);
+                perCheck ? scope : null, grouping?.PackBudgetTokens ?? 4_000, ct, packDiff, planPack, instructions.SectionSpans,
+                ReviewPackageSources.Section(packageSources, group.Key));
             var pack = existing.FirstOrDefault(p => p.GroupKey == group.Key);
             if (pack is null)
             {
@@ -521,6 +539,7 @@ public static class ReviewSelectionSteps
         summary += $"\nPack mode: {mode}";
         summary += ReviewShippedChanges.Notes(shipped);
         summary += dependency.Notes;
+        summary += ReviewPackageSources.Notes(packageSources);
         if (instructions.Hash is { } instructionsHash)
             summary += $"\nReviewer instructions {instructionsHash[..12]} ({string.Join(" + ", instructions.Layers)})";
         // GitHub #176: what the layers' anchored prompt patches did; a conflict flags the run (its stamp and this summary).
@@ -543,6 +562,7 @@ public static class ReviewSelectionSteps
             ContextPlanTokens = planPack is null ? null : planPack.Shared.Length / 4,
             Coverage = coverage,
             DependencyGraph = dependency.Section.Length == 0 ? null : dependency.Section,
+            PackageSources = packageSources.Count == 0 ? null : packageSources,
         });
     }
 
@@ -634,15 +654,18 @@ public static class ReviewSelectionSteps
     internal static async Task<(string Content, PackRef Ref)> ComposePackAsync(ReviewWalk walk, ReviewGroup group,
         IReadOnlyDictionary<string, ReviewCheck> checks, string prefix, IReadOnlyList<ReviewPromptSpan> spans,
         string instructions, DeltaScope? checkScope, int budgetTokens, CancellationToken ct, ReviewPackDiff? packDiff = null,
-        ReviewContextPlanPack? plan = null, IReadOnlyList<ReviewPromptSpan>? instructionSpans = null)
+        ReviewContextPlanPack? plan = null, IReadOnlyList<ReviewPromptSpan>? instructionSpans = null, string? packageSources = null)
     {
         var suffix = Suffix(group, checks, packDiff, plan);
         var evidence = checkScope is null ? null : await CheckEvidenceAsync(walk, checkScope, checks[group.CheckIds.Single()], budgetTokens, ct);
-        var checkPrefix = prefix + evidence?.Text;
+        // GitHub #232: the group's first-party package sources follow the shared prefix (and the check's own evidence).
+        var checkPrefix = prefix + evidence?.Text + packageSources;
         var content = checkPrefix + suffix + instructions;
         var packSpans = new List<ReviewPromptSpan>(spans);
         if (evidence is not null)
             packSpans.Add(new("check-context", prefix.Length, evidence.Text.Length));
+        if (!string.IsNullOrEmpty(packageSources))
+            packSpans.Add(new("package-sources", prefix.Length + (evidence?.Text.Length ?? 0), packageSources.Length));
         packSpans.Add(new("checks", checkPrefix.Length, suffix.Length));
         var policyStart = checkPrefix.Length + suffix.Length;
         if (instructionSpans is not { Count: > 0 })
@@ -710,6 +733,30 @@ public static class ReviewSelectionSteps
             // A bad manifest or a restore that throws must not fail the review. The diff is still reviewed.
             walk.Warnings.Add("Dependency graph: " + ex.Message);
             return DependencyGraphReport.Empty;
+        }
+    }
+
+    /// <summary>GitHub #232: the change's first-party packages mapped to their source, or none. Failures are warnings.</summary>
+    private static async Task<IReadOnlyList<ResolvedPackageSource>> PackageSourcesAsync(ReviewWalk walk, CancellationToken ct)
+    {
+        var sources = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.PackageSources;
+        if (sources is not { Count: > 0 } || !walk.Host.Capabilities.CanReadFiles)
+            return [];
+        try
+        {
+            var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, walk.WholeRange, ct);
+            return await ReviewPackageSources.ResolveAsync(walk.Host, walk.Binding.Target, walk.WholeRange.HeadSha, walk.WholeRange.BaseSha,
+                files, sources, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // A package source that cannot be resolved must not fail the review. The change is still reviewed.
+            walk.Warnings.Add("Package sources: " + ex.Message);
+            return [];
         }
     }
 
