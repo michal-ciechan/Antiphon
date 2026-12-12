@@ -220,6 +220,58 @@ public class ReviewWorkflowOverlayReMergeTests
         overlap.Admission.Entries.ShouldBe(2);
         overlap.Ledger.OutsideReads.ShouldBe(0);
         overlap.Agent.Calls.ShouldBe(1);
+
+        // A proposal that edits a gate's decisions still validates, so only the gate rule keeps it pending.
+        var gateEdit = Harness.Open();
+        gateEdit.Agent.Confidence = 0.95;
+        gateEdit.Agent.Conflicts = [];
+        gateEdit.Agent.Files = new Dictionary<string, string> { ["workflow-overlay.yaml"] = GateDecisions(null) };
+        var gateEditResult = await gateEdit.Gate.IntakeAsync(gateEdit.BothSides(), null, CancellationToken.None);
+        gateEditResult.Graph.ShouldBeNull();
+        var gateEditPin = gateEdit.Ledger.Pins.ShouldHaveSingleItem();
+        gateEditPin.Action.ShouldBe("Pending");
+        gateEditPin.Note.ShouldNotBeNull().ShouldContain("human-approve");
+
+        var lockedEdit = Harness.Open(lockNodes: ["human-approve"]);
+        lockedEdit.Agent.Confidence = 0.95;
+        lockedEdit.Agent.Conflicts = [];
+        lockedEdit.Agent.Files = new Dictionary<string, string> { ["workflow-overlay.yaml"] = GateDecisions(null) };
+        var lockedEditResult = await lockedEdit.Gate.IntakeAsync(lockedEdit.BothSides(), null, CancellationToken.None);
+        lockedEditResult.Graph.ShouldBeNull();
+        var lockedEditPin = lockedEdit.Ledger.Pins.ShouldHaveSingleItem();
+        lockedEditPin.Action.ShouldBe("Pending");
+        lockedEditPin.Note.ShouldNotBeNull().ShouldContain("human-approve");
+        lockedEditPin.Note.ShouldContain("locked");
+
+        var acceptGate = Harness.Open();
+        await acceptGate.Gate.IntakeAsync(acceptGate.BothSides(), null, CancellationToken.None);
+        var acceptGateError = await Should.ThrowAsync<ValidationException>(() => acceptGate.Gate.AcceptAsync(
+            new ReviewSourceDecisionRequest(acceptGate.Current.Hash(), Draft: GateDecisions(null)), CancellationToken.None));
+        acceptGateError.Code.ShouldBe("review_overlay_remerge_invalid");
+        acceptGate.Ledger.Pins.ShouldHaveSingleItem().Action.ShouldBe("Pending");
+
+        var acceptLock = Harness.Open(lockNodes: ["publish"]);
+        await acceptLock.Gate.IntakeAsync(acceptLock.BothSides(), null, CancellationToken.None);
+        var acceptLockError = await Should.ThrowAsync<ValidationException>(() => acceptLock.Gate.AcceptAsync(
+            new ReviewSourceDecisionRequest(acceptLock.Current.Hash(), Draft: Applying("locked tune")), CancellationToken.None));
+        acceptLockError.Code.ShouldBe("review_overlay_remerge_invalid");
+        acceptLock.Ledger.Pins.ShouldHaveSingleItem().Action.ShouldBe("Pending");
+
+        var mechanicalGate = Harness.Open();
+        var mechanicalGateResult = await mechanicalGate.Gate.IntakeAsync(
+            GateDecisions(mechanicalGate.Old.Hash()[..12]), null, CancellationToken.None);
+        mechanicalGateResult.Graph.ShouldBeNull();
+        var mechanicalGatePin = mechanicalGate.Ledger.Pins.ShouldHaveSingleItem();
+        mechanicalGatePin.Action.ShouldBe("Pending");
+        mechanicalGatePin.Note.ShouldNotBeNull().ShouldContain("human-approve");
+
+        var mechanicalLock = Harness.Open(lockNodes: ["publish"]);
+        var mechanicalLockResult = await mechanicalLock.Gate.IntakeAsync(mechanicalLock.RunOnly(), null, CancellationToken.None);
+        mechanicalLockResult.Graph.ShouldBeNull();
+        var mechanicalLockPin = mechanicalLock.Ledger.Pins.ShouldHaveSingleItem();
+        mechanicalLockPin.Action.ShouldBe("Pending");
+        mechanicalLockPin.Note.ShouldNotBeNull().ShouldContain("publish");
+        mechanicalLockPin.Note.ShouldContain("locked");
     }
 
     /// <summary>CARD-2164: the two new ReviewService parameters stay optional and last, and the not-built list matches the gate.</summary>
@@ -254,6 +306,13 @@ public class ReviewWorkflowOverlayReMergeTests
 
     private static string Applying(string description) =>
         $"extends: pr-review\noverride:\n  publish: {{ description: \"{description}\" }}\n";
+
+    /// <summary>Drops <c>close</c> from <c>human-approve</c>. The remaining decisions still match its edges, so the graph validates.</summary>
+    private static string GateDecisions(string? prefix)
+    {
+        var extends = prefix is null ? "extends: pr-review" : $"extends: pr-review@{prefix}";
+        return $"{extends}\nset:\n  \"human-approve.decisions\": [approve, another-round]\n";
+    }
 
     private static string Override(string prefix, string description) =>
         $"extends: pr-review@{prefix}\noverride:\n  publish: {{ description: {description} }}\n";
@@ -291,7 +350,7 @@ public class ReviewWorkflowOverlayReMergeTests
 
         public ReviewWorkflowOverlayReMerge Gate { get; }
 
-        public static Harness Open(bool withAgent = true)
+        public static Harness Open(bool withAgent = true, IReadOnlyList<string>? lockNodes = null)
         {
             var graph = ReviewWorkflowYaml.LoadDefault();
             var oldBase = WithDescription(graph, "publish", "old upstream");
@@ -300,8 +359,11 @@ public class ReviewWorkflowOverlayReMergeTests
             var admission = new RecordingAdmission();
             var ledger = new MemoryLedger(current, admission);
             ledger.Seed(oldBase);
+            var layers = new ReviewLayerSettings();
+            if (lockNodes is { Count: > 0 })
+                layers.Guards.LockNodes.AddRange(lockNodes);
             var gate = new ReviewWorkflowOverlayReMerge(
-                ledger, withAgent ? agent : null, new ReviewLayerSettings(), new ReviewViewer("ops", null, []),
+                ledger, withAgent ? agent : null, layers, new ReviewViewer("ops", null, []),
                 new StepClock(), admission: admission);
             return new Harness(oldBase, current, ledger, agent, admission, gate);
         }
