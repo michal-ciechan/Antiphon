@@ -324,6 +324,8 @@ public sealed class ReviewActivationEvalGate(IServiceScopeFactory scopes, IOptio
                 return new(null, Reason: "An eval case failed, was closed, did not finish, or reviewed a different revision.");
             var evals = sp.GetRequiredService<ReviewEvalService>();
             var result = await evals.LayerCandidateAsync(candidate, baseline, "Activation eval", ct);
+            if (result.Cases.Count == 0 || result.Cases.Count != baselineRuns.Length)
+                return new(null, Reason: "The activation comparison did not score every suite case.");
             if (result.Cases.Any(row => row.BaselineState != "scored" || row.CandidateState != "scored"))
                 return new(null, Reason: "An eval case was missing or could not be scored.");
             return new(result.Decision, result.Pending, Reason: result.Reasons.FirstOrDefault());
