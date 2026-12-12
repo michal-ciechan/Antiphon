@@ -322,7 +322,7 @@ describe('NodeSidePanel approval rationale (GitHub #117)', () => {
       const again = screen.getByTestId('check-link-SOME_CHECK')
       await userEvent.setup().hover(again)
       await settleQueries(missing.queryClient)
-      expect(await screen.findByText('Could not load the check.')).toBeTruthy()
+      expect(await screen.findByText(/API Error 404/)).toBeTruthy()
       expect(again.textContent).toContain(storedTitle)
       expect(again.querySelector('b')).toBeNull()
       missing.unmount()
