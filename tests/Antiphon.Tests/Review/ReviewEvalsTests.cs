@@ -252,4 +252,122 @@ public class ReviewEvalsTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    /// <summary>GitHub #94: a case that states a latency bound fails when the run is slower, including a missing timestamp.</summary>
+    [Test]
+    public void C2183_MaxLatencySeconds_fails_when_the_run_is_slower()
+    {
+        var bound = ReviewEvals.Parse("""
+            expect:
+              maxLatencySeconds: 30
+            """);
+        bound.Name = "bound";
+        var score = ReviewEvals.Score(bound, Run() with { Status = ReviewRunStatus.Closed, LatencySeconds = 45 });
+        score.Checks.ShouldContain(c => c.Expectation == "latency at most 30s" && !c.Passed && c.Detail == "45s");
+        score.LatencySeconds.ShouldBe(45);
+
+        var unrecorded = ReviewEvals.Score(bound, Run() with { Status = ReviewRunStatus.Closed });
+        unrecorded.Checks.ShouldContain(c => c.Expectation == "latency at most 30s" && !c.Passed && c.Detail == "latency not recorded");
+
+        var soft = ReviewEvals.Parse("""
+            softExpect:
+              maxLatencySeconds: 30
+            """);
+        var softScore = ReviewEvals.Score(soft, Run() with { Status = ReviewRunStatus.Closed, LatencySeconds = 45 });
+        softScore.Passed.ShouldBeTrue();
+        softScore.Checks.ShouldContain(c => c.Expectation == "soft: latency at most 30s" && !c.Passed && c.Detail == "45s");
+
+        ReviewEvals.Problems("core", LatencyCase("expect", 0)).ShouldContain(p => p.Field == "bound.expect.maxLatencySeconds");
+        ReviewEvals.Problems("core", LatencyCase("softExpect", 0)).ShouldContain(p => p.Field == "bound.softExpect.maxLatencySeconds");
+        ReviewEvals.Problems("core", LatencyCase("expect", -1)).ShouldContain(p => p.Field == "bound.expect.maxLatencySeconds");
+        ReviewEvals.Problems("core", LatencyCase("softExpect", -1)).ShouldContain(p => p.Field == "bound.softExpect.maxLatencySeconds");
+        ReviewEvals.Problems("core", LatencyCase("expect", double.NaN)).ShouldContain(p => p.Field == "bound.expect.maxLatencySeconds");
+        ReviewEvals.Problems("core", LatencyCase("softExpect", double.NaN)).ShouldContain(p => p.Field == "bound.softExpect.maxLatencySeconds");
+        ReviewEvals.Problems("core", LatencyCase("expect", double.PositiveInfinity)).ShouldContain(p => p.Field == "bound.expect.maxLatencySeconds");
+        ReviewEvals.Problems("core", LatencyCase("softExpect", double.PositiveInfinity)).ShouldContain(p => p.Field == "bound.softExpect.maxLatencySeconds");
+
+        var root = Path.Combine(Path.GetTempPath(), "antiphon-evals-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "core"));
+        try
+        {
+            var path = Path.Combine(root, "core", "bound.yaml");
+            File.WriteAllText(path, "expect:\n  maxLatencySeconds: 0\n");
+            Should.Throw<ArgumentException>(() => ReviewEvals.Load(root, "core")).ParamName.ShouldBe("bound.expect.maxLatencySeconds");
+            File.WriteAllText(path, "softExpect:\n  maxLatencySeconds: 0\n");
+            Should.Throw<ArgumentException>(() => ReviewEvals.Load(root, "core")).ParamName.ShouldBe("bound.softExpect.maxLatencySeconds");
+            File.WriteAllText(path, "expect:\n  maxLatencySeconds: -1\n");
+            Should.Throw<ArgumentException>(() => ReviewEvals.Load(root, "core")).ParamName.ShouldBe("bound.expect.maxLatencySeconds");
+            File.WriteAllText(path, "softExpect:\n  maxLatencySeconds: -1\n");
+            Should.Throw<ArgumentException>(() => ReviewEvals.Load(root, "core")).ParamName.ShouldBe("bound.softExpect.maxLatencySeconds");
+            File.WriteAllText(path, "expect:\n  maxLatencySeconds: .nan\n");
+            Should.Throw<ArgumentException>(() => ReviewEvals.Load(root, "core")).ParamName.ShouldBe("bound.expect.maxLatencySeconds");
+            File.WriteAllText(path, "softExpect:\n  maxLatencySeconds: .nan\n");
+            Should.Throw<ArgumentException>(() => ReviewEvals.Load(root, "core")).ParamName.ShouldBe("bound.softExpect.maxLatencySeconds");
+            File.WriteAllText(path, "expect:\n  maxLatencySeconds: .inf\n");
+            Should.Throw<ArgumentException>(() => ReviewEvals.Load(root, "core")).ParamName.ShouldBe("bound.expect.maxLatencySeconds");
+            File.WriteAllText(path, "softExpect:\n  maxLatencySeconds: .inf\n");
+            Should.Throw<ArgumentException>(() => ReviewEvals.Load(root, "core")).ParamName.ShouldBe("bound.softExpect.maxLatencySeconds");
+
+            File.WriteAllText(path, "expect:\n  maxLatencySeconds: 30\n");
+            ReviewEvals.Validate(root, "core").Cases.SelectMany(c => c.Warnings)
+                .ShouldNotContain(w => w.Message.Contains("states no expectations", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>GitHub #94: under or equal to the bound passes, and a case that states no bound is not checked.</summary>
+    [Test]
+    public void C2183_MaxLatencySeconds_passes_when_the_run_is_faster()
+    {
+        var plain = ReviewEvals.Score(ReviewEvals.Parse(Case), Run() with { Status = ReviewRunStatus.Closed, LatencySeconds = 10 });
+        plain.Checks.ShouldNotContain(c => c.Expectation.Contains("latency", StringComparison.Ordinal));
+
+        var bound = ReviewEvals.Parse("""
+            expect:
+              maxLatencySeconds: 30
+            """);
+        var faster = ReviewEvals.Score(bound, Run() with { Status = ReviewRunStatus.Closed, LatencySeconds = 10 });
+        faster.Checks.ShouldContain(c => c.Expectation == "latency at most 30s" && c.Passed && c.Detail == "10s");
+        var equal = ReviewEvals.Score(bound, Run() with { Status = ReviewRunStatus.Closed, LatencySeconds = 30 });
+        equal.Checks.ShouldContain(c => c.Expectation == "latency at most 30s" && c.Passed && c.Detail == "30s");
+    }
+
+    /// <summary>GitHub #94: a ceiling skip is not a pass, a failure, or a pending case. Closing a case still scores it.</summary>
+    [Test]
+    public void C2183_SkippedBudget_is_not_a_pass_or_a_failure()
+    {
+        var finished = ReviewEvals.Score(ReviewEvals.Parse(Case), Run() with { Status = ReviewRunStatus.Closed });
+        finished.State.ShouldNotBe("skipped-budget");
+
+        var skipped = ReviewEvals.Score(ReviewEvals.Parse("""
+            expect:
+              maxCostUsd: 1
+            """), Run() with { Status = ReviewRunStatus.SkippedBudget, CostUsd = 0.25m });
+        skipped.State.ShouldBe("skipped-budget");
+        skipped.Checks.ShouldBeEmpty();
+        skipped.Recall.ShouldBeNull();
+        skipped.CostUsd.ShouldBe(0m);
+        skipped.Passed.ShouldBeFalse();
+        nameof(ReviewRunStatus.SkippedBudget).Length.ShouldBe(13);
+
+        var summary = ReviewEvals.Summarise("e1", "core", [skipped]);
+        summary.Passed.ShouldBe(0);
+        summary.Failed.ShouldBe(0);
+        summary.Pending.ShouldBe(0);
+        summary.Skipped.ShouldBe(1);
+    }
+
+    private static ReviewEvalCase LatencyCase(string block, double value)
+    {
+        var expect = new ReviewEvalExpectations { MaxLatencySeconds = value };
+        var c = new ReviewEvalCase { Name = "bound" };
+        if (block == "softExpect")
+            c.SoftExpect = expect;
+        else
+            c.Expect = expect;
+        return c;
+    }
 }

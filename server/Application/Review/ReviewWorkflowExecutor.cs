@@ -44,8 +44,11 @@ public sealed class ReviewWorkflowExecutor(
     ReviewExecutorSignal signal,
     IOptions<ReviewExecutorSettings> options,
     TimeProvider time,
-    ILogger<ReviewWorkflowExecutor> logger, ReviewTriggerSnapshot? triggers = null) : BackgroundService
+    ILogger<ReviewWorkflowExecutor> logger,
+    ReviewTriggerSnapshot? triggers = null,
+    IOptions<ReviewEvalBudgetSettings>? budget = null) : BackgroundService
 {
+    private readonly IOptions<ReviewEvalBudgetSettings>? _evalBudget = budget;
     private const int MaxStepsPerWalk = 64;
     private readonly MemoryCache _extensionCalls = new(new MemoryCacheOptions { SizeLimit = 64 });
 
@@ -98,6 +101,8 @@ public sealed class ReviewWorkflowExecutor(
     /// <summary>One pass: claims and walks every run with work, oldest update first, then syncs responses. Returns the runs walked.</summary>
     public async Task<int> RunPendingAsync(CancellationToken ct)
     {
+        // The red commit accepts the budget options and still walks the current one-at-a-time pass.
+        _ = _evalBudget;
         List<Guid> candidates;
         await using (var scope = scopes.CreateAsyncScope())
         {
