@@ -67,6 +67,8 @@ public sealed record ReviewSourceDraftDto(string UpstreamSha, string Text, strin
     string? Method = null, double? Confidence = null, IReadOnlyList<string>? Conflicts = null, string? Gate = null,
     IReadOnlyDictionary<string, string>? Files = null)
 {
+    public IReadOnlyList<ReviewSourceDraftOutputDto>? Outputs { get; init; }
+
     /// <summary>GitHub #68: how the layer was merged: <c>agent</c>, or <c>lock-refresh</c> when every override is current or drifted-clean.</summary>
     public string? MergeMethod { get; init; }
 
@@ -132,6 +134,8 @@ public sealed record ReviewSourceDraftDto(string UpstreamSha, string Text, strin
     /// </summary>
     public string? Justification { get; init; }
 }
+
+public sealed record ReviewSourceDraftOutputDto(string Kind, string Name, string? Rationale, double? Confidence, bool Unchanged, string? Text);
 
 /// <summary>
 /// GitHub #68 (owner steer 2026-12-08): the effective re-merge gate of one layer: the confidence bar and the changed-line limit (0: no limit), each
