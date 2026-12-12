@@ -3365,22 +3365,23 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
+        "ReviewCodeOwnersTests",
         "ReviewLayerSelectionTests",
         "ReviewRegexCheckTests",
         "ReviewStateTemplateTests",
         "ReviewContextPlanTests",
         "ReviewEvalPinnedHeadTests",
         "ReviewLayerReMergeTests",
-        "ReviewPackDiffTests",
-        "ReviewReviewerInstructionsTests"
+        "ReviewPackDiffTests"
       ],
       "owedClasses": [
         "CardGrillUpstreamWatchTests",
         "ReviewCheckLayersTests",
+        "ReviewCodeOwnersTests",
         "ReviewContextPlanTests",
         "ReviewConversationRepliesTests",
         "ReviewDeckTests",
@@ -9392,9 +9393,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 101,
+      "classes": 102,
       "reason": "cap",
-      "owed": 76,
+      "owed": 77,
       "first": [
         "ReviewFixVerifierTests",
         "ReviewLayerSelectionTests",
@@ -9413,6 +9414,7 @@
         "C2272HistoricalLocalEvalTests",
         "CardGrillApiTests",
         "CardGrillUpstreamWatchTests",
+        "ChangeApiTests",
         "ClaudeCliLiveTests",
         "DataProtectionKeyRingStatusTests",
         "DelegateWatchDeliveryTests",
@@ -9729,9 +9731,9 @@
     },
     {
       "path": "server/Domain/Entities/Agent.cs",
-      "classes": 294,
+      "classes": 296,
       "reason": "cap",
-      "owed": 269,
+      "owed": 271,
       "first": [
         "TaskPlatformDispatchTests",
         "AgentReviewCheckpointServiceUnitTests",
@@ -9806,6 +9808,7 @@
         "CardDiagnosisDecisionTests",
         "CardSpawnModelArgumentTests",
         "CardWorkTransitionServiceTests",
+        "ChangeApiTests",
         "ChannelBridgeServiceUnitTests",
         "ChannelBridgeTests",
         "ChannelInboundRecoveryTests",
@@ -9965,6 +9968,7 @@
         "QueuedInputWatchdogTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "RemotePoolFollowUpAdmissionTests",
+        "ReviewEndToEndApiTests",
         "ReviewEvidenceRecoveryEndpointTests",
         "ReviewLoopTests",
         "ReviewReplyDispatcherPostgresTests",
@@ -10471,9 +10475,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 558,
+      "classes": 561,
       "reason": "cap",
-      "owed": 533,
+      "owed": 536,
       "first": [
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -10648,6 +10652,8 @@
         "CardWorktreeMirrorCleanupTests",
         "CardWorktreeMirrorReceiptUnitTests",
         "CeilingHoldFactsUnitTests",
+        "ChangeApiTests",
+        "ChangeSchemaTests",
         "ChannelFollowUpAttachmentTests",
         "ChannelMachineTurnTextTests",
         "ChannelOutboundCaptureTests",
@@ -10897,6 +10903,7 @@
         "RepairSourceRecoveryLandingTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
+        "ReviewEndToEndApiTests",
         "ReviewEvidenceRebindingTests",
         "ReviewEvidenceRecoveryEndpointTests",
         "ReviewEvidenceRecoveryTests",
@@ -11991,9 +11998,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 146,
+      "classes": 148,
       "reason": "cap",
-      "owed": 121,
+      "owed": 123,
       "first": [
         "ReviewEvalBudgetTests",
         "ReviewFinalPromptCacheHitTests",
@@ -12011,6 +12018,8 @@
         "ByoaBearerAndHistoryTests",
         "ByoaKeyApiTests",
         "Card2180NodeVerdictProjectionTests",
+        "ChangeApiTests",
+        "ChangeSchemaTests",
         "DecisionChainTests",
         "EffectiveTranscriptTimestampMigrationTests",
         "LegacyMigrationChainTests",
@@ -12694,9 +12703,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 905,
+      "classes": 907,
       "reason": "cap",
-      "owed": 880,
+      "owed": 882,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12921,6 +12930,8 @@
         "CardWorkTransitionServiceTests",
         "CardWorktreeMirrorBindingTests",
         "CardWorktreeMirrorCleanupTests",
+        "ChangeApiTests",
+        "ChangeSchemaTests",
         "ChannelBatchingTests",
         "ChannelFollowUpAttachmentTests",
         "ChannelInboundRecoveryTests",
@@ -13629,9 +13640,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 904,
+      "classes": 906,
       "reason": "cap",
-      "owed": 879,
+      "owed": 881,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13856,6 +13867,8 @@
         "CardWorkTransitionServiceTests",
         "CardWorktreeMirrorBindingTests",
         "CardWorktreeMirrorCleanupTests",
+        "ChangeApiTests",
+        "ChangeSchemaTests",
         "ChannelBatchingTests",
         "ChannelFollowUpAttachmentTests",
         "ChannelInboundRecoveryTests",
@@ -14981,9 +14994,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 904,
+      "classes": 906,
       "reason": "cap",
-      "owed": 879,
+      "owed": 881,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15208,6 +15221,8 @@
         "CardWorkTransitionServiceTests",
         "CardWorktreeMirrorBindingTests",
         "CardWorktreeMirrorCleanupTests",
+        "ChangeApiTests",
+        "ChangeSchemaTests",
         "ChannelBatchingTests",
         "ChannelFollowUpAttachmentTests",
         "ChannelInboundRecoveryTests",
@@ -15923,9 +15938,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 905,
+      "classes": 907,
       "reason": "cap",
-      "owed": 880,
+      "owed": 882,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16150,6 +16165,8 @@
         "CardWorkTransitionServiceTests",
         "CardWorktreeMirrorBindingTests",
         "CardWorktreeMirrorCleanupTests",
+        "ChangeApiTests",
+        "ChangeSchemaTests",
         "ChannelBatchingTests",
         "ChannelFollowUpAttachmentTests",
         "ChannelInboundRecoveryTests",
@@ -16821,9 +16838,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 904,
+      "classes": 906,
       "reason": "cap",
-      "owed": 879,
+      "owed": 881,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -17048,6 +17065,8 @@
         "CardWorkTransitionServiceTests",
         "CardWorktreeMirrorBindingTests",
         "CardWorktreeMirrorCleanupTests",
+        "ChangeApiTests",
+        "ChangeSchemaTests",
         "ChannelBatchingTests",
         "ChannelFollowUpAttachmentTests",
         "ChannelInboundRecoveryTests",
@@ -20438,21 +20457,22 @@
     },
     {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
-      "classes": 47,
+      "classes": 48,
       "reason": "cap",
-      "owed": 22,
+      "owed": 23,
       "first": [
         "ReviewPolicyBundleEditTests",
         "ReviewRegexCheckTests",
         "ScriptedCodeHostTests",
         "C2272HistoricalLocalEvalTests",
+        "ChangeApiTests",
         "ReviewActivationEvalTests",
         "ReviewCheckLayersTests",
-        "ReviewDryRunStatusParseTests",
-        "ReviewFileConventionsTests"
+        "ReviewDryRunStatusParseTests"
       ],
       "owedClasses": [
         "C2272HistoricalLocalEvalTests",
+        "ChangeApiTests",
         "ReviewActivationEvalTests",
         "ReviewBaseMovedScopeTests",
         "ReviewBotRoundLimitGateHoldTests",
@@ -20745,9 +20765,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 98,
+      "classes": 99,
       "reason": "cap",
-      "owed": 73,
+      "owed": 74,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -20768,6 +20788,7 @@
         "CallerWakeTests",
         "CardGrillApiTests",
         "CardThreadEndpointTests",
+        "ChangeApiTests",
         "ChannelOutboundEndpointTests",
         "ChannelPreamblePresetEndpointTests",
         "ClosedCardSweepApiTests",
@@ -22812,9 +22833,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 798,
+      "classes": 799,
       "reason": "cap",
-      "owed": 773,
+      "owed": 774,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -22997,6 +23018,7 @@
         "CardVerificationPolicyTests",
         "CardWorkTransitionServiceTests",
         "CardWorktreeMirrorBindingTests",
+        "ChangeSchemaTests",
         "ChannelBridgeTests",
         "ChannelIngressIncidentStoreTests",
         "ChannelIngressIncidentTests",
@@ -27264,6 +27286,13 @@
       ]
     },
     {
+      "path": "server/Application/Dtos/ChangeDtos.cs",
+      "classes": [
+        "ChangeApiTests",
+        "ChangeUnitTests"
+      ]
+    },
+    {
       "path": "server/Application/Dtos/ChannelConsumerIdentityDto.cs",
       "classes": [
         "ChannelConsumerIdentityEndpointTests"
@@ -27486,6 +27515,7 @@
     {
       "path": "server/Application/Dtos/NeedsMeDtos.cs",
       "classes": [
+        "ChangeApiTests",
         "TeamHomeApiTests"
       ]
     },
@@ -28596,6 +28626,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IChangeStore.cs",
+      "classes": [
+        "ChangeSchemaTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IChannelBridgeStore.cs",
       "classes": [
         "ChannelBridgeServiceUnitTests"
@@ -28657,13 +28693,13 @@
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
       "classes": [
+        "ChangeUnitTests",
         "GitHubCodeHostTests",
         "GitHubThreadResolutionTests",
         "ReviewBaseMovedScopeTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCodeHostAuditTests",
         "ReviewCodeOwnersResolveTests",
-        "ReviewCodeOwnersTests",
         "ReviewConversationReplySyncTests",
         "ReviewDeckKindsTests",
         "ReviewDependencyGraphTests",
@@ -30766,6 +30802,8 @@
       "path": "server/Application/Review/ReviewDtos.cs",
       "classes": [
         "C2272HistoricalLocalEvalTests",
+        "ChangeApiTests",
+        "ChangeUnitTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewKafkaTriggerTests",
@@ -31514,6 +31552,7 @@
       "path": "server/Application/Review/ReviewSystemViewer.cs",
       "classes": [
         "CardGrillApiTests",
+        "ChangeApiTests",
         "ReviewActivationEvalTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewEndToEndApiTests",
@@ -34006,6 +34045,13 @@
         "TaskCeilingControlTests",
         "TaskCeilingCreateBindingTests",
         "TaskCeilingPolicyTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/ChangeService.cs",
+      "classes": [
+        "ChangeApiTests",
+        "ChangeUnitTests"
       ]
     },
     {
@@ -39313,6 +39359,8 @@
     {
       "path": "server/Application/Settings/ReviewPollingSettings.cs",
       "classes": [
+        "ChangeApiTests",
+        "ChangeUnitTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCodeOwnersTests",
         "ReviewConversationReplySyncTests",
@@ -40818,6 +40866,14 @@
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
         "WholeMigrationHistoryTests"
+      ]
+    },
+    {
+      "path": "server/Domain/Entities/ChangeLink.cs",
+      "classes": [
+        "ChangeApiTests",
+        "ChangeSchemaTests",
+        "ReviewEndToEndApiTests"
       ]
     },
     {
@@ -43487,6 +43543,13 @@
       "classes": [
         "Phase9CeilingHoldFactsStoreTests",
         "TaskCeilingControlTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ChangeStore.cs",
+      "classes": [
+        "ChangeSchemaTests",
+        "ChangeUnitTests"
       ]
     },
     {
@@ -46478,6 +46541,12 @@
       "classes": [
         "CardFileBoardLookupTests",
         "CardFilePrivacyHostedServiceTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Orchestration/ChangeAutoFixHostedService.cs",
+      "classes": [
+        "ChangeApiTests"
       ]
     },
     {

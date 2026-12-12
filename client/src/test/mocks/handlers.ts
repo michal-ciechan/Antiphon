@@ -60,6 +60,11 @@ export const handlers: HttpHandler[] = [
   http.get('/api/me', () =>
     HttpResponse.json({ login: 'admin', displayName: null, isOperator: true, teams: [], isBootstrapAdmin: true })),
   http.get('/api/push/config', () => HttpResponse.json({ enabled: false, publicKey: null })),
+  // GitHub #236: no changes, links or fixes unless a test says otherwise.
+  http.get('/api/my-changes', () => HttpResponse.json({ login: 'admin', items: [], generatedAt: '2026-12-12T00:00:00Z' })),
+  http.get('/api/changes/links', () => HttpResponse.json([])),
+  http.get('/api/review-runs/:id/change', ({ params }) =>
+    HttpResponse.json({ runId: params.id, repo: 'acme/widgets', prNumber: null, headRef: '', builtBy: null, fixes: [], openFindings: 0, canFix: false, cannotFixReason: null })),
   http.get('/api/review-triggers/decisions', () => HttpResponse.json([])),
   // The board search box also asks the server (debounced); no hits unless a test says otherwise.
   http.get('/api/cards/search', () =>

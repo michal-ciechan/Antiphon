@@ -178,7 +178,8 @@ They are different jobs and should not be collapsed; S1 answers "what do I do ne
 
 - **Multi-user / handoff.** Decided 2026-12-12 as the team home
   ([docs/features/017-team-home/design.md](../features/017-team-home/design.md), #235 to #240): one shared server per
-  team, a real person on every route, a Needs me inbox, named delivery flows and environments. Until phase 1 (#235) lands
-  there is still no principal outside the review engine, and `EditedBy` is honest free text (CARD-0019).
+  team, a real person on every route, a Needs me inbox, named delivery flows and environments. Phase 1 (#235) gave every
+  route a person and owners on cards and tasks; phase 2 (#236) adds My changes and "Send agent to fix". Older `EditedBy`
+  values stay honest free text (CARD-0019).
 - **Cross-project rollup.** Every story above is scoped to one project. A portfolio view is a
   different product until the single-project loops are good.

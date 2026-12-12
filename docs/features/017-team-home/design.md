@@ -359,3 +359,57 @@ notification itself.
 **Not in phase 1.** Blocked questions and NeedsDecision cards are not delivered to chat (only existing asks are). The
 card pipeline's `WaitingForHumanReview` is never set anywhere, so it is not a Needs me source. Promote and Rollback kinds
 exist for phase 5.
+
+## Phase 2 as built (#236)
+
+**Links.** A `ChangeLinks` row ties one PR (repo and number) to the agent task and card that built it and to the person who
+owns that work. `POST /api/cards/{id}/pr` records it when Antiphon opens the PR (source `opened`). Otherwise it is
+detected (source `detected`): a PR whose head branch is an agent task's worktree branch (the latest task on it) or a card's
+worktree branch. A background pass links PRs reviewed in the last 14 days every 90 s, and reading a run's change links it
+at once. Detection does not run inside review intake: intake can run inside the poller's transaction, and a failed link
+write must not abort it. A detection never overwrites an opened link's task or owner.
+
+**Both ways.** The review run page shows "Built by" (task, card, owner) above its tabs (`GET /api/review-runs/{id}/change`).
+The agent task drawer and the card modal list the PRs that task or card built, each with its run's stage (`GET
+/api/changes/links`).
+
+**My changes.** `GET /api/review-runs?author=me` keeps the viewer's PRs. `GET /api/my-changes` adds the PRs the viewer's
+agents built, whoever opened them, plus linked PRs that have no run yet. Each change says who it waits on: `agent` (a fix
+is running), `me` (a gate assigned to me, open findings, waiting for a push, or a failed check), `reviewer` (someone
+else's gate), `review` (Antiphon is reviewing), `ci` (checks still running), `merge` (approved) or `nobody`. Failed and
+running checks come from the code host's check runs for the head, cached 90 s. The team home shows My changes beside My
+work in flight; on a phone it comes after Needs me.
+
+**Send agent to fix.** One service (`ChangeService.SendToFixAsync`) behind four buttons: the run page, a My changes row, a
+Needs me item (source `MyChange`: my changes waiting for fixes, hidden while a fix runs) and the finding ask's `/fix [note]`.
+It takes the open findings (Open, WillFix, Accepted) and, when asked or when no finding is open, the head's failed checks.
+- The agent that built the branch gets a follow-up (`FollowUpOnTask`, same agent and context; mode `resumed`). If that
+  agent has retired, the follow-up machinery starts a fresh delegate with the task's context (D12): in the same directory
+  for a task that ran in place (sent as Shared, so it does not cut a new worktree off the default base), or continuing the
+  committed branch for a worktree task.
+- With no building task, a new Code task runs in a worktree of the project whose git URL is the repo (mode `fresh`). A
+  repo with no such project is refused (409 `change_fix_no_checkout`).
+- The fix works in one tree, which becomes the request's own directory: the building agent's (or, once retired, its task's
+  directory, or the repository of a worktree task), or the project checkout. A person's request has no delegation token, so
+  without this the tree would also need to be under `Delegation:AllowedRoots`. No other directory is opened up.
+- The brief says to fetch the PR head, fix, run the tests, and `git push origin HEAD:<head ref>` without opening a PR or
+  merging. The pushed head moves the run, and the next round (fix-verify) checks it.
+- The task is owned by the person who pressed the button. A `ChangeFixes` row records who started the fix (or `auto-fix`),
+  why, the findings and checks it got, and the task. The run page lists every fix with its agent's state.
+- A second press while the agent works returns the running fix (`alreadyRunning`).
+
+**Repo rule.** Until named flows land (phase 3, `fix.auto`), the rule lives on the polled repo:
+
+| Key (`Review:Polling:Repos[]:AutoFix`) | Default | Meaning |
+| --- | --- | --- |
+| `Severities` | empty | Finding severities that start a fix when raised in the run's current round (once per round) |
+| `CheckNames` | empty | Check runs (exact name, case-insensitive; `*` any) whose failure on the head starts a fix (once per head) |
+| `AgentChangesOnly` | true | Only PRs an Antiphon agent built; a person's own PR is never pushed to unasked |
+
+The pass runs with the link pass as the `auto-fix` system viewer, on runs waiting for fixes (findings) or approved and
+waiting to merge (checks). Each automatic fix says why on the change, for example `Repo rule
+Review:Polling:Repos[acme/widgets].AutoFix: 1 new Blocker finding(s) in round 2`.
+
+**Not in phase 2.** There is no `check_run` webhook, so a failed check is seen when My changes is read or the rule's
+pass runs, not pushed. A repository-scoped sign-in sees its own runs in My changes but cannot start an agent (agent tasks
+are instance-wide).

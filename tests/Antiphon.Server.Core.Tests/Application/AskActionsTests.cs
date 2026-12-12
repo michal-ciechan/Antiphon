@@ -32,8 +32,8 @@ public sealed class AskActionsTests
     public void A_finding_offers_fixed_wontfix_and_dispute_with_a_reason_explain_and_help()
     {
         var actions = AskActions.ReviewFinding();
-        actions.Select(a => a.Command).ShouldBe(["/fixed", "/wontfix <reason>", "/dispute <reason>", "/explain", "/help"]);
-        actions.Where(a => a.Answers).Select(a => a.Id).ShouldBe(["fixed", "wontfix", "dispute"]);
+        actions.Select(a => a.Command).ShouldBe(["/fixed", "/wontfix <reason>", "/dispute <reason>", "/fix [note]", "/explain", "/help"]);
+        actions.Where(a => a.Answers).Select(a => a.Id).ShouldBe(["fixed", "wontfix", "dispute", "fix"]);
         AskActions.Parse("/fixed", null, null, actions).ShouldBeOfType<AskCommand.Act>().Action.Id.ShouldBe("fixed");
         var wontfix = AskActions.Parse("/wontfix the lock is gone next release", null, null, actions).ShouldBeOfType<AskCommand.Act>();
         (wontfix.Action.Id, wontfix.Reason).ShouldBe(("wontfix", "the lock is gone next release"));

@@ -123,17 +123,31 @@ public sealed class ReviewService(
     /// anything is loaded. One count query gives how many finished runs match the other filters.
     /// </summary>
     /// <param name="eval">GitHub #165: only eval case runs with these labels (eval id, suite, case, variant); null: any run.</param>
+    /// <param name="author">GitHub #236: only PRs by this login; <c>me</c> is the viewer.</param>
     public async Task<ReviewRunListDto> ListRunsAsync(
         IReadOnlyCollection<ReviewRunStatus>? statuses, string? repo, ReviewStage? stage, string? q, ReviewGateKind? gate, bool activeOnly,
-        CancellationToken ct, ReviewRunEvalFilter? eval = null)
+        CancellationToken ct, ReviewRunEvalFilter? eval = null, string? author = null)
     {
         var days = settings.Value.RunsList.FailedActiveDays;
-        var filter = new ReviewRunFilter(gate, null, stage, repo, q, statuses, FailedActiveSince: FailedActiveSince(days)) { Eval = eval };
+        var filter = new ReviewRunFilter(gate, null, stage, repo, q, statuses, FailedActiveSince: FailedActiveSince(days))
+        {
+            Eval = eval,
+            Author = string.Equals(author?.Trim(), "me", StringComparison.OrdinalIgnoreCase) ? viewer.Login : author,
+        };
         var runs = await store.ListRunsAsync(Scope, activeOnly ? filter with { Activity = ReviewRunActivity.Active } : filter, ct);
         var finished = await store.CountRunsAsync(Scope, filter with { Activity = ReviewRunActivity.Finished }, ct);
         var summaries = await SummariesAsync(runs, ct);
         await SetViewerTeamsAsync(summaries, ct);
         return new ReviewRunListDto(summaries, summaries.Count, activeOnly, finished, activeOnly ? finished : 0, days);
+    }
+
+    /// <summary>GitHub #236: run summaries (as the runs list shows them) for these runs the viewer may read, newest first.</summary>
+    public async Task<List<ReviewRunSummaryDto>> RunSummariesAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct)
+    {
+        if (runIds.Count == 0)
+            return [];
+        var runs = await store.RunsAsync(Scope, runIds, ct);
+        return await SummariesAsync(runs.OrderByDescending(r => r.UpdatedAt).ToList(), ct);
     }
 
     /// <summary>GitHub #116: a failed run last updated before this counts as finished.</summary>

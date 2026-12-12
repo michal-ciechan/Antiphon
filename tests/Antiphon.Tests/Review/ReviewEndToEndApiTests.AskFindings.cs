@@ -8,6 +8,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -89,11 +90,11 @@ public partial class ReviewEndToEndApiTests
         ask.GetProperty("recipients").EnumerateArray().Select(r => $"{r.GetProperty("login").GetString()}: {r.GetProperty("reason").GetString()}")
             .ShouldBe(["fiona: author of the pull request"]);
         ask.GetProperty("actions").EnumerateArray().Select(a => a.GetProperty("command").GetString())
-            .ShouldBe(["/fixed", "/wontfix <reason>", "/dispute <reason>", "/explain", "/help"]);
+            .ShouldBe(["/fixed", "/wontfix <reason>", "/dispute <reason>", "/fix [note]", "/explain", "/help"]);
         var delivered = SentSince(mark).Where(r => r.Ask?.Id == askId).ShouldHaveSingleItem();
         (delivered.Channel, delivered.ConversationId, delivered.Kind).ShouldBe(("slack", AuthorConversation, ChannelReplyKind.Question));
-        delivered.Actions!.Select(a => a.Id).ShouldBe(["fixed", "wontfix", "dispute", "explain"]);
-        delivered.Text!.ShouldContain("/fixed · /wontfix <reason> · /dispute <reason> · /explain · /help");
+        delivered.Actions!.Select(a => a.Id).ShouldBe(["fixed", "wontfix", "dispute", "fix", "explain"]);
+        delivered.Text!.ShouldContain("/fixed · /wontfix <reason> · /dispute <reason> · /fix [note] · /explain · /help");
 
         // fiona presses Fixed on the message: the finding response is recorded, the ask answered, and the copy edited in place.
         mark = factory.Messaging.SentReplies.Count;
@@ -162,6 +163,82 @@ public partial class ReviewEndToEndApiTests
         closed.GetProperty("closedReason").GetString().ShouldBe("Settled on the finding itself: Disputed (gina).");
         var edit = SentSince(mark).Where(r => r.Ask?.Id == askId).ShouldHaveSingleItem();
         (edit.Kind, edit.ConversationId).ShouldBe((ChannelReplyKind.Answer, AuthorConversation));
+    }
+
+    /// <summary>
+    /// GitHub #236 acceptance, from the chat ask: jules's PR was built by an agent task on its head branch. Pressing "Send agent to fix"
+    /// on the finding's ask resumes that agent with the finding (and jules's note) as its brief, records the fix on the change as
+    /// jules's, answers the ask with the fix action and tells jules what happened.
+    /// </summary>
+    [Test]
+    public async Task Send_agent_to_fix_from_a_finding_ask_resumes_the_agent_that_built_the_change()
+    {
+        const int number = 18307;
+        factory.Host.Open(number, "Release the lease, fixed by the agent", "jules", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.2);
+        Applies(seed0001: 0.9, seed0002: 0.6, seed0004: 0.8, seed0006: 0.7);
+        factory.Reviewer.Script(number, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "The lock is released before the flush completes",
+                "The release runs while the save's flush is still pending."));
+        var prior = await SeedBuildingTaskAsync($"fix/pr-{number}", "jules");
+        using var client = factory.CreateClient();
+        await LinkSlackAsync("jules");
+        try
+        {
+            var id = await StartRunAsync(client, number);
+            await WaitForAsync(client, id, "AwaitingFixes");
+            var f1 = (await FindingsAsync(client, id))["F1"];
+            await SweepAsksAsync();
+            var askId = (await AsAsync(client, HttpMethod.Get, "/api/asks", "jules")).EnumerateArray().ShouldHaveSingleItem().GetProperty("id").GetString()!;
+
+            var mark = factory.Messaging.SentReplies.Count;
+            (await InboundAsync(Press("1700.3", askId, "fix", "keep the lease API"))).ShouldBeTrue();
+            var reply = SentSince(mark).Where(r => r.Ask is null).ShouldHaveSingleItem().Text!;
+            reply.ShouldStartWith("jules sent the agent that built the change to fix F1 (task ");
+            reply.ShouldEndWith("); it pushes to the PR branch and the next round verifies it.");
+            var answered = await AsAsync(client, HttpMethod.Get, $"/api/asks/{askId}", "jules");
+            (answered.GetProperty("state").GetString(), answered.GetProperty("answerActionId").GetString()).ShouldBe(("Answered", "fix"));
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var runId = Guid.Parse(id);
+            var fix = (await db.Set<ChangeFix>().AsNoTracking().Where(f => f.RunId == runId).ToListAsync()).ShouldHaveSingleItem();
+            (fix.StartedBy, fix.Automatic, fix.Mode, fix.Reason).ShouldBe(("jules", false, ChangeFix.ModeResumed, "Sent from the F1 ask by jules"));
+            fix.FindingIds.ShouldBe([Guid.Parse(f1.GetProperty("id").GetString()!)]);
+            var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == fix.AgentTaskId);
+            (task.FollowUpOfTaskId, task.OwnerLogin).ShouldBe((prior, "jules"));
+            task.Goal.ShouldContain($"git push origin HEAD:fix/pr-{number}");
+            task.Goal.ShouldContain("Note from jules: keep the lease API");
+            task.Goal.ShouldContain("The lock is released before the flush completes (finding F1)");
+        }
+        finally
+        {
+            await UnlinkChatAsync("jules");
+        }
+    }
+
+    /// <summary>An agent task that built <paramref name="branch"/> for <paramref name="owner"/>, on an idle pool delegate.</summary>
+    private async Task<Guid> SeedBuildingTaskAsync(string branch, string owner)
+    {
+        var directory = Directory.CreateTempSubdirectory("e2e236-").FullName;
+        var now = DateTime.UtcNow;
+        var agent = new Agent
+        {
+            Id = Guid.NewGuid(), Name = $"e2e236-{Guid.NewGuid():N}"[..15], Slug = $"e2e236-{Guid.NewGuid():N}"[..15], WorkingDirectory = directory,
+            Details = "The delegate that built the branch.", Status = AgentStatus.Idle, IsPoolDelegate = true, CreatedAt = now, UpdatedAt = now,
+        };
+        var task = new AgentTask
+        {
+            Id = Guid.NewGuid(), Title = "Build the lease release", Goal = "Build the lease release", WorkingDirectory = directory,
+            Status = AgentTaskStatus.Succeeded, Role = AgentTaskRole.Code, AgentId = agent.Id, WorktreeBranch = branch, OwnerLogin = owner, CreatedAt = now,
+        };
+        task.RootTaskId = task.Id;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Agents.Add(agent);
+        db.AgentTasks.Add(task);
+        await db.SaveChangesAsync();
+        return task.Id;
     }
 
     /// <summary>
@@ -273,7 +350,7 @@ public partial class ReviewEndToEndApiTests
         sent[0].Text!.ShouldStartWith("**Antiphon digest: 1 ask for ines**");
         sent[0].Text.ShouldContain(ask.GetProperty("title").GetString()!);
         sent[1].Ask!.Id.ShouldBe(askId);
-        sent[1].Actions!.Select(a => a.Id).ShouldBe(["fixed", "wontfix", "dispute", "explain"]);
+        sent[1].Actions!.Select(a => a.Id).ShouldBe(["fixed", "wontfix", "dispute", "fix", "explain"]);
         (await AsAsync(client, HttpMethod.Get, "/api/asks/preferences", "ines")).GetProperty("lastDigestAt").ValueKind.ShouldBe(JsonValueKind.String);
 
         // Nothing more to digest: the next sweep sends nothing.

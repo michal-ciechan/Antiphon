@@ -44,6 +44,9 @@ public sealed record ReviewRunFilter(
 {
     /// <summary>GitHub #165: only the case runs of evals with these labels (each null: any).</summary>
     public ReviewRunEvalFilter? Eval { get; init; }
+
+    /// <summary>GitHub #236: only runs whose PR author is this login (exact, case-insensitive); null or blank: any author.</summary>
+    public string? Author { get; init; }
 }
 
 /// <summary>GitHub #165: the runs-list eval filters: an eval id, suite, case or variant (each null or blank: any).</summary>

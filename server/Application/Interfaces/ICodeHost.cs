@@ -217,13 +217,13 @@ public interface ICodeHost
 public sealed record CodeHostPullRequestDraft(string Branch, string? BaseRef, string Title, string Body, IReadOnlyDictionary<string, string> Files,
     string CommitMessage, IReadOnlyList<string>? Labels = null);
 
-/// <summary>GitHub #181: an opened pull request: its number and link, its branch and base, and the head commit when known.</summary>
 /// <summary>GitHub #235: an organisation team as the code host lists it.</summary>
 public sealed record CodeHostTeam(string Slug, string Name, string? ParentSlug);
 
 /// <summary>GitHub #235: a team member; <see cref="Role"/> is "member" or "maintainer".</summary>
 public sealed record CodeHostTeamMember(string Login, string Role);
 
+/// <summary>GitHub #181: an opened pull request: its number and link, its branch and base, and the head commit when known.</summary>
 public sealed record CodeHostOpenedPullRequest(int Number, string? Url, string Branch, string BaseRef, string? HeadSha);
 
 /// <summary>

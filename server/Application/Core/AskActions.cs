@@ -84,6 +84,8 @@ public static class AskActions
         new("fixed", "Fixed", "/fixed", "primary", Description: "Mark the finding fixed; the next round verifies it."),
         new("wontfix", "Won't fix", "/wontfix <reason>", NeedsReason: true, Description: "Say why it will not be fixed; a reviewer decides."),
         new("dispute", "Dispute", "/dispute <reason>", "danger", NeedsReason: true, Description: "Say why the finding is wrong."),
+        // GitHub #236: start an agent on it; the agent pushes to the PR branch and the next round verifies the fix.
+        new("fix", "Send agent to fix", "/fix [note]", Description: "Start an agent on this finding: it pushes the fix to the pull request's branch and the next round verifies it."),
         Explain,
         Help,
     ];

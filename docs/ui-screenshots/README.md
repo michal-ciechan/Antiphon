@@ -58,6 +58,14 @@ here before anyone opens the app.
 
 ![pages-team-home--needs-me-on-phone](./pages-team-home--needs-me-on-phone.png)
 
+## Pages/Team home — My Changes On Phone
+
+![pages-team-home--my-changes-on-phone](./pages-team-home--my-changes-on-phone.png)
+
+## Pages/Team home — Run Change
+
+![pages-team-home--run-change](./pages-team-home--run-change.png)
+
 ## Pages/Workflows — Desktop
 
 ![pages-workflows--desktop](./pages-workflows--desktop.png)

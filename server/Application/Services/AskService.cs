@@ -635,6 +635,19 @@ public sealed class AskService(
                         await reviews.RespondFromAskAsync(findingId, new FindingResponseRequest(ReviewFindingAction.Dispute, Text: reason),
                             ReviewReplyIntent.FalsePositive, askLink, ct);
                         return $"{key} disputed by {viewer} ({reason}); a reviewer decides.";
+                    case "fix":
+                    {
+                        // GitHub #236: Send agent to fix, as the person who pressed it (the same checks as the run page's button).
+                        requireScope?.Invoke(ByoaScopes.AgentsWrite);
+                        var runId = Guid.Parse(data["runId"]!);
+                        var result = await services.GetRequiredService<ChangeService>().SendToFixAsync(runId,
+                            new SendToFixRequest(FindingIds: [findingId], IncludeChecks: false, Note: reason), viewer, automatic: false,
+                            $"Sent from the {key} ask by {viewer}", ct);
+                        if (result.AlreadyRunning)
+                            return result.Message ?? $"An agent is already fixing {key}.";
+                        var how = result.Fix.Mode == ChangeFix.ModeResumed ? "the agent that built the change" : "a new agent on the PR branch";
+                        return $"{viewer} sent {how} to fix {key} (task {result.Fix.AgentTaskId:D}); it pushes to the PR branch and the next round verifies it.";
+                    }
                     default:
                         throw new BadRequestException($"A review finding ask has no action '{action.Id}'.", "ask_command_unknown");
                 }

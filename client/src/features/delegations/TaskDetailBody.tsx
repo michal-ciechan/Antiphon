@@ -50,6 +50,7 @@ import { SelectionComposer, SelectionDelegate } from '../agents/SelectionDelegat
 import { PlacementBadge } from './placement'
 import { TierBadge } from './TaskChip'
 import { BlockedQuestionCard } from './BlockedQuestionCard'
+import { ChangeLinksLine } from '../teamHome/ChangeLinksLine'
 import { CeilingHoldCard } from './CeilingHoldCard'
 import {
   STATUS_COLOR,
@@ -148,6 +149,7 @@ function TaskDetail({ detail, onClose }: { detail: AgentTaskDetailDto; onClose: 
 
   return (
     <Stack gap="md">
+      <ChangeLinksLine taskId={summary.id} />
       <Group gap="xs">
         <TierBadge
           level={summary.modelLevel}

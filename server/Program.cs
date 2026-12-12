@@ -412,6 +412,7 @@ try
     app.MapCardGrillEndpoints();
     app.MapAskEndpoints();
     app.MapTeamHomeEndpoints();
+    app.MapChangeEndpoints();
     app.MapDiagnosisEndpoints();
     app.MapDistillationEndpoints();
     app.MapAgentEndpoints();

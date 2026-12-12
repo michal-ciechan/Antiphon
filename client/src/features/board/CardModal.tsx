@@ -23,6 +23,7 @@ import { stateLabel } from './boardVisuals'
 import { SessionTabs } from './SessionTabs'
 import { CardThreadPanel } from '../thread/CardThreadPanel'
 import { CardOwnerBadge } from '../teamHome/CardOwnerBadge'
+import { ChangeLinksLine } from '../teamHome/ChangeLinksLine'
 import { SuspenseBoundary } from '../../shared/SuspenseBoundary'
 import { loadCardEditModal } from './cardEditModalLoader'
 import './CardModal.css'
@@ -164,6 +165,7 @@ export function CardModal({ boardId, card: summaryCard, columns = [], opened, on
                 <Badge key={label} color="active" variant="light">{label}</Badge>
               ))}
             </Group>
+            <ChangeLinksLine cardId={card.id} />
           </Stack>
           <Group gap="xs" wrap="nowrap" className="card-page__actions">
             {/*

@@ -247,6 +247,7 @@ public partial class AppDbContext : DbContext
         CardGrillModel.Configure(modelBuilder);
         AskModel.Configure(modelBuilder);
         TeamHomeModel.Configure(modelBuilder);
+        ChangeModel.Configure(modelBuilder);
 
         modelBuilder.Entity<SessionQueuedMessage>().HasIndex(m => m.SourceTaskSupervisionNoticeId)
             .IsUnique().HasFilter("\"SourceTaskSupervisionNoticeId\" IS NOT NULL");

@@ -67,6 +67,11 @@ internal sealed class InMemoryReviewStore : IReviewStore
                 && (string.IsNullOrWhiteSpace(eval.Suite) || r.EvalSuite == eval.Suite.Trim())
                 && (string.IsNullOrWhiteSpace(eval.Case) || r.EvalCase == eval.Case.Trim())
                 && (string.IsNullOrWhiteSpace(eval.Variant) || r.EvalVariant == eval.Variant.Trim()));
+        if (!string.IsNullOrWhiteSpace(filter.Author))
+        {
+            var author = filter.Author.Trim().TrimStart('@');
+            runs = runs.Where(r => string.Equals(r.Subject.AuthorLogin, author, StringComparison.OrdinalIgnoreCase));
+        }
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
             var text = filter.Search.Trim();

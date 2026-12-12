@@ -8,18 +8,30 @@ import { useMe } from '../../api/teamHome'
 import { stateLabel } from '../board/boardVisuals'
 import { MobileHomePage } from '../home/MobileHomePage'
 import { formatRelativeAgo } from '../home/tasks/homeTasksModel'
+import { MyChangesPane } from './MyChangesPane'
 import { NeedsMePane } from './NeedsMePane'
 
 const ACTIVE_TASK_STATES = new Set(['Queued', 'Dispatched', 'Working', 'Blocked'])
 
 /**
  * GitHub #235: the team home at `/` (docs/features/017-team-home/design.md). Needs me first, then the signed-in person's
- * own work in flight (cards and agent tasks they own). The files cockpit moved to `/cockpit`, linked here and in the header.
- * On a phone the three bands stay, with Needs me first.
+ * changes (GitHub #236: PRs they authored or their agents built) and own work in flight (cards and agent tasks they own). The
+ * files cockpit moved to `/cockpit`, linked here and in the header. On a phone the three bands stay, with Needs me and My
+ * changes first.
  */
 export function TeamHomePage() {
   const isMobile = useMediaQuery('(max-width: 48em)') ?? false
-  if (isMobile) return <MobileHomePage needsMe={<NeedsMePane />} />
+  if (isMobile)
+    return (
+      <MobileHomePage
+        needsMe={
+          <Stack gap="md">
+            <NeedsMePane />
+            <MyChangesPane />
+          </Stack>
+        }
+      />
+    )
   return <TeamHomeDesktop />
 }
 
@@ -51,7 +63,10 @@ function TeamHomeDesktop() {
           <NeedsMePane />
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 5 }}>
-          <MyWorkPane login={me.data?.login ?? null} />
+          <Stack gap="md">
+            <MyChangesPane />
+            <MyWorkPane login={me.data?.login ?? null} />
+          </Stack>
         </Grid.Col>
       </Grid>
     </Stack>

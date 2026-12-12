@@ -17,6 +17,7 @@ import { RequestRoundModal } from './run/RequestRoundModal'
 import { RunTriggerDetails } from './triggers/RunTriggerDetails'
 import { RunHeader } from './run/RunHeader'
 import { RunActivity } from './components/RunActivity'
+import { RunChangePanel } from '../teamHome/RunChangePanel'
 import { ConfigTab } from './run/ConfigTab'
 import { DeckTab } from './deck/DeckTab'
 import { TimelineTab } from './run/TimelineTab'
@@ -140,6 +141,7 @@ export function ReviewRunPage() {
       <RunHeader run={r} now={now} onRefresh={requestRefresh} refreshing={refresh.isPending} onRequestRound={() => setRoundOpen(true)} onCloseRun={() => setCloseOpen(true)} />
       <RunTriggerDetails run={r} />
       <RunActivity run={r} now={now} />
+      <RunChangePanel runId={r.id} now={now} />
       <RequestRoundModal runId={r.id} opened={roundOpen} onClose={() => setRoundOpen(false)} />
       <CloseRunModal runId={r.id} opened={closeOpen} onClose={() => setCloseOpen(false)} />
       {gate && tab !== 'findings' && (

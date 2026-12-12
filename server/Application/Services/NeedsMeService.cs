@@ -11,8 +11,9 @@ namespace Antiphon.Server.Application.Services;
 /// GitHub #235: one list of what needs a person (docs/features/017-team-home/design.md, "Needs me"). It reads the places that
 /// already wait on a human and keeps the ones addressed to the person or their teams:
 /// review gates (the queue: assigned, or unassigned from my teams), asks (recipient), NeedsDecision cards and agent tasks
-/// blocked on a question (owner; unowned ones go to operators). Operators also get Attention's items as a Fleet group.
-/// Each item names its primary inline action as an existing endpoint.
+/// blocked on a question (owner; unowned ones go to operators), and (GitHub #236) my own changes waiting for fixes, with "Send
+/// agent to fix". Operators also get Attention's items as a Fleet group. Each item names its primary inline action as an existing
+/// endpoint.
 /// </summary>
 public sealed class NeedsMeService(
     ReviewService reviews,
@@ -20,6 +21,7 @@ public sealed class NeedsMeService(
     AttentionService attention,
     CardService cards,
     ITeamHomeStore store,
+    IChangeStore changes,
     PersonDirectory directory,
     ReviewViewer viewer,
     TimeProvider time)
@@ -123,8 +125,45 @@ public sealed class NeedsMeService(
             items.Add(row.Kind == AttentionKind.CardNeedsDecision ? DecisionItem(row, owner, audience) : QuestionItem(row, owner, audience));
         }
 
+        // 5. GitHub #236: my changes waiting for fixes (open findings), unless an agent is already fixing them.
+        await AddMyChangesAsync(items, me, ct);
+
         var fleet = isOperator ? feed.Items.Where(i => !PersonalKinds.Contains(i.Kind)).ToList() : [];
         return (items.OrderBy(i => SlaRank(i.SlaState)).ThenBy(i => i.Since).ToList(), fleet);
+    }
+
+    private async Task AddMyChangesAsync(List<NeedsMeItemDto> items, string me, CancellationToken ct)
+    {
+        var authored = (await reviews.ListRunsAsync([ReviewRunStatus.AwaitingFixes], null, null, null, null, activeOnly: true, ct, author: me)).Items;
+        // PRs my agents built (linked to my tasks or cards), whoever opened them.
+        var linkRuns = await changes.LatestRunsAsync(await changes.LinksAsync(me, null, null, 100, ct), ct);
+        var authoredIds = authored.Select(r => r.Id).ToHashSet();
+        var built = await reviews.RunSummariesAsync(linkRuns.Select(r => r.RunId).Where(id => !authoredIds.Contains(id)).ToList(), ct);
+        var waiting = authored.Concat(built.Where(r => r.Status == ReviewRunStatus.AwaitingFixes))
+            .Where(r => r.OpenFindings > 0 && r.Subject.PrNumber is not null).ToList();
+        if (waiting.Count == 0)
+            return;
+        var latest = await changes.LatestFixesAsync(waiting.Select(r => r.Id).ToList(), ct);
+        var fixing = await changes.TasksAsync(latest.Values.Select(f => f.AgentTaskId).OfType<Guid>().ToList(), ct);
+        foreach (var run in waiting)
+        {
+            if (latest.TryGetValue(run.Id, out var fix) && fix.AgentTaskId is Guid taskId && fixing.TryGetValue(taskId, out var task)
+                && task.Status is AgentTaskStatus.Queued or AgentTaskStatus.Dispatched or AgentTaskStatus.Working or AgentTaskStatus.Blocked)
+                continue;
+            items.Add(ChangeItem(run, me));
+        }
+    }
+
+    private static NeedsMeItemDto ChangeItem(ReviewRunSummaryDto run, string me)
+    {
+        var subject = run.Subject;
+        var link = $"/reviews/{run.Id:D}";
+        var fix = new NeedsMeActionDto("send-to-fix", "Send agent to fix", "POST", $"/api/review-runs/{run.Id:D}/fix",
+            Body: new Dictionary<string, object?>());
+        var blockers = run.OpenBlockers > 0 ? $", {run.OpenBlockers} blocker(s)" : "";
+        return new NeedsMeItemDto($"change:{run.Id:D}", "MyChange", NeedsMeKind.Code, subject.Title,
+            $"{run.OpenFindings} open finding(s){blockers} on your change, round {run.Round}", link, run.UpdatedAt, null,
+            $"{subject.Repo}#{subject.PrNumber}", null, me, "me", fix, [fix, new NeedsMeActionDto("open", "Open run", null, link)]);
     }
 
     /// <summary>Instance-wide viewers (no repository list: proxy header, allow-listed or unchecked sign-in, the admin).</summary>

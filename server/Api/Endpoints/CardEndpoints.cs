@@ -333,10 +333,14 @@ public static class CardEndpoints
             CardService cardService,
             CardReviewService service,
             AgentTaskService tasks,
+            ChangeService changes,
             CancellationToken cancellationToken) =>
         {
             var cardId = await ResolveAsync(http, id, cardService, tasks, cancellationToken);
-            return Results.Ok(await service.OpenPullRequestAsync(cardId, cancellationToken));
+            var pr = await service.OpenPullRequestAsync(cardId, cancellationToken);
+            // GitHub #236: link the PR to the card's agent work, so its review run and My changes show who built it.
+            await changes.RecordOpenedAsync($"{pr.Owner}/{pr.Repo}", pr.PrNumber, pr.Branch, pr.PrUrl, pr.CardId, cancellationToken);
+            return Results.Ok(pr);
         });
 
         // On-demand re-judge (CARD-0352 S4). 202 queues a forced card request; 409 when the

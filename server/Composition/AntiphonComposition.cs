@@ -1004,6 +1004,10 @@ internal static class AntiphonComposition
         builder.Services.AddHttpClient<Antiphon.Server.Infrastructure.Notifications.WebPushSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
         builder.Services.AddSingleton<Antiphon.Server.Infrastructure.Notifications.NeedsMePushHostedService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<Antiphon.Server.Infrastructure.Notifications.NeedsMePushHostedService>());
+        // GitHub #236: changes in flight: PR-to-agent links, My changes, Send agent to fix and its repo rule.
+        builder.Services.AddScoped<IChangeStore, ChangeStore>();
+        builder.Services.AddScoped<ChangeService>();
+        builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Orchestration.ChangeAutoFixHostedService>();
         // GitHub #183: asks (actionable updates): the store, the one producer port, the subject agents and the sweep.
         builder.Services.Configure<AskSettings>(builder.Configuration.GetSection(AskSettings.Section));
         builder.Services.AddScoped<IAskStore, AskStore>();

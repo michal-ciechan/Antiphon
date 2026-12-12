@@ -101,4 +101,27 @@ public sealed class ReviewPollingRepo
 
     [JsonIgnore]
     public IReadOnlyList<string> EffectiveSkipLabels => SkipLabels is { Count: > 0 } labels ? labels : [DefaultSkipLabel];
+
+    /// <summary>GitHub #236: start "Send agent to fix" automatically on this repo's PRs (off unless configured).</summary>
+    public ReviewAutoFixSettings AutoFix { get; set; } = new();
+}
+
+/// <summary>
+/// GitHub #236: the repo rule that starts "Send agent to fix" without a person (later the named flow's <c>fix.auto</c>, phase 3).
+/// A new finding at one of <see cref="Severities"/>, or a failed check named in <see cref="CheckNames"/>, on a run that is waiting
+/// for the author starts one fix per round (findings) or per head commit (checks); the change records the rule as the reason.
+/// </summary>
+public sealed class ReviewAutoFixSettings
+{
+    /// <summary>Finding severities that start a fix (<c>Blocker</c>, <c>Major</c>, ...). Empty: findings never start one.</summary>
+    public List<string> Severities { get; set; } = [];
+
+    /// <summary>Check run names (exact, case-insensitive; <c>*</c> for any) whose failure starts a fix. Empty: checks never start one.</summary>
+    public List<string> CheckNames { get; set; } = [];
+
+    /// <summary>Only changes built by an Antiphon agent (a linked task or card); true by default, so a person's PR is never pushed to unasked.</summary>
+    public bool AgentChangesOnly { get; set; } = true;
+
+    [JsonIgnore]
+    public bool Enabled => Severities.Any(s => !string.IsNullOrWhiteSpace(s)) || CheckNames.Any(c => !string.IsNullOrWhiteSpace(c));
 }

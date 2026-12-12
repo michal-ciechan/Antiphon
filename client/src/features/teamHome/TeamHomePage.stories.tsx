@@ -5,6 +5,9 @@ import { agentTaskKeys, type AgentTaskListEnvelopeDto, type AgentTaskSummaryDto 
 import { boardKeys, type CardDto, type CardListDto } from '../../api/boards'
 import { teamHomeKeys, type MeDto, type NeedsMeDto, type NeedsMeItemDto } from '../../api/teamHome'
 import type { AttentionItemDto } from '../../api/attention'
+import { changeKeys, type MyChangesDto, type RunChangeDto } from '../../api/changes'
+import { MyChangesPane } from './MyChangesPane'
+import { RunChangePanel } from './RunChangePanel'
 import { NeedsMePane } from './NeedsMePane'
 import { TeamHomePage, myWorkSince } from './TeamHomePage'
 
@@ -79,6 +82,42 @@ const TASKS = {
   excluded: {},
 } as unknown as AgentTaskListEnvelopeDto
 
+/** GitHub #236: two of alice's changes: one her agent built, waiting on her with a blocker and a failed check; one an agent is fixing. */
+const BUILT_BY = {
+  taskId: 't1', taskTitle: 'Split LedgerWriter into append and settle', taskStatus: 'Succeeded' as const, cardId: null, cardIdentifier: 'CARD-2420',
+  cardTitle: 'Ledger writer split', boardId: 'b1', ownerLogin: 'alice', source: 'opened',
+}
+const FIX = {
+  id: 'f1', runId: 'r4', round: 2, headSha: 'a1b2c3', findingIds: ['x', 'y'], failedChecks: [], startedBy: 'auto-fix', automatic: true,
+  reason: 'Repo rule Review:Polling:Repos[lumen/payments-api].AutoFix: 2 new Blocker finding(s) in round 2', agentTaskId: 't9',
+  agentTaskTitle: 'Fix review findings on lumen/payments-api#415', agentTaskStatus: 'Working' as const, mode: 'resumed', createdAt: ago(6),
+}
+const CHANGES: MyChangesDto = {
+  login: 'alice',
+  generatedAt: ago(0),
+  items: [
+    {
+      repo: 'lumen/payments-api', prNumber: 412, title: 'Split the ledger writer', url: null, runId: 'r1', stage: 'AwaitingFixes', status: 'AwaitingFixes',
+      waitingOn: 'me', waitingOnDetail: '3 open finding(s)', openFindings: 3, openBlockers: 1, failedChecks: ['build'], pendingChecks: 0, authored: false,
+      builtBy: BUILT_BY, latestFix: null, canFix: true, updatedAt: ago(25),
+    },
+    {
+      repo: 'lumen/payments-api', prNumber: 415, title: 'Settlement retries', url: null, runId: 'r4', stage: 'AwaitingFixes', status: 'AwaitingFixes',
+      waitingOn: 'agent', waitingOnDetail: 'Fixing: Fix review findings on lumen/payments-api#415 (Working)', openFindings: 2, openBlockers: 2,
+      failedChecks: [], pendingChecks: 1, authored: true, builtBy: null, latestFix: FIX, canFix: false, updatedAt: ago(6),
+    },
+    {
+      repo: 'lumen/web-console', prNumber: 88, title: 'New payout table', url: null, runId: 'r2', stage: 'HumanGate', status: 'AtGate',
+      waitingOn: 'reviewer', waitingOnDetail: 'Review gate: @bruno', openFindings: 0, openBlockers: 0, failedChecks: [], pendingChecks: 0, authored: true,
+      builtBy: null, latestFix: null, canFix: false, updatedAt: ago(70),
+    },
+  ],
+}
+const RUN_CHANGE: RunChangeDto = {
+  runId: 'r4', repo: 'lumen/payments-api', prNumber: 415, headRef: 'antiphon/t3', builtBy: { ...BUILT_BY, taskId: 't3', taskTitle: 'Settlement retries', cardIdentifier: null },
+  fixes: [FIX], openFindings: 2, canFix: false, cannotFixReason: 'A fix is already running (Fix review findings on lumen/payments-api#415).',
+}
+
 function seeded(): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity, refetchInterval: false } } })
   client.setQueryData(teamHomeKeys.me, ME)
@@ -86,6 +125,8 @@ function seeded(): QueryClient {
   client.setQueryData(teamHomeKeys.push, { enabled: true, publicKey: 'BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' })
   client.setQueryData(boardKeys.cardsFor({ updatedSince: myWorkSince(NOW) }), CARDS)
   client.setQueryData(agentTaskKeys.list(false, { since: 'default' }), TASKS)
+  client.setQueryData(changeKeys.mine, CHANGES)
+  client.setQueryData(changeKeys.run('r4'), RUN_CHANGE)
   return client
 }
 
@@ -107,11 +148,22 @@ export default meta
 
 type Story = StoryObj<typeof TeamHomePage>
 
-/** Desktop: Needs me (with the Fleet group, as an operator) beside My work in flight. */
+/** Desktop: Needs me (with the Fleet group, as an operator) beside My changes and My work in flight. */
 export const Desktop: Story = {}
 
 /** Phone: the Needs me band on its own (the page puts it first, above In motion). */
 export const NeedsMeOnPhone: Story = {
   globals: { viewport: { value: 'iphone12' } },
   render: () => <NeedsMePane />,
+}
+
+/** GitHub #236, phone: My changes, with who each change waits on and Send agent to fix. */
+export const MyChangesOnPhone: Story = {
+  globals: { viewport: { value: 'iphone12' } },
+  render: () => <MyChangesPane now={NOW} />,
+}
+
+/** GitHub #236: on a review run, who built the change and the fixes sent (here one the repo rule started, still running). */
+export const RunChange: Story = {
+  render: () => <RunChangePanel runId="r4" now={NOW} />,
 }

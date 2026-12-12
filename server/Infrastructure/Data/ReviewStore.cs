@@ -91,6 +91,11 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
             var repo = filter.Repo;
             query = query.Where(r => r.Subject.Repo == repo);
         }
+        if (!string.IsNullOrWhiteSpace(filter.Author))
+        {
+            var author = filter.Author.Trim().TrimStart('@').Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+            query = query.Where(r => EF.Functions.ILike(r.Subject.AuthorLogin, author, "\\"));
+        }
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
             var q = filter.Search;

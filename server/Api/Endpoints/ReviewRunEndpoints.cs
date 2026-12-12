@@ -258,13 +258,14 @@ public static class ReviewRunEndpoints
 
         // GitHub #116: `status` is one status or a list (comma-separated or repeated); `active=true` leaves finished runs out.
         // GitHub #165: `eval`, `suite`, `case` and `variant` keep the list to eval case runs with those labels.
+        // GitHub #236: `author` keeps PRs by that login; `author=me` is the viewer.
         runs.MapGet("/", async (string[]? status, string? repo, string? stage, string? q, string? gate, string? active,
                 [Microsoft.AspNetCore.Mvc.FromQuery(Name = "eval")] string? evalId, string? suite,
-                [Microsoft.AspNetCore.Mvc.FromQuery(Name = "case")] string? evalCase, string? variant, ReviewService service,
+                [Microsoft.AspNetCore.Mvc.FromQuery(Name = "case")] string? evalCase, string? variant, string? author, ReviewService service,
                 CancellationToken ct) =>
             Results.Ok(await service.ListRunsAsync(ParseStatuses(status), repo, ParseEnum<ReviewStage>("stage", stage), q,
                 ParseEnum<ReviewGateKind>("gate", gate), ParseBool("active", active), ct,
-                new ReviewRunEvalFilter(evalId, suite, evalCase, variant) is { Any: true } eval ? eval : null)))
+                new ReviewRunEvalFilter(evalId, suite, evalCase, variant) is { Any: true } eval ? eval : null, author)))
             .AllowRepositoryReview();
 
         runs.MapGet("/kpis", async (ReviewService service, CancellationToken ct) => Results.Ok(await service.GetKpisAsync(ct)))
