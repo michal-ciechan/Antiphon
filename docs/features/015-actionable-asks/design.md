@@ -293,6 +293,7 @@ Every item of "Changes to make" is built. Where the phase sections below describ
    - The reminder is a thread line of kind `reminder`, and the chat router posts it in each copy's thread.
    - Widening adds the gate's code owners and owner-team members (from `Review:Viewers`; kept on the ask as `widenTo` when it opens)
      and `WidenTo`. It never adds the PR author. Their linked chats then get the ask.
+     The gate ask records reverse login matches in `loginIdentities`, while recipients and `widenTo` use the existing logins.
    - Nothing acts on its own. `Escalation` is what happens at expiry: `expire`, or `default:<action>` for agent questions only (opt
      in). The phase 1 values `remind`, `widen` and `none` read as `expire`. A `/defer` still comes back with a reminder.
 5. **Slack for an external instance (Q8).**

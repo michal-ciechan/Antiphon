@@ -30,10 +30,14 @@ public sealed class AskService(
     IOptions<AskSettings> settings,
     IOptions<ReviewSettings> reviewSettings,
     TimeProvider time,
-    ILogger<AskService> logger) : IAskService
+    ILogger<AskService> logger,
+    ReviewIdentityMapper? identities = null) : IAskService
 {
     /// <summary>The subject kind of a review gate's ask; its subject id is the gate id ("D" form). GitHub #226 reads it back.</summary>
     public const string GateSubjectKind = "review-gate";
+    internal const string GateIdentityKey = "loginIdentities";
+    internal const string GateIdentityParagraph =
+        "\n\nGitHub logins and the identities that map to them (this does not add a recipient):\n";
 
     public const string System = "antiphon";
     public const int MaxText = 20_000;
@@ -335,16 +339,61 @@ public sealed class AskService(
         }
 
         body.Append("\n[Open the review in Antiphon](").Append(link).Append(')');
+        var data = new Dictionary<string, string?>
+        {
+            ["runId"] = gate.RunId.ToString("D"), ["gateId"] = gate.GateId.ToString("D"), ["gateKind"] = gate.Kind.ToString(),
+            ["repo"] = gate.Repo, ["pr"] = gate.PrNumber?.ToString(), ["author"] = gate.AuthorLogin,
+            ["widenTo"] = widenTo.Count == 0 ? null : string.Join(",", widenTo),
+        };
+        RecordGateIdentities(gate, body, data);
         return new OpenAskRequest(
             AskKinds.ReviewGate, GateSubjectKind, gate.GateId.ToString("D"), link,
             $"{pr}: {kind} - {gate.Title}", body.ToString(), AskActions.ReviewGate(gate.Kind), recipients,
-            $"review-gate:{gate.GateId:D}", System, AllowsPrompt: true,
-            new Dictionary<string, string?>
-            {
-                ["runId"] = gate.RunId.ToString("D"), ["gateId"] = gate.GateId.ToString("D"), ["gateKind"] = gate.Kind.ToString(),
-                ["repo"] = gate.Repo, ["pr"] = gate.PrNumber?.ToString(), ["author"] = gate.AuthorLogin,
-                ["widenTo"] = widenTo.Count == 0 ? null : string.Join(",", widenTo),
-            });
+            $"review-gate:{gate.GateId:D}", System, AllowsPrompt: true, Data: data);
+    }
+
+    private void RecordGateIdentities(AskGateCandidate gate, StringBuilder body, Dictionary<string, string?> data)
+    {
+        if (identities is null)
+            return;
+
+        var logins = new[] { gate.AssigneeLogin }.Concat(gate.OwnerUsers)
+            .Where(login => !string.IsNullOrWhiteSpace(login))
+            .Select(login => login!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        var entries = new List<string>();
+        foreach (var login in logins)
+        {
+            var matches = identities.Lookup(login).Identities;
+            if (matches.Count == 0)
+                continue;
+
+            body.Append(entries.Count == 0 ? GateIdentityParagraph : "\n");
+            body.Append(IdentityText(login)).Append(": ")
+                .AppendJoin(", ", matches.Select(match => $"{IdentityText(match.Identity)} ({match.Source})"));
+            entries.Add($"{login}={string.Join(",", matches.Select(match => $"{match.Identity}:{match.Source}"))}");
+        }
+        if (entries.Count > 0)
+            data[GateIdentityKey] = string.Join(";", entries);
+    }
+
+    private static string IdentityText(string value)
+    {
+        if (value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-') &&
+            !value.StartsWith("www.", StringComparison.OrdinalIgnoreCase))
+            return value;
+
+        // Slack and Telegram preserve inline code. Spell out delimiters and controls so the value stays on one line.
+        var text = new StringBuilder(value.Length + 2).Append('`');
+        foreach (var c in value)
+        {
+            if (c == '`' || char.IsControl(c) || char.GetUnicodeCategory(c) is
+                UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
+                text.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
+            else
+                text.Append(c);
+        }
+        return text.Append('`').ToString();
     }
 
     private string RunLink(Guid runId)

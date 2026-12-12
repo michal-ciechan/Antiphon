@@ -651,7 +651,7 @@ public sealed class AskChatService(
     {
         var all = AskService.Actions(ask);
         var text = new StringBuilder();
-        text.Append("**").Append(ask.Title).Append("**\n\n").Append(Cap(ask.Body, 2500)).Append("\n\n");
+        text.Append("**").Append(ask.Title).Append("**\n\n").Append(ChatBody(ask)).Append("\n\n");
         IReadOnlyList<ReplyAction> buttons = [];
         switch (ask.State)
         {
@@ -685,6 +685,23 @@ public sealed class AskChatService(
         }
 
         return (Cap(text.ToString(), MaxChatText), buttons);
+    }
+
+    private static string ChatBody(Ask ask)
+    {
+        const int maxBody = 2500;
+        var body = ask.Body ?? "";
+        if (body.Length <= maxBody)
+            return body;
+        if (ask.Kind != AskKinds.ReviewGate || !AskService.Data(ask).ContainsKey(AskService.GateIdentityKey))
+            return body[..maxBody];
+
+        // Clip at a complete annotation line so a partial Markdown code span cannot expose its input to the formatter.
+        var start = body.LastIndexOf(AskService.GateIdentityParagraph, StringComparison.Ordinal);
+        if (start < 0 || start >= maxBody)
+            return body[..maxBody];
+        var end = body.LastIndexOf('\n', maxBody);
+        return body[..(end >= start + AskService.GateIdentityParagraph.Length ? end : start)];
     }
 
     // ---- helpers ----

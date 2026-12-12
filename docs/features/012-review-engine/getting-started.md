@@ -1635,7 +1635,16 @@ that request only. After a failure the resolver is not asked again for 30 second
 does not slow every request. `GET /api/review-me` shows the `identity`, the mapped
 `login` and its `loginSource` (`user`, `override`, `resolver`, `rule`, `identity`, `code-host sign-in` when
 GitHub sign-in already gives the login, or `byoa key` when a BYOA key supplies it), so a mismatch is visible.
-Not built yet: the reverse mapping, a C# script rule, and an admin view of the identities seen.
+
+Looking up a GitHub login returns every matching identity in source order: `user`, `override`, `rule`,
+then `identity` when the login can also map to itself. Saved logins and overrides can be reversed.
+A rule that only adds a prefix or suffix can also be reversed. Lowercase, replacements, and regex
+rules yield an `unknown` rule result. The resolver only answers forward queries, so lookup skips it.
+Lookup reads the catalog snapshot. A save is visible on the next lookup, and a failed reload keeps
+the previous match. A review-gate ask records the matches and still addresses the GitHub logins.
+The recorded identities grant no recipient status, decision, or permission.
+
+A C# script rule and an admin view of the identities seen are planned for later slices.
 
 **Behind an authenticating proxy (GitHub #96).** A gateway that signs people in, for example Envoy
 doing OIDC against Keycloak, can name the viewer in a header:
