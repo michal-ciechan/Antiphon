@@ -500,4 +500,49 @@ public class ReviewLayerReMergeTests
             return Task.CompletedTask;
         }
     }
+
+    [Test]
+    public async Task C2338_Restart_polls_the_original_pair_and_merges_the_evaluated_head()
+    {
+        var ct = CancellationToken.None;
+        var head = new string('9', 40);
+        var settings = Settings(layers =>
+        {
+            layers.MergeDelivery = ReviewLayerSettings.DeliverPullRequest;
+            layers.MergeEvidence = true;
+        });
+        var host = Host(OrgReviewer.Replace("- Missing XML docs.", "- Missing XML docs or comments.", StringComparison.Ordinal));
+        var agent = new FakeMergeAgent(new ReviewLayerMergeProposal(new Dictionary<string, string>
+        {
+            ["prompts/append.patch.md"] = TeamPatch.Replace("- Generated client code.", "- Generated client code (also its comments).", StringComparison.Ordinal),
+        }, 0.95, [], "ok"));
+        var evidence = new FakeEvidence();
+        var pins = new MemoryPinStore();
+
+        await using (var before = Services(host, agent, pins, evidence: evidence))
+        {
+            var watcher = Watcher(before, settings);
+            await watcher.CheckAsync(ct);
+            var draft = await watcher.ReMergeAsync(Name, ct);
+            draft.Evidence.ShouldNotBeNull().State.ShouldBe(ReviewLayerMergeEvidenceDto.Running);
+            evidence.Started.ShouldHaveSingleItem().Sha.ShouldBe(head);
+            host.Opened(9001).Merges.ShouldBeEmpty();
+            pins.Events.ShouldBeEmpty();
+        }
+
+        evidence.Result = new ReviewLayerEvidenceResult(0, ReviewLayerCandidateEvals.NoRegression, [], "No regression.", "### Eval evidence\ntable");
+        await using var after = Services(host, agent, pins, evidence: evidence);
+        var recovered = Watcher(after, settings);
+        await recovered.CheckAsync(ct);
+        await recovered.AdvanceEvidenceAsync(ct);
+
+        evidence.Read.ShouldBe([("pin00001", "cand0001")], "the first post-restart score read uses both original eval IDs");
+        await recovered.AdvanceEvidenceAsync(ct);
+        evidence.Started.ShouldHaveSingleItem();
+        host.OpenedPullRequests.ShouldHaveSingleItem();
+        host.Opened(9001).ConversationReplies.ShouldHaveSingleItem().ShouldContain("### Eval evidence\ntable");
+        host.Opened(9001).Merges.ShouldHaveSingleItem().HeadSha.ShouldBe(head);
+        var accepted = pins.Events.ShouldHaveSingleItem();
+        (accepted.SourceName, accepted.Action, accepted.FromSha, accepted.ToSha).ShouldBe((Name, ReviewSourcePins.Accepted, OrgPin, OrgTip));
+    }
 }
