@@ -120,6 +120,7 @@ describe('GH116 show finished runs', () => {
     const day = 24 * 60 * 60_000
     expect(isFinishedRun({ status: 'Merged', updatedAt: new Date(now).toISOString() }, now)).toBe(true)
     expect(isFinishedRun({ status: 'Closed', updatedAt: new Date(now).toISOString() }, now)).toBe(true)
+    expect(isFinishedRun({ status: 'SkippedBudget', updatedAt: new Date(now).toISOString() }, now)).toBe(true)
     expect(isFinishedRun({ status: 'Failed', updatedAt: new Date(now - 6 * day).toISOString() }, now)).toBe(false)
     expect(isFinishedRun({ status: 'Failed', updatedAt: new Date(now - 8 * day).toISOString() }, now)).toBe(true)
     expect(isFinishedRun({ status: 'AwaitingMerge', updatedAt: new Date(now - 90 * day).toISOString() }, now)).toBe(false)

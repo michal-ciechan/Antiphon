@@ -8,13 +8,13 @@ import { RunActivity } from '../components/RunActivity'
 import { fmtAgo, prRef, runCostSplit } from '../reviewFormat'
 import { displayedRunStatus, RUN_STATUS_META } from '../reviewMeta'
 import { AuthorLine, OpenFindingsCell } from './RunsTable'
-import { BOARD_COLUMNS } from './runFilters'
+import { BOARD_COLUMNS, FINISHED_STATUSES } from './runFilters'
 
 function BoardCard({ run, now }: { run: ReviewRunSummaryDto; now: number }) {
   const navigate = useNavigate()
   return (
     <UnstyledButton onClick={() => navigate(`/reviews/${run.id}`)} aria-label={`Open ${prRef(run.subject)}`}>
-      <Paper withBorder radius="sm" p={8} style={{ opacity: run.status === 'Merged' || run.status === 'Closed' ? 0.6 : 1 }}>
+      <Paper withBorder radius="sm" p={8} style={{ opacity: FINISHED_STATUSES.includes(run.status) ? 0.6 : 1 }}>
         <Group justify="space-between" gap={4} wrap="nowrap">
           <Text size="xs" ff="monospace" c="dimmed">
             {prRef(run.subject)}

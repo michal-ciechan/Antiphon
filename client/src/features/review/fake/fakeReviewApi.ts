@@ -491,7 +491,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
   function progress(runId: string, iteration: number, index: number) {
     schedule(() => {
       const run = runs.get(runId)
-      if (!run || run.status === 'Closed' || currentIteration(run) !== iteration) return
+      if (!run || run.status === 'Closed' || run.status === 'SkippedBudget' || currentIteration(run) !== iteration) return
       const step = PROGRESS[index]
       const live = run.nodes.find((n) => n.iteration === iteration && n.nodeId === step.node)
       if (live) complete(live, STEP_SUMMARY[step.node] ?? '')
@@ -825,7 +825,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
     requestRound: (runId, request: ReviewRoundRequest) =>
       respond(() => {
         const run = requireRun(runId)
-        if (run.status === 'Closed' || run.status === 'Merged') throw problem(409, `Review run ${runId} is ${run.status}; it takes no more rounds.`)
+        if (run.status === 'Closed' || run.status === 'Merged' || run.status === 'SkippedBudget') throw problem(409, `Review run ${runId} is ${run.status}; it takes no more rounds.`)
         if (run.status === 'AtGate' || gateNodeOf(run))
           throw problem(409, `Review run ${runId} is waiting at its gate. Ask for another round with a steer prompt from the gate instead.`)
         if (run.status === 'Queued' || run.status === 'Running')
@@ -856,6 +856,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         const run = requireRun(runId)
         if (run.status === 'Closed') return viewRun(run)
         if (run.status === 'Merged') throw problem(409, `Review run ${runId} is Merged; a merged run stays merged.`, undefined, 'review_run_finished')
+        if (run.status === 'SkippedBudget') throw problem(409, `Review run ${runId} is SkippedBudget; a spend-skipped run stays skipped.`, undefined, 'review_run_finished')
         const at = isoNow()
         for (const gate of run.gates.filter((g) => g.status !== 'Done')) {
           gate.status = 'Done'
@@ -1196,7 +1197,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         if (scope === 'NextRound') {
           if (!runId) throw problem(422, 'A next-round workflow names the run it is for.', { runId: ['Name the run.'] })
           nextRoundRun = requireRun(runId)
-          if (nextRoundRun.status === 'Closed' || nextRoundRun.status === 'Merged')
+          if (nextRoundRun.status === 'Closed' || nextRoundRun.status === 'Merged' || nextRoundRun.status === 'SkippedBudget')
             throw problem(409, 'The run has finished; it has no next round.', undefined, 'review_run_finished')
         }
         const key = nextRoundRun ? nextRoundRun.subject.repositoryKey ?? null : repositoryKey?.trim() || null

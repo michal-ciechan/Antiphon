@@ -9,6 +9,7 @@ import { RoundPips } from '../components/RoundPips'
 import { RunActivity } from '../components/RunActivity'
 import { BOT_ROUND_LIMIT, displayedRunStatus, WAITING_ON_META } from '../reviewMeta'
 import { fmtAgo, prRef, runCostSplit } from '../reviewFormat'
+import { FINISHED_STATUSES } from './runFilters'
 
 export function OpenFindingsCell({ run }: { run: ReviewRunSummaryDto }) {
   if (run.openFindings === 0)
@@ -101,7 +102,7 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
               <Table.Tr
                 key={r.id}
                 onClick={() => navigate(`/reviews/${r.id}`)}
-                style={{ cursor: 'pointer', opacity: r.status === 'Merged' || r.status === 'Closed' ? 0.6 : 1 }}
+                style={{ cursor: 'pointer', opacity: FINISHED_STATUSES.includes(r.status) ? 0.6 : 1 }}
               >
                 <Table.Td maw={460}>
                   <Group gap={6} wrap="nowrap">

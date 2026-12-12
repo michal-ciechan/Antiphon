@@ -196,7 +196,7 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     }
 
     /// <summary>
-    /// Saves the walk's changes unless the run was closed or merged under it (GH-56 D-6). The status is
+    /// Saves the walk's changes unless the run was closed, merged, or spend-skipped under it (GH-56 D-6). The status is
     /// re-read under the run's write lock, so a close that committed first is never overwritten: the
     /// walk's changes are discarded and false is returned. A close after this commit waits on the lock.
     /// </summary>
@@ -205,7 +205,7 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
         await using var transaction = await Work.BeginAsync(ct);
         await Store.LockRunWriteAsync(Run.Id, ct);
         var status = await Store.RunStatusAsync(Run, ct);
-        if (status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+        if (ReviewRunActivityRule.IsTerminal(status))
         {
             Work.Discard();
             return false;

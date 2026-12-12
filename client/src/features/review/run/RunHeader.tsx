@@ -11,6 +11,7 @@ import { ModelBadges, RunStatusBadge, StageText } from '../components/ReviewBadg
 import { RoundPips } from '../components/RoundPips'
 import { fmtAgo, runCostSplit, shortSha } from '../reviewFormat'
 import { displayedRunStatus, WAITING_ON_META } from '../reviewMeta'
+import { FINISHED_STATUSES } from '../runs/runFilters'
 import { useReconcileReviewRun } from '../useReview'
 
 /** GitHub #66: reply on and resolve the PR's review threads against the current head; works on a merged or closed run too. */
@@ -139,7 +140,7 @@ export function ReviewerActivity({ run }: { run: ReviewRunDetailDto }) {
 /**
  * Subject, status, round, blast radius, owners and cost; Refresh asks the code host for new events,
  * "Request review round" (when given) opens the round modal, and "Close run" (when given) the close
- * confirmation; both hide on a Closed or Merged run.
+ * confirmation; both hide on a Closed, Merged, or spend-skipped run.
  */
 export function RunHeader({
   run,
@@ -287,12 +288,12 @@ export function RunHeader({
             {run.subject.prNumber !== null && !run.dryRun && <ReconcileButton runId={run.id} />}
             {canPublishDryRun(run) && <PublishDryRunButton run={run} />}
             {canPromoteDryRun(run) && <PromoteDryRunButton run={run} />}
-            {onRequestRound && run.status !== 'Closed' && run.status !== 'Merged' && (
+            {onRequestRound && !FINISHED_STATUSES.includes(run.status) && (
               <Button size="xs" variant="default" leftSection={<TbMessagePlus size={14} />} onClick={onRequestRound} data-testid="review-run-request-round">
                 Request review round
               </Button>
             )}
-            {onCloseRun && run.status !== 'Closed' && run.status !== 'Merged' && (
+            {onCloseRun && !FINISHED_STATUSES.includes(run.status) && (
               <Button size="xs" variant="default" color="danger" leftSection={<TbX size={14} />} onClick={onCloseRun} data-testid="review-run-close">
                 Close run
               </Button>
