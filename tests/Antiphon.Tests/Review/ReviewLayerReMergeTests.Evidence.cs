@@ -93,6 +93,38 @@ public partial class ReviewLayerReMergeTests
     }
 
     [Test]
+    [Arguments(true, true)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    public async Task C2338_Empty_comparison_side_holds_automatic_merge(bool baselineEmpty, bool candidateEmpty)
+    {
+        var fixture = new EvidenceFixture();
+        (await fixture.StartAsync()).Evidence.ShouldNotBeNull().HoldsMerge.ShouldBeTrue();
+        fixture.Row.OriginalGate.ShouldBe(ReviewLayerReMerge.AutoApproved);
+
+        var scoredCase = new ReviewEvalCaseScore("lease", Guid.NewGuid(), "scored",
+            [new("must find src/Lease.cs", true, "found")], 1, 0, 0);
+        var baseline = ReviewEvals.Summarise(fixture.Row.BaselineEvalId!, fixture.Row.Suite, baselineEmpty ? [] : [scoredCase]);
+        var candidate = ReviewEvals.Summarise(fixture.Row.CandidateEvalId!, fixture.Row.Suite, candidateEmpty ? [] : [scoredCase]);
+        var comparison = ReviewLayerCandidateEvals.Result(baseline, candidate, "candidate", "Eval evidence");
+        comparison.Pending.ShouldBe(0);
+        fixture.Evals.Result = new ReviewLayerEvidenceResult(comparison.Pending, comparison.Decision, comparison.Reasons,
+            comparison.Summary, comparison.Markdown);
+        var mergeAttempts = 0;
+        fixture.Host.BeforeMerge = (_, _) => mergeAttempts++;
+
+        var draft = await fixture.RecoverAsync();
+
+        (fixture.Row.Outcome, draft.Gate, mergeAttempts, fixture.Pins.Count).ShouldBe(
+            (ReviewLayerCandidateEvals.Regressed, ReviewLayerReMerge.HumanGate, 0, 0));
+        fixture.Row.State.ShouldBe(Held);
+        fixture.Pr.State.ShouldBe(CodeHostPullRequestState.Open);
+        var reasons = draft.Evidence.ShouldNotBeNull().Reasons.ShouldNotBeNull();
+        reasons.Contains("The current pin has no cases to score.").ShouldBe(baselineEmpty);
+        reasons.Contains("The candidate has no cases to score.").ShouldBe(candidateEmpty);
+    }
+
+    [Test]
     public async Task C2338_Legacy_open_pr_does_not_resume_by_title()
     {
         var fixture = new EvidenceFixture();
