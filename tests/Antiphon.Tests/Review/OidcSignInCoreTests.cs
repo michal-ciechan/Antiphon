@@ -82,15 +82,20 @@ public sealed class OidcSignInCoreTests
     public async Task Token_post_sends_the_s256_verifier()
     {
         using var f = new Provider();
-        var result = await f.SignIn();
+        var authorize = await f.Authorize();
+        var attempt = authorize.Attempt.ShouldNotBeNull();
+        var result = await f.Exchange(attempt);
         var form = f.Form();
         var verifier = form["code_verifier"].ToString();
-        (verifier.Length == 0 ? null : Challenge(verifier)).ShouldBe(f.LastAttempt!.CodeChallenge);
-        verifier.ShouldBe(f.LastAttempt.CodeVerifier);
+        var advertised = Query(authorize.Location)["code_challenge"].ToString();
+        (verifier.Length == 0 ? null : Challenge(verifier)).ShouldBe(advertised);
+        verifier.ShouldBe(attempt.CodeVerifier);
         form["grant_type"].ToString().ShouldBe("authorization_code");
         form["code"].ToString().ShouldBe(Code);
         form["client_id"].ToString().ShouldBe(ClientId);
         form["client_secret"].ToString().ShouldBe(Secret);
+        form["redirect_uri"].ToString().ShouldBe(Callback);
+        f.Requests.Single(r => r.Uri.AbsolutePath == TokenPath).Method.ShouldBe("POST");
         f.Requests.Where(r => r.Uri.AbsolutePath != TokenPath).ShouldNotBeEmpty();
         foreach (var request in f.Requests.Where(r => r.Uri.AbsolutePath != TokenPath))
             request.ToString().ShouldNotContain(Secret);
@@ -139,8 +144,8 @@ public sealed class OidcSignInCoreTests
     [Test]
     public async Task Alg_hs256_is_refused()
     {
-        using var f = new Provider();
-        Refuse(await f.SignIn(algorithm: "HS256"), "signature-invalid");
+        using var f = new Provider { Keys = _ => [RsaJwk(), SymmetricJwk()] };
+        Refuse(await f.SignIn(algorithm: "HS256", kid: "hmac"), "signature-invalid");
         Refuse(await f.SignIn(algorithm: "RS384"), "signature-invalid");
         Accept(await f.SignIn());
     }
@@ -409,7 +414,7 @@ public sealed class OidcSignInCoreTests
     public void Mode_oidc_is_still_an_unknown_mode()
     {
         var auth = new ReviewAuthSettings { Mode = "Oidc" };
-        auth.Problem().ShouldContain("is not None or GitHub");
+        auth.Problem().ShouldNotBeNull().ShouldContain("is not None or GitHub");
         ReviewAuthModes.IsKnown(auth.Mode).ShouldBeFalse();
         auth.IsOidc.ShouldBeTrue();
     }
@@ -511,6 +516,7 @@ public sealed class OidcSignInCoreTests
             ("authorization_endpoint", "/relative"),
             ("jwks_uri", "http://other.example/keys"),
             ("token_endpoint", "file:///token"),
+            ("token_endpoint", "http://127.0.0.1:9/token"),
         })
         {
             using var f = new Provider();
@@ -579,6 +585,7 @@ public sealed class OidcSignInCoreTests
         OidcSignInClient.HttpTimeout.ShouldBe(TimeSpan.FromSeconds(10));
         foreach (var path in new[] { DiscoveryPath, KeysPath, TokenPath })
         foreach (var readBody in new[] { false, true })
+        foreach (var cancelCaller in new[] { false, true })
         {
             using var f = new Provider();
             using var cancellation = new CancellationTokenSource();
@@ -588,8 +595,16 @@ public sealed class OidcSignInCoreTests
             var signIn = f.SignIn(ct: cancellation.Token);
             await Task.WhenAny(entered.Task, signIn);
             entered.Task.IsCompletedSuccessfully.ShouldBeTrue(path);
-            cancellation.Cancel();
-            Refuse(await signIn, "cancelled");
+            if (cancelCaller)
+                cancellation.Cancel();
+            else
+            {
+                f.Clock.Advance(TimeSpan.FromSeconds(9));
+                observed.Task.IsCompleted.ShouldBeFalse(path);
+                signIn.IsCompleted.ShouldBeFalse(path);
+                f.Clock.Advance(TimeSpan.FromSeconds(1));
+            }
+            Refuse(await signIn, cancelCaller ? "cancelled" : "idp-unreachable");
             observed.Task.IsCompletedSuccessfully.ShouldBeTrue(path);
             f.Requests.Last().Uri.AbsolutePath.ShouldBe(path);
         }
@@ -689,6 +704,8 @@ public sealed class OidcSignInCoreTests
         auth.ClientId = ClientId;
         auth.LoginClaim = "";
         Problem(auth).ShouldNotBeNull();
+        auth.LoginClaim = "email";
+        Problem(auth).ShouldNotBeNull();
         foreach (var scope in new[] { "bad scope", "bad\tscope" })
         {
             auth.LoginClaim = "preferred_username";
@@ -742,6 +759,17 @@ public sealed class OidcSignInCoreTests
         Accept(await f.SignIn());
         f.Count(DiscoveryPath).ShouldBe(2);
         f.Count(KeysPath).ShouldBe(2);
+
+        using var unavailable = new Provider();
+        unavailable.Override(DiscoveryPath, () => Json("unavailable", HttpStatusCode.ServiceUnavailable));
+        Refuse(await unavailable.SignIn(), "idp-unreachable");
+        unavailable.RemoveOverride(DiscoveryPath);
+        unavailable.Clock.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
+        Refuse(await unavailable.SignIn(), "idp-unreachable");
+        unavailable.Count(DiscoveryPath).ShouldBe(1);
+        unavailable.Clock.Advance(TimeSpan.FromSeconds(1));
+        Accept(await unavailable.SignIn());
+        unavailable.Count(DiscoveryPath).ShouldBe(2);
     }
 
     [Test]
@@ -830,6 +858,9 @@ public sealed class OidcSignInCoreTests
         return new { kty = "EC", kid = "rsa", use = "sig", crv = "P-256",
             x = WebEncoders.Base64UrlEncode(p.Q.X!), y = WebEncoders.Base64UrlEncode(p.Q.Y!) };
     }
+
+    private static object SymmetricJwk() =>
+        new { kty = "oct", kid = "hmac", use = "sig", k = WebEncoders.Base64UrlEncode(HmacKey) };
 
     // Build the fixture JWT independently from the production JWT library.
     private static string Sign(Dictionary<string, object> claims, string algorithm, string? kid, RSA? signingKey)

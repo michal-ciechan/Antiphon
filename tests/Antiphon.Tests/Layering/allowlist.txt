@@ -82,3 +82,15 @@ server/Application/Services/CardDoneArtifactRoots.cs -> WorktreeSetAside @ serve
 server/Application/Services/DesktopLegacyReleasePolicyService.cs -> WorktreeReflogSalvage @ server/Infrastructure/Git/WorktreeReflogSalvage.cs
 
 # slice S5b-2
+
+# slice CARD-2188
+# The OIDC provider implements the Application sign-in port and reuses the review login policy.
+server/Infrastructure/Review/OidcSignInClient.cs -> IOidcSignIn @ server/Application/Review/OidcSignIn.cs
+server/Infrastructure/Review/OidcSignInClient.cs -> OidcAuthorizeResult @ server/Application/Review/OidcSignIn.cs
+server/Infrastructure/Review/OidcSignInClient.cs -> OidcConfigurationProblem @ server/Application/Review/OidcSignIn.cs
+server/Infrastructure/Review/OidcSignInClient.cs -> OidcSessionAction @ server/Application/Review/OidcSignIn.cs
+server/Infrastructure/Review/OidcSignInClient.cs -> OidcSignInAttempt @ server/Application/Review/OidcSignIn.cs
+server/Infrastructure/Review/OidcSignInClient.cs -> OidcSignInResult @ server/Application/Review/OidcSignIn.cs
+server/Infrastructure/Review/OidcSignInClient.cs -> ReviewIdentityMapper @ server/Application/Review/ReviewIdentityMapper.cs
+server/Infrastructure/Review/OidcSignInClient.cs -> ReviewMappedLogin @ server/Application/Review/ReviewIdentityMapper.cs
+server/Infrastructure/Review/OidcSignInClient.cs -> ReviewViewerIdentityService @ server/Application/Review/ReviewViewerIdentityService.cs
