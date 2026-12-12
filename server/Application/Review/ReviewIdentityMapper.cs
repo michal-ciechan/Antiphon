@@ -25,6 +25,7 @@ public interface IReviewViewerIdentityCatalog
     /// <summary>The login saved for this identity and host, or false when this identity has saved none.</summary>
     bool TryGet(string identity, string host, out string login);
 
+    /// <summary>The stored identities whose saved login matches for this host, in ordinal order.</summary>
     IReadOnlyList<string> FindByLogin(string login, string host);
 
     /// <summary>Publish a saved login into the memory the mapper reads. A reload that already started must not drop it.</summary>
@@ -44,6 +45,7 @@ public interface IReviewViewerIdentityCatalog
 /// CARD-2195: an answer reached because the resolver failed is never cached; the last good resolver answer is kept
 /// instead when there is one, and a failed resolver is not asked again for <see cref="ResolverFailureBackoff"/>. The
 /// cache holds at most <see cref="MaxCacheEntries"/> identities and is cleared when the settings change.
+/// <see cref="Lookup"/> reads the catalog and settings in reverse without using the forward cache or resolver.
 /// </summary>
 public sealed class ReviewIdentityMapper
 {
@@ -124,7 +126,73 @@ public sealed class ReviewIdentityMapper
         return answer;
     }
 
-    public ReviewLoginLookup Lookup(string login, string? host = null) => new([], "none", "not-queryable");
+    public ReviewLoginLookup Lookup(string login, string? host = null)
+    {
+        login = login.Trim();
+        if (login.Length == 0)
+            return new([], "none", "not-queryable");
+
+        var settings = _settings.CurrentValue.Identity;
+        host = string.IsNullOrWhiteSpace(host) ? settings.DefaultHost : host.Trim();
+        var matches = new List<ReviewLoginIdentity>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string identity, string source)
+        {
+            if (seen.Add(identity))
+                matches.Add(new(identity, source));
+        }
+
+        foreach (var identity in _catalog?.FindByLogin(login, host) ?? [])
+            Add(identity, "user");
+
+        var overrideMatches = new List<string>();
+        var conflictingOverride = false;
+        foreach (var (identity, byHost) in settings.Overrides)
+        {
+            foreach (var (configuredHost, value) in byHost)
+            {
+                if (!string.Equals(host, configuredHost, StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(value))
+                    continue;
+                if (string.Equals(login, value.Trim(), StringComparison.OrdinalIgnoreCase))
+                    overrideMatches.Add(identity);
+                else if (string.Equals(login, identity, StringComparison.OrdinalIgnoreCase))
+                    conflictingOverride = true;
+            }
+        }
+        foreach (var identity in overrideMatches.Order(StringComparer.Ordinal))
+            Add(identity, "override");
+
+        var ruleState = "none";
+        ReviewMappedLogin? ruleForward = null;
+        if (settings.Rule is { IsConfigured: true } rule)
+        {
+            if (rule.Lowercase || rule.Replace.Count > 0 || !string.IsNullOrEmpty(rule.Pattern))
+            {
+                ruleState = "unknown";
+            }
+            else
+            {
+                var prefix = rule.Prefix ?? "";
+                var suffix = rule.Suffix ?? "";
+                if (login.Length > prefix.Length + suffix.Length &&
+                    login.StartsWith(prefix, StringComparison.Ordinal) && login.EndsWith(suffix, StringComparison.Ordinal))
+                {
+                    Add(login[prefix.Length..(login.Length - suffix.Length)], "rule");
+                    ruleState = "matched";
+                }
+                ruleForward = Rule(rule, login);
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(settings.ResolverUrl) && ruleState != "unknown" && !seen.Contains(login) &&
+            !conflictingOverride &&
+            !(_catalog?.TryGet(login, host, out var saved) == true &&
+              !string.Equals(login, saved.Trim(), StringComparison.OrdinalIgnoreCase)) &&
+            (ruleForward is null || string.Equals(login, ruleForward.Login, StringComparison.OrdinalIgnoreCase)))
+            Add(login, "identity");
+
+        return new(matches, ruleState, "not-queryable");
+    }
 
     private void Store((string Identity, string Host) key, ReviewMappedLogin answer, DateTimeOffset until, DateTimeOffset now)
     {

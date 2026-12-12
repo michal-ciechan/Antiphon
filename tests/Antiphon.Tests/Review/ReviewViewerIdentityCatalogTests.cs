@@ -60,6 +60,8 @@ public class ReviewViewerIdentityCatalogTests
 
         catalog.ReloadOnce(store);
 
+        catalog.FindByLogin("flast-new", "github").ShouldBe(["first.last"], "the newer set survives the stale reload");
+        catalog.FindByLogin("flast-old", "github").ShouldBeEmpty();
         catalog.TryGet("FIRST.LAST", "GitHub", out var login).ShouldBeTrue();
         login.ShouldBe("flast-new");
     }
@@ -78,5 +80,32 @@ public class ReviewViewerIdentityCatalogTests
         login.ShouldBe("flast-mine");
         logger.Lines.ShouldNotBeEmpty();
         logger.Lines.ShouldAllBe(line => !line.Contains("flast-mine", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public void A_failed_reload_keeps_a_reverse_hit()
+    {
+        const string login = "flast-mine";
+        var logger = new CapturingLogger();
+        var catalog = new ReviewViewerIdentityCatalog(logger);
+        catalog.Set("first.last", "github", login);
+        var store = new ScriptedStore { Failure = new InvalidOperationException($"read failed for {login}") };
+
+        catalog.FindByLogin(login, "github").ShouldBe(["first.last"]);
+        catalog.ReloadOnce(store);
+
+        catalog.FindByLogin(login, "github").ShouldBe(["first.last"], "a failed load keeps the previous reverse hit");
+        var warning = logger.Lines.ShouldHaveSingleItem();
+        warning.ShouldContain(nameof(InvalidOperationException));
+        warning.ShouldNotContain(login);
+
+        var fresh = new ReviewViewerIdentityCatalog(logger);
+        fresh.ReloadOnce(store);
+        fresh.FindByLogin(login, "github").ShouldBeEmpty();
+        store.Failure = null;
+        store.Rows.Add(new ReviewViewerIdentity { Identity = "first.last", Host = "github", Login = login });
+        fresh.ReloadOnce(store);
+        fresh.FindByLogin(login, "github").ShouldBe(["first.last"]);
+        fresh.FindByLogin(login, "github").ShouldBe(["first.last"]);
     }
 }

@@ -39,7 +39,18 @@ public sealed class ReviewViewerIdentityCatalog : IReviewViewerIdentityCatalog, 
         return snapshot.TryGetValue((identity, host), out login!);
     }
 
-    public IReadOnlyList<string> FindByLogin(string login, string host) => [];
+    public IReadOnlyList<string> FindByLogin(string login, string host)
+    {
+        Dictionary<(string Identity, string Host), string> snapshot;
+        lock (_gate)
+            snapshot = _snapshot;
+        return snapshot.Where(entry => string.Equals(entry.Key.Host, host, StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(entry.Value)
+                && string.Equals(entry.Value.Trim(), login, StringComparison.OrdinalIgnoreCase))
+            .Select(entry => entry.Key.Identity)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+    }
 
     public void Set(string identity, string host, string login)
     {
