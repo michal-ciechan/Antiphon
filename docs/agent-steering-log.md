@@ -905,6 +905,16 @@ validator message and getting-started were updated, and the tests now prove the 
 **Principle (the agent's reading):** Keep the slow, mechanical port moving in the background with as few full builds as possible,
 and handle the owner's live requests directly, where the owner can watch them.
 
+### 2026-12-12 - Grok narrowed to test work
+
+After Grok had ported most of the Phase 9 services, the owner said: "work on GitHub issues locally using opus, and only use grok
+for test improvements/speed improvements in tests etc." Issues stay with the agent in its own session. Grok no longer gets
+production-code ports; its work is test improvements, such as faster or less flaky tests and test-host fixes. The dispatcher port
+turn that was already in flight was allowed to finish, because the owner had asked for that turn to complete.
+
+**Principle (the agent's reading):** Production code goes through the agent the owner is watching; the background agent works where
+a mistake costs a test run, not a release.
+
 ---
 ## Where the agent's recommendation matched (for contrast)
 
