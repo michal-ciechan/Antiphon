@@ -428,7 +428,12 @@ internal static class ReviewStateTemplate
                             finally
                             {
                                 if (section is not null && scoring is not { AbandonOwnsSectionStop: true })
+                                {
                                     section.Dispose();
+                                    // Test seam. Null in production. The witness pauses here, after Dispose and before
+                                    // the ranked delegate returns, then cancels the render deadline.
+                                    AfterRankedSectionDisposed.Value?.Invoke();
+                                }
                             }
                             if (candidate is not null && ranked.Units.Count > 0)
                                 findingContexts?.Add(new(candidate.Cid, ranked.Scorer, ranked.Units)
@@ -807,6 +812,12 @@ internal static class ReviewStateTemplate
         return false;
     }
 
+    /// <summary>Test seam. Null in production. Invoked after the success-path section dispose, before the ranked delegate returns.</summary>
+    internal static readonly AsyncLocal<Action?> AfterRankedSectionDisposed = new();
+
+    /// <summary>Test seam. Null in production. Invoked when an armed ranked render stop is about to cancel its section source.</summary>
+    internal static readonly AsyncLocal<Action?> BeforeRankedSectionCancel = new();
+
     /// <summary>
     /// One section's decision. Armed only after file reads, so a render deadline during a read still fails the template.
     /// </summary>
@@ -824,6 +835,7 @@ internal static class ReviewStateTemplate
         {
             if (Volatile.Read(ref _armed) == 0 || _section is null)
                 return false;
+            BeforeRankedSectionCancel.Value?.Invoke();
             _section.Cancel();
             return true;
         }
