@@ -1,7 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -16,34 +23,110 @@ public partial class ReviewEndToEndApiTests
     public async Task Intake_records_fallback_owners_and_their_source_on_the_run()
     {
         const int number = 110;
-        var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
-        var original = settings.Owners;
+        const string repo = "acme/widgets";
+        const string source = "no CODEOWNERS; fallback: extension:owners";
+        var identity = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 110);
+        var originalIdentity = factory.Host.RepositoryIdentity;
+        var originalOffline = factory.Decisions.Offline;
         factory.Host.Open(number, "Owners fixture", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.RepositoryIdentity = target => target.Repo == repo ? identity : originalIdentity?.Invoke(target);
         factory.Decisions.Offline = true;
-        using var client = factory.CreateClient();
         try
         {
-            settings.Owners = new ReviewOwnerSettings
+            var backend = new OwnerFixtureBackend();
+            await using var app = factory.WithWebHostBuilder(builder =>
             {
-                Fallbacks = [ReviewOwnerSettings.Fixed],
-                Repos = { ["acme/widgets"] = new() { Owners = ["@acme/widgets-team", "erin"] } },
-            };
-            using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
+                builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
+                    new Dictionary<string, string?>
+                    {
+                        ["Review:Extensions:owners-offline:Kind"] = backend.Kind,
+                        ["Review:Extensions:owners-offline:Repositories:0"] = identity.Key,
+                        ["Review:Extensions:owners:Kind"] = backend.Kind,
+                        ["Review:Extensions:owners:Repositories:0"] = identity.Key,
+                        ["Review:Extensions:owners:Auth:BearerSecret"] = "synthetic-config-key-canary",
+                    }));
+                builder.ConfigureTestServices(services =>
+                {
+                    services.AddSingleton<IReviewExtensionBackend>(backend);
+                    services.PostConfigure<ReviewSettings>(settings => settings.Owners = new ReviewOwnerSettings
+                    {
+                        Fallbacks = ["extension:owners-offline", "extension:owners", "fixed"],
+                        Repos = { [repo] = new() { Owners = ["fixed-user"] } },
+                    });
+                });
+            });
+            using var client = app.CreateClient();
+            using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo, prNumber = number });
             created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
-            var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
 
             var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
             var subject = run.GetProperty("subject");
             subject.GetProperty("owners").EnumerateArray().Select(o => (o.GetProperty("kind").GetString(), o.GetProperty("name").GetString()))
                 .ShouldBe([("Team", "@acme/widgets-team"), ("User", "erin")]);
-            subject.GetProperty("ownersSource").GetString().ShouldBe("no CODEOWNERS; fallback: Review:Owners:Repos:acme/widgets",
-                "the scripted host reads no files, so there is no CODEOWNERS");
+            subject.GetProperty("ownersSource").GetString().ShouldBe(source);
             Node(run, 1, "intake").GetProperty("summary").GetString()!
-                .ShouldContain("Owners: @acme/widgets-team, erin (no CODEOWNERS; fallback: Review:Owners:Repos:acme/widgets)");
+                .ShouldContain($"Owners: @acme/widgets-team, erin ({source})");
+
+            await using var reader = app.Services.CreateAsyncScope();
+            var db = reader.ServiceProvider.GetRequiredService<AppDbContext>();
+            var intake = await db.ReviewNodeExecutions.AsNoTracking().SingleAsync(
+                row => row.RunId == id && row.Iteration == 1 && row.NodeId == ReviewIntake.NodeId && row.ItemKey == null);
+            ReviewIntake.OwnersSource([intake]).ShouldBe(source);
+            using var stored = JsonDocument.Parse(intake.OutputJson!);
+            var audit = stored.RootElement.GetProperty("ownerExtensionCalls");
+            var calls = audit.EnumerateArray().ToArray();
+            calls.Select(call => call.GetProperty("extension").GetString()).ShouldBe(["owners-offline", "owners"]);
+            calls.Select(call => call.GetProperty("status").GetString()).ShouldBe(["transport-error", "ok"]);
+            calls.Select(call => call.GetProperty("cacheHit").GetBoolean()).ShouldBe([false, true]);
+            calls[0].GetProperty("isolation").ValueKind.ShouldBe(JsonValueKind.Null);
+            calls[1].GetProperty("isolation").GetString().ShouldBe("fixture-isolation");
+            foreach (var call in calls)
+            {
+                call.EnumerateObject().Select(field => field.Name).ShouldBe(
+                    ["extension", "argumentsHash", "latencyMs", "status", "cacheHit", "isolation"], ignoreOrder: true);
+                call.GetProperty("argumentsHash").GetString().ShouldBe("178E6B80AC167F7E99AED602E392BE4CD3E597651052C9EECFC33163D73ADF55");
+                call.GetProperty("latencyMs").GetInt64().ShouldBeGreaterThanOrEqualTo(0);
+            }
+            foreach (var canary in new[] { repo, "output-value-canary", "synthetic-config-key-canary", "exception-text-canary", "erin" })
+                audit.GetRawText().ShouldNotContain(canary);
+
+            var legacy = new ReviewNodeExecution
+            {
+                NodeId = ReviewIntake.NodeId,
+                OutputJson = """
+                    {
+                      "ownersSource": "legacy fallback",
+                      "size": { "countedFiles": 2, "countedLines": 20, "totalFiles": 3, "totalLines": 40, "excluded": [] },
+                      "pin": { "baseSha": "legacy-base", "headSha": "legacy-head", "pullRequestHeadSha": "live-head" }
+                    }
+                    """,
+            };
+            ReviewIntake.OwnersSource([legacy]).ShouldBe("legacy fallback");
+            var size = ReviewIntake.Size([legacy]).ShouldNotBeNull();
+            (size.CountedFiles, size.CountedLines, size.TotalFiles, size.TotalLines).ShouldBe((2, 20, 3, 40));
+            ReviewIntake.Pin([legacy]).ShouldBe(new ReviewIntakePin("legacy-base", "legacy-head", "live-head"));
         }
         finally
         {
-            settings.Owners = original;
+            factory.Decisions.Offline = originalOffline;
+            factory.Host.RepositoryIdentity = originalIdentity;
+        }
+    }
+
+    private sealed class OwnerFixtureBackend : IReviewExtensionBackend
+    {
+        public string Kind => "owner-fixture";
+
+        public Task<ReviewExtensionResult> InvokeAsync(string name, ReviewExtensionRequest request, CancellationToken ct)
+        {
+            var result = name == "owners-offline"
+                ? new ReviewExtensionResult("transport-error",
+                    JsonSerializer.Deserialize<JsonElement>("""{"exception":"exception-text-canary"}"""))
+                : new ReviewExtensionResult("ok",
+                    JsonSerializer.Deserialize<JsonElement>("""{"owners":[" @acme/widgets-team ","@erin","ERIN"],"extra":"output-value-canary"}"""),
+                    CacheHit: true) { Isolation = "fixture-isolation" };
+            return Task.FromResult(result);
         }
     }
 
