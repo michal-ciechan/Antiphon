@@ -30,7 +30,8 @@ import { failedExecution } from './workflow/overlay'
 import { canPublishDryRun } from './dryRunPublish'
 import { PublishDryRunModal } from './PublishDryRunModal'
 import { canPromoteDryRun } from './dryRunPromote'
-import { GateReason, gateReasonsOf } from '../checks/GateReasons'
+import { GateReason } from '../checks/GateReasons'
+import { gateReasonsOf } from '../checks/gateReasons'
 import { PromoteDryRunModal } from './PromoteDryRunModal'
 
 /** GitHub #145 item 3: "Promote to live" on a dry run that stopped at a gate, a wait or branch maintenance. */
