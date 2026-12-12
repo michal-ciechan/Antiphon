@@ -207,7 +207,7 @@ S2 uses `--rows CP-4` after its green commit. Head mode. The checkpoint tool tak
 
 ## Verification design
 
-This section is the verification for the decisions above. It does not replace them. Cases go inside the nine methods already named in the filters, so each server row still executes three results and the client file still contains two tests. There is one `### Checkpoints` heading. Red witnesses stay outside the table. CP-4 is run only after CARD-2164's Code is on the merge base. If `ReviewWorkflowOverlayReMerge` is absent, S2 stops blocked rather than editing a forbidden method.
+This section is the verification for the decisions above. It does not replace them. The original cases stay in the methods named for V-1 through V-10. The finished-status repair adds one method to `ReviewEvalsTests` and one to `ReviewEvalBudgetTests`, so CP-1 and CP-2 execute four results. CP-4 still executes three. The client file still contains two tests. There is one `### Checkpoints` heading. Red witnesses stay outside the table. CP-4 is run only after CARD-2164's Code is on the merge base. If `ReviewWorkflowOverlayReMerge` is absent, S2 stops blocked rather than editing a forbidden method.
 
 ### Inspection
 
@@ -288,7 +288,7 @@ The red commit adds the `SkippedBudget` enum member so the skipped method compil
 
 ### Guard inventory
 
-Each guard has one PC. A variant is a second defect of that same PC, not a second map. 41 guards, 41 PCs, no guard mapped twice. PC-9 is mapped and unbound until Code binds it. The other 40 run.
+Each guard has one PC. A variant is a second defect of that same PC, not a second map. 42 guards, 42 PCs, no guard mapped twice. PC-9 is mapped and unbound until Code binds it. PC-42 is pending for post-land Mutation and is not executed by this repair. The other 40 of G-1 through G-41 run.
 
 | Guard | Plan boundary | PC |
 |---|---|---|
@@ -333,6 +333,7 @@ Each guard has one PC. A variant is a second defect of that same PC, not a secon
 | G-39 | D-8. `Enabled` defaults false and `Suite` defaults null. | PC-39 |
 | G-40 | S2 doc. The gate sentence names the three writes and the two ungated paths. | PC-40 |
 | G-41 | No migration. The enum member does not of itself pend the model. | PC-41 |
+| G-42 | Finished status. `SkippedBudget` stays finished: a head move does not requeue it, a merged or closed PR does not overwrite it, a round is refused, the pruner rule treats it as finished, and the trace feed lists it as finished. | PC-42 |
 
 Binding gaps, mapped above, not extra PCs. PC-9 is unbound: the closed score tests set `LatencySeconds` on the state and stay green if the service copies it only after `Score`. Binding required after Code, per `docs/mechanical-pc-contract.md`: file `ReviewEvalService.cs`, context the fan-out dictionary at `:960-962`, preimage the post-`Score` assignment at `:1021`, assertion that a score from `ScoreRunsAsync` carries those seconds. Do not add a host or Postgres test.
 
@@ -399,6 +400,7 @@ Slower method: PC-1, PC-10, PC-4, PC-7, PC-6 (0, then -1, then NaN, then +Infini
 | PC-39 | default-on | V-9 | Default `Enabled` is true. | `new ReviewActivationEvalSettings()`. | Switch method: `Enabled` is true. |
 | PC-40 | leave-s1-sentence | V-9 | Leave the S1 sentence and do not name the three gates. | `Allows(enabled: false)` is still true. | Switch method: the file does not name `Review:ActivationEval:Enabled` and the three writes. |
 | PC-41 | pend-model | V-11 | Add a mapped property on `ReviewRun` and add no migration. | The existing model method. Unlisted. | `HasPendingModelChanges()` is true. |
+| PC-42 | omit-finished | finished status | Omit `SkippedBudget` from the finished-status rule (refresh early return, poller settled filter, `RequestRoundAsync`, `ReviewRunActivityRule`, and the trace feed). | A walked `SkippedBudget` run. Pending. Not executed by Code. | `C2183_SkippedBudget_stays_finished_when_the_head_moves_or_the_pr_ends` or `C2183_SkippedBudget_is_finished_for_the_pruner_and_the_trace`: the status changes, the executor is woken, `RunsRefreshed` is not 0, the round is not refused with `review_run_finished`, Score state is not `skipped-budget`, the activity rule treats it as active, or the trace feed omits it from finished runs. |
 
 The enum-length assertion and the `Closed` claim/skip absence are reachability inside G-25 and G-24. They are not extra PCs. PC-27's three variants and PC-38's two variants and PC-20's two variants are one map each.
 
@@ -418,12 +420,12 @@ CARD-1782 selects globs, not class-name rows. The plan's earlier "none" claim is
 
 ### Checkpoints
 
-One isolated build and one exact filter per row. CP-2 reuses CP-1's build. Both rows have `After` `S1`. CP-4 has its own directory because it runs in a later checkout. `Serial` is true. `Min` is the TUnit executed-result floor. There are no `[Arguments]` rows, so three methods are `Min` 3. The client row has no TRX. Filters, `Build`, `Min`, `Group`, and `After` are unchanged. `Covers` is the V/R union. The four rows together cover V-1 through V-10 and R-1 through R-10. V-11 and R-11 stay outside that union for the reason on V-11. Do not add a fifth row. Do not put an expected failure in `Expect`.
+One isolated build and one exact filter per row. CP-2 reuses CP-1's build. Both rows have `After` `S1`. CP-4 has its own directory because it runs in a later checkout. `Serial` is true. `Min` is the TUnit executed-result floor. There are no `[Arguments]` rows. CP-1 and CP-2 are `Min` 4 because the finished-status repair added one method to each class (`C2183_SkippedBudget_stays_finished_when_the_head_moves_or_the_pr_ends` and `C2183_SkippedBudget_is_finished_for_the_pruner_and_the_trace`) and the closed selection has to count them. CP-4 stays `Min` 3. The client row has no TRX. `Build`, `Group`, and `After` are unchanged. The CP-1 and CP-2 filters name the new methods. `Covers` is the V/R union. The four rows together cover V-1 through V-10 and R-1 through R-10. V-11 and R-11 stay outside that union for the reason on V-11. Do not add a fifth row. Do not put an expected failure in `Expect`. There is one `### Checkpoints` heading.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2183-s1/` | eval-latency | `/*/*/ReviewEvalsTests/(C2183_MaxLatencySeconds_fails_when_the_run_is_slower*)\|(C2183_MaxLatencySeconds_passes_when_the_run_is_faster*)\|(C2183_SkippedBudget_is_not_a_pass_or_a_failure*)` | V-1, V-2, V-3, R-1, R-2, R-3 | all listed, 0 failed | 3 | 14 | true |
-| CP-2 | S1 | `CP-1` | eval-budget | `/*/*/ReviewEvalBudgetTests/(C2183_Spend_at_the_ceiling_skips_the_next_case*)\|(C2183_Spend_under_the_ceiling_walks*)\|(C2183_Default_budget_walks_one_run_at_a_time*)` | V-4, V-5, V-6, R-4, R-5, R-6 | all listed, 0 failed | 3 | 8 | true |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2183-s1/` | eval-latency | `/*/*/ReviewEvalsTests/(C2183_MaxLatencySeconds_fails_when_the_run_is_slower*)\|(C2183_MaxLatencySeconds_passes_when_the_run_is_faster*)\|(C2183_SkippedBudget_is_not_a_pass_or_a_failure*)\|(C2183_SkippedBudget_stays_finished_when_the_head_moves_or_the_pr_ends*)` | V-1, V-2, V-3, R-1, R-2, R-3 | all listed, 0 failed | 4 | 14 | true |
+| CP-2 | S1 | `CP-1` | eval-budget | `/*/*/ReviewEvalBudgetTests/(C2183_Spend_at_the_ceiling_skips_the_next_case*)\|(C2183_Spend_under_the_ceiling_walks*)\|(C2183_Default_budget_walks_one_run_at_a_time*)\|(C2183_SkippedBudget_is_finished_for_the_pruner_and_the_trace*)` | V-4, V-5, V-6, R-4, R-5, R-6 | all listed, 0 failed | 4 | 8 | true |
 | CP-3 | S1 | n/a | eval-page | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/evals src/features/review/evals/ReviewEvalPage.test.tsx` | V-7, R-7 | `CLIENT TESTS EXIT CODE: 0`; 2 tests; the latency line and the skipped tally | n/a | 6 | true |
 | CP-4 | S2 | `tests/Antiphon.Tests -> bin-c2183-s2/` | activation-eval | `/*/*/ReviewActivationEvalTests/(C2183_A_regression_does_not_admit*)\|(C2183_The_switch_off_admits_without_an_eval*)\|(C2183_A_stale_live_hash_does_not_admit*)` | V-8, V-9, V-10, R-8, R-9, R-10 | all listed, 0 failed | 3 | 14 | true |
 
@@ -449,7 +451,7 @@ Code plus mutation is 42 + 538 + 182 = 762 minutes before slot wait. Green rows 
 
 ## Mutation pack
 
-SourceLanding runs each variant in the Positive controls table, method-scoped, with `--treenode-filter "/*/*/ClassName/ExactTestMethod"`. A zero-test result or a build error is not red. Restore every mutation before the next variant. PC-9 stays unbound until Code binds it. The sketch that used to sit here is the nine rows named in that table's introduction: PC-1, PC-2, PC-11, PC-13, PC-15, PC-25, PC-31, PC-32, and PC-29.
+SourceLanding runs each variant in the Positive controls table, method-scoped, with `--treenode-filter "/*/*/ClassName/ExactTestMethod"`. A zero-test result or a build error is not red. Restore every mutation before the next variant. PC-9 stays unbound until Code binds it. PC-42 stays pending for post-land Mutation and is not executed by Code. The sketch that used to sit here is the nine rows named in that table's introduction: PC-1, PC-2, PC-11, PC-13, PC-15, PC-25, PC-31, PC-32, and PC-29.
 
 ## Existing tests and CARD-1782
 

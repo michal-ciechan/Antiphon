@@ -3,6 +3,8 @@ using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -194,6 +196,79 @@ public sealed class ReviewEvalBudgetTests
         guide.ShouldContain("list page does not start or import");
         guide.ShouldContain("passing eval is not required before activation");
         guide.ShouldNotContain("importing labelled outcomes from past runs");
+    }
+
+    /// <summary>
+    /// CARD-2183: a spend skip is finished for the pruner and the trace feed. A recent failure stays active, so the
+    /// rule is not inverted. An old skip is not an open trace candidate just because a node completed later.
+    /// </summary>
+    [Test]
+    public async Task C2183_SkippedBudget_is_finished_for_the_pruner_and_the_trace()
+    {
+        var window = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        var recent = new DateTime(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc);
+        var finished = ReviewRunActivityRule.Finished(window).Compile();
+        var active = ReviewRunActivityRule.Active(window).Compile();
+        var skipped = new ReviewRun { Status = ReviewRunStatus.SkippedBudget, UpdatedAt = recent };
+        var failed = new ReviewRun { Status = ReviewRunStatus.Failed, UpdatedAt = recent };
+        var failures = new List<string>();
+        if (!finished(skipped))
+            failures.Add("pruner finished is false");
+        if (active(skipped))
+            failures.Add("pruner active is true");
+        if (!active(failed) || finished(failed))
+            failures.Add("a recent Failed run left the active window");
+
+        var cutoff = new DateTime(2026, 12, 12, 0, 0, 0, DateTimeKind.Utc);
+        var listedId = Guid.NewGuid();
+        var staleId = Guid.NewGuid();
+        var nodeId = Guid.NewGuid();
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
+        {
+            db.ReviewRuns.Add(SkippedRun(listedId, cutoff.AddMinutes(1)));
+            var stale = SkippedRun(staleId, cutoff.AddHours(-2));
+            stale.Nodes.Add(new ReviewNodeExecution
+            {
+                Id = nodeId, RunId = staleId, NodeId = "intake", Kind = ReviewNodeKind.Code, Iteration = 1, Sequence = 1,
+                Status = ReviewNodeStatus.Succeeded, StartedAt = cutoff.AddHours(-2), CompletedAt = cutoff.AddHours(1),
+            });
+            db.ReviewRuns.Add(stale);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
+        {
+            var feed = new ReviewTraceExportFeed(db);
+            var runs = await feed.FinishedRunsAsync(cutoff, 20, CancellationToken.None);
+            if (!runs.Any(run => run.RunId == listedId))
+                failures.Add("trace finished list omitted the skip");
+            if (runs.Any(run => run.RunId == staleId))
+                failures.Add("trace finished list included the old skip");
+            var nodes = await feed.CompletedNodesAsync(cutoff, 20, CancellationToken.None);
+            if (nodes.Any(node => node.ExecutionId == nodeId))
+                failures.Add("trace open candidate kept the skip");
+        }
+
+        failures.ShouldBeEmpty();
+    }
+
+    private static ReviewRun SkippedRun(Guid id, DateTime updated)
+    {
+        var subjectId = Guid.NewGuid();
+        return new ReviewRun
+        {
+            Id = id,
+            SubjectId = subjectId,
+            Subject = new ReviewSubject
+            {
+                Id = subjectId, Host = ReviewHost.GitHub, Repo = "acme/c2183-skip", CreatedAt = updated,
+            },
+            Status = ReviewRunStatus.SkippedBudget,
+            Stage = ReviewStage.Done,
+            StartedAt = updated,
+            UpdatedAt = updated,
+        };
     }
 
     private static int At(List<string> log, string line)

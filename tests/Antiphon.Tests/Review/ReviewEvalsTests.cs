@@ -1,7 +1,14 @@
 using System.Text.Json;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Review;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Antiphon.Server.Application.Review;
@@ -358,6 +365,219 @@ public class ReviewEvalsTests
         summary.Failed.ShouldBe(0);
         summary.Pending.ShouldBe(0);
         summary.Skipped.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// CARD-2183: a spend skip is finished. A head move does not requeue it or wake the executor, a merged or closed
+    /// pull request does not overwrite it, and a round is refused. The poller does not count it as refreshed.
+    /// </summary>
+    [Test]
+    public async Task C2183_SkippedBudget_stays_finished_when_the_head_moves_or_the_pr_ends(CancellationToken ct)
+    {
+        using var factory = new SkipFactory();
+        var signal = factory.Services.GetRequiredService<ReviewExecutorSignal>();
+        var failures = new List<string>();
+
+        var polledHead = new string('a', 40);
+        var polled = factory.Host.Open(218301, "skipped case", "author", new string('c', 40), polledHead, [], "");
+        var polledId = await SeedSkippedAsync(factory, polled, ct);
+        polled.Push(new string('b', 40), [], "");
+        await signal.WaitAsync(TimeSpan.Zero, ct);
+        var pass = await factory.Services.GetRequiredService<ReviewPoller>().PollRepositoryAsync(
+            new ReviewPollingRepo { Repo = SkipFactory.Repo }, "test", ct);
+        if (pass.Error is not null)
+            failures.Add($"poll error: {pass.Error}");
+        else
+        {
+            if (pass.RunsStarted != 0)
+                failures.Add($"poll started {pass.RunsStarted}");
+            if (pass.RunsRefreshed != 0)
+                failures.Add($"poll refreshed {pass.RunsRefreshed}");
+        }
+        if (await StatusAsync(factory, polledId, ct) != ReviewRunStatus.SkippedBudget)
+            failures.Add($"poll left status {await StatusAsync(factory, polledId, ct)}");
+        if (await signal.WaitAsync(TimeSpan.Zero, ct))
+            failures.Add("poll woke the executor");
+
+        var movedHead = new string('d', 40);
+        var moved = factory.Host.Open(218302, "skipped case", "author", new string('c', 40), new string('a', 40), [], "");
+        var movedId = await SeedSkippedAsync(factory, moved, ct);
+        moved.Push(movedHead, [], "");
+        await signal.WaitAsync(TimeSpan.Zero, ct);
+        await using (var scope = ReviewSystemViewer.CreateScope(factory.Services.GetRequiredService<IServiceScopeFactory>(), "antiphon"))
+            await scope.ServiceProvider.GetRequiredService<ReviewService>().RefreshAsync(movedId, ct);
+        if (await StatusAsync(factory, movedId, ct) != ReviewRunStatus.SkippedBudget)
+            failures.Add($"head move left status {await StatusAsync(factory, movedId, ct)}");
+        if (await IterationCountAsync(factory, movedId, ct) != 1)
+            failures.Add($"head move started iteration {await IterationCountAsync(factory, movedId, ct)}");
+        if (await signal.WaitAsync(TimeSpan.Zero, ct))
+            failures.Add("head move woke the executor");
+
+        await RecordEndAsync(factory, signal, failures, 218303, static pr => pr.Merge(), "merge", ct);
+        await RecordEndAsync(factory, signal, failures, 218304, static pr => pr.Close(), "close", ct);
+
+        var round = factory.Host.Open(218305, "skipped case", "author", new string('c', 40), new string('a', 40), [], "");
+        var roundId = await SeedSkippedAsync(factory, round, ct);
+        await using (var scope = ReviewSystemViewer.CreateScope(factory.Services.GetRequiredService<IServiceScopeFactory>(), "antiphon"))
+        {
+            var service = scope.ServiceProvider.GetRequiredService<ReviewService>();
+            ConflictException? refused = null;
+            try
+            {
+                await service.RequestRoundAsync(roundId, null, "ops", ct);
+            }
+            catch (ConflictException ex)
+            {
+                refused = ex;
+            }
+            if (refused is null)
+                failures.Add("RequestRoundAsync did not refuse");
+            else if (refused.Code != "review_run_finished")
+                failures.Add($"RequestRoundAsync code {refused.Code}");
+
+            ConflictException? closed = null;
+            try
+            {
+                await service.CloseAsync(roundId, "stop", ct);
+            }
+            catch (ConflictException ex)
+            {
+                closed = ex;
+            }
+            if (closed is null)
+                failures.Add("CloseAsync did not refuse");
+            else if (closed.Code != "review_run_finished")
+                failures.Add($"CloseAsync code {closed.Code}");
+        }
+        if (await StatusAsync(factory, roundId, ct) != ReviewRunStatus.SkippedBudget)
+            failures.Add($"round left status {await StatusAsync(factory, roundId, ct)}");
+
+        failures.ShouldBeEmpty();
+    }
+
+    private static async Task RecordEndAsync(SkipFactory factory, ReviewExecutorSignal signal, List<string> failures,
+        int number, Action<ScriptedPr> end, string name, CancellationToken ct)
+    {
+        var pr = factory.Host.Open(number, "skipped case", "author", new string('c', 40), new string('a', 40), [], "");
+        var id = await SeedSkippedAsync(factory, pr, ct);
+        end(pr);
+        var fresh = await factory.Host.GetPullRequestAsync(new CodeHostTarget("github", ReviewHost.GitHub, SkipFactory.Repo, number), ct);
+        await signal.WaitAsync(TimeSpan.Zero, ct);
+        await using (var scope = ReviewSystemViewer.CreateScope(factory.Services.GetRequiredService<IServiceScopeFactory>(), "antiphon"))
+            await scope.ServiceProvider.GetRequiredService<ReviewService>().RefreshAsync(id, null, ct, fresh: fresh);
+        await using var read = factory.Services.CreateAsyncScope();
+        var row = await read.ServiceProvider.GetRequiredService<AppDbContext>().ReviewRuns.AsNoTracking()
+            .Where(run => run.Id == id).Select(run => new { run.Status, run.CostUsd }).SingleAsync(ct);
+        var score = ReviewEvals.Score(ReviewEvals.Parse("""
+            expect:
+              maxCostUsd: 1
+            """), new ReviewEvalRunState(id, row.Status, [], [], [], row.CostUsd));
+        if (row.Status != ReviewRunStatus.SkippedBudget)
+            failures.Add($"{name} left status {row.Status}");
+        if (score.State != "skipped-budget")
+            failures.Add($"{name} score state {score.State}");
+        if (score.Passed)
+            failures.Add($"{name} score passed");
+        if (await signal.WaitAsync(TimeSpan.Zero, ct))
+            failures.Add($"{name} woke the executor");
+    }
+
+    private static async Task<Guid> SeedSkippedAsync(SkipFactory factory, ScriptedPr pr, CancellationToken ct)
+    {
+        var now = new DateTime(2026, 12, 12, 12, 0, 0, DateTimeKind.Utc);
+        var runId = Guid.NewGuid();
+        var subject = new ReviewSubject
+        {
+            Id = Guid.NewGuid(),
+            Host = ReviewHost.GitHub,
+            Repo = SkipFactory.Repo,
+            PrNumber = pr.Number,
+            Title = pr.Title,
+            AuthorLogin = pr.Author,
+            BaseRef = "main",
+            HeadRef = $"fix/pr-{pr.Number}",
+            BaseSha = pr.BaseSha,
+            HeadSha = pr.HeadSha,
+            ProviderRepositoryKey = SkipFactory.Identity.Key,
+            CreatedAt = now,
+        };
+        var run = new ReviewRun
+        {
+            Id = runId,
+            Subject = subject,
+            SubjectId = subject.Id,
+            Status = ReviewRunStatus.SkippedBudget,
+            Stage = ReviewStage.Done,
+            WaitingOn = ReviewWaitingOn.Bot,
+            Round = 1,
+            CostUsd = 0.25m,
+            GitHubRepositoryKey = SkipFactory.Identity.Key,
+            GitHubPrNumber = pr.Number,
+            StartedAt = now,
+            UpdatedAt = now,
+            Iterations =
+            [
+                new ReviewIteration
+                {
+                    Id = Guid.NewGuid(), RunId = runId, Iteration = 1, Round = 1, Trigger = "opened",
+                    HeadSha = pr.HeadSha, BaseSha = pr.BaseSha, StartedAt = now,
+                },
+            ],
+            Nodes =
+            [
+                new ReviewNodeExecution
+                {
+                    Id = Guid.NewGuid(), RunId = runId, NodeId = ReviewIntake.NodeId, Kind = ReviewNodeKind.Code,
+                    Iteration = 1, Sequence = 1, Status = ReviewNodeStatus.Succeeded, StartedAt = now, CompletedAt = now,
+                },
+            ],
+        };
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.ReviewRuns.Add(run);
+        await db.SaveChangesAsync(ct);
+        return runId;
+    }
+
+    private static async Task<ReviewRunStatus> StatusAsync(SkipFactory factory, Guid id, CancellationToken ct)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewRuns.AsNoTracking()
+            .Where(run => run.Id == id).Select(run => run.Status).SingleAsync(ct);
+    }
+
+    private static async Task<int> IterationCountAsync(SkipFactory factory, Guid id, CancellationToken ct)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewIterations.AsNoTracking()
+            .CountAsync(iteration => iteration.RunId == id, ct);
+    }
+
+    /// <summary>The real host with the executor off, so a wake stays on the signal for the assertion.</summary>
+    private sealed class SkipFactory : AntiphonWebAppFactory
+    {
+        internal const string Repo = "acme/c2183-skip";
+        internal static readonly CodeHostRepositoryIdentity Identity = new(new Uri("https://github.example/api/v3/"), 2183);
+        internal ScriptedCodeHost Host { get; } = new() { RepositoryIdentity = _ => Identity };
+
+        protected override void ApplyTestOverrides(IServiceCollection services)
+        {
+            services.RemoveAll<ICodeHost>();
+            services.AddSingleton<ICodeHost>(Host);
+            services.PostConfigure<ReviewExecutorSettings>(options => options.Enabled = false);
+            services.PostConfigure<ReviewPollingSettings>(options =>
+            {
+                options.Enabled = false;
+                options.Repos = [new ReviewPollingRepo { Repo = Repo }];
+            });
+            services.PostConfigure<ReviewCodeHostSettings>(options =>
+                options.Hosts["github"].BaseUrl = Identity.Issuer.AbsoluteUri);
+            services.PostConfigure<ReviewSettings>(options =>
+            {
+                options.AllowViewerHeader = true;
+                options.DefaultViewerLogin = "ops";
+            });
+        }
     }
 
     private static ReviewEvalCase LatencyCase(string block, double value)
