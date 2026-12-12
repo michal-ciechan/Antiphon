@@ -99,12 +99,17 @@ public static class ReviewLayerCandidateEvals
     /// <summary>
     /// The decision over the baseline (the current pin) and the candidate eval of one suite: no decision while a case run is pending; else
     /// <see cref="Regressed"/> when a must-find or must-not-post expectation held at the current pin and fails with the candidate, or a case was
-    /// not scored with the current pin or candidate, and <see cref="NoRegression"/> otherwise.
+    /// not scored with the current pin or candidate, or either side has no cases. Otherwise <see cref="NoRegression"/>.
     /// </summary>
     public static ReviewLayerCandidateEvalResult Result(ReviewEvalScore baseline, ReviewEvalScore candidate, string candidateLabel, string title)
     {
         var rows = new List<ReviewLearnEvalCaseRow>();
         var reasons = new List<string>();
+        if (baseline.Cases.Count == 0)
+            reasons.Add("The current pin has no cases to score.");
+        if (candidate.Cases.Count == 0)
+            reasons.Add("The candidate has no cases to score.");
+
         foreach (var name in baseline.Cases.Select(c => c.Case).Union(candidate.Cases.Select(c => c.Case)).Distinct(StringComparer.Ordinal))
         {
             var before = baseline.Cases.FirstOrDefault(c => c.Case == name);
