@@ -117,6 +117,11 @@ public class ReviewRoutedGroupingTests
         var stored = ReviewWalk.Output<GroupOutput>(new ReviewNodeExecution { OutputJson = ReviewWalk.ToJson(new GroupOutput(expanded)) })
             .ShouldNotBeNull();
         stored.Groups.Select(group => group.SettingsGroupKey).ShouldBe([key, key, key, "chain"]);
+
+        var shadowKey = ReviewGroup.ShadowPrefix + new string('b', key.Length - ReviewGroup.ShadowPrefix.Length);
+        var shadow = source with { Key = shadowKey, Shadow = true };
+        ReviewGrouping.ExpandReviewerCounts([shadow], counts).ShouldAllBe(group => group.Shadow
+            && group.Key.StartsWith(ReviewGroup.ShadowPrefix, StringComparison.Ordinal) && group.Key.Length <= 200);
     }
 
     [Test]

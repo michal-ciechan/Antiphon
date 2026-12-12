@@ -47,7 +47,7 @@ public partial class ReviewLayerReviewerCountTests
         };
         string.Join(", ", delivered).ShouldBe(string.Join(", ", expected),
             "the tier count must reach distinct reviewer keys while the pre-existing suffix keeps its key");
-        world.Chain.Requests.ShouldHaveSingleItem().Inputs.ShouldContain(input => input.Body.Contains("chained", StringComparison.Ordinal));
+        world.Chain.Requests.ShouldHaveSingleItem().Instructions.ShouldContain("Inspect chained.");
         result.Kind.ShouldBe(NodeResultKind.Succeeded, result.Summary);
         groups.Groups.SelectMany(group => group.CheckIds).Order(StringComparer.Ordinal)
             .ShouldBe(["chained", "main", "main", "main-replica-2", "profiled", "sample", "sample", "second", "second"]);
@@ -60,7 +60,7 @@ public partial class ReviewLayerReviewerCountTests
             request.Pack.ShouldContain($"Inspect {request.AssignedChecks.Single()}.");
         }
 
-        var checks = (await world.Walk.ChecksAsync(default)).Checks.Where(check => check.Id != "sample").ToArray();
+        var checks = await ReviewSelectionSteps.SelectedChecksAsync(world.Walk, default);
         (await ReviewSelectionSteps.ExpectedGroupCountAsync(world.Walk, checks, default)).ShouldBe(9);
         var records = result.Output.ShouldBeOfType<FanOutOutput>();
         records.Groups.Where(group => group.Key != "check-chained").Sum(group => group.CostUsd).ShouldBe(0.16m);
@@ -115,7 +115,7 @@ public partial class ReviewLayerReviewerCountTests
     {
         using var world = new ReviewerWorld("reviewerCounts: { deep: 3 }", ("main", "minor", "{ tier: cheap }", false));
         world.Settings.Layers.Guards.MinModelTier.Checks["main"] = "deep";
-        var selected = (await world.Walk.ChecksAsync(default)).Checks;
+        var selected = await ReviewSelectionSteps.SelectedChecksAsync(world.Walk, default);
         (await ReviewSelectionSteps.ExpectedGroupCountAsync(world.Walk, selected, default)).ShouldBe(1);
 
         var groups = await world.GroupAndBuildAsync();

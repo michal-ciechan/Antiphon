@@ -60,8 +60,8 @@ public partial class ReviewLayerReviewerCountTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var ct = deadline.Token;
         host.Code.Open(number, "Reviewer replicas", "author", host.BaseSha, host.HeadSha,
-            [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 0)],
-            "diff --git a/src/Lease.cs b/src/Lease.cs\n--- a/src/Lease.cs\n+++ b/src/Lease.cs\n@@ -1 +1,2 @@\n A();\n+B();\n");
+            [new("Lease.cs", CodeHostFileStatus.Modified, 1, 0)],
+            "diff --git a/Lease.cs b/Lease.cs\n--- a/Lease.cs\n+++ b/Lease.cs\n@@ -1 +1,2 @@\n A();\n+B();\n");
         using var client = host.CreateClient();
         using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = DeliveryRepo, prNumber = number }, ct);
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(ct));
@@ -250,7 +250,7 @@ public partial class ReviewLayerReviewerCountTests
         if (_delivery is not null)
             return _delivery;
         using var fixtureSpan = TestTrace.Span("prepare reviewer delivery fixture");
-        _repo = await ScratchGitRepo.CreateSeededWithOriginAsync("reviewer-count", "src/Lease.cs", "A();");
+        _repo = await ScratchGitRepo.CreateSeededWithOriginAsync("reviewer-count", "Lease.cs", "A();");
         using var git = new LibGit2Sharp.Repository(_repo.Path);
         var head = git.Head.Tip.Sha;
         _delivery = new DeliveryHost(_repo, head);
