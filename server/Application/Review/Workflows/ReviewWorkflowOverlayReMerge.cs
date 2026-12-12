@@ -659,10 +659,93 @@ public sealed class ReviewWorkflowOverlayReMerge
             if (next is null || next.Kind != ReviewNodeKind.Gate || !SameDecisions(node, next)
                 || !string.Equals(node.StringParam("queue"), next.StringParam("queue"), StringComparison.Ordinal)
                 || !string.Equals(node.StringParam("gateKind"), next.StringParam("gateKind"), StringComparison.Ordinal))
-                return $"gate node '{node.Id}' changed and the re-merge stays pending";
+                return GateNodeChanged(node.Id);
+        }
+
+        foreach (var node in applied.Nodes)
+        {
+            if (node.Kind != ReviewNodeKind.Gate)
+                continue;
+            var previous = baseline.Node(node.Id);
+            if (previous is null || previous.Kind != ReviewNodeKind.Gate)
+                return GateNodeChanged(node.Id);
+        }
+
+        return ChangedGateEdge(baseline, applied);
+    }
+
+    private static string GateNodeChanged(string id) =>
+        $"gate node '{id}' changed and the re-merge stays pending";
+
+    /// <summary>
+    /// An edge is a gate edge when either end is a gate on either graph. The comparison key is the
+    /// two ends, the label, the iteration limit and the overflow. A description edit is not a gate
+    /// change. A removed edge is named before an added one.
+    /// </summary>
+    private static string? ChangedGateEdge(WorkflowDefinition baseline, WorkflowDefinition applied)
+    {
+        var before = GateEdgeCounts(baseline.Edges, baseline, applied);
+        var after = GateEdgeCounts(applied.Edges, baseline, applied);
+        foreach (var edge in baseline.Edges)
+        {
+            if (GateEdgeSurplus(edge, baseline, applied, before, after) is { } removed)
+                return removed;
+        }
+
+        foreach (var edge in applied.Edges)
+        {
+            if (GateEdgeSurplus(edge, baseline, applied, after, before) is { } added)
+                return added;
         }
 
         return null;
+    }
+
+    private static Dictionary<GateEdgeKey, int> GateEdgeCounts(
+        IReadOnlyList<WorkflowEdge> edges, WorkflowDefinition baseline, WorkflowDefinition applied)
+    {
+        var counts = new Dictionary<GateEdgeKey, int>();
+        foreach (var edge in edges)
+        {
+            if (!TouchesGate(edge, baseline, applied))
+                continue;
+            var key = GateEdgeKey.FromEdge(edge);
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+        }
+
+        return counts;
+    }
+
+    private static string? GateEdgeSurplus(
+        WorkflowEdge edge,
+        WorkflowDefinition baseline,
+        WorkflowDefinition applied,
+        Dictionary<GateEdgeKey, int> more,
+        Dictionary<GateEdgeKey, int> less)
+    {
+        if (!TouchesGate(edge, baseline, applied))
+            return null;
+        var key = GateEdgeKey.FromEdge(edge);
+        return more[key] > less.GetValueOrDefault(key)
+            ? $"gate edge '{edge.From}' -> '{edge.To}' changed and the re-merge stays pending"
+            : null;
+    }
+
+    private static bool TouchesGate(WorkflowEdge edge, WorkflowDefinition baseline, WorkflowDefinition applied) =>
+        IsGate(edge.From, baseline, applied) || IsGate(edge.To, baseline, applied);
+
+    private static bool IsGate(string id, WorkflowDefinition baseline, WorkflowDefinition applied)
+    {
+        var before = baseline.Node(id);
+        var after = applied.Node(id);
+        return before?.Kind == ReviewNodeKind.Gate || after?.Kind == ReviewNodeKind.Gate;
+    }
+
+    /// <summary>Gate-edge identity. <see cref="WorkflowEdge.Description"/> is intentionally absent.</summary>
+    private readonly record struct GateEdgeKey(string From, string To, string Label, int? MaxIterations, string? Overflow)
+    {
+        public static GateEdgeKey FromEdge(WorkflowEdge edge) =>
+            new(edge.From, edge.To, edge.Label ?? "", edge.MaxIterations, edge.Overflow);
     }
 
     private static bool SameDecisions(WorkflowNode left, WorkflowNode right)
