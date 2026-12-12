@@ -29,8 +29,16 @@ export function SubmitBar({
   const keyOf = (id: string) => findings.find((f) => f.id === id)?.key ?? '?'
   const invalid = list.filter(([, d]) => draftProblem(d) !== null)
   const n = list.length
+  // Sticky only while something is drafted: an empty sticky bar sat over the bottom of the findings list and the gate
+  // panel's Decide button with nothing to post.
   return (
-    <Paper withBorder p="xs" radius="md" style={{ position: 'sticky', bottom: 0, zIndex: 5, boxShadow: '0 -6px 16px rgba(0,0,0,0.5)' }}>
+    <Paper
+      withBorder
+      p="xs"
+      radius="md"
+      data-testid="review-submit-bar"
+      style={n > 0 ? { position: 'sticky', bottom: 0, zIndex: 5, boxShadow: '0 -6px 16px rgba(0,0,0,0.5)' } : undefined}
+    >
       <Group justify="space-between" wrap="wrap" gap="xs">
         <Group gap={6} wrap="wrap" style={{ minWidth: 0 }}>
           {list.map(([id, d]) => {

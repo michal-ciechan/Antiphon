@@ -110,7 +110,8 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
         <SlaCell item={item} />
       </Table.Td>
       <Table.Td>
-        <Group gap={4} wrap="nowrap">
+        {/* Wraps: Open + Take + Not me + Assign random were wider than the column and ran under the scroll edge. */}
+        <Group gap={4} wrap="wrap">
           <Button size="compact-xs" variant="light" onClick={() => navigate(`/reviews/${run.id}`)}>
             Open
           </Button>

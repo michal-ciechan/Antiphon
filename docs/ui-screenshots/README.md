@@ -50,13 +50,13 @@ here before anyone opens the app.
 
 ![agents-sessiontranscriptpanel--with-composer](./agents-sessiontranscriptpanel--with-composer.png)
 
-## Pages/Home (Workflows) — Desktop
+## Pages/Workflows — Desktop
 
-![pages-home-workflows--desktop](./pages-home-workflows--desktop.png)
+![pages-workflows--desktop](./pages-workflows--desktop.png)
 
-## Pages/Home (Workflows) — Mobile
+## Pages/Workflows — Mobile
 
-![pages-home-workflows--mobile](./pages-home-workflows--mobile.png)
+![pages-workflows--mobile](./pages-workflows--mobile.png)
 
 ## Dashboard/NewWorkflowDialog/SubmitButton — Broken
 

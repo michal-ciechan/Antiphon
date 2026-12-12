@@ -40,7 +40,7 @@ queryClient.setQueryData(['workflows'], MOCK_WORKFLOWS)
 queryClient.setQueryData(['projects'], MOCK_PROJECTS)
 
 const meta: Meta<typeof DashboardPage> = {
-  title: 'Pages/Home (Workflows)',
+  title: 'Pages/Workflows',
   component: DashboardPage,
   parameters: { layout: 'fullscreen' },
   decorators: [

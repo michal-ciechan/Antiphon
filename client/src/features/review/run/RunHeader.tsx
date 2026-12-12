@@ -189,8 +189,10 @@ export function RunHeader({
           <TbArrowLeft size={12} /> Review runs
         </Group>
       </Anchor>
+      {/* The title box takes a real basis (not flex 1 = basis 0): with a zero basis the row never wrapped, so the
+          stats toolbar kept its full width and squeezed the title to one word per line at 1440 px. */}
       <Group justify="space-between" align="flex-start" wrap="wrap" gap="md">
-        <Box style={{ minWidth: 0, flex: 1 }}>
+        <Box style={{ minWidth: 0, flex: '1 1 420px' }}>
           <Group gap={8} wrap="wrap">
             <Text size="xs" ff="monospace" c="dimmed">
               {s.repo}
