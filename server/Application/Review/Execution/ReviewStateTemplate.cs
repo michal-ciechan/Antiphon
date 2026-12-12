@@ -416,6 +416,7 @@ internal static class ReviewStateTemplate
                                     {
                                         SectionStop = section,
                                         ArmSectionStop = stop is null ? null : stop.Arm,
+                                        DisposeSection = stop is null ? null : stop.DisposeFromAbandon,
                                     };
                                 }
                             }
@@ -429,7 +430,10 @@ internal static class ReviewStateTemplate
                             {
                                 if (section is not null && scoring is not { AbandonOwnsSectionStop: true })
                                 {
-                                    section.Dispose();
+                                    if (stop is not null)
+                                        stop.DisposeFromSuccess();
+                                    else
+                                        section.Dispose();
                                     // Test seam. Null in production. The witness pauses here, after Dispose and before
                                     // the ranked delegate returns, then cancels the render deadline.
                                     AfterRankedSectionDisposed.Value?.Invoke();
@@ -823,21 +827,102 @@ internal static class ReviewStateTemplate
     /// </summary>
     private sealed class RankedRenderStop
     {
+        private enum GateState { Active, Cancelled, Disposed }
+
         internal static readonly AsyncLocal<RankedRenderStop?> Current = new();
+        private readonly object _gate = new();
         private CancellationTokenSource? _section;
         private int _armed;
+        private GateState _state;
+        private bool _inCancel;
+        private bool _disposeAfterCancel;
 
-        public void Link(CancellationTokenSource section) => _section = section;
+        public void Link(CancellationTokenSource section)
+        {
+            lock (_gate)
+                _section = section;
+        }
 
         public void Arm() => Volatile.Write(ref _armed, 1);
 
         public bool TryCancel()
         {
-            if (Volatile.Read(ref _armed) == 0 || _section is null)
+            if (Volatile.Read(ref _armed) == 0)
                 return false;
+            CancellationTokenSource? section;
+            lock (_gate)
+                section = _section;
+            if (section is null)
+                return false;
+            // Outside the gate: the witness blocks after the success dispose has returned.
             BeforeRankedSectionCancel.Value?.Invoke();
-            _section.Cancel();
-            return true;
+            lock (_gate)
+            {
+                if (_section is null)
+                    return false;
+                if (_state == GateState.Disposed)
+                    return true;
+                if (_state != GateState.Cancelled)
+                {
+                    _state = GateState.Cancelled;
+                    _inCancel = true;
+                    try
+                    {
+                        _section.Cancel();
+                    }
+                    finally
+                    {
+                        _inCancel = false;
+                    }
+                }
+                DisposeIfDeferred();
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Success path, only when no abandon continuation will dispose the source.
+        /// Skips the dispose while <see cref="TryCancel"/> is inside <c>Cancel</c>. A cancel that
+        /// already returned still disposes here: nothing else will.
+        /// </summary>
+        public void DisposeFromSuccess()
+        {
+            lock (_gate)
+            {
+                if (_section is null || _state == GateState.Disposed)
+                    return;
+                if (_inCancel)
+                {
+                    _disposeAfterCancel = true;
+                    return;
+                }
+                _state = GateState.Disposed;
+                _section.Dispose();
+            }
+        }
+
+        public void DisposeFromAbandon()
+        {
+            lock (_gate)
+            {
+                if (_section is null || _state == GateState.Disposed)
+                    return;
+                if (_inCancel)
+                {
+                    _disposeAfterCancel = true;
+                    return;
+                }
+                _state = GateState.Disposed;
+                _section.Dispose();
+            }
+        }
+
+        private void DisposeIfDeferred()
+        {
+            if (!_disposeAfterCancel || _state == GateState.Disposed || _section is null)
+                return;
+            _state = GateState.Disposed;
+            _section.Dispose();
         }
     }
 }
