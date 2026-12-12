@@ -28,7 +28,12 @@ public sealed class ReviewLayerEvidenceMigrationTests
         await db.Database.MigrateAsync(Target, ct);
         var expanded = await WholeMigrationHistoryTests.CatalogAsync(db, ct);
         expanded.ShouldContain("table:ReviewLayerEvidence");
-        expanded.Where(entry => !entry.Contains(":ReviewLayerEvidence", StringComparison.Ordinal)).ShouldBe(catalog);
+        catalog.Except(expanded, StringComparer.Ordinal).ShouldBeEmpty("the upgrade preserves every predecessor catalog entry");
+        expanded.Except(catalog, StringComparer.Ordinal).Where(entry =>
+            !entry.Contains(":ReviewLayerEvidence", StringComparison.Ordinal) &&
+            !(entry.StartsWith("index-definition:", StringComparison.Ordinal) &&
+                entry.Contains(" ON public.\"ReviewLayerEvidence\" ", StringComparison.Ordinal)))
+            .ShouldBeEmpty("the upgrade adds only the evidence table and its catalog entries");
         (await OldRowsAsync(db, runId, ct)).ShouldBe(previous);
 
         var evidence = Evidence();
@@ -87,7 +92,8 @@ public sealed class ReviewLayerEvidenceMigrationTests
         var history = await WholeMigrationHistoryTests.LedgerAsync(db, ct);
         var oldRows = await OldRowsAsync(db, runId, ct);
 
-        var refusal = await Should.ThrowAsync<PostgresException>(() => db.Database.MigrateAsync(predecessor, ct));
+        var failure = await Should.ThrowAsync<Exception>(() => db.Database.MigrateAsync(predecessor, ct));
+        var refusal = failure.GetBaseException().ShouldBeOfType<PostgresException>();
         refusal.SqlState.ShouldBe("55000");
         refusal.MessageText.ShouldContain("ReviewLayerEvidence still contains evidence");
         await using var read = MigrationDatabase.Open(schema.ConnectionString);
