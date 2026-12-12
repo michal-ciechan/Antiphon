@@ -78,6 +78,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" Version="10.0.5" />
+    <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.25.0" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.4" />
     <PackageReference Include="OpenTelemetry.Exporter.Console" Version="1.15.0" />
     <!-- GitHub #203: GET /metrics for Prometheus. Only beta builds exist; 1.15.0-beta.1 needs OpenTelemetry 1.15.0, as above. -->
