@@ -8,7 +8,7 @@ internal static class SessionQueueTranscriptPump
 {
     public static async Task RunAsync(string path, Guid sessionId, CancellationToken ct,
         Func<Task>? beforeRead = null, Func<Task>? beforeSave = null,
-        Task? hold = null)
+        Task? hold = null, string? connectionString = null)
     {
         var consumed = 0;
 
@@ -31,7 +31,7 @@ internal static class SessionQueueTranscriptPump
                 for (var i = consumed; i < lines.Length; i++)
                 {
                     var parts = Antiphon.SessionRunner.TranscriptNormalizer.Normalize(lines[i]);
-                    await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+                    await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connectionString));
                     var sequence = await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId)
                         .Select(t => (long?)t.Sequence).MaxAsync(CancellationToken.None) ?? 0;
                     // A normalizer line can contain several parts sharing a UUID.

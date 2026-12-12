@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Review.Checks;
+using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Review;
@@ -6,6 +7,12 @@ namespace Antiphon.Server.Application.Review;
 /// <summary>One reviewer group: its checks, whether it is a bypass group, its tier and its suffix size.</summary>
 public sealed record ReviewGroup(string Key, IReadOnlyList<string> CheckIds, bool Bypass, string Tier, int Tokens)
 {
+    /// <summary>The original group's settings key, stored on replicas only.</summary>
+    public string? OriginalGroupKey { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string SettingsGroupKey => OriginalGroupKey ?? Key;
+
     /// <summary>
     /// GitHub #143: the model the group's checks resolved to and why (<c>tier cheap from check</c>), or the severity rule's
     /// tier with source <c>severity</c>. Null in outputs stored before it existed, which read as the severity rule.
@@ -75,6 +82,7 @@ public static class ReviewRoutedGrouping
 /// </summary>
 public static class ReviewGrouping
 {
+    private const int MaxGroupKeyLength = 200;
     public const string DeepTier = "deep";
     public const string StandardTier = "standard";
 
@@ -258,7 +266,7 @@ public static class ReviewGrouping
                 : own ?? ReviewModelRoute.Severity(severityTier);
             var tier = route is { IsSeverity: false, Kind: ReviewModelChoice.TierKind } ? route.Name : severityTier;
             var key = "check-" + check.Id.ToLowerInvariant();
-            if (key.Length > 200)
+            if (key.Length > MaxGroupKeyLength)
                 key = "check-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
             return new ReviewGroup(key, [id], group.Bypass, tier, Tokens(check))
             {
@@ -266,6 +274,43 @@ public static class ReviewGrouping
                 RoutedFrom = own is null ? null : [check.Category],
             };
         })).ToArray();
+    }
+
+    /// <summary>Expands tier groups after their final keys and check assignments are known.</summary>
+    internal static IReadOnlyList<ReviewGroup> ExpandReviewerCounts(IReadOnlyList<ReviewGroup> groups, IReadOnlyDictionary<string, int> counts)
+    {
+        if (counts.Count == 0)
+            return groups;
+
+        // Reserve every first-pass key before assigning replicas, including the shadow namespace.
+        var keys = groups.Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var expanded = new List<ReviewGroup>();
+        foreach (var group in groups)
+        {
+            expanded.Add(group);
+            if (group.EffectiveRoute.Kind != ReviewModelChoice.TierKind)
+                continue;
+
+            var count = Math.Clamp(counts.GetValueOrDefault(group.Tier, 1), 1, ReviewBundleModels.MaxReviewerCount);
+            var number = 2;
+            for (var pass = 1; pass < count; pass++)
+            {
+                string key;
+                do
+                {
+                    var suffix = FormattableString.Invariant($"-replica-{number++}");
+                    key = group.Key.Length + suffix.Length <= MaxGroupKeyLength
+                        ? group.Key + suffix
+                        : "reviewer-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+                            System.Text.Encoding.UTF8.GetBytes(group.Key))) + suffix;
+                }
+                while (!keys.Add(key));
+
+                expanded.Add(group with { Key = key, OriginalGroupKey = group.Key });
+            }
+        }
+
+        return expanded;
     }
 
     /// <summary>GitHub #153: the key of a merged reviewer (<c>routed@cheap</c>, <c>routed-2@cheap</c>) under <see cref="ReviewRoutedGrouping.Merge"/>.</summary>

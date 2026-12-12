@@ -64,6 +64,12 @@ public sealed record ReviewAgentRequest(
     ReviewPackCoverage? PackCoverage = null,
     string? ToolLoop = null)
 {
+    /// <summary>The first pass's group key for transport, profile and limit settings when this is a replica.</summary>
+    public string? OriginalGroupKey { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string SettingsGroupKey => OriginalGroupKey ?? GroupKey;
+
     /// <summary>
     /// GitHub #232: read-only checkouts of first-party package sources to add to the reviewer's working folder (the same list for every
     /// group of the iteration, since the folder is shared); a transport without a checkout ignores them. Null: none.

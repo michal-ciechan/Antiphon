@@ -284,15 +284,15 @@ public static class ReviewSelectionSteps
                 return NodeResult.Fail("Reviewer model configuration error: " + string.Join("; ", problems));
         }
 
-        var (groups, routedGrouping) = Grouped(walk, selected, routes, agents);
         var packSettings = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Packs ?? new();
-        if (packSettings.Mode == ReviewPackContextMode.UnitsPerCheck)
-            groups = ReviewGrouping.PerCheck(groups, selected, routes);
+        var (real, routedGrouping) = Grouped(walk, selected, routes, agents, packSettings.Mode);
         // GitHub #210: the shadow checks select picked, grouped by the same rules among themselves (never mixed into a real group, so
         // the real review's packs and answers are unchanged), each group keyed shadow-<key>.
         var shadow = ShadowGroups(walk, await ShadowSelectedChecksAsync(walk, ct), models, agents, packSettings.Mode, out var shadowNote);
-        if (shadow.Count > 0)
-            groups = [.. groups, .. shadow];
+        if (shadowNote is not null)
+            walk.Warnings.Add(shadowNote);
+        var groups = ReviewGrouping.ExpandReviewerCounts(shadow.Count == 0 ? real : [.. real, .. shadow], models.ReviewerCounts);
+        var shadowCount = groups.Count(group => group.Shadow);
         var summary = groups.Count == 0
             ? "No checks selected: no reviewer groups"
             : $"{groups.Count} groups: " + string.Join(", ", groups.Select(g => $"{g.Key} ({g.CheckIds.Count}{(g.Bypass ? ", bypass" : "")}"
@@ -300,7 +300,7 @@ public static class ReviewSelectionSteps
                 + (g.RoutedFrom is { Count: > 0 } moved ? $", routed from {string.Join('+', moved)}" : "") + ")"))
             + (routes.Count > 0 && routedGrouping != ReviewRoutedGrouping.Split ? $"; routed grouping {routedGrouping}" : "")
             + (guardDecisions.Count > 0 ? $"\nGuards: {string.Join(" | ", guardDecisions.Select(d => d.Describe()))}" : "")
-            + (shadow.Count > 0 ? $"\nShadow: {shadow.Count} groups of shadow checks, reviewed apart and never posted" : "")
+            + (shadowCount > 0 ? $"\nShadow: {shadowCount} groups of shadow checks, reviewed apart and never posted" : "")
             + (shadowNote is null ? "" : $"\n{shadowNote}");
         return NodeResult.Ok(null, summary, new GroupOutput(groups)
         {
@@ -329,14 +329,11 @@ public static class ReviewSelectionSteps
             if (problems.Count > 0)
             {
                 note = "Shadow checks not reviewed: reviewer model configuration error: " + string.Join("; ", problems);
-                walk.Warnings.Add(note);
                 return [];
             }
         }
 
-        var (groups, _) = Grouped(walk, shadow, routes, agents);
-        if (mode == ReviewPackContextMode.UnitsPerCheck)
-            groups = ReviewGrouping.PerCheck(groups, shadow, routes);
+        var (groups, _) = Grouped(walk, shadow, routes, agents, mode);
         return groups.Select(g => g with { Key = ReviewGroup.ShadowPrefix + g.Key, Shadow = true }).ToList();
     }
 
@@ -352,28 +349,31 @@ public static class ReviewSelectionSteps
 
     /// <summary>The groups of <paramref name="selected"/> under <paramref name="routes"/>, and the repo's routed grouping.</summary>
     private static (IReadOnlyList<ReviewGroup> Groups, string RoutedGrouping) Grouped(ReviewWalk walk, IReadOnlyList<ReviewCheck> selected,
-        IReadOnlyDictionary<string, ReviewModelRoute> routes, ReviewAgentSettings agents)
+        IReadOnlyDictionary<string, ReviewModelRoute> routes, ReviewAgentSettings agents, ReviewPackContextMode mode)
     {
         // GitHub #153: how routed checks are grouped (split, the default; absorb; merge) is a per-repo policy option.
         var routedGrouping = ReviewRoutedGrouping.Parse(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.RoutedGrouping) ?? ReviewRoutedGrouping.Split;
         var groups = ReviewGrouping.Group(selected, walk.Policy.EffectiveBypassCategories, walk.Policy.GroupTokenBudget, walk.Policy.OwnGroupChecks,
             routes, routedGrouping, agents.EffectiveTiers);
+        if (mode == ReviewPackContextMode.UnitsPerCheck)
+            groups = ReviewGrouping.PerCheck(groups, selected, routes);
         return (groups, routedGrouping);
     }
 
     /// <summary>
-    /// GitHub #172 follow-up: how many reviewer groups the group node is expected to form for <paramref name="selected"/> (the same
-    /// routes and grouping), for the context plan's run budget, which runs before it. A guard's minimum tier (recorded by the group
-    /// node only) is not applied, so a guard that moves a check to another tier can change the count by the group it splits or joins;
-    /// the packs node reports the actual groups. Warnings the routes note are left to the group node.
+    /// GitHub #172 follow-up: the number of reviewer passes for the earlier context plan's run budget, including shadow passes.
+    /// A minimum-tier guard can change this forecast by moving a check between groups or tiers with different reviewer counts.
+    /// The grouping step records guard decisions and route warnings, and the packs step reports the actual passes.
     /// </summary>
     internal static async Task<int> ExpectedGroupCountAsync(ReviewWalk walk, IReadOnlyList<ReviewCheck> selected, CancellationToken ct)
     {
-        if (selected.Count == 0)
-            return 0;
-        var routes = ReviewModelRouting.ResolveAll(selected, await walk.ReviewModelsAsync(ct));
+        var models = await walk.ReviewModelsAsync(ct);
+        var routes = ReviewModelRouting.ResolveAll(selected, models);
         var agents = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
-        return Grouped(walk, selected, routes, agents).Groups.Count;
+        var mode = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Packs.Mode ?? ReviewPackContextMode.Diff;
+        var (real, _) = Grouped(walk, selected, routes, agents, mode);
+        var shadow = ShadowGroups(walk, await ShadowSelectedChecksAsync(walk, ct), models, agents, mode, out _);
+        return ReviewGrouping.ExpandReviewerCounts(shadow.Count == 0 ? real : [.. real, .. shadow], models.ReviewerCounts).Count;
     }
 
     /// <summary>
@@ -418,7 +418,7 @@ public static class ReviewSelectionSteps
         if (!perCheck && ReviewContextPlanSteps.PlanOf(walk) is { } plan)
         {
             // GitHub #210: the shared section is planned over the real groups only; a shadow group gets no tail of its own.
-            planPack = await ReviewContextPlanPack.BuildAsync(walk, plan, groups.Where(g => !g.Shadow).ToList(), ct);
+            planPack = await ReviewContextPlanPack.BuildAsync(walk, plan, groups.Where(g => !g.Shadow && g.OriginalGroupKey is null).ToList(), ct);
             spans.Add(new("context-plan", prefix.Length, planPack.Shared.Length));
             prefix += planPack.Shared;
             ledger.AddRange(PlanLedger(walk, plan, planPack));
@@ -1126,7 +1126,7 @@ public static class ReviewSelectionSteps
         }
 
         // GitHub #172: the files only this group's checks declared, held by the context plan in this group's tail.
-        if (plan?.GroupTails.GetValueOrDefault(group.Key) is { Length: > 0 } tail)
+        if (plan?.GroupTails.GetValueOrDefault(group.SettingsGroupKey) is { Length: > 0 } tail)
             text.Append(tail);
 
         // GitHub #161: the shared diff is ranked for every group at once; the suffix, already per group, names the files left out

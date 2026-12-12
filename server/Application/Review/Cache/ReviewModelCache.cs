@@ -116,7 +116,7 @@ public sealed class ReviewModelCache(
             try
             {
                 profile = ReviewCliProfiles.RequireReadOnly(
-                    options.CliProfileFor(request.CliProfile, request.GroupKey, request.Repo, request.ModelProfile).Profile);
+                    options.CliProfileFor(request.CliProfile, request.SettingsGroupKey, request.Repo, request.ModelProfile).Profile);
             }
             catch (CliProfileRefusedException)
             {

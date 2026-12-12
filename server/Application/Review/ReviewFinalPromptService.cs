@@ -66,7 +66,8 @@ public sealed class ReviewFinalPromptService(
                 group.CheckIds, run.Subject.Repo, run.Subject.PrNumber, iteration?.HeadSha ?? "", ReviewWalk.Output<ReviewerOutput>(node)?.Attempts ?? 1,
                 Tier: group.Tier, Host: run.Subject.Host, PackSpans: packsOutput?.Packs.FirstOrDefault(r => r.Group == group.Key && r.Hash == pack?.Hash)?.Spans,
                 Chain: group.Chain, ModelProfile: group.Profile, ChainFallbackTier: group.ChainFallback, Transport: overrides?.ReviewerTransport,
-                BriefPatches: packsOutput?.BriefPatches, PackCoverage: packsOutput?.Coverage, ToolLoop: overrides?.ReviewerToolLoop));
+                BriefPatches: packsOutput?.BriefPatches, PackCoverage: packsOutput?.Coverage, ToolLoop: overrides?.ReviewerToolLoop)
+                { OriginalGroupKey = group.OriginalGroupKey });
         }
     }
 
@@ -180,7 +181,8 @@ public sealed class ReviewFinalPromptService(
             };
             var identity = new ReviewAgentRequest(Guid.Empty, 1, 1, group.Key, pack, ReviewFinalPrompts.Sha(pack), group.CheckIds, view.Repo,
                 preview.PrNumber, "(head at run time)", 1, Tier: group.Tier, Host: view.Host, PackSpans: spans, Chain: group.Chain,
-                ModelProfile: group.Profile, ChainFallbackTier: group.ChainFallback, BriefPatches: briefPatches);
+                ModelProfile: group.Profile, ChainFallbackTier: group.ChainFallback, BriefPatches: briefPatches)
+                { OriginalGroupKey = group.OriginalGroupKey };
             var (system, user, transport, promptSpans) = ReviewFinalPrompts.RenderReviewer(identity, agents.Value);
             var parts = ReviewFinalPrompts.Parts(system, null, ReviewFinalPrompts.SystemLabel(system), user,
                 ReviewFinalPrompts.ReviewerSources(view, identity, group.CheckIds), promptSpans);

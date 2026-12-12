@@ -95,6 +95,31 @@ public class ReviewRoutedGroupingTests
     }
 
     [Test]
+    public void C2338_Replica_keys_fit_the_stored_key_limit_and_keep_group_policy()
+    {
+        var key = new string('a', 200);
+        var source = new ReviewGroup(key, ["R1"], true, "deep", 42) { RoutedFrom = ["security"] };
+        var chain = new ReviewGroup("chain", ["C1"], false, "deep", 7)
+        {
+            Route = new("chain", "completion", "check"),
+        };
+        var counts = new Dictionary<string, int> { ["deep"] = 3 };
+
+        var expanded = ReviewGrouping.ExpandReviewerCounts([source, chain], counts);
+
+        expanded.Count.ShouldBe(4);
+        expanded[0].ShouldBeSameAs(source);
+        expanded[3].ShouldBeSameAs(chain);
+        expanded.Select(group => group.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(4);
+        expanded.Skip(1).Take(2).ShouldAllBe(group => group.Key.Length <= 200 && group.SettingsGroupKey == key
+            && group.Bypass && group.Tokens == 42 && group.CheckIds.Single() == "R1" && group.RoutedFrom!.Single() == "security");
+        expanded.Select(group => group.Key).ShouldBe(ReviewGrouping.ExpandReviewerCounts([source, chain], counts).Select(group => group.Key));
+        var stored = ReviewWalk.Output<GroupOutput>(new ReviewNodeExecution { OutputJson = ReviewWalk.ToJson(new GroupOutput(expanded)) })
+            .ShouldNotBeNull();
+        stored.Groups.Select(group => group.SettingsGroupKey).ShouldBe([key, key, key, "chain"]);
+    }
+
+    [Test]
     public void The_group_plan_prices_each_grouping_from_the_price_table_and_leaves_an_unpriced_model_unknown()
     {
         var checks = new[] { Check("C1", "csharp", ReviewSeverity.Minor), Check("C2", "csharp", ReviewSeverity.Minor), Check("T1", "tests", ReviewSeverity.Minor) };

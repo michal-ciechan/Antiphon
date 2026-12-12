@@ -3245,7 +3245,9 @@ with the candidate, or a case was not scored) or `no-regression`, the reasons, a
 table as `markdown`; `GET /api/review-evals/compare` has the full N-way table. A variant's `layerSelection` (`team`, `facets`,
 `excludeFacets`, GitHub #175) runs the cases as another team or with facets forced or left out.
 
-**Not built yet:** reviewer counts in `models.yaml`, a lock for the repo layer written by Antiphon (repos are
+`reviewerCounts: { deep: 2 }` in `models.yaml` sets passes per tier-routed group, with one by default, a maximum of three, and the highest count winning across layers.
+
+**Not built yet:** a lock for the repo layer written by Antiphon (repos are
 not watched), per-item locks for `models.yaml`, `policy.yaml` and whole `checks/` or `.tpl` copies (the re-merge classes
 them against the parent at the layer's commit instead), and keeping a re-merge pull request's running evidence across a
 restart.

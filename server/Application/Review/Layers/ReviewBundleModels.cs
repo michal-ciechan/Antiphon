@@ -9,6 +9,7 @@ internal sealed record ReviewTierAlias(string Tier, string Layer, int LayerIndex
 internal sealed record ReviewBundleModelResolution(
     ReviewReviewerSettings? Settings,
     IReadOnlyDictionary<string, ReviewTierAlias> Aliases,
+    IReadOnlyDictionary<string, int> ReviewerCounts,
     IReadOnlyDictionary<(string Section, string Key), string> Origins,
     IReadOnlyList<string> Problems)
 {
@@ -22,11 +23,15 @@ internal sealed record ReviewBundleModelResolution(
 /// </summary>
 internal static class ReviewBundleModels
 {
+    internal const string ReviewerCountsSection = "reviewerCounts";
+    internal const int MaxReviewerCount = 3;
+
     public static ReviewBundleModelResolution Resolve(ReviewReviewerSettings? instance, IReadOnlyList<ReviewBundle> bundles,
         ReviewAgentSettings agents, ReviewRunReviewerOverrides? run = null)
     {
         var settings = instance;
         var aliases = new Dictionary<string, ReviewTierAlias>(StringComparer.OrdinalIgnoreCase);
+        var reviewerCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var origins = new Dictionary<(string Section, string Key), string>();
         var problems = new List<string>();
         if (instance is not null)
@@ -42,14 +47,15 @@ internal static class ReviewBundleModels
             {
                 if (ReviewBundleYaml.Root(text) is not { } root)
                     continue;
-                if (root.Children.Keys.Any(k => k is not YamlScalarNode { Value: "tiers" or "categories" or "paths" or "chainFallback" }))
-                    throw new FormatException("Use tiers, categories, paths and chainFallback.");
+                if (root.Children.Keys.Any(k => k is not YamlScalarNode { Value: "tiers" or ReviewerCountsSection or "categories" or "paths" or "chainFallback" }))
+                    throw new FormatException("Use tiers, reviewerCounts, categories, paths and chainFallback.");
 
                 var additions = ReadAliases(ReviewBundleYaml.Child(root, "tiers"), aliases, bundle.Label, index, agents);
                 string? CanonicalTier(string? tier) => tier is not null
                     && (additions.TryGetValue(tier.Trim(), out var alias) || aliases.TryGetValue(tier.Trim(), out alias))
                         ? alias.Tier : tier;
 
+                var counts = ReadReviewerCounts(ReviewBundleYaml.Child(root, ReviewerCountsSection), CanonicalTier, agents);
                 var routes = new ReviewRunReviewerOverrides();
                 if (ReviewBundleYaml.Child(root, "chainFallback") is { } fallback)
                     routes.ChainFallback = TierScalar(fallback, "'chainFallback' must name a tier.");
@@ -70,6 +76,13 @@ internal static class ReviewBundleModels
 
                 foreach (var (name, alias) in additions)
                     aliases.Add(name, alias);
+                foreach (var (tier, count) in counts)
+                {
+                    if (reviewerCounts.TryGetValue(tier, out var earlier) && earlier >= count)
+                        continue;
+                    reviewerCounts[tier] = count;
+                    origins[(ReviewerCountsSection, tier)] = bundle.Label;
+                }
                 AddRoutes(routes, bundle.Label);
             }
             catch (YamlException)
@@ -86,7 +99,7 @@ internal static class ReviewBundleModels
             AddRoutes(aliases.Count == 0 ? run : Normalize(run,
                 tier => tier is not null && aliases.TryGetValue(tier.Trim(), out var alias) ? alias.Tier : tier),
                 ReviewGuardSet.RunLayer);
-        return new(settings, aliases, origins, problems);
+        return new(settings, aliases, reviewerCounts, origins, problems);
 
         void AddRoutes(ReviewRunReviewerOverrides routes, string layer)
         {
@@ -142,6 +155,32 @@ internal static class ReviewBundleModels
         }
 
         return additions;
+    }
+
+    private static Dictionary<string, int> ReadReviewerCounts(YamlNode? node, Func<string?, string?> canonicalTier,
+        ReviewAgentSettings agents)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (node is null)
+            return counts;
+        if (node is not YamlMappingNode mapping)
+            throw new FormatException("'reviewerCounts' must map tier names to reviewer counts.");
+
+        foreach (var (key, value) in mapping.Children)
+        {
+            var name = TierScalar(key, "'reviewerCounts' keys must name configured tiers or tier aliases.");
+            var tier = canonicalTier(name)!.ToLowerInvariant();
+            if (!agents.IsKnownTier(tier))
+                throw new FormatException($"'reviewerCounts' names unknown tier '{name}'.");
+            var countText = TierScalar(value, $"'reviewerCounts' for '{name}' must be an integer from 1 to {MaxReviewerCount}.");
+            if (!int.TryParse(countText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                    out var count) || count is < 1 or > MaxReviewerCount)
+                throw new FormatException($"'reviewerCounts' for '{name}' has '{countText}'. Use an integer from 1 to {MaxReviewerCount}.");
+            if (!counts.TryAdd(tier, count))
+                throw new FormatException($"'reviewerCounts' declares tier '{tier}' more than once.");
+        }
+
+        return counts;
     }
 
     private static string TierScalar(YamlNode node, string problem) =>
