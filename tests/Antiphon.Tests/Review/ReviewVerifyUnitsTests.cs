@@ -1303,6 +1303,82 @@ public class ReviewVerifyUnitsTests
     }
 
     [Test]
+    public async Task Ranked_template_keeps_a_finished_decision_when_dispose_precedes_the_deadline_cancel()
+    {
+        // Barrier: Dispose has returned, and TryCancel is inside the render-wait filter, before Cancel.
+        // No sleep. Today Cancel runs on the disposed source and the finished ranking becomes a timeout.
+        var model = new RelevanceModel { Behavior = RelevanceModel.Answer.Block };
+        using var world = RankedWorld(model, [DecisionModelScorer()]);
+        SeedPinHeads(world);
+        using var caller = new CancellationTokenSource();
+        using var deadline = new CancellationTokenSource();
+        var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseDispose = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCancel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ReviewStateTemplate.AfterRankedSectionDisposed.Value = () =>
+        {
+            disposed.TrySetResult();
+            releaseDispose.Task.GetAwaiter().GetResult();
+        };
+        ReviewStateTemplate.BeforeRankedSectionCancel.Value = () =>
+        {
+            cancelEntered.TrySetResult();
+            releaseCancel.Task.GetAwaiter().GetResult();
+        };
+        var usages = new List<NodeUsage>();
+        var contexts = new List<ReviewFindingContext>();
+        var render = ReviewStateTemplate.TryBuildAsync(world.CreateWalk(), "verify", caller.Token,
+            findingContexts: contexts, usages: usages, renderDeadline: deadline.Token);
+        try
+        {
+            var enteredBudget = Task.Delay(TimeSpan.FromSeconds(30));
+            var started = await Task.WhenAny(model.Entered.Task, render, enteredBudget);
+            if (ReferenceEquals(started, enteredBudget))
+                throw new TimeoutException("the scorer was not entered within 30s");
+            if (!ReferenceEquals(started, model.Entered.Task))
+                await render;
+
+            var releasing = Task.Run(() => model.Release.TrySetResult());
+            var disposedBudget = Task.Delay(TimeSpan.FromSeconds(30));
+            var disposedFirst = await Task.WhenAny(disposed.Task, render, disposedBudget);
+            if (ReferenceEquals(disposedFirst, disposedBudget))
+                throw new TimeoutException("the section source was not disposed within 30s");
+            if (!ReferenceEquals(disposedFirst, disposed.Task))
+                await render;
+
+            var cancelling = Task.Run(() => deadline.Cancel());
+            var cancelBudget = Task.Delay(TimeSpan.FromSeconds(30));
+            var cancelFirst = await Task.WhenAny(cancelEntered.Task, render, cancelBudget);
+            if (ReferenceEquals(cancelFirst, cancelBudget))
+                throw new TimeoutException("the ranked section cancel was not entered within 30s");
+            if (!ReferenceEquals(cancelFirst, cancelEntered.Task))
+                await render;
+
+            releaseDispose.TrySetResult();
+            releaseCancel.TrySetResult();
+            await releasing;
+            await cancelling;
+
+            var state = await render;
+            state.ShouldContain("score=950");
+            state.ShouldNotContain("render deadline");
+            contexts.ShouldHaveSingleItem().Scorer.ShouldBe("decision-model:context-relevance");
+            usages.ShouldNotBeEmpty();
+            LinkedRegistrations(caller).ShouldBe(0,
+                "a finished units.ranked decision left its section token registered on the caller");
+        }
+        finally
+        {
+            ReviewStateTemplate.AfterRankedSectionDisposed.Value = null;
+            ReviewStateTemplate.BeforeRankedSectionCancel.Value = null;
+            releaseDispose.TrySetResult();
+            releaseCancel.TrySetResult();
+            model.Release.TrySetResult();
+        }
+    }
+
+    [Test]
     public async Task Ranked_template_unrelated_slow_read_keeps_the_render_deadline()
     {
         using var world = RankedWorld(new RelevanceModel(), null, "{{ repo.agents_md() }}");
