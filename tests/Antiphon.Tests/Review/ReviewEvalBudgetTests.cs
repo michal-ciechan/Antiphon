@@ -196,7 +196,7 @@ public sealed class ReviewEvalBudgetTests
         guide.ShouldNotContain("importing labelled outcomes from past runs");
     }
 
-    private static int At(IReadOnlyList<string> log, string line)
+    private static int At(List<string> log, string line)
     {
         var index = log.IndexOf(line);
         index.ShouldBeGreaterThanOrEqualTo(0, $"missing '{line}' in [{string.Join(" | ", log)}]");
