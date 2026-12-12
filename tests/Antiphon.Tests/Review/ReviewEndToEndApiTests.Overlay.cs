@@ -1,7 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -138,4 +144,147 @@ public partial class ReviewEndToEndApiTests
             return (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}")).GetProperty("workflowRevisionId").GetString()!;
         }
     }
+
+    /// <summary>
+    /// CARD-2164: a both-sides rebase keeps the newest good graph until a person accepts the gate, then the next run pins the accepted graph.
+    /// </summary>
+    [Test]
+    public async Task C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_accepted()
+    {
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        var overlay = Path.Combine(Path.GetTempPath(), $"antiphon-overlay-{Guid.NewGuid():N}.yaml");
+        factory.Host.Open(21641, "First overlay run", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.Open(21642, "Rebased overlay run", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.Open(21643, "Rebased run overlay", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.Open(21644, "Accepted overlay run", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Offline = true;
+        using var client = factory.CreateClient();
+        Guid inserted = Guid.Empty;
+        try
+        {
+            settings.WorkflowOverlayPath = overlay;
+            File.WriteAllText(overlay, "extends: pr-review\noverride:\n  publish: { description: \"First overlay.\" }\n");
+            await CreateRunAsync(client, 21641);
+
+            var oldBase = WithDescription(ReviewWorkflowYaml.LoadDefault(), "publish", "old upstream");
+            var oldHash = oldBase.Hash();
+            inserted = Guid.NewGuid();
+            await using (var seed = factory.Services.CreateAsyncScope())
+            {
+                var db = seed.ServiceProvider.GetRequiredService<AppDbContext>();
+                db.ReviewWorkflowRevisions.Add(new ReviewWorkflowRevision
+                {
+                    Id = inserted,
+                    Name = oldBase.Name,
+                    Hash = oldHash,
+                    GraphJson = JsonSerializer.Serialize(ReviewWorkflowService.ToDto(oldBase, null), ReviewWorkflowService.GraphJsonOptions),
+                    CreatedAt = DateTime.UtcNow,
+                });
+                await db.SaveChangesAsync();
+            }
+
+            var rebased = $"extends: pr-review@{oldHash}\noverride:\n  publish: {{ description: \"instance tune\" }}\n";
+            File.WriteAllText(overlay, rebased);
+            var opened = await Task.WhenAll(
+                CreateRunAsync(client, 21642),
+                CreateRunAsync(client, 21643, "extends: pr-review\nskip: [context-plan]\n"));
+
+            var plain = await GraphAsync(client, opened[0]);
+            var skipped = await GraphAsync(client, opened[1]);
+            Publish(plain).GetProperty("description").GetString().ShouldBe("First overlay.",
+                "a both-sides re-merge keeps the newest good graph while the gate is open");
+            Publish(skipped).GetProperty("description").GetString().ShouldBe("First overlay.");
+            skipped.GetProperty("nodes").EnumerateArray().ShouldNotContain(node => node.GetProperty("id").GetString() == "context-plan");
+
+            using (var gateResponse = await client.GetAsync("/api/review-workflow-overlay/remerge"))
+            {
+                gateResponse.StatusCode.ShouldBe(HttpStatusCode.OK, await gateResponse.Content.ReadAsStringAsync());
+                var gate = await gateResponse.Content.ReadFromJsonAsync<JsonElement>();
+                gate.GetProperty("open").GetBoolean().ShouldBeTrue();
+                gate.GetProperty("conflicts").EnumerateArray().Select(item => item.GetString())
+                    .ShouldContain("override: 'publish.description' changed on the default and in the overlay");
+                if (gate.GetProperty("confidence").ValueKind == JsonValueKind.Number)
+                    gate.GetProperty("confidence").GetDouble().ShouldBeLessThan(0.8);
+                gate.GetProperty("toSha").GetString().ShouldBe(ReviewWorkflowYaml.LoadDefault().Hash());
+
+                await using var pendingScope = factory.Services.CreateAsyncScope();
+                var pendingDb = pendingScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var pending = await OverlayPinsAsync(pendingDb);
+                pending.Count.ShouldBe(1);
+                pending[0].Action.ShouldBe("Pending");
+                pending[0].MergeMethod.ShouldBeOneOf([null, "agent"], "pending merge method is null or agent");
+                (await OutboxCountAsync(pendingDb)).ShouldBe(0);
+
+                using var invalid = await client.PostAsJsonAsync("/api/review-workflow-overlay/remerge/accept",
+                    new { toSha = gate.GetProperty("toSha").GetString(), draft = "extends: pr-review\noverride:\n  renamed-upstream: { description: x }\n" });
+                invalid.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+                (await invalid.Content.ReadAsStringAsync()).ShouldContain("review_overlay_remerge_invalid");
+                (await OverlayPinsAsync(pendingDb)).Single().Action.ShouldBe("Pending");
+                (await OutboxCountAsync(pendingDb)).ShouldBe(0);
+
+                using var accepted = await client.PostAsJsonAsync("/api/review-workflow-overlay/remerge/accept",
+                    new { toSha = gate.GetProperty("toSha").GetString(), draft = rebased });
+                accepted.StatusCode.ShouldBe(HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
+            }
+
+            await using (var acceptedScope = factory.Services.CreateAsyncScope())
+            {
+                var acceptedDb = acceptedScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var row = (await OverlayPinsAsync(acceptedDb)).Single();
+                row.Action.ShouldBe("Accepted");
+                row.Actor.ShouldNotBeNullOrWhiteSpace();
+                (await OutboxCountAsync(acceptedDb)).ShouldBe(1);
+                var moved = await acceptedDb.ReviewOutboxEvents.AsNoTracking()
+                    .SingleAsync(item => item.Type == "review.source.pin_moved" && item.PartitionKey == "review:source:workflow-overlay");
+                moved.PartitionKey.ShouldBe("review:source:workflow-overlay");
+            }
+
+            var after = await CreateRunAsync(client, 21644);
+            Publish(await GraphAsync(client, after)).GetProperty("description").GetString().ShouldBe("instance tune");
+
+            // A plain scope has no HTTP user, so ReviewViewer throws (the scheduled-learn witness). The system scope is how this host resolves ReviewService outside a request.
+            await using var services = ReviewSystemViewer.CreateScope(factory.Services.GetRequiredService<IServiceScopeFactory>(), "ops");
+            services.ServiceProvider.GetRequiredService<ReviewService>().ShouldNotBeNull();
+            services.ServiceProvider.GetRequiredService<IReviewLayerMergeAgent>().ShouldNotBeNull();
+            services.ServiceProvider.GetRequiredService<IOptions<ReviewCompletionSettings>>().Value.Chains
+                .ContainsKey("completions-deep").ShouldBeFalse();
+        }
+        finally
+        {
+            settings.WorkflowOverlayPath = null;
+            if (File.Exists(overlay))
+                File.Delete(overlay);
+            if (inserted != Guid.Empty)
+            {
+                await using var cleanup = factory.Services.CreateAsyncScope();
+                var db = cleanup.ServiceProvider.GetRequiredService<AppDbContext>();
+                await db.ReviewWorkflowRevisions.Where(row => row.Id == inserted).ExecuteDeleteAsync();
+            }
+        }
+    }
+
+    private static async Task<string> CreateRunAsync(HttpClient client, int number, string? workflowOverlay = null)
+    {
+        using var created = await client.PostAsJsonAsync("/api/review-runs",
+            new { host = "GitHub", repo = "acme/widgets", prNumber = number, workflowOverlay });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        return (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}")).GetProperty("workflowRevisionId").GetString()!;
+    }
+
+    private static async Task<JsonElement> GraphAsync(HttpClient client, string revisionId) =>
+        (await client.GetFromJsonAsync<JsonElement>($"/api/review-workflows/revisions/{revisionId}"))!;
+
+    private static JsonElement Publish(JsonElement graph) =>
+        graph.GetProperty("nodes").EnumerateArray().Single(node => node.GetProperty("id").GetString() == "publish");
+
+    private static async Task<List<ReviewSourcePinEvent>> OverlayPinsAsync(AppDbContext db) =>
+        await db.ReviewSourcePinEvents.AsNoTracking().Where(row => row.SourceName == "workflow-overlay").OrderBy(row => row.At).ToListAsync();
+
+    private static async Task<int> OutboxCountAsync(AppDbContext db) =>
+        await db.ReviewOutboxEvents.AsNoTracking()
+            .CountAsync(row => row.Type == "review.source.pin_moved" && row.PartitionKey == "review:source:workflow-overlay");
+
+    private static WorkflowDefinition WithDescription(WorkflowDefinition graph, string nodeId, string description) =>
+        graph with { Nodes = graph.Nodes.Select(node => node.Id == nodeId ? node with { Description = description } : node).ToList() };
 }

@@ -3505,7 +3505,10 @@ supplies the content.
 
 Set `Review:ContextSelection:Verify:Mode` to `Units` to rank structural context at the
 reviewed head for each finding when using the default verify builder. `Diff` is the
-default. Unit mode keeps each
+default. `Review:ContextSelection:Verify:Scorers` is an empty list by default. Empty
+means the heuristic and no decision call, on verify and on `units.ranked`. A list with
+no decision-model entry does the same. Set a decision-model entry, chain
+`context-relevance` unless you name another, to ask that chain. Unit mode keeps each
 finding's hunk and uses a diff window when it cannot select an anchor or rank the context.
 
 YAML and JSON contribute mapping keys and list items. Large collections are split into
@@ -3522,7 +3525,10 @@ and block comments fall back to paragraphs.
 
 Set `Review:ContextSelection:Splitters:TreeSitterEnabled` to `true` to enable
 the bundled Tree-sitter grammars for Python, C, and C++. The backend is off by
-default and applies to both verify units and structural template calls. It keeps
+default and applies to both verify units and structural template calls. Python
+structural units are this tree-sitter grammar when the flag is true, and paragraphs
+when it is false. There is no Python `ast` splitter and no per-language splitter
+setting. It keeps
 Python decorators and C++ template prefixes with their declarations. Class and
 struct headers are separate from their members, and functions and methods retain
 their bodies. Top-level code such as macro definitions is available as statement
@@ -3606,6 +3612,12 @@ Patch for the current review scope: {{ diff.scope() }}
   change size, additions paired with deletions as a churn signal, related links, and
   file type, favoring production code. Equal ranks use ordinal path and source order.
   The token budget includes JSON quoting, and the template's per-input cap can lower it.
+  A collated finding asks `Review:ContextSelection:Verify:Scorers` through the verify
+  scorer when that list contains a decision-model entry, and records `decision-model:`
+  plus the entry's chain once a unit is scored. A check id with no collated finding
+  stays on the template heuristic and does not ask the chain. An empty list, a
+  heuristic entry, or a chain that scores nothing keeps `template-heuristic`, and an
+  abandoned chain records why on the finding context.
 - Review threads: `pr.threads.resolved()` and `pr.threads.unresolved()` include the
   location, author and comment text returned by the code host. `pr.threads.by("author")`
   selects threads opened by the PR opener. Use `"antiphon"` for the host's posting
@@ -4840,11 +4852,9 @@ These are in [design.md](design.md) but not in the code:
 - Sign-in with anything but GitHub, and checking who may decide a gate by team or trust. Sign-in
   checks repo access only.
 - Expanding `@org/team` owners through the GitHub teams API; gate queues by team.
-- Repo-level `policy.yaml`, prompts, groups and workflow (`.antiphon/review/`); only `checks/` is read.
+- A repository `.antiphon/review/` bundle is read when `Review:Layers` is on (`workflow.yaml` as that layer's overlay; `checks/`, `prompts/reviewer.md`, and `policy.yaml` stay with the readers that already own them).
 - Saving workflow edits from the UI.
-- For the workflow overlay: a custom command node (GitHub #80, #81), and a re-merge gate for the
-  instance overlay file (`Review:WorkflowOverlayPath`). A layer bundle's `workflow.yaml` already
-  re-merges through the agent, with a gate, a pull request and an audit (GitHub #68, #177).
+- When `Review:WorkflowOverlayPath` extends an older default, a clean three-way result activates and a conflict or a low-confidence agent merge opens a gate (approve, edit, or reject) while runs keep the last good graph; the audit is a `ReviewSourcePinEvent` (method, confidence, approver) and there is no pull request. A custom command node is still not built.
 - Learn proposals and escalated disputes as gates.
 - Seat decision providers.
 - AI conflict resolution when updating a branch.

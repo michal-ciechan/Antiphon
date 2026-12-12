@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Deck;
@@ -110,6 +111,25 @@ public static class ReviewRunEndpoints
             // GitHub #165 follow-up: re-merge pull requests whose eval evidence is scored get it posted (and a held merge decided).
             await watcher.AdvanceEvidenceAsync(ct);
             return Results.Ok(watcher.Status);
+        }).AllowRepositoryReview();
+
+        // CARD-2164: the instance workflow overlay re-merge gate. The same instance check as review sources. No store on the read.
+        var overlayGroup = review.MapGroup("/api/review-workflow-overlay/remerge");
+        overlayGroup.MapGet("/", async (HttpContext http, ReviewWorkflowOverlayReMerge gate, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer);
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await gate.GetAsync(ct));
+        }).AllowRepositoryReview();
+        overlayGroup.MapPost("/accept", async (ReviewSourceDecisionRequest request, ReviewWorkflowOverlayReMerge gate, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer);
+            return Results.Ok(await gate.AcceptAsync(request, ct));
+        }).AllowRepositoryReview();
+        overlayGroup.MapPost("/reject", async (ReviewSourceDecisionRequest request, ReviewWorkflowOverlayReMerge gate, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer);
+            return Results.Ok(await gate.RejectAsync(request, ct));
         }).AllowRepositoryReview();
 
         // GitHub #177: the layer bundles, their pins, and each override's lock state and drift (hash comparison only), as the watcher's

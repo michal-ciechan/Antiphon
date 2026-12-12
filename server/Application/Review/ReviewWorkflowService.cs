@@ -113,10 +113,6 @@ public sealed class ReviewWorkflowService
             return (null, name, result with { Conflicts = conflicts });
         }
 
-        if (result.Rebased)
-            Report($"rebased:{result.OverlayHash}:{result.BaseHash}",
-                "The workflow overlay {Path} extends {Workflow}@{Extends} and was applied to the new default {BaseHash} without conflicts",
-                path, Default.Name, result.ExtendsHash!, result.BaseHash[..12]);
         return (result.Effective, name, result);
     }
 
@@ -164,6 +160,16 @@ public sealed class ReviewWorkflowService
         var baseline = ResolveEffective().Workflow ?? Default;
         return guards.LockedNodes.Where(r => r.LayerIndex < layerIndex && baseline.Node(r.Target) is not null && graph.Node(r.Target) is null)
             .GroupBy(r => r.Target, StringComparer.Ordinal).Select(g => g.First()).ToList();
+    }
+
+    /// <summary>CARD-2164: the clean mechanical re-merge log, once per overlay and base, after the gate activates.</summary>
+    internal void ReportRebase(string? path, WorkflowOverlayResult result)
+    {
+        if (string.IsNullOrWhiteSpace(path) || result.ExtendsHash is null)
+            return;
+        Report($"rebased:{result.OverlayHash}:{result.BaseHash}",
+            "The workflow overlay {Path} extends {Workflow}@{Extends} and was applied to the new default {BaseHash} without conflicts",
+            path, Default.Name, result.ExtendsHash, result.BaseHash[..12]);
     }
 
     private void Report(string key, string template, params object[] args)

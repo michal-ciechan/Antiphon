@@ -944,7 +944,7 @@ public sealed class C0824WorkspaceSlotResetTests
         }
         finally
         {
-            try { Directory.Delete(root, recursive: true); }
+            try { ReadOnlyDirectory.Delete(root); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
@@ -976,7 +976,7 @@ public sealed class C0824WorkspaceSlotResetTests
                 catch (InvalidOperationException) { }
             }
 
-            try { Directory.Delete(root, recursive: true); }
+            try { ReadOnlyDirectory.Delete(root); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
