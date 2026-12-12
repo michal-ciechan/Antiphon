@@ -121,7 +121,7 @@ namespace Antiphon.Nightly
         /// <summary>Refresh the supervisor for a planned deployment (required for the first restart after SHA stamp activation).</summary>
         public bool Hard { get; init; }
 
-        /// <summary>Also kill detached sessions (human-only).</summary>
+        /// <summary>Also kill detached sessions. Policy allows this only for a session older than 24 hours that is idle, with no unpublished work; the flag is not refused here.</summary>
         public bool KillSessions { get; init; }
 
         /// <summary>Observe only: no desired-state write, process stop, PID deletion or Scheduled Task call.</summary>

@@ -144,7 +144,7 @@ public sealed class StandingPipelinePolicyDocumentationTests
         foreach (var sentence in new[]
         {
             "For a desktop runner restart, use `scripts/antiphon restart-session-runner`; use `--hard` only for a planned supervisor refresh under the AppHost runbook.",
-            "`--kill-sessions` kills detached sessions and is human-only, never part of this autonomy grant.",
+            "`--kill-sessions`, and any other restart, rollout or retire path that stops live sessions, may end only a session that is clearly stale (older than 24 hours and idle, with no Working turn, no live Blocked question awaiting an answer inside that window, and no unpublished work: published, or nothing to publish), while a session younger than 24 hours, one with unpublished or dirty work, or one that is mid-turn, still needs the operator, `-AllowWorktree` stays forbidden, and the stops `RecycleUnpublishedWork`, `RecycleWorktreeDirty` and `RecycleGitAuditUnknown` are unchanged.",
             "Before an AppHost or desktop runner restart, ensure `logs/apphost.restart.lock` and `logs/apphost.launch.lock` are clear; AppHost exit 3 refuses the restart, so inspect ownership and both locks before retrying.",
         })
         {
@@ -159,7 +159,7 @@ public sealed class StandingPipelinePolicyDocumentationTests
             "never pull while a land runs", "user's untracked files",
             "cold first Seed", "scripts/antiphon deploy-server2 --rolling", "deploy-temp", "drain-old", "redeploy-old", "drain-temp",
             "Still requires a human", "Reset", "Prune", "retire-temp",
-            "donor tars", "other sessions or alwaysOn agents", "budgets, routing pins, or settings",
+            "donor tars", "killing a session younger than 24 hours, one that is mid-turn, or one holding unpublished or dirty work, and killing alwaysOn agents", "budgets, routing pins, or settings",
             "spend beyond a sanctioned canary", "secrets", "standing server2 runner container outside",
         })
             loop.ShouldContain(phrase, Case.Insensitive);
@@ -187,7 +187,7 @@ public sealed class StandingPipelinePolicyDocumentationTests
     [Test]
     public void operational_autonomy_short_copies_pin_the_runner_restart_boundary()
     {
-        const string shortSentence = "For a desktop runner restart use `scripts/antiphon restart-session-runner` (`--hard` only for a planned supervisor refresh; `--kill-sessions` is human-only); check `logs/apphost.restart.lock` and `logs/apphost.launch.lock` first, and inspect AppHost exit 3 before retrying.";
+        const string shortSentence = "For a desktop runner restart use `scripts/antiphon restart-session-runner` (`--hard` only for a planned supervisor refresh; `--kill-sessions` ends only a session older than 24 hours that is idle (no Working turn, no live Blocked question awaiting an answer in that window, and no unpublished work); a younger, dirty, or mid-turn session still needs the operator); check `logs/apphost.restart.lock` and `logs/apphost.launch.lock` first, and inspect AppHost exit 3 before retrying.";
         foreach (var relative in new[] { "AGENTS.md", ".claude/skills/antiphon-orchestrator/SKILL.md" })
         {
             var text = Collapse(ReadRepoFile(relative));

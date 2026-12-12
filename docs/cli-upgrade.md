@@ -284,7 +284,7 @@ same command with the previous version. A runner restart is not needed for new p
 the new files; the version observation (`codex-cli-version-v1`) refreshes on its next probe. If a
 restart is wanted, use `scripts\antiphon.cmd restart-session-runner` with
 `logs/apphost.restart.lock` and `logs/apphost.launch.lock` clear. Wait for Windows
-qualification to release the desktop before restarting. Leave `--kill-sessions` off.
+qualification to release the desktop before restarting. Leave `--kill-sessions` off for this upgrade restart. The stale-idle grant (a session older than 24 hours, idle, with no unpublished work) is not a CLI-upgrade step, and a younger, dirty, or mid-turn session still needs the operator.
 
 The first desktop runner restart after the AppHost activates deploy-only SHA
 stamping requires `scripts\antiphon.cmd restart-session-runner --hard` to replace the
