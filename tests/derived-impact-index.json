@@ -3365,9 +3365,9 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 58,
+      "classes": 59,
       "reason": "cap",
-      "owed": 33,
+      "owed": 34,
       "first": [
         "ReviewCodeOwnersTests",
         "ReviewLayerSelectionTests",
@@ -3411,7 +3411,8 @@
         "ReviewSignInServiceUnitTests",
         "ReviewSourceWatcherTests",
         "ReviewStateTemplateTests",
-        "ReviewWorkflowScopedSaveApiTests"
+        "ReviewWorkflowScopedSaveApiTests",
+        "ScreensApiTests"
       ]
     },
     {
@@ -9396,9 +9397,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 103,
+      "classes": 104,
       "reason": "cap",
-      "owed": 78,
+      "owed": 79,
       "first": [
         "ReviewFixVerifierTests",
         "ReviewLayerSelectionTests",
@@ -9487,6 +9488,7 @@
         "ReviewWorkflowSaveGuardApiTests",
         "ReviewWorkflowScopedSaveApiTests",
         "ScheduleEventTriggerTests",
+        "ScreensApiTests",
         "TeamHomeApiTests"
       ]
     },
@@ -10479,9 +10481,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 561,
+      "classes": 562,
       "reason": "cap",
-      "owed": 536,
+      "owed": 537,
       "first": [
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -10939,6 +10941,7 @@
         "ScheduleCardActionTests",
         "ScheduleEventTriggerTests",
         "ScopeDriftTests",
+        "ScreensApiTests",
         "SeatDesktopJoinTests",
         "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueBootWedgeTests",
@@ -11033,9 +11036,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandNotification.cs",
-      "classes": 54,
+      "classes": 55,
       "reason": "cap",
-      "owed": 29,
+      "owed": 30,
       "first": [
         "LandNotificationDestinationUnitTests",
         "AgentTaskLandReceiptWatermarkTests",
@@ -11056,6 +11059,7 @@
         "BlockedTaskParkReleaseTests",
         "C0747LandReceiptReplayTests",
         "C0824RefOnlyLandingTests",
+        "CallerWakeTests",
         "CheckCompactionContinuationUnitTests",
         "DispatchBaseWarningIntentUnitTests",
         "EntityScalarSnapshotTests",
@@ -11790,9 +11794,9 @@
     },
     {
       "path": "server/Domain/Entities/Project.cs",
-      "classes": 223,
+      "classes": 224,
       "reason": "cap",
-      "owed": 198,
+      "owed": 199,
       "first": [
         "AgentTaskLandAdoptionTests",
         "AgentTaskProjectScopeTests",
@@ -11976,6 +11980,7 @@
         "RunnerAlarmHostedServiceTests",
         "ScheduleCardActionTests",
         "ScheduleEndpointsTests",
+        "ScreensApiTests",
         "SeatOccupancySamplerPostgresTests",
         "SessionStateWarmupTests",
         "StandingSessionSelectionTests",
@@ -12006,9 +12011,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 150,
+      "classes": 152,
       "reason": "cap",
-      "owed": 125,
+      "owed": 127,
       "first": [
         "ReviewEvalBudgetTests",
         "ReviewFinalPromptCacheHitTests",
@@ -12144,6 +12149,8 @@
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowExecutorUnitTests",
         "ReviewWorkflowOverlayReMergeTests",
+        "ScreensApiTests",
+        "ScreensSchemaTests",
         "WholeMigrationHistoryTests"
       ]
     },
@@ -12713,9 +12720,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 909,
+      "classes": 911,
       "reason": "cap",
-      "owed": 884,
+      "owed": 886,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13512,6 +13519,8 @@
         "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "ScheduleTriggersSchemaTests",
+        "ScreensApiTests",
+        "ScreensSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
         "SessionCompactionFactsReadTests",
@@ -13652,9 +13661,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 908,
+      "classes": 910,
       "reason": "cap",
-      "owed": 883,
+      "owed": 885,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14450,6 +14459,8 @@
         "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "ScheduleTriggersSchemaTests",
+        "ScreensApiTests",
+        "ScreensSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
         "SessionCompactionFactsReadTests",
@@ -15008,9 +15019,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 908,
+      "classes": 910,
       "reason": "cap",
-      "owed": 883,
+      "owed": 885,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15806,6 +15817,8 @@
         "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "ScheduleTriggersSchemaTests",
+        "ScreensApiTests",
+        "ScreensSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
         "SessionCompactionFactsReadTests",
@@ -15954,9 +15967,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 909,
+      "classes": 911,
       "reason": "cap",
-      "owed": 884,
+      "owed": 886,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16753,6 +16766,8 @@
         "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "ScheduleTriggersSchemaTests",
+        "ScreensApiTests",
+        "ScreensSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
         "SessionCompactionFactsReadTests",
@@ -16856,9 +16871,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 908,
+      "classes": 910,
       "reason": "cap",
-      "owed": 883,
+      "owed": 885,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -17654,6 +17669,8 @@
         "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "ScheduleTriggersSchemaTests",
+        "ScreensApiTests",
+        "ScreensSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
         "SessionCompactionFactsReadTests",
@@ -20477,18 +20494,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
-      "classes": 49,
+      "classes": 50,
       "reason": "cap",
-      "owed": 24,
+      "owed": 25,
       "first": [
+        "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewPolicyBundleEditTests",
         "ReviewRegexCheckTests",
         "ScriptedCodeHostTests",
         "C2272HistoricalLocalEvalTests",
         "ChangeApiTests",
-        "ReviewActivationEvalTests",
-        "ReviewCheckLayersTests"
+        "ReviewActivationEvalTests"
       ],
       "owedClasses": [
         "C2272HistoricalLocalEvalTests",
@@ -20497,6 +20514,7 @@
         "ReviewBaseMovedScopeTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCheckLayersTests",
+        "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewContextPlanTests",
         "ReviewConversationReplySyncTests",
@@ -20786,9 +20804,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 100,
+      "classes": 101,
       "reason": "cap",
-      "owed": 75,
+      "owed": 76,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -20868,6 +20886,7 @@
         "ReviewWorkflowScopedSaveApiTests",
         "RunnerAlarmWiringTests",
         "ScheduleEndpointsTests",
+        "ScreensApiTests",
         "SpaFallbackTests",
         "StageOutcomeFindingEndpointTests",
         "StaleWorkingTranscriptWatchdogTests",
@@ -22855,9 +22874,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 800,
+      "classes": 801,
       "reason": "cap",
-      "owed": 775,
+      "owed": 776,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -23558,6 +23577,7 @@
         "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "ScheduleTriggersSchemaTests",
+        "ScreensSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23758,6 +23778,13 @@
         "ReviewLayerDriftTests",
         "ReviewPromptPatchTests",
         "ReviewReviewerInstructionsTests"
+      ]
+    },
+    {
+      "path": ".antiphon/screens.yaml",
+      "classes": [
+        "ScreensApiTests",
+        "ScreensUnitTests"
       ]
     },
     {
@@ -27414,7 +27441,9 @@
       "path": "server/Application/Dtos/FlowDtos.cs",
       "classes": [
         "FlowApiTests",
-        "FlowUnitTests"
+        "FlowUnitTests",
+        "ScreensApiTests",
+        "ScreensUnitTests"
       ]
     },
     {
@@ -27548,6 +27577,7 @@
       "classes": [
         "ChangeApiTests",
         "FlowApiTests",
+        "ScreensApiTests",
         "TeamHomeApiTests"
       ]
     },
@@ -27748,6 +27778,13 @@
         "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests"
+      ]
+    },
+    {
+      "path": "server/Application/Dtos/ScreensDtos.cs",
+      "classes": [
+        "ScreensApiTests",
+        "ScreensUnitTests"
       ]
     },
     {
@@ -28424,7 +28461,8 @@
       "path": "server/Application/Flows/FlowClassifier.cs",
       "classes": [
         "FlowApiTests",
-        "FlowUnitTests"
+        "FlowUnitTests",
+        "ScreensUnitTests"
       ]
     },
     {
@@ -28444,14 +28482,16 @@
       "path": "server/Application/Flows/FlowService.cs",
       "classes": [
         "FlowApiTests",
-        "FlowUnitTests"
+        "FlowUnitTests",
+        "ScreensApiTests"
       ]
     },
     {
       "path": "server/Application/Flows/FlowStripBuilder.cs",
       "classes": [
         "FlowApiTests",
-        "FlowUnitTests"
+        "FlowUnitTests",
+        "ScreensUnitTests"
       ]
     },
     {
@@ -31630,7 +31670,8 @@
         "ReviewActivationEvalTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewEndToEndApiTests",
-        "ReviewEvalsTests"
+        "ReviewEvalsTests",
+        "ScreensApiTests"
       ]
     },
     {
@@ -32117,6 +32158,26 @@
         "ReviewWorkflowOverlayReMergeTests",
         "ReviewWorkflowValidatorTests",
         "SafeYamlTests"
+      ]
+    },
+    {
+      "path": "server/Application/Screens/ScreensConfig.cs",
+      "classes": [
+        "ScreensUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Screens/ScreensRunner.cs",
+      "classes": [
+        "ScreensApiTests",
+        "ScreensUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Screens/ScreensService.cs",
+      "classes": [
+        "ScreensApiTests",
+        "ScreensUnitTests"
       ]
     },
     {
@@ -39659,6 +39720,7 @@
       "path": "server/Application/Settings/TeamHomeSettings.cs",
       "classes": [
         "FlowApiTests",
+        "ScreensApiTests",
         "TeamHomeUnitTests"
       ]
     },
@@ -40948,7 +41010,8 @@
       "classes": [
         "FlowApiTests",
         "FlowSchemaTests",
-        "FlowUnitTests"
+        "FlowUnitTests",
+        "ScreensSchemaTests"
       ]
     },
     {
@@ -40957,7 +41020,8 @@
         "ChangeApiTests",
         "ChangeSchemaTests",
         "FlowApiTests",
-        "ReviewEndToEndApiTests"
+        "ReviewEndToEndApiTests",
+        "ScreensApiTests"
       ]
     },
     {
@@ -41749,6 +41813,13 @@
         "ScheduleSweepTests",
         "ScheduleTriggersSchemaTests",
         "WholeMigrationHistoryTests"
+      ]
+    },
+    {
+      "path": "server/Domain/Entities/ScreensRun.cs",
+      "classes": [
+        "ScreensSchemaTests",
+        "ScreensUnitTests"
       ]
     },
     {
@@ -45324,6 +45395,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/ScreensStore.cs",
+      "classes": [
+        "ScreensSchemaTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/SeatDesktopJoin.cs",
       "classes": [
         "BlockedTaskParkReclaimTests",
@@ -46638,7 +46715,8 @@
       "path": "server/Infrastructure/Orchestration/ChangeAutoFixHostedService.cs",
       "classes": [
         "ChangeApiTests",
-        "FlowApiTests"
+        "FlowApiTests",
+        "ScreensApiTests"
       ]
     },
     {
@@ -46659,7 +46737,8 @@
     {
       "path": "server/Infrastructure/Orchestration/FlowHostedService.cs",
       "classes": [
-        "FlowApiTests"
+        "FlowApiTests",
+        "ScreensApiTests"
       ]
     },
     {
@@ -46687,6 +46766,12 @@
       "classes": [
         "RunnerAlarmHostedServiceTests",
         "RunnerAlarmWiringTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Orchestration/ScreensHostedService.cs",
+      "classes": [
+        "ScreensApiTests"
       ]
     },
     {
@@ -57236,7 +57321,6 @@
         "CardGrillUpstreamWatchTests",
         "FlowApiTests",
         "ReviewCallCapWorkflowTests",
-        "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewDependencyGraphTests",
@@ -57257,7 +57341,8 @@
         "ReviewShippedRangeSelectionTests",
         "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests",
-        "ReviewVerifyUnitsTests"
+        "ReviewVerifyUnitsTests",
+        "ScreensApiTests"
       ]
     },
     {
@@ -58498,7 +58583,9 @@
     {
       "path": "tests/Antiphon.Tests/TeamHome/FlowUnitTests.cs",
       "classes": [
-        "FlowApiTests"
+        "FlowApiTests",
+        "ScreensApiTests",
+        "ScreensUnitTests"
       ]
     },
     {

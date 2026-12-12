@@ -2,8 +2,14 @@ import type { StorybookConfig } from '@storybook/react-vite'
 
 const PROXY_HOSTS = ['.laptop.codeperf.net', '.desktop.codeperf.net', '.localhost.codeperf.net']
 
+// GitHub #238: the screens capture (scripts/screens-capture.mjs) builds only the stories a change affects: STORYBOOK_STORIES is a
+// JSON list of story files relative to this folder.
+const stories = process.env.STORYBOOK_STORIES
+  ? (JSON.parse(process.env.STORYBOOK_STORIES) as string[])
+  : ['../src/**/*.stories.@(ts|tsx)']
+
 const config: StorybookConfig = {
-  stories: ['../src/**/*.stories.@(ts|tsx)'],
+  stories,
   addons: [],
   framework: {
     name: '@storybook/react-vite',

@@ -31,7 +31,8 @@ public sealed partial class FlowService(
     CompletionChain chains,
     IOptionsMonitor<TeamHomeSettings> settings,
     TimeProvider time,
-    ILogger<FlowService> logger)
+    ILogger<FlowService> logger,
+    IScreensStore screensStore)
 {
     public const int MaxPlanContentChars = 100_000;
     public const int SweepDays = 14;
@@ -326,8 +327,10 @@ public sealed partial class FlowService(
         var merged = row.PrState == PrMerged || run?.Status == ReviewRunStatus.Merged;
         var closed = !merged && (row.PrState == PrClosed || run?.Status == ReviewRunStatus.Closed);
         var reviews = await store.ArchitectureAsync(row.Repo, row.PrNumber, row.CardId, ct);
+        var screens = row.PrNumber is int pr && row.Repo.Length > 0 ? await screensStore.LatestAsync(row.Repo, pr, ct) : null;
         return new FlowChangeState(cardStatus, build, row.PrNumber is not null, merged, closed, run?.Status, run?.Stage, run?.OpenFindings ?? 0,
-            run?.GateWaitingOn, reviews.Select(a => new FlowArchitectureFact(a.StageId, a.Reviewer, a.Decision, a.Actor, a.CreatedAt, a.PlanRevision, a.Summary)).ToList());
+            run?.GateWaitingOn, reviews.Select(a => new FlowArchitectureFact(a.StageId, a.Reviewer, a.Decision, a.Actor, a.CreatedAt, a.PlanRevision, a.Summary)).ToList(),
+            screens is null ? null : new FlowScreensFact(screens.Status, screens.Stories, screens.Changed, screens.Flagged, screens.Reason));
     }
 
     /// <summary>

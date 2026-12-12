@@ -181,7 +181,8 @@ They are different jobs and should not be collapsed; S1 answers "what do I do ne
   team, a real person on every route, a Needs me inbox, named delivery flows and environments. Phase 1 (#235) gave every
   route a person and owners on cards and tasks; phase 2 (#236) adds My changes and "Send agent to fix"; phase 3 (#237)
   adds named flows from `.antiphon/flows/`, a stage strip on every change, the Team flow pane and architecture approval
-  on plans. Older `EditedBy`
+  on plans; phase 4 (#238) adds screens: before/after/diff screenshots of the Storybook stories a PR affects, a layout
+  check for overlapping or clipped controls, and region comments sent to the building agent. Older `EditedBy`
   values stay honest free text (CARD-0019).
 - **Cross-project rollup.** Every story above is scoped to one project. A portfolio view is a
   different product until the single-project loops are good.

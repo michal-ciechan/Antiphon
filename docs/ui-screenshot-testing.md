@@ -59,6 +59,26 @@ docs/ui-screenshots/*.png (+ README index)          ← visual docs + drastic-br
   broken render is visible before anyone opens the app, and the committed PNGs double as UI
   documentation.
 
+## 4. Per-PR screens (`client/scripts/screens-capture.mjs`, GitHub #238)
+
+The committed PNGs above document the whole UI. For a single pull request, Antiphon's screens run
+(`.antiphon/screens.yaml`; docs/features/017-team-home/design.md "Phase 4 as built") captures only
+the stories the PR affects, at the base and the head, and shows them on the change page's Screens tab:
+
+- `screens-lib.mjs` (pure, covered by `screens-lib.test.ts`) picks the affected story files: those
+  the PR changed and those whose relative imports reach a changed file. A change under `.storybook/`
+  or to a file the preview imports affects every story.
+- `screens-capture.mjs` checks both commits out as detached worktrees, builds Storybook for just
+  those story files (`STORYBOOK_STORIES`, read by `.storybook/main.ts`), screenshots each story at
+  every viewport (desktop 1440x900 and phone 390x844 by default), diffs the pairs on a canvas, and
+  flags overlapping or clipped controls the head introduced. A story that throws is recorded as a
+  `render-error` finding (introduced when the base rendered it) instead of being measured.
+- It launches its own headless Edge or Chrome through playwright-core (never the shared 9222
+  browser); `SCREENS_BROWSER` (an executable) or `SCREENS_CDP_URL` overrides that.
+- Run it by hand with a spec file: `node scripts/screens-capture.mjs spec.json`, where the spec has
+  `repositoryPath`, `baseSha`, `headSha`, `changedFiles`, `viewports` and `outputDirectory`. The
+  output folder gets `manifest.json`, `shots/` and the head build in `storybook-head/`.
+
 ## Adding coverage for a new component
 
 1. Add/extend a scenario in `ContractSnapshotTests` for the endpoints it consumes; run to capture

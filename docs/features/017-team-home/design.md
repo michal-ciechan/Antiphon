@@ -513,6 +513,98 @@ waiting on a person, and failed ones, are counted apart. The lens is Needs me's 
 | `CacheMinutes` | 10 | How long flows read for one repo commit are kept |
 
 **Not in phase 3.**
-- UI screenshots and the visual diff are phase 4. The UI stage today records a person's look or suggestion.
+- UI screenshots and the visual diff are phase 4 (built in #238, below). In phase 3 the UI stage recorded a person's look or suggestion.
 - Environments and promotion are phase 5.
 - `fix.auto` is parsed and kept, but the phase 2 repo rule still starts automatic fixes.
+
+## Phase 4 as built (#238)
+
+**Opting in.** A repo opts in with `.antiphon/screens.yaml`. Antiphon reads it at the PR's base, so a PR cannot change the command it
+runs. Every key is optional:
+
+```yaml
+workdir: client                            # the Storybook project's folder (package.json, .storybook)
+command: node scripts/screens-capture.mjs  # run in workdir of the project's checkout; the spec path is appended
+stories: "src/**/*.stories.{ts,tsx,js,jsx}"
+viewports:                                 # at most 4; default desktop 1440x900 and phone 390x844
+  - { name: desktop, width: 1440, height: 900 }
+  - { name: phone, width: 390, height: 844 }
+max-stories: 40
+timeout: 20m                               # never above TeamHome:Screens:TimeoutMinutes
+```
+
+**When a run starts.** `ScreensService` sweeps every `TeamHome:Screens:SweepSeconds` (60 s) as the `screens` system viewer. It
+looks at active PR flows whose latest review run's head has no screens run. For each head it records one `ScreensRuns` row,
+queued or skipped with the reason:
+- no `.antiphon/screens.yaml` at the base;
+- no changed file under `workdir`;
+- the flow has a UI stage and its `when` skipped it (a flow without a UI stage still gets screens when the repo opts in);
+- the PR's author has no write access (not OWNER, MEMBER or COLLABORATOR) and no Antiphon agent built it. Anyone signed in can
+  start such a run from the Screens tab (`POST /api/screens/run`), which also retries a failed run.
+
+A new push is a new head, so it gets a new run. That is how an agent's revision regenerates the screenshots.
+
+**The run.** The worker runs one queued run at a time, in the checkout of the project whose repository URL is the PR's repo. It
+starts the command with a JSON spec (base and head SHAs, changed files, viewports, the output folder) and stops it, with its
+children, at the timeout. The repo's command does the capture. Antiphon's own, `client/scripts/screens-capture.mjs`:
+1. Fetches both commits and checks them out as detached worktrees under the run folder, holding only the workdir and the root
+   files (a full checkout there can pass Windows' path limit). `node_modules` is a junction to the checkout's when
+   `package-lock.json` matches, else `npm ci`.
+2. Works out the affected stories (`screens-lib.mjs`): story files the change touched, and story files whose relative imports
+   reach a changed file. A change under `.storybook/`, or to a file the preview imports, affects every story.
+3. Builds Storybook at the head, and at the base when an affected story existed there. Only the affected story files are built
+   (`STORYBOOK_STORIES`, read by `.storybook/main.ts`).
+4. Serves each build locally and screenshots every story at every viewport with playwright-core and a headless installed Edge or
+   Chrome (`SCREENS_BROWSER` or `SCREENS_CDP_URL` override). It waits for Storybook's own mark that the story settled (rendered,
+   threw or empty), so a broken story costs no timeout. A story that threw gets a `render-error` finding with the message, and no
+   layout check; it is introduced when the base rendered that story.
+5. Diffs each before/after pair on a canvas in the browser (a red-on-grey diff image and the share of pixels changed).
+6. Measures every visible control (buttons, links, inputs, tabs) and flags pairs that overlap and controls that are clipped (text
+   cut off, past the viewport edge, or cut by an ancestor that hides overflow). A finding the base did not have is "introduced".
+7. Writes `manifest.json`, keeps the head Storybook build and removes the worktrees and the base build.
+
+Checked against this repo (base f7b9eb975c, head dc61b1a292, 6 stories, 2 viewports): it built both Storybooks and captured every
+pair. It also showed that `Delegations/Board` and `Delegations/History` throw on master (no router decorator); before the
+render mark, each such shot waited out the selector timeout. A throwaway commit that gave every task card `marginTop: -48` was
+flagged on both viewports: "Open CARD-0003 overlaps Open aaaaaaaa" and the card's menu covered by the next card, all introduced. A
+card's own corner menu (small, on top) is not flagged.
+
+Antiphon reads the manifest into `ScreenShots` rows (only files inside the run folder count) and writes the visual check's note:
+- With `TeamHome:Screens:NoteChain` configured, an agent writes it from the measurements and the changed files. Every introduced
+  finding is listed after its text, so none is lost.
+- Otherwise a rule writes what changed per story and viewport and names each introduced overlap or clipped control.
+
+The model does not see the pixels. The layout check measures overlaps and clipping in the page, and the note reports them.
+
+**Where it shows.**
+- The change page has a Screens tab (`/changes?repo=&pr=&tab=screens`). Per story: before, after and diff at each viewport, the
+  findings, and Open in Storybook. Antiphon serves the head build from the run (`GET /api/screens/runs/{id}/files/...`), so the story
+  opens live. The run's status, the note and the log of a failed run are on top.
+- The UI stage's detail carries the run ("3 of 5 stories changed on screen, 1 flagged control", "screens failed (...)"). Its state
+  stays Done. Nothing waits on screens and the merge never does.
+- Needs me lists a done run with changed screens as a UI item for the logins in `TeamHome:Screens:NeedsMeLogins` and the UI
+  stage's approvers, until they mark the stage looked at (Looked at / Suggest changes, the phase 3 UI decision). Only flows with
+  a UI stage list it.
+
+**Region comments.** Drag a rectangle on a screenshot (or pin to the whole image) and say what to change
+(`POST /api/screens/comments`; the rectangle is stored as fractions of the image). Send the open comments
+(`POST /api/screens/send`):
+- `to: agent` resumes the agent that built the PR (else a fresh one in the project checkout), like phase 2's Send agent to fix.
+  The brief names each story, viewport, side and region in pixels, links the screenshot and the live story, and says how to push.
+  It is recorded as a `ChangeFix` with no findings.
+- `to: author` posts them as one PR comment.
+
+| Key (`TeamHome:Screens`) | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | true | Queue and run screens; off hides Screens items |
+| `ArtifactsRoot` | `%TEMP%/antiphon/screens` | Where runs keep their screenshots and head Storybook builds |
+| `SweepSeconds` | 60 | The sweep interval (10 to 3600) |
+| `TimeoutMinutes` | 30 | The most a run's command may take |
+| `KeepDays` | 14 | Older runs are deleted with their files; a PR's newest run is kept |
+| `NoteChain` | `completions-cheap` | The visual check's chain; empty uses the rule's note |
+| `NeedsMeLogins` | `[]` | Logins that opted in to UI items in Needs me |
+
+**Not in phase 4.**
+- The note is written from measurements, not by a model looking at the screenshots.
+- Runs build in a project's local checkout on the Antiphon host; a remote runner is not supported yet.
+- Region comments are not re-anchored when a later run moves the story.

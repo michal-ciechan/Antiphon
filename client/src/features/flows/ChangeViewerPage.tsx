@@ -1,6 +1,6 @@
-import { Alert, Anchor, Badge, Button, Group, Loader, Paper, Select, Stack, Text, Textarea, Title } from '@mantine/core'
+import { Alert, Anchor, Badge, Button, Group, Loader, Paper, Select, Stack, Tabs, Text, Textarea, Title } from '@mantine/core'
 import { useState } from 'react'
-import { TbAlertTriangle, TbExternalLink, TbFileText } from 'react-icons/tb'
+import { TbAlertTriangle, TbExternalLink, TbFileText, TbLayoutList, TbPhoto } from 'react-icons/tb'
 import { Link, useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../api/client'
 import {
@@ -13,6 +13,7 @@ import {
 } from '../../api/flows'
 import { formatRelativeAgo } from '../home/tasks/homeTasksModel'
 import { StageStrip } from './StageStrip'
+import { ScreensPanel } from './ScreensPanel'
 import { FLOW_SOURCE_LABEL, stageStateMeta } from './stageVisuals'
 
 const CLASSIFIER = '__classifier__'
@@ -21,6 +22,7 @@ const CLASSIFIER = '__classifier__'
  * GitHub #237: the change page (`/changes?repo=&pr=`, `?card=` or `?run=`): one change with its strip on top, how its flow was
  * picked (and a picker to override it), the architecture stage (approve or request changes when you may) and its reviews, and the
  * advisory UI stage. A card with a PR shows the PR's flow, so this page, the card and the review run show the same strip.
+ * GitHub #238: a PR's page has a Screens tab (`&tab=screens`): before/after/diff screenshots of the stories it affects.
  */
 export function ChangeViewerPage() {
   const [params] = useSearchParams()
@@ -41,12 +43,14 @@ export function ChangeViewerPage() {
         {getApiErrorMessage(view.error, 'Name a change: repo and pr, card, or run.')}
       </Alert>
     )
-  return <ChangeView data={view.data} />
+  return <ChangeView data={view.data} initialTab={params.get('tab')} />
 }
 
-export function ChangeView({ data, now: nowProp }: { data: ChangeViewDto; now?: number }) {
+export function ChangeView({ data, now: nowProp, initialTab }: { data: ChangeViewDto; now?: number; initialTab?: string | null }) {
   const [mountedAt] = useState(() => Date.now())
   const now = nowProp ?? mountedAt
+  const hasScreens = !!data.repo && !!data.prNumber
+  const [tab, setTab] = useState<string>(hasScreens && initialTab === 'screens' ? 'screens' : 'overview')
   return (
     <Stack gap="md" maw={1100} mx="auto" p="xs" data-testid="change-view">
       <Stack gap={2}>
@@ -91,6 +95,33 @@ export function ChangeView({ data, now: nowProp }: { data: ChangeViewDto; now?: 
           A pull request gets its flow within a minute of its review starting.
         </Alert>
       )}
+      {hasScreens ? (
+        <Tabs value={tab} onChange={(v) => v && setTab(v)} keepMounted={false}>
+          <Tabs.List mb="sm">
+            <Tabs.Tab value="overview" leftSection={<TbLayoutList size={14} />}>
+              Overview
+            </Tabs.Tab>
+            <Tabs.Tab value="screens" leftSection={<TbPhoto size={14} />}>
+              Screens
+            </Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value="overview">
+            <Overview data={data} now={now} />
+          </Tabs.Panel>
+          <Tabs.Panel value="screens">
+            <ScreensPanel repo={data.repo!} prNumber={data.prNumber!} />
+          </Tabs.Panel>
+        </Tabs>
+      ) : (
+        <Overview data={data} now={now} />
+      )}
+    </Stack>
+  )
+}
+
+function Overview({ data, now }: { data: ChangeViewDto; now: number }) {
+  return (
+    <Stack gap="md">
       {data.flow && <FlowSection data={data} />}
       {data.strip && <ArchitectureSection data={data} now={now} />}
       {data.strip && <UiSection data={data} />}

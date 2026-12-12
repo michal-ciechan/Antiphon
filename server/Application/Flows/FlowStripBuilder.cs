@@ -20,9 +20,25 @@ public sealed record FlowChangeState(
     ReviewStage? RunStage,
     int OpenFindings,
     string? GateWaitingOn,
-    IReadOnlyList<FlowArchitectureFact> Architecture)
+    IReadOnlyList<FlowArchitectureFact> Architecture,
+    FlowScreensFact? Screens = null)
 {
     public static readonly FlowChangeState Nothing = new(null, null, false, false, false, null, null, 0, null, []);
+}
+
+/// <summary>GitHub #238: the PR's newest screens run, for the UI stage's detail (it never changes the stage's state).</summary>
+public sealed record FlowScreensFact(string Status, int Stories, int Changed, int Flagged, string? Reason)
+{
+    /// <summary>"3 of 5 screens changed, 1 flagged control", "screens capturing", "screens failed: ...", or the skip reason.</summary>
+    public string Describe() => Status switch
+    {
+        "done" when Stories == 0 => "no story affected",
+        "done" => $"{Changed} of {Stories} {(Stories == 1 ? "story" : "stories")} changed on screen"
+            + (Flagged > 0 ? $", {Flagged} flagged control{(Flagged == 1 ? "" : "s")}" : ""),
+        "queued" or "running" => "screens capturing",
+        "failed" => $"screens failed ({Reason ?? "see the change page"})",
+        _ => $"no screens ({Reason ?? "skipped"})",
+    };
 }
 
 /// <summary>Who reviewed architecture: a person, the agent (D6), or the rule when no model was available.</summary>
@@ -117,14 +133,15 @@ public static class FlowStripBuilder
                 return Architecture(stage, facts, state);
             case FlowReviewKinds.Ui:
             {
-                // D7: shown, never blocks (never waiting or failed). Previews and the agent's visual check arrive with phase 4.
+                // D7: shown, never blocks (never waiting or failed). GitHub #238: the screens run only adds to the detail.
+                var screens = state.Screens is { } s ? s.Describe() + "; " : "";
                 var looked = state.Architecture.Where(a => a.StageId == stage.Id && a.Reviewer == ArchitectureReviewers.Person).MaxBy(a => a.At);
                 if (looked is not null)
                     return Stage(stage, FlowStageStates.Done, looked.Decision == ArchitectureDecisions.Approved
-                        ? $"advisory: looked at by {looked.Actor}"
-                        : $"advisory: {looked.Actor} suggested changes ({looked.Summary ?? "see the change page"}); never blocks the merge");
+                        ? $"advisory: {screens}looked at by {looked.Actor}"
+                        : $"advisory: {screens}{looked.Actor} suggested changes ({looked.Summary ?? "see the change page"}); never blocks the merge");
                 return state.HasPr || state.Merged
-                    ? Stage(stage, FlowStageStates.Done, "advisory: never blocks the merge")
+                    ? Stage(stage, FlowStageStates.Done, $"advisory: {screens}never blocks the merge")
                     : Stage(stage, FlowStageStates.NotReached, "advisory: never blocks the merge");
             }
             case FlowReviewKinds.Code:

@@ -72,6 +72,11 @@ export const handlers: HttpHandler[] = [
     HttpResponse.json({ lens: 'team', team: null, repo: null, flows: [], changes: 0, waitingOnPerson: 0, repos: [], teams: [], generatedAt: '2026-12-12T00:00:00Z' })),
   http.get('/api/plan-reviews/comments', () => HttpResponse.json([])),
   http.get('/api/plans/revisions', () => HttpResponse.json([])),
+  // GitHub #238: no screens run unless a test says otherwise.
+  http.get('/api/screens', ({ request }) => {
+    const url = new URL(request.url)
+    return HttpResponse.json({ repo: url.searchParams.get('repo') ?? '', prNumber: Number(url.searchParams.get('pr') ?? 0), run: null, shots: [], comments: [], canSendToAgent: false, cannotSendReason: 'No review run for this pull request yet: sending to the agent needs one.' })
+  }),
   http.get('/api/review-triggers/decisions', () => HttpResponse.json([])),
   // The board search box also asks the server (debounced); no hits unless a test says otherwise.
   http.get('/api/cards/search', () =>

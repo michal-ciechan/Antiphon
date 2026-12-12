@@ -414,6 +414,7 @@ try
     app.MapTeamHomeEndpoints();
     app.MapChangeEndpoints();
     app.MapFlowEndpoints();
+    app.MapScreensEndpoints();
     app.MapDiagnosisEndpoints();
     app.MapDistillationEndpoints();
     app.MapAgentEndpoints();

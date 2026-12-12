@@ -99,5 +99,60 @@ internal static class ChangeModel
             e.Property(c => c.State).IsRequired().HasMaxLength(16);
             e.HasIndex(c => new { c.Root, c.File, c.CreatedAt });
         });
+
+        // GitHub #238: screens runs, their screenshots and region comments.
+        model.Entity<ScreensRun>(e =>
+        {
+            e.ToTable("ScreensRuns");
+            e.HasKey(r => r.Id);
+            e.Property(r => r.Id).ValueGeneratedNever();
+            e.Property(r => r.Host).HasConversion<string>().HasMaxLength(32);
+            e.Property(r => r.Repo).IsRequired().HasMaxLength(300);
+            e.Property(r => r.HeadSha).IsRequired().HasMaxLength(64);
+            e.Property(r => r.BaseSha).IsRequired().HasMaxLength(64);
+            e.Property(r => r.HeadRef).IsRequired().HasMaxLength(500);
+            e.Property(r => r.Status).IsRequired().HasMaxLength(16);
+            e.Property(r => r.Reason).HasMaxLength(1000);
+            e.Property(r => r.Note).HasMaxLength(8000);
+            e.Property(r => r.NoteBy).HasMaxLength(16);
+            e.Property(r => r.ArtifactsPath).HasMaxLength(1000);
+            e.Property(r => r.StorybookPath).HasMaxLength(300);
+            e.Property(r => r.Log).HasMaxLength(8000);
+            e.HasIndex(r => new { r.Repo, r.PrNumber, r.HeadSha }).IsUnique();
+            e.HasIndex(r => new { r.Status, r.CreatedAt });
+        });
+
+        model.Entity<ScreenShot>(e =>
+        {
+            e.ToTable("ScreenShots");
+            e.HasKey(s => s.Id);
+            e.Property(s => s.Id).ValueGeneratedNever();
+            e.Property(s => s.StoryId).IsRequired().HasMaxLength(300);
+            e.Property(s => s.Title).IsRequired().HasMaxLength(300);
+            e.Property(s => s.Name).IsRequired().HasMaxLength(300);
+            e.Property(s => s.File).HasMaxLength(500);
+            e.Property(s => s.Why).HasMaxLength(500);
+            e.Property(s => s.Viewport).IsRequired().HasMaxLength(40);
+            e.Property(s => s.Before).HasMaxLength(500);
+            e.Property(s => s.After).HasMaxLength(500);
+            e.Property(s => s.Diff).HasMaxLength(500);
+            e.HasIndex(s => s.RunId);
+        });
+
+        model.Entity<ScreenComment>(e =>
+        {
+            e.ToTable("ScreenComments");
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).ValueGeneratedNever();
+            e.Property(c => c.Repo).IsRequired().HasMaxLength(300);
+            e.Property(c => c.StoryId).IsRequired().HasMaxLength(300);
+            e.Property(c => c.Viewport).IsRequired().HasMaxLength(40);
+            e.Property(c => c.Side).IsRequired().HasMaxLength(16);
+            e.Property(c => c.Body).IsRequired().HasMaxLength(4000);
+            e.Property(c => c.Author).IsRequired().HasMaxLength(100);
+            e.Property(c => c.State).IsRequired().HasMaxLength(16);
+            e.Property(c => c.SentTo).HasMaxLength(16);
+            e.HasIndex(c => new { c.Repo, c.PrNumber, c.CreatedAt });
+        });
     }
 }

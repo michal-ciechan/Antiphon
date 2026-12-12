@@ -1,0 +1,10 @@
+# GitHub #238: screens for pull requests that change the web client (docs/features/017-team-home/design.md
+# "Phase 4 as built"). Read at the PR's base. The command runs in client/ of the project's checkout.
+workdir: client
+command: node scripts/screens-capture.mjs
+stories: "src/**/*.stories.{ts,tsx}"
+viewports:
+  - { name: desktop, width: 1440, height: 900 }
+  - { name: phone, width: 390, height: 844 }
+max-stories: 40
+timeout: 25m

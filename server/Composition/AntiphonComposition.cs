@@ -1015,6 +1015,11 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<Antiphon.Server.Application.Flows.FlowService>();
         builder.Services.AddScoped<PlanIterationService>();
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Orchestration.FlowHostedService>();
+        // GitHub #238: screens: Storybook previews, before/after screenshots and their diff, the visual check and region comments.
+        builder.Services.AddScoped<IScreensStore, ScreensStore>();
+        builder.Services.AddSingleton<Antiphon.Server.Application.Screens.IScreensRunner, Antiphon.Server.Application.Screens.ProcessScreensRunner>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Screens.ScreensService>();
+        builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Orchestration.ScreensHostedService>();
         // GitHub #183: asks (actionable updates): the store, the one producer port, the subject agents and the sweep.
         builder.Services.Configure<AskSettings>(builder.Configuration.GetSection(AskSettings.Section));
         builder.Services.AddScoped<IAskStore, AskStore>();

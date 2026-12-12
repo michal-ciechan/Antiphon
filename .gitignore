@@ -61,6 +61,8 @@ bin-*/
 .antiphon/*
 # GitHub #154: the repo's own review layer (trust context, checks, policy) is tracked.
 !.antiphon/review/
+# GitHub #238: the repo opts in to per-PR screens.
+!.antiphon/screens.yaml
 
 # Qualification checkouts keep these root markers (git clean -fdx -e). They are
 # ownership, not source. Unignored, checkpoint porcelain reports dirty=2 and the

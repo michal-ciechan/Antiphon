@@ -16,6 +16,43 @@ public sealed class TeamHomeSettings
     public WebPushSettings Push { get; set; } = new();
 
     public FlowSettings Flows { get; set; } = new();
+
+    public ScreensSettings Screens { get; set; } = new();
+}
+
+/// <summary>
+/// GitHub #238: screens (<c>TeamHome:Screens</c>; docs/features/017-team-home/design.md D7). A repo opts in with
+/// <c>.antiphon/screens.yaml</c>, read at the PR head; its command builds Storybook at the base and the head in a checkout of the repo
+/// (a project's local checkout), screenshots the stories the change affects and diffs them. Runs one at a time and never blocks.
+/// </summary>
+public sealed class ScreensSettings
+{
+    /// <summary>Queue screens runs for open PRs whose repo has <c>.antiphon/screens.yaml</c>. Off: no runs, no Screens items.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Where runs keep their screenshots and Storybook builds. Unset: <c>screens</c> under the system temp folder's <c>antiphon</c>.</summary>
+    public string? ArtifactsRoot { get; set; }
+
+    /// <summary>How often the sweep looks for new PR heads to capture and starts the next queued run.</summary>
+    public int SweepSeconds { get; set; } = 60;
+
+    /// <summary>The most a run's command may take before it is stopped (screens.yaml <c>timeout</c> may lower it).</summary>
+    public int TimeoutMinutes { get; set; } = 30;
+
+    /// <summary>Runs older than this are deleted with their files (the newest run of an open PR is kept).</summary>
+    public int KeepDays { get; set; } = 14;
+
+    /// <summary>
+    /// The completion chain that writes the visual check's note from the run's diffs and control findings. Empty: the rule's note
+    /// (what changed, and each overlapping or clipped control the head introduced).
+    /// </summary>
+    public string NoteChain { get; set; } = "completions-cheap";
+
+    /// <summary>
+    /// Logins that opted in to UI items in Needs me (a run with changed screens they have not looked at). A flow's UI stage approvers
+    /// get them too.
+    /// </summary>
+    public List<string> NeedsMeLogins { get; set; } = [];
 }
 
 /// <summary>

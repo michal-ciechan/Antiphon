@@ -135,7 +135,7 @@ public sealed class ScriptedCodeHost : ICodeHost
         {
             return new CodeHostPullRequest(pr.Number, pr.Title, pr.Description, pr.Author, null,
                 "main", pr.BaseSha, $"fix/pr-{pr.Number}", pr.HeadSha, $"https://github.example/acme/widgets/pull/{pr.Number}", pr.State, false,
-                RepositoryIdentity?.Invoke(target), pr.Labels.ToList());
+                RepositoryIdentity?.Invoke(target), pr.Labels.ToList()) { AuthorAssociation = pr.AuthorAssociation };
         }
     }
 
@@ -308,6 +308,9 @@ public sealed class ScriptedCodeHost : ICodeHost
     public Task<CodeHostPullRequestSignals?> GetPullRequestSignalsAsync(CodeHostTarget target, string sha, CancellationToken ct) =>
         Task.FromResult(Of(target).Signals);
 
+    /// <summary>GitHub #238: a file not in <see cref="FileContents"/> reads as null (missing), like a real host, instead of refusing.</summary>
+    public bool MissingFilesReadAsNull { get; set; }
+
     public Task<string?> ReadFileAsync(CodeHostTarget target, string sha, string path, CancellationToken ct) =>
         BeforeRead is { } before
             ? ReadAfterBeforeAsync(before, sha, path, ct)
@@ -315,7 +318,9 @@ public sealed class ScriptedCodeHost : ICodeHost
                 ? throw failure
                 : FileContents.TryGetValue((sha, path), out var text)
                     ? Task.FromResult<string?>(text)
-                    : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
+                    : MissingFilesReadAsNull
+                        ? Task.FromResult<string?>(null)
+                        : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
 
     private async Task<string?> ReadAfterBeforeAsync(Func<string, CancellationToken, Task> before, string sha, string path,
         CancellationToken ct)
@@ -542,6 +547,9 @@ public sealed class ScriptedPr(int number, string title, string author, string b
 
     /// <summary>GitHub #217: the PR body the host returns.</summary>
     public string Description { get; set; } = "Keeps the lease until the save completes.";
+
+    /// <summary>GitHub #238: the author's association the host returns (MEMBER, OWNER, CONTRIBUTOR...); null reads as none.</summary>
+    public string? AuthorAssociation { get; set; }
 
     /// <summary>GitHub #217: the check runs and review states the host returns for the deck's chips; null reads as none.</summary>
     public CodeHostPullRequestSignals? Signals { get; set; }

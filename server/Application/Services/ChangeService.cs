@@ -258,6 +258,39 @@ public sealed class ChangeService(
         var fresh = link?.AgentTaskId is null;
         var brief = Brief(run, findings, failed, startedBy, automatic, why, request.Note, reviewSettings.Value.PublicBaseUrl, fresh);
         var title = $"Fix review findings on {subject.Repo}#{pr}";
+        return await StartFixAsync(run, link, brief, title, owner, why, findings.Select(f => f.Id).ToList(), failed.ToList(), startedBy, automatic, ct);
+    }
+
+    /// <summary>
+    /// GitHub #238: sends the building agent (or a fresh one in the project checkout) a brief of its own, such as screen comments, on
+    /// the PR's branch. <paramref name="body"/> is what to change; the brief adds where the PR head is and how to push. Recorded as a
+    /// fix with no findings, so the run page lists it with the others.
+    /// </summary>
+    public async Task<SendToFixResultDto> SendBriefAsync(Guid runId, string heading, string body, string title, string startedBy, string reason,
+        CancellationToken ct)
+    {
+        var run = await RunAsync(runId, ct);
+        var subject = run.Subject;
+        if (subject.PrNumber is not int pr)
+            throw new ConflictException("Only a pull request can be changed by an agent: its branch is where the change is pushed.", "change_fix_not_pr");
+        if (ReviewRunActivityRule.IsTerminal(run.Status))
+            throw new ConflictException($"The change is {run.Status.ToString().ToLowerInvariant()}; there is nothing to push to.", "change_fix_finished");
+        var link = await LinkAsync(subject.Host, subject.Repo, pr, subject.HeadRef, subject.Url, ct);
+        var text = new StringBuilder();
+        text.AppendLine($"{heading}: {subject.Repo}#{pr} \"{subject.Title}\", branch {subject.HeadRef}. Started by {startedBy}.");
+        text.AppendLine();
+        AppendPushSteps(text, run, link?.AgentTaskId is null, "Make the changes below on the pull request's branch, then push:");
+        text.AppendLine();
+        text.Append(body.Trim()).AppendLine();
+        return await StartFixAsync(run, link, text.ToString(), title, startedBy, reason, [], [], startedBy, false, ct);
+    }
+
+    private async Task<SendToFixResultDto> StartFixAsync(ReviewRunSummaryDto run, ChangeLink? link, string brief, string title, string owner, string why,
+        List<Guid> findingIds, List<string> failed, string startedBy, bool automatic, CancellationToken ct)
+    {
+        var subject = run.Subject;
+        var pr = subject.PrNumber!.Value;
+        var runId = run.Id;
         // The fix works in exactly one tree, which becomes the caller's own (the inherit root): the building agent's directory, admitted
         // when that task was created, or the checkout of a project the operator added. A person's request carries no delegation token, so
         // without this the directory would also have to sit under Delegation:AllowedRoots. Nothing outside that tree is opened up.
@@ -292,14 +325,27 @@ public sealed class ChangeService(
         var fix = new ChangeFix
         {
             Id = Guid.NewGuid(), RunId = runId, Repo = subject.Repo, PrNumber = pr, Round = run.Round, HeadSha = subject.HeadSha,
-            FindingIds = findings.Select(f => f.Id).ToList(), FailedChecks = failed.ToList(), StartedBy = startedBy, Automatic = automatic,
+            FindingIds = findingIds, FailedChecks = failed, StartedBy = startedBy, Automatic = automatic,
             Reason = why.Length > 1000 ? why[..1000] : why, AgentTaskId = created.Id, Mode = mode, CreatedAt = Now,
         };
         await store.AddFixAsync(fix, ct);
         logger.LogInformation("Send agent to fix on {Repo}#{Pr} (run {RunId}): {Findings} findings, {Checks} failed checks, task {TaskId} ({Mode}), by {StartedBy}{Auto}",
-            subject.Repo, pr, runId, findings.Count, failed.Count, created.Id, mode, startedBy, automatic ? " (automatic)" : "");
+            subject.Repo, pr, runId, findingIds.Count, failed.Count, created.Id, mode, startedBy, automatic ? " (automatic)" : "");
         var dto = (await FixDtosAsync([fix], ct)).Single();
         return new SendToFixResultDto(dto, AlreadyRunning: false);
+    }
+
+    /// <summary>Where the PR head is, how to push to it, and how the loop closes (a fresh worktree resets onto the fetched head).</summary>
+    internal static void AppendPushSteps(StringBuilder text, ReviewRunSummaryDto run, bool fresh, string lead)
+    {
+        var subject = run.Subject;
+        text.AppendLine(lead);
+        text.AppendLine(fresh
+            ? $"1. Start from the PR head: `git fetch origin {subject.HeadRef}` then `git reset --hard FETCH_HEAD` (this worktree is new; head {Short(subject.HeadSha)})."
+            : $"1. Start from the PR head: `git fetch origin {subject.HeadRef}` and bring your branch up to `FETCH_HEAD` (fast-forward or rebase; head {Short(subject.HeadSha)}).");
+        text.AppendLine("2. Make the changes and run the tests that cover them.");
+        text.AppendLine($"3. Commit, then `git push origin HEAD:{subject.HeadRef}`. Do not open a new pull request and do not merge.");
+        text.AppendLine("4. The pushed head starts the review's next round (fix-verify) and a new screens run. If something asked for is wrong, change nothing for it and say why in your reply.");
     }
 
     /// <summary>The agent's brief: what to fix, where to push, and how the loop closes.</summary>
@@ -313,13 +359,7 @@ public sealed class ChangeService(
         if (!string.IsNullOrWhiteSpace(note))
             text.AppendLine($"Note from {startedBy}: {note.Trim()}");
         text.AppendLine();
-        text.AppendLine("Fix what the review found and the failing checks listed below, on the pull request's branch, then push:");
-        text.AppendLine(fresh
-            ? $"1. Start from the PR head: `git fetch origin {subject.HeadRef}` then `git reset --hard FETCH_HEAD` (this worktree is new; head {Short(subject.HeadSha)})."
-            : $"1. Start from the PR head: `git fetch origin {subject.HeadRef}` and bring your branch up to `FETCH_HEAD` (fast-forward or rebase; head {Short(subject.HeadSha)}).");
-        text.AppendLine("2. Make the fixes and run the tests that cover them.");
-        text.AppendLine($"3. Commit, then `git push origin HEAD:{subject.HeadRef}`. Do not open a new pull request and do not merge.");
-        text.AppendLine("4. The review's next round checks the pushed head (fix-verify). If a finding is wrong, change nothing for it and say why in your reply.");
+        AppendPushSteps(text, run, fresh, "Fix what the review found and the failing checks listed below, on the pull request's branch, then push:");
         text.AppendLine("Reply with one line per finding: fixed (how) or not fixed (why).");
         if (findings.Count > 0)
         {

@@ -25,7 +25,8 @@ public sealed class NeedsMeService(
     PersonDirectory directory,
     ReviewViewer viewer,
     TimeProvider time,
-    Flows.FlowService flows)
+    Flows.FlowService flows,
+    Screens.ScreensService screens)
 {
     public const string LensMe = "me";
     public const string LensTeam = "team";
@@ -131,6 +132,9 @@ public sealed class NeedsMeService(
 
         // 6. GitHub #237: architecture stages waiting on a person (D6), for their approvers.
         items.AddRange(await flows.NeedsMeAsync(viewer, lens, isOperator, teamMates, ct));
+
+        // 7. GitHub #238: changed screens (advisory UI items), for whoever opted in and the UI stage's approvers.
+        items.AddRange(await screens.NeedsMeAsync(viewer, ct));
 
         var fleet = isOperator ? feed.Items.Where(i => !PersonalKinds.Contains(i.Kind)).ToList() : [];
         return (items.OrderBy(i => SlaRank(i.SlaState)).ThenBy(i => i.Since).ToList(), fleet);
