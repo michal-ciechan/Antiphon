@@ -170,10 +170,12 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         // 5. The same comments on the next pass, and after a restart (a new poller), are not acted on again.
         repo = await PassAsync(poller);
         repo.CommandsHandled.ShouldBe(0);
+        var listed = factory.Host.CommentListings.Count;
         var restarted = ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services);
         repo = await PassAsync(restarted);
         (repo.RunsStarted, repo.RunsRefreshed, repo.CommandsHandled).ShouldBe((0, 0, 0));
-        factory.Host.CommentListings.Last().ShouldBeLessThan(DateTime.UtcNow.AddMinutes(-15), "a new poller looks back two intervals");
+        // CARD-2412: the pass's thread sync also lists the comments since the run's findings; the command listing is the earliest.
+        factory.Host.CommentListings.Skip(listed).Min().ShouldBeLessThan(DateTime.UtcNow.AddMinutes(-15), "a new poller looks back two intervals");
         run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
         run.GetProperty("iterations").GetArrayLength().ShouldBe(3);
         pr.Read(p => p.ConversationReplies.Count).ShouldBe(0, "an accepted command without a comment is not resent");

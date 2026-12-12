@@ -17,6 +17,9 @@ namespace Antiphon.Tests.Review;
 
 public partial class ReviewEndToEndApiTests
 {
+    /// <summary>CARD-2412: the default summary's line above the summary-only findings, for two or more of them.</summary>
+    private const string AnswerHintLine = "Answer a finding with no inline thread in a PR comment as `F8: <answer>`.";
+
     [Test]
     public async Task C2110_S1_pg_Declared_publish_inputs_use_the_latest_row_of_the_named_node_in_this_iteration()
     {
@@ -174,7 +177,7 @@ public partial class ReviewEndToEndApiTests
         eligible.Output.Inline.ShouldBe(["F3"]);
         var review = Receipt(eligible.Pr, eligible.Output).Review;
         review.Body.ShouldBe(Lines("Custom fixture 1", "", "Findings:", "- **F3** major · src&#47;Lease&#46;&#8203;cs: Inline control",
-            "", "Listed here only:", "- F1 nit · src&#47;Lease&#46;&#8203;cs&#58;&#8203;14: Summary nit",
+            "", AnswerHintLine, "Listed here only:", "- F1 nit · src&#47;Lease&#46;&#8203;cs&#58;&#8203;14: Summary nit",
             "- F2 major · src&#47;Lease&#46;&#8203;cs&#58;&#8203;55: Outside hunk",
             "  <details><summary>Not inline: src&#47;Lease&#46;&#8203;cs&#58;&#8203;55 is outside this PR's diff</summary>", "", "  Body for C", "",
             "  </details>", "", FixtureRunLink(eligible.RunId), "").ReplaceLineEndings("\n"));
@@ -451,7 +454,7 @@ public partial class ReviewEndToEndApiTests
                 ? [$"[View this finding in Antiphon](<https://antiphon.test/review-base/reviews/{runId:D}?tab=findings&finding=F1>)", ""]
                 : [];
             review.Body.ShouldBe(Lines(["**Antiphon review**, round 1 (iteration 1)", "", ..backlink, "Findings:",
-                "- **F1** major · \x60src/Lease.cs\x60: Inline <literal>", "", "Listed here only:",
+                "- **F1** major · \x60src/Lease.cs\x60: Inline <literal>", "", AnswerHintLine, "Listed here only:",
                 "- F2 nit · \x60src/Lease.cs:16\x60: Summary nit", "- F3 major · \x60src/Lease.cs:55\x60: Outside hunk",
                 "  <details><summary>Not inline: \x60src/Lease.cs:55\x60 is outside this PR's diff</summary>", "", "  Body for C", "", "  </details>", "",
                 "1 more below this round's bar are kept in Antiphon.", "", note, ""]), status.ToString());
