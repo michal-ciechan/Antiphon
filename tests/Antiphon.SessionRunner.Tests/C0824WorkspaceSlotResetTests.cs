@@ -604,6 +604,78 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    public async Task C2420_BuildOutputRefsCleanWhileRealRepositoriesStayProtected(CancellationToken ct)
+    {
+        // CARD-2420. Dependency and SDK reference folders reuse the refs name. A warm clean of those
+        // trees must not quarantine, while a nested checkout and a bare repository still do.
+        await AssertDependencyAndBuildRefsWarmClean(ct);
+        await AssertNestedRepositoryStaysProtected(ct);
+        await AssertBareRepositoryStaysProtected(ct);
+    }
+
+    private static async Task AssertDependencyAndBuildRefsWarmClean(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        Plant(lease.Path, "node_modules/ajv/lib/refs/data.json", "{}");
+        Plant(lease.Path, "src/P/bin/Debug/net9.0/refs/System.Runtime.dll", "dll");
+        // bin-* is ignored and is not a keep-list segment, so warm clean inventories it. The inner
+        // shapes are the ones the guard was tripping: package refs, and Debug/Release/net* refs.
+        Plant(lease.Path, "bin-c2420/node_modules/ajv/lib/refs/data.json", "{}");
+        Plant(lease.Path, "bin-c2420/Debug/net9.0/refs/System.Runtime.dll", "dll");
+        Plant(lease.Path, "bin-c2420/Release/net8.0/refs/System.Runtime.dll", "dll");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        outcome.Outcome.ShouldBe("released", OpenRows(pool));
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        File.ReadAllText(Path.Combine(lease.Path, "node_modules/ajv/lib/refs/data.json")).ShouldBe("{}");
+        File.ReadAllText(Path.Combine(lease.Path, "src/P/bin/Debug/net9.0/refs/System.Runtime.dll")).ShouldBe("dll");
+        Directory.Exists(Path.Combine(lease.Path, "bin-c2420")).ShouldBeFalse("the non-keep output tree is removed");
+        var again = await pool.LeaseAsync(scratch.RequestB(), ct);
+        again.Path.ShouldBe(lease.Path, OpenRows(pool));
+    }
+
+    private static async Task AssertNestedRepositoryStaysProtected(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var nested = Directory.CreateDirectory(Path.Combine(lease.Path, "nested")).FullName;
+        Git(nested, "init", "-q");
+        Plant(nested, "unpublished.txt", "only copy");
+        Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! nested/\0");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        File.ReadAllText(Path.Combine(nested, "unpublished.txt")).ShouldBe("only copy");
+        Directory.Exists(Path.Combine(nested, ".git")).ShouldBeTrue();
+        outcome.Outcome.ShouldBe("quarantined");
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("protected_repository");
+    }
+
+    private static async Task AssertBareRepositoryStaysProtected(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var bare = Directory.CreateDirectory(Path.Combine(lease.Path, "nested")).FullName;
+        Git(bare, "init", "--bare", "-q");
+        Plant(bare, "unpublished.txt", "only copy");
+        Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! nested/\0");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        File.ReadAllText(Path.Combine(bare, "unpublished.txt")).ShouldBe("only copy");
+        File.Exists(Path.Combine(bare, "HEAD")).ShouldBeTrue();
+        Directory.Exists(Path.Combine(bare, "objects")).ShouldBeTrue();
+        Directory.Exists(Path.Combine(bare, "refs")).ShouldBeTrue();
+        outcome.Outcome.ShouldBe("quarantined");
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("protected_repository");
+    }
+
+    [Test]
     public async Task C2370_Lease_reuses_a_free_slot_whose_head_reflog_is_not_writable(CancellationToken ct)
     {
         // V-1. A free slot whose logs/HEAD is readable and not writable is leased again at the same path.
