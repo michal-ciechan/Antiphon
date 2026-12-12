@@ -621,6 +621,20 @@ public sealed class ReviewSettings
     /// </summary>
     public string? SourceDraftChain { get; set; }
 
+    /// <summary>Let a guarded source conversion accept its upstream pin on the scheduled watch pass.</summary>
+    public bool SourceDraftAutoAccept { get; set; }
+
+    /// <summary>Minimum of the conversion and changed-output confidence scores, from 0 to 1.</summary>
+    public double SourceDraftMinConfidence { get; set; } = 0.8;
+
+    /// <summary>Maximum added plus removed upstream lines for auto-accept. Zero means no limit.</summary>
+    public int SourceDraftMaxDiffLines { get; set; } = 200;
+
+    /// <summary>Record the accepted draft, or also write its declared outputs on auto-accept.</summary>
+    public string SourceDraftDelivery { get; set; } = "draft";
+
+    internal bool SourceDraftWritesFiles => string.Equals(SourceDraftDelivery?.Trim(), "files", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// GitHub #119: reviewer instructions configured on the instance for some repos only (repo- or team-scoped guidance).
     /// Each entry's file joins the reviewer instructions after the instance-wide file and before the repo's own
@@ -669,6 +683,13 @@ public sealed class ReviewSettings
     public IReadOnlyList<string> SourceProblems()
     {
         var problems = new List<string>();
+        if (!double.IsFinite(SourceDraftMinConfidence) || SourceDraftMinConfidence is < 0 or > 1)
+            problems.Add($"{SectionName}:{nameof(SourceDraftMinConfidence)} must be between 0 and 1.");
+        if (SourceDraftMaxDiffLines < 0)
+            problems.Add($"{SectionName}:{nameof(SourceDraftMaxDiffLines)} must be zero or positive.");
+        if (!SourceDraftWritesFiles && !string.Equals(SourceDraftDelivery?.Trim(), "draft", StringComparison.OrdinalIgnoreCase))
+            problems.Add($"{SectionName}:{nameof(SourceDraftDelivery)} must be draft or files.");
+
         for (var i = 0; i < Sources.Count; i++)
         {
             var source = Sources[i];

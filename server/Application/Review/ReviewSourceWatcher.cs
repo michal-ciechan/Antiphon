@@ -67,6 +67,7 @@ public sealed record ReviewSourceDraftDto(string UpstreamSha, string Text, strin
     string? Method = null, double? Confidence = null, IReadOnlyList<string>? Conflicts = null, string? Gate = null,
     IReadOnlyDictionary<string, string>? Files = null)
 {
+    /// <summary>The structured proposal for each plain source output.</summary>
     public IReadOnlyList<ReviewSourceDraftOutputDto>? Outputs { get; init; }
 
     /// <summary>GitHub #68: how the layer was merged: <c>agent</c>, or <c>lock-refresh</c> when every override is current or drifted-clean.</summary>
@@ -179,7 +180,7 @@ public sealed record ReviewLayerMergeItemDto(string File, string Kind, string St
 /// GitHub #68, first slice: watches pinned sources (<c>Review:Sources</c> entries with both a <c>Sha</c> and a <c>Ref</c>)
 /// for upstream changes. Every <c>Review:SourceWatchMinutes</c> (0: only on request) it compares the pin with the tip of the
 /// ref and keeps, per source, the changed files under its path and their diff, logging once per new upstream commit.
-/// A moved source is an open gate: a person accepts or rejects its upstream commit (<see cref="ReviewSourcePinService"/>).
+/// A moved source is an open gate for a person (<see cref="ReviewSourcePinService"/>) or an opted-in conversion.
 /// GitHub #119: with <c>Review:SourceDraftChain</c> set, each periodic pass also drafts, once per upstream commit, the
 /// conversion for every moved source that declares its outputs (<see cref="ReviewSourceDrafts"/>).
 /// </summary>
@@ -194,6 +195,7 @@ public sealed class ReviewSourceWatcher(
     private readonly ConcurrentDictionary<string, ReviewSourceStatusDto> _status = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _reported = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ReviewSourceDraftDto> _drafts = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _draftPass = new(1, 1);
 
     public IReadOnlyList<ReviewSourceStatusDto> Status => _status.Values.OrderBy(s => s.Name, StringComparer.Ordinal).Select(WithDrift).ToList();
 
@@ -695,7 +697,21 @@ public sealed class ReviewSourceWatcher(
         var chainName = settings.Value.SourceDraftChain;
         if (string.IsNullOrWhiteSpace(chainName))
             return 0;
+        await _draftPass.WaitAsync(ct);
+        try
+        {
+            return await DraftMovedCoreAsync(chainName, ct);
+        }
+        finally
+        {
+            _draftPass.Release();
+        }
+    }
+
+    private async Task<int> DraftMovedCoreAsync(string chainName, CancellationToken ct)
+    {
         var drafted = 0;
+        var accepted = false;
         foreach (var status in Status.Where(s => s is { State: "moved", Draft: null, UpstreamSha: not null } && s.Outputs is { IsEmpty: false }))
         {
             if (settings.Value.Sources.FirstOrDefault(s => s.Name == status.Name) is not { } source)
@@ -710,8 +726,24 @@ public sealed class ReviewSourceWatcher(
 
             try
             {
-                KeepDraft(source.Name, await ReviewSourceDrafts.DraftAsync(chain, chainName, source, status, settings.Value, time, ct));
+                var draft = await ReviewSourceDrafts.DraftAsync(chain, chainName, source, status, settings.Value, time, ct);
+                KeepDraft(source.Name, draft);
                 drafted++;
+                if (draft.Method == ReviewSourceDraftAccept.Method && draft.Gate == Layers.ReviewLayerReMerge.AutoApproved)
+                {
+                    var result = await ReviewSourceDraftAccept.TryAcceptAsync(scope.ServiceProvider.GetService<IReviewSourcePinStore>(), source,
+                        status, draft, settings.Value, time, logger, ct);
+                    if (result is null)
+                    {
+                        _drafts.TryRemove(KeyValuePair.Create(Key(source.Name, draft.UpstreamSha), draft));
+                        if (_status.TryGetValue(source.Name, out var current) && ReferenceEquals(current.Draft, draft))
+                            _status.TryUpdate(source.Name, current with { Draft = null }, current);
+                    }
+                    else if (result.Gate == Layers.ReviewLayerReMerge.AutoApproved)
+                        accepted = true;
+                    else
+                        KeepDraft(source.Name, result);
+                }
             }
             catch (DecisionChainException ex)
             {
@@ -719,6 +751,8 @@ public sealed class ReviewSourceWatcher(
             }
         }
 
+        if (accepted)
+            await CheckAsync(ct);
         return drafted;
     }
 
@@ -761,7 +795,7 @@ public sealed class ReviewSourceWatcher(
             {
                 var full = await binding.Host.GetDiffAsync(binding.Target, new CodeHostRange(pin, comparison.ToSha), ct);
                 var kept = string.Concat(ReviewDiffAnchors.Sections(full).Where(s => paths.Contains(s.Key)).Select(s => s.Value));
-                diff = kept.Length <= MaxDiffChars ? kept : kept[..MaxDiffChars] + "\n[diff truncated]";
+                diff = ReviewSourceDrafts.CapDiff(kept);
             }
             catch (CodeHostException ex)
             {

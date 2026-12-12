@@ -2650,12 +2650,12 @@ server reads checks from four places:
    Every `Review:SourceWatchMinutes` (0, the default, checks only on request) the server compares the pin with the
    ref's tip. `GET /api/review-sources` lists each source's state: `current`, `moved`, `not-watched` or `error`. For
    a moved source it gives the upstream commit, the files changed under the source's path and their diff. `POST
-   /api/review-sources/check` checks now. A move is logged once per upstream commit. Nothing is applied on its own. To take
+   /api/review-sources/check` checks now. A move is logged once per upstream commit. By default, to take
    the change, a person reads the diff and accepts the commit (`POST /api/review-sources/<name>/accept { toSha, note }`):
    the source's effective pin moves there while its configured `sha` is unchanged, and new runs read it. Rejecting the
    commit (`.../reject`) shows it as `rejected` until a newer one arrives. `GET .../history` is the audit trail: who
    decided, when, from which commit to which, the changed paths and the note. Editing the configured `sha` starts
-   afresh. Auto-applying a move is not built.
+   afresh.
 
    **Modes** (GitHub #119). A source's `mode` is one of these; any other value refuses to start with an error naming
    the key, for example `Review:Sources:2:Mode 'wach' (source 'skill') is not one of checks, instructions, watch.`
@@ -2689,10 +2689,20 @@ server reads checks from four places:
      there was no agent draft.
    - **Reject**: `POST .../reject { toSha }`. The pin stays, and the source shows as `rejected`.
 
-   Accepting moves the effective pin, and the history records the flagged outputs and the draft. Antiphon does not
-   write the converted files, because they live wherever the instance keeps them (a deployment repo, a ConfigMap):
-   apply the accepted draft there. The draft is off by default. Without it, the gate is the diff, the flagged
-   outputs, and accept or reject.
+   A person accepting moves the effective pin and records the flagged outputs and draft. Apply any accepted edits in
+   the place that owns the converted files. An agent draft can include confidence and a rationale for each declared
+   output. Plain text proposals remain available for a person's decision.
+
+   The scheduled watcher can accept a structured draft when `Review:SourceDraftAutoAccept` is enabled (default
+   false). `Review:SourceDraftMinConfidence` defaults to 0.8 and applies to the overall score and every changed output.
+   `Review:SourceDraftMaxDiffLines` defaults to 200 added plus removed lines (0 removes the size limit). An unavailable
+   or truncated diff, a conflicting draft, or a file guard keeps the decision with a person.
+
+   `Review:SourceDraftDelivery` defaults to `draft`, which records the proposal and advances the pin. Set it to `files`
+   to also write the declared outputs on automatic acceptance. Checks go under `Review:InstanceChecksPath` with
+   `status: shadow` and cannot lower `requiresHuman`. Instructions must target an already configured reviewer
+   instructions path. The destination folders must already exist. Only automatic acceptance in `files` mode writes
+   these files. Drafting itself requires a configured `Review:SourceDraftChain`.
 
 A check usually shares a reviewer with checks of related categories, up to `GroupTokenBudget`. To
 give a check a reviewer of its own, for example a duplication or retirement pass, put `group: own`
