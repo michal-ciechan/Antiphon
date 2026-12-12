@@ -8,7 +8,7 @@ import type { GateKind, QueueItemDto, QueueScope, ReviewViewerDto } from '../../
 import { useByoaPageContext } from '../byoa/byoaContext'
 import { reviewQueueContribution } from '../byoa/pageContexts'
 import { GateReasonList } from './checks/GateReasons'
-import { gateReasonsOf } from './checks/gateReasons'
+import { gateReasonsOf } from './checks/gateReasonsOf'
 import { FakeApiBanner } from './components/FakeApiBanner'
 import { GatePasses } from './components/GatePasses'
 import { OwnerChips } from './components/OwnerChips'
