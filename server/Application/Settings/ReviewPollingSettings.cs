@@ -31,6 +31,13 @@ public sealed class ReviewPollingSettings
     /// <summary>GitHub #64: each pass also syncs PR threads for open runs that have nothing to refresh (one thread read per run).</summary>
     public bool SyncThreads { get; set; } = true;
 
+    /// <summary>
+    /// GitHub #234: an accepted <c>/antiphon review</c> or <c>/antiphon recheck</c> is answered by the <c>eyes</c> reaction and the
+    /// pending commit status only, with no conversation comment. True posts the old "Review started, round N queued." reply as well.
+    /// A refused or failed command always gets its reply (and a <c>confused</c> reaction).
+    /// </summary>
+    public bool AcknowledgeSuccessWithComment { get; set; }
+
     [JsonIgnore]
     public TimeSpan Interval => TimeSpan.FromSeconds(Math.Max(MinimumIntervalSeconds, IntervalSeconds));
 

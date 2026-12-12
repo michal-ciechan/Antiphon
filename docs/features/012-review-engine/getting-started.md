@@ -444,6 +444,7 @@ assign the layer team. Users can write their own rule. Decisions are retained fo
 | `Repos:<n>:Repo` | A repo to watch, as `owner/name` |
 | `Repos:<n>:BaseBranches` (all), `IncludeDrafts` (false), `SkipLabels` (`antiphon:skip`), `RequireLabel` (none), `IncludePaths` (none), `ExcludePaths` (none), `PathMatch` (`any`) | Which PRs get a review (section 4.2) |
 | `SyncThreads` (true) | GitHub #64. Each pass also reads the PR threads of open runs that have nothing to refresh: replies, resolved threads and other reviewers' comments. That is one thread read per run per pass. |
+| `AcknowledgeSuccessWithComment` (false) | GitHub #234. An accepted `/antiphon review` or `/antiphon recheck` gets the 👀 reaction and the pending `antiphon/review` status only, with no conversation comment (the round summary shows any steer). `true` also posts the old reply, `Review started, round 1 queued.` or `Round 2 queued, steer: ...`. A refused or failed command always gets its reply and a 😕 (`confused`) reaction. |
 
 #### Repository trigger policy, selectors and budgets
 
@@ -1739,8 +1740,11 @@ The PR's author may also use these, and so may an owner, member or collaborator 
 
 Both need the finding's key and a reason; the reason is recorded for the learn loop.
 
-A command must begin the comment. Antiphon reacts with 👀 and replies with what it queued, or with
-why a command was not applied. The runs page also has **Check GitHub now**, which runs a poll pass
+A command must begin the comment. An accepted `review` or `recheck` gets a 👀 reaction and the
+pending commit status, and no reply (GitHub #234; `Review:Polling:AcknowledgeSuccessWithComment`
+brings the "Round 2 queued." reply back). A refused or failed command gets a 😕 reaction and a reply
+saying why. `accept`, `wontfix` and the trigger commands (`skip`, `unskip` and the rest) reply with
+what they changed. The runs page also has **Check GitHub now**, which runs a poll pass
 straight away.
 
 ### 7.7 Disputed findings: how a PR author accepts or disputes a finding (GitHub #228)

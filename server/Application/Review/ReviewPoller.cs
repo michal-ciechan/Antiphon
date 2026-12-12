@@ -470,6 +470,7 @@ public sealed partial class ReviewPoller(
         // reply is sent only after commit, so it never announces work that a lost connection rolled
         // back; a reply lost after commit is resent by a later pass, never the command (GH-56 D-4).
         string? reply;
+        var refused = false;
         await using (var claim = await work.BeginAsync(ct, joinExisting: false))
         {
             if (!await store.TryClaimAsync(repositoryKey, comment.Id, comment.PrNumber, Now(), ct))
@@ -482,18 +483,24 @@ public sealed partial class ReviewPoller(
                 return false;
             }
 
-            var (text, queuedRun) = await ActOnCommandAsync(store, decisions, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct, enrolled, fresh);
-            reply = conversation ? $"{text}\n\n{ReviewCommand.AnswerTag(comment.Id)}" : null;
+            var result = await ActOnCommandAsync(store, decisions, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct, enrolled, fresh);
+            refused = result.Refused;
+            // GitHub #234: an accepted review or recheck is answered by the reaction and the commit status. Its reply is stored empty, so
+            // the acknowledgement marks it answered without posting (the GitHub #135 empty-reply path) and it is never resent.
+            var text = result.Quiet && !options.Value.AcknowledgeSuccessWithComment ? "" : result.Reply;
+            reply = conversation ? (text.Length == 0 ? "" : $"{text}\n\n{ReviewCommand.AnswerTag(comment.Id)}") : null;
             if (reply is not null)
                 await store.SetReplyAsync(repositoryKey, comment.Id, reply, ct);
             await claim.CommitAsync(ct);
-            if (queuedRun is { } runId)
+            if (result.QueuedRun is { } runId)
                 await AnnounceAsync(runId, name, ct);
         }
 
         if (reply is not null)
         {
-            await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, "eyes", ct), name, comment.Id);
+            // GitHub #234: a refused or failed command gets a distinct reaction, so the outcome shows at a glance.
+            await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, refused ? RefusedReaction : AcceptedReaction, ct),
+                name, comment.Id);
             await AcknowledgeAsync(store, work, binding, name, repositoryKey, comment.Id, comment.PrNumber, reply, ct, headSha);
         }
 
@@ -556,8 +563,9 @@ public sealed partial class ReviewPoller(
             return;
 
         var target = binding.Target with { PrNumber = prNumber, HeadRef = headSha };
-        // GitHub #135: an empty reply is never posted; it is stamped as answered so it is not resent.
-        var empty = ReviewPostGuard.SkipEmpty(reply, logger, null, $"reply to comment {commentId} on #{prNumber} ({name})");
+        // GitHub #135: an empty reply is never posted; it is stamped as answered so it is not resent. GitHub #234: an accepted command's
+        // reply is empty on purpose (the reaction and the status answer it), so it is stamped without a warning.
+        var empty = reply.Length == 0 || ReviewPostGuard.SkipEmpty(reply, logger, null, $"reply to comment {commentId} on #{prNumber} ({name})");
         if (empty || await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(target, reply, ct), name, commentId))
         {
             await store.MarkAcknowledgedAsync(repositoryKey, commentId, Now(), onlyPending: false, ct);
@@ -572,16 +580,28 @@ public sealed partial class ReviewPoller(
                 name, commentId, prNumber, attempts);
     }
 
+    /// <summary>GitHub #234: the reaction on an accepted command, and on a refused or failed one.</summary>
+    internal const string AcceptedReaction = "eyes";
+    internal const string RefusedReaction = "confused";
+
+    /// <summary>
+    /// GitHub #234: what a command did. <paramref name="Reply"/> is its text; <paramref name="QueuedRun"/> the run it started or asked a
+    /// round of; <paramref name="Refused"/> a refusal or failure (a <c>confused</c> reaction); <paramref name="Quiet"/> an accepted review
+    /// or recheck, which the reaction and the commit status already show, so its reply is posted only with
+    /// <see cref="ReviewPollingSettings.AcknowledgeSuccessWithComment"/>.
+    /// </summary>
+    private sealed record CommandResult(string Reply, Guid? QueuedRun = null, bool Refused = false, bool Quiet = false);
+
     /// <summary>
     /// Starts a run or asks for a round inside the claim transaction, returning the queued run. A
     /// finished, gated or busy run returns a refusal and no run.
     /// </summary>
-    private async Task<(string Reply, Guid? QueuedRun)> ActOnCommandAsync(IReviewPollingStore store, IReviewTriggerStore? decisions, CodeHostBinding binding, ReviewPollingRepo repo, string name, string repositoryKey,
+    private async Task<CommandResult> ActOnCommandAsync(IReviewPollingStore store, IReviewTriggerStore? decisions, CodeHostBinding binding, ReviewPollingRepo repo, string name, string repositoryKey,
         IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally,
         CancellationToken ct, bool enrolled, CodeHostPullRequest? fresh)
     {
         if (!open.TryGetValue(comment.PrNumber, out var pr))
-            return ("This PR is not open, so Antiphon will not review it.", null);
+            return new("This PR is not open, so Antiphon will not review it.", Refused: true);
 
         var latest = (await store.LatestRunsAsync(repo.Host, repositoryKey, ct)).GetValueOrDefault(comment.PrNumber);
         var tracked = latest?.Status switch
@@ -593,11 +613,16 @@ public sealed partial class ReviewPoller(
             _ => ReviewTrackedState.Open,
         };
         if (command.IsFindingCommand)
-            return (await ActOnFindingCommandAsync(store, latest?.Id, pr, comment, command, ct), null);
+            return await ActOnFindingCommandAsync(store, latest?.Id, pr, comment, command, ct);
         if (command.IsPolicyCommand)
-            return decisions is null ? ("PR trigger overrides are unavailable.", null)
-                : await ChangePrPolicyAsync(store, decisions, binding, repo, repositoryKey, pr, tracked, latest?.Id,
-                    comment, command, enrolled, fresh, ct);
+        {
+            if (decisions is null)
+                return new("PR trigger overrides are unavailable.", Refused: true);
+            // A policy command says what it changed, which no reaction can; a skip with no reason is refused.
+            var (changed, queued) = await ChangePrPolicyAsync(store, decisions, binding, repo, repositoryKey, pr, tracked, latest?.Id,
+                comment, command, enrolled, fresh, ct);
+            return new(changed, queued, Refused: changed == SkipReasonRequest);
+        }
         var trigger = command.Verb == ReviewCommand.Recheck ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;
         var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
         var facts = await FileFactsAsync(binding, repositoryKey, pr.Number, Facts(pr), enrolled, tracked, rules, fresh, ct);
@@ -605,7 +630,7 @@ public sealed partial class ReviewPoller(
         if (outcome.Result is ReviewTriggerResult.Refuse or ReviewTriggerResult.Ignore)
         {
             await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
-            return (outcome.Reason, null);
+            return new(outcome.Reason, Refused: true);
         }
 
         try
@@ -617,41 +642,42 @@ public sealed partial class ReviewPoller(
                         triggerSource: "comment"), ct);
                 await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
                 tally.Started++;
-                return ($"Review started, round {run.Round} queued{SteerText(command.Steer)}.", run.Id);
+                return new($"Review started, round {run.Round} queued{SteerText(command.Steer)}.", run.Id, Quiet: true);
             }
 
             var updated = await WithClaimedServiceAsync(store, comment.AuthorLogin, s =>
                 s.RequestRoundAsync(latest!.Id, command.Steer, comment.AuthorLogin, marker, ct, fresh,
                     reopen: tracked == ReviewTrackedState.ClosedWithPr), ct);
             await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
-            return ($"Round {updated.Round} queued{SteerText(command.Steer)}.", updated.Id);
+            return new($"Round {updated.Round} queued{SteerText(command.Steer)}.", updated.Id, Quiet: true);
         }
         catch (HttpException ex) when (ex.StatusCode is 404 or 409 or 422)
         {
-            return ($"Not queued: {ex.Message}", null);
+            return new($"Not queued: {ex.Message}", Refused: true);
         }
     }
 
     /// <summary>
     /// GitHub #228: <c>accept F1 &lt;reason&gt;</c> or <c>wontfix F1 &lt;reason&gt;</c> on the PR's latest run, through the finding response
-    /// (<see cref="ReviewService.RespondFromCommandAsync"/>), as the commenter. Returns the reply: what was done, or why not.
+    /// (<see cref="ReviewService.RespondFromCommandAsync"/>), as the commenter. Returns the reply: what was done (it names the finding's new
+    /// state, so it is always posted), or why not (refused, GitHub #234).
     /// </summary>
-    private async Task<string> ActOnFindingCommandAsync(IReviewPollingStore store, Guid? runId, CodeHostOpenPullRequest pr,
+    private async Task<CommandResult> ActOnFindingCommandAsync(IReviewPollingStore store, Guid? runId, CodeHostOpenPullRequest pr,
         CodeHostConversationComment comment, ReviewCommand command, CancellationToken ct)
     {
         var usage = $"`{options.Value.Prefix} {command.Verb} F<n> <reason>`";
         if (command.FindingKey is null || command.Steer is null)
-            return $"Not applied: {usage} needs the finding's key and a reason.";
+            return new($"Not applied: {usage} needs the finding's key and a reason.", Refused: true);
         if (runId is not { } id)
-            return $"Not applied: no Antiphon review of this PR has a finding {command.FindingKey}.";
+            return new($"Not applied: no Antiphon review of this PR has a finding {command.FindingKey}.", Refused: true);
         try
         {
-            return await WithClaimedServiceAsync(store, comment.AuthorLogin, s => s.RespondFromCommandAsync(id, command.FindingKey, command.Verb, command.Steer,
-                pr.AuthorLogin, TrustedAssociations.Contains(comment.AuthorAssociation), null, ct), ct);
+            return new(await WithClaimedServiceAsync(store, comment.AuthorLogin, s => s.RespondFromCommandAsync(id, command.FindingKey, command.Verb,
+                command.Steer, pr.AuthorLogin, TrustedAssociations.Contains(comment.AuthorAssociation), null, ct), ct));
         }
         catch (HttpException ex) when (ex.StatusCode is 400 or 403 or 404 or 409 or 422)
         {
-            return $"Not applied: {ex.Message}";
+            return new($"Not applied: {ex.Message}", Refused: true);
         }
     }
 

@@ -165,9 +165,7 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         wait.GetProperty("summary").GetString()!.ShouldContain("requested by lee (comment:9001)");
         factory.Reviewer.Requests.ShouldContain(r => r.Pack.Contains("Human steer: focus on X"), "the steer reaches the reviewers");
         pr.Read(p => p.Reactions.ToList()).ShouldBe([("9001", "eyes")], "only the trusted comment is acknowledged");
-        var reply = pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem());
-        reply.ShouldStartWith("Round 2 queued, steer: focus on X.");
-        reply.ShouldContain("<!-- antiphon:comment:9001 -->");
+        pr.Read(p => p.ConversationReplies.ToList()).ShouldBeEmpty("GitHub #234: the reaction and the status answer an accepted command");
 
         // 5. The same comments on the next pass, and after a restart (a new poller), are not acted on again.
         repo = await PassAsync(poller);
@@ -178,7 +176,7 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         factory.Host.CommentListings.Last().ShouldBeLessThan(DateTime.UtcNow.AddMinutes(-15), "a new poller looks back two intervals");
         run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
         run.GetProperty("iterations").GetArrayLength().ShouldBe(3);
-        pr.Read(p => p.ConversationReplies.Count).ShouldBe(1);
+        pr.Read(p => p.ConversationReplies.Count).ShouldBe(0, "an accepted command without a comment is not resent");
 
         // 6. The PR is closed: the next pass finishes the run.
         pr.Close();
@@ -208,6 +206,8 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         const string followUpComment = "742";
         var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
         var original = settings.Repos;
+        // GitHub #234: these check that an accepted command's reply is posted exactly once, so the reply is turned back on.
+        settings.AcknowledgeSuccessWithComment = true;
         var first = factory.Host.Open(firstNumber, "First review", "tester", BaseSha, HeadSha, Files, Diff);
         var second = factory.Host.Open(secondNumber, "Second review", "tester", BaseSha, HeadSha, Files, Diff);
         first.Labels.Add("antiphon:skip");
@@ -263,6 +263,7 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         finally
         {
             settings.Repos = original;
+            settings.AcknowledgeSuccessWithComment = false;
             factory.Host.RepositoryIdentity = originalIdentity;
             factory.Host.ContainsPullRequest = null;
         }
@@ -299,6 +300,8 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         var newAlias = new ReviewPollingRepo { Repo = newName };
         var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
         var original = settings.Repos;
+        // GitHub #234: these check that an accepted command's reply is posted exactly once, so the reply is turned back on.
+        settings.AcknowledgeSuccessWithComment = true;
         var pr = factory.Host.Open(number, "Renamed repository", "tester", BaseSha, HeadSha, Files, Diff);
         pr.Labels.Add("antiphon:skip");
         factory.Host.Comment(number, commentId, "tester", "COLLABORATOR", "/antiphon review");
@@ -370,6 +373,7 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
             finally
             {
                 settings.Repos = original;
+                settings.AcknowledgeSuccessWithComment = false;
                 factory.Host.RepositoryIdentity = originalIdentity;
                 factory.Host.ContainsPullRequest = null;
                 factory.Host.BeforeListOpen = null;
@@ -394,6 +398,8 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         var alias = new ReviewPollingRepo { Repo = repo };
         var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
         var original = settings.Repos;
+        // GitHub #234: these check that an accepted command's reply is posted exactly once, so the reply is turned back on.
+        settings.AcknowledgeSuccessWithComment = true;
         var pr = factory.Host.Open(number, "Claim loss", "tester", BaseSha, HeadSha, Files, Diff);
         pr.Labels.Add("antiphon:skip");
         factory.Host.Comment(number, commentId, "tester", "COLLABORATOR", "/antiphon review");
@@ -490,6 +496,7 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
             finally
             {
                 settings.Repos = original;
+                settings.AcknowledgeSuccessWithComment = false;
                 factory.Host.RepositoryIdentity = originalIdentity;
                 factory.Host.ContainsPullRequest = null;
                 factory.Host.BeforeGetPullRequest = null;
@@ -529,6 +536,8 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         var replacement = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 779);
         var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
         var original = settings.Repos;
+        // GitHub #234: these check that an accepted command's reply is posted exactly once, so the reply is turned back on.
+        settings.AcknowledgeSuccessWithComment = true;
         var pr = factory.Host.Open(number, "Acknowledge once", "tester", BaseSha, HeadSha, Files, Diff);
         pr.Labels.Add("antiphon:skip");
         factory.Host.Comment(number, commentId, "tester", "COLLABORATOR", "/antiphon review");
@@ -586,6 +595,7 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         finally
         {
             settings.Repos = original;
+            settings.AcknowledgeSuccessWithComment = false;
             factory.Host.RepositoryIdentity = originalIdentity;
             factory.Host.ContainsPullRequest = null;
             factory.Host.BeforeConversationReply = null;

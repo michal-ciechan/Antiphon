@@ -1436,9 +1436,12 @@ GETs, and the cursor moves only when a comment arrives, so a quiet repo costs 30
 1. **Comment commands** from `OWNER`, `MEMBER` or `COLLABORATOR` (any other `author_association` is
    ignored): `/antiphon review [steer]` starts a run when the PR has none (or only a finished one,
    ignoring the filters), and otherwise asks for a round with that steer. `/antiphon recheck` is the
-   same with no steer. The command must start the comment. Each gets an `eyes` reaction and a short
-   reply ("Round 2 queued, steer: …", or the refusal), both best effort, with the App's Pull requests
-   permission (`issues/{n}/comments` and comment reactions on a PR).
+   same with no steer. The command must start the comment. An accepted one gets an `eyes` reaction
+   and the pending commit status, and no reply (GitHub #234: its claim stores an empty reply, so the
+   acknowledgement stamps it answered and never resends it; `Review:Polling:AcknowledgeSuccessWithComment`
+   posts "Round 2 queued, steer: …" as before). A refused or failed one gets a `confused` reaction and
+   its reason as a reply. Both are best effort, with the App's Pull requests permission
+   (`issues/{n}/comments` and comment reactions on a PR).
 2. **New PRs**: every open PR that passes the filters and has no run gets one (trigger `opened`).
 3. **Moved or closed PRs**: a run whose PR head differs from the run's head, or whose PR is no longer
    open, is refreshed (as the Refresh button does). An unchanged run is left alone, so a quiet pass
