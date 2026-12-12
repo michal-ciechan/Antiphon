@@ -846,7 +846,10 @@ internal static class Program
             // the same stop_reason and the same id.
             AppendTranscript(transcriptPath, JsonAssistantThinkingLine(apiCallId));
         }
-        AppendTranscript(transcriptPath, JsonAssistantLine(escaped, apiCallId));
+        var report = text.TrimStart().StartsWith("[antiphon-task:", StringComparison.Ordinal)
+            ? Environment.GetEnvironmentVariable("ANTIPHON_FAKE_TASK_REPORT")
+            : null;
+        AppendTranscript(transcriptPath, JsonAssistantLine(report ?? escaped, apiCallId));
     }
 
     // Faithful, and safe for every existing test: within ONE record the AssistantText part is

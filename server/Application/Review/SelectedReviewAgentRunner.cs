@@ -40,5 +40,5 @@ public sealed class SelectedReviewAgentRunner(IServiceProvider services, IOption
 
     /// <summary>GitHub #173: the transport <paramref name="request"/> runs on.</summary>
     public static string TransportOf(ReviewAgentSettings settings, ReviewAgentRequest request) =>
-        settings.TransportFor(request.Transport, request.GroupKey, request.Repo, request.Tier).Transport;
+        settings.TransportFor(request.Transport, request.SettingsGroupKey, request.Repo, request.Tier).Transport;
 }

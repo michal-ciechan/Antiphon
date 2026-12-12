@@ -137,7 +137,7 @@ public sealed record ReviewerModel(string Kind, string Name, string Source, stri
         var route = group.EffectiveRoute;
         if (group.Chain is not null)
             return new(route.Kind, route.Name, route.Source, group.Tier, null, null);
-        var transport = settings.TransportFor(runTransport, group.Key, repo, group.Tier).Transport;
+        var transport = settings.TransportFor(runTransport, group.SettingsGroupKey, repo, group.Tier).Transport;
         if (transport == ReviewAgentTransports.Api)
         {
             // GitHub #173: the api transport's endpoint dialect and the model the group's tier resolved to.
@@ -147,7 +147,7 @@ public sealed record ReviewerModel(string Kind, string Name, string Source, stri
 
         if (transport == ReviewAgentTransports.Cli)
         {
-            var (name, _) = settings.CliProfileFor(runProfile, group.Key, repo, group.Profile);
+            var (name, _) = settings.CliProfileFor(runProfile, group.SettingsGroupKey, repo, group.Profile);
             var profile = ReviewCliProfiles.Find(name) ?? ReviewCliProfiles.Default;
             var model = settings.CliModelFor(profile, group.Tier);
             return new(route.Kind, route.Name, route.Source, group.Tier,
@@ -364,7 +364,10 @@ public static class ReviewReviewSteps
                         ReviewArtifactLocation.For(walk.Run, child),
                         packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
                         group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches, coverage, runToolLoop)
-                        { PackageCheckouts = packageCheckouts.Count == 0 ? null : packageCheckouts },
+                        {
+                            OriginalGroupKey = group.OriginalGroupKey,
+                            PackageCheckouts = packageCheckouts.Count == 0 ? null : packageCheckouts,
+                        },
                         resumeFallback: model.ChainFallback is not null, ct);
                     var result = outcome.Result;
                     if (outcome.Trace is { } trace)

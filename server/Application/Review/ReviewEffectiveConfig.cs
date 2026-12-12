@@ -470,6 +470,9 @@ public static class ReviewEffectiveConfig
         var rules = new List<ReviewEffectiveModelRule>();
         foreach (var (name, alias) in models.Aliases.OrderBy(a => a.Key, StringComparer.Ordinal))
             rules.Add(new("tiers", name, alias.Tier, alias.Layer));
+        foreach (var (tier, count) in models.ReviewerCounts.OrderBy(row => row.Key, StringComparer.Ordinal))
+            rules.Add(new(ReviewBundleModels.ReviewerCountsSection, tier, count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                origins[(ReviewBundleModels.ReviewerCountsSection, tier)]));
         foreach (var (key, route) in (settings?.Categories ?? new Dictionary<string, ReviewModelRouteSettings>()).OrderBy(c => c.Key, StringComparer.Ordinal))
             rules.Add(new("categories", key, Describe(route), origins.GetValueOrDefault(("categories", key.ToLowerInvariant()), InstanceLayer)));
         foreach (var (key, route) in (settings?.Paths ?? new Dictionary<string, ReviewModelRouteSettings>()).OrderBy(c => c.Key, StringComparer.Ordinal))

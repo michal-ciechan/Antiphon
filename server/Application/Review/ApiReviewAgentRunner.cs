@@ -263,7 +263,7 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
 
             var tools = directory is null ? null : new ReviewApiTools(directory, maxToolChars);
             var prompt = Prompt(request, options, tools is not null, _reviewers?.Value.SharedPrefixAsSystem ?? true);
-            var caps = (_reviewers?.Value.Limits ?? new ReviewReviewerLimitSettings()).For(request.Tier, endpoint.Model, null, request.GroupKey);
+            var caps = (_reviewers?.Value.Limits ?? new ReviewReviewerLimitSettings()).For(request.Tier, endpoint.Model, null, request.SettingsGroupKey);
             var target = await TargetAsync(request, prompt, stopping);
             // GitHub #162 follow-up: the cache affinity key a load-balancing gateway can route on, so the reviewers sharing the prefix
             // reach the backend that cached it.

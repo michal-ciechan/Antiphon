@@ -885,7 +885,7 @@ public static class ReviewFinalPrompts
     internal static (string? System, IReadOnlyList<(string Text, bool Breakpoint, string? Path)> User, string Transport, IReadOnlyList<ReviewPromptSpan> Spans)
         RenderReviewer(ReviewAgentRequest request, ReviewAgentSettings agents)
     {
-        var transport = request.Chain is not null ? "chain" : agents.TransportFor(request.Transport, request.GroupKey, request.Repo, request.Tier).Transport;
+        var transport = request.Chain is not null ? "chain" : agents.TransportFor(request.Transport, request.SettingsGroupKey, request.Repo, request.Tier).Transport;
         if (ReviewAgentTransports.IsApi(transport))
         {
             // GitHub #173 follow-up: the tool loop the call runs (the context plan's coverage of the pack may turn it on).

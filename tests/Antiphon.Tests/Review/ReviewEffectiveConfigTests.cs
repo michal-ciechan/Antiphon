@@ -23,6 +23,25 @@ public class ReviewEffectiveConfigTests
     private const string Repo = "repo@eeeeeeeeeeee";
 
     [Test]
+    public void C2338_Effective_count_has_the_layer_that_set_the_highest_count()
+    {
+        var org = new ReviewBundle(ReviewLayerKinds.Org, "org", ReviewHost.GitHub, "acme/review", "org",
+            new string('a', 40), true, null,
+            new Dictionary<string, string> { ["models.yaml"] = "tiers: { audit: deep }\nreviewerCounts: { audit: 2 }" }, []);
+        var team = new ReviewBundle(ReviewLayerKinds.Team, "team", ReviewHost.GitHub, "acme/review", "team",
+            new string('b', 40), true, null,
+            new Dictionary<string, string> { ["models.yaml"] = "reviewerCounts: { deep: 1, standard: 3 }" }, []);
+
+        var preview = ReviewEffectiveConfig.Models(null, [org, team], new ReviewAgentSettings(), null, [],
+            new Dictionary<string, ReviewEffectiveCheck>(), []);
+
+        preview.Rules.Where(rule => rule.Section == "reviewerCounts").ShouldBe(
+            [new ReviewEffectiveModelRule("reviewerCounts", "deep", "2", org.Label),
+             new ReviewEffectiveModelRule("reviewerCounts", "standard", "3", team.Label)]);
+        preview.Problems.ShouldBeEmpty();
+    }
+
+    [Test]
     public void C2338_No_bundles_keeps_the_bare_route_and_previously_stored_group()
     {
         var check = Check("SEED-A", "seed:correctness/SEED-A.md");

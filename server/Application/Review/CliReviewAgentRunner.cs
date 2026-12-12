@@ -100,7 +100,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
 
         // GitHub #120: an unknown profile, or one that cannot keep the reviewer read-only, is refused here, before a
         // checkout or a process: the node fails with the reason.
-        var (name, source) = _settings.Value.CliProfileFor(request.CliProfile, request.GroupKey, request.Repo, request.ModelProfile);
+        var (name, source) = _settings.Value.CliProfileFor(request.CliProfile, request.SettingsGroupKey, request.Repo, request.ModelProfile);
         ReviewCliProfile profile;
         try
         {
@@ -184,7 +184,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     /// section is not registered).
     /// </summary>
     internal ReviewCallLimits LimitsFor(ReviewAgentRequest request, string model) =>
-        (_reviewers?.Value.Limits ?? new ReviewReviewerLimitSettings()).For(request.Tier, model, request.Chain, request.GroupKey);
+        (_reviewers?.Value.Limits ?? new ReviewReviewerLimitSettings()).For(request.Tier, model, request.Chain, request.SettingsGroupKey);
 
     /// <summary>
     /// GitHub #164: stops the call at the first cap its running totals reach: input tokens, cost priced from the price table, and
