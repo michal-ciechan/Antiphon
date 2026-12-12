@@ -301,7 +301,7 @@ public static class ReviewGrouping
                     var suffix = FormattableString.Invariant($"-replica-{number++}");
                     key = group.Key.Length + suffix.Length <= MaxGroupKeyLength
                         ? group.Key + suffix
-                        : "reviewer-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+                        : (group.Shadow ? ReviewGroup.ShadowPrefix : "") + "reviewer-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
                             System.Text.Encoding.UTF8.GetBytes(group.Key))) + suffix;
                 }
                 while (!keys.Add(key));
