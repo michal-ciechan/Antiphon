@@ -129,7 +129,7 @@ public sealed record ReviewEffectiveGuards(IReadOnlyList<ReviewGuardRule> Rules,
 public sealed record ReviewEffectiveWorkflow(string Name, string Hash, Guid? RevisionId, IReadOnlyList<ReviewEffectiveNode> Nodes,
     IReadOnlyList<string> Edges, IReadOnlyList<string> Notes);
 
-/// <summary>GitHub #178: one reviewer routing rule (<c>categories</c>, <c>paths</c> or <c>chainFallback</c>) and the layer that set it.</summary>
+/// <summary>A reviewer routing rule or tier alias and the layer that set it.</summary>
 public sealed record ReviewEffectiveModelRule(string Section, string Key, string Route, string SetBy);
 
 /// <summary>
@@ -444,53 +444,6 @@ public static class ReviewEffectiveConfig
         return states.Count == 0 ? null : ReviewDriftStates.Worst(states);
     }
 
-    /// <summary>
-    /// The model routing table: the instance's <c>Review:Reviewers</c>, each bundle's <c>models.yaml</c> in layer order and the run's own
-    /// routes, each rule with the layer that set it last, and per check the route it resolves to (or the severity rule) and why.
-    /// </summary>
-    /// <summary>
-    /// GitHub #178: the layer that set each routing rule last (<c>categories</c>/<c>paths</c> by key, <c>chainFallback</c>): the instance's
-    /// <c>Review:Reviewers</c>, each bundle's valid <c>models.yaml</c> in layer order, then the run's own routes.
-    /// </summary>
-    public static Dictionary<(string Section, string Key), string> ModelOrigins(ReviewReviewerSettings? instance, IReadOnlyList<ReviewBundle> bundles,
-        ReviewAgentSettings agents, ReviewRunReviewerOverrides? run)
-    {
-        var origins = new Dictionary<(string Section, string Key), string>();
-        foreach (var key in instance?.Categories.Keys ?? Enumerable.Empty<string>())
-            origins[("categories", key.ToLowerInvariant())] = InstanceLayer;
-        foreach (var key in instance?.Paths.Keys ?? Enumerable.Empty<string>())
-            origins[("paths", key)] = InstanceLayer;
-        if (!string.IsNullOrWhiteSpace(instance?.ChainFallback))
-            origins[("chainFallback", "")] = InstanceLayer;
-        foreach (var bundle in bundles)
-        {
-            var probe = new List<string>();
-            if (ReviewBundleModels.Parse(bundle.File(ReviewBundleLayout.ModelsFile), bundle.Label, probe) is not { } routes)
-                continue;
-            if (ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings
-                {
-                    Categories = new(routes.Categories, StringComparer.OrdinalIgnoreCase), Paths = new(routes.Paths, StringComparer.Ordinal),
-                    ChainFallback = routes.ChainFallback,
-                }, agents).Count > 0)
-                continue;
-            Mark(routes, bundle.Label);
-        }
-
-        if (run is { IsEmpty: false })
-            Mark(run, RunLayer);
-        return origins;
-
-        void Mark(ReviewRunReviewerOverrides routes, string label)
-        {
-            foreach (var key in routes.Categories.Keys)
-                origins[("categories", key.ToLowerInvariant())] = label;
-            foreach (var key in routes.Paths.Keys)
-                origins[("paths", key)] = label;
-            if (!string.IsNullOrWhiteSpace(routes.ChainFallback))
-                origins[("chainFallback", "")] = label;
-        }
-    }
-
     /// <summary>GitHub #179: the layer that chose <paramref name="route"/> for <paramref name="check"/> (<c>system</c> for the severity rule).</summary>
     public static string RouteLayer(ReviewCheck check, ReviewModelRoute? route, ReviewReviewerSettings? settings,
         IReadOnlyDictionary<(string Section, string Key), string> origins) => route?.Source switch
@@ -505,15 +458,18 @@ public static class ReviewEffectiveConfig
 
     public static ReviewEffectiveModels Models(ReviewReviewerSettings? instance, IReadOnlyList<ReviewBundle> bundles, ReviewAgentSettings agents,
         ReviewRunReviewerOverrides? run, IReadOnlyList<ReviewCheck> checks, IReadOnlyDictionary<string, ReviewEffectiveCheck> rows,
-        IReadOnlyList<ReviewEffectiveModelGroup> groups, ReviewGuardSet? guards = null, List<ReviewGuardDecision>? decisions = null)
-    {
-        var origins = ModelOrigins(instance, bundles, agents, run);
-        var problems = new List<string>();
-        var settings = ReviewBundleModels.Over(instance, bundles, agents, problems);
-        if (run is { IsEmpty: false })
-            settings = new ReviewRunOverrides { Reviewers = run }.ReviewersOver(settings);
+        IReadOnlyList<ReviewEffectiveModelGroup> groups, ReviewGuardSet? guards = null, List<ReviewGuardDecision>? decisions = null) =>
+        Models(ReviewBundleModels.Resolve(instance, bundles, agents, run), agents.EffectiveTiers, checks, rows, groups, guards, decisions);
 
+    internal static ReviewEffectiveModels Models(ReviewBundleModelResolution models, IReadOnlyList<string> tiers, IReadOnlyList<ReviewCheck> checks,
+        IReadOnlyDictionary<string, ReviewEffectiveCheck> rows, IReadOnlyList<ReviewEffectiveModelGroup> groups,
+        ReviewGuardSet? guards = null, List<ReviewGuardDecision>? decisions = null)
+    {
+        var settings = models.Settings;
+        var origins = models.Origins;
         var rules = new List<ReviewEffectiveModelRule>();
+        foreach (var (name, alias) in models.Aliases.OrderBy(a => a.Key, StringComparer.Ordinal))
+            rules.Add(new("tiers", name, alias.Tier, alias.Layer));
         foreach (var (key, route) in (settings?.Categories ?? new Dictionary<string, ReviewModelRouteSettings>()).OrderBy(c => c.Key, StringComparer.Ordinal))
             rules.Add(new("categories", key, Describe(route), origins.GetValueOrDefault(("categories", key.ToLowerInvariant()), InstanceLayer)));
         foreach (var (key, route) in (settings?.Paths ?? new Dictionary<string, ReviewModelRouteSettings>()).OrderBy(c => c.Key, StringComparer.Ordinal))
@@ -525,8 +481,8 @@ public static class ReviewEffectiveConfig
             .ToDictionary(g => g.Key, g => g.First().Key, StringComparer.OrdinalIgnoreCase);
         // GitHub #179: a route below a guard's minimum tier is raised to it, and the row says by which guard and from what.
         var raised = new List<ReviewGuardDecision>();
-        var guarded = ReviewGuardEnforcement.ApplyMinTiers(checks, ReviewModelRouting.ResolveAll(checks, settings), guards, agents.EffectiveTiers, raised,
-            (check, route) => RouteLayer(check, route, settings, origins));
+        var guarded = ReviewGuardEnforcement.ApplyMinTiers(checks, ReviewModelRouting.ResolveAll(checks, models), guards, tiers, raised,
+            (check, route) => RouteLayer(check, route, settings, origins), models);
         decisions?.AddRange(raised);
         var table = new List<ReviewEffectiveModelRow>();
         foreach (var check in checks.OrderBy(c => c.Id, StringComparer.Ordinal))
@@ -540,7 +496,7 @@ public static class ReviewEffectiveConfig
                 continue;
             }
 
-            if (ReviewModelRouting.Resolve(check, settings) is not { } route)
+            if (!guarded.TryGetValue(check.Id, out var route))
             {
                 table.Add(new ReviewEffectiveModelRow(check.Id, check.Category, ReviewModelChoice.TierKind, ReviewModelRouting.SeverityTier([check]),
                     ReviewModelRoute.SeveritySource, check.Severity.ToString().ToLowerInvariant(), SystemLayer) { Group = group });
@@ -559,7 +515,7 @@ public static class ReviewEffectiveConfig
                 { Fallback = route.Fallback, Group = group });
         }
 
-        return new ReviewEffectiveModels(table, rules, groups, problems);
+        return new ReviewEffectiveModels(table, rules, groups, models.Problems);
     }
 
     private static string Describe(ReviewModelRouteSettings route) =>

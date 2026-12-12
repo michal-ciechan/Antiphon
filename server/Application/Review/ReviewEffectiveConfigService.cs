@@ -332,7 +332,8 @@ public sealed class ReviewEffectiveConfigService(
 
         var checkRows = ReviewEffectiveConfig.Checks(checks, Definers, patches, LayerOf, FileOf, items)
             .Select(r => guards.LockedCheck(r.Id, ReviewGuardSet.RunIndex) is { } rule ? r with { Guard = $"{rule.Describe()} by {rule.Layer}" } : r).ToList();
-        var models = ReviewEffectiveConfig.Models(reviewers.Value, bundles, agents.Value, inputs.Overrides?.Reviewers, checks,
+        var reviewerModels = ReviewBundleModels.Resolve(reviewers.Value, bundles, agents.Value, inputs.Overrides?.Reviewers);
+        var models = ReviewEffectiveConfig.Models(reviewerModels, agents.Value.EffectiveTiers, checks,
             checkRows.ToDictionary(r => r.Id, StringComparer.OrdinalIgnoreCase), inputs.Groups, guards, decisions);
         problems.AddRange(models.Problems.Where(p => !problems.Contains(p)));
         decisions.AddRange(prompts.Select(p => EntryOf(p.Target, null)).OfType<ReviewPromptStampEntry>().SelectMany(e => e.GuardDecisions()));

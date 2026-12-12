@@ -50,7 +50,8 @@ public sealed class ReviewService(
     IReviewStoredCredentialStore? storedCredentials = null,
     ReviewPolicyResolver? policyResolver = null,
     Layers.ReviewLayerResolver? layerResolver = null,
-    Decisions.CompletionChain? completions = null)
+    Decisions.CompletionChain? completions = null,
+    IOptions<ReviewAgentSettings>? reviewAgents = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -433,7 +434,7 @@ public sealed class ReviewService(
         if (!guards.IsEmpty)
             guardDecisions.AddRange(await Layers.ReviewGuardAudit.PullRequestAsync(router, settings.Value.Layers, guards, layers.Bundles, policyResolver,
                 new Layers.ReviewGuardAudit.Context(request.Host, repo, pr.Repository?.Key, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(),
-                    pr.BaseSha, pr.HeadSha, snapshot.Files.Select(f => f.Path).ToList()), ct));
+                    pr.BaseSha, pr.HeadSha, snapshot.Files.Select(f => f.Path).ToList()), reviewAgents?.Value ?? new ReviewAgentSettings(), ct));
         guardDecisions.AddRange(resolvedPolicy?.Guards ?? []);
         if (guardDecisions.Count > 0)
             stamped = (stamped ?? Layers.ReviewConfigBundleStamp.ForGuards()).WithGuards(guardDecisions);

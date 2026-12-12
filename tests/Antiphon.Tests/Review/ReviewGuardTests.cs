@@ -190,13 +190,12 @@ public class ReviewGuardTests
         var tiers = new ReviewAgentSettings().EffectiveTiers;
         guards.MinTier(checks[0], tiers)!.Tier.ShouldBe("deep", "a lower layer's looser minimum cannot loosen its parent's");
 
-        var settings = ReviewBundleModels.Over(new ReviewReviewerSettings(), [team], new ReviewAgentSettings(), []);
-        var routes = ReviewModelRouting.ResolveAll(checks, settings);
+        var models = ReviewBundleModels.Resolve(new ReviewReviewerSettings(), [team], new ReviewAgentSettings());
+        var routes = ReviewModelRouting.ResolveAll(checks, models);
         routes["SEC-0001"].Name.ShouldBe("cheap");
         var decisions = new List<ReviewGuardDecision>();
-        var origins = ReviewEffectiveConfig.ModelOrigins(new ReviewReviewerSettings(), [team], new ReviewAgentSettings(), null);
         var raised = ReviewGuardEnforcement.ApplyMinTiers(checks, routes, guards, tiers, decisions,
-            (check, route) => ReviewEffectiveConfig.RouteLayer(check, route, settings, origins));
+            (check, route) => ReviewEffectiveConfig.RouteLayer(check, route, models.Settings, models.Origins), models);
 
         raised["SEC-0001"].ShouldBe(new ReviewModelRoute(ReviewModelChoice.TierKind, "deep", ReviewModelRoute.GuardSource));
         raised.ContainsKey("STY-0001").ShouldBeFalse("a category no guard names keeps its route (the severity rule)");
@@ -215,6 +214,43 @@ public class ReviewGuardTests
         var row = view.Checks.Single(r => r.CheckId == "SEC-0001");
         (row.Name, row.Rule, row.SetBy).ShouldBe(("deep", ReviewModelRoute.GuardSource, ReviewGuardSet.InstanceLayer));
         row.Guard.ShouldNotBeNull().ShouldContain(team.Label);
+    }
+
+    [Test]
+    public void C2338_Alias_floor_uses_the_declaring_layers_rank()
+    {
+        var agents = new ReviewAgentSettings { Tiers = ["cheap", "standard", "operator-deep"] };
+        var org = Bundle(ReviewLayerKinds.Org, "org", OrgSha, new()
+        {
+            ["layer.yaml"] = "guards:\n  minModelTier: { security: audit, quality: audit, style: later }",
+            ["models.yaml"] = "tiers: { audit: operator-deep }",
+        });
+        var team = Bundle(ReviewLayerKinds.Team, "acme/payments", TeamSha, new()
+        {
+            ["models.yaml"] = """
+                tiers: { frugal: cheap, thorough: operator-deep, later: operator-deep }
+                categories: { security: frugal, quality: thorough, style: frugal }
+                """,
+        });
+        var checks = new[] { Check("SEC-0001", "security", ReviewSeverity.Minor), Check("QA-0001", "quality", ReviewSeverity.Minor),
+            Check("STY-0001", "style", ReviewSeverity.Minor) };
+        var decisions = new List<ReviewGuardDecision>();
+
+        var view = ReviewEffectiveConfig.Models(null, [org, team], agents, null, checks,
+            new Dictionary<string, ReviewEffectiveCheck>(), [], ReviewGuardSet.From(null, [org, team]), decisions);
+
+        var guarded = view.Checks.Single(row => row.Category == "security");
+        (guarded.Name, guarded.Rule, guarded.SetBy).ShouldBe(("operator-deep", ReviewModelRoute.GuardSource, org.Label));
+        var equal = view.Checks.Single(row => row.Category == "quality");
+        (equal.Name, equal.Rule, equal.SetBy).ShouldBe(("operator-deep", ReviewModelRoute.CategorySource, team.Label));
+        var late = view.Checks.Single(row => row.Category == "style");
+        (late.Name, late.Rule).ShouldBe(("cheap", ReviewModelRoute.CategorySource));
+        decisions.ShouldHaveSingleItem().Change.ShouldBe("route tier cheap");
+
+        var proposal = ReviewGuardAudit.Audit(team, "team pull request", 1, ReviewGuardSet.From(null, [org]), agents, [org]);
+        var flagged = proposal.ShouldHaveSingleItem();
+        (flagged.Target, flagged.Outcome, flagged.GuardLayer).ShouldBe(("security", ReviewGuardDecision.Flagged, org.Label));
+        flagged.Message.ShouldContain("below the minimum tier operator-deep");
     }
 
     [Test]

@@ -338,12 +338,12 @@ public class ReviewLayerBundleTests
         instructions.Section.IndexOf("Org rule.", StringComparison.Ordinal).ShouldBeLessThan(instructions.Section.IndexOf("Team rule.", StringComparison.Ordinal));
         instructions.Section.ShouldContain($"## Layer team acme/payments@{TeamPin[..12]}");
 
-        var problems = new List<string>();
         var instance = new ReviewReviewerSettings { Categories = new(StringComparer.OrdinalIgnoreCase) { ["security"] = new() { Tier = "standard" } } };
-        var routes = ReviewBundleModels.Over(instance, [org, team, broken], new ReviewAgentSettings(), problems).ShouldNotBeNull();
+        var models = ReviewBundleModels.Resolve(instance, [org, team, broken], new ReviewAgentSettings());
+        var routes = models.Settings.ShouldNotBeNull();
         routes.Categories["security"].Tier.ShouldBe("deep");
         routes.Paths["style/**"].Tier.ShouldBe("cheap");
-        problems.ShouldHaveSingleItem().ShouldContain("enormous");
+        models.Problems.ShouldHaveSingleItem().ShouldContain("enormous");
         instance.Categories["security"].Tier.ShouldBe("standard", "the instance settings are never changed");
     }
 
@@ -525,6 +525,50 @@ public class ReviewLayerBundleTests
             Model = agents.CliModelFor(profile, request.Tier).Value;
             return Task.FromResult(ReviewAgentResult.Completed("reviewed"));
         }
+    }
+
+    [Test]
+    [Arguments("' ': deep", "keys must start")]
+    [Arguments("empty: ' '", "must name a configured tier directly")]
+    [Arguments("audit-copy: deep, ' AUDIT-COPY ': deep", "more than once")]
+    [Arguments("DEEP: cheap", "collides with a configured tier")]
+    [Arguments("indirect: audit", "must name a configured tier directly")]
+    [Arguments("first: second, second: first", "must name a configured tier directly")]
+    [Arguments("self: self", "must name a configured tier directly")]
++    public void C2338_Invalid_alias_never_enters_effective_tiers(string declaration, string problem)
+    {
+        var org = Bundle(ReviewLayerKinds.Org, "org", OrgTip, new() { ["models.yaml"] = "tiers: { audit: deep }\ncategories: { security: audit }" });
+        var team = Bundle(ReviewLayerKinds.Team, "acme/payments", TeamPin, new()
+        {
+            ["models.yaml"] = $"categories: {{ money: cheap }}\ntiers: {{ another: cheap, {declaration} }}",
+        });
+
+        var models = ReviewBundleModels.Resolve(null, [org, team], new ReviewAgentSettings());
+
+        var (name, alias) = models.Aliases.ShouldHaveSingleItem();
+        (name, alias.Tier, alias.Layer).ShouldBe(("audit", "deep", org.Label));
+        models.Settings!.Categories.ShouldHaveSingleItem().Value.Tier.ShouldBe("deep");
+        models.Problems.ShouldHaveSingleItem().ShouldContain(problem);
+    }
+
+    [Test]
+    public void C2338_Alias_rebinding_preserves_the_inherited_target()
+    {
+        var org = Bundle(ReviewLayerKinds.Org, "org", OrgTip, new() { ["models.yaml"] = "tiers: { audit: deep }\ncategories: { security: audit }" });
+        var team = Bundle(ReviewLayerKinds.Team, "acme/payments", TeamPin, new()
+        {
+            ["models.yaml"] = "tiers: { ' Audit ': DEEP }\ncategories: { security: standard }",
+        });
+        var repo = Bundle(ReviewLayerKinds.Repo, "acme/widgets", BaseSha, new()
+        {
+            ["models.yaml"] = "tiers: { audit: cheap }\ncategories: { security: audit }",
+        });
+
+        var models = ReviewBundleModels.Resolve(null, [org, team, repo], new ReviewAgentSettings());
+
+        (models.Aliases["audit"].Tier, models.Aliases["audit"].Layer).ShouldBe(("deep", org.Label));
+        (models.Settings!.Categories["security"].Tier, models.Origins[("categories", "security")]).ShouldBe(("standard", team.Label));
+        models.Problems.ShouldHaveSingleItem().ShouldContain("cannot rebind");
     }
 
     private static ReviewBundle Bundle(string kind, string name, string sha, Dictionary<string, string> files) =>
