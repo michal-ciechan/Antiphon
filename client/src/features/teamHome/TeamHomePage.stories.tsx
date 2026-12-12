@@ -9,7 +9,8 @@ import { changeKeys, type MyChangesDto, type RunChangeDto } from '../../api/chan
 import { MyChangesPane } from './MyChangesPane'
 import { RunChangePanel } from './RunChangePanel'
 import { NeedsMePane } from './NeedsMePane'
-import { TeamHomePage, myWorkSince } from './TeamHomePage'
+import { myWorkSince } from './myWorkSince'
+import { TeamHomePage } from './TeamHomePage'
 
 /** GitHub #235: the team home at `/`, seeded so it renders with no network. */
 const NOW = Date.now()
@@ -154,7 +155,7 @@ export const Desktop: Story = {}
 /** Phone: the Needs me band on its own (the page puts it first, above In motion). */
 export const NeedsMeOnPhone: Story = {
   globals: { viewport: { value: 'iphone12' } },
-  render: () => <NeedsMePane />,
+  render: () => <NeedsMePane now={NOW} />,
 }
 
 /** GitHub #236, phone: My changes, with who each change waits on and Send agent to fix. */

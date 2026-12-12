@@ -24,4 +24,4 @@ server/Application/Services/{HerdrAgentKindMap,HerdrLabelFollowService,HerdrLane
 server/Application/Services/CodexCliProbeDescriptor.cs, server/Infrastructure/Agents/Pty/CodexAdapter.cs, server/Infrastructure/Agents/SessionRunner/PhoneHomeCodexQuotaRunnerProbe.cs Codex
 server/Infrastructure/Agents/{Pty,SessionRunner,Tui}/** Runners
 server/Infrastructure/Agents/*.cs, server/Infrastructure/Agents/Tools/**, server/Infrastructure/{GitHub,IssueTrackers,Review}/** Integrations
-server/Application/Services/**, server/Application/Review/**, server/Infrastructure/{Orchestration,Supervision,Files,FileSystem,ExternalChanges,WorkflowDefinitions,HostLoad}/**, server/Infrastructure/Resilience/** Application
+server/Application/Services/**, server/Application/Review/**, server/Infrastructure/{Orchestration,Supervision,Files,FileSystem,ExternalChanges,WorkflowDefinitions,HostLoad,Notifications}/**, server/Infrastructure/Resilience/** Application

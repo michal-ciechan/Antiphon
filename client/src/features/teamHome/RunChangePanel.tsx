@@ -10,7 +10,7 @@ import { builtByParts, fixSummary, taskLink } from './changeVisuals'
  * GitHub #236: on a review run, the change behind it: the agent task and card that built the PR, the fixes sent (who started each,
  * or the repo rule and why) and "Send agent to fix". Hidden for a run with no link, no fixes and nothing to fix.
  */
-export function RunChangePanel({ runId, now = Date.now() }: { runId: string; now?: number }) {
+export function RunChangePanel({ runId, now }: { runId: string; now: number }) {
   const change = useRunChange(runId)
   const data = change.data
   if (!data || data.prNumber === null) return null

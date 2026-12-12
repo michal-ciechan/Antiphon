@@ -147,7 +147,7 @@ export function TaskCard({
           {/* The header wraps: in the narrow home rail the state/placement/reason badges did not fit beside the
               identifier, and with nowrap the identifier group collapsed to zero width and painted under them. A
               content-sized basis (flex 1 1 auto) lets the right group drop to its own line instead. */}
-          <Group gap={6} rowGap={4} wrap="wrap" pr={28} justify="space-between" align="flex-start">
+          <Group gap={6} wrap="wrap" pr={28} justify="space-between" align="flex-start" style={{ rowGap: 4 }}>
             <Group gap={6} wrap="nowrap" style={{ minWidth: 0, flex: '1 1 auto' }}>
               <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0 }}>
                 {item.identifier}

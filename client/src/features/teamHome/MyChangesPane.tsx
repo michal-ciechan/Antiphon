@@ -10,7 +10,7 @@ import { builtByParts, fixSummary, RUNNING_TASK_STATES, stageLabel, taskLink, wa
  * GitHub #236: My changes. PRs I authored and PRs my agents built, with stage, who each waits on, open findings, failed checks
  * and "Send agent to fix". Waiting on me comes first.
  */
-export function MyChangesPane({ now = Date.now() }: { now?: number }) {
+export function MyChangesPane({ now }: { now: number }) {
   const changes = useMyChanges()
   const items = changes.data?.items ?? []
   return (

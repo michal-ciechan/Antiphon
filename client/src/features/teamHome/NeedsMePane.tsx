@@ -28,7 +28,7 @@ function storedLens(): NeedsMeLens {
  * NeedsDecision cards, blocked agent questions), each with its primary action inline, plus a Me / My team / Everyone lens.
  * Operators also see a Fleet group with Attention's rows and actions.
  */
-export function NeedsMePane({ now = Date.now() }: { now?: number }) {
+export function NeedsMePane({ now }: { now: number }) {
   const [lens, setLens] = useState<NeedsMeLens>(storedLens)
   const needs = useNeedsMe(lens)
   const choose = (value: string) => {

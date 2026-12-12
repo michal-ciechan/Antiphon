@@ -21,10 +21,10 @@ export const AUDIENCE_LABEL: Record<NeedsMeAudience, string | null> = {
 export const LENS_STORAGE_KEY = 'antiphon.needsMe.lens'
 
 /** Turn a base64url VAPID key into the bytes PushManager.subscribe wants. */
-export function vapidKeyBytes(base64Url: string): Uint8Array {
+export function vapidKeyBytes(base64Url: string): Uint8Array<ArrayBuffer> {
   const padded = base64Url.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(base64Url.length / 4) * 4, '=')
   const raw = atob(padded)
-  const bytes = new Uint8Array(raw.length)
+  const bytes = new Uint8Array(new ArrayBuffer(raw.length))
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
   return bytes
 }

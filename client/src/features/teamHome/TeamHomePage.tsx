@@ -8,7 +8,9 @@ import { useMe } from '../../api/teamHome'
 import { stateLabel } from '../board/boardVisuals'
 import { MobileHomePage } from '../home/MobileHomePage'
 import { formatRelativeAgo } from '../home/tasks/homeTasksModel'
+import { useNow } from '../review/useNow'
 import { MyChangesPane } from './MyChangesPane'
+import { myWorkSince } from './myWorkSince'
 import { NeedsMePane } from './NeedsMePane'
 
 const ACTIVE_TASK_STATES = new Set(['Queued', 'Dispatched', 'Working', 'Blocked'])
@@ -20,22 +22,23 @@ const ACTIVE_TASK_STATES = new Set(['Queued', 'Dispatched', 'Working', 'Blocked'
  * changes first.
  */
 export function TeamHomePage() {
+  const now = useNow()
   const isMobile = useMediaQuery('(max-width: 48em)') ?? false
   if (isMobile)
     return (
       <MobileHomePage
         needsMe={
           <Stack gap="md">
-            <NeedsMePane />
-            <MyChangesPane />
+            <NeedsMePane now={now} />
+            <MyChangesPane now={now} />
           </Stack>
         }
       />
     )
-  return <TeamHomeDesktop />
+  return <TeamHomeDesktop now={now} />
 }
 
-function TeamHomeDesktop() {
+function TeamHomeDesktop({ now }: { now: number }) {
   const me = useMe()
   return (
     <Stack gap="md" maw={1400} mx="auto" data-testid="team-home">
@@ -60,12 +63,12 @@ function TeamHomeDesktop() {
       </Group>
       <Grid gutter="md">
         <Grid.Col span={{ base: 12, md: 7 }}>
-          <NeedsMePane />
+          <NeedsMePane now={now} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 5 }}>
           <Stack gap="md">
-            <MyChangesPane />
-            <MyWorkPane login={me.data?.login ?? null} />
+            <MyChangesPane now={now} />
+            <MyWorkPane login={me.data?.login ?? null} now={now} />
           </Stack>
         </Grid.Col>
       </Grid>
@@ -73,15 +76,8 @@ function TeamHomeDesktop() {
   )
 }
 
-const DAY_MS = 24 * 3600_000
-
-/** The cards window: 30 days back, rounded down to midnight UTC so the query key stays the same all day. */
-export function myWorkSince(now: number): string {
-  return new Date(Math.floor((now - 30 * DAY_MS) / DAY_MS) * DAY_MS).toISOString()
-}
-
 /** The person's own cards (not done) and agent tasks (still running or waiting), newest first. */
-export function MyWorkPane({ login, now = Date.now() }: { login: string | null; now?: number }) {
+export function MyWorkPane({ login, now }: { login: string | null; now: number }) {
   const since = myWorkSince(now)
   const cards = useCards({ updatedSince: since }, login !== null)
   const tasks = useAgentTasks(false, { since: 'default' })
