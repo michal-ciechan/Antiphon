@@ -266,12 +266,18 @@ public sealed class ReviewActivationEvalGate(IServiceScopeFactory scopes, IOptio
             if (inputs.LiveOverlay.Hash != liveHash)
                 throw new InvalidOperationException("The live workflow changed before eval intake.");
             oldRevision = inputs.LiveOverlay.Id;
-            var revision = Revision(overlay.Name, draft.CandidateHash(), overlay.GraphJson);
-            revision.Scope = ReviewWorkflowScope.NextRound;
-            revision.AuthorLogin = StagedAuthor;
-            Store(sp).AddRevision(revision);
-            await sp.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
-            newRevision = revision.Id;
+            var store = Store(sp);
+            var hash = draft.CandidateHash();
+            var existing = await store.UnscopedRevisionAsync(hash, ct);
+            if (existing is null)
+            {
+                existing = Revision(overlay.Name, hash, overlay.GraphJson);
+                existing.Scope = ReviewWorkflowScope.NextRound;
+                existing.AuthorLogin = StagedAuthor;
+                store.AddRevision(existing);
+                await sp.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
+            }
+            newRevision = existing.Id;
         }
 
         ReviewActivationSourcePin? before = null;

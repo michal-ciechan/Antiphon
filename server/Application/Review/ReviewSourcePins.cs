@@ -184,8 +184,10 @@ public sealed class ReviewSourcePinService(
             ? ReviewSourcePins.AcceptedDraft(request.Draft, proposed)
             : (null, null);
         var flagged = ReviewSourceOutputsDto.Of(source).Lines();
+        var held = activation is { Enabled: true } && action == ReviewSourcePins.Accepted && source.Mode != Layers.ReviewLayerWatch.LayerMode
+            && flagged.Any(output => output.StartsWith("check:", StringComparison.Ordinal));
         // GitHub #68: a person accepting a layer re-merge delivered as a pull request approves the pull request: Antiphon merges it.
-        var merged = action == ReviewSourcePins.Accepted ? await MergePullRequestAsync(name, proposed, ct) : null;
+        var merged = action == ReviewSourcePins.Accepted && !held ? await MergePullRequestAsync(name, proposed, ct) : null;
         var note = string.Join(" ", new[] { request.Note, merged }.Where(n => !string.IsNullOrWhiteSpace(n)));
 
         var row = new ReviewSourcePinEvent
@@ -204,9 +206,7 @@ public sealed class ReviewSourcePinService(
             Draft = draft is { Length: > ReviewSourceDrafts.MaxDraftChars } ? draft[..ReviewSourceDrafts.MaxDraftChars] : draft,
             DraftOrigin = origin,
         }.WithMerge(proposed);
-        if (activation is { Enabled: true } && action == ReviewSourcePins.Accepted && source.Mode != Layers.ReviewLayerWatch.LayerMode
-            && flagged.Any(output => output.StartsWith("check:", StringComparison.Ordinal))
-            && await activation.HoldChecksAsync(source, row, ct) is { } hold)
+        if (held && await activation!.HoldChecksAsync(source, row, ct) is { } hold)
             return ToDto(row) with { Action = "Pending", Activation = hold };
         await pins.AddAsync(row, ct);
         await watcher.CheckAsync(ct);
