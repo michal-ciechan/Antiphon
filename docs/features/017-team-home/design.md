@@ -298,3 +298,64 @@ Built on the contract-fixture chain (`docs/ui-screenshot-testing.md`):
 | 4 Screens | #238 | Per-change Storybook build for affected stories; before/after screenshots and visual diff; agent visual check; region comments to the agent (advisory) |
 | 5 After merge | #239 | Environment, Deployment, Promotion, TestRun, HealthWatch; CI and Antiphon deployers; promotion and rollback items; Antiphon's own lanes and deploys report into it |
 | Alongside | #240 | Scenario book: scenario stories, per-step screenshots and agent scoring, gallery, report-and-flag; stories for the eight missing pages |
+
+## Phase 1 as built (#235)
+
+**Who you are.** `PersonMiddleware` runs after the review sign-in gate. The person is the review viewer: GitHub sign-in, the
+trusted proxy header (`Review:AllowViewerHeader`, `X-Review-Viewer`), BYOA, or `Review:DefaultViewerLogin`. They get a
+`Users` row (id derived from the login, so it is stable across databases; `IdentitySource`, `LastSeenAt`), and
+`ICurrentUser` becomes them for the rest of the request, so audit and owner fields record the person. No viewer means
+the seeded admin: the bootstrap and break-glass identity, never written per request.
+
+A GitHub sign-in is instance-wide when the login is on `Review:Auth:AllowedLogins` (or repository checks are off); it
+then reaches the whole API as the person. A sign-in that only has repository grants stays confined to review routes, as
+before, plus the person's own `/api/me`, `/api/needs-me` (review gates in their repositories only: no asks, cards,
+agent questions or Fleet) and `/api/push`.
+
+**Owners.** Cards carry `OwnerLogin` and `CreatedByLogin`; agent tasks carry `OwnerLogin`. A card created over the API is
+owned by its creator unless the request names an owner. A card an agent creates (task token) is owned by that task's owner.
+A task takes its parent's owner, else the caller's, else its card's. `PUT /api/cards/{id}/owner` hands a card over; the card
+modal's owner badge does the same ("Take it", "Clear").
+
+**Teams.** `TeamSyncHostedService` reads the GitHub organisation's teams and members (through the repo's code-host
+connection and its ETag cache) every `IntervalHours`, and again within 20 s of an `organization`, `team` or `membership`
+webhook. GitHub decides `Synced`; an operator's `Include` or `Exclude` override always wins and survives syncs. Effective
+team keys (`slug` and `org/slug`) join the viewer's teams, so review assignment, the review queue's Teams view and Needs me
+all see them.
+
+**Needs me.** `NeedsMeService` gathers, for the viewer: review gates (`Mine`; `Teams` under My team; `All` under
+Everyone), open asks, NeedsDecision cards and blocked agent questions, owned by the person (or a team mate, by lens).
+Unowned decisions and questions go to operators. Each item has its primary action inline: Approve, Take, Answer (ask
+options and text), Decide (sends the card back to the column it came from, with the decision as the move reason) and
+Reply. Operators also get the Fleet group: every other attention row, with Attention's own actions.
+
+**Where it shows.** `/` is the team home: Needs me with the Me / My team / Everyone lens, and My work in flight (cards
+and tasks the person owns). The files cockpit moved to `/cockpit` (header link and a button on the home). On a phone the
+first band is Needs me. The header's Needs me count is on every page and on phones; it replaces the Decisions badge.
+
+**Push.** "Notify me" registers `/sw.js` and subscribes with the server's VAPID key. Every `CheckSeconds`
+`NeedsMePushHostedService` works out each subscriber's Needs me ids and sends a payload-less push for new ones (the first
+pass is a baseline). The worker reads `/api/needs-me/count` and shows one notification (tag `needs-me`) that opens the
+newest item. A gone subscription (404/410) is removed. While a tab is open but hidden, the page raises the same
+notification itself.
+
+**Operators.** The seeded admin, everyone in `TeamHome:Operators`, and anyone an operator marks (`PUT /api/people/{login}/operator`).
+
+**Configuration** (`TeamHome` section):
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Operators` | empty | Logins that are always operators |
+| `TeamSync:Organization` | unset (no sync) | GitHub organisation whose teams are read |
+| `TeamSync:Repository` | `{org}/.github` | A repo in that org whose code-host connection is used to read teams |
+| `TeamSync:IntervalHours` | 24 | Full sync interval; webhooks trigger sooner |
+| `TeamSync:MaxTeams` | 500 | Cap on teams read per sync |
+| `Push:Enabled` | true | Web Push on or off |
+| `Push:Subject` | `mailto:antiphon@localhost` | VAPID subject (a contact URL or mailto) |
+| `Push:PublicKey`, `Push:PrivateKey` | unset | VAPID key pair (base64url); unset means a generated pair kept at `Push:KeyPath` |
+| `Push:KeyPath` | `%LOCALAPPDATA%/Antiphon/web-push-vapid.json` | Generated key file; the private key is stored data-protected |
+| `Push:CheckSeconds` | 60 | How often new Needs me items are looked for |
+
+**Not in phase 1.** Blocked questions and NeedsDecision cards are not delivered to chat (only existing asks are). The
+card pipeline's `WaitingForHumanReview` is never set anywhere, so it is not a Needs me source. Promote and Rollback kinds
+exist for phase 5.

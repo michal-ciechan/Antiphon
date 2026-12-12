@@ -1,0 +1,223 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { AttentionItemDto } from './attention'
+import { apiGet, apiPost, apiPut } from './client'
+
+/** GitHub #235: the team home's API (docs/features/017-team-home/design.md). */
+
+export type NeedsMeKind = 'Architecture' | 'UI' | 'Code' | 'Decision' | 'Question' | 'Promote' | 'Rollback'
+export type NeedsMeLens = 'me' | 'team' | 'everyone'
+export type NeedsMeAudience = 'me' | 'team' | 'unowned' | 'everyone'
+
+export interface NeedsMeChoiceDto {
+  id: string
+  label: string
+  needsText: boolean
+}
+
+/** An inline action: `method` + `url` is an existing endpoint; null method is a link. */
+export interface NeedsMeActionDto {
+  kind: string
+  label: string
+  method: string | null
+  url: string
+  needsText: boolean
+  body: Record<string, unknown> | null
+  textField: string | null
+  choiceField: string | null
+  choices: NeedsMeChoiceDto[] | null
+}
+
+export interface NeedsMeItemDto {
+  id: string
+  source: 'ReviewGate' | 'Ask' | 'CardDecision' | 'AgentQuestion' | string
+  kind: NeedsMeKind
+  title: string
+  detail: string | null
+  link: string
+  since: string
+  slaState: string | null
+  repo: string | null
+  team: string | null
+  owner: string | null
+  audience: NeedsMeAudience
+  primaryAction: NeedsMeActionDto
+  actions: NeedsMeActionDto[]
+}
+
+export interface NeedsMeDto {
+  login: string
+  displayName: string | null
+  isOperator: boolean
+  teams: string[]
+  lens: NeedsMeLens
+  items: NeedsMeItemDto[]
+  /** Attention's items; present only for operators. */
+  fleet: AttentionItemDto[] | null
+  count: number
+  generatedAt: string
+}
+
+export interface NeedsMeHeadlineDto {
+  id: string
+  title: string
+  link: string
+  since: string
+}
+
+export interface NeedsMeCountDto {
+  count: number
+  fleetCount: number
+  ids: string[]
+  newest: NeedsMeHeadlineDto[]
+}
+
+export interface MeDto {
+  login: string
+  displayName: string | null
+  isOperator: boolean
+  teams: string[]
+  isBootstrapAdmin: boolean
+}
+
+export interface PushConfigDto {
+  enabled: boolean
+  publicKey: string | null
+}
+
+export interface TeamMemberDto {
+  login: string
+  role: string
+  synced: boolean
+  override: 'Include' | 'Exclude' | null
+  overrideBy: string | null
+  overrideReason: string | null
+  effective: boolean
+}
+
+export interface TeamDto {
+  key: string
+  name: string
+  organization: string | null
+  parentKey: string | null
+  source: string
+  active: boolean
+  syncedAt: string | null
+  members: TeamMemberDto[]
+}
+
+export interface TeamsDto {
+  teams: TeamDto[]
+  organization: string | null
+  lastSyncAt: string | null
+  lastError: string | null
+  nextSyncAt: string | null
+}
+
+const keys = {
+  me: ['team-home', 'me'] as const,
+  needs: (lens: NeedsMeLens) => ['team-home', 'needs-me', lens] as const,
+  needsAll: ['team-home', 'needs-me'] as const,
+  count: ['team-home', 'needs-me-count'] as const,
+  teams: ['team-home', 'teams'] as const,
+  push: ['team-home', 'push-config'] as const,
+}
+
+export const teamHomeKeys = keys
+
+export function useMe() {
+  return useQuery({ queryKey: keys.me, queryFn: () => apiGet<MeDto>('/me'), staleTime: 60_000 })
+}
+
+export function useNeedsMe(lens: NeedsMeLens) {
+  return useQuery({
+    queryKey: keys.needs(lens),
+    queryFn: () => apiGet<NeedsMeDto>(`/needs-me?lens=${lens}`),
+    refetchInterval: 30_000,
+  })
+}
+
+/** The header badge and the in-tab push check; polled on every page. */
+export function useNeedsMeCount() {
+  return useQuery({
+    queryKey: keys.count,
+    queryFn: () => apiGet<NeedsMeCountDto>('/needs-me/count'),
+    refetchInterval: 30_000,
+  })
+}
+
+/** The path for apiPost/apiPut from a server URL ("/api/..." becomes "/..."). */
+export function apiPathOf(url: string): string {
+  return url.startsWith('/api/') ? url.slice(4) : url
+}
+
+/** The request body for an action: its fixed body plus the person's choice and text. */
+export function actionBody(action: NeedsMeActionDto, input: { text?: string; choice?: string }): Record<string, unknown> {
+  const body: Record<string, unknown> = { ...(action.body ?? {}) }
+  if (input.choice && action.choiceField) body[action.choiceField] = input.choice
+  if (input.text && input.text.trim().length > 0 && action.textField) body[action.textField] = input.text.trim()
+  return body
+}
+
+/** Run an item's inline action against its endpoint, then refresh Needs me everywhere. */
+export function useRunNeedsMeAction() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ action, text, choice }: { action: NeedsMeActionDto; text?: string; choice?: string }) => {
+      const body = actionBody(action, { text, choice })
+      return action.method === 'PUT' ? apiPut<unknown>(apiPathOf(action.url), body) : apiPost<unknown>(apiPathOf(action.url), body)
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.needsAll })
+      void queryClient.invalidateQueries({ queryKey: keys.count })
+    },
+  })
+}
+
+export function usePushConfig() {
+  return useQuery({ queryKey: keys.push, queryFn: () => apiGet<PushConfigDto>('/push/config'), staleTime: 5 * 60_000 })
+}
+
+export function subscribePush(subscription: PushSubscriptionJSON): Promise<unknown> {
+  return apiPost('/push/subscriptions', {
+    endpoint: subscription.endpoint,
+    p256dh: subscription.keys?.p256dh ?? '',
+    auth: subscription.keys?.auth ?? '',
+  })
+}
+
+export function unsubscribePush(endpoint: string): Promise<unknown> {
+  return apiPost('/push/subscriptions/remove', { endpoint })
+}
+
+export function useTeams() {
+  return useQuery({ queryKey: keys.teams, queryFn: () => apiGet<TeamsDto>('/teams') })
+}
+
+export function useSetTeamOverride() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ team, login, override, reason }: { team: string; login: string; override: 'Include' | 'Exclude' | null; reason?: string }) =>
+      apiPut<TeamMemberDto>(`/teams/${encodeURIComponent(team)}/members/${encodeURIComponent(login)}`, { override, reason }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ['team-home'] }),
+  })
+}
+
+export function useSyncTeams() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiPost<unknown>('/teams/sync', {}),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ['team-home'] }),
+  })
+}
+
+export function useSetCardOwner() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ cardId, ownerLogin }: { cardId: string; ownerLogin: string | null }) =>
+      apiPut<unknown>(`/cards/${cardId}/owner`, { ownerLogin }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['cards'] })
+      void queryClient.invalidateQueries({ queryKey: ['boards'] })
+    },
+  })
+}

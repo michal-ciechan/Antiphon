@@ -182,6 +182,61 @@ public sealed class GitHubCodeHost(
         }
     }
 
+    /// <summary>GitHub #235: <c>GET orgs/{org}/teams</c>, paged (conditional requests through the response cache).</summary>
+    public async Task<IReadOnlyList<CodeHostTeam>?> ListTeamsAsync(CodeHostTarget target, string organization, int maxTeams,
+        CancellationToken ct)
+    {
+        var teams = new List<CodeHostTeam>();
+        for (var page = 1; page <= 50 && teams.Count < maxTeams; page++)
+        {
+            var path = $"orgs/{Uri.EscapeDataString(organization)}/teams?per_page=100&page={page}";
+            using var doc = Parse(await GetAsync(target, path, JsonMediaType, ct, issuer: ApiRoot(Host(target)),
+                requireExactEndpoint: true, organization: organization), "organisation teams");
+            var items = doc.RootElement.EnumerateArray().ToList();
+            foreach (var item in items)
+            {
+                if (Text(item, "slug") is not { Length: > 0 } slug)
+                    continue;
+                var parent = item.TryGetProperty("parent", out var p) && p.ValueKind == JsonValueKind.Object ? Text(p, "slug") : null;
+                teams.Add(new CodeHostTeam(slug, Text(item, "name") ?? slug, parent));
+            }
+
+            if (items.Count < 100)
+                break;
+        }
+
+        return teams.Take(maxTeams).ToList();
+    }
+
+    /// <summary>GitHub #235: <c>GET orgs/{org}/teams/{slug}/members</c> for maintainers, then everyone (paged).</summary>
+    public async Task<IReadOnlyList<CodeHostTeamMember>?> ListTeamMembersAsync(CodeHostTarget target, string organization,
+        string teamSlug, CancellationToken ct)
+    {
+        var maintainers = await MembersAsync("maintainer");
+        var all = await MembersAsync("all");
+        var maintainerSet = maintainers.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return all.Concat(maintainers).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(login => new CodeHostTeamMember(login, maintainerSet.Contains(login) ? "maintainer" : "member")).ToList();
+
+        async Task<List<string>> MembersAsync(string role)
+        {
+            var logins = new List<string>();
+            for (var page = 1; page <= 50; page++)
+            {
+                var path = $"orgs/{Uri.EscapeDataString(organization)}/teams/{Uri.EscapeDataString(teamSlug)}/members"
+                    + $"?role={role}&per_page=100&page={page}";
+                using var doc = Parse(await GetAsync(target, path, JsonMediaType, ct, issuer: ApiRoot(Host(target)),
+                    requireExactEndpoint: true, organization: organization), "team members");
+                var items = doc.RootElement.EnumerateArray().ToList();
+                logins.AddRange(items.Select(item => Text(item, "login")).OfType<string>().Where(l => l.Length > 0));
+                if (items.Count < 100)
+                    break;
+            }
+
+            return logins;
+        }
+    }
+
     public async Task<(CodeHostRepositoryIdentity Identity, ReviewRepositoryMetadata Metadata)?> GetRepositoryMetadataAsync(
         CodeHostTarget target, CancellationToken ct)
     {

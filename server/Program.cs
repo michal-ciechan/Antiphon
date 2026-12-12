@@ -196,6 +196,8 @@ try
     // GitHub #113: a request carrying X-Antiphon-Api-Key runs as the key's owner, within its scopes and rate limit, and is audited.
     app.UseMiddleware<ByoaKeyMiddleware>();
     app.UseMiddleware<ReviewSignInGateMiddleware>();
+    // GitHub #235: one identity on every route: the signed-in (or proxy-named) person replaces the seeded admin.
+    app.UseMiddleware<PersonMiddleware>();
     app.UseMiddleware<DelegationCapabilityAuthorizationMiddleware>();
     app.UseMiddleware<AuditMiddleware>();
     // SignalR includes long-lived streaming transports. Exclude the whole hub route, including
@@ -409,6 +411,7 @@ try
     app.MapCardEndpoints();
     app.MapCardGrillEndpoints();
     app.MapAskEndpoints();
+    app.MapTeamHomeEndpoints();
     app.MapDiagnosisEndpoints();
     app.MapDistillationEndpoints();
     app.MapAgentEndpoints();

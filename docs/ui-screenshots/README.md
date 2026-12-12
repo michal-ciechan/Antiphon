@@ -50,6 +50,14 @@ here before anyone opens the app.
 
 ![agents-sessiontranscriptpanel--with-composer](./agents-sessiontranscriptpanel--with-composer.png)
 
+## Pages/Team home — Desktop
+
+![pages-team-home--desktop](./pages-team-home--desktop.png)
+
+## Pages/Team home — Needs Me On Phone
+
+![pages-team-home--needs-me-on-phone](./pages-team-home--needs-me-on-phone.png)
+
 ## Pages/Workflows — Desktop
 
 ![pages-workflows--desktop](./pages-workflows--desktop.png)

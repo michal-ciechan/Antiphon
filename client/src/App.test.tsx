@@ -23,6 +23,9 @@ vi.mock('./hooks/useAlertToasts', () => ({
   useAlertToasts: () => undefined,
 }))
 
+vi.mock('./features/teamHome/TeamHomePage', () => ({
+  TeamHomePage: () => <div>Team home ready</div>,
+}))
 vi.mock('./features/home/HomePage', () => ({
   HomePage: () => <div>Home page ready</div>,
 }))
@@ -67,7 +70,8 @@ vi.mock('./features/review/checks/ReviewCheckPage', () => ({
 }))
 
 const ROUTES: Array<{ path: string; content: string }> = [
-  { path: '/', content: 'Home page ready' },
+  { path: '/', content: 'Team home ready' },
+  { path: '/cockpit', content: 'Home page ready' },
   { path: '/workflows', content: 'Workflows page ready' },
   { path: '/workflow/wf-1', content: 'Workflow detail ready' },
   { path: '/boards', content: 'Boards page ready' },

@@ -9,7 +9,7 @@ import {
   UnstyledButton,
 } from '@mantine/core'
 import { useQueries } from '@tanstack/react-query'
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import {
   agentTaskKeys,
@@ -51,7 +51,11 @@ import { citationHead, formatClockTime, workLineTarget } from './workLineFormat'
  * `/attention` — one extra tap on a phone, accepted so Home stays a glance. Counts come from
  * the attention census through the same buckets; nothing here decides that something is stuck.</p>
  */
-export function MobileHomePage() {
+/**
+ * GitHub #235: on the team home (`/`) the first band is Needs me (passed as <paramref name="needsMe"/>), replacing the
+ * fleet-wide glance; the cockpit (`/cockpit`) keeps the glance.
+ */
+export function MobileHomePage({ needsMe }: { needsMe?: ReactNode } = {}) {
   const attention = useAttention()
   const tasks = useAgentTasks()
 
@@ -94,7 +98,9 @@ export function MobileHomePage() {
 
   return (
     <Stack gap={0} maw={480} mx="auto" data-testid="mobile-home">
-      {attention.isPending ? (
+      {needsMe ? (
+        <Box mt="xs">{needsMe}</Box>
+      ) : attention.isPending ? (
         <div data-testid="needs-you-skeleton">
           <CardSkeleton />
         </div>

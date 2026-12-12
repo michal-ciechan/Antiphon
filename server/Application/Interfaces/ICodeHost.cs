@@ -25,6 +25,15 @@ public interface ICodeHost
     Task<bool> IsTeamMemberAsync(CodeHostTarget target, string organization, string team, string login, CancellationToken ct) =>
         Task.FromResult(false);
 
+    /// <summary>GitHub #235: the organisation's teams (slug, name, parent), or null when the adapter cannot list them.</summary>
+    Task<IReadOnlyList<CodeHostTeam>?> ListTeamsAsync(CodeHostTarget target, string organization, int maxTeams, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostTeam>?>(null);
+
+    /// <summary>GitHub #235: one team's members with their role (member or maintainer), or null when unsupported.</summary>
+    Task<IReadOnlyList<CodeHostTeamMember>?> ListTeamMembersAsync(CodeHostTarget target, string organization, string teamSlug,
+        CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostTeamMember>?>(null);
+
     /// <summary>
     /// The PR, or on a local host the commit pair, with its base and head resolved to SHAs. Throws
     /// <see cref="CodeHostException"/> for every failure.
@@ -209,6 +218,12 @@ public sealed record CodeHostPullRequestDraft(string Branch, string? BaseRef, st
     string CommitMessage, IReadOnlyList<string>? Labels = null);
 
 /// <summary>GitHub #181: an opened pull request: its number and link, its branch and base, and the head commit when known.</summary>
+/// <summary>GitHub #235: an organisation team as the code host lists it.</summary>
+public sealed record CodeHostTeam(string Slug, string Name, string? ParentSlug);
+
+/// <summary>GitHub #235: a team member; <see cref="Role"/> is "member" or "maintainer".</summary>
+public sealed record CodeHostTeamMember(string Login, string Role);
+
 public sealed record CodeHostOpenedPullRequest(int Number, string? Url, string Branch, string BaseRef, string? HeadSha);
 
 /// <summary>

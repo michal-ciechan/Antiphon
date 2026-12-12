@@ -153,10 +153,22 @@ public static class ReviewWebhookEvents
         if (evt.Redacted)
             return Ignore("redacted event");
         ReviewTriggerAction Unknown(string reason) => Act(ReviewTriggerKind.Unrecognised, number, null, reason, "");
+        // GitHub #235: an organization member leaving (or joining) changes every team of theirs: invalidate the org's cached
+        // memberships for that login and resync the teams.
+        if (evt.EventType == "organization")
+        {
+            if (evt.Action is not ("member_added" or "member_removed" or "renamed"))
+                return Ignore("action is not used");
+            var org = Str(p, "organization", "login");
+            if (org is null)
+                return Unknown("no organization");
+            return Act(ReviewTriggerKind.TeamMembershipChanged, null, null, "organization membership changed",
+                $"{org}/*|{Str(p, "membership", "user", "login")}|");
+        }
         if (evt.EventType is "membership" or "team")
         {
             if (evt.EventType == "membership" && evt.Action is not ("added" or "removed")
-                || evt.EventType == "team" && evt.Action is not ("edited" or "deleted"))
+                || evt.EventType == "team" && evt.Action is not ("created" or "edited" or "deleted"))
                 return Ignore("action is not used");
             var org = Str(p, "organization", "login") ?? Str(p, "team", "organization", "login");
             var team = Str(p, "team", "slug");

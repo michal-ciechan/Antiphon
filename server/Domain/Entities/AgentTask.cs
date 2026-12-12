@@ -473,6 +473,12 @@ public class AgentTask
     public DateTime? CompletedAt { get; set; }
 
     /// <summary>
+    /// GitHub #235: the person who requested the task (a code-host login): the signed-in person for a task created over
+    /// the API, else the owner of the calling session's task or of its card. Tasks created before #235 have none.
+    /// </summary>
+    public string? OwnerLogin { get; set; }
+
+    /// <summary>
     /// When an unbound-session recovery settled this task. Unlike <see cref="CompletedAt"/>, this
     /// is not an observed delegate completion, so duration consumers can label or exclude it.
     /// </summary>

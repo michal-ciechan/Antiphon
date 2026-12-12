@@ -81,6 +81,9 @@ public class CurrentUserMiddleware
         public string UserName { get; }
         public string IpAddress { get; }
 
+        /// <summary>GitHub #235: the seeded admin (bootstrap/break-glass) is an operator.</summary>
+        public bool IsOperator => string.Equals(UserName, DefaultAdminUserName, StringComparison.OrdinalIgnoreCase);
+
         public DefaultCurrentUser(Guid userId, string userName, string ipAddress)
         {
             UserId = userId;

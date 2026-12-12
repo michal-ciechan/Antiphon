@@ -22,6 +22,7 @@ import { CardSchedulesList } from './CardSchedulesList'
 import { stateLabel } from './boardVisuals'
 import { SessionTabs } from './SessionTabs'
 import { CardThreadPanel } from '../thread/CardThreadPanel'
+import { CardOwnerBadge } from '../teamHome/CardOwnerBadge'
 import { SuspenseBoundary } from '../../shared/SuspenseBoundary'
 import { loadCardEditModal } from './cardEditModalLoader'
 import './CardModal.css'
@@ -144,6 +145,7 @@ export function CardModal({ boardId, card: summaryCard, columns = [], opened, on
                 </Badge>
               )}
               <Badge variant="light">{stateLabel(card.status)}</Badge>
+              <CardOwnerBadge cardId={card.id} ownerLogin={card.ownerLogin} createdByLogin={card.createdByLogin} />
               <Badge variant="outline" data-testid="card-default-platform">
                 Default task platform: {card.requiredPlatform ?? 'Any'}
               </Badge>

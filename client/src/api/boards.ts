@@ -66,6 +66,10 @@ export interface CardDto {
   boardId: string
   boardColumnId: string
   ownerSessionId: string | null
+  /** GitHub #235: the person who owns the card (code-host login); absent for cards created before #235. */
+  ownerLogin?: string | null
+  /** GitHub #235: the person who created the card. */
+  createdByLogin?: string | null
   currentWorktreeId: string | null
   assignedAgentId: string | null
   assignedAgentName: string | null

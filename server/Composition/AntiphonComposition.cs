@@ -638,8 +638,10 @@ internal static class AntiphonComposition
         {
             var httpContextAccessor = sp.GetRequiredService<IHttpContextAccessor>();
             var currentUser = httpContextAccessor.HttpContext?.Items["CurrentUser"] as ICurrentUser;
-            return currentUser ?? throw new InvalidOperationException(
-                "ICurrentUser not available. Ensure CurrentUserMiddleware is registered in the pipeline.");
+            // GitHub #235: read on each access, so PersonMiddleware's later swap to the real person is seen everywhere.
+            return currentUser is null
+                ? throw new InvalidOperationException("ICurrentUser not available. Ensure CurrentUserMiddleware is registered in the pipeline.")
+                : new Antiphon.Server.Api.Middleware.RequestCurrentUser(httpContextAccessor, currentUser);
         });
         builder.Services.AddHttpContextAccessor();
     }
@@ -983,6 +985,18 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CardAgentPageService>();
         builder.Services.AddScoped<CardGrillUpstreamService>();
         builder.Services.AddScoped<IReviewWatchedSourceProvider, CardGrillUpstreamSource>();
+        // GitHub #235: the team home: people, GitHub team sync with manual overrides, Needs me and Web Push.
+        builder.Services.Configure<TeamHomeSettings>(builder.Configuration.GetSection(TeamHomeSettings.Section));
+        builder.Services.AddScoped<ITeamHomeStore, TeamHomeStore>();
+        builder.Services.AddSingleton<PersonDirectory>();
+        builder.Services.AddScoped<NeedsMeService>();
+        builder.Services.AddSingleton<Antiphon.Server.Infrastructure.Orchestration.TeamSyncHostedService>();
+        builder.Services.AddSingleton<ITeamSyncTrigger>(sp => sp.GetRequiredService<Antiphon.Server.Infrastructure.Orchestration.TeamSyncHostedService>());
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<Antiphon.Server.Infrastructure.Orchestration.TeamSyncHostedService>());
+        builder.Services.AddSingleton<Antiphon.Server.Infrastructure.Notifications.WebPushKeys>();
+        builder.Services.AddHttpClient<Antiphon.Server.Infrastructure.Notifications.WebPushSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
+        builder.Services.AddSingleton<Antiphon.Server.Infrastructure.Notifications.NeedsMePushHostedService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<Antiphon.Server.Infrastructure.Notifications.NeedsMePushHostedService>());
         // GitHub #183: asks (actionable updates): the store, the one producer port, the subject agents and the sweep.
         builder.Services.Configure<AskSettings>(builder.Configuration.GetSection(AskSettings.Section));
         builder.Services.AddScoped<IAskStore, AskStore>();
@@ -1596,7 +1610,7 @@ internal static class AntiphonComposition
             var reviewSettings = sp.GetRequiredService<IOptions<ReviewSettings>>().Value;
             // GitHub #96: the proxy's header names are configurable.
             string? Header(string? name) => string.IsNullOrWhiteSpace(name) ? null : http?.Request.Headers[name.Trim()].ToString();
-            return ReviewViewer.Resolve(
+            var resolved = ReviewViewer.Resolve(
                 reviewSettings,
                 Header(string.IsNullOrWhiteSpace(reviewSettings.ViewerHeaderName) ? ReviewViewer.HeaderName : reviewSettings.ViewerHeaderName),
                 sp.GetRequiredService<ICurrentUser>().UserName,
@@ -1604,6 +1618,13 @@ internal static class AntiphonComposition
                 sp.GetRequiredService<ReviewIdentityMapper>(),
                 Header(reviewSettings.ViewerDisplayNameHeader),
                 Header(reviewSettings.ViewerEmailHeader));
+            // GitHub #235: teams also come from the GitHub org sync (effective memberships; manual overrides win). The
+            // directory caches them, so this blocks only on a cold cache, and a database failure yields no synced teams.
+            if (http is null || PersonDirectory.IsAdmin(resolved.Login))
+                return resolved;
+            var synced = sp.GetRequiredService<PersonDirectory>().TeamsOfAsync(resolved.Login, CancellationToken.None).GetAwaiter().GetResult();
+            return synced.Count == 0 ? resolved
+                : resolved with { Teams = resolved.Teams.Concat(synced).Distinct(StringComparer.OrdinalIgnoreCase).ToList() };
         });
         // Sign-in with GitHub (Review:Auth): the OAuth web flow, and each person's access to the reviewed repos.
         builder.Services.AddHttpClient<IGitHubSignIn, GitHubSignInClient>();

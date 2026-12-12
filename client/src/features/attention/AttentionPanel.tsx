@@ -229,7 +229,8 @@ function NothingIsStuck() {
   )
 }
 
-function AttentionRow({
+/** GitHub #235: also the Fleet group's row on the team home (with Attention's inline actions). */
+export function AttentionRow({
   item,
   onOpen,
 }: {

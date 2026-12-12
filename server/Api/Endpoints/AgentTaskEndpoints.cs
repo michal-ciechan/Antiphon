@@ -76,9 +76,13 @@ public static class AgentTaskEndpoints
             CreateAgentTaskRequest request,
             HttpContext http,
             AgentTaskService service,
+            ICurrentUser user,
             CancellationToken ct) =>
         {
             var caller = await ResolveCallerAsync(http, service, ct);
+            // GitHub #235: a person creating a task directly (no delegation token) is its owner.
+            if (caller.Task is null && caller.SessionId is null && !string.IsNullOrWhiteSpace(user.UserName))
+                caller = caller with { OwnerLogin = user.UserName };
             var created = await service.CreateAsync(request, caller, ct, admissionWait: WorkspaceAdmissionWaitPolicy.Interactive);
             return Results.Created($"/api/agent-tasks/{created.Id}", created);
         });

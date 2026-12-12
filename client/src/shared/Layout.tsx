@@ -17,7 +17,7 @@ import { TbWifi, TbWifiOff, TbLoader } from 'react-icons/tb'
 import { Outlet, useNavigate, NavLink } from 'react-router'
 import { useConnectionStore } from '../stores/connectionStore'
 import { ReportBugButton } from '../features/diagnostics/ReportBugButton'
-import { DecisionsBadge } from '../features/attention/DecisionsBadge'
+import { NeedsMeBadge } from '../features/teamHome/NeedsMeBadge'
 import { ByoaHeaderButton } from '../features/byoa/ByoaHeaderButton'
 import { UserMenu } from './UserMenu'
 
@@ -72,6 +72,7 @@ function ConnectionIndicator() {
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', end: true },
+  { to: '/cockpit', label: 'Cockpit' },
   { to: '/inbox', label: 'Inbox' },
   { to: '/workflows', label: 'Workflows' },
   { to: '/boards', label: 'Boards' },
@@ -177,11 +178,12 @@ export function Layout() {
           {/* Nav links — center (desktop only) */}
           <Group gap="lg" visibleFrom="sm">
             <NavLinks />
-            <DecisionsBadge />
           </Group>
 
           {/* Right — report-bug + connection status + user avatar + mobile burger */}
           <Group gap="sm" wrap="nowrap">
+            {/* GitHub #235: what needs the signed-in person, on every page and on phones */}
+            <NeedsMeBadge />
             {/* GitHub #113: BYOA, on every page (Alt+Shift+B) */}
             <ByoaHeaderButton />
             <ReportBugButton />

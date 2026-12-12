@@ -65,10 +65,14 @@ public static class BoardEndpoints
             Guid id,
             HttpContext http,
             CardService service,
+            AgentTaskService tasks,
+            Antiphon.Server.Application.Interfaces.ICurrentUser user,
             CancellationToken cancellationToken) =>
         {
             var request = await CardFileRequestReader.ReadAsync<CreateCardRequest>(http, cancellationToken);
-            var card = await service.CreateAsync(id, request, cancellationToken);
+            // GitHub #235: the creating person owns the card unless the request names an owner.
+            var createdBy = await PersonRequest.LoginAsync(http, user, tasks, cancellationToken);
+            var card = await service.CreateAsync(id, request, cancellationToken, createdBy);
             return Results.Created($"/api/cards/{card.Id}", card);
         });
 

@@ -246,6 +246,7 @@ public partial class AppDbContext : DbContext
         ConfigureByoaModel(modelBuilder);
         CardGrillModel.Configure(modelBuilder);
         AskModel.Configure(modelBuilder);
+        TeamHomeModel.Configure(modelBuilder);
 
         modelBuilder.Entity<SessionQueuedMessage>().HasIndex(m => m.SourceTaskSupervisionNoticeId)
             .IsUnique().HasFilter("\"SourceTaskSupervisionNoticeId\" IS NOT NULL");
@@ -757,6 +758,8 @@ public partial class AppDbContext : DbContext
             entity.Property(u => u.UserName).IsRequired().HasMaxLength(100);
             entity.Property(u => u.Email).IsRequired().HasMaxLength(256);
             entity.Property(u => u.IsAdmin).IsRequired();
+            entity.Property(u => u.DisplayName).HasMaxLength(200);
+            entity.Property(u => u.IdentitySource).HasMaxLength(64);
             entity.Property(u => u.CreatedAt).IsRequired();
 
             entity.HasIndex(u => u.UserName).IsUnique();
@@ -769,6 +772,7 @@ public partial class AppDbContext : DbContext
                 UserName = "admin",
                 Email = "admin@antiphon.local",
                 IsAdmin = true,
+                IsOperator = true,
                 CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
             });
         });
@@ -1442,6 +1446,9 @@ public partial class AppDbContext : DbContext
             // CARD-0350: optional short label. Cap matches CardService.MaxAliasLength; invalid
             // input is a 422, not a Postgres 22001.
             entity.Property(c => c.Alias).HasMaxLength(64);
+            entity.Property(c => c.OwnerLogin).HasMaxLength(100);
+            entity.Property(c => c.CreatedByLogin).HasMaxLength(100);
+            entity.HasIndex(c => c.OwnerLogin);
             // text, not varchar(n): the ceiling belongs in CardService.MaxDescriptionLength, where
             // raising it is a one-line change instead of a migration. As varchar(4000) with no
             // application check, an over-long description sailed past validation and came back as a
@@ -2438,6 +2445,8 @@ public partial class AppDbContext : DbContext
             entity.Property(t => t.DesktopWorkspaceKind).IsRequired().HasDefaultValue(DesktopWorkspaceKind.Checkout);
             entity.Property(t => t.TaskRefWorkspaceBindingId);
             entity.ToTable("AgentTasks");
+            entity.Property(t => t.OwnerLogin).HasMaxLength(100);
+            entity.HasIndex(t => t.OwnerLogin);
             entity.HasIndex(t => new { t.ReviewerRunId, t.ReviewerNodeId, t.ReviewerAttempt })
                 .HasDatabaseName("IX_AgentTasks_ReviewerAttempt").IsUnique()
                 .HasFilter("\"ReviewerRunId\" IS NOT NULL");

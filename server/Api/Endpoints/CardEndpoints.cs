@@ -98,6 +98,19 @@ public static class CardEndpoints
             return Results.Ok(await service.GetAsync(cardId, cancellationToken));
         });
 
+        // GitHub #235: the card's human owner (null or blank clears it).
+        cards.MapPut("/{id}/owner", async (
+            string id,
+            SetCardOwnerRequest request,
+            HttpContext http,
+            CardService service,
+            AgentTaskService tasks,
+            CancellationToken cancellationToken) =>
+        {
+            var cardId = await ResolveAsync(http, id, service, tasks, cancellationToken);
+            return Results.Ok(await service.SetOwnerAsync(cardId, request.OwnerLogin, cancellationToken));
+        });
+
         cards.MapPatch("/{id}", async (
             string id,
             MoveCardRequest request,

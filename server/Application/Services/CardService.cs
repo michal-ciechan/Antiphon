@@ -158,7 +158,8 @@ public sealed class CardService : IScheduledCardActions
         _grokRulesSettings = grokRulesSettings?.Value ?? new();
     }
 
-    public async Task<CardDto> CreateAsync(Guid boardId, CreateCardRequest request, CancellationToken ct)
+    /// <param name="createdByLogin">GitHub #235: the person creating the card (the owner unless the request names one).</param>
+    public async Task<CardDto> CreateAsync(Guid boardId, CreateCardRequest request, CancellationToken ct, string? createdByLogin = null)
     {
         ValidateCreateRequest(request);
         using var fileLease = _cardFiles is null ? null : await _cardFiles.EnterBoardAsync(boardId, true, ct);
@@ -197,6 +198,8 @@ public sealed class CardService : IScheduledCardActions
             LabelsJson = BoardService.SerializeLabels(request.Labels),
             Status = column.CardStatus,
             RequiredPlatform = RequirePlatform(request.RequiredPlatform),
+            OwnerLogin = NormalizeOwnerLogin(request.OwnerLogin) ?? NormalizeOwnerLogin(createdByLogin),
+            CreatedByLogin = NormalizeOwnerLogin(createdByLogin),
             CreatedAt = now,
             UpdatedAt = now
         };
@@ -470,6 +473,29 @@ public sealed class CardService : IScheduledCardActions
     /// could start an agent and the response said nothing at all. Now the spawn is opt-in and the
     /// result reports both halves: which session started, or that one deliberately did not.
     /// </remarks>
+    /// <summary>GitHub #235: change (or clear) the card's human owner.</summary>
+    public async Task<CardDto> SetOwnerAsync(Guid id, string? ownerLogin, CancellationToken ct)
+    {
+        var card = await LoadCardForUpdateAsync(id, ct);
+        card.OwnerLogin = NormalizeOwnerLogin(ownerLogin);
+        card.UpdatedAt = UtcNow();
+        card.ConcurrencyToken = Guid.NewGuid();
+        await _work.SaveAsync(ct);
+        await _eventBus.PublishToAllAsync("CardChanged", new { boardId = card.BoardId, cardId = card.Id }, ct);
+        return await GetByIdAsync(card.Id, ct);
+    }
+
+    /// <summary>A login of at most 100 characters (the column), trimmed, or null for blank.</summary>
+    internal static string? NormalizeOwnerLogin(string? login)
+    {
+        if (string.IsNullOrWhiteSpace(login))
+            return null;
+        var trimmed = login.Trim().TrimStart('@');
+        if (trimmed.Length > 100)
+            throw new ValidationException("OwnerLogin", "An owner login is at most 100 characters.");
+        return trimmed;
+    }
+
     public async Task<MoveCardResult> MoveAsync(Guid id, MoveCardRequest request, CancellationToken ct)
     {
         ValidateMoveRequest(request);

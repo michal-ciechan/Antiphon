@@ -2858,12 +2858,12 @@ public sealed class ReviewService(
     {
         var kind = string.IsNullOrWhiteSpace(scope) ? "All" : scope.Trim();
         var me = (string.IsNullOrWhiteSpace(login) ? viewer.Login : login.Trim()).ToLower();
+        // GitHub #235: the viewer's teams are Review:Viewers plus the GitHub org sync's effective memberships (manual
+        // overrides win), merged into the viewer when it is resolved (design 12).
         var teams = viewer.Teams.ToList();
         var queue = kind.ToLowerInvariant() switch
         {
             "mine" => ReviewGateQueue.Mine,
-            // TODO(review-engine teams): memberships come from org sync (design 12); with none
-            // configured for the viewer, every team-owned gate is listed.
             "teams" => ReviewGateQueue.Teams,
             "all" => ReviewGateQueue.All,
             _ => throw new ValidationException("scope", "scope must be Mine, Teams or All."),
@@ -2915,11 +2915,18 @@ public sealed class ReviewService(
         else
         {
             var excluded = new HashSet<string>(gate.Passes.Select(p => p.Login), StringComparer.OrdinalIgnoreCase) { subject.AuthorLogin };
-            // GitHub #75: a team owner counts through Review:Viewers team membership (GitHub team expansion comes later).
+            // GitHub #75: a team owner counts through Review:Viewers team membership; GitHub #235 adds the org sync's
+            // effective memberships (a manual override wins over the synced value).
             var teams = subject.OwnerTeams.Select(t => t.TrimStart('@')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var slugs = teams.Select(t => t.Contains('/') ? t[(t.LastIndexOf('/') + 1)..] : t).Select(t => t.ToLower()).ToList();
+            var synced = await db.Set<Antiphon.Server.Domain.Entities.TeamMembership>().AsNoTracking()
+                .Where(m => slugs.Contains(m.TeamKey.ToLower())
+                    && (m.Override == Antiphon.Server.Domain.Entities.TeamMembership.OverrideInclude || (m.Override == null && m.Synced)))
+                .Select(m => m.Login).ToListAsync(ct);
             var members = settings.Value.Viewers
                 .Where(v => v.Value.Teams.Any(t => teams.Contains(t.TrimStart('@'))))
-                .Select(v => v.Key);
+                .Select(v => v.Key)
+                .Concat(synced);
             var candidates = subject.OwnerUsers.Concat(members)
                 .Select(o => o.TrimStart('@'))
                 .Where(o => o.Length > 0 && !excluded.Contains(o))

@@ -206,6 +206,8 @@ export interface AgentTaskSummaryDto {
   effectiveModelId?: string | null
   /** Explicit delegatable alias stored on the task. Absent on an older server. */
   requestedModelAlias?: string | null
+  /** GitHub #235: the person who requested the task (code-host login). */
+  ownerLogin?: string | null
 }
 
 export type AgentTaskScopeSource = 'Task' | 'Card' | 'None'

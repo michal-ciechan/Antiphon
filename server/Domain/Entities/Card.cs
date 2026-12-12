@@ -11,6 +11,15 @@ public class Card
     public Guid BoardId { get; set; }
     public Guid BoardColumnId { get; set; }
     public Guid? OwnerSessionId { get; set; }
+
+    /// <summary>
+    /// GitHub #235: the person who owns the card (a code-host login). Set at creation to the person who created it, directly
+    /// or through the agent session they started; editable. Cards created before #235 have none.
+    /// </summary>
+    public string? OwnerLogin { get; set; }
+
+    /// <summary>GitHub #235: the person who created the card (never changes). Null for cards created before #235.</summary>
+    public string? CreatedByLogin { get; set; }
     public Guid? CurrentWorktreeId { get; set; }
     public Guid? AssignedAgentId { get; set; }
     public int? AgentQueuePosition { get; set; }

@@ -19,6 +19,10 @@ import { SuspenseBoundary } from './shared/SuspenseBoundary'
 const HomePage = lazy(() =>
   import('./features/home/HomePage').then((m) => ({ default: m.HomePage })),
 )
+// GitHub #235: the team home is `/`; the files cockpit (HomePage) moved to `/cockpit`.
+const TeamHomePage = lazy(() =>
+  import('./features/teamHome/TeamHomePage').then((m) => ({ default: m.TeamHomePage })),
+)
 const DashboardPage = lazy(() =>
   import('./features/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })),
 )
@@ -168,6 +172,16 @@ export default function App() {
                   index
                   element={
                     <ErrorBoundary fallbackTitle="Home error">
+                      <SuspenseBoundary variant="page">
+                        <TeamHomePage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="cockpit"
+                  element={
+                    <ErrorBoundary fallbackTitle="Cockpit error">
                       <SuspenseBoundary variant="page">
                         <HomePage />
                       </SuspenseBoundary>

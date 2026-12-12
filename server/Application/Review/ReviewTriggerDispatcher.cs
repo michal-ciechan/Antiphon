@@ -298,7 +298,7 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
 }
 
 public sealed class ReviewTriggerActions(ReviewPoller poller, ReviewTriggerSnapshot snapshot,
-    IOptions<ReviewCodeHostSettings> codeHosts) : IReviewTriggerActions
+    IOptions<ReviewCodeHostSettings> codeHosts, ITeamSyncTrigger? teamSync = null) : IReviewTriggerActions
 {
     public async Task<ReviewTriggerRoute?> RouteAsync(ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct)
     {
@@ -344,7 +344,12 @@ public sealed class ReviewTriggerActions(ReviewPoller poller, ReviewTriggerSnaps
         return null;
     }
 
-    public void MembershipChanged(ReviewWebhookEvent evt) => snapshot.MembershipChanged(evt);
+    public void MembershipChanged(ReviewWebhookEvent evt)
+    {
+        snapshot.MembershipChanged(evt);
+        // GitHub #235: membership webhooks keep the synced teams current between the daily syncs.
+        teamSync?.RequestSync();
+    }
 
     public async Task ApplyAsync(ReviewTriggerRoute route, ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct)
     {

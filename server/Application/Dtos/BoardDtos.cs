@@ -106,6 +106,14 @@ public sealed record CardDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CardFileCardStatusDto? CardFileStatus { get; init; }
 
+    /// <summary>GitHub #235: the person who owns the card (code-host login); null for cards created before #235.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OwnerLogin { get; init; }
+
+    /// <summary>GitHub #235: the person who created the card; null for cards created before #235.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CreatedByLogin { get; init; }
+
     /// <summary>CARD-0544 D-1. Per-role permission to request Interim; FullOnly unless explicitly edited.</summary>
     public CardVerificationPolicy CodeVerificationPolicy { get; init; }
     public CardVerificationPolicy ReviewVerificationPolicy { get; init; }
@@ -257,7 +265,11 @@ public sealed record CreateCardRequest(
     string? PrivateNotes = null,
     [property: JsonConverter(typeof(CardFileVisibilityConverter))] CardFileVisibility? CardFileVisibility = null,
     RequiredPlatform? RequiredPlatform = null,
-    decimal? EstimateDays = null);
+    decimal? EstimateDays = null,
+    string? OwnerLogin = null);
+
+/// <summary>GitHub #235: <c>PUT /api/cards/{id}/owner</c>; null or blank clears the owner.</summary>
+public sealed record SetCardOwnerRequest(string? OwnerLogin);
 
 /// <param name="Reason">
 /// Why this card is moving. Optional, and deliberately NOT named for the close case: "no longer

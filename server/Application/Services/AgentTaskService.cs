@@ -194,7 +194,8 @@ public sealed class AgentTaskService
         Guid? ProjectId = null,
         Guid? BoardId = null,
         IReadOnlyList<string>? ExtraAllowedRoots = null,
-        bool IsOperator = false)
+        bool IsOperator = false,
+        string? OwnerLogin = null)
     {
         /// <summary>Only an orchestrator (or the UI) may create tasks. A worker gets 403.</summary>
         public bool MayDelegate => Task is null || Task.Kind == AgentTaskKind.Orchestrator;
@@ -1641,9 +1642,14 @@ public sealed class AgentTaskService
         if (startRef is not null && _startRefs is not null && resolved.RepoPath is not null)
             await _startRefs.EnsureAvailableAsync(resolved.RepoPath, startRef, ct);
 
+        // GitHub #235: the person behind the task: the parent task's owner, else the signed-in caller, else the card's owner.
+        var ownerLogin = parent?.OwnerLogin ?? caller.OwnerLogin;
+        if (ownerLogin is null && binding.CardId is Guid ownerCardId)
+            ownerLogin = await _db.Cards.AsNoTracking().Where(c => c.Id == ownerCardId).Select(c => c.OwnerLogin).FirstOrDefaultAsync(ct);
         var task = new AgentTask
         {
             Id = id,
+            OwnerLogin = ownerLogin,
             RootTaskId = parent?.RootTaskId ?? id,
             ParentTaskId = parent?.Id,
             FollowUpOfTaskId = followUpOfTaskId,
@@ -5182,7 +5188,7 @@ public sealed class AgentTaskService
             task.RunnerDefaultsRevision,
             task.RunnerSelectionSource,
             EffectiveModelId: effectiveModelId,
-            RequestedModelAlias: task.RequestedModelAlias);
+            RequestedModelAlias: task.RequestedModelAlias) { OwnerLogin = task.OwnerLogin };
     }
 
     private static string FormatComplexityCreatedDetail(ComplexityRoutingService.Walk walk)

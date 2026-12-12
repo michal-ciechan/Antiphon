@@ -381,7 +381,8 @@ public sealed class BoardService
                 : null,
             card.Alias) { CardFileVisibility = card.CardFileVisibility, HasPrivateNotes = card.PrivateNotes.Length > 0,
                 CodeVerificationPolicy = card.CodeVerificationPolicy, ReviewVerificationPolicy = card.ReviewVerificationPolicy,
-                RequiredPlatform = card.RequiredPlatform, EstimateDays = card.EstimateDays };
+                RequiredPlatform = card.RequiredPlatform, EstimateDays = card.EstimateDays,
+                OwnerLogin = card.OwnerLogin, CreatedByLogin = card.CreatedByLogin };
     }
 
     /// <summary>

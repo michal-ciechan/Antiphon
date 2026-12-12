@@ -97,6 +97,19 @@ public sealed partial class ReviewTriggerSnapshot
     internal void MembershipChanged(ReviewWebhookEvent evt)
     {
         var org = ReviewWebhookEvents.Str(evt.Payload, "organization", "login") ?? ReviewWebhookEvents.Str(evt.Payload, "team", "organization", "login");
+        // GitHub #235: an organization member event drops every cached membership of that member in the organization.
+        if (evt.EventType == "organization")
+        {
+            var member = ReviewWebhookEvents.Str(evt.Payload, "membership", "user", "login");
+            if (org is null)
+                return;
+            foreach (var key in _membership.Keys)
+                if (key.Team.StartsWith(org + "/", StringComparison.OrdinalIgnoreCase)
+                    && (member is null || key.Login.Equals(member, StringComparison.OrdinalIgnoreCase)))
+                    _membership.TryRemove(key, out _);
+            return;
+        }
+
         var slug = ReviewWebhookEvents.Str(evt.Payload, "team", "slug");
         if (org is null || slug is null)
             return;

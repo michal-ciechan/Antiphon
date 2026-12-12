@@ -244,6 +244,7 @@ POST   /api/cards/{id}/comments  (?boardId=&cwd=)
 GET    /api/cards/{id}/discussion  POST /api/cards/{id}/discussion  (?boardId=&cwd=)
 POST   /api/cards/{id}/pr                    open a pull request for the card  (?boardId=&cwd=)
 POST   /api/cards/{id}/diagnose              queue a forced card-label diagnosis (202 `{ queued: true }`; 409 `diagnose_disabled` when `Delegation:DiagnoseEnabled` is false)  (?boardId=&cwd=)
+PUT    /api/cards/{id}/owner                 GitHub #235: { ownerLogin } hand the card to a person (code-host login, leading @ and spaces trimmed) or null to clear; publishes CardChanged → card
 
 # GitHub #182: grilling questionnaires (grill-with-ui hosted on a card; docs/features/016-card-grill/design.md)
 POST   /api/cards/{id}/grill                 start { topic, intent?, doc?, people?, decider?, owner?, patch? } → 201 { sessionId, pageUrl, statusUrl, agentNotified, summary }; without a round-1 patch the card's agent gets send #1 `draft`
@@ -272,6 +273,20 @@ GET    /api/card-grill/skill                 Antiphon's adapter notes + upstream
 GET    /api/card-grill/upstream              the watched grill-with-ui upstream (?check=true): pin, tip, changes by page/skill/schema, proposed pin.json, bump steps
 GET    /api/inbox  POST /api/inbox/{itemId}/read   the signed-in person's inbox (?unread=true&limit=)
 
+# GitHub #235: the team home (docs/features/017-team-home/design.md; TeamHomeEndpoints.cs). A person is the review viewer (GitHub sign-in, the trusted proxy header, BYOA, or Review:DefaultViewerLogin); no viewer is the bootstrap admin. A repository-scoped sign-in reaches /api/me, GET /api/needs-me (+/count; review gates only) and /api/push; the rest needs an instance-wide session.
+GET    /api/me                               { login, displayName, isOperator, teams, isBootstrapAdmin }; teams are effective team keys (slug and org/slug)
+GET    /api/needs-me                         what waits on the viewer (?lens=me|team|everyone; my-team accepted) → { login, displayName, isOperator, teams, lens, items, fleet, count, generatedAt }. Items come from review gates (GET /api/review-me queue Mine|Teams|All), open asks (gate asks folded into their gate), NeedsDecision cards and blocked agent questions (owner = card/task owner; unowned rows go to operators). Each item has `kind` (Architecture|UI|Code|Decision|Question|Promote|Rollback), `audience` (me|team|unowned|everyone), `primaryAction` and `actions` ({ kind, label, method, url, needsText, body, textField, choiceField, choices }: POST `body` plus the choice in `choiceField` and the text in `textField` to `url`; method null is a link). `fleet` is the other attention rows, operators only (null otherwise). no-store
+GET    /api/needs-me/count                   { count, fleetCount, ids, newest (up to 5, newest first) { id, title, link, since } } for the header badge and the push worker. no-store
+POST   /api/needs-me/cards/{id}/decide       { answer, boardColumnId? } a NeedsDecision card back to the column it came from (or the one given); the move reason is `Decided by <login>: <answer>`; 409 when the card is not in NeedsDecision → card
+GET    /api/teams                            { teams[{ key, name, organization, parentKey, source, active, syncedAt, members[{ login, role, synced, override, overrideBy, overrideReason, effective }] }], organization, lastSyncAt, lastError, nextSyncAt }
+POST   /api/teams/sync                       (operator) run the GitHub org team sync now → { teams, membershipsAdded, membershipsRemoved, teamsDeactivated } (422 validation_failed when TeamHome:TeamSync:Organization is unset)
+PUT    /api/teams/{key}/members/{login}      (operator) { override: Include|Exclude|null, reason? } an Antiphon override on top of GitHub's membership (a manual team is made on first Include); null clears it → member
+GET    /api/people                           everyone Antiphon has seen (login, displayName, isOperator, identitySource, lastSeenAt)
+PUT    /api/people/{login}/operator          (operator) { isOperator } 204; TeamHome:Operators always counts as operators
+GET    /api/push/config                      { enabled, publicKey } the VAPID public key for PushManager.subscribe
+POST   /api/push/subscriptions               { endpoint (https, ≤2000), p256dh, auth } this browser gets a payload-less Web Push when a new Needs me item appears; the service worker reads /api/needs-me/count
+POST   /api/push/subscriptions/remove        { endpoint } stop pushes to that browser
+
 # GitHub #183: asks, the actionable updates out of Antiphon (docs/features/015-actionable-asks/design.md; rows under the review gates)
 GET    /api/asks                             the viewer's asks (?state=open|history|all|answered|expired|cancelled&limit=)
 GET    /api/asks/{id}                        one ask with its thread (recipients and its opener only)
@@ -292,7 +307,7 @@ GET    /api/diagnoses/stats                  kind × outcome counts, p50/p90 wai
 
 GET    /api/boards  |  /api/boards/{id}  |  /api/boards/{id}/columns
 POST   /api/boards            DELETE /api/boards/{id}
-POST   /api/boards/{id}/cards                create a card on this board (importance/urgency names, optional dueAt and estimateDays; a `priority` field is 400)
+POST   /api/boards/{id}/cards                create a card on this board (importance/urgency names, optional dueAt and estimateDays; a `priority` field is 400). GitHub #235: `ownerLogin?`; the card records `createdByLogin` (the signed-in person, or the calling agent task's owner) and `ownerLogin` (the request's, else the creator). Card DTOs carry both when set.
 POST   /api/boards/{id}/card-order           bulk relative order (listed cards first per rank cell; required reason; skippedHumanRated when Human-rated axes are left alone)
 GET    /api/boards/{id}/workflow   PUT /api/boards/{id}/workflow    the board's workflow YAML
 PUT    /api/boards/{id}/pipeline   select a shared pipeline definition; `{ "pipelineDefinitionId": null }` inherits the project default
