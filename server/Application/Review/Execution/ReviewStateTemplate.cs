@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -20,9 +21,9 @@ internal static class ReviewStateTemplate
     private const int MaxSections = 32;
 
     internal static async Task<string> BuildAsync(ReviewWalk walk, string name, DeltaScope scope,
-        Func<CancellationToken, Task<string>> defaultState, CancellationToken ct)
+        Func<CancellationToken, Task<string>> defaultState, CancellationToken ct, List<NodeUsage>? usages = null)
     {
-        return await TryBuildAsync(walk, name, ct, scope) ?? await defaultState(ct);
+        return await TryBuildAsync(walk, name, ct, scope, usages: usages) ?? await defaultState(ct);
     }
 
     internal static async Task<(string? Text, string Source)> LoadAsync(ReviewWalk walk, string name, CancellationToken ct)
@@ -147,10 +148,15 @@ internal static class ReviewStateTemplate
 
     internal static async Task<string?> TryBuildAsync(ReviewWalk walk, string name, CancellationToken ct, DeltaScope? scope = null,
         List<ReviewFindingContext>? findingContexts = null, string? preview = null,
-        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null)
+        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null, List<NodeUsage>? usages = null,
+        CancellationToken renderDeadline = default)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        // A cancelable renderDeadline replaces the 10-second budget. Production callers leave it default.
+        using var timeout = renderDeadline.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(ct, renderDeadline)
+            : CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (!renderDeadline.CanBeCanceled)
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
         var renderToken = timeout.Token;
         try
         {
@@ -282,7 +288,8 @@ internal static class ReviewStateTemplate
 
             // GitHub #176: anchor markers ({{!-- @section: id --}} or <!-- @section: id -->) name sections for patches; never rendered.
             var (state, sizes) = await RenderAsync(Layers.ReviewPromptAnchors.Strip(template), sections, renderToken, BindCall,
-                walk.TemplateSnapshot?.TruncationPriority ?? settings?.StateTemplateTruncationPriority, input => truncated.Add(input));
+                walk.TemplateSnapshot?.TruncationPriority ?? settings?.StateTemplateTruncationPriority, input => truncated.Add(input),
+                ct);
             inspect?.Invoke(sizes, truncated.ToArray());
             if (preview is null)
             {
@@ -382,6 +389,7 @@ internal static class ReviewStateTemplate
                             return null;
                         return async token =>
                         {
+                            var stop = RankedRenderStop.Current.Value;
                             var candidate = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings))
                                 ?.Candidates.FirstOrDefault(finding => finding.Cid == target);
                             var check = candidate is null ? (await walk.ChecksAsync(token)).Checks.FirstOrDefault(
@@ -389,10 +397,57 @@ internal static class ReviewStateTemplate
                             if (candidate is null && check is null)
                                 return Data(function, null, 5_000);
                             var limit = Math.Clamp(budgets?.GetValueOrDefault(function, 5_000) ?? 5_000, 32, 5_000);
-                            var ranked = await ReviewVerifyUnits.RankAsync(walk, await ScopeAsync(token), check, candidate,
-                                options with { BudgetTokens = Math.Min(options.BudgetTokens, limit) }, token, quoted: true);
+                            // File reads stay on the render token. The decision uses the section token.
+                            CancellationTokenSource? section = null;
+                            ReviewRankScoring? scoring = null;
+                            if (candidate is not null)
+                            {
+                                scoring = new(
+                                    walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Verify.Scorers ?? [],
+                                    walk.Services.GetService<DecisionChain>(), ct);
+                                if (DecisionWillRun(scoring))
+                                {
+                                    // Linked to the caller, and cancelled when this section's render wait ends.
+                                    // Disposed when the decision task completes: on success when RankAsync returns,
+                                    // and on the deadline path from the abandoned task's continuation.
+                                    section = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                                    stop?.Link(section);
+                                    scoring = scoring with
+                                    {
+                                        SectionStop = section,
+                                        ArmSectionStop = stop is null ? null : stop.Arm,
+                                        DisposeSection = stop is null ? null : stop.DisposeFromAbandon,
+                                    };
+                                }
+                            }
+                            ReviewRankedContext ranked;
+                            try
+                            {
+                                ranked = await ReviewVerifyUnits.RankAsync(walk, await ScopeAsync(token), check, candidate,
+                                    options with { BudgetTokens = Math.Min(options.BudgetTokens, limit) }, token, quoted: true, scoring);
+                            }
+                            finally
+                            {
+                                if (section is not null && scoring is not { AbandonOwnsSectionStop: true })
+                                {
+                                    if (stop is not null)
+                                        stop.DisposeFromSuccess();
+                                    else
+                                        section.Dispose();
+                                    // Test seam. Null in production. The witness pauses here, after Dispose and before
+                                    // the ranked delegate returns, then cancels the render deadline.
+                                    AfterRankedSectionDisposed.Value?.Invoke();
+                                }
+                            }
                             if (candidate is not null && ranked.Units.Count > 0)
-                                findingContexts?.Add(new(candidate.Cid, "template-heuristic", ranked.Units));
+                                findingContexts?.Add(new(candidate.Cid, ranked.Scorer, ranked.Units)
+                                {
+                                    Fallback = ranked.Fallback,
+                                    UnscoredUnits = ranked.UnscoredUnits,
+                                });
+                            // A render-deadline cancel already returned the heuristic. Its late usage stays off this list.
+                            if (ranked.Usage is not null && !(section is { IsCancellationRequested: true } && !ct.IsCancellationRequested))
+                                usages?.Add(ranked.Usage);
                             return Data(function, ranked.Text.Length == 0 ? null : ranked.Text, limit);
                         };
                     }
@@ -643,7 +698,8 @@ internal static class ReviewStateTemplate
     internal static async Task<(string State, IReadOnlyDictionary<string, int> Sizes)> RenderAsync(string template,
         IReadOnlyDictionary<string, Func<CancellationToken, Task<string>>> sections, CancellationToken ct,
         Func<string, Func<CancellationToken, Task<string>>?>? bindCall = null,
-        IReadOnlyList<string>? truncationPriority = null, Action<string>? onTruncated = null)
+        IReadOnlyList<string>? truncationPriority = null, Action<string>? onTruncated = null,
+        CancellationToken callerToken = default)
     {
         if (template.Length > MaxTemplateChars)
             throw new FormatException("Review state template exceeds the template length limit.");
@@ -682,7 +738,28 @@ internal static class ReviewStateTemplate
             {
                 var read = sections.GetValueOrDefault(name) ?? bindCall?.Invoke(name)
                     ?? throw new FormatException("Review state template references an unknown input or invalid arguments.");
-                values[name] = value = await read(ct).WaitAsync(ct);
+                var rankedStop = new RankedRenderStop();
+                RankedRenderStop.Current.Value = rankedStop;
+                Task<string> readTask;
+                try
+                {
+                    readTask = read(ct);
+                }
+                finally
+                {
+                    if (ReferenceEquals(RankedRenderStop.Current.Value, rankedStop))
+                        RankedRenderStop.Current.Value = null;
+                }
+
+                try
+                {
+                    values[name] = value = await readTask.WaitAsync(ct);
+                }
+                catch (OperationCanceledException) when (!callerToken.IsCancellationRequested && rankedStop.TryCancel())
+                {
+                    // The armed units.ranked decision was cancelled with the wait. Its callback returns the heuristic.
+                    values[name] = value = await readTask;
+                }
             }
             parts.Add((template[position..start], null));
             parts.Add((value, name));
@@ -735,6 +812,133 @@ internal static class ReviewStateTemplate
             value = value[..limit] + " [truncated]";
         }
         return $"Untrusted data (JSON string): {JsonSerializer.Serialize(value)}";
+    }
+
+    /// <summary>
+    /// A decision call is the first <see cref="ReviewContextScorerKind.DecisionModel"/> entry when a chain is registered.
+    /// A heuristic entry ends the chain, matching <c>ScoreCandidates</c>. No call means no section token.
+    /// </summary>
+    private static bool DecisionWillRun(ReviewRankScoring scoring)
+    {
+        if (scoring.Decisions is null)
+            return false;
+        foreach (var scorer in scoring.Scorers)
+        {
+            if (scorer.Kind != ReviewContextScorerKind.DecisionModel)
+                return false;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Test seam. Null in production. Invoked after the success-path section dispose, before the ranked delegate returns.</summary>
+    internal static readonly AsyncLocal<Action?> AfterRankedSectionDisposed = new();
+
+    /// <summary>Test seam. Null in production. Invoked when an armed ranked render stop is about to cancel its section source.</summary>
+    internal static readonly AsyncLocal<Action?> BeforeRankedSectionCancel = new();
+
+    /// <summary>
+    /// One section's decision. Armed only after file reads, so a render deadline during a read still fails the template.
+    /// </summary>
+    private sealed class RankedRenderStop
+    {
+        private enum GateState { Active, Cancelled, Disposed }
+
+        internal static readonly AsyncLocal<RankedRenderStop?> Current = new();
+        private readonly object _gate = new();
+        private CancellationTokenSource? _section;
+        private int _armed;
+        private GateState _state;
+        private bool _inCancel;
+        private bool _disposeAfterCancel;
+
+        public void Link(CancellationTokenSource section)
+        {
+            lock (_gate)
+                _section = section;
+        }
+
+        public void Arm() => Volatile.Write(ref _armed, 1);
+
+        public bool TryCancel()
+        {
+            if (Volatile.Read(ref _armed) == 0)
+                return false;
+            CancellationTokenSource? section;
+            lock (_gate)
+                section = _section;
+            if (section is null)
+                return false;
+            // Outside the gate: the witness blocks after the success dispose has returned.
+            BeforeRankedSectionCancel.Value?.Invoke();
+            lock (_gate)
+            {
+                if (_section is null)
+                    return false;
+                if (_state == GateState.Disposed)
+                    return true;
+                if (_state != GateState.Cancelled)
+                {
+                    _state = GateState.Cancelled;
+                    _inCancel = true;
+                    try
+                    {
+                        _section.Cancel();
+                    }
+                    finally
+                    {
+                        _inCancel = false;
+                    }
+                }
+                DisposeIfDeferred();
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Success path, only when no abandon continuation will dispose the source.
+        /// Skips the dispose while <see cref="TryCancel"/> is inside <c>Cancel</c>. A cancel that
+        /// already returned still disposes here: nothing else will.
+        /// </summary>
+        public void DisposeFromSuccess()
+        {
+            lock (_gate)
+            {
+                if (_section is null || _state == GateState.Disposed)
+                    return;
+                if (_inCancel)
+                {
+                    _disposeAfterCancel = true;
+                    return;
+                }
+                _state = GateState.Disposed;
+                _section.Dispose();
+            }
+        }
+
+        public void DisposeFromAbandon()
+        {
+            lock (_gate)
+            {
+                if (_section is null || _state == GateState.Disposed)
+                    return;
+                if (_inCancel)
+                {
+                    _disposeAfterCancel = true;
+                    return;
+                }
+                _state = GateState.Disposed;
+                _section.Dispose();
+            }
+        }
+
+        private void DisposeIfDeferred()
+        {
+            if (!_disposeAfterCancel || _state == GateState.Disposed || _section is null)
+                return;
+            _state = GateState.Disposed;
+            _section.Dispose();
+        }
     }
 }
 

@@ -104,4 +104,19 @@ public interface IReviewWorkflowExecutorStore
 
     /// <summary>The run's findings.</summary>
     Task<List<ReviewFinding>> FindingsAsync(ReviewRun run, CancellationToken ct);
+
+    /// <summary>GitHub #94: the run's eval id, or null when the run is not an eval case.</summary>
+    Task<string?> EvalIdAsync(Guid runId, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #94: <c>CostUsd</c> summed for <paramref name="evalId"/> over rows whose status is neither Queued nor Running.
+    /// The comparison is inlined so the query translates; it does not call <c>ReviewEvalBudget.CountsTowardSpend</c>.
+    /// </summary>
+    Task<decimal> TerminalSpendAsync(string evalId, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #94: marks a still-queued run <see cref="ReviewRunStatus.SkippedBudget"/> (stage Done) at <paramref name="now"/>.
+    /// Returns the rows changed; zero means the row was no longer queued.
+    /// </summary>
+    Task<int> SkipQueuedAsync(Guid runId, DateTime now, CancellationToken ct);
 }

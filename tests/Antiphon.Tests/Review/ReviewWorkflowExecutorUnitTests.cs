@@ -128,6 +128,12 @@ public sealed class ReviewWorkflowExecutorUnitTests
             throw new NotSupportedException();
 
         public Task<List<ReviewFinding>> FindingsAsync(ReviewRun run, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<string?> EvalIdAsync(Guid runId, CancellationToken ct) => Task.FromResult<string?>(null);
+
+        public Task<decimal> TerminalSpendAsync(string evalId, CancellationToken ct) => Task.FromResult(0m);
+
+        public Task<int> SkipQueuedAsync(Guid runId, DateTime now, CancellationToken ct) => Task.FromResult(0);
     }
 
     private sealed class RecordingWork : IUnitOfWork

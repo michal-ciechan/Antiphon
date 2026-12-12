@@ -2650,12 +2650,12 @@ server reads checks from four places:
    Every `Review:SourceWatchMinutes` (0, the default, checks only on request) the server compares the pin with the
    ref's tip. `GET /api/review-sources` lists each source's state: `current`, `moved`, `not-watched` or `error`. For
    a moved source it gives the upstream commit, the files changed under the source's path and their diff. `POST
-   /api/review-sources/check` checks now. A move is logged once per upstream commit. Nothing is applied on its own. To take
+   /api/review-sources/check` checks now. A move is logged once per upstream commit. By default, to take
    the change, a person reads the diff and accepts the commit (`POST /api/review-sources/<name>/accept { toSha, note }`):
    the source's effective pin moves there while its configured `sha` is unchanged, and new runs read it. Rejecting the
    commit (`.../reject`) shows it as `rejected` until a newer one arrives. `GET .../history` is the audit trail: who
    decided, when, from which commit to which, the changed paths and the note. Editing the configured `sha` starts
-   afresh. Auto-applying a move is not built.
+   afresh.
 
    **Modes** (GitHub #119). A source's `mode` is one of these; any other value refuses to start with an error naming
    the key, for example `Review:Sources:2:Mode 'wach' (source 'skill') is not one of checks, instructions, watch.`
@@ -2689,10 +2689,20 @@ server reads checks from four places:
      there was no agent draft.
    - **Reject**: `POST .../reject { toSha }`. The pin stays, and the source shows as `rejected`.
 
-   Accepting moves the effective pin, and the history records the flagged outputs and the draft. Antiphon does not
-   write the converted files, because they live wherever the instance keeps them (a deployment repo, a ConfigMap):
-   apply the accepted draft there. The draft is off by default. Without it, the gate is the diff, the flagged
-   outputs, and accept or reject.
+   A person accepting moves the effective pin and records the flagged outputs and draft. Apply any accepted edits in
+   the place that owns the converted files. An agent draft can include confidence and a rationale for each declared
+   output. Plain text proposals remain available for a person's decision.
+
+   The scheduled watcher can accept a structured draft when `Review:SourceDraftAutoAccept` is enabled (default
+   false). `Review:SourceDraftMinConfidence` defaults to 0.8 and applies to the overall score and every changed output.
+   `Review:SourceDraftMaxDiffLines` defaults to 200 added plus removed lines (0 removes the size limit). An unavailable
+   or truncated diff, a conflicting draft, or a file guard keeps the decision with a person.
+
+   `Review:SourceDraftDelivery` defaults to `draft`, which records the proposal and advances the pin. Set it to `files`
+   to also write the declared outputs on automatic acceptance. Checks go under `Review:InstanceChecksPath` with
+   `status: shadow` and cannot lower `requiresHuman`. Instructions must target an already configured reviewer
+   instructions path. The destination folders must already exist. Only automatic acceptance in `files` mode writes
+   these files. Drafting itself requires a configured `Review:SourceDraftChain`.
 
 A check usually shares a reviewer with checks of related categories, up to `GroupTokenBudget`. To
 give a check a reviewer of its own, for example a duplication or retirement pass, put `group: own`
@@ -3499,7 +3509,10 @@ supplies the content.
 
 Set `Review:ContextSelection:Verify:Mode` to `Units` to rank structural context at the
 reviewed head for each finding when using the default verify builder. `Diff` is the
-default. Unit mode keeps each
+default. `Review:ContextSelection:Verify:Scorers` is an empty list by default. Empty
+means the heuristic and no decision call, on verify and on `units.ranked`. A list with
+no decision-model entry does the same. Set a decision-model entry, chain
+`context-relevance` unless you name another, to ask that chain. Unit mode keeps each
 finding's hunk and uses a diff window when it cannot select an anchor or rank the context.
 
 YAML and JSON contribute mapping keys and list items. Large collections are split into
@@ -3516,7 +3529,10 @@ and block comments fall back to paragraphs.
 
 Set `Review:ContextSelection:Splitters:TreeSitterEnabled` to `true` to enable
 the bundled Tree-sitter grammars for Python, C, and C++. The backend is off by
-default and applies to both verify units and structural template calls. It keeps
+default and applies to both verify units and structural template calls. Python
+structural units are this tree-sitter grammar when the flag is true, and paragraphs
+when it is false. There is no Python `ast` splitter and no per-language splitter
+setting. It keeps
 Python decorators and C++ template prefixes with their declarations. Class and
 struct headers are separate from their members, and functions and methods retain
 their bodies. Top-level code such as macro definitions is available as statement
@@ -3600,6 +3616,12 @@ Patch for the current review scope: {{ diff.scope() }}
   change size, additions paired with deletions as a churn signal, related links, and
   file type, favoring production code. Equal ranks use ordinal path and source order.
   The token budget includes JSON quoting, and the template's per-input cap can lower it.
+  A collated finding asks `Review:ContextSelection:Verify:Scorers` through the verify
+  scorer when that list contains a decision-model entry, and records `decision-model:`
+  plus the entry's chain once a unit is scored. A check id with no collated finding
+  stays on the template heuristic and does not ask the chain. An empty list, a
+  heuristic entry, or a chain that scores nothing keeps `template-heuristic`, and an
+  abandoned chain records why on the finding context.
 - Review threads: `pr.threads.resolved()` and `pr.threads.unresolved()` include the
   location, author and comment text returned by the code host. `pr.threads.by("author")`
   selects threads opened by the PR opener. Use `"antiphon"` for the host's posting
@@ -4037,7 +4059,15 @@ expect:
   selectExcludes: [SEED-0006]
   maxPosted: 4
   maxCostUsd: 0.50
+  maxLatencySeconds: 30      # optional; the case fails when the reviewers' wall time exceeds it
 ```
+
+A case may set `maxLatencySeconds` on `expect` or `softExpect`. Over that many seconds the case fails, and so does a run
+that recorded no timestamps. Absent, latency is recorded and not checked.
+
+`Review:Evals:MaxConcurrent` (default 1, allowed 1 through 8) is how many cases of one eval an executor pass claims before
+it walks them. `Review:Evals:MaxSuiteUsd` (default none) is that eval's spend ceiling in USD. At or over the ceiling a
+still-queued case is left unclaimed (`skipped-budget`) and is not walked. One, and no ceiling, keep today's one-at-a-time pass.
 
 GitHub #207 adds fields for labels that are worded many ways, anchor in more than one place, or are about the gate and the
 outcome rather than a finding:
@@ -4115,8 +4145,8 @@ softExpect:                  # any expectation, all soft (for fields with no ite
   `/reviews/evals/{evalId}?baseline=<evalId>` shows the score with this diff beside each case.
 
 The eval is stored as the runs' first-iteration trigger (`eval:<id>:<suite>/<case>`), so a suite and case name together
-are at most 46 characters. Instance-wide review access is required. Not built yet: a UI to start evals or import cases, gates that require a passing eval
-before an activation, and importing labelled outcomes from past runs.
+are at most 46 characters. Instance-wide review access is required. The list page does not start or import a suite.
+Labelled import is built (`POST /api/review-evals/suites/{suite}/import`). A passing eval is not required before activation.
 
 #### Calibrating verifier thresholds (GitHub #108)
 
@@ -4834,11 +4864,9 @@ These are in [design.md](design.md) but not in the code:
 - Sign-in with anything but GitHub, and checking who may decide a gate by team or trust. Sign-in
   checks repo access only.
 - Expanding `@org/team` owners through the GitHub teams API; gate queues by team.
-- Repo-level `policy.yaml`, prompts, groups and workflow (`.antiphon/review/`); only `checks/` is read.
+- A repository `.antiphon/review/` bundle is read when `Review:Layers` is on (`workflow.yaml` as that layer's overlay; `checks/`, `prompts/reviewer.md`, and `policy.yaml` stay with the readers that already own them).
 - Saving workflow edits from the UI.
-- For the workflow overlay: a custom command node (GitHub #80, #81), and a re-merge gate for the
-  instance overlay file (`Review:WorkflowOverlayPath`). A layer bundle's `workflow.yaml` already
-  re-merges through the agent, with a gate, a pull request and an audit (GitHub #68, #177).
+- When `Review:WorkflowOverlayPath` extends an older default, a clean three-way result activates and a conflict or a low-confidence agent merge opens a gate (approve, edit, or reject) while runs keep the last good graph; the audit is a `ReviewSourcePinEvent` (method, confidence, approver) and there is no pull request. A custom command node is still not built.
 - Learn proposals and escalated disputes as gates.
 - Seat decision providers.
 - AI conflict resolution when updating a branch.

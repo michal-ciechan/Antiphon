@@ -1008,6 +1008,8 @@ public sealed class ReviewEvalService(
                 };
                 state = ReviewEvalArtifactReplay.WithOutcome(state, run, rows.Where(n => outcomeIds.Contains(n.NodeId)).Concat(decisionRows[runId]),
                     id => workflow.Node(id)?.Run);
+                // GitHub #94: Score reads the reviewers' wall time from the state. One writer, before the check.
+                state = state with { LatencySeconds = latency.GetValueOrDefault(runId) };
             }
 
             var pathPolicies = ReviewPolicyLayering.LabelledSentencesOf(run?.EffectivePolicy);
@@ -1018,7 +1020,6 @@ public sealed class ReviewEvalService(
                 Context = state is null ? null : context.GetValueOrDefault(runId),
                 // GitHub #173 follow-up: the reviewer calls' split usage, turns and tool-loop calls, so the CLI-vs-API A/B repeats here.
                 Reviewers = state is null ? null : ReviewEvalReviewerUsage.From(nodeTokens.GetValueOrDefault(runId), fanOuts.GetValueOrDefault(runId)),
-                LatencySeconds = latency.GetValueOrDefault(runId),
                 PathPolicies = pathPolicies.Count == 0 ? null : pathPolicies,
                 Pricing = pricing.GetValueOrDefault(runId),
             };

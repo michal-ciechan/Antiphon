@@ -5,7 +5,7 @@ import { displayedRunStatus } from '../reviewMeta'
 export const IN_REVIEW_STATUSES: ReviewRunStatus[] = ['Queued', 'Running']
 
 /** GitHub #116: always finished; a Failed run is finished only after the failed window (`isFinishedRun`). */
-export const FINISHED_STATUSES: ReviewRunStatus[] = ['Merged', 'Closed']
+export const FINISHED_STATUSES: ReviewRunStatus[] = ['Merged', 'Closed', 'SkippedBudget']
 
 /** GitHub #116: the server's default for `Review:RunsList:FailedActiveDays`. */
 export const DEFAULT_FAILED_ACTIVE_DAYS = 7
@@ -16,7 +16,7 @@ export function isFinishedRun(run: Pick<ReviewRunSummaryDto, 'status' | 'updated
   return run.status === 'Failed' && Date.parse(run.updatedAt) < now - failedActiveDays * 24 * 60 * 60_000
 }
 
-export const STATUS_ORDER: ReviewRunStatus[] = ['Queued', 'Running', 'AwaitingFixes', 'AtGate', 'Approved', 'AwaitingMerge', 'Merged', 'Closed', 'Failed']
+export const STATUS_ORDER: ReviewRunStatus[] = ['Queued', 'Running', 'AwaitingFixes', 'AtGate', 'Approved', 'AwaitingMerge', 'Merged', 'Closed', 'SkippedBudget', 'Failed']
 
 /** The board's columns: statuses grouped by whose move it is. */
 export const BOARD_COLUMNS: { key: string; title: string; statuses: ReviewRunStatus[]; color: string }[] = [
@@ -25,7 +25,7 @@ export const BOARD_COLUMNS: { key: string; title: string; statuses: ReviewRunSta
   { key: 'author', title: 'Awaiting fixes', statuses: ['AwaitingFixes'], color: 'warning' },
   { key: 'gate', title: 'At a human gate', statuses: ['AtGate'], color: 'pink' },
   { key: 'approved', title: 'Approved', statuses: ['Approved', 'AwaitingMerge'], color: 'success' },
-  { key: 'done', title: 'Done', statuses: ['Merged', 'Closed', 'Failed'], color: 'violet' },
+  { key: 'done', title: 'Done', statuses: ['Merged', 'Closed', 'SkippedBudget', 'Failed'], color: 'violet' },
 ]
 
 export function hasAllStatuses(filters: RunsFilters, statuses: ReviewRunStatus[]): boolean {

@@ -3,15 +3,6 @@ import type { GateReasonDto } from '../../../api/reviewEngine'
 import { CheckLink } from './CheckLink'
 import { splitCheckReason } from './checkPaths'
 
-/**
- * GitHub #227: the reasons to show for a gate or approval: the structured ones when the server sent them, else the text reasons
- * (whose check ids are still found by pattern, without a title).
- */
-export function gateReasonsOf(reasons: readonly string[] | undefined, details?: readonly GateReasonDto[] | null): GateReasonDto[] {
-  if (details && details.length > 0) return [...details]
-  return (reasons ?? []).map((text) => ({ kind: 'text', text }))
-}
-
 /** One reason: a check reason links the check id (hover card) and shows its title after it; any other reason is its text. */
 export function GateReason({ reason, runId }: { reason: GateReasonDto; runId?: string | null }) {
   // GitHub #228: an escalated dispute reads as its text (key, severity, check, who disputed it and why), then the finding's title.

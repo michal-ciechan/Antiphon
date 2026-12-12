@@ -42,6 +42,8 @@ export interface ReviewEvalCaseScoreDto {
   noise: number
   costUsd: number
   savedUsd: number
+  /** GitHub #94: the reviewers' wall time in seconds; absent when the run recorded no fan-out timestamps */
+  latencySeconds?: number | null
   passed: boolean
   /** GitHub #207: soft checks that failed (reported, not counted in `passed`) */
   softFailed?: number
@@ -143,6 +145,8 @@ export interface ReviewEvalScoreDto {
   passed: number
   failed: number
   pending: number
+  /** GitHub #94: cases the spend ceiling skipped; absent when the score did not count them */
+  skipped?: number
   recall: number | null
   noise: number
   costUsd: number

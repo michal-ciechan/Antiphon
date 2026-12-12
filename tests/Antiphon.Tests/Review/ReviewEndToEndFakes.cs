@@ -302,15 +302,31 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>A failure to throw for a read of the given path instead of answering it (null: none).</summary>
     public Func<string, CodeHostException?>? ReadFailure { get; set; }
 
+    /// <summary>Test gate in front of a scripted read. Null keeps the synchronous answer.</summary>
+    public Func<string, CancellationToken, Task>? BeforeRead { get; set; }
+
     public Task<CodeHostPullRequestSignals?> GetPullRequestSignalsAsync(CodeHostTarget target, string sha, CancellationToken ct) =>
         Task.FromResult(Of(target).Signals);
 
     public Task<string?> ReadFileAsync(CodeHostTarget target, string sha, string path, CancellationToken ct) =>
-        ReadFailure?.Invoke(path) is { } failure
-            ? throw failure
-            : FileContents.TryGetValue((sha, path), out var text)
-            ? Task.FromResult<string?>(text)
+        BeforeRead is { } before
+            ? ReadAfterBeforeAsync(before, sha, path, ct)
+            : ReadFailure?.Invoke(path) is { } failure
+                ? throw failure
+                : FileContents.TryGetValue((sha, path), out var text)
+                    ? Task.FromResult<string?>(text)
+                    : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
+
+    private async Task<string?> ReadAfterBeforeAsync(Func<string, CancellationToken, Task> before, string sha, string path,
+        CancellationToken ct)
+    {
+        await before(path, ct);
+        if (ReadFailure?.Invoke(path) is { } failure)
+            throw failure;
+        return FileContents.TryGetValue((sha, path), out var text)
+            ? text
             : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
+    }
 
     /// <summary>CARD-2219: the login reviews post as, per target (null: the host cannot tell).</summary>
     public Func<CodeHostTarget, string?>? PostingLogin { get; set; }

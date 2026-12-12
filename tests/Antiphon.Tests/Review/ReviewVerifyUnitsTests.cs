@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
@@ -994,6 +995,566 @@ public class ReviewVerifyUnitsTests
             { OutputJson = ReviewWalk.ToJson(output), Status = ReviewNodeStatus.Succeeded }]);
         var state = ReviewEvalArtifactReplay.Project(run, [], [], [], 0, 0m, recorded);
         ReviewEvals.Score(new ReviewEvalCase { Name = "pack-mode" }, state).PackMode.ShouldBe(mode.ToString());
+    }
+
+    [Test]
+    public async Task Ranked_template_asks_configured_context_relevance_chain()
+    {
+        var model = new RelevanceModel();
+        using var world = RankedWorld(model, [DecisionModelScorer()]);
+        SeedPinHeads(world);
+        var walk = world.CreateWalk();
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+
+        var output = result.Output.ShouldBeOfType<VerifyOutput>();
+        var ranked = output.ContextSelections.ShouldNotBeNull().Single();
+        ranked.Scorer.ShouldBe("decision-model:context-relevance");
+        model.Count.ShouldBeGreaterThan(0);
+        model.Requests.ShouldContain(request => request.State.Contains("Release timing", StringComparison.Ordinal));
+        ranked.Units.Count.ShouldBeGreaterThan(1);
+        ranked.Units.ShouldAllBe(unit => unit.Score == 950);
+        ranked.Units[0].Anchor.ShouldBeTrue();
+        ranked.Fallback.ShouldBeNull();
+        var questionCount = model.Requests.Sum(request => request.Questions.Count);
+        var usage = result.Usage.ShouldNotBeNull();
+        usage.InputTokens.ShouldBe(500 + 100L * questionCount);
+        usage.OutputTokens.ShouldBe(50);
+        usage.CostUsd.ShouldBe(0.001m + 0.0001m * questionCount);
+        usage.Calls.Count(call => call.Chain == "context-relevance").ShouldBe(model.Count);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Ranked_template_skips_decision_calls_without_a_decision_model_scorer(bool heuristicOnly)
+    {
+        var model = new RelevanceModel();
+        using var world = RankedWorld(model, heuristicOnly ? [HeuristicScorer()] : null);
+        SeedPinHeads(world);
+
+        var (_, output) = await world.VerifyAsync();
+
+        output.ContextSelections.ShouldNotBeNull().Single().Scorer.ShouldBe("template-heuristic");
+        model.Count.ShouldBe(0);
+        model.Requests.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Ranked_template_uses_heuristic_after_abandoned_decision_scorer()
+    {
+        await AssertAbandoned(RelevanceModel.Answer.Refuse, count => count.ShouldBeGreaterThan(0),
+            fallback => fallback.ShouldContain("no readable score"));
+        await AssertAbandoned(RelevanceModel.Answer.Timeout, count => count.ShouldBe(1),
+            fallback => fallback.ShouldContain("timeout"));
+    }
+
+    [Test]
+    public async Task Ranked_template_check_id_skips_the_decision_chain()
+    {
+        var model = new RelevanceModel();
+        using var world = RankedWorld(model, [DecisionModelScorer()],
+            """{{ units.ranked("lease", 256) }}""");
+        SeedPinHeads(world);
+        world.Host.FileContents[("base", ".antiphon/review/checks/lease.md")] = """
+            ---
+            id: lease
+            title: Release timing
+            severity: major
+            ---
+            # @model: Check
+            Check the lease.
+            """;
+
+        var (request, output) = await world.VerifyAsync();
+
+        model.Count.ShouldBe(0);
+        model.Requests.ShouldBeEmpty();
+        var body = request.Inputs.Single(input => input.Name == "review-context").Body;
+        body.ShouldContain("score=");
+        body.ShouldContain("Lease.Release");
+        output.ContextSelections?.ShouldAllBe(selection => selection.Scorer == "template-heuristic");
+    }
+
+    [Test]
+    public async Task Ranked_pack_evidence_stays_on_the_template_heuristic()
+    {
+        var model = new RelevanceModel();
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100,
+            scorers: [DecisionModelScorer()], decisionModel: _ => model,
+            packMode: ReviewPackContextMode.UnitsPerCheck);
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease { void ReleaseLease() {} }";
+        world.Host.FileContents[("base", ".antiphon/review/checks/lease.md")] = """
+            ---
+            id: lease
+            title: Check lease
+            severity: major
+            triggers:
+              globs: [Lease.cs]
+            ---
+            # @model: Check
+            Inspect lease evidence.
+            """;
+        var walk = world.CreateWalk();
+        var selectNode = walk.Workflow.Nodes.Single(node => node.Run == ReviewWorkflowSteps.SelectChecks);
+        walk.Run.Nodes.Add(new ReviewNodeExecution
+        {
+            NodeId = selectNode.Id, Status = ReviewNodeStatus.Succeeded, Iteration = 1, Sequence = 2,
+            OutputJson = ReviewWalk.ToJson(new SelectOutput("fixture", [],
+                [new("lease", "lease", "", ReviewSeverity.Major, null, true, "")])),
+        });
+        var groupNode = walk.Workflow.Nodes.Single(node => node.Run == ReviewWorkflowSteps.GroupChecks);
+        var groups = (await ReviewSelectionSteps.GroupChecksAsync(walk, groupNode, new(), CancellationToken.None))
+            .Output.ShouldBeOfType<GroupOutput>();
+        var checks = (await walk.ChecksAsync(CancellationToken.None)).Checks.ToDictionary(check => check.Id);
+        var scope = await walk.ScopeAsync(CancellationToken.None);
+
+        var (content, _) = await ReviewSelectionSteps.ComposePackAsync(walk, groups.Groups.Single(), checks, "shared\n", [],
+            "policy", scope, 256, CancellationToken.None);
+
+        model.Count.ShouldBe(0);
+        content.ShouldContain("Ranked head units");
+        content.ShouldContain("ReleaseLease");
+    }
+
+    [Test]
+    public async Task Ranked_template_honours_the_caller_cancellation_token()
+    {
+        var model = new RelevanceModel();
+        using var world = RankedWorld(model, [DecisionModelScorer()]);
+        SeedPinHeads(world);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        var cancelledWalk = world.CreateWalk();
+
+        var thrown = await Should.ThrowAsync<Exception>(() =>
+            ReviewReviewSteps.VerifyAsync(cancelledWalk, cancelledWalk.Workflow.Node("verify")!, new(), cancelled.Token));
+        thrown.ShouldBeAssignableTo<OperationCanceledException>();
+        thrown.ShouldNotBeOfType<TimeoutException>();
+
+        var blocked = new RelevanceModel { Behavior = RelevanceModel.Answer.Block };
+        using var blockedWorld = RankedWorld(blocked, [DecisionModelScorer()]);
+        SeedPinHeads(blockedWorld);
+        using var live = new CancellationTokenSource();
+        var walk = blockedWorld.CreateWalk();
+        var render = ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), live.Token);
+        try
+        {
+            var enteredBudget = Task.Delay(TimeSpan.FromSeconds(30));
+            var started = await Task.WhenAny(blocked.Entered.Task, render, enteredBudget);
+            if (ReferenceEquals(started, enteredBudget))
+                throw new TimeoutException("the scorer was not entered within 30s");
+            if (!ReferenceEquals(started, blocked.Entered.Task))
+                await render;
+            live.Cancel();
+            blocked.CallerToken.ShouldNotBeNull().IsCancellationRequested.ShouldBeTrue();
+            blocked.ObservedCancellation.Task.IsCompleted.ShouldBeTrue();
+            blocked.Release.TrySetResult();
+            var inFlight = await Should.ThrowAsync<Exception>(() => render);
+            inFlight.ShouldBeAssignableTo<OperationCanceledException>();
+            inFlight.ShouldNotBeOfType<TimeoutException>();
+        }
+        finally
+        {
+            blocked.Release.TrySetResult();
+        }
+    }
+
+    [Test]
+    public async Task Ranked_template_slow_scorer_uses_the_heuristic_when_the_render_wait_ends()
+    {
+        var model = new RelevanceModel { Behavior = RelevanceModel.Answer.Block };
+        using var world = RankedWorld(model, [DecisionModelScorer()]);
+        SeedPinHeads(world);
+        using var deadline = new CancellationTokenSource();
+        var walk = world.CreateWalk();
+        var usages = new List<NodeUsage>();
+        var contexts = new List<ReviewFindingContext>();
+        var render = ReviewStateTemplate.TryBuildAsync(walk, "verify", CancellationToken.None,
+            findingContexts: contexts, usages: usages, renderDeadline: deadline.Token);
+        try
+        {
+            var enteredBudget = Task.Delay(TimeSpan.FromSeconds(30));
+            var started = await Task.WhenAny(model.Entered.Task, render, enteredBudget);
+            if (ReferenceEquals(started, enteredBudget))
+                throw new TimeoutException("the scorer was not entered within 30s");
+            if (!ReferenceEquals(started, model.Entered.Task))
+                await render;
+            deadline.Cancel();
+            var state = await render;
+
+            state.ShouldContain("score=");
+            state.ShouldContain("Release");
+            state.ShouldNotContain("score=950");
+            var ranked = contexts.ShouldHaveSingleItem();
+            ranked.Scorer.ShouldBe("template-heuristic");
+            ranked.Fallback.ShouldNotBeNull().ShouldContain("render deadline");
+            model.CallerToken.ShouldNotBeNull().IsCancellationRequested.ShouldBeTrue();
+            model.ObservedCancellation.Task.IsCompleted.ShouldBeTrue();
+            usages.ShouldBeEmpty();
+
+            model.Release.TrySetResult();
+            await model.Completed.Task;
+            usages.ShouldBeEmpty();
+            ranked.Scorer.ShouldBe("template-heuristic");
+            ranked.Fallback.ShouldNotBeNull().ShouldContain("render deadline");
+            state.ShouldNotContain("score=950");
+        }
+        finally
+        {
+            model.Release.TrySetResult();
+        }
+    }
+
+    [Test]
+    public async Task Ranked_template_disposes_the_section_token_after_the_decision()
+    {
+        // Seam: CreateLinkedTokenSource registers one callback on the caller source until Dispose.
+        // CancellationTokenSource does not publish that count. The witness reads _registrations.
+        using (var caller = new CancellationTokenSource())
+        {
+            var model = new RelevanceModel();
+            using var world = RankedWorld(model, [DecisionModelScorer()]);
+            SeedPinHeads(world);
+            var state = await ReviewStateTemplate.TryBuildAsync(world.CreateWalk(), "verify", caller.Token);
+
+            LinkedRegistrations(caller).ShouldBe(0,
+                "a finished units.ranked decision left its section token registered on the caller");
+            state.ShouldContain("score=950");
+        }
+
+        using (var caller = new CancellationTokenSource())
+        {
+            var model = new RelevanceModel();
+            using var world = RankedWorld(model, [DecisionModelScorer()], """{{ units.ranked("lease", 256) }}""");
+            SeedPinHeads(world);
+            world.Host.FileContents[("base", ".antiphon/review/checks/lease.md")] = """
+                ---
+                id: lease
+                title: Release timing
+                severity: major
+                ---
+                # @model: Check
+                Check the lease.
+                """;
+            var state = await ReviewStateTemplate.TryBuildAsync(world.CreateWalk(), "verify", caller.Token);
+
+            LinkedRegistrations(caller).ShouldBe(0,
+                "a check-only units.ranked render left a section token registered on the caller");
+            state.ShouldContain("score=");
+            model.Count.ShouldBe(0);
+        }
+
+        using (var caller = new CancellationTokenSource())
+        {
+            var model = new RelevanceModel();
+            using var world = RankedWorld(model, null);
+            SeedPinHeads(world);
+            var state = await ReviewStateTemplate.TryBuildAsync(world.CreateWalk(), "verify", caller.Token);
+
+            LinkedRegistrations(caller).ShouldBe(0,
+                "a heuristic units.ranked render left a section token registered on the caller");
+            state.ShouldContain("score=");
+            model.Count.ShouldBe(0);
+        }
+
+        var blocked = new RelevanceModel { Behavior = RelevanceModel.Answer.BlockLateRegister };
+        using var blockedWorld = RankedWorld(blocked, [DecisionModelScorer()]);
+        SeedPinHeads(blockedWorld);
+        using var deadlineCaller = new CancellationTokenSource();
+        using var deadline = new CancellationTokenSource();
+        var usages = new List<NodeUsage>();
+        var contexts = new List<ReviewFindingContext>();
+        var render = ReviewStateTemplate.TryBuildAsync(blockedWorld.CreateWalk(), "verify", deadlineCaller.Token,
+            findingContexts: contexts, usages: usages, renderDeadline: deadline.Token);
+        try
+        {
+            var enteredBudget = Task.Delay(TimeSpan.FromSeconds(30));
+            var started = await Task.WhenAny(blocked.Entered.Task, render, enteredBudget);
+            if (ReferenceEquals(started, enteredBudget))
+                throw new TimeoutException("the scorer was not entered within 30s");
+            if (!ReferenceEquals(started, blocked.Entered.Task))
+                await render;
+            deadline.Cancel();
+            var state = await render;
+
+            state.ShouldNotContain("score=950");
+            contexts.ShouldHaveSingleItem().Fallback.ShouldNotBeNull().ShouldContain("render deadline");
+            usages.ShouldBeEmpty();
+            LinkedRegistrations(deadlineCaller).ShouldBe(1);
+            var captured = blocked.CallerToken.ShouldNotBeNull();
+            captured.IsCancellationRequested.ShouldBeTrue();
+            TokenSourceDisposed(captured).ShouldBeFalse();
+
+            blocked.Release.TrySetResult();
+            var observedBudget = Task.Delay(TimeSpan.FromSeconds(30));
+            var observed = await Task.WhenAny(blocked.ObservedCancellation.Task, blocked.RegisterFailed.Task, observedBudget);
+            if (ReferenceEquals(observed, observedBudget))
+                throw new TimeoutException("the late registration did not observe the cancelled section token within 30s");
+            ReferenceEquals(observed, blocked.ObservedCancellation.Task).ShouldBeTrue();
+            await WaitUntilUnlinked(deadlineCaller);
+            TokenSourceDisposed(captured).ShouldBeTrue();
+            usages.ShouldBeEmpty();
+        }
+        finally
+        {
+            blocked.Release.TrySetResult();
+        }
+    }
+
+    [Test]
+    public async Task Ranked_template_keeps_a_finished_decision_when_dispose_precedes_the_deadline_cancel()
+    {
+        // Barrier: Dispose has returned, and TryCancel is inside the render-wait filter, before Cancel.
+        // No sleep. Today Cancel runs on the disposed source and the finished ranking becomes a timeout.
+        var model = new RelevanceModel { Behavior = RelevanceModel.Answer.Block };
+        using var world = RankedWorld(model, [DecisionModelScorer()]);
+        SeedPinHeads(world);
+        using var caller = new CancellationTokenSource();
+        using var deadline = new CancellationTokenSource();
+        var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseDispose = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCancel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ReviewStateTemplate.AfterRankedSectionDisposed.Value = () =>
+        {
+            disposed.TrySetResult();
+            releaseDispose.Task.GetAwaiter().GetResult();
+        };
+        ReviewStateTemplate.BeforeRankedSectionCancel.Value = () =>
+        {
+            cancelEntered.TrySetResult();
+            releaseCancel.Task.GetAwaiter().GetResult();
+        };
+        var usages = new List<NodeUsage>();
+        var contexts = new List<ReviewFindingContext>();
+        var render = ReviewStateTemplate.TryBuildAsync(world.CreateWalk(), "verify", caller.Token,
+            findingContexts: contexts, usages: usages, renderDeadline: deadline.Token);
+        try
+        {
+            var enteredBudget = Task.Delay(TimeSpan.FromSeconds(30));
+            var started = await Task.WhenAny(model.Entered.Task, render, enteredBudget);
+            if (ReferenceEquals(started, enteredBudget))
+                throw new TimeoutException("the scorer was not entered within 30s");
+            if (!ReferenceEquals(started, model.Entered.Task))
+                await render;
+
+            var releasing = Task.Run(() => model.Release.TrySetResult());
+            var disposedBudget = Task.Delay(TimeSpan.FromSeconds(30));
+            var disposedFirst = await Task.WhenAny(disposed.Task, render, disposedBudget);
+            if (ReferenceEquals(disposedFirst, disposedBudget))
+                throw new TimeoutException("the section source was not disposed within 30s");
+            if (!ReferenceEquals(disposedFirst, disposed.Task))
+                await render;
+
+            var cancelling = Task.Run(() => deadline.Cancel());
+            var cancelBudget = Task.Delay(TimeSpan.FromSeconds(30));
+            var cancelFirst = await Task.WhenAny(cancelEntered.Task, render, cancelBudget);
+            if (ReferenceEquals(cancelFirst, cancelBudget))
+                throw new TimeoutException("the ranked section cancel was not entered within 30s");
+            if (!ReferenceEquals(cancelFirst, cancelEntered.Task))
+                await render;
+
+            releaseDispose.TrySetResult();
+            releaseCancel.TrySetResult();
+            await releasing;
+            await cancelling;
+
+            var state = await render;
+            state.ShouldContain("score=950");
+            state.ShouldNotContain("render deadline");
+            contexts.ShouldHaveSingleItem().Scorer.ShouldBe("decision-model:context-relevance");
+            usages.ShouldNotBeEmpty();
+            LinkedRegistrations(caller).ShouldBe(0,
+                "a finished units.ranked decision left its section token registered on the caller");
+        }
+        finally
+        {
+            ReviewStateTemplate.AfterRankedSectionDisposed.Value = null;
+            ReviewStateTemplate.BeforeRankedSectionCancel.Value = null;
+            releaseDispose.TrySetResult();
+            releaseCancel.TrySetResult();
+            model.Release.TrySetResult();
+        }
+    }
+
+    [Test]
+    public async Task Ranked_template_unrelated_slow_read_keeps_the_render_deadline()
+    {
+        using var world = RankedWorld(new RelevanceModel(), null, "{{ repo.agents_md() }}");
+        using var deadline = new CancellationTokenSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        world.Host.BeforeRead = (path, token) =>
+        {
+            if (!string.Equals(path, "AGENTS.md", StringComparison.Ordinal))
+                return Task.CompletedTask;
+            entered.TrySetResult();
+            return Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+        var walk = world.CreateWalk();
+        var render = ReviewStateTemplate.TryBuildAsync(walk, "verify", CancellationToken.None, renderDeadline: deadline.Token);
+
+        await entered.Task;
+        deadline.Cancel();
+        var thrown = await Should.ThrowAsync<TimeoutException>(() => render);
+        thrown.Message.ShouldContain("render deadline");
+    }
+
+    [Test]
+    public void Context_selection_defaults_stay_diff_and_tree_sitter_off()
+    {
+        var settings = new ReviewContextSelectionSettings();
+        settings.Verify.Mode.ShouldBe(ReviewVerifyContextMode.Diff);
+        settings.Splitters.TreeSitterEnabled.ShouldBeFalse();
+        settings.Verify.Scorers.ShouldBeEmpty();
+    }
+
+    private static VerifyWorld RankedWorld(RelevanceModel model, ReviewContextScorerSettings[]? scorers, string? template = null) =>
+        new(ReviewVerifyContextMode.Diff, 100,
+            template ?? """{{ units.ranked("C1", 1000, {"pool":"changed-files"}) }}""",
+            scorers: scorers, decisionModel: _ => model);
+
+    private static void SeedPinHeads(VerifyWorld world)
+    {
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease {\n void Release() { Unlock(); }\n void Unrelated() {}\n}";
+        world.Host.FileContents[("head", "Caller.cs")] = "class Caller { void Unrelated() { Release(); } }";
+        world.Host.FileContents[("base", "Lease.cs")] = "class Lease { void Stale() {} }";
+    }
+
+    private static ReviewContextScorerSettings DecisionModelScorer() =>
+        new() { Kind = ReviewContextScorerKind.DecisionModel };
+
+    private static ReviewContextScorerSettings HeuristicScorer() =>
+        new() { Kind = ReviewContextScorerKind.Heuristic };
+
+    private static int LinkedRegistrations(CancellationTokenSource source)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        var registrations = typeof(CancellationTokenSource).GetField("_registrations", flags)!.GetValue(source);
+        if (registrations is null)
+            return 0;
+        var callbacks = registrations.GetType().GetField("Callbacks", flags)!.GetValue(registrations);
+        var count = 0;
+        while (callbacks is not null)
+        {
+            count++;
+            callbacks = callbacks.GetType().GetField("Next", flags)!.GetValue(callbacks);
+        }
+        return count;
+    }
+
+    private static bool TokenSourceDisposed(CancellationToken token)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        var source = typeof(CancellationToken).GetField("_source", flags)!.GetValue(token);
+        return (bool)typeof(CancellationTokenSource).GetField("_disposed", flags)!.GetValue(source)!;
+    }
+
+    private static async Task WaitUntilUnlinked(CancellationTokenSource caller)
+    {
+        var budget = Task.Delay(TimeSpan.FromSeconds(30));
+        while (LinkedRegistrations(caller) != 0)
+        {
+            if (budget.IsCompleted)
+                throw new TimeoutException("the units.ranked section token was still registered after 30s");
+            await Task.Yield();
+        }
+    }
+
+    private static async Task AssertAbandoned(RelevanceModel.Answer answer, Action<int> count, Action<string> fallback)
+    {
+        var model = new RelevanceModel { Behavior = answer };
+        using var world = RankedWorld(model, [DecisionModelScorer()]);
+        SeedPinHeads(world);
+        var walk = world.CreateWalk();
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+
+        var ranked = result.Output.ShouldBeOfType<VerifyOutput>().ContextSelections.ShouldNotBeNull().Single();
+        ranked.Scorer.ShouldBe("template-heuristic");
+        count(model.Count);
+        fallback(ranked.Fallback.ShouldNotBeNull());
+    }
+
+    private sealed class RelevanceModel : IDecisionModel
+    {
+        public enum Answer { Yes, Refuse, Timeout, Block, BlockLateRegister }
+
+        public Answer Behavior { get; init; } = Answer.Yes;
+        public int Count { get; private set; }
+        public List<DecisionRequest> Requests { get; } = [];
+        public CancellationToken? CallerToken { get; private set; }
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ObservedCancellation { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource RegisterFailed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool Serves(string dialect) => true;
+
+        public Task<DecisionResult> DecideAsync(DecisionRequest request, DecisionOptions options, CancellationToken ct)
+        {
+            Count++;
+            Requests.Add(request);
+            CallerToken = options.CallerCancellationToken;
+            if (Behavior == Answer.Timeout)
+                throw new DecisionProviderException(DecisionFailureKind.Timeout, "No answer within 1s.")
+                {
+                    PublicDiagnostic = "No answer within 1s.",
+                };
+            if (Behavior == Answer.Refuse)
+                return Task.FromResult(Empty(options));
+            if (Behavior == Answer.Block)
+            {
+                Entered.TrySetResult();
+                (options.CallerCancellationToken ?? CancellationToken.None).Register(() => ObservedCancellation.TrySetResult());
+                return Release.Task.ContinueWith(
+                    _ =>
+                    {
+                        Completed.TrySetResult();
+                        return Yes(request, options);
+                    },
+                    CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+            if (Behavior == Answer.BlockLateRegister)
+            {
+                Entered.TrySetResult();
+                return Release.Task.ContinueWith(
+                    _ =>
+                    {
+                        var token = options.CallerCancellationToken ?? CancellationToken.None;
+                        try
+                        {
+                            token.Register(() => ObservedCancellation.TrySetResult());
+                        }
+                        catch (ObjectDisposedException)
+                        {
+                            RegisterFailed.TrySetResult();
+                            throw;
+                        }
+
+                        Completed.TrySetResult();
+                        return Yes(request, options);
+                    },
+                    CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+
+            return Task.FromResult(Yes(request, options));
+        }
+
+        private static DecisionResult Yes(DecisionRequest request, DecisionOptions options)
+        {
+            var answers = request.Questions.ToDictionary(question => question.Name, question => new DecisionAnswer(
+                question.Name, DecisionQuestionKind.Noul, "yes", 0.95,
+                new Dictionary<string, double> { ["yes"] = 0.95, ["no"] = 0.05 }, false), StringComparer.Ordinal);
+            var questions = request.Questions.Count;
+            return new DecisionResult(answers, new DecisionUsage(100L * questions, 0), 0.0001m * questions,
+                "actual", new DecisionServedBy(options.ProviderId, "Http", "relevance-scripted"));
+        }
+
+        private static DecisionResult Empty(DecisionOptions options) =>
+            new(new Dictionary<string, DecisionAnswer>(StringComparer.Ordinal), new DecisionUsage(0, 0), 0m, "actual",
+                new DecisionServedBy(options.ProviderId, "Http", "relevance-scripted"));
     }
 
     private sealed class VerifyWorld : IDisposable

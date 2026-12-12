@@ -61,19 +61,24 @@ public enum ReviewRunActivity
 }
 
 /// <summary>
-/// GitHub #116: the runs list's active/finished split. <c>Merged</c> and <c>Closed</c> (closed dry runs included) are
-/// finished; <c>Failed</c> is active while its last update is at or after the window start
+/// GitHub #116: the runs list's active/finished split. <c>Merged</c>, <c>Closed</c> (closed dry runs included) and
+/// <c>SkippedBudget</c> are finished; <c>Failed</c> is active while its last update is at or after the window start
 /// (<c>Review:RunsList:FailedActiveDays</c> before now), then finished; every other status is active. One expression, so the
 /// database store and the in-memory test store agree, and Postgres can use the <c>(Status, UpdatedAt)</c> index.
+/// A spend skip is finished the way a merge is: Refresh does not recheck it.
 /// </summary>
 public static class ReviewRunActivityRule
 {
+    /// <summary>Merged, closed, and spend-skipped. A failure is not terminal: Refresh may recheck it.</summary>
+    public static bool IsTerminal(ReviewRunStatus status) =>
+        status is ReviewRunStatus.Merged or ReviewRunStatus.Closed or ReviewRunStatus.SkippedBudget;
+
     public static Expression<Func<ReviewRun, bool>> Active(DateTime failedActiveSince) =>
-        r => r.Status != ReviewRunStatus.Merged && r.Status != ReviewRunStatus.Closed
+        r => r.Status != ReviewRunStatus.Merged && r.Status != ReviewRunStatus.Closed && r.Status != ReviewRunStatus.SkippedBudget
             && (r.Status != ReviewRunStatus.Failed || r.UpdatedAt >= failedActiveSince);
 
     public static Expression<Func<ReviewRun, bool>> Finished(DateTime failedActiveSince) =>
-        r => r.Status == ReviewRunStatus.Merged || r.Status == ReviewRunStatus.Closed
+        r => r.Status == ReviewRunStatus.Merged || r.Status == ReviewRunStatus.Closed || r.Status == ReviewRunStatus.SkippedBudget
             || (r.Status == ReviewRunStatus.Failed && r.UpdatedAt < failedActiveSince);
 
     public static Expression<Func<ReviewRun, bool>> For(ReviewRunActivity activity, DateTime failedActiveSince) =>
