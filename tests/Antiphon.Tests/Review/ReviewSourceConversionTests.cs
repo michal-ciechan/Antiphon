@@ -181,6 +181,31 @@ public class ReviewSourceConversionTests
         request.Inputs.Single(i => i.Name == "converted-checks").Body.ShouldContain("ACME-0001");
     }
 
+    [Test]
+    public async Task A_draft_records_confidence_and_a_rationale_per_declared_output()
+    {
+        var model = new DraftModel("""
+            {"confidence":0.91,"outputs":[{"kind":"check","name":"ACME-0001",
+            "rationale":"upstream now flags unbounded retries","confidence":0.91,"unchanged":false,
+            "text":"---\nid: ACME-0001\ntitle: Bounded retries\nseverity: major\nstatus: shadow\n---\n# @model: Prompt\nReport unbounded retries.\n"}],"dropped":[]}
+            """);
+        using var provider = Services(new ScriptedCodeHost(), model);
+        var source = new ReviewSourceSettings { Name = "skill", Outputs = new ReviewSourceOutputs { Checks = ["ACME-0001"] } };
+        var status = new ReviewSourceStatusDto("skill", "acme/skill", null, "watch", Pin, "main", "moved", Tip, 1,
+            ["SKILL.md"], new string('a', 30_000), null, DateTime.UtcNow);
+        var draft = await ReviewSourceDrafts.DraftAsync(provider.GetRequiredService<CompletionChain>(), "drafts", source,
+            status, new ReviewSettings(), TimeProvider.System, CancellationToken.None);
+
+        draft.Confidence.ShouldBe(0.91);
+        draft.Outputs.ShouldNotBeNull().Single().Rationale.ShouldBe("upstream now flags unbounded retries");
+        const string marker = "\n[diff truncated]";
+        var input = model.Requests.Single().Inputs.Single(i => i.Name == "upstream-diff").Body;
+        input.Length.ShouldBe(ReviewSourceWatcher.MaxDiffChars + marker.Length);
+        input.ShouldEndWith(marker);
+        draft.Gate.ShouldBe("human");
+        draft.Conflicts.ShouldNotBeNull().ShouldNotBeEmpty();
+    }
+
     private static ReviewCheck Check(string id) =>
         new(id, $"Check {id}", "correctness", ReviewSeverity.Minor, [], "active", false, ReviewCheckTriggers.None, [], [], "", $"instance:correctness/{id}.md");
 
@@ -205,7 +230,7 @@ public class ReviewSourceConversionTests
         return services.BuildServiceProvider();
     }
 
-    private sealed class DraftModel : ICompletionModel
+    private sealed class DraftModel(string text = "## ACME-0001\nDrafted.") : ICompletionModel
     {
         public List<CompletionRequest> Requests { get; } = [];
 
@@ -214,7 +239,7 @@ public class ReviewSourceConversionTests
         public Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct)
         {
             Requests.Add(request);
-            return Task.FromResult(new CompletionResult("## ACME-0001\nDrafted.", new DecisionUsage(10, 5), 0.01m, "actual",
+            return Task.FromResult(new CompletionResult(text, new DecisionUsage(10, 5), 0.01m, "actual",
                 new DecisionServedBy(options.ProviderId, "Http", "draft-1")));
         }
     }
