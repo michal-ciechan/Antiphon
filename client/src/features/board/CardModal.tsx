@@ -24,6 +24,7 @@ import { SessionTabs } from './SessionTabs'
 import { CardThreadPanel } from '../thread/CardThreadPanel'
 import { CardOwnerBadge } from '../teamHome/CardOwnerBadge'
 import { ChangeLinksLine } from '../teamHome/ChangeLinksLine'
+import { CardFlowLine } from '../flows/CardFlowLine'
 import { SuspenseBoundary } from '../../shared/SuspenseBoundary'
 import { loadCardEditModal } from './cardEditModalLoader'
 import './CardModal.css'
@@ -166,6 +167,7 @@ export function CardModal({ boardId, card: summaryCard, columns = [], opened, on
               ))}
             </Group>
             <ChangeLinksLine cardId={card.id} />
+            <CardFlowLine cardId={card.id} />
           </Stack>
           <Group gap="xs" wrap="nowrap" className="card-page__actions">
             {/*

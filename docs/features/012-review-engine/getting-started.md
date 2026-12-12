@@ -1740,6 +1740,10 @@ The PR's author may also use these, and so may an owner, member or collaborator 
 
 Both need the finding's key and a reason; the reason is recorded for the learn loop.
 
+- `/antiphon flow <name>` (GitHub #237) puts the PR on the named flow from `.antiphon/flows/`; with no name it replies
+  with the PR's flow, why it was picked, and the flows the repo has. A `flow:<name>` label still wins over the command.
+  The PR's author may use it too.
+
 A command must begin the comment. An accepted `review` or `recheck` gets a 👀 reaction and the
 pending commit status, and no reply (GitHub #234; `Review:Polling:AcknowledgeSuccessWithComment`
 brings the "Round 2 queued." reply back). A refused or failed command gets a 😕 reaction and a reply

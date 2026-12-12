@@ -417,8 +417,8 @@ public sealed partial class ReviewPoller(
             if (comment.CreatedAt < floor || memory.Seen.Contains(comment.Id) || ReviewCommand.Parse(comment.Body, settings.Prefix) is not { } command)
                 continue;
             var marker = ReviewCommand.Marker(comment.Id);
-            // Policy and finding commands are also the PR author's (checked when handled); the rest need a trusted association.
-            if (!command.IsPolicyCommand && !command.IsFindingCommand && !TrustedAssociations.Contains(comment.AuthorAssociation))
+            // Policy, finding and flow commands are also the PR author's (checked when handled); the rest need a trusted association.
+            if (!command.IsPolicyCommand && !command.IsFindingCommand && !command.IsFlowCommand && !TrustedAssociations.Contains(comment.AuthorAssociation))
             {
                 logger.LogInformation("Ignored {Verb} on {Repo}#{Pr} from {Login} ({Association}).", command.Verb, name, comment.PrNumber,
                     comment.AuthorLogin, comment.AuthorAssociation);
@@ -459,7 +459,7 @@ public sealed partial class ReviewPoller(
         bool enrolled = true, CodeHostPullRequest? fresh = null)
     {
         var subject = open.GetValueOrDefault(comment.PrNumber);
-        if ((command.IsPolicyCommand || command.IsFindingCommand) && !TrustedAssociations.Contains(comment.AuthorAssociation)
+        if ((command.IsPolicyCommand || command.IsFindingCommand || command.IsFlowCommand) && !TrustedAssociations.Contains(comment.AuthorAssociation)
             && !string.Equals(subject?.AuthorLogin, comment.AuthorLogin, StringComparison.OrdinalIgnoreCase))
             return false;
         var headSha = subject?.HeadSha;
@@ -615,6 +615,8 @@ public sealed partial class ReviewPoller(
         };
         if (command.IsFindingCommand)
             return await ActOnFindingCommandAsync(store, latest?.Id, pr, comment, command, ct);
+        if (command.IsFlowCommand)
+            return await ActOnFlowCommandAsync(store, repo, name, comment, command, ct);
         if (command.IsPolicyCommand)
         {
             if (decisions is null)
@@ -675,6 +677,26 @@ public sealed partial class ReviewPoller(
         {
             return new(await WithClaimedServiceAsync(store, comment.AuthorLogin, s => s.RespondFromCommandAsync(id, command.FindingKey, command.Verb,
                 command.Steer, pr.AuthorLogin, TrustedAssociations.Contains(comment.AuthorAssociation), null, ct), ct));
+        }
+        catch (HttpException ex) when (ex.StatusCode is 400 or 403 or 404 or 409 or 422)
+        {
+            return new($"Not applied: {ex.Message}", Refused: true);
+        }
+    }
+
+    /// <summary>
+    /// GitHub #237: <c>flow &lt;name&gt;</c> sets the PR's flow (<see cref="Antiphon.Server.Application.Flows.FlowService.CommandAsync"/>) inside the claim, as the
+    /// commenter; the reply says what the PR follows now (always posted), or lists the flows.
+    /// </summary>
+    private async Task<CommandResult> ActOnFlowCommandAsync(IReviewPollingStore store, ReviewPollingRepo repo, string name,
+        CodeHostConversationComment comment, ReviewCommand command, CancellationToken ct)
+    {
+        await using var scope = ReviewSystemViewer.CreateScope(scopes, comment.AuthorLogin);
+        await scope.ServiceProvider.GetRequiredService<IReviewPollingStore>().JoinClaimAsync(store, ct);
+        try
+        {
+            var flows = scope.ServiceProvider.GetRequiredService<Antiphon.Server.Application.Flows.FlowService>();
+            return new(await flows.CommandAsync(repo.Host, name, comment.PrNumber, command.Steer, comment.AuthorLogin, ct));
         }
         catch (HttpException ex) when (ex.StatusCode is 400 or 403 or 404 or 409 or 422)
         {
@@ -993,7 +1015,13 @@ public sealed partial record ReviewCommand(string Verb, string? Steer)
     public const string Accept = "accept";
     public const string WontFix = "wontfix";
 
+    /// <summary>GitHub #237: <c>flow &lt;name&gt;</c> sets the PR's flow; a bare <c>flow</c> says which it follows and lists the flows.</summary>
+    public const string Flow = "flow";
+
     public bool IsPolicyCommand => Verb is Skip or Unskip or Pause or Resume;
+
+    /// <summary>GitHub #237: <see cref="Flow"/>; like a policy command, it is also the PR author's.</summary>
+    public bool IsFlowCommand => Verb is Flow;
 
     /// <summary>GitHub #228: a command that answers one finding (<see cref="Accept"/>, <see cref="WontFix"/>).</summary>
     public bool IsFindingCommand => Verb is Accept or WontFix;
@@ -1025,6 +1053,7 @@ public sealed partial record ReviewCommand(string Verb, string? Steer)
             Unskip or Pause or Resume => new ReviewCommand(verb, null),
             Recheck => new ReviewCommand(Recheck, null),
             Accept or WontFix => FindingCommand(verb, steer),
+            Flow => new ReviewCommand(Flow, steer.Length == 0 ? null : steer.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries)[0]),
             _ => null,
         };
     }

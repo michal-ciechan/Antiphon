@@ -59,6 +59,9 @@ const AgentFilesPage = lazy(() =>
 const ChannelsPage = lazy(() =>
   import('./features/channels/ChannelsPage').then((m) => ({ default: m.ChannelsPage })),
 )
+const ChangeViewerPage = lazy(() =>
+  import('./features/flows/ChangeViewerPage').then((m) => ({ default: m.ChangeViewerPage })),
+)
 const PlanReaderPage = lazy(() =>
   import('./features/plans/PlanReaderPage').then((m) => ({ default: m.PlanReaderPage })),
 )
@@ -274,6 +277,16 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Channels error">
                       <SuspenseBoundary variant="page">
                         <ChannelsPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="changes"
+                  element={
+                    <ErrorBoundary fallbackTitle="Change error">
+                      <SuspenseBoundary variant="page">
+                        <ChangeViewerPage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }

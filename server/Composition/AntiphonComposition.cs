@@ -1008,6 +1008,13 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IChangeStore, ChangeStore>();
         builder.Services.AddScoped<ChangeService>();
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Orchestration.ChangeAutoFixHostedService>();
+        // GitHub #237: named flows: the layered flow files, classification, strips, architecture reviews and plan iteration.
+        builder.Services.AddScoped<IFlowStore, FlowStore>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Flows.FlowCatalog>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Flows.FlowClassifier>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Flows.FlowService>();
+        builder.Services.AddScoped<PlanIterationService>();
+        builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Orchestration.FlowHostedService>();
         // GitHub #183: asks (actionable updates): the store, the one producer port, the subject agents and the sweep.
         builder.Services.Configure<AskSettings>(builder.Configuration.GetSection(AskSettings.Section));
         builder.Services.AddScoped<IAskStore, AskStore>();

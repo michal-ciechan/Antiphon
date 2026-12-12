@@ -405,7 +405,11 @@ public static class ReviewSelectionSteps
             // GitHub #210: shadow groups do not count, so a shadow check never changes the real review's prefix.
             var selected = groups.Where(g => !g.Shadow).SelectMany(g => g.CheckIds).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Select(id => checks.GetValueOrDefault(id)).OfType<ReviewCheck>().ToList();
-            (prefix, ledger, packDiff) = Prefix(walk, scope, diff, open, description, wholeFiles, spans, includeDiff: !perCheck, selected);
+            // GitHub #237: the plan approved at the architecture stage, so reviewers check the code still matches it.
+            var approvedPlan = walk.Run.Subject.PrNumber is int number && walk.Services.GetService<IFlowStore>() is { } flows
+                ? await flows.ApprovedPlanAsync(walk.Run.Subject.Repo, number, ct)
+                : null;
+            (prefix, ledger, packDiff) = Prefix(walk, scope, diff, open, description, wholeFiles, spans, includeDiff: !perCheck, selected, approvedPlan);
         }
         else
         {
@@ -849,6 +853,9 @@ public static class ReviewSelectionSteps
     /// <summary>The most left-out files a group's suffix names.</summary>
     internal const int MaxLeftOutForGroup = 10;
 
+    /// <summary>GitHub #237: the most of an approved plan a reviewer pack carries.</summary>
+    internal const int MaxApprovedPlanChars = 20_000;
+
     /// <summary>
     /// GitHub #161: a cheap relevance proxy for ranking pack diff files within a class, from the checks' own triggers (the same
     /// signals select matched on): per check, 2 when a trigger glob matches the path, 2 when a trigger symbol is in the file's diff,
@@ -918,7 +925,7 @@ public static class ReviewSelectionSteps
     /// </summary>
     internal static (string Prefix, List<ReviewPackLedgerEntry> Ledger, ReviewPackDiff? Diff) Prefix(ReviewWalk walk, DeltaScope scope,
         string? diff, IReadOnlyList<ReviewFinding> open, string? description, IReadOnlyList<(string Path, string Text)> wholeFiles,
-        List<ReviewPromptSpan> spans, bool includeDiff, IReadOnlyCollection<ReviewCheck>? selected = null)
+        List<ReviewPromptSpan> spans, bool includeDiff, IReadOnlyCollection<ReviewCheck>? selected = null, ArchitectureReview? approvedPlan = null)
     {
         var run = walk.Run;
         var subject = run.Subject;
@@ -970,6 +977,20 @@ public static class ReviewSelectionSteps
         if (shown is not null)
             ledger.Add(Ledger(walk, "(pull request description)", "description",
                 shown.EndsWith(" [truncated]", StringComparison.Ordinal) ? "the PR description, truncated" : "the PR description", shown.Length, true));
+
+        if (approvedPlan is { PlanContent: { Length: > 0 } plan })
+        {
+            var at = approvedPlan.PlanRevision is { Length: > 0 } revision ? $" at revision {revision[..Math.Min(12, revision.Length)]}" : "";
+            text.AppendLine().AppendLine("## Approved plan")
+                .Append("Approved at the architecture stage by ").Append(approvedPlan.Actor).Append(" (").Append(approvedPlan.Reviewer).Append(") on ")
+                .Append(approvedPlan.CreatedAt.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)).Append(": ")
+                .Append(approvedPlan.PlanPath ?? "(plan)").Append(at).AppendLine(".")
+                .AppendLine("Check that the change still matches this plan. Report a finding for any departure (a design, boundary, data change or scope the plan did not approve), naming the plan section.");
+            AppendSource("model-evidence", plan.Length > MaxApprovedPlanChars ? plan[..MaxApprovedPlanChars] + "\n[truncated]" : plan);
+            text.AppendLine();
+            ledger.Add(Ledger(walk, approvedPlan.PlanPath ?? "(approved plan)", "approved-plan", "the plan approved at the architecture stage",
+                Math.Min(plan.Length, MaxApprovedPlanChars), true));
+        }
 
         text.AppendLine().AppendLine("## Outstanding findings");
         if (open.Count == 0)

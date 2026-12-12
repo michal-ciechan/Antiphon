@@ -6,6 +6,8 @@ import { boardKeys, type CardDto, type CardListDto } from '../../api/boards'
 import { teamHomeKeys, type MeDto, type NeedsMeDto, type NeedsMeItemDto } from '../../api/teamHome'
 import type { AttentionItemDto } from '../../api/attention'
 import { changeKeys, type MyChangesDto, type RunChangeDto } from '../../api/changes'
+import { flowKeys, type FlowStripDto, type TeamFlowDto } from '../../api/flows'
+import { TeamFlowPane } from '../flows/TeamFlowPane'
 import { MyChangesPane } from './MyChangesPane'
 import { RunChangePanel } from './RunChangePanel'
 import { NeedsMePane } from './NeedsMePane'
@@ -22,11 +24,11 @@ const post = (url: string, label: string, kind: string, extra: Partial<NeedsMeIt
 
 const ITEMS: NeedsMeItemDto[] = [
   {
-    id: 'gate:g1', source: 'ReviewGate', kind: 'Architecture', title: 'payments-api #412: Split the ledger writer',
-    detail: 'Repo rule: architecture review for changes under src/Ledger', link: '/reviews/r1', since: ago(95), slaState: 'DueSoon',
-    repo: 'lumen/payments-api', team: 'payments-core', owner: null, audience: 'me',
-    primaryAction: post('/api/review-gates/g1/decision', 'Approve', 'approve-gate', { body: { decision: 'Approve' } }),
-    actions: [post('/api/review-gates/g1/decision', 'Approve', 'approve-gate', { body: { decision: 'Approve' } })],
+    id: 'architecture:a1', source: 'Architecture', kind: 'Architecture', title: 'Split the ledger writer',
+    detail: 'Architecture review: require-person: paths src/Ledger/** matched src/Ledger/Writer.cs', link: '/changes?repo=lumen/payments-api&pr=412',
+    since: ago(95), slaState: 'DueSoon', repo: 'lumen/payments-api#412', team: 'payments-core', owner: null, audience: 'me',
+    primaryAction: post('/api/changes/architecture', 'Approve', 'approve-architecture', { body: { repo: 'lumen/payments-api', prNumber: 412, decision: 'approved' } }),
+    actions: [post('/api/changes/architecture', 'Approve', 'approve-architecture', { body: { repo: 'lumen/payments-api', prNumber: 412, decision: 'approved' } })],
   },
   {
     id: 'card:c1', source: 'CardDecision', kind: 'Decision', title: 'CARD-2417 Outbox transport',
@@ -93,6 +95,45 @@ const FIX = {
   reason: 'Repo rule Review:Polling:Repos[lumen/payments-api].AutoFix: 2 new Blocker finding(s) in round 2', agentTaskId: 't9',
   agentTaskTitle: 'Fix review findings on lumen/payments-api#415', agentTaskStatus: 'Working' as const, mode: 'resumed', createdAt: ago(6),
 }
+/** GitHub #237: a feature flow waiting on its architecture approver. */
+const STRIP: FlowStripDto = {
+  flow: 'feature', revision: '3f9a1c2b7d10', layer: 'repo', source: 'rules', reason: "match hints of 'feature': title 'split'", unsure: false,
+  stages: [
+    { id: 'shape', label: 'Shape', review: null, state: 'done', advisory: false, detail: null, waitingOn: null },
+    { id: 'architecture', label: 'Architecture', review: 'architecture', state: 'waiting', advisory: false, detail: 'require-person: paths src/Ledger/**', waitingOn: '@bruno' },
+    { id: 'ui', label: 'UI', review: 'ui', state: 'skipped', advisory: true, detail: 'when: paths client/** did not match', waitingOn: null },
+    { id: 'build', label: 'Build', review: null, state: 'done', advisory: false, detail: null, waitingOn: null },
+    { id: 'code', label: 'Code review', review: 'code', state: 'failed', advisory: false, detail: '3 open finding(s)', waitingOn: null },
+    { id: 'merge', label: 'Merge', review: null, state: 'not-reached', advisory: false, detail: null, waitingOn: null },
+    { id: 'staging', label: 'Staging', review: null, state: 'not-reached', advisory: false, detail: 'environments are tracked from phase 5', waitingOn: null },
+  ],
+  current: 'architecture', waitingOnPerson: true, problems: [],
+}
+const TEAM_FLOW: TeamFlowDto = {
+  lens: 'team', team: null, repo: null, changes: 5, waitingOnPerson: 2, repos: ['lumen/payments-api', 'lumen/web-console'], teams: ['payments-core'],
+  generatedAt: ago(0),
+  flows: [
+    {
+      flow: 'feature', changes: 4,
+      stages: [
+        { id: 'shape', label: 'Shape', review: null, count: 0, waitingOnPerson: 0, failed: 0 },
+        { id: 'architecture', label: 'Architecture', review: 'architecture', count: 2, waitingOnPerson: 2, failed: 0 },
+        { id: 'ui', label: 'UI', review: 'ui', count: 0, waitingOnPerson: 0, failed: 0 },
+        { id: 'build', label: 'Build', review: null, count: 0, waitingOnPerson: 0, failed: 0 },
+        { id: 'code', label: 'Code review', review: 'code', count: 2, waitingOnPerson: 0, failed: 1 },
+        { id: 'merge', label: 'Merge', review: null, count: 0, waitingOnPerson: 0, failed: 0 },
+      ],
+    },
+    {
+      flow: 'hotfix', changes: 1,
+      stages: [
+        { id: 'build', label: 'Build', review: null, count: 0, waitingOnPerson: 0, failed: 0 },
+        { id: 'code', label: 'Code review', review: 'code', count: 0, waitingOnPerson: 0, failed: 0 },
+        { id: 'merge', label: 'Merge', review: null, count: 1, waitingOnPerson: 0, failed: 0 },
+      ],
+    },
+  ],
+}
 const CHANGES: MyChangesDto = {
   login: 'alice',
   generatedAt: ago(0),
@@ -100,7 +141,7 @@ const CHANGES: MyChangesDto = {
     {
       repo: 'lumen/payments-api', prNumber: 412, title: 'Split the ledger writer', url: null, runId: 'r1', stage: 'AwaitingFixes', status: 'AwaitingFixes',
       waitingOn: 'me', waitingOnDetail: '3 open finding(s)', openFindings: 3, openBlockers: 1, failedChecks: ['build'], pendingChecks: 0, authored: false,
-      builtBy: BUILT_BY, latestFix: null, canFix: true, updatedAt: ago(25),
+      builtBy: BUILT_BY, latestFix: null, canFix: true, updatedAt: ago(25), strip: STRIP,
     },
     {
       repo: 'lumen/payments-api', prNumber: 415, title: 'Settlement retries', url: null, runId: 'r4', stage: 'AwaitingFixes', status: 'AwaitingFixes',
@@ -128,6 +169,7 @@ function seeded(): QueryClient {
   client.setQueryData(agentTaskKeys.list(false, { since: 'default' }), TASKS)
   client.setQueryData(changeKeys.mine, CHANGES)
   client.setQueryData(changeKeys.run('r4'), RUN_CHANGE)
+  client.setQueryData(flowKeys.teamFlow('team', null, null), TEAM_FLOW)
   return client
 }
 
@@ -162,6 +204,11 @@ export const NeedsMeOnPhone: Story = {
 export const MyChangesOnPhone: Story = {
   globals: { viewport: { value: 'iphone12' } },
   render: () => <MyChangesPane now={NOW} />,
+}
+
+/** GitHub #237: the Team flow pane: changes per flow stage, the ones waiting on a person in orange, failed in red. */
+export const TeamFlow: Story = {
+  render: () => <TeamFlowPane />,
 }
 
 /** GitHub #236: on a review run, who built the change and the fixes sent (here one the repo rule started, still running). */

@@ -1,7 +1,9 @@
 import { Anchor, Badge, Group, Paper, Skeleton, Stack, Text, Tooltip } from '@mantine/core'
-import { TbGitPullRequest, TbRobot } from 'react-icons/tb'
+import { TbGitPullRequest, TbRobot, TbRoute } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { useMyChanges, type MyChangeDto } from '../../api/changes'
+import { changePageLink } from '../../api/flows'
+import { StageStrip } from '../flows/StageStrip'
 import { formatRelativeAgo } from '../home/tasks/homeTasksModel'
 import { SendToFixButton } from './SendToFixButton'
 import { builtByParts, fixSummary, RUNNING_TASK_STATES, stageLabel, taskLink, waitingOnMeta } from './changeVisuals'
@@ -75,7 +77,15 @@ export function MyChangeRow({ item, now }: { item: MyChangeDto; now: number }) {
           {item.prNumber ? `${item.repo.split('/').pop()}#${item.prNumber}` : item.repo}
         </Text>
         {title}
+        {item.prNumber && (
+          <Tooltip label="Open the change page">
+            <Anchor component={Link} to={changePageLink({ repo: item.repo, pr: item.prNumber })} c="dimmed" aria-label="Open the change page" style={{ flexShrink: 0 }}>
+              <TbRoute size={13} />
+            </Anchor>
+          </Tooltip>
+        )}
       </Group>
+      {item.strip && <StageStrip strip={item.strip} compact />}
       <Group gap={6} wrap="wrap">
         <Tooltip label={item.waitingOnDetail ?? waiting.label} disabled={!item.waitingOnDetail}>
           <Badge size="xs" variant="light" color={waiting.color}>

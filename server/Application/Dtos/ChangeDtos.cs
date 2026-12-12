@@ -14,7 +14,11 @@ public sealed record ChangeFixDto(Guid Id, Guid RunId, int Round, string HeadSha
 
 /// <summary>GitHub #236: a review run's change: who built it, what was sent to fix it, and whether a fix can start now.</summary>
 public sealed record RunChangeDto(Guid RunId, string Repo, int? PrNumber, string HeadRef, ChangeBuiltByDto? BuiltBy, IReadOnlyList<ChangeFixDto> Fixes,
-    int OpenFindings, bool CanFix, string? CannotFixReason);
+    int OpenFindings, bool CanFix, string? CannotFixReason)
+{
+    /// <summary>GitHub #237: the change's flow strip (null until the PR is classified).</summary>
+    public FlowStripDto? Strip { get; init; }
+}
 
 /// <summary>GitHub #236: a PR linked to agent work, as a task or card shows it (with its latest review run).</summary>
 public sealed record ChangeLinkDto(string Repo, int PrNumber, string? Url, string HeadRef, Guid? RunId, ReviewStage? Stage, ReviewRunStatus? Status,
@@ -54,7 +58,11 @@ public sealed record MyChangeDto(
     ChangeBuiltByDto? BuiltBy,
     ChangeFixDto? LatestFix,
     bool CanFix,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt)
+{
+    /// <summary>GitHub #237: the change's flow strip (null until the PR is classified).</summary>
+    public FlowStripDto? Strip { get; init; }
+}
 
 public sealed record MyChangesDto(string Login, IReadOnlyList<MyChangeDto> Items, DateTime GeneratedAt);
 

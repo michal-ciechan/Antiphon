@@ -62,6 +62,10 @@ here before anyone opens the app.
 
 ![pages-team-home--my-changes-on-phone](./pages-team-home--my-changes-on-phone.png)
 
+## Pages/Team home — Team Flow
+
+![pages-team-home--team-flow](./pages-team-home--team-flow.png)
+
 ## Pages/Team home — Run Change
 
 ![pages-team-home--run-change](./pages-team-home--run-change.png)

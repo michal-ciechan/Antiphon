@@ -14,7 +14,7 @@ import {
   Title,
   UnstyledButton,
 } from '@mantine/core'
-import { TbArrowLeft, TbChevronDown, TbChevronRight } from 'react-icons/tb'
+import { TbArrowLeft, TbChevronDown, TbChevronRight, TbMessagePlus } from 'react-icons/tb'
 import { ApiError, getApiErrorMessage } from '../../api/client'
 import { usePlanCatalog, usePlanContent, type PlanSummaryDto } from '../../api/plans'
 import { useAgentTask, useMarkAgentTaskRead } from '../../api/agentTasks'
@@ -23,6 +23,7 @@ import { SelectionComposer, SelectionDelegate } from '../agents/SelectionDelegat
 import { RenderedMarkdown } from '../../shared/RenderedMarkdown'
 import { displayIdentifier } from '../../shared/cardIdentifier'
 import { HandBackButton } from '../thread/CardThreadPanel'
+import { PlanReviewPanel } from '../flows/PlanReviewPanel'
 
 /**
  * The plan reader (mobile-thread spec §4, M3): `/plans` lists the repo's plan files,
@@ -207,6 +208,9 @@ function PlanReader({
   const markRead = useMarkAgentTaskRead()
   const stampedTask = useRef<string | null>(null)
   const [selection, setSelection] = useState<string | null>(null)
+  // GitHub #237: the section a "Comment" button picked for the review panel.
+  const [commentSection, setCommentSection] = useState<string | null>(null)
+  const [reviewOpen, setReviewOpen] = useState(false)
   // Open section keys. Everything starts collapsed: the ToC IS the landing view.
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
 
@@ -325,6 +329,19 @@ function PlanReader({
               {isOpen && (
                 <Box px="sm" pb="sm" data-testid={`plan-section-body-${section.key}`}>
                   <RenderedMarkdown>{section.content}</RenderedMarkdown>
+                  <Group justify="flex-end">
+                    <ActionIcon
+                      variant="subtle"
+                      size="sm"
+                      aria-label={`Comment on section ${section.heading || '(intro)'}`}
+                      onClick={() => {
+                        setCommentSection(section.heading)
+                        setReviewOpen(true)
+                      }}
+                    >
+                      <TbMessagePlus size={14} />
+                    </ActionIcon>
+                  </Group>
                 </Box>
               )}
             </Box>
@@ -337,6 +354,14 @@ function PlanReader({
           )}
         </Paper>
       </SelectionDelegate>
+      <PlanReviewPanel
+        path={path}
+        file={file}
+        sections={sections.map((s) => s.heading)}
+        defaultSection={commentSection}
+        opened={reviewOpen}
+        onToggle={() => setReviewOpen((v) => !v)}
+      />
       {selection && (
         <Box mt="sm">
           <SelectionComposer

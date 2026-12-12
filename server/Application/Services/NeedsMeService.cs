@@ -24,7 +24,8 @@ public sealed class NeedsMeService(
     IChangeStore changes,
     PersonDirectory directory,
     ReviewViewer viewer,
-    TimeProvider time)
+    TimeProvider time,
+    Flows.FlowService flows)
 {
     public const string LensMe = "me";
     public const string LensTeam = "team";
@@ -128,6 +129,9 @@ public sealed class NeedsMeService(
         // 5. GitHub #236: my changes waiting for fixes (open findings), unless an agent is already fixing them.
         await AddMyChangesAsync(items, me, ct);
 
+        // 6. GitHub #237: architecture stages waiting on a person (D6), for their approvers.
+        items.AddRange(await flows.NeedsMeAsync(viewer, lens, isOperator, teamMates, ct));
+
         var fleet = isOperator ? feed.Items.Where(i => !PersonalKinds.Contains(i.Kind)).ToList() : [];
         return (items.OrderBy(i => SlaRank(i.SlaState)).ThenBy(i => i.Since).ToList(), fleet);
     }
@@ -221,18 +225,12 @@ public sealed class NeedsMeService(
             actions[0], actions);
     }
 
-    /// <summary>A gate whose reasons name architecture (or a UI review) is that kind; disputes and learn proposals are decisions.</summary>
-    internal static NeedsMeKind GateKind(ReviewGateDto gate)
-    {
-        if (gate.Kind is ReviewGateKind.DisputedFindings or ReviewGateKind.LearnProposal)
-            return NeedsMeKind.Decision;
-        var text = string.Join(" ", gate.Reasons).ToLowerInvariant();
-        if (text.Contains("architecture"))
-            return NeedsMeKind.Architecture;
-        if (text.Contains(" ui ") || text.Contains("ui review") || text.Contains("screenshot") || text.Contains("storybook"))
-            return NeedsMeKind.UI;
-        return NeedsMeKind.Code;
-    }
+    /// <summary>
+    /// GitHub #237: the review engine's gates are the code review (Code); disputes and learn proposals are decisions. Architecture
+    /// items come from flows (a stage waiting on a person), not from a gate's wording; UI review is advisory and never waits.
+    /// </summary>
+    internal static NeedsMeKind GateKind(ReviewGateDto gate) =>
+        gate.Kind is ReviewGateKind.DisputedFindings or ReviewGateKind.LearnProposal ? NeedsMeKind.Decision : NeedsMeKind.Code;
 
     private static NeedsMeItemDto AskItem(AskDto ask)
     {

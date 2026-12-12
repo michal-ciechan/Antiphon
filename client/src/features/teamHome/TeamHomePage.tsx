@@ -8,6 +8,7 @@ import { useMe } from '../../api/teamHome'
 import { stateLabel } from '../board/boardVisuals'
 import { MobileHomePage } from '../home/MobileHomePage'
 import { formatRelativeAgo } from '../home/tasks/homeTasksModel'
+import { TeamFlowPane } from '../flows/TeamFlowPane'
 import { useNow } from '../review/useNow'
 import { MyChangesPane } from './MyChangesPane'
 import { myWorkSince } from './myWorkSince'
@@ -17,7 +18,8 @@ const ACTIVE_TASK_STATES = new Set(['Queued', 'Dispatched', 'Working', 'Blocked'
 
 /**
  * GitHub #235: the team home at `/` (docs/features/017-team-home/design.md). Needs me first, then the signed-in person's
- * changes (GitHub #236: PRs they authored or their agents built) and own work in flight (cards and agent tasks they own). The
+ * changes (GitHub #236: PRs they authored or their agents built, each with its flow strip, GitHub #237), the Team flow pane
+ * (GitHub #237: changes per flow stage) and own work in flight (cards and agent tasks they own). The
  * files cockpit moved to `/cockpit`, linked here and in the header. On a phone the three bands stay, with Needs me and My
  * changes first.
  */
@@ -31,6 +33,7 @@ export function TeamHomePage() {
           <Stack gap="md">
             <NeedsMePane now={now} />
             <MyChangesPane now={now} />
+            <TeamFlowPane />
           </Stack>
         }
       />
@@ -63,7 +66,10 @@ function TeamHomeDesktop({ now }: { now: number }) {
       </Group>
       <Grid gutter="md">
         <Grid.Col span={{ base: 12, md: 7 }}>
-          <NeedsMePane now={now} />
+          <Stack gap="md">
+            <NeedsMePane now={now} />
+            <TeamFlowPane />
+          </Stack>
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 5 }}>
           <Stack gap="md">

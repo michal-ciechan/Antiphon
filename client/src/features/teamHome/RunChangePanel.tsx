@@ -1,7 +1,9 @@
 import { Anchor, Badge, Group, Paper, Stack, Text } from '@mantine/core'
-import { TbRobot, TbTool } from 'react-icons/tb'
+import { TbRobot, TbRoute, TbTool } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { useRunChange } from '../../api/changes'
+import { changePageLink } from '../../api/flows'
+import { StageStrip } from '../flows/StageStrip'
 import { formatRelativeAgo } from '../home/tasks/homeTasksModel'
 import { SendToFixButton } from './SendToFixButton'
 import { builtByParts, fixSummary, taskLink } from './changeVisuals'
@@ -14,11 +16,22 @@ export function RunChangePanel({ runId, now }: { runId: string; now: number }) {
   const change = useRunChange(runId)
   const data = change.data
   if (!data || data.prNumber === null) return null
-  if (!data.builtBy && data.fixes.length === 0 && data.openFindings === 0) return null
+  if (!data.builtBy && data.fixes.length === 0 && data.openFindings === 0 && !data.strip) return null
   const builtBy = data.builtBy
   return (
     <Paper withBorder radius="md" p={6} data-testid="run-change-panel">
       <Stack gap={4}>
+        {data.strip && (
+          <Group gap={6} wrap="nowrap" align="center">
+            <StageStrip strip={data.strip} />
+            <Anchor component={Link} to={changePageLink({ repo: data.repo, pr: data.prNumber })} size="xs" style={{ flexShrink: 0 }}>
+              <Group gap={2} wrap="nowrap">
+                <TbRoute size={12} />
+                Change page
+              </Group>
+            </Anchor>
+          </Group>
+        )}
         <Group justify="space-between" wrap="wrap" gap="xs">
           <Group gap={6} wrap="wrap">
             <TbRobot size={14} />

@@ -7,7 +7,9 @@ public static class PlanEndpoints
     /// <summary>
     /// The read-only projection over the plan files in the repo. There is deliberately no POST,
     /// PUT or DELETE here and there never will be: git is the store, agents keep writing markdown
-    /// exactly as they always have, and a write path would make this a second one.
+    /// exactly as they always have, and a write path would make this a second one. (GitHub #237's plan iteration keeps to this:
+    /// its revisions and diffs are git reads, its section comments live apart under <c>/api/plan-reviews</c>, and a revision is an
+    /// agent's commit. See <see cref="FlowEndpoints"/>.)
     /// </summary>
     /// <remarks>
     /// <c>?path=</c> is the repo root to look under, resolved by walking UP from what was given, so

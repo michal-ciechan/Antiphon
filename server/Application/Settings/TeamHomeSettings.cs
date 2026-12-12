@@ -14,6 +14,43 @@ public sealed class TeamHomeSettings
     public TeamSyncSettings TeamSync { get; set; } = new();
 
     public WebPushSettings Push { get; set; } = new();
+
+    public FlowSettings Flows { get; set; } = new();
+}
+
+/// <summary>
+/// GitHub #237: named flows (<c>TeamHome:Flows</c>; docs/features/017-team-home/design.md D5, D6, D16). Flows are read from
+/// <see cref="Directory"/> (the instance layer), the org and team review bundles' <c>flows/</c> folders and the repo's
+/// <c>.antiphon/flows/</c> at the base SHA. With none anywhere every change gets the built-in flow (build, code, merge).
+/// </summary>
+public sealed class FlowSettings
+{
+    /// <summary>Classify changes and keep their stage strips current. Off: no strip, no Team flow counts, no architecture items.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>The instance layer: a folder on the server holding <c>&lt;name&gt;.yaml</c> flow files. Unset: no instance layer.</summary>
+    public string? Directory { get; set; }
+
+    /// <summary>
+    /// The completion chain the intake agent uses to pick a flow (D16). When it is not configured (or fails) the flows' <c>match</c>
+    /// hints pick, and an unsure pick takes the <c>default: true</c> flow; the reason recorded says which.
+    /// </summary>
+    public string ClassifierChain { get; set; } = "completions-cheap";
+
+    /// <summary>
+    /// The completion chain that writes the recorded agent architecture review (D6) when no <c>require-person</c> rule matches. When
+    /// it is not configured the review is recorded by rule, saying no model read the plan.
+    /// </summary>
+    public string ArchitectureChain { get; set; } = "completions-cheap";
+
+    /// <summary>How often the sweep classifies new changes, re-reads overrides and refreshes stage positions.</summary>
+    public int SweepSeconds { get; set; } = 60;
+
+    /// <summary>How often one open PR's labels (a <c>flow:&lt;name&gt;</c> override) and files are read again.</summary>
+    public int RecheckMinutes { get; set; } = 5;
+
+    /// <summary>Flows read for one repo commit are kept this long.</summary>
+    public int CacheMinutes { get; set; } = 10;
 }
 
 /// <summary>

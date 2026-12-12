@@ -3365,9 +3365,9 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
         "ReviewCodeOwnersTests",
         "ReviewLayerSelectionTests",
@@ -3380,6 +3380,7 @@
       ],
       "owedClasses": [
         "CardGrillUpstreamWatchTests",
+        "FlowApiTests",
         "ReviewCheckLayersTests",
         "ReviewCodeOwnersTests",
         "ReviewContextPlanTests",
@@ -3705,16 +3706,18 @@
     },
     {
       "path": "server/Application/Review/ReviewViewer.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "ReviewLiveGitHubTests",
         "ReviewPollingApiTests",
         "ReviewTraceExportTests",
         "ReviewTraceSessionSpansTests",
         "ReviewViewerIdentityServiceTests"
       ],
       "owedClasses": [
+        "ReviewLiveGitHubTests",
         "ReviewPollingApiTests",
         "ReviewTraceExportTests",
         "ReviewTraceSessionSpansTests",
@@ -9393,9 +9396,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 102,
+      "classes": 103,
       "reason": "cap",
-      "owed": 77,
+      "owed": 78,
       "first": [
         "ReviewFixVerifierTests",
         "ReviewLayerSelectionTests",
@@ -9418,6 +9421,7 @@
         "ClaudeCliLiveTests",
         "DataProtectionKeyRingStatusTests",
         "DelegateWatchDeliveryTests",
+        "FlowApiTests",
         "ReviewArtifactPrunerTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCallCapTests",
@@ -11223,9 +11227,9 @@
     },
     {
       "path": "server/Domain/Entities/Board.cs",
-      "classes": 163,
+      "classes": 164,
       "reason": "cap",
-      "owed": 138,
+      "owed": 139,
       "first": [
         "TrackerSyncNotifierTests",
         "AgentTaskCardBindingTests",
@@ -11307,6 +11311,7 @@
         "ExpectationLedgerTests",
         "ExpectationSnapshotTests",
         "ExpectationStatusTests",
+        "FlowApiTests",
         "GhostSeatReleaseTests",
         "HerdrLaunchContextResolverTests",
         "HerdrSupervisionBackoffTests",
@@ -11379,9 +11384,9 @@
     },
     {
       "path": "server/Domain/Entities/BoardColumn.cs",
-      "classes": 119,
+      "classes": 120,
       "reason": "cap",
-      "owed": 94,
+      "owed": 95,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskCheckInterpreterTests",
@@ -11439,6 +11444,7 @@
         "ExternalTrackerSyncIdentifierTests",
         "ExternalTrackerSyncLandingColumnTests",
         "ExternalTrackerSyncUnitTests",
+        "FlowApiTests",
         "GhostSeatReleaseTests",
         "HerdrLaunchContextResolverTests",
         "HerdrSupervisionBackoffTests",
@@ -11505,9 +11511,9 @@
     },
     {
       "path": "server/Domain/Entities/Card.cs",
-      "classes": 154,
+      "classes": 155,
       "reason": "cap",
-      "owed": 129,
+      "owed": 130,
       "first": [
         "HomeTaskServiceIntegrationTests",
         "OrchestratorServiceIntegrationTests",
@@ -11583,6 +11589,7 @@
         "ExpectationSnapshotReaderUnitTests",
         "ExpectationSnapshotTests",
         "ExternalTrackerSyncUnitTests",
+        "FlowApiTests",
         "GhostSeatReleaseTests",
         "HerdrLaunchContextResolverTests",
         "HerdrSupervisionBackoffTests",
@@ -11783,9 +11790,9 @@
     },
     {
       "path": "server/Domain/Entities/Project.cs",
-      "classes": 222,
+      "classes": 223,
       "reason": "cap",
-      "owed": 197,
+      "owed": 198,
       "first": [
         "AgentTaskLandAdoptionTests",
         "AgentTaskProjectScopeTests",
@@ -11898,6 +11905,7 @@
         "ExpectationLedgerTests",
         "ExpectationSnapshotTests",
         "ExternalTrackerSyncIdentifierTests",
+        "FlowApiTests",
         "GhostSeatReleaseTests",
         "GitHubMonitorServiceUnitTests",
         "HerdrLaneUnitTests",
@@ -11998,9 +12006,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 148,
+      "classes": 150,
       "reason": "cap",
-      "owed": 123,
+      "owed": 125,
       "first": [
         "ReviewEvalBudgetTests",
         "ReviewFinalPromptCacheHitTests",
@@ -12022,6 +12030,8 @@
         "ChangeSchemaTests",
         "DecisionChainTests",
         "EffectiveTranscriptTimestampMigrationTests",
+        "FlowApiTests",
+        "FlowSchemaTests",
         "LegacyMigrationChainTests",
         "MigrationWindowGuardTests",
         "NodeDecisionCallsTests",
@@ -12703,9 +12713,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 907,
+      "classes": 909,
       "reason": "cap",
-      "owed": 882,
+      "owed": 884,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13047,6 +13057,8 @@
         "ExpectationWatchdogJobTests",
         "ExternalTrackerSyncIdentifierTests",
         "ExternalTrackerSyncLandingColumnTests",
+        "FlowApiTests",
+        "FlowSchemaTests",
         "GhostSeatReleaseTests",
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
@@ -13640,9 +13652,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 906,
+      "classes": 908,
       "reason": "cap",
-      "owed": 881,
+      "owed": 883,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13984,6 +13996,8 @@
         "ExpectationWatchdogJobTests",
         "ExternalTrackerSyncIdentifierTests",
         "ExternalTrackerSyncLandingColumnTests",
+        "FlowApiTests",
+        "FlowSchemaTests",
         "GhostSeatReleaseTests",
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
@@ -14994,9 +15008,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 906,
+      "classes": 908,
       "reason": "cap",
-      "owed": 881,
+      "owed": 883,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15338,6 +15352,8 @@
         "ExpectationWatchdogJobTests",
         "ExternalTrackerSyncIdentifierTests",
         "ExternalTrackerSyncLandingColumnTests",
+        "FlowApiTests",
+        "FlowSchemaTests",
         "GhostSeatReleaseTests",
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
@@ -15938,9 +15954,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 907,
+      "classes": 909,
       "reason": "cap",
-      "owed": 882,
+      "owed": 884,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16282,6 +16298,8 @@
         "ExpectationWatchdogJobTests",
         "ExternalTrackerSyncIdentifierTests",
         "ExternalTrackerSyncLandingColumnTests",
+        "FlowApiTests",
+        "FlowSchemaTests",
         "GhostSeatReleaseTests",
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
@@ -16838,9 +16856,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 906,
+      "classes": 908,
       "reason": "cap",
-      "owed": 881,
+      "owed": 883,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -17182,6 +17200,8 @@
         "ExpectationWatchdogJobTests",
         "ExternalTrackerSyncIdentifierTests",
         "ExternalTrackerSyncLandingColumnTests",
+        "FlowApiTests",
+        "FlowSchemaTests",
         "GhostSeatReleaseTests",
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
@@ -20457,18 +20477,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
-      "classes": 48,
+      "classes": 49,
       "reason": "cap",
-      "owed": 23,
+      "owed": 24,
       "first": [
+        "ReviewCodeOwnersResolveTests",
         "ReviewPolicyBundleEditTests",
         "ReviewRegexCheckTests",
         "ScriptedCodeHostTests",
         "C2272HistoricalLocalEvalTests",
         "ChangeApiTests",
         "ReviewActivationEvalTests",
-        "ReviewCheckLayersTests",
-        "ReviewDryRunStatusParseTests"
+        "ReviewCheckLayersTests"
       ],
       "owedClasses": [
         "C2272HistoricalLocalEvalTests",
@@ -20477,6 +20497,7 @@
         "ReviewBaseMovedScopeTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCheckLayersTests",
+        "ReviewCodeOwnersResolveTests",
         "ReviewContextPlanTests",
         "ReviewConversationReplySyncTests",
         "ReviewDryRunStatusParseTests",
@@ -20765,9 +20786,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 99,
+      "classes": 100,
       "reason": "cap",
-      "owed": 74,
+      "owed": 75,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -20799,6 +20820,7 @@
         "DistillationEndpointTests",
         "DockerStackContractTests",
         "FileSystemBrowseApiTests",
+        "FlowApiTests",
         "GrokRulesLiveMappedDispatchTests",
         "HangfireStartupSafetyTests",
         "HealthEndpointTests",
@@ -22833,9 +22855,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 799,
+      "classes": 800,
       "reason": "cap",
-      "owed": 774,
+      "owed": 775,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -23121,6 +23143,7 @@
         "ExpectationWatchdogScenarioTests",
         "ExternalTrackerSyncIdentifierTests",
         "ExternalTrackerSyncLandingColumnTests",
+        "FlowSchemaTests",
         "GhostSeatReleaseTests",
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
@@ -27289,7 +27312,8 @@
       "path": "server/Application/Dtos/ChangeDtos.cs",
       "classes": [
         "ChangeApiTests",
-        "ChangeUnitTests"
+        "ChangeUnitTests",
+        "FlowApiTests"
       ]
     },
     {
@@ -27384,6 +27408,13 @@
       "classes": [
         "FileSystemBrowseApiTests",
         "FileSystemBrowseMockedTests"
+      ]
+    },
+    {
+      "path": "server/Application/Dtos/FlowDtos.cs",
+      "classes": [
+        "FlowApiTests",
+        "FlowUnitTests"
       ]
     },
     {
@@ -27516,6 +27547,7 @@
       "path": "server/Application/Dtos/NeedsMeDtos.cs",
       "classes": [
         "ChangeApiTests",
+        "FlowApiTests",
         "TeamHomeApiTests"
       ]
     },
@@ -28380,6 +28412,46 @@
         "RunnerSettlementSyncTests",
         "RunnerTaskSettlementTests",
         "WorkspaceAdmissionContentionTests"
+      ]
+    },
+    {
+      "path": "server/Application/Flows/FlowCatalog.cs",
+      "classes": [
+        "FlowUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Flows/FlowClassifier.cs",
+      "classes": [
+        "FlowApiTests",
+        "FlowUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Flows/FlowDefinition.cs",
+      "classes": [
+        "FlowApiTests",
+        "FlowUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Flows/FlowParser.cs",
+      "classes": [
+        "FlowUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Flows/FlowService.cs",
+      "classes": [
+        "FlowApiTests",
+        "FlowUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Flows/FlowStripBuilder.cs",
+      "classes": [
+        "FlowApiTests",
+        "FlowUnitTests"
       ]
     },
     {
@@ -31281,6 +31353,7 @@
     {
       "path": "server/Application/Review/ReviewPoller.cs",
       "classes": [
+        "FlowApiTests",
         "HostedPumpCancellationGuardTests",
         "ReviewDisputesTests",
         "ReviewEvalsTests",
@@ -31553,6 +31626,7 @@
       "classes": [
         "CardGrillApiTests",
         "ChangeApiTests",
+        "FlowApiTests",
         "ReviewActivationEvalTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewEndToEndApiTests",
@@ -31801,6 +31875,7 @@
         "AgentTaskInputFallbackTests",
         "ByoaBearerAndHistoryTests",
         "DelegateWatchDeliveryTests",
+        "FlowUnitTests",
         "ReviewCheckLinksTests",
         "ReviewConversationReplySyncTests",
         "ReviewCredentialHotReloadTests",
@@ -31810,7 +31885,6 @@
         "ReviewFinalPromptServiceUnitTests",
         "ReviewGateSummaryTests",
         "ReviewIdentityMapperTests",
-        "ReviewLiveGitHubTests",
         "ReviewPackDispatchApiTests",
         "ReviewPolicyBundleEditTests",
         "ReviewPromptChangeServiceUnitTests",
@@ -39584,6 +39658,7 @@
     {
       "path": "server/Application/Settings/TeamHomeSettings.cs",
       "classes": [
+        "FlowApiTests",
         "TeamHomeUnitTests"
       ]
     },
@@ -40869,10 +40944,19 @@
       ]
     },
     {
+      "path": "server/Domain/Entities/ChangeFlow.cs",
+      "classes": [
+        "FlowApiTests",
+        "FlowSchemaTests",
+        "FlowUnitTests"
+      ]
+    },
+    {
       "path": "server/Domain/Entities/ChangeLink.cs",
       "classes": [
         "ChangeApiTests",
         "ChangeSchemaTests",
+        "FlowApiTests",
         "ReviewEndToEndApiTests"
       ]
     },
@@ -41958,6 +42042,7 @@
     {
       "path": "server/Domain/Entities/Team.cs",
       "classes": [
+        "FlowSchemaTests",
         "TeamHomeApiTests",
         "TeamHomeSchemaTests",
         "TeamHomeUnitTests"
@@ -44071,6 +44156,12 @@
       "path": "server/Infrastructure/Data/FeatureStatusStore.cs",
       "classes": [
         "Phase9FeatureStatusStoreTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/FlowStore.cs",
+      "classes": [
+        "FlowSchemaTests"
       ]
     },
     {
@@ -46546,7 +46637,8 @@
     {
       "path": "server/Infrastructure/Orchestration/ChangeAutoFixHostedService.cs",
       "classes": [
-        "ChangeApiTests"
+        "ChangeApiTests",
+        "FlowApiTests"
       ]
     },
     {
@@ -46562,6 +46654,12 @@
         "RunnerAlarmDeliveryTests",
         "StaleWorkingTranscriptWatchdogTests",
         "TaskSupervisionReceiptTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Orchestration/FlowHostedService.cs",
+      "classes": [
+        "FlowApiTests"
       ]
     },
     {
@@ -57136,9 +57234,9 @@
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
       "classes": [
         "CardGrillUpstreamWatchTests",
+        "FlowApiTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
-        "ReviewCodeOwnersResolveTests",
         "ReviewCodeOwnersTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewDependencyGraphTests",
@@ -58395,6 +58493,12 @@
         "WindowsUnitPlatformAdmissionInvariantTests",
         "WindowsUnitPlatformAdmissionTests",
         "ZombieCensusPlatformTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TeamHome/FlowUnitTests.cs",
+      "classes": [
+        "FlowApiTests"
       ]
     },
     {

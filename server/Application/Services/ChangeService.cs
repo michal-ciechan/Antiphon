@@ -27,7 +27,8 @@ public sealed class ChangeService(
     IOptionsMonitor<ReviewPollingSettings> polling,
     IOptions<ReviewSettings> reviewSettings,
     TimeProvider time,
-    ILogger<ChangeService> logger)
+    ILogger<ChangeService> logger,
+    Flows.FlowService flows)
 {
     /// <summary>Findings a fix should address: not yet fixed, dismissed, disputed, deferred or outdated.</summary>
     internal static readonly ReviewFindingStatus[] ToFix = [ReviewFindingStatus.Open, ReviewFindingStatus.WillFix, ReviewFindingStatus.Accepted];
@@ -113,7 +114,10 @@ public sealed class ChangeService(
         var builtBy = await BuiltByAsync(link, ct);
         var fixDtos = await FixDtosAsync(fixes, ct);
         var (canFix, reason) = CanFix(run, run.OpenFindings, fixDtos.LastOrDefault());
-        return new RunChangeDto(runId, subject.Repo, subject.PrNumber, subject.HeadRef, builtBy, fixDtos, run.OpenFindings, canFix, reason);
+        return new RunChangeDto(runId, subject.Repo, subject.PrNumber, subject.HeadRef, builtBy, fixDtos, run.OpenFindings, canFix, reason)
+        {
+            Strip = await flows.StripForAsync(subject.Repo, subject.PrNumber, null, null, ct),
+        };
     }
 
     private static (bool CanFix, string? Reason) CanFix(ReviewRunSummaryDto run, int openFindings, ChangeFixDto? latest)
@@ -160,13 +164,19 @@ public sealed class ChangeService(
             items.Add(new MyChangeDto(subject.Repo, subject.PrNumber, subject.Title, subject.Url, run.Id, run.Stage, run.Status, waitingOn, detail,
                 run.OpenFindings, run.OpenBlockers, failed, pending,
                 string.Equals(subject.AuthorLogin, me, StringComparison.OrdinalIgnoreCase), await BuiltByAsync(link, ct), latest,
-                CanFix(run, run.OpenFindings, latest).CanFix && (run.OpenFindings > 0 || failed.Count > 0), run.UpdatedAt));
+                CanFix(run, run.OpenFindings, latest).CanFix && (run.OpenFindings > 0 || failed.Count > 0), run.UpdatedAt)
+            {
+                Strip = subject.PrNumber is int number ? await flows.StripForAsync(subject.Repo, number, null, null, ct) : null,
+            });
         }
 
         // PRs my agents opened that have no review run yet.
         foreach (var link in links.Where(l => !linkRuns.Any(r => r.Repo == l.Repo && r.PrNumber == l.PrNumber)))
             items.Add(new MyChangeDto(link.Repo, link.PrNumber, $"{link.Repo}#{link.PrNumber}", link.Url, null, null, null, ChangeWaitingOn.Nobody,
-                "No review run yet", 0, 0, [], 0, false, await BuiltByAsync(link, ct), null, false, link.UpdatedAt));
+                "No review run yet", 0, 0, [], 0, false, await BuiltByAsync(link, ct), null, false, link.UpdatedAt)
+            {
+                Strip = await flows.StripForAsync(link.Repo, link.PrNumber, link.CardId, null, ct),
+            });
 
         return new MyChangesDto(me, items.OrderBy(i => WaitRank(i.WaitingOn)).ThenByDescending(i => i.UpdatedAt).ToList(), Now);
     }

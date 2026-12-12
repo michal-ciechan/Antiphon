@@ -47,6 +47,9 @@ vi.mock('./features/agents/AgentFilesPage', () => ({
 vi.mock('./features/channels/ChannelsPage', () => ({
   ChannelsPage: () => <div>Channels page ready</div>,
 }))
+vi.mock('./features/flows/ChangeViewerPage', () => ({
+  ChangeViewerPage: () => <div>Change page ready</div>,
+}))
 vi.mock('./features/plans/PlanReaderPage', () => ({
   PlanReaderPage: () => <div>Plans page ready</div>,
 }))
@@ -80,6 +83,8 @@ const ROUTES: Array<{ path: string; content: string }> = [
   { path: '/agents/agent-1/files', content: 'Agent files ready' },
   { path: '/channels', content: 'Channels page ready' },
   { path: '/plans', content: 'Plans page ready' },
+  // GitHub #237: the change page, named by its PR.
+  { path: '/changes?repo=acme/widgets&pr=7', content: 'Change page ready' },
   { path: '/thread/card-1', content: 'Thread page ready' },
   { path: '/orchestrator', content: 'Orchestrator page ready' },
   { path: '/attention', content: 'Attention page ready' },

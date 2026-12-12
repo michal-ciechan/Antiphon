@@ -413,3 +413,106 @@ Review:Polling:Repos[acme/widgets].AutoFix: 1 new Blocker finding(s) in round 2`
 **Not in phase 2.** There is no `check_run` webhook, so a failed check is seen when My changes is read or the rule's
 pass runs, not pushed. A repository-scoped sign-in sees its own runs in My changes but cannot start an agent (agent tasks
 are instance-wide).
+
+## Phase 3 as built (#237)
+
+**Flow files.** `FlowCatalog` reads `<name>.yaml` (or `.yml`) flow files in four layers, lowest first:
+1. The instance folder `TeamHome:Flows:Directory`.
+2. The org bundle's `flows/`.
+3. The repo's layer team's bundle `flows/` (the bundles `Review:Layers` already configures for review).
+4. The repo's `.antiphon/flows/`, read at the PR's base SHA. A card with no PR reads the default branch's tip.
+
+A flow replaces a lower layer's flow of the same name, and the highest layer that marks one `default: true` names the default.
+With no flow anywhere, a built-in flow (build, code, merge) applies.
+
+Stage fields:
+- `id`, `name`, `review` (`architecture`, `ui`, `code`).
+- `when` and `require-person`, each with `paths`, `labels`, `branches` and `size` (for example `">600 lines"`).
+- `otherwise`, `approvers` (`team`/`teams`, `user`/`users`), `sla` and `advisory`.
+- Any other key, such as `environment`, `promote` or `preview`, is kept on the stage for phase 5.
+
+A stage can be just its id (`stages: [build, code, merge]`). A file that does not parse, or a stage without an id or with an
+unknown review kind, becomes a problem shown on the change page, the strip and `GET /api/flows`. The rest of the flows still
+load.
+
+**Pinning.** A change keeps the flow it started with. Its `ChangeFlows` row stores the definition as JSON, with the layer,
+location, commit and a content revision (a hash of the file), so a later edit to the file does not move a change mid-flight.
+A new flow is pinned only when the change's flow itself changes (an override).
+
+**Classification (D16).** `FlowService` runs as a sweep every `TeamHome:Flows:SweepSeconds` (60 s) as the `flows` system
+viewer. It classifies PRs with a review run from the last 14 days, and cards in progress, in review or needing a decision that had
+an agent task in the last 14 days, 25 of each per pass.
+The first rule that applies picks the flow:
+1. A `flow:<name>` label (the PR's labels, or the card's).
+2. The `/antiphon flow <name>` command (any PR author or trusted commenter). With no name, it replies with the current flow and
+   the list.
+3. The card's flow field (`PUT /api/changes/flow`). A PR built from a card inherits the card's flow.
+4. The intake agent (`TeamHome:Flows:ClassifierChain`). It gets the title, description, labels, branch, changed paths (or the
+   paths a card's plan names) and each flow's `match` hints, and answers with a flow and a reason.
+5. The `match` hints, when no chain is configured or the agent is unsure.
+6. The `default: true` flow, marked unsure and saying so.
+
+The row records the source and the reason. Every `RecheckMinutes` (5) an open PR's labels and files are read again, so a
+`flow:` label added or removed later re-pins the change.
+
+**Stage strip.** `FlowStripBuilder` turns the pinned flow plus the change's facts into stage states: card status, building
+task, PR state, review run status and stage, open findings, who an open gate waits on, and architecture decisions.
+
+| Stage | How its state is set |
+| --- | --- |
+| Any stage whose `when` does not match the change | Skipped |
+| Architecture, require-person matched, no person's decision | Waiting on the approvers |
+| Architecture, otherwise | Done once an agent or rule review approved. Agent concerns wait on a person. |
+| UI | Done (advisory) once there is a PR. It is never waiting or failed. |
+| Code | Follows the review run: running is Current, awaiting fixes is Failed, a gate is Waiting, approved is Done. |
+| Merge | Current when approved ("ready to merge"), Done when merged, Failed when closed |
+| Environments | Not reached ("environments are tracked from phase 5") |
+
+The strip is one `FlowStripDto`, computed by one method and stored on the row. It appears on:
+- the change page `/changes?repo=&pr=` (or `?card=`, `?run=`);
+- the review run (`GET /api/review-runs/{id}/change`);
+- My changes;
+- the card modal, where a card with a PR shows the PR's strip.
+
+`FlowApiTests` asserts all four surfaces serialize the same strip.
+
+**Team flow pane.** `GET /api/team-flow?lens=&team=&repo=` counts active changes at their current stage per flow. Changes
+waiting on a person, and failed ones, are counted apart. The lens is Needs me's (me, my team, everyone).
+
+**Review kinds (D6, D7).**
+- Architecture is a gate kind of its own. A change waiting on a person's architecture approval is a Needs me item with the
+  Architecture chip, an SLA from the stage's `sla`, and Approve / Request changes (`POST /api/changes/architecture`).
+  - Only a listed approver may decide (403 `architecture_not_approver`). With no approvers listed, anyone but the change's
+    owner may.
+  - Without a require-person match, the sweep records an agent architecture review (`TeamHome:Flows:ArchitectureChain`).
+    With no chain configured, a rule records it and says no model read the plan.
+- UI decisions use the same endpoint with `stageId` and never block.
+- Review engine gates are Code (disputes and learn proposals are Decisions). The old text heuristic that guessed
+  Architecture/UI from a gate's reason is gone.
+
+**Architecture iteration.**
+- The plan reader has a review panel: comment on a section (`POST /api/plan-reviews/comments`, pinned to the file's current
+  commit), then send the open comments to an agent (`POST /api/plan-reviews/send`).
+  - The agent is a Plan-role worktree task owned by the person who sent them. Its brief quotes each section and comment and
+    asks for a revised plan, committed.
+  - The panel lists the file's revisions (`GET /api/plans/revisions`) and shows the diff between any two
+    (`GET /api/plans/diff`).
+- Approving the architecture on the change page pins the plan: its file, commit and content (up to 100 KB) are stored on the
+  `ArchitectureReviews` row.
+- The code review pack then carries an "Approved plan" section (up to 20,000 characters) with that content, and asks the
+  reviewer to flag code that departs from it.
+
+| Key (`TeamHome:Flows`) | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | true | Classify changes and keep strips current |
+| `Directory` | unset | The instance layer folder |
+| `ClassifierChain` | `completions-cheap` | The intake agent's chain; empty uses the match hints |
+| `ArchitectureChain` | `completions-cheap` | The recorded agent architecture review's chain; empty records by rule |
+| `SweepSeconds` | 60 | The sweep interval (10 to 3600) |
+| `RecheckMinutes` | 5 | How often an open PR's labels and files are re-read |
+| `CacheMinutes` | 10 | How long flows read for one repo commit are kept |
+
+**Not in phase 3.**
+- UI screenshots and the visual diff are phase 4. The UI stage today records a person's look or suggestion.
+- Environments and promotion are phase 5.
+- `fix.auto` is parsed and kept, but the phase 2 repo rule still starts automatic fixes.

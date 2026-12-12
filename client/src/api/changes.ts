@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiGet, apiPost } from './client'
 import type { AgentTaskStatus } from './agentTasks'
+import type { FlowStripDto } from './flows'
 import type { ReviewRunStatus, ReviewStage } from './reviewEngine'
 import { teamHomeKeys } from './teamHome'
 
@@ -47,6 +48,8 @@ export interface RunChangeDto {
   openFindings: number
   canFix: boolean
   cannotFixReason: string | null
+  /** GitHub #237: the change's flow strip (absent until the PR is classified). */
+  strip?: FlowStripDto | null
 }
 
 export interface MyChangeDto {
@@ -68,6 +71,8 @@ export interface MyChangeDto {
   latestFix: ChangeFixDto | null
   canFix: boolean
   updatedAt: string
+  /** GitHub #237: the change's flow strip (absent until the PR is classified). */
+  strip?: FlowStripDto | null
 }
 
 export interface MyChangesDto {

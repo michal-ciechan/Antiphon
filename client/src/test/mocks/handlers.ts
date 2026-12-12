@@ -65,6 +65,13 @@ export const handlers: HttpHandler[] = [
   http.get('/api/changes/links', () => HttpResponse.json([])),
   http.get('/api/review-runs/:id/change', ({ params }) =>
     HttpResponse.json({ runId: params.id, repo: 'acme/widgets', prNumber: null, headRef: '', builtBy: null, fixes: [], openFindings: 0, canFix: false, cannotFixReason: null })),
+  // GitHub #237: no flows, strips or plan comments unless a test says otherwise.
+  http.get('/api/changes/view', () =>
+    HttpResponse.json({ title: '', repo: null, prNumber: null, url: null, cardId: null, cardIdentifier: null, runId: null, taskId: null, ownerLogin: null, strip: null, flow: null, architecture: [], architectureGate: null, planPath: null })),
+  http.get('/api/team-flow', () =>
+    HttpResponse.json({ lens: 'team', team: null, repo: null, flows: [], changes: 0, waitingOnPerson: 0, repos: [], teams: [], generatedAt: '2026-12-12T00:00:00Z' })),
+  http.get('/api/plan-reviews/comments', () => HttpResponse.json([])),
+  http.get('/api/plans/revisions', () => HttpResponse.json([])),
   http.get('/api/review-triggers/decisions', () => HttpResponse.json([])),
   // The board search box also asks the server (debounced); no hits unless a test says otherwise.
   http.get('/api/cards/search', () =>

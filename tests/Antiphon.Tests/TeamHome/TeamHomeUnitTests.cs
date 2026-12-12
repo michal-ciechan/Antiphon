@@ -44,12 +44,14 @@ public sealed class TeamHomeUnitTests
     }
 
     [Test]
-    public void Gate_reasons_choose_architecture_ui_or_code_and_disputes_are_decisions()
+    public void Review_engine_gates_are_code_and_disputes_are_decisions()
     {
         static ReviewGateDto Gate(ReviewGateKind kind, params string[] reasons) => new(Guid.NewGuid(), Guid.NewGuid(), kind,
             ReviewQueueItemStatus.Unassigned, null, null, null, DateTime.UtcNow, null, null, null, null, reasons, [], false, null, []);
-        NeedsMeService.GateKind(Gate(ReviewGateKind.ApprovalGate, "Repo rule: architecture review required")).ShouldBe(NeedsMeKind.Architecture);
-        NeedsMeService.GateKind(Gate(ReviewGateKind.ReviewGate, "UI review: screenshots changed")).ShouldBe(NeedsMeKind.UI);
+        // GitHub #237: a gate's wording no longer makes it architecture or UI; those come from flows.
+        NeedsMeService.GateKind(Gate(ReviewGateKind.ApprovalGate, "Repo rule: architecture review required")).ShouldBe(NeedsMeKind.Code);
+        NeedsMeService.GateKind(Gate(ReviewGateKind.ReviewGate, "UI review: screenshots changed")).ShouldBe(NeedsMeKind.Code);
+        NeedsMeService.GateKind(Gate(ReviewGateKind.LearnProposal)).ShouldBe(NeedsMeKind.Decision);
         NeedsMeService.GateKind(Gate(ReviewGateKind.ApprovalGate, "Destructive migration")).ShouldBe(NeedsMeKind.Code);
         NeedsMeService.GateKind(Gate(ReviewGateKind.DisputedFindings)).ShouldBe(NeedsMeKind.Decision);
     }

@@ -413,6 +413,7 @@ try
     app.MapAskEndpoints();
     app.MapTeamHomeEndpoints();
     app.MapChangeEndpoints();
+    app.MapFlowEndpoints();
     app.MapDiagnosisEndpoints();
     app.MapDistillationEndpoints();
     app.MapAgentEndpoints();
