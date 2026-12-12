@@ -41,6 +41,7 @@ public sealed class OidcSignInClient : IOidcSignIn, IDisposable
         {
             AllowAutoRedirect = false,
             UseCookies = false,
+            MaxResponseDrainSize = 0,
         }) { }
 
     internal OidcSignInClient(ReviewAuthSettings auth, string? secret, string? publicBaseUrl, ReviewIdentityMapper mapper,
