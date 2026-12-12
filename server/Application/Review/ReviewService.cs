@@ -3368,7 +3368,7 @@ public sealed class ReviewService(
             n.ItemKey, n.IsSuperseded ? null : n.Outcome, n.Provider, n.Model, n.Transport, n.InputTokens,
             n.OutputTokens, n.CostUsd, n.StartedAt, n.CompletedAt, summary.Summary, n.Warnings, NodeDecisionFields.Read(n),
             NodePromptFields.Read(n), summary.Truncated, summary.Length, n.CliName, n.CliVersion, n.CacheStatus, n.CacheKey, n.CacheSavedUsd,
-            NodeApprovalFields.Read(n))
+            NodeApprovalFields.Read(n), ReasonDetails: ReviewGateReasons.FromOutput(n.OutputJson))
         {
             CacheReason = CacheReason(n),
             CostSource = n.CostSource,
@@ -3431,7 +3431,10 @@ public sealed class ReviewService(
             g.Id, g.RunId, g.Kind, g.Status, g.TeamKey, g.AssigneeLogin, g.AssigneeDisplayName, g.OpenedAt, g.DecidedAt, g.DecidedBy,
             g.Decision, g.SteerPrompt, g.Reasons, allowed.Select(rule => rule.Decision).ToArray(), cannot is null, cannot,
             g.Passes.OrderBy(p => p.At).Select(p => new GatePassDto(p.Login, p.Reason, p.At)).ToList(),
-            g.DecidedViaByoaKeyId is not null);
+            g.DecidedViaByoaKeyId is not null)
+        {
+            ReasonDetails = ReviewGateReasons.Read(g.ReasonDetailsJson, g.Reasons),
+        };
     }
 
     /// <summary>

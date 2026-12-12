@@ -120,6 +120,9 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
     /// <summary>GitHub #226: the assignee's login (the gate's claim), for the runs list's "Waiting for me" and "claimed by"; null when unassigned.</summary>
     public string? AssigneeLogin { get; init; }
 
+    /// <summary>GitHub #227: why the gate waits for a person, as data (a check reason with its id, title and severity).</summary>
+    public IReadOnlyList<ReviewGateReason> ReasonDetails { get; init; } = [];
+
     /// <summary>GitHub #226: the logins the gate's open ask is addressed to by name (the runs list's "Waiting for me").</summary>
     public IReadOnlyList<string> AddressedTo { get; init; } = [];
 
@@ -152,6 +155,7 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
             TitleFor(g.Kind, g.NodeId, g.NodeId is { } node ? workflow?.Node(node)?.Title : null), g.AssigneeDisplayName ?? g.AssigneeLogin, g.OpenedAt)
         {
             AssigneeLogin = g.AssigneeLogin,
+            ReasonDetails = ReviewGateReasons.Read(g.ReasonDetailsJson, g.Reasons),
         })
         .FirstOrDefault();
 }
@@ -270,7 +274,8 @@ public sealed record NodeExecutionDto(
     string? CacheKey = null,
     decimal CacheSavedUsd = 0m,
     NodeApprovalDto? Approval = null,
-    Guid? ReviewerTaskId = null)
+    Guid? ReviewerTaskId = null,
+    IReadOnlyList<ReviewGateReason>? ReasonDetails = null)
 {
     /// <summary>
     /// GitHub #136: the one-line reason for the cache status (<c>miss: cli.version 2.1.327 → 2.1.330; everything else
@@ -599,7 +604,11 @@ public sealed record ReviewGateDto(
     bool ViewerCanDecide,
     string? ViewerCannotDecideReason,
     IReadOnlyList<GatePassDto> Passes,
-    bool DecidedViaByoa = false);
+    bool DecidedViaByoa = false)
+{
+    /// <summary>GitHub #227: <see cref="Reasons"/> as data: a check reason carries the check's id, title and severity.</summary>
+    public IReadOnlyList<ReviewGateReason> ReasonDetails { get; init; } = [];
+}
 
 public sealed record GatePassDto(string Login, string Reason, DateTime At);
 

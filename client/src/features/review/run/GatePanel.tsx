@@ -3,7 +3,7 @@ import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
 import { TbCircleCheck, TbLock } from 'react-icons/tb'
 import type { GateDecision, ReviewFindingDto, ReviewGateDto, ReviewRunDetailDto, ReviewViewerDto } from '../../../api/reviewEngine'
-import { CheckReasonText } from '../checks/CheckLink'
+import { GateReasonList, gateReasonsOf } from '../checks/GateReasons'
 import { ExplainBadge } from '../components/ExplainBadge'
 import { GatePasses } from '../components/GatePasses'
 import { PersonChip } from '../components/PersonChip'
@@ -122,13 +122,9 @@ export function GatePanel({
       <Box mb={4}>
         <GatePasses passes={gate.passes} now={now} note={!done} />
       </Box>
-      <Stack gap={2} mb={6}>
-        {gate.reasons.map((r) => (
-          <Text key={r} size="xs" c="pink.3">
-            • <CheckReasonText reason={r} runId={run.id} />
-          </Text>
-        ))}
-      </Stack>
+      <Box mb={6}>
+        <GateReasonList reasons={gateReasonsOf(gate.reasons, gate.reasonDetails)} runId={run.id} />
+      </Box>
       {done ? (
         <DecidedGate gate={gate} now={now} />
       ) : (

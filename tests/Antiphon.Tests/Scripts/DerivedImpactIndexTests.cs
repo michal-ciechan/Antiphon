@@ -678,8 +678,9 @@ public sealed class DerivedImpactIndexTests
         // The merged index has 36 readers, with eleven beyond the 25-reader cap. The automatic retention
         // slice (merge d7492a47b1, task ac678e37) added three low-rank readers to the owed remainder:
         // C0824WorkspaceSlotNativeRehomeTests, C1677TempSweepServerTests and C2126EvidenceRetentionTests.
-        // The 25 kept classes did not change. A later master change dropped one reader, leaving ten owed.
-        OwedCount(sweepJson.RootElement, LeakSweepPath).ShouldBe(10);
+        // The 25 kept classes did not change. A later master change dropped one reader, leaving ten owed;
+        // C2126CloneFamilySweepTests (the clone-family sweep, regenerated with GitHub #227) makes it eleven.
+        OwedCount(sweepJson.RootElement, LeakSweepPath).ShouldBe(11);
     }
 
     // CARD-1843. Every merge-subset entry runs in exactly the projects whose directories declare its class, a

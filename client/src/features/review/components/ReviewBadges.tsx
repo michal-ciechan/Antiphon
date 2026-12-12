@@ -1,4 +1,4 @@
-import { Badge, Group, Stack, Text, Tooltip } from '@mantine/core'
+import { Badge, Group, HoverCard, Stack, Text, Tooltip } from '@mantine/core'
 import { TbCloudCheck, TbCloudOff, TbCloudUpload, TbDatabaseX, TbShieldLock, TbShieldOff } from 'react-icons/tb'
 import type {
   FindingStatus,
@@ -11,6 +11,7 @@ import type {
   Severity,
   SyncState,
 } from '../../../api/reviewEngine'
+import { GateReasonList } from '../checks/GateReasons'
 import {
   FINDING_STATUS_META,
   GATE_KIND_META,
@@ -37,13 +38,34 @@ export function RunStatusBadge({ status, size = 'sm' }: { status: ReviewRunStatu
 }
 
 /** The stage; GitHub #90: a run parked on a gate names the gate ("At merge gate"), with its assignee on hover. */
-export function StageText({ stage, openGate }: { stage: ReviewStage; openGate?: ReviewOpenGateDto | null }) {
+export function StageText({ stage, openGate, runId }: { stage: ReviewStage; openGate?: ReviewOpenGateDto | null; runId?: string }) {
   const text = (
     <Text size="xs" c={`${STAGE_META[stage].color}.4`} fw={600} style={{ whiteSpace: 'nowrap' }}>
       {openGate ? `At ${openGate.title.charAt(0).toLowerCase()}${openGate.title.slice(1)}` : STAGE_META[stage].label}
     </Text>
   )
   if (!openGate) return text
+  // GitHub #227: a gate with reasons shows how many, and a hover lists them with each check linked and titled.
+  const reasons = openGate.reasonDetails ?? []
+  if (reasons.length > 0)
+    return (
+      <HoverCard withArrow openDelay={300} width={380} position="bottom-start">
+        <HoverCard.Target>
+          <Group gap={4} wrap="nowrap" data-testid="run-gate-reasons">
+            {text}
+            <Badge size="xs" variant="light" color="pink" style={{ cursor: 'help' }}>
+              {reasons.length} {reasons.length === 1 ? 'reason' : 'reasons'}
+            </Badge>
+          </Group>
+        </HoverCard.Target>
+        <HoverCard.Dropdown>
+          <Text size="xs" fw={600} mb={4}>
+            {openGate.title} · {openGate.assignee ?? 'unassigned'}
+          </Text>
+          <GateReasonList reasons={reasons} runId={runId} />
+        </HoverCard.Dropdown>
+      </HoverCard>
+    )
   return (
     <Tooltip label={`${openGate.title} · ${openGate.assignee ?? 'unassigned'}`} withArrow openDelay={300}>
       {text}

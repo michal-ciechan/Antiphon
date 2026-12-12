@@ -596,6 +596,7 @@ public partial class AppDbContext
             e.Property(g => g.AssigneeDisplayName).HasMaxLength(200);
             e.HasMany(g => g.Passes).WithOne().HasForeignKey(p => p.GateId).OnDelete(DeleteBehavior.Cascade);
             e.Property(g => g.DecidedBy).HasMaxLength(200);
+            e.Property(g => g.ReasonDetailsJson).HasColumnType("jsonb");
             e.HasIndex(g => new { g.Status, g.OpenedAt });
             e.HasIndex(g => g.RunId);
         });

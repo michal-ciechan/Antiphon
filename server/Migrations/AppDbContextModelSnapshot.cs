@@ -9635,6 +9635,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<DateTime>("OpenedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("ReasonDetailsJson")
+                        .HasColumnType("jsonb");
+
                     b.PrimitiveCollection<List<string>>("Reasons")
                         .IsRequired()
                         .HasColumnType("text[]");

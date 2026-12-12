@@ -273,6 +273,48 @@ describe('NodeSidePanel approval rationale (GitHub #117)', () => {
   })
 })
 
+describe('NodeSidePanel gate reasons (GitHub #227)', () => {
+  const gateDef: WorkflowNodeDto = { id: 'human-approve', kind: 'Gate', run: null, description: 'A person approves.', params: {} }
+  const reasonDetails = [
+    {
+      kind: 'check-requires-human' as const,
+      text: 'check SOME_CHECK requires a human',
+      checkId: 'SOME_CHECK',
+      title: 'The change adds, removes or rewires resources and needs a person',
+      severity: 'Major',
+    },
+    { kind: 'text' as const, text: 'size L is in LargeSizes' },
+  ]
+
+  it('lists each reason with the check id as a check link and its title next to it, with the text output one click away', () => {
+    renderFor(gateDef, execution({
+      nodeId: gateDef.id,
+      kind: 'Gate',
+      status: 'Waiting',
+      outcome: null,
+      summary: 'Waiting on a human decision (@org/team-a): check SOME_CHECK requires a human; size L is in LargeSizes',
+      reasonDetails,
+    }))
+
+    const reasons = screen.getByTestId('execution-reasons')
+    expect(within(reasons).getByText('Waiting on a human decision (@org/team-a)')).toBeTruthy()
+    const link = within(reasons).getByTestId('check-link-SOME_CHECK')
+    expect(link.textContent).toBe('SOME_CHECK')
+    expect(link.getAttribute('href')).toBe('/review-checks/SOME_CHECK')
+    expect(within(reasons).getByTestId('check-title-SOME_CHECK').textContent).toBe(' · The change adds, removes or rewires resources and needs a person')
+    expect(within(reasons).getByText('size L is in LargeSizes', { exact: false })).toBeTruthy()
+    expect(screen.queryByText(/^Waiting on a human decision \(@org\/team-a\): check SOME_CHECK/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Show text output' })).toBeTruthy()
+  })
+
+  it('keeps the plain summary when the execution has no structured reasons', () => {
+    renderFor(gateDef, execution({ nodeId: gateDef.id, kind: 'Gate', outcome: null, summary: 'Waiting on a human decision: check OLD requires a human' }))
+
+    expect(screen.queryByTestId('execution-reasons')).toBeNull()
+    expect(screen.getByText('Waiting on a human decision: check OLD requires a human')).toBeTruthy()
+  })
+})
+
 describe('NodeSidePanel prompt execution (GH-63)', () => {
   const promptDef: WorkflowNodeDto = {
     id: 'compose',

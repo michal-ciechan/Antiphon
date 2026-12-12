@@ -174,6 +174,15 @@ export type ModelCacheDirective = 'use' | 'refresh' | 'bypass'
 export type ModelCacheStatus = 'hit' | 'miss' | 'bypassed'
 
 /** GitHub #90: which gate a parked run waits on, with a readable title. */
+/** GitHub #227: one reason a gate or approval waits for a person, as data; a check reason carries the check's id, title and severity. */
+export interface GateReasonDto {
+  kind: 'check-requires-human' | 'check-unverified' | 'text'
+  text: string
+  checkId?: string | null
+  title?: string | null
+  severity?: string | null
+}
+
 export interface ReviewOpenGateDto {
   id: string
   kind: GateKind
@@ -185,6 +194,8 @@ export interface ReviewOpenGateDto {
   assigneeLogin?: string | null
   /** GitHub #226: the logins the gate's open ask is addressed to by name. */
   addressedTo?: string[]
+  /** GitHub #227: why the gate waits for a person, as data. */
+  reasonDetails?: GateReasonDto[]
 }
 
 /** GitHub #88: one write a dry run would have sent to the code host. */
@@ -327,6 +338,8 @@ export interface NodeExecutionDto {
   prompt?: NodePromptDto | null
   /** GitHub #117: an approval step's rationale and the facts behind it. Absent or null for other executions and older rows. */
   approval?: NodeApprovalDto | null
+  /** GitHub #227: an approval or gate execution's reasons as data; absent for other executions and older rows. */
+  reasonDetails?: GateReasonDto[] | null
   /**
    * GH-61: true when `summary` is only a preview of a longer stored summary; read the rest with
    * `getExecutionSummaryPage`. Not sent by the server yet (the payload cut is a later slice): absent means whole.
@@ -676,6 +689,8 @@ export interface ReviewGateDto {
   steerPrompt: string | null
   /** why a human is needed */
   reasons: string[]
+  /** GitHub #227: `reasons` as data, with each check reason's id, title and severity. */
+  reasonDetails?: GateReasonDto[]
   allowedDecisions: GateDecision[]
   /** computed by the server for the current viewer (`GET /api/review-me`) */
   viewerCanDecide: boolean

@@ -35,6 +35,9 @@ public sealed record ApprovalVerdict(bool Required, IReadOnlyList<string> Reason
     /// LargeSizes</c>); null in outputs stored before it existed.
     /// </summary>
     public IReadOnlyList<string>? Evaluated { get; init; }
+
+    /// <summary>GitHub #227: <see cref="Reasons"/> as data (a check reason with its id, title and severity); null in older outputs.</summary>
+    public IReadOnlyList<ReviewGateReason>? ReasonDetails { get; init; }
 }
 
 /// <summary>An approval: the SHA it covers and the base it was reviewed against (design 4.10).</summary>
@@ -46,6 +49,9 @@ public sealed record ApprovalRecord(string ApprovedSha, string? ReviewedBase, st
 
 public sealed record GateOutput(Guid GateId, IReadOnlyList<string> Reasons)
 {
+    /// <summary>GitHub #227: <see cref="Reasons"/> as data (a check reason with its id, title and severity); null in older outputs.</summary>
+    public IReadOnlyList<ReviewGateReason>? ReasonDetails { get; init; }
+
     /// <summary>GitHub #135: the round summary was posted (or, on a dry run, recorded) when the gate opened, so it is not posted again.</summary>
     public bool SummaryPosted { get; init; }
 }
@@ -254,6 +260,7 @@ public static class ReviewDecideSteps
             Rationale = rationale,
             Facts = facts.Facts.Count > 0 || facts.Notes.Count > 0 ? facts : null,
             Evaluated = evaluated,
+            ReasonDetails = ReviewGateReasons.Structure(reasons, selected),
         };
         var factsLine = facts.Facts.Count > 0 ? "\nFacts: " + string.Join("; ", facts.Facts.Select(f => $"{f.Key}={f.Text} ({f.Source})")) : "";
         var notesLine = facts.Notes.Count > 0 ? "\n" + string.Join("\n", facts.Notes) : "";
@@ -438,6 +445,9 @@ public static class ReviewDecideSteps
         IReadOnlyList<string> reasons = kind == ReviewGateKind.MergeGate
             ? ["approved: a person confirms the merge here, or merges on the code host"]
             : GateReasons(walk, execution);
+        // GitHub #227: the reasons as data, with each check's title and severity from the run's selection.
+        var details = ReviewGateReasons.Structure(reasons,
+            reasons.Any(r => ReviewGateReasons.CheckReason().IsMatch(r)) ? await ReviewSelectionSteps.SelectedChecksAsync(walk, ct) : null);
         if (walk.Run.DryRun)
         {
             // GitHub #135: the dry run records the pending status and the round summary a person would see; nothing is sent.
@@ -445,7 +455,7 @@ public static class ReviewDecideSteps
                 && await AnnounceGateAsync(walk, node, execution, kind, reasons, walk.Run.Subject.OwnerTeams.FirstOrDefault(), ct);
             return NodeResult.Stop(ReviewRunStatus.Closed, "would-wait",
                 $"Dry run: would wait for a person at {node.Id} ({kind}): {string.Join("; ", reasons)}",
-                new GateOutput(Guid.Empty, reasons) { SummaryPosted = recorded });
+                new GateOutput(Guid.Empty, reasons) { SummaryPosted = recorded, ReasonDetails = details });
         }
 
         var gate = await walk.Store.TrackedOpenGateAsync(walk.Key, new ReviewWalkNodeKey(node.Id), ct);
@@ -463,6 +473,7 @@ public static class ReviewDecideSteps
                 TeamKey = walk.Run.Subject.OwnerTeams.FirstOrDefault(),
                 OpenedAt = walk.Now(),
                 Reasons = reasons.ToList(),
+                ReasonDetailsJson = ReviewGateReasons.Serialize(details),
             };
             walk.Store.AddGate(gate);
         }
@@ -481,7 +492,7 @@ public static class ReviewDecideSteps
 
         return NodeResult.Wait($"Waiting on a human decision{team}: {string.Join("; ", reasons)}",
             new ParkState(ReviewRunStatus.AtGate, ReviewStage.HumanGate, ReviewWaitingOn.Humans),
-            new GateOutput(gate.Id, reasons) { SummaryPosted = posted });
+            new GateOutput(gate.Id, reasons) { SummaryPosted = posted, ReasonDetails = details });
     }
 
     /// <summary>

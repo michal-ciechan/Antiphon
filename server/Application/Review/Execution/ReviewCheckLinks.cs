@@ -71,14 +71,10 @@ public sealed partial class ReviewCheckLinks
         /// </summary>
         public string Reason(string reason)
         {
-            if (CheckReason().Match(reason) is not { Success: true } match)
+            if (ReviewGateReasons.CheckReason().Match(reason) is not { Success: true } match)
                 return ReviewSummaryRenderer.Literal(reason);
             return ReviewSummaryRenderer.Literal(match.Groups["pre"].Value) + " " + Mention(match.Groups["id"].Value)
                 + " " + ReviewSummaryRenderer.Literal(match.Groups["post"].Value);
         }
     }
-
-    [GeneratedRegex(@"^(?<pre>(?:high-severity )?check) (?<id>[^\s()]+) (?<post>(?:requires a human|was marked unverified\b.*))$",
-        RegexOptions.CultureInvariant | RegexOptions.Singleline)]
-    private static partial Regex CheckReason();
 }

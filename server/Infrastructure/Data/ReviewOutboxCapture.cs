@@ -163,6 +163,8 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                         gate.Id, gate.NodeId, gate.Iteration, kind = gate.Kind.ToString(),
                         gate.AssigneeLogin, decision = gate.Decision?.ToString(), gate.DecidedBy,
                         steerPrompt = includeBodies ? CapText(gate.SteerPrompt) : null,
+                        // GitHub #227: why the gate waits for a person, with each check reason's id, title and severity.
+                        reasons = GateReasons(gate),
                     };
                     if (added)
                         Enqueue(db, gate.RunId, "review.gate.opened", gateDetails);
@@ -178,6 +180,26 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                     break;
             }
         }
+    }
+
+    /// <summary>
+    /// GitHub #227: the gate's reasons as data (kind, text, and a check reason's checkId, title and severity), as stored when it
+    /// opened; a gate stored before #227 gives its text reasons as <c>{ kind: "text", text }</c>.
+    /// </summary>
+    private static JsonElement GateReasons(ReviewGate gate)
+    {
+        if (gate.ReasonDetailsJson is { Length: > 0 } json)
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<JsonElement>(json);
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        return JsonSerializer.SerializeToElement(gate.Reasons.Select(text => new { kind = "text", text }));
     }
 
     /// <summary>

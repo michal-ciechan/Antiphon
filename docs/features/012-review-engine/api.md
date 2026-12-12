@@ -198,6 +198,7 @@ interface ReviewGateDto {
   teamKey: string | null; assigneeLogin: string | null; assigneeDisplayName: string | null
   openedAt: string; decidedAt: string | null; decidedBy: string | null
   decision: GateDecision | null; steerPrompt: string | null; reasons: string[] /* why a human is needed */
+  reasonDetails: GateReason[] /* GitHub #227: reasons as data */
   allowedDecisions: GateDecision[]
   viewerCanDecide: boolean; viewerCannotDecideReason: string | null /* e.g. 'You are the author' */
   passes: { login: string; reason: string; at: string }[]
@@ -296,6 +297,11 @@ interface ReviewIntakeResolutionDto {
   problem: string | null /* why, when Unresolved; a warning when Resolved (closed PR, uncommitted files) */
   candidates: ReviewIntakeCandidateDto[] /* when Ambiguous; else empty */
 }
+// GitHub #227: one reason a gate or approval waits for a person. A check reason (`check X requires a human`,
+// `high-severity check X was marked unverified ...`) carries the check's id, title and severity from the run's selection.
+// The same list is on the run's `openGate.reasonDetails` (runs list and detail) and, for the needs-human-approval and gate
+// executions, on `nodes[].reasonDetails`; a gate stored before #227 gives its text reasons with the ids found by pattern.
+interface GateReason { kind: 'check-requires-human' | 'check-unverified' | 'text'; text: string; checkId?: string; title?: string; severity?: string }
 ```
 
 `NodeExecutionDto.decision` (GH-61) is additive and may be absent or `null`. The server reads it by

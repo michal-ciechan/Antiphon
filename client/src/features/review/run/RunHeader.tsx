@@ -29,6 +29,7 @@ import { failedExecution } from './workflow/overlay'
 import { canPublishDryRun } from './dryRunPublish'
 import { PublishDryRunModal } from './PublishDryRunModal'
 import { canPromoteDryRun } from './dryRunPromote'
+import { GateReason, gateReasonsOf } from '../checks/GateReasons'
 import { PromoteDryRunModal } from './PromoteDryRunModal'
 
 /** GitHub #145 item 3: "Promote to live" on a dry run that stopped at a gate, a wait or branch maintenance. */
@@ -217,6 +218,17 @@ export function RunHeader({
               <Badge size="sm" variant="light" color={WAITING_ON_META[run.waitingOn].color}>
                 waiting on {WAITING_ON_META[run.waitingOn].label.toLowerCase()}
               </Badge>
+            )}
+            {/* GitHub #227: why the open gate waits for a person, each check linked with its title. */}
+            {run.openGate && (run.openGate.reasonDetails?.length ?? 0) > 0 && (
+              <Text size="xs" c="pink.4" data-testid="run-header-gate-reasons">
+                {gateReasonsOf(undefined, run.openGate.reasonDetails).map((reason, i) => (
+                  <span key={i}>
+                    {i > 0 && ' · '}
+                    <GateReason reason={reason} runId={run.id} />
+                  </span>
+                ))}
+              </Text>
             )}
           </Group>
           <Text fw={700} size="xl" lh={1.25} mt={2}>

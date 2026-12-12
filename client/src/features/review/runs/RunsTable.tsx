@@ -120,7 +120,7 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
                   </Group>
                 </Table.Td>
                 <Table.Td>
-                  <StageText stage={r.stage} openGate={r.openGate} />
+                  <StageText stage={r.stage} openGate={r.openGate} runId={r.id} />
                   <Group gap={4}><RunStatusBadge status={displayedRunStatus(r)} size="xs" /><BehindBadge run={r} /></Group>
                   <RunTriggerPolicyStatus run={r} />
                   <RunActivity run={r} now={now} />

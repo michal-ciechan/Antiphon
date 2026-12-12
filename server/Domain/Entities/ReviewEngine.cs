@@ -695,6 +695,9 @@ public sealed class ReviewGate
     /// <summary>Why a human is needed (the fired approval rules, design 4.10).</summary>
     public List<string> Reasons { get; set; } = [];
 
+    /// <summary>GitHub #227: <see cref="Reasons"/> as data (JSON: kind, text, and a check reason's id, title and severity); null before #227.</summary>
+    public string? ReasonDetailsJson { get; set; }
+
     /// <summary>"Not me" passes, in order; random assignment skips these logins.</summary>
     public List<ReviewGatePass> Passes { get; set; } = [];
 }

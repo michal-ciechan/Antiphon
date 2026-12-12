@@ -5,6 +5,7 @@ import { TbAlertTriangle } from 'react-icons/tb'
 import { reviewEngineKeys } from '../../../../api/reviewEngine'
 import type { ContextPlanDto, DecisionCandidateDto, DecisionScoresDto, DiagnosticSeverity, NodeApprovalDto, NodeDecisionDto, NodeExecutionDto, NodePromptDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
 import { CheckLink } from '../../checks/CheckLink'
+import { GateReasonList } from '../../checks/GateReasons'
 import { CostText } from '../../components/CostText'
 import { SectionLabel } from '../../components/SectionLabel'
 import { ModelBadge } from '../../components/ReviewBadges'
@@ -609,6 +610,13 @@ function ContextPlanFields({ plan }: { plan: ContextPlanDto }) {
   )
 }
 
+/** The summary's lead-in before its reasons (`Waiting on a human decision (@org/team)`, `A human must approve`). */
+function summaryHeadline(body: string): string {
+  const first = body.split('\n')[0] ?? ''
+  const colon = first.indexOf(': ')
+  return colon > 0 ? first.slice(0, colon) : 'Reasons'
+}
+
 function ExecutionOutput({ execution, current, runId, inputs }: { execution: NodeExecutionDto; current: boolean; runId?: string; inputs: string[] }) {
   const body = summaryWithoutLegacyWarnings(execution)
   const warnings = execution.warnings ?? []
@@ -616,8 +624,11 @@ function ExecutionOutput({ execution, current, runId, inputs }: { execution: Nod
   const prompt = execution.prompt ?? null
   const approval = approvalFields(execution.approval)
   const plan = execution.contextPlan ?? null
+  // GitHub #227: an approval or gate execution's reasons as a list with check links and titles; its text stays one click away.
+  const reasons = execution.reasonDetails ?? []
+  const [showText, setShowText] = useState(false)
   const hasBody = body.length > OUTPUT_PAGE_SIZE || body.trim().length > 0
-  if (!hasBody && warnings.length === 0 && !decision && !prompt && !approval && !plan) return null
+  if (!hasBody && warnings.length === 0 && !decision && !prompt && !approval && !plan && reasons.length === 0) return null
 
   return (
     <Paper withBorder p="xs" style={{
@@ -636,7 +647,20 @@ function ExecutionOutput({ execution, current, runId, inputs }: { execution: Nod
           <PromptFields prompt={prompt} inputs={inputs} continued={execution.status === 'FailedContinued'} />
         </Box>
       )}
-      {hasBody && (runId && execution.summaryTruncated
+      {reasons.length > 0 && (
+        <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0} data-testid="execution-reasons">
+          <Text size="xs" fw={600} mb={2}>
+            {summaryHeadline(body)}
+          </Text>
+          <GateReasonList reasons={reasons} runId={runId} color="pink.4" />
+          {hasBody && (
+            <Button variant="subtle" size="compact-xs" mt={4} onClick={() => setShowText(!showText)}>
+              {showText ? 'Hide text output' : 'Show text output'}
+            </Button>
+          )}
+        </Box>
+      )}
+      {hasBody && (reasons.length === 0 || showText) && (runId && execution.summaryTruncated
         ? <ServerSummaryOutput runId={runId} execution={execution} preview={summaryPreview(body)} />
         : <SummaryOutput text={body} preview={summaryPreview(body)} readPage={(page) => outputPage(body, page)} />)}
       {warnings.length > 0 && (
