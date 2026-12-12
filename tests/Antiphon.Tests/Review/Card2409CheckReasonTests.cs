@@ -193,27 +193,32 @@ public sealed class Card2409CheckReasonTests
     private static List<(string Type, string Data)> CaptureLife(ReviewGate gate)
     {
         using var db = CreateContext();
-        db.ReviewGates.Add(gate);
+        var captured = new List<(string Type, string Data)>();
         var capture = new ReviewOutboxCapture();
-        db.ChangeTracker.DetectChanges();
-        capture.Capture(db);
-        db.ChangeTracker.AcceptAllChanges();
-        void Edit(Action edit)
+
+        // Sequence is an identity key and stays 0 until a real save. Leaving that row
+        // tracked makes the next DetectChanges refuse a second event with the same key.
+        void Take(bool added, Action? edit)
         {
-            edit();
-            db.ChangeTracker.DetectChanges();
+            if (added)
+                db.ReviewGates.Add(gate);
+            else
+                db.ReviewGates.Attach(gate);
+            edit?.Invoke();
             capture.Capture(db);
-            db.ChangeTracker.AcceptAllChanges();
+            captured.AddRange(db.ReviewOutboxEvents.Local.Select(row => (row.Type, row.Data)));
+            db.ChangeTracker.Clear();
         }
 
-        Edit(() => gate.AssigneeLogin = "ada");
-        Edit(() => gate.Decision = ReviewGateDecision.Approve);
-        Edit(() =>
+        Take(added: true, edit: null);
+        Take(added: false, edit: () => gate.AssigneeLogin = "ada");
+        Take(added: false, edit: () => gate.Decision = ReviewGateDecision.Approve);
+        Take(added: false, edit: () =>
         {
             gate.Status = ReviewQueueItemStatus.Done;
             gate.Decision = null;
         });
-        return db.ReviewOutboxEvents.Local.Select(row => (row.Type, row.Data)).ToList();
+        return captured;
     }
 
     private static AppDbContext CreateContext() =>
