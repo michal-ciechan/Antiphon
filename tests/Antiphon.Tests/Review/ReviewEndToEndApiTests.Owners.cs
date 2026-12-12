@@ -6,9 +6,9 @@ using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Data;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -26,6 +26,20 @@ public partial class ReviewEndToEndApiTests
         const string repo = "acme/widgets";
         const string source = "no CODEOWNERS; fallback: extension:owners";
         var identity = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 110);
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        var originalOwners = settings.Owners;
+        var configuration = factory.Services.GetRequiredService<IConfiguration>().ShouldBeOfType<ConfigurationManager>();
+        var extensionConfig = new MemoryConfigurationSource
+        {
+            InitialData = new Dictionary<string, string?>
+            {
+                ["Review:Extensions:owners-offline:Kind"] = OwnerFixtureBackend.BackendKind,
+                ["Review:Extensions:owners-offline:Repositories:0"] = identity.Key,
+                ["Review:Extensions:owners:Kind"] = OwnerFixtureBackend.BackendKind,
+                ["Review:Extensions:owners:Repositories:0"] = identity.Key,
+                ["Review:Extensions:owners:Auth:BearerSecret"] = "synthetic-config-key-canary",
+            },
+        };
         var originalIdentity = factory.Host.RepositoryIdentity;
         var originalOffline = factory.Decisions.Offline;
         factory.Host.Open(number, "Owners fixture", "dana", BaseSha, HeadSha, Files, Diff);
@@ -33,29 +47,13 @@ public partial class ReviewEndToEndApiTests
         factory.Decisions.Offline = true;
         try
         {
-            var backend = new OwnerFixtureBackend();
-            await using var app = factory.WithWebHostBuilder(builder =>
+            configuration.Sources.Add(extensionConfig);
+            settings.Owners = new ReviewOwnerSettings
             {
-                builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
-                    new Dictionary<string, string?>
-                    {
-                        ["Review:Extensions:owners-offline:Kind"] = backend.Kind,
-                        ["Review:Extensions:owners-offline:Repositories:0"] = identity.Key,
-                        ["Review:Extensions:owners:Kind"] = backend.Kind,
-                        ["Review:Extensions:owners:Repositories:0"] = identity.Key,
-                        ["Review:Extensions:owners:Auth:BearerSecret"] = "synthetic-config-key-canary",
-                    }));
-                builder.ConfigureTestServices(services =>
-                {
-                    services.AddSingleton<IReviewExtensionBackend>(backend);
-                    services.PostConfigure<ReviewSettings>(settings => settings.Owners = new ReviewOwnerSettings
-                    {
-                        Fallbacks = ["extension:owners-offline", "extension:owners", "fixed"],
-                        Repos = { [repo] = new() { Owners = ["fixed-user"] } },
-                    });
-                });
-            });
-            using var client = app.CreateClient();
+                Fallbacks = ["extension:owners-offline", "extension:owners", "fixed"],
+                Repos = { [repo] = new() { Owners = ["fixed-user"] } },
+            };
+            using var client = factory.CreateClient();
             using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo, prNumber = number });
             created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
             var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -68,7 +66,7 @@ public partial class ReviewEndToEndApiTests
             Node(run, 1, "intake").GetProperty("summary").GetString()!
                 .ShouldContain($"Owners: @acme/widgets-team, erin ({source})");
 
-            await using var reader = app.Services.CreateAsyncScope();
+            await using var reader = factory.Services.CreateAsyncScope();
             var db = reader.ServiceProvider.GetRequiredService<AppDbContext>();
             var intake = await db.ReviewNodeExecutions.AsNoTracking().SingleAsync(
                 row => row.RunId == id && row.Iteration == 1 && row.NodeId == ReviewIntake.NodeId && row.ItemKey == null);
@@ -109,14 +107,17 @@ public partial class ReviewEndToEndApiTests
         }
         finally
         {
+            settings.Owners = originalOwners;
             factory.Decisions.Offline = originalOffline;
             factory.Host.RepositoryIdentity = originalIdentity;
+            configuration.Sources.Remove(extensionConfig);
         }
     }
 
     private sealed class OwnerFixtureBackend : IReviewExtensionBackend
     {
-        public string Kind => "owner-fixture";
+        public const string BackendKind = "owner-fixture";
+        public string Kind => BackendKind;
 
         public Task<ReviewExtensionResult> InvokeAsync(string name, ReviewExtensionRequest request, CancellationToken ct)
         {
