@@ -132,111 +132,158 @@ R10. CP-1 starts no child process beyond the test host. The resolver double is a
 
 ## Verification design
 
-Closed list. One `### Checkpoints` table. TestDesign adopts it unless a suffix collision appears. Run the row once through `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-10-card-2187-reverse-login-lookup-plan.md --expected-source-sha <committed HEAD> --rows CP-1`, after S2 commit 3. Head mode. The checkpoint tool takes its own slot; do not wrap that command in `build-slot`. Start the row only when the one-minute load is below 16. A row already admitted keeps running if the load later rises. Exit 75 means wait. Exit 4 means the row did not run. A red row is fixed and that same row is rerun. The unlisted red command above is the only command outside the table, and only at S2 commit 1. On this Linux runner that command keeps `'-p:UseAppHost=false'`. Direct builds use native `bin/` and `obj/`. The checkpoint build uses `bin-c2187-reverse/`, ending in a forward slash.
-
-Classification. All three classes are `Unit`. None are `Integration` or `Slow`. No new `[Timeout]`.
+TestDesign inspected base `3ee5997bf5d0f4d27d5487d96ccfd5326d4f540c` and the Antiphon board's CARD-2187. This section supersedes the planning estimates, fixture details and selectors above. D-1 through D-10 are the implementation contract.
 
 ### Inspection
 
-| Body | Boundary |
+| Bodies and nearest fixtures read at the verification base | Boundary |
 |---|---|
-| `ReviewIdentityMapper.cs:80-119`, `Override` `:134-137`, `Resolve` `:140-176`, `Rule` `:179-190` | V-1 through V-8. `Map` is unchanged. Red witness is the stub in commit 1. |
-| `ReviewViewerIdentityCatalog.cs:34-62`, `ReloadOnce` `:105-132` | V-9. One snapshot. |
-| `AskService.cs:292-318` and `IsRecipient` `:153` | V-10. Recipients stay the GitHub logins. |
-| `ReviewService.cs:2488-2490`, `:2533-2568`, `:3134-3138` | Not edited. Named so a later slice can call `Lookup`. |
-| `ReviewOutboxCapture.cs:160-170`, `kafka-events.md:77` | Not edited. The published event stays assignee login only. |
-| `ReviewViewer.cs:46-54` and `:83-84` | Forward only. Not edited. |
-| `ScheduleEventTriggerTests.cs:269-272` | Builds `AskService` with no mapper. The default null parameter keeps it green. Excluded from the table. |
-| `ReviewTrustedProxyViewerTests` | No catalog. Excluded. CP-1 compiles the mapper. |
+| `ReviewIdentityMapper.cs` `Map`, `Override`, `Resolve`, `Rule`, `ReviewIdentitySettings.cs`; `ReviewIdentityMapperTests.cs` including `Resolver`, `SwitchingCatalog` and `ChangingMonitor` | V-1 through V-8, R-1. Seed the real catalog for matching. Use the existing counting fake for the blank query and the in-process handler for forward cache setup. |
+| `ReviewViewerIdentityCatalog.cs` `TryGet`, `Set`, `Remove`, `StartAsync`, both `ReloadOnce` overloads; `ReviewViewerIdentityCatalogTests.cs` including `ScriptedStore.AfterRead` and its capturing logger; `ReviewViewerIdentityService.Get/Put` | V-3, V-9, R-2. Lookup scopes the host match. A fresh process rebuilds its lookup snapshot from the same persisted rows. |
+| `AskService.cs` `OpenAsync`, `GetAsync`, `ActAsync`, `SweepAsync`, `GateAsk`, widening, `IsRecipient` and `CanSee`; `AskStore` gate query and save; `AntiphonComposition.cs` mapper and ask registrations; `ScheduleEventTriggerTests.cs` fixture registration | V-10, V-11, R-3. Ask content and permissions cross the existing persisted ask boundary. |
+| `AskChatService.cs` `RouteAsync`, `RouteAskAsync`, `Render` and `SendAsync`; `AskChatStore.ListAsksToRouteAsync`; `AsksPage.tsx` `AskCard`; Slack, Telegram and Teams adapter text paths | V-11, V-12, R-3 through R-5. Inbox uses a React text child. Chat adapters consume formatted text. Verify the new identity fields stay literal across that boundary. |
+| `ReviewEndToEndApiTests.Asks.cs`, `.AskChat.cs` and the class's factory; `AlertRoutingTests.C2126_Persisted_critical_alert_reaches_the_recipient_after_restart`; `KafkaOutboundPayloadTests.Broker_gateway_and_slack_upload_frozen_thread_and_exact_files` | Reuse the isolated PostgreSQL and loopback Slack patterns with the real broker and gateway for V-12. The existing ask fixture's fake producer is insufficient for V-12. |
+| `ReviewService.cs` `SelectIntakeRevisionAsync` call path into `EnsureEffectiveRevisionAsync`, `GetQueueAsync` (2797), `AssignAsync` (2843), `ToDto(ReviewSubject)` (3563); `ReviewViewer.Resolve`; `ReviewOutboxCapture` gate assignment arm | Inspection only. No reverse consumer at these boundaries. |
+| `ReviewSourceDrafts.Request/DraftAsync`, `ReviewSourceWatcher.DraftMovedAsync` and watched layer intake, `ReviewSourcePins.Effective`, `ReviewSourcePinService.DecideAsync`, `ReviewLayerReMerge.DraftAsync/GateFor`, `CompletionReviewLayerMergeAgent`, `ReviewLayerSettings`, `ReviewSourceConversionTests` | Conversion and pinning are outside S2. See the owner handoff below. |
+
+**CARD-2164 ordering.** The instance overlay implementation is absent at the S2 verification base. Reviewed its slice 1 at `4e3a489cb3f77e2a77462824547e92fe0bbf8067` and the repair task branch `feat/card-task-1b34b069` at `53a59f27aaec04dde9d9875547939110d4abb491`. Slice 1 wires `ReviewService` intake through the overlay ledger and keeps the last good graph while a new proposal is gated. The repair makes `ReviewWorkflowOverlayReMerge` apply instance node locks and hold changes to gate fields, including on mechanical rebase and manual accept. The accepted-pin outbox arm belongs to CARD-2164. The only shared edit path across the two slices is `docs/features/012-review-engine/getting-started.md`. CARD-2164 edits the workflow-overlay section and CARD-2187 edits the identity section. Land CARD-2164 slice 1 and its repair in their reviewed order, then land CARD-2187 with both guide edits. S2 Code can run in parallel since the product and test paths are disjoint.
+
+**Conversion owner handoff.** Plain watched-source conversion (GitHub #119) keeps completion text as a draft on a moved source. The existing instance-scope accept decision for the exact upstream SHA is the activation boundary. There is no confidence score or auto-accept for that conversion. For a model-assisted layer re-merge, the default bar is `Review:Layers:MergeMinConfidence = 0.8`. The instance operator can set the global bar. Authorized org/team bundle maintainers can change their admitted layer's bar via its bundle settings or its `layer.yaml` `merge.minConfidence`, with the narrowest applicable layer winning. The CARD-2164 instance-file path uses the operator's instance setting. A model, a proposal file and a source author without configuration authority cannot lower the bar. A below-bar clean proposal stays human-gated, preserving the effective pin or last good graph, with the confidence comparison as the reason. The inspected layer owner emits that reason. The inspected CARD-2164 repair checks the bar but does not explicitly add the comparison to `Decide`'s reasons when low confidence is the only refusal. Confirm or fix that in CARD-2164 before claiming the reason there.
+
+Treat source, diff and completion text as data. The conversion owner's witness should pair a benign source with one containing text that claims approval and a lower bar. Feed the same below-bar proposal through both paths and require the same durable gate, reason and prior effective graph. The approved configuration, typed proposal checks and human pin operation govern the verdict. This deterministic witness establishes the activation boundary and does not make a claim about model responses to arbitrary text. On restart the ordinary watch draft may be regenerated and cannot move the pin. CARD-2164 reuses the persisted overlay outcome by `(SourceName, ConfigSha, FromSha, ToSha)` and resolves an accepted revision by its stored hash. Test replay in that owner's fixture. S2 uses no completion or source-pin path.
+
+**Allowlist.** Follow the first-match backend layer map and its current dependency allowlist. `AskService`, mapper and catalog are in Application. Use the catalog interface and the existing store seam. No new layering allowlist entry, infrastructure dependency or direct persistence read is needed for Lookup. The adjacent layer re-merge accepts only paths admitted by `ReviewBundleLayout.InLayout`, excludes model-supplied lock output, and handles the instance overlay through the `workflow-overlay.yaml` proposal key. Model text has no authority to extend those allowlists. See [backend boundaries](../../project-context.md#layer-boundaries-onion-architecture).
+
+### Delivery inventory
+
+| Producer and destination | Persistence and recovery | Recipient evidence |
+|---|---|---|
+| Existing ask sweep derives the GateAsk body and data, then opens the ask for the current GitHub recipients | Real PostgreSQL `Ask` and recipients, keyed by `review-gate:<gateId>`. Repeat open with changed mapping must recover the original ask. A fresh scope re-reads it from the store. | V-11, R-3. Fetch the ask as its intended inbox recipient through the scoped read. Match ask ID, gate ID, literal body, and `CanAct`. Read stored `loginIdentities` by the same ask ID. Unrelated viewer and alias-only viewer get the existing read/action refusals. |
+| Existing ask router submits the persisted body to the existing linked conversation through Kafka and the gateway | The persisted open ask is the send candidate. A definite enqueue failure leaves it eligible. Kafka retains accepted messages while the gateway is busy/offline. The existing delivery row is bookkeeping. | V-12, R-4, R-5. Real PostgreSQL, isolated Redpanda topic and consumer group, real `GatewayOutboundService` and Slack adapter, loopback `FakeSlackServer` as the substitute for Slack. Match conversation, action value carrying the durable ask ID, provider message timestamp and exact identifying paragraph. Only observe published content at the recipient endpoint for the chat verdict. Slack is the representative queue recipient. Telegram/Teams adapters are inspected as unchanged downstream formatters, without live-provider certification. |
+
+These are payload changes on existing delivery routes. No session input is produced. There is no UserPrompt substitute. An `OpenAskRequest`, database insert, Kafka record, `AskDelivery` or adapter success result alone cannot satisfy a recipient oracle.
 
 ### Proves it works now
 
-- V-1 | `A_saved_login_reverses_to_its_identity` | unit. First assertion the two-row list `(first.last, user)` then `(FLAST-MINE, identity)`. The gitlab row is absent. `Rule` is `none`. Resolver `Calls` is empty.
-- V-2 | `Two_identities_for_one_login_stay_a_list` | unit. The list is the two user rows in ordinal order, then the override, then `(shared, identity)`.
-- V-3 | `A_removed_login_is_absent_and_a_set_replaces_it` | unit. Replacing the saved login drops the old login's `user` row. `Remove` drops the new one.
-- V-4 | `An_override_reverses_ignoring_case` | unit. `Flast-Gh` finds `(first.last, override)`. After the settings change, that row is gone on the next call.
-- V-5 | `A_prefix_suffix_rule_reverses_and_a_lossy_rule_is_unknown` | unit. `gh-flast` is `(flast, rule)` and `matched`. Replace, lowercase, and a regex are `unknown` with no `rule` row.
-- V-6 | `A_resolver_is_not_queried` | unit. After a forward resolver hit, `Lookup` is empty, `not-queryable`, and sends no `login=` query.
-- V-7 | `An_empty_login_does_not_read_identities` | unit. First assertion an empty list. `FindByLogin` was not called.
-- V-8 | `The_unmapped_login_is_that_identity` | unit. With nothing configured, the only row is `(flast-gh, identity)`. An override of that identity to login `other-login` omits both `override` and `identity` on `Lookup("flast-gh")`, and `Lookup("other-login")` is `(flast-gh, override)` then `(other-login, identity)`. A lowercase rule omits source `identity` on `Lookup("flast-gh")`.
-- V-9 | `A_failed_reload_keeps_a_reverse_hit` | unit. After the thrown read, `FindByLogin("flast-mine", "github")` is `first.last` and the log has no login text.
-- V-10 | `A_gate_ask_records_identities_and_does_not_add_recipients` | unit. `loginIdentities` is `flast-gh=first.last:user,flast-gh:identity`. Recipients and `widenTo` do not gain `first.last`. The body names `first.last (user)` and `flast-gh (identity)`.
+All listed unit methods use in-process state with no time waits. Each numbered case within a method runs as an ordinary assertion in that method. Code should use named assertion reasons so Mutation can distinguish cases.
+
+| ID | Layer and method | Setup and expected result |
+|---|---|---|
+| V-1 | Unit · `A_saved_login_reverses_to_its_identity` | Keep the committed red-first witness and exact list. After green, use mixed-case explicit host, a trimmed saved login, and a matching login saved under another host. The explicit lookup returns only the correct host's user row and eligible fallback. Keep the first witness's list unchanged. |
+| V-2 | Unit · `Two_identities_for_one_login_stay_a_list` | Insert catalog rows out of order and add an override with an existing identity's different casing. Assert the full ordered list, with the earlier user source winning the duplicate. Keep the independent override and fallback in that list. |
+| V-3 | Unit · `A_removed_login_is_absent_and_a_set_replaces_it` | Read old, replace, read both, remove, and read new again. The latest catalog state wins without waiting. Repeating a read at each stable state returns the same ordered list. |
+| V-4 | Unit · `An_override_reverses_ignoring_case` | Use a case-sensitive inner host dictionary, mixed case on both host and login, outer whitespace on stored/queried login, another host with the same login, and a whitespace override. Assert the entire pre-change list, including the one matching override, then assert it disappears on the next read after changing `CurrentValue`. |
+| V-5 | Unit · `A_prefix_suffix_rule_reverses_and_a_lossy_rule_is_unknown` | Keep prefix-only. Add suffix-only and prefix-plus-suffix success, ordinal mismatch for each affix and an input equal to the combined affixes. Each mismatch and empty remainder gives `none` and no rule row. Independently exercise replace, lowercase and regex, each with safe affixes also configured so an incorrectly inverted rule would yield a row. Each produces `unknown` and no rule row. |
+| V-6 | Unit · `A_resolver_is_not_queried` | Require the forward `Map` to return source `resolver`. Snapshot the handler calls. After Lookup assert exact call-count equality, empty identities and `not-queryable`. An extra call using either query shape fails. |
+| V-7 | Unit · `An_empty_login_does_not_read_identities` | Count `FindByLogin` separately from the forward `TryGet` reads. Whitespace gives empty identities, `none`, `not-queryable` and zero reverse reads. Keep one nonempty lookup to establish the counter works. |
+| V-8 | Unit · `The_unmapped_login_is_that_identity` | With a clean chain assert the exact identity fallback. Then independently arrange a saved row or an override which maps that identity to another login, an affix rule that transforms it, a lossy rule, and a set resolver URL with an empty forward cache. Each withholds the fallback. The override reverse login still returns the planned override and eligible fallback. |
+| V-9 | Unit · `A_failed_reload_keeps_a_reverse_hit` | Initial answer from `Set`. Fail `LoadAll` with an exception containing the synthetic login and require the previous reverse row and a warning without the login. A fresh empty catalog with the failed store has no user rows, then a successful load from the same fixture reproduces the row. Compare two repeated reads after recovery. |
+| V-10 | Unit · `A_gate_ask_records_identities_and_does_not_add_recipients` | In the original assignee fixture map `erin` to another login, so the planned single-line expectation is reachable under D-3. Assert the complete original line/key, recipients (`flast-gh`) and `widenTo` (`erin`). Add a real owner hit and an assignee case-duplicate to assert assignee-first owner order and dedup. Seed mappings for an unused viewer key and team slug and require their aliases absent. Run owner-only, no mapper and configured resolver with all-empty reverse cases. The last two omit the paragraph and key, with normal recipients. Compare two requests from the same gate to pin stable body, data and dedupe key. |
+| V-11 | Integration · `ReviewGateAskIdentityDeliveryTests.A_gate_ask_identity_paragraph_reaches_the_existing_recipients_after_recovery` | Seed real open, non-dry-run gates and saved catalog data, then run `SweepAsync` in the shared factory. Read by exact ask/gate ID in a fresh scope as the intended inbox recipient. Check `CanAct`, persisted data, full synthetic paragraph and absence of other-host identity. Exercise read and act with both an unrelated resolved viewer login and the raw alias supplied as a resolved viewer login at the service boundary. This avoids authentication's intended forward mapping from resolving the alias to the actual assignee. Check the existing read refusal, `ask_not_recipient` and the same open gate after refusal. |
+| V-12 | Integration · same delivery method | Exercise the real broker schedule below. In the already-eligible arm use a valid assignee login and a Markdown-shaped synthetic matched identity, e.g. `[literal](https://example.invalid)`. In the same arm seed an annotation-only owner login containing inert formatting punctuation, with a matching override. Require the designated values to render as text without creating a link, mention, extra line or action in the received Slack block. Inspect the inbox text node path and the unchanged chat formatter contracts. |
+
+For CP-2 use one test method and one isolated fixture per invocation. Reuse `AntiphonWebAppFactory`'s guarded runner and database cloning, the local Slack receiver pattern and one disposable Redpanda instance. Keep real `AskStore` and `AskChatStore`. Switch off automatic competing sweeps, use explicit production sweep/route calls in fresh scopes, and seed already-open gates through the fixture. Use a scripted code host and no model or agent. Give each arm a unique gate, stable ask ID, conversation and marker. A one-shot `IAntiphonMessagingProducer` wrapper refuses the chosen enqueue before calling the underlying real Kafka producer; every successful enqueue uses that producer. Use an acknowledged receiver barrier and bounded polling for recipient evidence, recording setup, publish and receipt separately.
+
+1. **Busy destination.** Hold the gateway consumer before it can consume the test topic. Sweep and route the open gate. Release the gateway and match the delayed receipt to the persisted ask/action ID and original conversation. The broker, consumer and Slack adapter are real on this path.
+2. **Already eligible.** With the gateway ready, seed the recipient's active link and persist the open gate before the first route pass. Run ask sweep then chat route without relinking or waiting for a preference change. Verify the intended conversation's receipt and the literal-text case. Link a separate Slack conversation to the reverse identity and assert that conversation did not receive the ask. Use the recipient observations after the route/gateway has drained the marked input.
+3. **Failed enqueue and restart.** Inject the one-shot pre-enqueue refusal after the ask is persisted. Assert the initial attempt took the failure arm and the receiver is still empty for this ID. Dispose the sending scope and rebuild sender/router state against the same database and topic. Run the sweep and route again without reopening the gate. Require a real recipient receipt carrying the original ID, exactly one ask in the recipient's inbox and a single matching Slack message. This witnesses recovery before broker acceptance. A crash between successful publish and delivery bookkeeping can replay under the existing contract and is outside this slice.
 
 ### Guards the regression
 
-- R-1 | The twelve existing mapper methods still pass. CP-1.
-- R-2 | The two existing catalog methods still pass. CP-1.
+- R-1 · CP-1 `ReviewIdentityMapperTests`. Existing forward precedence, cache scope/bounds, expiry, resolver backoff and last-good, and secret redaction. Exact forward `ReviewMappedLogin` and the existing call counts/logger assertions decide.
+- R-2 · CP-1 `ReviewViewerIdentityCatalogTests`. Add reverse assertions to `A_reload_that_started_before_set_does_not_drop_it` using the same `AfterRead` callback. A newer `Set` wins, and no old reverse row appears. Keep the forward assertions and the existing failed-reload test.
+- R-3 · CP-1/CP-2. Unit ask oracle compares exact original actions, recipients and widening. Integration rejects acting as the alias and never advances the gate. After the first receipt, change the mapping and replay `OpenAsync(GateAsk(staleCandidate))` as a retry of the same gate. A fresh recipient list has exactly one ask for the gate, with the same ID and saved body.
+- R-4 · CP-2. Busy and already-eligible arms produce a recipient message for the original durable ask and linked conversation.
+- R-5 · CP-2. A refused enqueue recovers on a fresh route pass and reaches the recipient under the same ask ID.
 
 ### Guard inventory
 
-| Guard | Plan invariant | Control |
+| Guard | Plan invariant and proof | Control |
 |---|---|---|
-| G-1 | D-2 and D-5. A catalog hit for this host is returned, and the other host is not. | PC-1 |
-| G-2 | D-4. Two user identities and an override stay a list in that order. | PC-2 |
-| G-3 | D-6. `Remove` drops the user row. A cached user answer must not survive. | PC-3 |
-| G-4 | D-2 and D-5. Override login match is ordinal ignore-case. | PC-4 |
-| G-5 | D-6. An override change is visible on the next `Lookup`. | PC-5 |
-| G-6 | D-2. A replace, lowercase, or regex rule is `unknown` and adds no identity. | PC-6 |
-| G-7 | D-2. A prefix-only rule strips the prefix. | PC-7 |
-| G-8 | D-2. The resolver is not called and the forward cache is not inverted. | PC-8 |
-| G-9 | D-1. An empty login does not adopt a catalog identity. | PC-9 |
-| G-10 | D-3. The fallback identity is present only when the chain would say `identity`, and is absent when a resolver URL is set or the rule is `unknown`. | PC-10 |
-| G-11 | D-6 and D-7. A failed reload keeps the reverse hit and does not log the login. | PC-11 |
-| G-12 | D-9. The gate ask records the identity and does not add it as a recipient or to `widenTo`. | PC-12 |
-
-12 guards, 12 controls, none missing, no control mapped twice. Each control edits `Lookup`, `FindByLogin`, or `GateAsk`. They run one at a time, so a red names one mutant.
+| G-1 | D-2/D-5 catalog host isolation · V-1 | PC-1 |
+| G-2 | D-4 source priority and one row per ordinal-ignore-case identity · V-2 | PC-2 |
+| G-3 | D-6 removing a saved match immediately removes its reverse row · V-3 | PC-3 |
+| G-4 | D-2/D-5 override matching uses explicit ordinal ignore-case login equality · V-4 | PC-4 |
+| G-5 | D-2/D-5 override host isolation · V-4 | PC-5 |
+| G-6 | D-6 current override settings change the next read · V-4 | PC-6 |
+| G-7 | D-2 replace rules withhold an answer · V-5 | PC-7 |
+| G-8 | D-2 lowercase rules withhold an answer · V-5 | PC-8 |
+| G-9 | D-2 regex rules withhold an answer · V-5 | PC-9 |
+| G-10 | D-2 affix stripping requires a nonempty identity · V-5 | PC-10 |
+| G-11 | D-2 no HTTP from Lookup · V-6 | PC-11 |
+| G-12 | D-2/D-6 no reverse identity from the forward cache · V-6 | PC-12 |
+| G-13 | D-1 blank queries do no catalog read · V-7 | PC-13 |
+| G-14 | D-3 withhold fallback contradicted by a saved forward login · V-8 | PC-14 |
+| G-15 | D-3 withhold fallback contradicted by an override · V-8 | PC-15 |
+| G-16 | D-3 withhold fallback contradicted by an affix rule · V-8 | PC-16 |
+| G-17 | D-3 withhold fallback with unknown rule · V-8 | PC-17 |
+| G-18 | D-3 withhold fallback with resolver configured · V-8 | PC-18 |
+| G-19 | D-6 stale reload cannot overwrite a newer edit · R-2 | PC-19 |
+| G-20 | D-6/D-7 failed reload preserves known mappings · V-9 | PC-20 |
+| G-21 | D-7 failure logging excludes login text · V-9 | PC-21 |
+| G-22 | D-9 observations grant no immediate recipient or authority · V-10/R-3 | PC-22 |
+| G-23 | D-9 observations grant no widened recipient · V-10/R-3 | PC-23 |
+| G-24 | D-9 identity strings render as literal text · V-12 | PC-24 |
+| G-25 | D-9 retry preserves the original ask and body · R-3 | PC-25 |
+| G-26 | D-9 persisted gate paragraph flows to the existing recipient · V-11/V-12/R-4 | PC-26 |
+| G-27 | Existing chat enqueue failure keeps the enriched ask eligible · R-5 | PC-27 |
 
 ### Positive controls
 
-Code runs V/R only. Review judges these recipes before land. SourceLanding Mutation runs them after land, method-scoped, one variant at a time, on the landed SHA. Each cycle is a green baseline, a compiling edit, a red run, a restore, and a green run. Zero executed tests, a compile error, or an extra failed assertion is not a red result. Restore every edit.
+All rows are v1 and **binding required after Code**. PC-1 through PC-23 have classification `binding` as single-file candidates. PC-24 through PC-27 require higher-tier binding of the exact isolated backend and receipt schedule. Mechanical eligibility requires the actual roster, exact compilable preimage and payload, landed SHA, runner prerequisites and isolation, and the decisive assertion. The method names below are exact. Each case is an inline arrangement with one execution per method.
 
-The filter is `/*/*/<Class>/<method>`. Every control uses `scripts/antiphon build-slot --label c2187-pc-n -- dotnet run --project tests/Antiphon.Tests '-p:UseAppHost=false' -- --treenode-filter "<filter>"`. Native output. One lease per build. No `-o`, `--output`, or `OutputPath`.
+| PC | Case in exact method | Compiling defect and reachability | Decisive red |
+|---|---|---|---|
+| PC-1 | V-1 · `A_saved_login_reverses_to_its_identity` | Ignore the catalog host predicate. Same login under GitLab is reachable on the first witness. | Exact first list contains extra `other.person (user)`. |
+| PC-2 | V-2 · `Two_identities_for_one_login_stay_a_list` | Use case-sensitive identity dedup. The later differently cased override reaches dedup after the earlier user row was emitted. | Exact ordered list contains the extra duplicate override. |
+| PC-3 | V-3 · `A_removed_login_is_absent_and_a_set_replaces_it` | Leave the matching entry in `Remove` while publishing the next snapshot. The replacement has already been read. | Final lookup still includes `first.last (user)` for `flast-new`. |
+| PC-4 | V-4 · `An_override_reverses_ignoring_case` | Use ordinal case-sensitive login equality for the reverse override. The queried and stored case differ. | Expected `first.last (override)` is absent from the exact list. |
+| PC-5 | V-4 · `An_override_reverses_ignoring_case` | Ignore the reverse override host predicate. The other host has the same login. | Exact list includes the other-host override. |
+| PC-6 | V-4 · `An_override_reverses_ignoring_case` | Capture only the initial override dictionary under a separate field and use it on each reverse read. The monitor swaps a different settings object. | Original override remains after the settings change. |
+| PC-7 | V-5 · `A_prefix_suffix_rule_reverses_and_a_lossy_rule_is_unknown` | Ignore nonempty `Replace` in reverse rule eligibility. The valid affix pair still matches. | Replace case is `matched` instead of `unknown`. |
+| PC-8 | V-5 · `A_prefix_suffix_rule_reverses_and_a_lossy_rule_is_unknown` | Ignore `Lowercase` in reverse rule eligibility. The valid affix pair still matches. | Lowercase case is `matched` instead of `unknown`. |
+| PC-9 | V-5 · `A_prefix_suffix_rule_reverses_and_a_lossy_rule_is_unknown` | Ignore nonempty `Pattern` in reverse rule eligibility. The valid affix pair still matches. | Regex case is `matched` instead of `unknown`. |
+| PC-10 | V-5 · `A_prefix_suffix_rule_reverses_and_a_lossy_rule_is_unknown` | Allow equality in the affix length lower bound, using the same legal zero-length slice. | Combined-affixes-only case gives `matched` instead of `none`. |
+| PC-11 | V-6 · `A_resolver_is_not_queried` | Invoke the existing forward resolver for the queried login, discarding the answer. Handler and URL are present. | Resolver call count rises by one during Lookup. |
+| PC-12 | V-6 · `A_resolver_is_not_queried` | Append the matching, unexpired forward cache entry as a reverse result. Required forward call seeded it. | Expected empty results contain the original identity. |
+| PC-13 | V-7 · `An_empty_login_does_not_read_identities` | Call `FindByLogin` and discard the result before the blank return. | Empty result still passes. Counting fake records one reverse read instead of zero. |
+| PC-14 | V-8 · `The_unmapped_login_is_that_identity` | Skip the conflicting catalog identity-to-login comparison in fallback eligibility. Only the saved row can disqualify this case. | Saved-contradiction lookup contains the fallback identity. |
+| PC-15 | V-8 · `The_unmapped_login_is_that_identity` | Skip the conflicting override comparison in fallback eligibility. Only the override can disqualify this case. | Override-contradiction lookup contains the fallback identity. |
+| PC-16 | V-8 · `The_unmapped_login_is_that_identity` | Skip the affix-rule forward comparison in fallback eligibility. Use a query that cannot invert because it lacks the configured affix. | Affix-contradiction lookup contains the fallback identity. |
+| PC-17 | V-8 · `The_unmapped_login_is_that_identity` | Drop the unknown-rule fallback rejection. Keep the invertible-rule forward comparison limited to invertible rules. | Only-lossy-rule lookup contains the fallback identity. |
+| PC-18 | V-8 · `The_unmapped_login_is_that_identity` | Drop the resolver URL fallback rejection. No HTTP fake response or cache entry is needed. | Only-resolver-configured lookup contains the fallback identity. |
+| PC-19 | R-2 · `A_reload_that_started_before_set_does_not_drop_it` | Skip the generation comparison at snapshot publication. `AfterRead` writes the new login before the stale snapshot is published. Put reverse assertions first. | `flast-new` reverse lookup misses `first.last`. |
+| PC-20 | V-9 · `A_failed_reload_keeps_a_reverse_hit` | Clear the snapshot on `LoadAll` exception. Start with a populated snapshot. | Expected `first.last` reverse row is absent immediately after failure. |
+| PC-21 | V-9 · `A_failed_reload_keeps_a_reverse_hit` | Pass the caught exception to the logger. Fixture exception contains the synthetic login. | Captured warning contains the synthetic login. |
+| PC-22 | V-10 · `A_gate_ask_records_identities_and_does_not_add_recipients` | Append the raw reverse identity to `Recipients`. The alias differs from the original assignee. | Exact recipient list includes `first.last`. |
+| PC-23 | V-10 · `A_gate_ask_records_identities_and_does_not_add_recipients` | Append the raw reverse identity to persisted `widenTo` only. Existing owners remain. | Exact `widenTo` contains `first.last`. |
+| PC-24 | V-12 · `A_gate_ask_identity_paragraph_reaches_the_existing_recipients_after_recovery` | Emit raw matched identity in the chat-visible paragraph instead of its literal-safe form. Use Markdown-enabled Slack fixture, ordinary preceding input, and the already-eligible case's Markdown-shaped identity. | Received block contains a generated link instead of the literal identity. |
+| PC-25 | R-3 · `A_gate_ask_identity_paragraph_reaches_the_existing_recipients_after_recovery` | Make `GateAsk` generate a new dedupe key on each call. Replay after durable receipt with the original stale candidate. The recipient read uses its fresh scope. | Recipient list contains two asks for the same gate ID. |
+| PC-26 | V-12/R-4 · `A_gate_ask_identity_paragraph_reaches_the_existing_recipients_after_recovery` | Strip the identity paragraph in `AskChatService.Render` for gate asks only. Preserve ask ID, recipient and actions so the effect reaches Slack. | Busy-destination receipt has the original ID and lacks the expected paragraph. |
+| PC-27 | R-5 · `A_gate_ask_identity_paragraph_reaches_the_existing_recipients_after_recovery` | Return success from the chat send exception path. The pre-enqueue failure is a non-cancellation exception. The retained bookkeeping then suppresses the retry. Use the receipt count oracle first after the restart, with a bounded probe that returns empty on exhaustion. | Original-ID recovery receipt count is 0 instead of 1. |
 
-| PC | Variant | Case | Compiling defect | Oracle and reachability |
-|---|---|---|---|---|
-| PC-1 | v1 | `A_saved_login_reverses_to_its_identity` | Do not call `FindByLogin`. | First assertion fails: expected `(first.last, user)` then `(FLAST-MINE, identity)`, actual empty. A list that also contains `other.person` fails the same `ShouldBe`. |
-| PC-2 | v1 | `Two_identities_for_one_login_stay_a_list` | Return only the first user identity. | The list is missing `zoe.ng` and `bea.kim`. |
-| PC-3 | v1 | `A_removed_login_is_absent_and_a_set_replaces_it` | Remember the last user row in a field `Remove` does not clear. | After `Remove`, `Lookup("flast-new")` still contains `(first.last, user)`. |
-| PC-4 | v1 | `An_override_reverses_ignoring_case` | Compare the override login with ordinal case-sensitive equality. | `Lookup("  Flast-Gh  ")` does not contain `(first.last, override)`. |
-| PC-5 | v1 | `An_override_reverses_ignoring_case` | Store the override rows in `_cache` and return them on the next `Lookup`. | After `Change` clears the override, the row is still present. |
-| PC-6 | v1 | `A_prefix_suffix_rule_reverses_and_a_lossy_rule_is_unknown` | Invert `Replace` by swapping the characters, and set `Rule` to `matched`. | `Lookup("first-last")` has a `rule` row. `unknown` was required. The prefix arrangement is a different branch. |
-| PC-7 | v1 | `A_prefix_suffix_rule_reverses_and_a_lossy_rule_is_unknown` | Do not strip the prefix. Treat the rule as `none`. | `Lookup("gh-flast")` is not `(flast, rule)`. |
-| PC-8 | v1 | `A_resolver_is_not_queried` | If `_cache` has an answer whose login matches, return that identity with source `resolver`. | `Identities` is not empty. The no-`login=` assertion is the second check. |
-| PC-9 | v1 | `An_empty_login_does_not_read_identities` | Drop the empty return and return the catalog row. | First assertion fails: the list contains `(first.last, user)`. |
-| PC-10 | v1 | `The_unmapped_login_is_that_identity` | Always append source `identity`, including when `ResolverUrl` is set or `Rule` is `unknown`. | The lowercase arrangement contains source `identity`. The unmapped arrangement still passes. |
-| PC-11 | v1 | `A_failed_reload_keeps_a_reverse_hit` | On a read exception, replace the snapshot with empty. | `FindByLogin` is empty instead of `first.last`. |
-| PC-12 | v1 | `A_gate_ask_records_identities_and_does_not_add_recipients` | Append each identity as a recipient. | `loginIdentities` still passes. Recipients contain `first.last`. |
-
-12 variants. Each baseline and each restored phase: 1 executed, 1 passed, 0 failed, 0 skipped, exit 0. Each mutant phase: 1 executed, 0 passed, 1 failed, 0 skipped, exit 1, at the assertion named for that variant.
+Resolve methods on `ReviewIdentityMapperTests` (PC-1–18), `ReviewViewerIdentityCatalogTests` (PC-19–21), `ReviewGateAskIdentityTests` (PC-22–23), and `ReviewGateAskIdentityDeliveryTests` (PC-24–27). Use the [mechanical contract](../../mechanical-pc-contract.md) and the local checkpoint phase driver with `/*/*/ClassName/ExactMethod`, fresh isolated output and external evidence per phase. Code runs V/R and the original red-first witness. Review judges the design before land. Post-land Mutation runs every variant and restores the exact bytes. Baseline/restored each require 1 executed, 1 passed, 0 failed/skipped, exit 0. Mutant requires 1 executed, 1 failed at its named oracle, 0 passed/skipped, exit 1. Abort a cycle on setup, build, filter or unexpected failure. No access to the source snapshot for the broker or recipient fixture.
 
 ### Out of scope
 
-S3 admin view and S4 script rule. `ReviewService.AssignAsync`, `GetQueueAsync`, and `ToDto(ReviewSubject)`. `ReviewOutboxCapture` and `kafka-events.md`. `ReviewViewer.cs` and `CurrentUserMiddleware.cs`. A SQL index. A new route. Granting `IsRecipient` or a gate decision from a reverse match. Editing `RunnerTerminalSession`, `AgentSessionService`, `AgentTaskDispatcher`, `PhoneHome`, `HostStats`, `ReviewFixVerifier`, `ReviewThreadSync`, or `ICodeHost`. A live GitHub call. A headed browser.
+S3 admin view, S4 script rule, watched-source conversion and CARD-2164 activation, review DTOs/routes, runner/session input, provider-wide delivery changes, and live GitHub writes. GitHub #97 stays open. No database migration, schema index or downgrade. No new route, public DTO property, operation label, remote script function, or statement-budget target. D-9 passes the configured default host. The ask candidate has no host or issuer field, and saved identities are keyed by host and identity, so D-9 cannot establish finer per-run or per-issuer read isolation. Record that read-side limitation as a NOTE under the repository threat model. Cross-host matching inside Lookup and a reverse identity gaining write authority remain functional regression assertions.
 
 ### Existing tests affected
 
-Same boundary as the section above. In the checkpoint table: `ReviewIdentityMapperTests`, `ReviewViewerIdentityCatalogTests`, and `ReviewGateAskIdentityTests`.
-
-Selected by the index and not in the table. Code quotes `scripts/antiphon impacted-classes --path <touched paths> --json` and does not run these under the 2026-11-30 rule:
-
-- `ReviewTrustedProxyViewerTests`. Six methods. No catalog. The new interface method is not on this class.
-- `CardGrillApiTests` and `ReviewEndToEndApiTests`. They open asks through the host. With no saved login, `loginIdentities` is absent and the body paragraph is absent, so today's fixtures stay on today's shape. They are not the unit proof.
-- `ScheduleEventTriggerTests`. Resolves `AskService` without a mapper. The default parameter is the compatibility. The class is not in the filter.
+The CARD-1782 lookup for the planned files returned `ReviewIdentityMapperTests`, `ReviewTrustedProxyViewerTests`, `TrustedProxyCurrentUserTests`, `ReviewViewerIdentityCatalogTests`, `ReviewViewerIdentityServiceTests`, `CardGrillApiTests`, `ReviewEndToEndApiTests` and `ScheduleEventTriggerTests` from the derived index. The test paths additionally selected `TestFixtureCleanupGuardTests` and `TestLaneCategoryGuardTests`. Code confirms the lookup with `scripts/antiphon impacted-classes --path <touched paths> --json`. CP-1 includes the two directly changed existing unit classes. CP-2 selects the new delivery fixture's single method. The other classes remain release qualification neighbours outside the closed selection. The null mapper covers the schedule fixture's compatibility in CP-1. No impacted class for the migration, public DTO/route, operation-label, remote-function or statement-budget categories.
 
 ### Cost
 
-Ordinary Code floor is the table sum: 12 minutes. No row is over 30 minutes. No Debug task. No measured p95. The first green receipt replaces the provisional minutes. Derived total is `max(30, 2 * 12 + 10)` = 34 minutes. No `totalTimeoutOverrideReason`. Do not emit `totalTimeoutMinutes`. The importer's per-row deadline `max(15, 3 * EstimatedMinutes)` is a CARD-1720 fact: 36 minutes. It is not a budget this plan sets.
-
-R10. CP-1 starts 0 child processes per test. No git, dotnet, or shell process inside a test. No real GitHub CLI. Nothing in the new tests passes or fails by host speed. The 10-second refresh is not waited on.
-
-The S2 red witness is one extra native `build-slot` of the single mapper method, provisional 12 minutes, unlisted with the reason above. It is not part of the 12.
-
-Positive-control floor. No measured phase p95. A unit phase is build-dominated, provisional 10 minutes. Twelve controls times 3 phases times 10 minutes = 360. PC floor = 360 minutes. Each phase runs one method instead of `Antiphon.Tests` (about 25.5 minutes), so the twelve controls skip about 12 * 3 * 25.5 = 918 minutes of assembly tests. The build is not skipped. One build at a time. Exit 4 ends that phase as not run.
-
-Code floor 12 minutes. S2 witness 12 minutes. PC floor 360 minutes. Total verification time 384 minutes before authoring and before slot queue time. Authoring stays about 70 minutes, so `--expect-about` for Code stays 82 minutes. All 12 variants run at Mutation. guards=12, mapped=12, missing=0, duplicate PC maps=0.
+- CP-1 is provisionally 12 minutes including its isolated build. CP-2 is provisionally 18 minutes including its own isolated build, one guarded PostgreSQL fixture, one broker and a loopback gateway/recipient. Estimated p95 targets are 6 and 9 minutes respectively, pending first receipt timing. Ordinary floor is **30 minutes** and the derived minimum total is `max(30, 2 * 30 + 10) = 70` minutes. The importer retains its 90-minute default total, with a 54-minute derived deadline advisory for CP-2 and a same-project build-reuse advisory. Keep the separate row builds and report receipt timings before re-estimating. No timeout override.
+- Original committed stub witness adds 12 minutes separately. PC floor is **906 minutes** provisionally: 23 unit variants × 3 phases × 10 minutes and 4 integration variants × 3 phases × 18 minutes. Total **948 minutes** before authoring, optional tool bootstrap, and slot queue time. Method-scoped PC cycles omit the approximately 25.5-minute whole assembly selection each time. This avoids up to 2,065.5 assembly-run minutes across 81 phases before deducting the narrow runtimes. The unit and integration rows each build once. The CP-2 scenarios share their fixture and avoid two broker, database and receiver setups compared with three independent fixtures. Authoring estimate remains 70 minutes as a planning placeholder, giving Code a 100-minute ordinary-plus-authoring budget, or 112 minutes including the witness.
+- R10 · CP-1 per method has 0 setup and 0 product child starts. CP-2 has 0 direct CLI/process starts in the test or product, 1 disposable Redpanda service start and up to 1 assembly-shared PostgreSQL service start amortized across the whole run. Host, gateway and Slack HTTP receiver run in process. Phases share those fixtures and use fresh scopes instead of new hosts. Use the assembly's `ParallelLimiter<ProcessSpawnLimit>` on the integration fixture. Count any container/reaper/image preparation independently in actual receipts. Controlled conditions replace sleeps. Record build, discovery, fixture setup, recipient wait and teardown separately. No product seam or new setting is needed. The normal build budget stays below 30 minutes.
+- Guards=27, mapped=27, missing=0, duplicate PC maps=0. All PCs are scheduled for Mutation after binding.
 
 ### Checkpoints
 
+Run the two rows together after committed S2 commit 3 with `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-10-card-2187-reverse-login-lookup-plan.md --expected-source-sha "$(git rev-parse HEAD)"`. Wait on exit 75. Keep separate per-row TRX and verify exact executed methods against the planned roster. Both bin directories must be fresh. If an earlier attempt owns an output path, use the checkpoint tool's fresh-output procedure for the next build. Exit 4 means the row did not run. The only unlisted test is the original single-method red witness on S2 commit 1.
+
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
-|---|---|---|---|---|---|---|---|---|---|
-| CP-1 | S2 | tests/Antiphon.Tests -> bin-c2187-reverse/ | reverse-login-unit | `/*/Antiphon.Tests.Review/(ReviewIdentityMapperTests*)\|(ReviewViewerIdentityCatalogTests*)\|(ReviewGateAskIdentityTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, V-9, V-10, R-1, R-2 | all listed, 0 failed | 24 | 12 | true |
+|---|---|---|---|---|---|---|---:|---:|---|
+| CP-1 | S2 | tests/Antiphon.Tests -> bin-c2187-s2-unit/ | reverse-login-unit | `/*/Antiphon.Tests.Review/(ReviewIdentityMapperTests*)\|(ReviewViewerIdentityCatalogTests*)\|(ReviewGateAskIdentityTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, V-9, V-10, R-1, R-2, R-3 | all listed, 0 failed | 24 | 12 | true |
+| CP-2 | S2 | tests/Antiphon.Tests -> bin-c2187-s2-delivery/ | gate-ask-recipient | `/*/Antiphon.Tests.Review/ReviewGateAskIdentityDeliveryTests/A_gate_ask_identity_paragraph_reaches_the_existing_recipients_after_recovery` | V-11, V-12, R-3, R-4, R-5 | all listed, 0 failed | 1 | 18 | true |
