@@ -593,20 +593,30 @@ public sealed class OidcSignInCoreTests
             var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             f.WaitAt(path, readBody, entered, observed);
             var signIn = f.SignIn(ct: cancellation.Token);
-            await Task.WhenAny(entered.Task, signIn);
-            entered.Task.IsCompletedSuccessfully.ShouldBeTrue(path);
-            if (cancelCaller)
-                cancellation.Cancel();
-            else
+            try
             {
-                f.Clock.Advance(TimeSpan.FromSeconds(9));
-                observed.Task.IsCompleted.ShouldBeFalse(path);
-                signIn.IsCompleted.ShouldBeFalse(path);
-                f.Clock.Advance(TimeSpan.FromSeconds(1));
+                await Task.WhenAny(entered.Task, signIn);
+                entered.Task.IsCompletedSuccessfully.ShouldBeTrue(path);
+                if (cancelCaller)
+                    cancellation.Cancel();
+                else
+                {
+                    f.Clock.Advance(TimeSpan.FromSeconds(9));
+                    observed.Task.IsCompleted.ShouldBeFalse(path);
+                    signIn.IsCompleted.ShouldBeFalse(path);
+                    f.Clock.Advance(TimeSpan.FromSeconds(1));
+                }
+                observed.Task.IsCompletedSuccessfully.ShouldBeTrue(path);
+                Refuse(await signIn, cancelCaller ? "cancelled" : "idp-unreachable");
+                f.Requests.Last().Uri.AbsolutePath.ShouldBe(path);
             }
-            Refuse(await signIn, cancelCaller ? "cancelled" : "idp-unreachable");
-            observed.Task.IsCompletedSuccessfully.ShouldBeTrue(path);
-            f.Requests.Last().Uri.AbsolutePath.ShouldBe(path);
+            finally
+            {
+                // Release the fixture even if an assertion finds that cancellation never reached it.
+                cancellation.Cancel();
+                observed.TrySetCanceled();
+                await signIn;
+            }
         }
     }
 
@@ -1076,7 +1086,7 @@ public sealed class OidcSignInCoreTests
     {
         using var registration = ct.Register(() => observed.TrySetResult());
         entered.TrySetResult();
-        await observed.Task.WaitAsync(ct);
+        await observed.Task;
         ct.ThrowIfCancellationRequested();
     }
 }
