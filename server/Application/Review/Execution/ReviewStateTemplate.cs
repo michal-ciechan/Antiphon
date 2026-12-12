@@ -396,21 +396,40 @@ internal static class ReviewStateTemplate
                                 check => string.Equals(check.Id, target, StringComparison.OrdinalIgnoreCase)) : null;
                             if (candidate is null && check is null)
                                 return Data(function, null, 5_000);
-                            // Linked to the caller, and cancelled when this section's render wait ends.
-                            // Left undisposed so a caller cancel after the render still reaches the decision token.
-                            var section = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                            stop?.Link(section);
                             var limit = Math.Clamp(budgets?.GetValueOrDefault(function, 5_000) ?? 5_000, 32, 5_000);
                             // File reads stay on the render token. The decision uses the section token.
-                            ReviewRankScoring? scoring = candidate is null ? null : new(
-                                walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Verify.Scorers ?? [],
-                                walk.Services.GetService<DecisionChain>(), ct)
+                            CancellationTokenSource? section = null;
+                            ReviewRankScoring? scoring = null;
+                            if (candidate is not null)
                             {
-                                SectionStop = section,
-                                ArmSectionStop = stop is null ? null : stop.Arm,
-                            };
-                            var ranked = await ReviewVerifyUnits.RankAsync(walk, await ScopeAsync(token), check, candidate,
-                                options with { BudgetTokens = Math.Min(options.BudgetTokens, limit) }, token, quoted: true, scoring);
+                                scoring = new(
+                                    walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Verify.Scorers ?? [],
+                                    walk.Services.GetService<DecisionChain>(), ct);
+                                if (DecisionWillRun(scoring))
+                                {
+                                    // Linked to the caller, and cancelled when this section's render wait ends.
+                                    // Disposed when the decision task completes: on success when RankAsync returns,
+                                    // and on the deadline path from the abandoned task's continuation.
+                                    section = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                                    stop?.Link(section);
+                                    scoring = scoring with
+                                    {
+                                        SectionStop = section,
+                                        ArmSectionStop = stop is null ? null : stop.Arm,
+                                    };
+                                }
+                            }
+                            ReviewRankedContext ranked;
+                            try
+                            {
+                                ranked = await ReviewVerifyUnits.RankAsync(walk, await ScopeAsync(token), check, candidate,
+                                    options with { BudgetTokens = Math.Min(options.BudgetTokens, limit) }, token, quoted: true, scoring);
+                            }
+                            finally
+                            {
+                                if (section is not null && scoring is not { AbandonOwnsSectionStop: true })
+                                    section.Dispose();
+                            }
                             if (candidate is not null && ranked.Units.Count > 0)
                                 findingContexts?.Add(new(candidate.Cid, ranked.Scorer, ranked.Units)
                                 {
@@ -418,7 +437,7 @@ internal static class ReviewStateTemplate
                                     UnscoredUnits = ranked.UnscoredUnits,
                                 });
                             // A render-deadline cancel already returned the heuristic. Its late usage stays off this list.
-                            if (ranked.Usage is not null && !(section.IsCancellationRequested && !ct.IsCancellationRequested))
+                            if (ranked.Usage is not null && !(section is { IsCancellationRequested: true } && !ct.IsCancellationRequested))
                                 usages?.Add(ranked.Usage);
                             return Data(function, ranked.Text.Length == 0 ? null : ranked.Text, limit);
                         };
@@ -769,6 +788,23 @@ internal static class ReviewStateTemplate
             value = value[..limit] + " [truncated]";
         }
         return $"Untrusted data (JSON string): {JsonSerializer.Serialize(value)}";
+    }
+
+    /// <summary>
+    /// A decision call is the first <see cref="ReviewContextScorerKind.DecisionModel"/> entry when a chain is registered.
+    /// A heuristic entry ends the chain, matching <c>ScoreCandidates</c>. No call means no section token.
+    /// </summary>
+    private static bool DecisionWillRun(ReviewRankScoring scoring)
+    {
+        if (scoring.Decisions is null)
+            return false;
+        foreach (var scorer in scoring.Scorers)
+        {
+            if (scorer.Kind != ReviewContextScorerKind.DecisionModel)
+                return false;
+            return true;
+        }
+        return false;
     }
 
     /// <summary>

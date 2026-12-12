@@ -1132,13 +1132,32 @@ public class ReviewVerifyUnitsTests
         thrown.ShouldBeAssignableTo<OperationCanceledException>();
         thrown.ShouldNotBeOfType<TimeoutException>();
 
+        var blocked = new RelevanceModel { Behavior = RelevanceModel.Answer.Block };
+        using var blockedWorld = RankedWorld(blocked, [DecisionModelScorer()]);
+        SeedPinHeads(blockedWorld);
         using var live = new CancellationTokenSource();
-        var walk = world.CreateWalk();
-        await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), live.Token);
-        model.Count.ShouldBeGreaterThan(0);
-        var caller = model.CallerToken.ShouldNotBeNull();
-        live.Cancel();
-        caller.IsCancellationRequested.ShouldBeTrue();
+        var walk = blockedWorld.CreateWalk();
+        var render = ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), live.Token);
+        try
+        {
+            var enteredBudget = Task.Delay(TimeSpan.FromSeconds(30));
+            var started = await Task.WhenAny(blocked.Entered.Task, render, enteredBudget);
+            if (ReferenceEquals(started, enteredBudget))
+                throw new TimeoutException("the scorer was not entered within 30s");
+            if (!ReferenceEquals(started, blocked.Entered.Task))
+                await render;
+            live.Cancel();
+            blocked.CallerToken.ShouldNotBeNull().IsCancellationRequested.ShouldBeTrue();
+            blocked.ObservedCancellation.Task.IsCompleted.ShouldBeTrue();
+            blocked.Release.TrySetResult();
+            var inFlight = await Should.ThrowAsync<Exception>(() => render);
+            inFlight.ShouldBeAssignableTo<OperationCanceledException>();
+            inFlight.ShouldNotBeOfType<TimeoutException>();
+        }
+        finally
+        {
+            blocked.Release.TrySetResult();
+        }
     }
 
     [Test]

@@ -22,6 +22,9 @@ internal sealed record ReviewRankScoring(
 
     /// <summary>Marks the decision in flight so the render wait can cancel <see cref="SectionStop"/>.</summary>
     internal Action? ArmSectionStop { get; init; }
+
+    /// <summary>The abandoned decision task disposes <see cref="SectionStop"/> when that task completes.</summary>
+    internal bool AbandonOwnsSectionStop { get; set; }
 }
 
 internal sealed record ReviewRankedContext(string Text, IReadOnlyList<ReviewSelectedUnit> Units)
@@ -192,64 +195,89 @@ internal static partial class ReviewVerifyUnits
             return heuristic;
 
         var abandoned = new List<string>();
+        var forgotten = new List<Task>();
         NodeUsage? usage = null;
-        foreach (var scorer in scoring.Scorers)
+        try
         {
-            if (scorer.Kind != ReviewContextScorerKind.DecisionModel)
-                break;
-
-            var name = $"decision-model:{scorer.Chain}";
-            if (scoring.Decisions is null)
+            foreach (var scorer in scoring.Scorers)
             {
-                abandoned.Add($"{name} skipped: no decision chain is registered");
-                continue;
+                if (scorer.Kind != ReviewContextScorerKind.DecisionModel)
+                    break;
+
+                var name = $"decision-model:{scorer.Chain}";
+                if (scoring.Decisions is null)
+                {
+                    abandoned.Add($"{name} skipped: no decision chain is registered");
+                    continue;
+                }
+
+                var decisionToken = scoring.SectionStop?.Token ?? scoring.CallerCancellationToken;
+                scoring.ArmSectionStop?.Invoke();
+                var pending = ScoreAsync(scoring.Decisions, scorer, finding,
+                    candidates.Select(entry => entry.Unit).ToArray(), decisionToken);
+                ScoreOutcome outcome;
+                try
+                {
+                    outcome = scoring.SectionStop is null ? await pending : await pending.WaitAsync(decisionToken);
+                }
+                catch (OperationCanceledException) when (scoring.SectionStop is { IsCancellationRequested: true } section
+                    && !scoring.CallerCancellationToken.IsCancellationRequested)
+                {
+                    // Cancel first. Dispose only after the decision task completes, so a provider that has not
+                    // registered yet still sees a live cancelled token and a later caller cancel still reaches it.
+                    section.Cancel();
+                    forgotten.Add(pending);
+                    abandoned.Add($"{name} abandoned: render deadline");
+                    continue;
+                }
+                catch (OperationCanceledException)
+                {
+                    forgotten.Add(pending);
+                    throw;
+                }
+
+                usage = NodeUsage.Add(usage, outcome.Usage);
+                if (outcome.Scores is null)
+                {
+                    abandoned.Add($"{name} abandoned: {outcome.Reason}");
+                    continue;
+                }
+
+                var partial = outcome.Reason is null ? null : $"{name} {outcome.Reason}";
+                var text = string.Join("; ", partial is null ? abandoned : abandoned.Append(partial));
+                return new(outcome.Scores, name, text.Length == 0 ? null : text,
+                    outcome.Unscored == 0 ? null : outcome.Unscored, usage);
             }
 
-            var decisionToken = scoring.SectionStop?.Token ?? scoring.CallerCancellationToken;
-            scoring.ArmSectionStop?.Invoke();
-            var pending = ScoreAsync(scoring.Decisions, scorer, finding,
-                candidates.Select(entry => entry.Unit).ToArray(), decisionToken);
-            ScoreOutcome outcome;
-            try
-            {
-                outcome = scoring.SectionStop is null ? await pending : await pending.WaitAsync(decisionToken);
-            }
-            catch (OperationCanceledException) when (scoring.SectionStop is { IsCancellationRequested: true }
-                && !scoring.CallerCancellationToken.IsCancellationRequested)
-            {
-                // The render wait ended. Do not observe a result the model returns after release.
-                ForgetAbandoned(pending);
-                abandoned.Add($"{name} abandoned: render deadline");
-                continue;
-            }
-
-            usage = NodeUsage.Add(usage, outcome.Usage);
-            if (outcome.Scores is null)
-            {
-                abandoned.Add($"{name} abandoned: {outcome.Reason}");
-                continue;
-            }
-
-            var partial = outcome.Reason is null ? null : $"{name} {outcome.Reason}";
-            var text = string.Join("; ", partial is null ? abandoned : abandoned.Append(partial));
-            return new(outcome.Scores, name, text.Length == 0 ? null : text,
-                outcome.Unscored == 0 ? null : outcome.Unscored, usage);
+            var fallback = string.Join("; ", abandoned);
+            return new(null, "template-heuristic", fallback.Length == 0 ? null : fallback, null, usage);
         }
-
-        var fallback = string.Join("; ", abandoned);
-        return new(null, "template-heuristic", fallback.Length == 0 ? null : fallback, null, usage);
+        finally
+        {
+            if (forgotten.Count > 0)
+            {
+                scoring.AbandonOwnsSectionStop = true;
+                ForgetAbandoned(forgotten.Count == 1 ? forgotten[0] : Task.WhenAll(forgotten), scoring.SectionStop);
+            }
+        }
     }
 
-    private static void ForgetAbandoned(Task task)
+    private static void ForgetAbandoned(Task task, CancellationTokenSource? section)
     {
         if (task.IsCompleted)
         {
-            _ = task.Exception;
+            if (task.IsFaulted)
+                _ = task.Exception;
+            section?.Dispose();
             return;
         }
 
-        _ = task.ContinueWith(static finished => _ = finished.Exception, CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        _ = task.ContinueWith(finished =>
+        {
+            if (finished.IsFaulted)
+                _ = finished.Exception;
+            section?.Dispose();
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     private static int ChangeSize(CodeHostChangedFile? file) =>
