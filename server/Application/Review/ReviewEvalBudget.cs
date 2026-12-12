@@ -9,13 +9,15 @@ public static class ReviewEvalBudget
     public const string Skip = "Skip";
 
     /// <summary>
-    /// Admission for one case. The red forwarder always walks; the ceiling comparison is the production behaviour.
+    /// Admission for one case. A null ceiling always walks. At or over the ceiling the case is skipped.
     /// <paramref name="concurrent"/> is the pass window and does not change the spend decision.
     /// </summary>
     public static string Admit(decimal spent, decimal? ceiling, int concurrent = 1)
     {
-        _ = (spent, ceiling, concurrent);
-        return Walk;
+        _ = concurrent;
+        if (ceiling is null)
+            return Walk;
+        return spent >= ceiling.Value ? Skip : Walk;
     }
 
     /// <summary>Queued and Running have not finished spending. Every other status counts <c>CostUsd</c>.</summary>

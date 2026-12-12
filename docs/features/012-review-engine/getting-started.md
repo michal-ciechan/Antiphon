@@ -4057,7 +4057,15 @@ expect:
   selectExcludes: [SEED-0006]
   maxPosted: 4
   maxCostUsd: 0.50
+  maxLatencySeconds: 30      # optional; the case fails when the reviewers' wall time exceeds it
 ```
+
+A case may set `maxLatencySeconds` on `expect` or `softExpect`. Over that many seconds the case fails, and so does a run
+that recorded no timestamps. Absent, latency is recorded and not checked.
+
+`Review:Evals:MaxConcurrent` (default 1, allowed 1 through 8) is how many cases of one eval an executor pass claims before
+it walks them. `Review:Evals:MaxSuiteUsd` (default none) is that eval's spend ceiling in USD. At or over the ceiling a
+still-queued case is left unclaimed (`skipped-budget`) and is not walked. One, and no ceiling, keep today's one-at-a-time pass.
 
 GitHub #207 adds fields for labels that are worded many ways, anchor in more than one place, or are about the gate and the
 outcome rather than a finding:
@@ -4135,8 +4143,8 @@ softExpect:                  # any expectation, all soft (for fields with no ite
   `/reviews/evals/{evalId}?baseline=<evalId>` shows the score with this diff beside each case.
 
 The eval is stored as the runs' first-iteration trigger (`eval:<id>:<suite>/<case>`), so a suite and case name together
-are at most 46 characters. Instance-wide review access is required. Not built yet: a UI to start evals or import cases, gates that require a passing eval
-before an activation, and importing labelled outcomes from past runs.
+are at most 46 characters. Instance-wide review access is required. The list page does not start or import a suite.
+Labelled import is built (`POST /api/review-evals/suites/{suite}/import`). A passing eval is not required before activation.
 
 #### Calibrating verifier thresholds (GitHub #108)
 

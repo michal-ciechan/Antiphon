@@ -35,6 +35,11 @@ export function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | und
           recall {pct(score.recall)} · noise {score.noise} · {fmtCost(score.costUsd)}
           {score.placement ? ` · placed ${score.placement.correct}/${score.placement.expected} right` : ''}
         </Text>
+        {typeof score.latencySeconds === 'number' && (
+          <Text size="xs" c="dimmed" data-testid="eval-case-latency">
+            {`latency ${score.latencySeconds}s`}
+          </Text>
+        )}
         {/* GitHub #206: the case file was edited after this eval ran */}
         {score.caseChanged && (
           <Badge
@@ -139,8 +144,11 @@ function CaseTrace({ item, loading, showSame }: { item: ReviewEvalTraceDiffCaseD
 export function EvalSummary({ score }: { score: ReviewEvalScoreDto }) {
   return (
     <Text size="xs" c="dimmed">
-      {score.suite}: {score.passed} passed · {score.failed} failed · {score.pending} pending · recall {pct(score.recall)} · noise{' '}
-      {score.noise} · {fmtCost(score.costUsd)}
+      {score.suite}: {score.passed} passed · {score.failed} failed · {score.pending} pending
+      {score.skipped != null && score.skipped > 0 && (
+        <span data-testid="eval-skipped-tally">{` · ${score.skipped} skipped`}</span>
+      )}
+      {` · recall ${pct(score.recall)} · noise ${score.noise} · ${fmtCost(score.costUsd)}`}
       {score.reviewersPerCase != null ? ` · ${score.reviewersPerCase.toFixed(1)} reviewers per case` : ''}
       {score.placement
         ? ` · placement ${pct(score.placementAccuracy ?? null)} (${score.placement.correct}/${score.placement.expected}, ${score.placement.byFacts} by facts)`
