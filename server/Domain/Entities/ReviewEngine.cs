@@ -695,6 +695,9 @@ public sealed class ReviewGate
     /// <summary>Why a human is needed (the fired approval rules, design 4.10).</summary>
     public List<string> Reasons { get; set; } = [];
 
+    /// <summary>CARD-2409: the check list captured when this gate opened. Null on a row written before that, and on a gate whose sources had no list.</summary>
+    public string? CheckReasonsJson { get; set; }
+
     /// <summary>"Not me" passes, in order; random assignment skips these logins.</summary>
     public List<ReviewGatePass> Passes { get; set; } = [];
 }

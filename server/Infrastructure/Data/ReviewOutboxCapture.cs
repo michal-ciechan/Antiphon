@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -158,12 +160,15 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                     }, repo: signal.Repo, prNumber: signal.PrNumber);
                     break;
                 case ReviewGate gate:
-                    var gateDetails = new
+                    var gateDetails = JsonSerializer.SerializeToNode(new
                     {
                         gate.Id, gate.NodeId, gate.Iteration, kind = gate.Kind.ToString(),
                         gate.AssigneeLogin, decision = gate.Decision?.ToString(), gate.DecidedBy,
                         steerPrompt = includeBodies ? CapText(gate.SteerPrompt) : null,
-                    };
+                    }, Json)!.AsObject();
+                    // A parsed list, including an empty one. A null or unreadable column leaves the property off.
+                    if (ReviewCheckReasonJson.Read(gate.CheckReasonsJson) is { } checkReasons)
+                        gateDetails["checkReasons"] = JsonSerializer.SerializeToNode(checkReasons, Json);
                     if (added)
                         Enqueue(db, gate.RunId, "review.gate.opened", gateDetails);
                     if ((added || Changed(nameof(gate.AssigneeLogin))) && gate.AssigneeLogin is not null)

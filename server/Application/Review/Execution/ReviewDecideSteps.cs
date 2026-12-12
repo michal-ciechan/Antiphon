@@ -35,6 +35,9 @@ public sealed record ApprovalVerdict(bool Required, IReadOnlyList<string> Reason
     /// LargeSizes</c>); null in outputs stored before it existed.
     /// </summary>
     public IReadOnlyList<string>? Evaluated { get; init; }
+
+    /// <summary>CARD-2409: the checks captured with <see cref="Reasons"/>. Empty means the writer ran and no check fired; null is an older output.</summary>
+    public IReadOnlyList<ReviewCheckReason>? CheckReasons { get; init; }
 }
 
 /// <summary>An approval: the SHA it covers and the base it was reviewed against (design 4.10).</summary>
@@ -48,6 +51,9 @@ public sealed record GateOutput(Guid GateId, IReadOnlyList<string> Reasons)
 {
     /// <summary>GitHub #135: the round summary was posted (or, on a dry run, recorded) when the gate opened, so it is not posted again.</summary>
     public bool SummaryPosted { get; init; }
+
+    /// <summary>CARD-2409: the check list copied onto the gate row. Null when every source output omitted it.</summary>
+    public IReadOnlyList<ReviewCheckReason>? CheckReasons { get; init; }
 }
 
 /// <summary>An optional gate passed without a person: <c>Review:Policy:GatesOff</c> lists <see cref="Repo"/> for it.</summary>
@@ -173,9 +179,13 @@ public static class ReviewDecideSteps
             reasons.Add($"{mismatch.Reason} (OnPatternMismatch: human)");
 
         var selected = await ReviewSelectionSteps.SelectedChecksAsync(walk, ct);
+        var checkReasons = new List<ReviewCheckReason>();
         mark = reasons.Count;
         foreach (var check in selected.Where(c => c.RequiresHuman))
+        {
             reasons.Add($"check {check.Id} requires a human");
+            checkReasons.Add(new ReviewCheckReason("check-requires-human", check.Id, check.Title, check.Severity.ToString()));
+        }
         if (selected.Count > 0)
             Passed(mark, "no selected check requires a person");
         // CARD-2280: a regex check is not selected, so a requiresHuman regex finding is read from the regex step.
@@ -219,7 +229,10 @@ public static class ReviewDecideSteps
             mark = reasons.Count;
             var unverified = ReviewWalk.Output<CollateOutput>(walk.LatestOf("CollateFindings"))?.UnverifiedChecks ?? [];
             foreach (var check in selected.Where(c => c.Severity >= ReviewSeverity.Major && unverified.Contains(c.Id, StringComparer.OrdinalIgnoreCase)))
+            {
                 reasons.Add($"high-severity check {check.Id} was marked unverified (HumanRequiredWhenUnverifiedHighSeverity)");
+                checkReasons.Add(new ReviewCheckReason("check-unverified-high", check.Id, check.Title, check.Severity.ToString()));
+            }
             Passed(mark, "no high-severity check left unverified");
         }
 
@@ -254,6 +267,7 @@ public static class ReviewDecideSteps
             Rationale = rationale,
             Facts = facts.Facts.Count > 0 || facts.Notes.Count > 0 ? facts : null,
             Evaluated = evaluated,
+            CheckReasons = checkReasons,
         };
         var factsLine = facts.Facts.Count > 0 ? "\nFacts: " + string.Join("; ", facts.Facts.Select(f => $"{f.Key}={f.Text} ({f.Source})")) : "";
         var notesLine = facts.Notes.Count > 0 ? "\n" + string.Join("\n", facts.Notes) : "";
@@ -435,9 +449,10 @@ public static class ReviewDecideSteps
             return NodeResult.Ok(ApproveOutcome, "Nothing for Antiphon to merge here (no PR, or the code host cannot merge): passed, the merge is left to the author",
                 new GateSkipped(node.Id, repo));
 
-        IReadOnlyList<string> reasons = kind == ReviewGateKind.MergeGate
-            ? ["approved: a person confirms the merge here, or merges on the code host"]
+        var collected = kind == ReviewGateKind.MergeGate
+            ? new CollectedGateReasons(["approved: a person confirms the merge here, or merges on the code host"], null)
             : GateReasons(walk, execution);
+        var reasons = collected.Reasons;
         if (walk.Run.DryRun)
         {
             // GitHub #135: the dry run records the pending status and the round summary a person would see; nothing is sent.
@@ -445,7 +460,7 @@ public static class ReviewDecideSteps
                 && await AnnounceGateAsync(walk, node, execution, kind, reasons, walk.Run.Subject.OwnerTeams.FirstOrDefault(), ct);
             return NodeResult.Stop(ReviewRunStatus.Closed, "would-wait",
                 $"Dry run: would wait for a person at {node.Id} ({kind}): {string.Join("; ", reasons)}",
-                new GateOutput(Guid.Empty, reasons) { SummaryPosted = recorded });
+                new GateOutput(Guid.Empty, reasons) { SummaryPosted = recorded, CheckReasons = collected.CheckReasons });
         }
 
         var gate = await walk.Store.TrackedOpenGateAsync(walk.Key, new ReviewWalkNodeKey(node.Id), ct);
@@ -463,6 +478,7 @@ public static class ReviewDecideSteps
                 TeamKey = walk.Run.Subject.OwnerTeams.FirstOrDefault(),
                 OpenedAt = walk.Now(),
                 Reasons = reasons.ToList(),
+                CheckReasonsJson = ReviewCheckReasonJson.Write(collected.CheckReasons),
             };
             walk.Store.AddGate(gate);
         }
@@ -481,7 +497,7 @@ public static class ReviewDecideSteps
 
         return NodeResult.Wait($"Waiting on a human decision{team}: {string.Join("; ", reasons)}",
             new ParkState(ReviewRunStatus.AtGate, ReviewStage.HumanGate, ReviewWaitingOn.Humans),
-            new GateOutput(gate.Id, reasons) { SummaryPosted = posted });
+            new GateOutput(gate.Id, reasons) { SummaryPosted = posted, CheckReasons = collected.CheckReasons });
     }
 
     /// <summary>
@@ -567,16 +583,37 @@ public static class ReviewDecideSteps
         execution.OutputJson = ReviewWalk.ToJson(new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, by, []));
     }
 
-    private static IReadOnlyList<string> GateReasons(ReviewWalk walk, ReviewNodeExecution execution)
+    private readonly record struct CollectedGateReasons(IReadOnlyList<string> Reasons, IReadOnlyList<ReviewCheckReason>? CheckReasons);
+
+    private static CollectedGateReasons GateReasons(ReviewWalk walk, ReviewNodeExecution execution)
     {
         var reasons = new List<string>(ReviewWalk.Output<GateOutput>(execution)?.Reasons ?? []);
+        var checks = new List<ReviewCheckReason>();
+        var sawChecks = false;
+        void Take(IReadOnlyList<ReviewCheckReason>? source)
+        {
+            if (source is null)
+                return;
+            sawChecks = true;
+            foreach (var item in source)
+            {
+                if (checks.Exists(existing => existing.Kind == item.Kind && existing.CheckId == item.CheckId))
+                    continue;
+                checks.Add(item);
+            }
+        }
+
+        Take(ReviewWalk.Output<GateOutput>(execution)?.CheckReasons);
         var before = walk.Before(execution);
         if (before is not null && walk.Workflow.Node(before.NodeId)?.Run == "NeedsHumanApproval" && ReviewWalk.Output<ApprovalVerdict>(before) is { } verdict)
+        {
             reasons.AddRange(verdict.Reasons);
+            Take(verdict.CheckReasons);
+        }
         else if (before?.Outcome == ReviewRoundsPolicy.RouteBotRoundLimit)
             reasons.Add($"{walk.Run.BotOnlyRounds} bot-only rounds without a human (limit {walk.Policy.HumanGateAfterBotOnlyRounds})");
         if (reasons.Count == 0)
             reasons.Add("the workflow routes here");
-        return reasons.Distinct().ToList();
+        return new(reasons.Distinct().ToList(), sawChecks ? checks : null);
     }
 }

@@ -123,6 +123,9 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
     /// <summary>GitHub #226: the logins the gate's open ask is addressed to by name (the runs list's "Waiting for me").</summary>
     public IReadOnlyList<string> AddressedTo { get; init; } = [];
 
+    /// <summary>CARD-2409: checks captured when the gate opened. Null when the column has no list.</summary>
+    public IReadOnlyList<ReviewCheckReason>? CheckReasons { get; init; }
+
     /// <summary>
     /// The readable gate name: per kind, with the bot-round-limit review named for what it is; a custom node takes its workflow
     /// node's own title (CARD-2214, GitHub #90 item 3) and keeps its id only when the node has none.
@@ -152,6 +155,7 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
             TitleFor(g.Kind, g.NodeId, g.NodeId is { } node ? workflow?.Node(node)?.Title : null), g.AssigneeDisplayName ?? g.AssigneeLogin, g.OpenedAt)
         {
             AssigneeLogin = g.AssigneeLogin,
+            CheckReasons = ReviewCheckReasonJson.Read(g.CheckReasonsJson),
         })
         .FirstOrDefault();
 }
@@ -272,6 +276,9 @@ public sealed record NodeExecutionDto(
     NodeApprovalDto? Approval = null,
     Guid? ReviewerTaskId = null)
 {
+    /// <summary>CARD-2409: checks captured on this execution. A sibling of <see cref="Approval"/>, not a field of it. Null when the output has no list.</summary>
+    public IReadOnlyList<ReviewCheckReason>? CheckReasons { get; init; }
+
     /// <summary>
     /// GitHub #136: the one-line reason for the cache status (<c>miss: cli.version 2.1.327 → 2.1.330; everything else
     /// equal</c>, <c>hit: served from an entry cached …</c>), as worked out when the step ran; null when none was kept.
@@ -599,7 +606,11 @@ public sealed record ReviewGateDto(
     bool ViewerCanDecide,
     string? ViewerCannotDecideReason,
     IReadOnlyList<GatePassDto> Passes,
-    bool DecidedViaByoa = false);
+    bool DecidedViaByoa = false)
+{
+    /// <summary>CARD-2409: checks captured when the gate opened, beside <see cref="Reasons"/>. Null when the column has no list.</summary>
+    public IReadOnlyList<ReviewCheckReason>? CheckReasons { get; init; }
+}
 
 public sealed record GatePassDto(string Login, string Reason, DateTime At);
 
