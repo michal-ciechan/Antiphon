@@ -652,8 +652,8 @@ public class ReviewWorkflowApiTests(ReviewWorkflowApiTests.Factory factory)
         var definition = ReviewWorkflowYaml.LoadDefault();
         var run = await SeedAsync("test/policy-pure", definition);
         var before = await SnapshotAsync(run.Id);
+        // The factory is shared by the class, so earlier tests may have counted calls: assert none are added here.
         var externalCalls = factory.ExternalCalls;
-        externalCalls.ShouldBe(0);
         var draft = WorkflowJson(definition);
         draft["nodes"]!.AsArray().Single(node => node!["id"]!.GetValue<string>() == "intake")!["description"] = null;
 
