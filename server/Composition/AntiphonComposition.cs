@@ -232,6 +232,11 @@ internal static class AntiphonComposition
                 }
             });
         builder.Services.Configure<ReviewExecutorSettings>(builder.Configuration.GetSection(ReviewExecutorSettings.SectionName));
+        // GitHub #94: eval concurrency and the optional per-eval spend ceiling. Unset keys stay at one-at-a-time and no ceiling.
+        builder.Services.AddOptions<ReviewEvalBudgetSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewEvalBudgetSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewEvalBudgetSettings>, ReviewEvalBudgetSettingsValidator>();
         builder.Services.AddOptions<ReviewAgentSettings>()
             .Bind(builder.Configuration.GetSection(ReviewAgentSettings.SectionName))
             .Validate(s => ReviewAgentTransports.IsKnown(s.Transport),

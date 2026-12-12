@@ -825,6 +825,10 @@ public static partial class ReviewEvals
             else if (trimmed.Length > 2 && trimmed.StartsWith('/') && trimmed.EndsWith('/') && TryRegex(trimmed[1..^1]) is null)
                 yield return new($"{c.Name}.{block}.{name}", $"{at} '{trimmed}' is not a regular expression.");
         }
+
+        // GitHub #94: a non-positive or non-finite latency bound would never fail a slow run, so the suite is refused.
+        if (expect.MaxLatencySeconds is { } latency && (latency <= 0 || !double.IsFinite(latency)))
+            yield return new($"{c.Name}.{block}.maxLatencySeconds", $"{at} maxLatencySeconds must be a finite number above zero.");
     }
 
     /// <summary>GitHub #207: a location with neither a file nor lines would match anywhere, and a line window is [first, last].</summary>
@@ -1142,6 +1146,9 @@ public static partial class ReviewEvals
             return new(@case.Name, null, "missing", [], null, 0, 0);
         if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
             return new(@case.Name, run.RunId, "pending", [], null, 0, run.CostUsd) { SavedUsd = run.SavedUsd, PackMode = run.PackMode };
+        // GitHub #94: the suite was already at its spend ceiling, so this case was not claimed and is not scored.
+        if (run.Status == ReviewRunStatus.SkippedBudget)
+            return new(@case.Name, run.RunId, "skipped-budget", [], null, 0, 0m);
 
         var checks = new List<ReviewEvalCheck>();
         if (run.Status == ReviewRunStatus.Failed)
@@ -1283,6 +1290,13 @@ public static partial class ReviewEvals
                     basis == ReviewEvalPostedBasis.Placement ? $"{posted.Count} posted (by placement)" : $"{posted.Count} posted", null, allSoft);
             if (expect.MaxCostUsd is { } maxCost)
                 Add($"cost at most ${maxCost}", run.CostUsd <= maxCost, $"${run.CostUsd:0.####}", null, allSoft);
+            if (expect.MaxLatencySeconds is { } maxLatency)
+            {
+                var recorded = run.LatencySeconds;
+                var within = recorded is { } seconds && double.IsFinite(seconds) && seconds <= maxLatency;
+                Add($"latency at most {Seconds(maxLatency)}", within,
+                    recorded is { } got && double.IsFinite(got) ? Seconds(got) : "latency not recorded", null, allSoft);
+            }
         }
 
         Expect(@case.Expect, allSoft: false);
@@ -1315,8 +1329,15 @@ public static partial class ReviewEvals
             ReviewedHeadSha = reviewed,
             PullRequestHeadSha = prHead,
             HeadMoved = pinnedHead is null || prHead is null ? null : !SameSha(prHead, pinnedHead),
+            LatencySeconds = run.LatencySeconds,
         };
     }
+
+    /// <summary>GitHub #94: integral seconds as <c>30s</c>; a fractional value keeps significant digits.</summary>
+    private static string Seconds(double seconds) =>
+        (seconds == Math.Truncate(seconds)
+            ? seconds.ToString("0", System.Globalization.CultureInfo.InvariantCulture)
+            : seconds.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)) + "s";
 
     /// <summary>GitHub #212: two commit SHAs name the same commit (case-insensitive; an abbreviated one matches as a prefix).</summary>
     internal static bool SameSha(string a, string b)
@@ -1362,6 +1383,7 @@ public static partial class ReviewEvals
             Pricing = SumPricing(cases.Select(c => c.Pricing)),
             CasesChanged = cases.Count(c => c.CaseChanged == true),
             HeadsMoved = cases.Count(c => c.HeadMoved == true),
+            Skipped = cases.Count(c => c.State == "skipped-budget"),
         };
     }
 
