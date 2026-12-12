@@ -87,9 +87,9 @@ public sealed class ReviewViewerIdentityCatalog : IReviewViewerIdentityCatalog, 
             while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
                 ReloadOnce();
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // The host is stopping.
+            // The host is stopping. WaitForNextTickAsync throws only for this token.
         }
     }
 
