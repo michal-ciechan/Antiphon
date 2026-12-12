@@ -691,6 +691,7 @@ public class ReviewSourceConversionTests
         }
     }
 
+    private static ReviewCheck Check(string id) =>
         new(id, $"Check {id}", "correctness", ReviewSeverity.Minor, [], "active", false, ReviewCheckTriggers.None, [], [], "", $"instance:correctness/{id}.md");
 
     private static ServiceProvider Services(ScriptedCodeHost host, DraftModel? model = null, MemoryPinStore? pins = null)
