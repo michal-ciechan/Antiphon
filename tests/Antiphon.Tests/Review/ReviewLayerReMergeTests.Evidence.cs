@@ -53,6 +53,46 @@ public partial class ReviewLayerReMergeTests
     }
 
     [Test]
+    [Arguments("missing", "scored", "current pin", "missing")]
+    [Arguments("skipped-budget", "scored", "current pin", "skipped-budget")]
+    [Arguments("scored", "missing", "candidate", "missing")]
+    [Arguments("scored", "skipped-budget", "candidate", "skipped-budget")]
+    public async Task C2338_Unscored_comparison_case_holds_automatic_merge(string baselineState, string candidateState,
+        string unscoredSide, string unscoredState)
+    {
+        var fixture = new EvidenceFixture();
+        (await fixture.StartAsync()).Evidence.ShouldNotBeNull().HoldsMerge.ShouldBeTrue();
+        fixture.Row.OriginalGate.ShouldBe(ReviewLayerReMerge.AutoApproved);
+
+        var baseline = ReviewEvals.Summarise(fixture.Row.BaselineEvalId!, fixture.Row.Suite, [CaseScore(baselineState)]);
+        var candidate = ReviewEvals.Summarise(fixture.Row.CandidateEvalId!, fixture.Row.Suite, [CaseScore(candidateState)]);
+        var comparison = ReviewLayerCandidateEvals.Result(baseline, candidate, "candidate", "Eval evidence");
+        fixture.Evals.Result = new ReviewLayerEvidenceResult(comparison.Pending, comparison.Decision, comparison.Reasons,
+            comparison.Summary, comparison.Markdown);
+        var mergeAttempts = 0;
+        fixture.Host.BeforeMerge = (_, _) => mergeAttempts++;
+
+        var draft = await fixture.RecoverAsync();
+
+        (fixture.Row.Outcome, draft.Gate, mergeAttempts, fixture.Pins.Count).ShouldBe(
+            (ReviewLayerCandidateEvals.Regressed, ReviewLayerReMerge.HumanGate, 0, 0));
+        fixture.Row.State.ShouldBe(Held);
+        fixture.Pr.State.ShouldBe(CodeHostPullRequestState.Open);
+        fixture.Pr.Merges.ShouldBeEmpty();
+        var reason = $"The case lease was not scored with the {unscoredSide} ({unscoredState}).";
+        draft.Evidence.ShouldNotBeNull().Reasons.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(reason);
+        draft.Delivery.ShouldNotBeNull().ShouldContain(reason);
+        fixture.Pr.ConversationReplies.ShouldHaveSingleItem().ShouldContain(reason);
+
+        static ReviewEvalCaseScore CaseScore(string state) => state switch
+        {
+            "scored" => new("lease", Guid.NewGuid(), state, [new("must find src/Lease.cs", true, "found")], 1, 0, 0),
+            "skipped-budget" => new("lease", Guid.NewGuid(), state, [], null, 0, 0),
+            _ => new("lease", null, state, [], null, 0, 0),
+        };
+    }
+
+    [Test]
     public async Task C2338_Legacy_open_pr_does_not_resume_by_title()
     {
         var fixture = new EvidenceFixture();
