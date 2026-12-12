@@ -226,7 +226,7 @@ internal sealed class InMemoryReviewStore : IReviewStore
                  && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
                  && node.Status is ReviewNodeStatus.Running or ReviewNodeStatus.Waiting
                  && node.Iteration == run.Iterations.Max(current => (int?)current.Iteration)
-                 && run.Status is not (ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+                 && run.Status is not (ReviewRunStatus.Closed or ReviewRunStatus.Merged or ReviewRunStatus.SkippedBudget)
                  && Sessions.Any(session => session.Id == task.AgentSessionId && session.Status == SessionStatus.Running)
              select (node.RunId, node.Iteration, GroupKey: node.ItemKey)).ToList();
         if (bindings.Count > 1)

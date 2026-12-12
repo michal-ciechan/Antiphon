@@ -353,7 +353,8 @@ public sealed partial class ReviewPoller(
             }, ct);
         }
         foreach (var run in current.Values.Where(r => r.Walked
-                     && r.Status is not (ReviewRunStatus.Closed or ReviewRunStatus.Merged or ReviewRunStatus.Queued or ReviewRunStatus.Running)))
+                     && !ReviewRunActivityRule.IsTerminal(r.Status)
+                     && r.Status is not (ReviewRunStatus.Queued or ReviewRunStatus.Running)))
         {
             var due = !open.TryGetValue(run.PrNumber, out var listed) || !string.Equals(listed.HeadSha, run.HeadSha, StringComparison.OrdinalIgnoreCase);
             if (!due)

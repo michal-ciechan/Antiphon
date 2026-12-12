@@ -66,11 +66,12 @@ describe('sectionRuns', () => {
       [
         run('g', { status: 'Running', waitingOn: 'Bot', gate: false, teams: ['@org/platform'] }),
         run('h', { status: 'Merged', waitingOn: null, gate: false, author: 'lee' }),
+        run('s', { status: 'SkippedBudget', waitingOn: null, gate: false, author: 'lee' }),
         run('i', { status: 'AwaitingFixes', waitingOn: 'Author', gate: false, author: 'dana' }),
       ],
       lee,
     )
-    expect(ids(s.rest)).toEqual(['g', 'h', 'i'])
+    expect(ids(s.rest)).toEqual(['g', 'h', 's', 'i'])
     expect(s.me.length + s.teams.length + s.anyone.length).toBe(0)
   })
 

@@ -253,7 +253,8 @@ public static partial class ReviewTraceMapper
         var nodes = run.Nodes.OrderBy(n => n.Iteration).ThenBy(n => n.Sequence).ToList();
         var iterations = run.Iterations.OrderBy(i => i.Iteration).ToList();
 
-        var finished = run.Status is ReviewRunStatus.Merged or ReviewRunStatus.Closed or ReviewRunStatus.Failed;
+        var finished = run.Status is ReviewRunStatus.Merged or ReviewRunStatus.Closed or ReviewRunStatus.Failed
+            or ReviewRunStatus.SkippedBudget;
         var runStart = Utc(run.StartedAt);
         var lastNodeEnd = nodes.Select(n => n.CompletedAt).Where(t => t is not null).Select(t => Utc(t!.Value)).DefaultIfEmpty(runStart).Max();
         var runEnd = finished ? Max(Max(Utc(run.UpdatedAt), lastNodeEnd), runStart) : Max(now, runStart);

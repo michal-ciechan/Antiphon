@@ -43,7 +43,8 @@ public sealed class ReviewWorkflowEditorService(
                 throw new ValidationException("runId", "A next-round workflow names the run it is for.");
             nextRoundRun = await reviewStore.FindRunAsync(reads.ScopeFor(viewer), runId, ReviewRunGraph.Subject, tracked: true, ct)
                 ?? throw reads.RunNotFound(runId);
-            if (nextRoundRun.Status is Domain.Enums.ReviewRunStatus.Closed or Domain.Enums.ReviewRunStatus.Merged)
+            if (nextRoundRun.Status is Domain.Enums.ReviewRunStatus.Closed or Domain.Enums.ReviewRunStatus.Merged
+                or Domain.Enums.ReviewRunStatus.SkippedBudget)
                 throw new ConflictException("The run has finished; it has no next round.", "review_run_finished");
             repositoryKey = nextRoundRun.GitHubRepositoryKey ?? nextRoundRun.Subject.ProviderRepositoryKey;
             if (repositoryKey is not null)

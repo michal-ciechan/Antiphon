@@ -32,7 +32,7 @@ export interface RunSectionsViewer {
   teams: string[]
 }
 
-const FINISHED = new Set(['Merged', 'Closed', 'Failed'])
+const FINISHED = new Set(['Merged', 'Closed', 'SkippedBudget', 'Failed'])
 
 const same = (a: string | null | undefined, b: string | null | undefined) =>
   !!a && !!b && a.replace(/^@/, '').toLowerCase() === b.replace(/^@/, '').toLowerCase()
