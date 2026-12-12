@@ -12,6 +12,10 @@ namespace Antiphon.Server.Application.Review;
 /// <summary>A code-host login for an identity, and the step that produced it (GitHub #97).</summary>
 public sealed record ReviewMappedLogin(string Login, string Source);
 
+public sealed record ReviewLoginIdentity(string Identity, string Source);
+
+public sealed record ReviewLoginLookup(IReadOnlyList<ReviewLoginIdentity> Identities, string Rule, string Resolver);
+
 /// <summary>
 /// A login a person saved for their own identity (GitHub #97). The mapper is a synchronous singleton, so this is a
 /// memory read filled from the table elsewhere.
@@ -20,6 +24,8 @@ public interface IReviewViewerIdentityCatalog
 {
     /// <summary>The login saved for this identity and host, or false when this identity has saved none.</summary>
     bool TryGet(string identity, string host, out string login);
+
+    IReadOnlyList<string> FindByLogin(string login, string host);
 
     /// <summary>Publish a saved login into the memory the mapper reads. A reload that already started must not drop it.</summary>
     void Set(string identity, string host, string login);
@@ -117,6 +123,8 @@ public sealed class ReviewIdentityMapper
         Store(key, answer, now + TimeSpan.FromMinutes(Math.Max(0, settings.CacheMinutes)), now);
         return answer;
     }
+
+    public ReviewLoginLookup Lookup(string login, string? host = null) => new([], "none", "not-queryable");
 
     private void Store((string Identity, string Host) key, ReviewMappedLogin answer, DateTimeOffset until, DateTimeOffset now)
     {

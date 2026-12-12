@@ -276,7 +276,26 @@ public class ReviewIdentityMapperTests
         ReviewIdentityMapper.MaxResolverTimeout.ShouldBeLessThanOrEqualTo(TimeSpan.FromSeconds(5));
     }
 
-    /// <summary>A saved login. The red witness stores this on the mapper and does not read it.</summary>
+    [Test]
+    public void A_saved_login_reverses_to_its_identity()
+    {
+        using var resolver = new Resolver(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
+        var catalog = new ReviewViewerIdentityCatalog(NullLogger<ReviewViewerIdentityCatalog>.Instance);
+        catalog.Set("first.last", "github", "flast-mine");
+        catalog.Set("other.person", "gitlab", "flast-mine");
+        var mapper = new ReviewIdentityMapper(new Monitor(new ReviewSettings()),
+            NullLogger<ReviewIdentityMapper>.Instance, resolver, catalog: catalog);
+
+        var lookup = mapper.Lookup("  FLAST-MINE  ");
+        lookup.Identities.ShouldBe([
+            new ReviewLoginIdentity("first.last", "user"),
+            new ReviewLoginIdentity("FLAST-MINE", "identity")]);
+        lookup.Rule.ShouldBe("none");
+        lookup.Resolver.ShouldBe("not-queryable");
+        resolver.Calls.ShouldBeEmpty();
+    }
+
+    /// <summary>A saved login for testing the forward chain.</summary>
     private sealed class UserCatalog(string login) : IReviewViewerIdentityCatalog
     {
         public bool TryGet(string identity, string host, out string found)
@@ -284,6 +303,8 @@ public class ReviewIdentityMapperTests
             found = login;
             return true;
         }
+
+        public IReadOnlyList<string> FindByLogin(string login, string host) => [];
 
         public void Set(string identity, string host, string saved) { }
         public void Remove(string identity, string host) { }
@@ -307,6 +328,8 @@ public class ReviewIdentityMapperTests
             found = Login;
             return true;
         }
+
+        public IReadOnlyList<string> FindByLogin(string login, string host) => [];
 
         public void Set(string identity, string host, string saved) => Login = saved;
         public void Remove(string identity, string host) => Login = null;
