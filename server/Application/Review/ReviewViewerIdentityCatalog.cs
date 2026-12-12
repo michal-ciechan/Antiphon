@@ -39,6 +39,8 @@ public sealed class ReviewViewerIdentityCatalog : IReviewViewerIdentityCatalog, 
         return snapshot.TryGetValue((identity, host), out login!);
     }
 
+    public IReadOnlyList<string> FindByLogin(string login, string host) => [];
+
     public void Set(string identity, string host, string login)
     {
         lock (_gate)
