@@ -66,8 +66,13 @@ public sealed class ReviewActivationEvalGate(IServiceScopeFactory scopes, IOptio
     internal async Task<bool> OverlayAttemptedAsync(string inputHash, string defaultHash, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var rows = await Store(scope.ServiceProvider).OverlayAttemptsAsync(OverlaySource, inputHash, ct);
-        return rows.Any(row => Read(row)?.Overlay?.DefaultHash == defaultHash);
+        var sp = scope.ServiceProvider;
+        var rows = await Store(sp).OverlayAttemptsAsync(OverlaySource, inputHash, ct);
+        if (rows.Count == 0)
+            return false;
+        var live = (await LiveOverlayAsync(sp, ct))?.Hash ?? sp.GetRequiredService<ReviewWorkflowService>().DefaultHash;
+        return rows.Any(row => Read(row)?.Overlay?.DefaultHash == defaultHash && (row.Action == ReviewSourcePins.Accepted
+            ? row.ConfigSha == live : row.FromSha == live));
     }
 
     internal async Task<bool> OverlayAcceptedAsync(string inputHash, string defaultHash, CancellationToken ct)
@@ -307,8 +312,10 @@ public sealed class ReviewActivationEvalGate(IServiceScopeFactory scopes, IOptio
             var skipped = rows.Count(run => run.Status == ReviewRunStatus.SkippedBudget);
             if (skipped > 0)
                 return new(null, Skipped: skipped, Reason: "The eval skipped cases at the suite spend ceiling.");
-            if (!await Store(sp).CasesFinishedAsync(rows.Select(row => row.RunId).ToArray(), ReviewService.CloseAuditNode, ct))
-                return new(null, Reason: "An eval case failed, was closed, or did not finish.");
+            var baselineRuns = before.OrderBy(row => row.Case, StringComparer.Ordinal).Select(row => row.RunId).ToArray();
+            var candidateRuns = after.OrderBy(row => row.Case, StringComparer.Ordinal).Select(row => row.RunId).ToArray();
+            if (!await Store(sp).CasesFinishedAsync(baselineRuns, candidateRuns, ReviewService.CloseAuditNode, ct))
+                return new(null, Reason: "An eval case failed, was closed, did not finish, or reviewed a different revision.");
             var evals = sp.GetRequiredService<ReviewEvalService>();
             var result = await evals.LayerCandidateAsync(candidate, baseline, "Activation eval", ct);
             if (result.Cases.Any(row => row.BaselineState != "scored" || row.CandidateState != "scored"))

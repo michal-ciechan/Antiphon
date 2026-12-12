@@ -13,5 +13,5 @@ public interface IReviewActivationEvalStore
     Task<ReviewWorkflowRevision?> UnscopedRevisionAsync(string hash, CancellationToken ct);
     void AddHold(ReviewSourcePinEvent hold);
     void AddRevision(ReviewWorkflowRevision revision);
-    Task<bool> CasesFinishedAsync(Guid[] runs, string closeAuditNode, CancellationToken ct);
+    Task<bool> CasesFinishedAsync(Guid[] baseline, Guid[] candidate, string closeAuditNode, CancellationToken ct);
 }

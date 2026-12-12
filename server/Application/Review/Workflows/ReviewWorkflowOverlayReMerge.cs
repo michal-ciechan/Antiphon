@@ -315,7 +315,14 @@ public sealed class ReviewWorkflowOverlayReMerge
                 return OverlayIntake.FromResolved(null, null);
 
             if (rebased && await _ledger.FindPinAsync(overlayHash, fromSha, toSha, ct) is { } existing)
-                return await ReuseAsync(existing, ct);
+            {
+                var prior = await ReuseAsync(existing, ct);
+                if (_activation is { Enabled: true } && prior.Graph is { } previouslyApproved
+                    && await _activation.HoldOverlayAsync(previouslyApproved, $"{baseline.Name}+overlay {overlayHash[..12]} on {baseHash[..12]}",
+                        baseHash, overlayHash, existing.Draft, existing.Actor, automatic: true, ct) is not null)
+                    return OverlayIntake.FromResolved(null, null);
+                return prior;
+            }
 
             var classified = Classify(old, baseline, overlayYaml);
             if (!classified.Rebased)
@@ -458,7 +465,7 @@ public sealed class ReviewWorkflowOverlayReMerge
         {
             var hold = await _activation.HoldOverlayAsync(graph, name, toSha, overlayHash, overlayYaml, MechanicalActor, automatic: true, ct);
             return hold is null ? new OverlayIntake(graph, graph, classified, true, true, name, overlayHash, classified.BaseHash)
-                : OverlayIntake.FromResolved(null, classified);
+                : OverlayIntake.FromResolved(null, classified with { Effective = null, Skipped = [] });
         }
         await _ledger.RememberAsync(graph, name, ct);
         await _ledger.AddPinAsync(Pin(overlayHash, fromSha, toSha, ReviewSourcePins.Accepted, MechanicalActor, MechanicalMethod, 1, graph.Hash(), null, [], null, null, null), ct);
@@ -499,7 +506,7 @@ public sealed class ReviewWorkflowOverlayReMerge
                 var hold = await _activation.HoldOverlayAsync(graph, name, toSha, overlayHash, decision.Draft,
                     ReviewLayerReMerge.Actor, automatic: true, ct);
                 return hold is null ? new OverlayIntake(graph, graph, decision.Applied, true, false, name, overlayHash, classified.BaseHash)
-                    : OverlayIntake.FromResolved(null, classified);
+                    : OverlayIntake.FromResolved(null, classified with { Effective = null, Skipped = [] });
             }
             await _ledger.RememberAsync(graph, name, ct);
             await _ledger.AddPinAsync(Pin(overlayHash, fromSha, toSha, ReviewSourcePins.Accepted, ReviewLayerReMerge.Actor, ReviewLayerReMerge.AgentMethod,

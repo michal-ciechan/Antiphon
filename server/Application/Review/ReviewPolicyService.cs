@@ -273,7 +273,11 @@ public sealed class ReviewPolicyService(
         // Removing a layer only falls back to the layers below it, never below the instance guards.
         await RequireWriteAsync(scope, key, ct);
         if (activation is { Enabled: true } && BundleOf(scope, key) is null)
+        {
+            if (reason is { Length: > 1000 })
+                throw new BadRequestException("The reason is at most 1,000 characters.");
             return await activation.HoldPolicyAsync(scope, key, null, reason?.Trim(), viewer.Login, ct);
+        }
         if (await store.WriteAsync(scope, key, null, viewer.Login, reason?.Trim(), time.GetUtcNow().UtcDateTime, ct) is null)
             throw new NotFoundException("Review policy layer", $"{scope}/{key}");
         return null;

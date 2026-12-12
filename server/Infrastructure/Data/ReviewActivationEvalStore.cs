@@ -35,8 +35,15 @@ public sealed class ReviewActivationEvalStore(AppDbContext db) : IReviewActivati
 
     public void AddRevision(ReviewWorkflowRevision revision) => db.ReviewWorkflowRevisions.Add(revision);
 
-    public async Task<bool> CasesFinishedAsync(Guid[] runs, string closeAuditNode, CancellationToken ct) =>
-        await db.ReviewRuns.CountAsync(run => runs.Contains(run.Id) && run.DryRun && run.Stage == ReviewStage.Done
-            && run.Status != ReviewRunStatus.Failed && run.Status != ReviewRunStatus.SkippedBudget, ct) == runs.Length
-        && !await db.ReviewNodeExecutions.AnyAsync(node => runs.Contains(node.RunId) && node.NodeId == closeAuditNode, ct);
+    public async Task<bool> CasesFinishedAsync(Guid[] baseline, Guid[] candidate, string closeAuditNode, CancellationToken ct)
+    {
+        var runs = baseline.Concat(candidate).ToArray();
+        var finished = await db.ReviewRuns.AsNoTracking().Where(run => runs.Contains(run.Id) && run.DryRun && run.Stage == ReviewStage.Done
+            && run.Status != ReviewRunStatus.Failed && run.Status != ReviewRunStatus.SkippedBudget)
+            .Select(run => new { run.Id, run.Subject.BaseSha, run.Subject.HeadSha }).ToListAsync(ct);
+        var ranges = finished.ToDictionary(run => run.Id, run => (run.BaseSha, run.HeadSha));
+        return ranges.Count == runs.Length
+            && baseline.Zip(candidate).All(pair => ranges[pair.First] == ranges[pair.Second])
+            && !await db.ReviewNodeExecutions.AnyAsync(node => runs.Contains(node.RunId) && node.NodeId == closeAuditNode, ct);
+    }
 }

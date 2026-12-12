@@ -2462,7 +2462,10 @@ public sealed class ReviewService(
             if (activation is { Enabled: true } && workflow is not null && overlay is { Applied: true }
                 && await activation.HoldOverlayAsync(workflow, name, overlay.BaseHash, overlay.OverlayHash, null,
                     ReviewWorkflowOverlayReMerge.MechanicalActor, automatic: true, ct) is not null)
+            {
                 workflow = null;
+                overlay = overlay with { Effective = null, Skipped = [] };
+            }
             _instanceIntake = OverlayIntake.FromResolved(workflow, overlay);
         }
 
