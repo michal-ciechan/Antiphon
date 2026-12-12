@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -310,7 +311,13 @@ public sealed class ReviewWorkflowOverlayReMerge
             if (!classified.Rebased)
                 return await AppliedWithoutGateAsync(classified, ct);
             if (Mechanical(classified, old))
-                return await ActivateMechanicalAsync(classified, overlayHash, fromSha, toSha, path, ct);
+            {
+                var blocked = Guarded(baseline, overlayYaml, classified.Effective);
+                if (blocked.Count == 0)
+                    return await ActivateMechanicalAsync(classified, overlayHash, fromSha, toSha, path, ct);
+                classified = classified with { Conflicts = classified.Conflicts.Concat(blocked).ToList() };
+            }
+
             return await OpenGateAsync(classified, old, baseline, overlayYaml, overlayHash, fromSha, toSha, ct);
         }
         finally
@@ -357,9 +364,14 @@ public sealed class ReviewWorkflowOverlayReMerge
             var draft = request.Draft ?? pending.Draft;
             if (string.IsNullOrWhiteSpace(draft))
                 throw new ValidationException("draft", "The re-merge needs an overlay draft.", "review_overlay_remerge_invalid");
-            var applied = ReviewWorkflowOverlay.Apply(_ledger.CurrentBase, draft);
-            if (applied.Effective is not { } graph || applied.Conflicts.Count > 0 || !ReviewWorkflowValidator.Validate(graph).Valid)
-                throw new ValidationException("draft", applied.Conflicts.Count > 0 ? string.Join("; ", applied.Conflicts) : "The overlay does not validate.", "review_overlay_remerge_invalid");
+            var applied = ReviewWorkflowOverlay.Apply(_ledger.CurrentBase, draft, locked: InstanceLock());
+            var blocked = GuardMessages(applied, _ledger.CurrentBase);
+            if (applied.Effective is not { } graph || applied.Conflicts.Count > 0 || blocked.Count > 0 || !ReviewWorkflowValidator.Validate(graph).Valid)
+                throw new ValidationException("draft",
+                    blocked.Count > 0 ? string.Join("; ", blocked)
+                    : applied.Conflicts.Count > 0 ? string.Join("; ", applied.Conflicts)
+                    : "The overlay does not validate.",
+                    "review_overlay_remerge_invalid");
             var origin = Origin(request.Draft, pending.Draft);
             var name = RevisionName(_ledger.CurrentBase.Name, applied);
             await _ledger.RememberAsync(graph, name, ct);
@@ -479,8 +491,11 @@ public sealed class ReviewWorkflowOverlayReMerge
         var diff = ReviewLayerMergeInputs.DiffLines(
             new Dictionary<string, string> { [ProposalFile] = overlayYaml },
             new Dictionary<string, string> { [ProposalFile] = draft });
-        var applied = ReviewWorkflowOverlay.Apply(baseline, draft);
-        var valid = applied.Effective is { } graph && applied.Conflicts.Count == 0 && ReviewWorkflowValidator.Validate(graph).Valid;
+        var applied = ReviewWorkflowOverlay.Apply(baseline, draft, locked: InstanceLock());
+        var blocked = GuardMessages(applied, baseline);
+        conflicts.AddRange(blocked);
+        var valid = applied.Effective is { } graph && applied.Conflicts.Count == 0 && blocked.Count == 0
+            && ReviewWorkflowValidator.Validate(graph).Valid;
         var within = _layers.MergeMaxDiffLines <= 0 || diff <= _layers.MergeMaxDiffLines;
         var approve = proposal.Conflicts.Count == 0 && !conflicts.Contains(ProposalMustBeOverlay, StringComparer.Ordinal)
             && proposal.Confidence >= _layers.MergeMinConfidence && within && valid;
@@ -596,6 +611,77 @@ public sealed class ReviewWorkflowOverlayReMerge
             return null;
         }
     }
+
+    /// <summary>
+    /// <c>Review:Layers:Guards</c> <c>lockNodes</c>. Instance rules sit at <see cref="ReviewGuardSet.InstanceIndex"/>;
+    /// with no bundle, <see cref="ReviewGuardSet.RepoIndex"/> is the index a repository save uses, so those rules match.
+    /// </summary>
+    private Func<string, ReviewGuardRule?>? InstanceLock()
+    {
+        var guards = ReviewGuardSet.From(_layers, []);
+        if (!guards.Any(ReviewGuardKinds.Workflow))
+            return null;
+        var index = guards.RepoIndex;
+        return node => guards.LockedNode(node, index);
+    }
+
+    /// <summary>The locked re-apply of <paramref name="overlayYaml"/>, plus a gate-field change on the graph that would be stored.</summary>
+    private List<string> Guarded(WorkflowDefinition baseline, string overlayYaml, WorkflowDefinition? wouldStore)
+    {
+        var locked = ReviewWorkflowOverlay.Apply(baseline, overlayYaml, locked: InstanceLock());
+        var reasons = new List<string>();
+        foreach (var refusal in locked.Refused)
+            reasons.Add(LockReason(refusal));
+        if (GateTouch(baseline, wouldStore ?? locked.Effective) is { } gate)
+            reasons.Add(gate);
+        return reasons;
+    }
+
+    private static List<string> GuardMessages(WorkflowOverlayResult applied, WorkflowDefinition baseline)
+    {
+        var reasons = new List<string>();
+        foreach (var refusal in applied.Refused)
+            reasons.Add(LockReason(refusal));
+        if (GateTouch(baseline, applied.Effective) is { } gate)
+            reasons.Add(gate);
+        return reasons;
+    }
+
+    private static string? GateTouch(WorkflowDefinition baseline, WorkflowDefinition? applied)
+    {
+        if (applied is null)
+            return null;
+        foreach (var node in baseline.Nodes)
+        {
+            if (node.Kind != ReviewNodeKind.Gate)
+                continue;
+            var next = applied.Node(node.Id);
+            if (next is null || next.Kind != ReviewNodeKind.Gate || !SameDecisions(node, next)
+                || !string.Equals(node.StringParam("queue"), next.StringParam("queue"), StringComparison.Ordinal)
+                || !string.Equals(node.StringParam("gateKind"), next.StringParam("gateKind"), StringComparison.Ordinal))
+                return $"gate node '{node.Id}' changed and the re-merge stays pending";
+        }
+
+        return null;
+    }
+
+    private static bool SameDecisions(WorkflowNode left, WorkflowNode right)
+    {
+        var a = left.Decisions;
+        var b = right.Decisions;
+        if (a.Count != b.Count)
+            return false;
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (!string.Equals(a[i], b[i], StringComparison.Ordinal))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static string LockReason(WorkflowGuardRefusal refusal) =>
+        $"node '{refusal.Node}' is locked by {refusal.Rule.Layer} ({refusal.Rule.Describe()})";
 
     private static bool Mechanical(WorkflowOverlayResult classified, WorkflowDefinition? old) =>
         old is not null && classified.Effective is { } graph && classified.Applied && !classified.Conflicts.Any(IsBothSides)

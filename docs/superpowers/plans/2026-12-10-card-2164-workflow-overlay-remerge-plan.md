@@ -205,6 +205,8 @@ Intake, `C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_
 - V-14 | `C2164_ReviewService_trailing_parameters_and_getting_started_sentences` | the two new parameters are last, optional, and default null, and `completions` still precedes them and has a default.
 - V-15 | intake method, after accept | exactly one outbox row of type `review.source.pin_moved` and partition `review:source:workflow-overlay`. The 422 path adds none.
 - V-16 | signature method | the replacement sentences are present, the UI-save bullet remains, and `only checks/ is read` is absent.
+- V-17 | `C2164_ReMerge_gate_records_method_confidence_and_approver` | a 0.95 `workflow-overlay.yaml` proposal that sets `human-approve.decisions` stays `Pending` and the note names that node. A clean mechanical merge that does the same stays `Pending`. Accept of that draft is 422 `review_overlay_remerge_invalid` and the row stays `Pending`.
+- V-18 | same method | the same proposal with `lockNodes` `human-approve` stays `Pending` and the note says the node is locked. Accept of a draft that overrides locked `publish` is 422 and stays `Pending`. A mechanical `publish.run` set under that lock stays `Pending` and the note says locked.
 
 ### Guards the regression
 
@@ -220,6 +222,8 @@ Intake, `C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_
 - R-10 | `Pending` publishes no `review.source.pin_moved`. One `Accepted` publishes one. V-10, V-15.
 - R-11 | The two constructor parameters stay optional and trailing. V-12, V-14.
 - R-12 | The not-built list no longer says the instance file has no re-merge gate. V-16.
+- R-13 | A change to a gate node's kind, decisions, queue, or gateKind does not auto-approve, does not activate a clean mechanical merge, and is 422 on accept. V-17.
+- R-14 | An instance `lockNodes` hit does not auto-approve, does not activate a clean mechanical merge, and is 422 on accept. V-18.
 
 ### Guard inventory
 
@@ -253,8 +257,10 @@ Intake, `C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_
 | G-26 | D-7. An edited draft sets `DraftOrigin` to `edited`. | PC-26 |
 | G-27 | D-7. No open row is 409. | PC-27 |
 | G-28 | D-6. A valid accept is `Accepted`, so the existing capture enqueues one outbox row. | PC-28 |
+| G-29 | A change to a `kind: gate` node's kind, decisions, queue, or gateKind stays `Pending`, including a clean mechanical merge and a person accept. | PC-29 |
+| G-30 | An instance `lockNodes` hit stays `Pending`, and accept of that draft is 422 `review_overlay_remerge_invalid`. | PC-30 |
 
-28 guards, 28 controls, none missing, no control mapped to two guards.
+30 guards, 30 controls, none missing, no control mapped to two guards.
 
 ### Positive controls
 
@@ -295,8 +301,14 @@ Baseline and restored: exit 0, executed 1, passed 1, failed 0, skipped 0. Mutant
 | PC-26 | v1 | same | An edited body is stored as `proposed`. | `DraftOrigin` is not `edited`. |
 | PC-27 | v1 | same | Accept with no row returns 200. | The 409 `review_overlay_remerge_not_open` assertion fails. |
 | PC-28 | v1 | same | A valid accept leaves `Action` as `Pending`. | The `Accepted` assertion fails. The e2e outbox count is the same defect's recipient check, not a second control. |
+| PC-29 | v1 | `C2164_ReMerge_gate_records_method_confidence_and_approver` | `Decide` treats a gate-node decisions change as approvable. | The 0.95 `human-approve.decisions` row is `Accepted`. |
+| PC-29 | v2 | same | The mechanical branch skips the gate comparison. The 0.95 arrangement still passes. | The mechanical gate intake is `Accepted`. |
+| PC-29 | v3 | same | `AcceptAsync` does not compare gate nodes. The intake arrangements still pass. | Accept of the gate draft does not throw 422, or the row is no longer `Pending`. |
+| PC-30 | v1 | same | `Decide` calls `Apply` with a null lock callback. The gate comparison still keeps the row `Pending`. | The `lockNodes` note does not say the node is locked. |
+| PC-30 | v2 | same | `AcceptAsync` calls `Apply` with a null lock callback. The lock note assertion still passes. | Accept of the locked `publish` draft does not throw 422. |
+| PC-30 | v3 | same | The mechanical branch calls `Apply` with a null lock callback. The gate mechanical arrangement still passes. | The mechanical `publish` lock intake is `Accepted`. |
 
-31 variants. guards=28, mapped=28, missing=0, duplicate PC maps=0.
+37 variants. guards=30, mapped=30, missing=0, duplicate PC maps=0.
 
 ### Out of scope
 
@@ -316,11 +328,11 @@ Ordinary Code floor is the table sum, 20 minutes. Derived total for both rows is
 
 R10 process starts. All three unit methods start zero child processes. Setup is in-memory graphs, an in-memory ledger, reflection, and one doc file read. The intake method starts zero git, dotnet, or shell processes. The factory's Postgres clone is the existing per-class template, once, not per assertion. No sleep and no poll. The overlap arrangement is `Task.WhenAll` on the recording semaphore. Pass and fail do not depend on host speed.
 
-PC floor: 31 variants × 3 phases × 12 minutes = 1116 minutes. Twelve minutes is the same provisional build-dominated method run. The variants edit overlapping sites in one new type and in `ReviewService`, so they run one at a time. The saving against a class-wide or assembly phase is the unrun methods (the assembly is about 25.5 minutes of tests). The build remains. That saving is not zero.
+PC floor: 37 variants × 3 phases × 12 minutes = 1332 minutes. Twelve minutes is the same provisional build-dominated method run. The variants edit overlapping sites in one new type and in `ReviewService`, so they run one at a time. The saving against a class-wide or assembly phase is the unrun methods (the assembly is about 25.5 minutes of tests). The build remains. That saving is not zero.
 
 Slot-queue time is unknown. It is not counted as zero. Build and slot wait stay off the test-body clock. Recording is the checkpoint TRX, the `CHECKPOINT` line, and the `BUILD SLOT` line.
 
-Code floor 20 minutes. PC floor 1116. Total 1136 minutes before authoring and before slot queue time. All 31 variants run at Mutation.
+Code floor 20 minutes. PC floor 1332. Total 1352 minutes before authoring and before slot queue time. All 37 variants run at Mutation. They stay pending for this Code round.
 
 Red witnesses are unlisted. A checkpoint `Expect` cannot record an expected failure. Reason: `CARD-2164 red witness before the production edit`. Native `bin/` and `obj/`. No `-o`, `--output`, or `OutputPath`. Two leases each: one `scripts/antiphon build-slot` around `dotnet build -p:UseAppHost=false`, then one around `dotnet run --no-build -p:UseAppHost=false`. `TEMP=/tmp` and `ANTIPHON_LINUX_COMPILER_POLICY=0`. Exit 4 means that witness did not run. Do not retry it unleased or with `--no-slot`. Each witness is provisional 12 minutes, 24 together, outside the 20.
 
@@ -336,7 +348,7 @@ Head mode. The checkpoint tool takes its own slot. Do not wrap it in `build-slot
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2164-s1/` | overlay-remerge-unit | `/*/*/ReviewWorkflowOverlayReMergeTests/(C2164_Override_both_sides_is_a_conflict*)\|(C2164_ReMerge_gate_records_method_confidence_and_approver*)\|(C2164_ReviewService_trailing_parameters_and_getting_started_sentences*)` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, V-13, V-14, V-16, R-1, R-2, R-3, R-4, R-5, R-6, R-8, R-9, R-11, R-12 | all listed, 0 failed | 3 | 12 | true |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2164-s1/` | overlay-remerge-unit | `/*/*/ReviewWorkflowOverlayReMergeTests/(C2164_Override_both_sides_is_a_conflict*)\|(C2164_ReMerge_gate_records_method_confidence_and_approver*)\|(C2164_ReviewService_trailing_parameters_and_getting_started_sentences*)` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, V-13, V-14, V-16, V-17, V-18, R-1, R-2, R-3, R-4, R-5, R-6, R-8, R-9, R-11, R-12, R-13, R-14 | all listed, 0 failed | 3 | 12 | true |
 | CP-2 | S1 | `CP-1` | overlay-remerge-intake | `/*/*/ReviewEndToEndApiTests/C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_accepted` | V-9, V-10, V-11, V-12, V-13, V-15, R-7, R-10 | all listed, 0 failed | 1 | 8 | true |
 
 ## Mutation pack
