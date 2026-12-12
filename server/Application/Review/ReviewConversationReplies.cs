@@ -238,6 +238,10 @@ public static class ReviewConversationReplies
             return;
         foreach (var statement in Statements(body))
         {
+            // GitHub #228: a PR comment command (`/antiphon wontfix F1 <reason>`) names a finding but is not a reply to it: the poller
+            // acts on it. A statement that starts with a slash is a command by convention, whatever the configured prefix.
+            if (IsCommand(statement))
+                continue;
             var binding = Bind(statement, own);
             if (binding is null)
                 continue;
@@ -245,6 +249,10 @@ public static class ReviewConversationReplies
             (binding.Ambiguous ? ambiguous : direct).Add(source);
         }
     }
+
+    /// <summary>GitHub #228: true for a statement that is a command, not a reply.</summary>
+    public static bool IsCommand(string body) =>
+        body.TrimStart().StartsWith('/') || ReviewCommand.Parse(body, ReviewPollingSettings.DefaultCommandPrefix) is not null;
 
     private static bool Trusted(string author, string association, string? pullRequestAuthor, bool pullRequestKnown) =>
         pullRequestKnown && !string.IsNullOrEmpty(pullRequestAuthor) && string.Equals(author, pullRequestAuthor, StringComparison.OrdinalIgnoreCase)

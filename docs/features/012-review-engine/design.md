@@ -1021,7 +1021,7 @@ human response (PR comment / thread reply / review submission / Antiphon gate or
 | Intent | Action |
 |---|---|
 | Dismiss / by design / won't fix | Resolve the thread, store the reason and scope, emit a learn signal. On a blocker this is a clear ("not a blocker" or accepted risk) and follows the trust gate (11.6). At path, repo or team scope the confirmation step comes first (11.7) |
-| Dispute | Adjudicator (completion): concede (resolve + learn signal), hold (reply with reasoning), or escalate to a gate. Bypass categories can't be conceded by the adjudicator alone |
+| Dispute | Adjudicator (completion): concede (resolve + learn signal), hold (reply with reasoning), or escalate to a gate. Bypass categories can't be conceded by the adjudicator alone. Built in GitHub #228 as a decision call right after the thread sync that records the dispute (`Review:Policy:Disputes`, getting-started section 7.7); a blocker is escalated rather than conceded, and the PR author's own accepted-risk reply follows `AuthorAcceptsRisk` |
 | Claims fixed | Recheck that one finding now |
 | Will fix | Mark it pending; the next push checks it |
 | Question about a finding | Answer in the thread from the pack context (completion) |

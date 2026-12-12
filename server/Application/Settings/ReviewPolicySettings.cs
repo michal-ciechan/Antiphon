@@ -306,6 +306,13 @@ public sealed class ReviewPolicySettings
     public ReviewReplyIntentSettings ReplyIntent { get; set; } = new();
 
     /// <summary>
+    /// GitHub #228: how a disputed finding is settled (<c>Review:Policy:Disputes</c>): the dispute adjudicator, and what the PR
+    /// author's own accepted-risk or by-design reply does on a non-blocker. Settable per repo
+    /// (<c>Review:Policy:Repos:&lt;repo&gt;:Disputes</c>) and in policy layers.
+    /// </summary>
+    public ReviewDisputeSettings Disputes { get; set; } = new();
+
+    /// <summary>
     /// GitHub #114: run cost, tokens, models and duration on the PR, from the usage stored on the node executions (no model
     /// call). <c>off</c> (the default) posts every body exactly as before and renders the usage slots empty; <c>summary</c>
     /// renders the <c>cost.*</c>, <c>tokens.*</c>, <c>calls</c> and <c>models</c> slots in a Publish summary template;
@@ -424,6 +431,7 @@ public sealed class ReviewPolicySettings
         policy.Rounds = entry.Rounds ?? Rounds;
         policy.Deck = entry.Deck ?? Deck;
         policy.FixVerify = (FixVerify ?? new()).With(entry.FixVerify);
+        policy.Disputes = (Disputes ?? new()).With(entry.Disputes);
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -573,6 +581,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #66: this repo's fix-check reply settings; each member set replaces the instance member.</summary>
     public ReviewRepoFixVerifySettings? FixVerify { get; set; }
+
+    /// <summary>GitHub #228: this repo's dispute settings; each member set replaces the instance member.</summary>
+    public ReviewRepoDisputeSettings? Disputes { get; set; }
 }
 
 /// <summary>GitHub #200: <c>Review:Policy:Rounds</c> (and <c>rounds</c> in a policy layer).</summary>
@@ -903,6 +914,81 @@ public sealed class ReviewRepoFixVerifySettings
     public bool? ReplyOnUnverified { get; set; }
 
     public double? ReplyMinConfidence { get; set; }
+}
+
+/// <summary>
+/// GitHub #228: <c>Review:Policy:Disputes</c>. A finding a person disputes (a reply read as false positive or by design, or a
+/// Dispute response) is settled right after the thread sync that recorded it: the adjudicator (<see cref="Chain"/>) reads the
+/// finding, its thread and the dispute, then concedes (the finding is dismissed with FalsePositive, ByDesign or AcceptedRisk, its
+/// thread resolved, a learn signal recorded), holds (the finding is open again, with a reply that says why) or escalates to the
+/// run's <c>DisputedFindings</c> gate, where a person decides. An answer below <see cref="Threshold"/>, no answer, a blocker it
+/// would concede (a person clears a blocker, design 11.6) and a dispute after <see cref="MaxHolds"/> holds all escalate.
+/// </summary>
+public sealed class ReviewDisputeSettings
+{
+    /// <summary><c>accept</c>: the author's accepted-risk or by-design reply settles a non-blocker like a resolved thread.</summary>
+    public const string Accept = "accept";
+
+    /// <summary><c>adjudicate</c> (the default): the adjudicator settles it like any other dispute.</summary>
+    public const string Adjudicate = "adjudicate";
+
+    /// <summary><c>hold</c>: the finding stays disputed and blocking until a person settles it; the adjudicator does not run on it.</summary>
+    public const string Hold = "hold";
+
+    /// <summary>On by default: without it a disputed finding stays open and blocking until a person settles it (the GitHub #228 bug).</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// What the PR author's own reply read as by design or accepted risk does on a non-blocker: <see cref="Accept"/>,
+    /// <see cref="Adjudicate"/> (the default) or <see cref="Hold"/>. A blocker always goes to the adjudicator, which escalates rather
+    /// than concedes it: a blocker keeps the NotABlocker rule.
+    /// </summary>
+    public string AuthorAcceptsRisk { get; set; } = Adjudicate;
+
+    /// <summary>The decision chain the adjudicator asks.</summary>
+    public string Chain { get; set; } = "decisions-default";
+
+    /// <summary>The confidence a concede or hold needs (0 to 1); a lower one escalates to the gate.</summary>
+    public double Threshold { get; set; } = 0.8;
+
+    /// <summary>The holds a finding may get; a dispute after that many escalates without a model call.</summary>
+    public int MaxHolds { get; set; } = 1;
+
+    /// <summary>The <see cref="AuthorAcceptsRisk"/> mode, read case-insensitively; an unknown value reads as <see cref="Adjudicate"/>.</summary>
+    public string AuthorMode() => AuthorAcceptsRisk?.Trim().ToLowerInvariant() switch
+    {
+        Accept => Accept,
+        Hold => Hold,
+        _ => Adjudicate,
+    };
+
+    /// <summary>A copy with the members a <c>Review:Policy:Repos</c> entry sets.</summary>
+    public ReviewDisputeSettings With(ReviewRepoDisputeSettings? repo)
+    {
+        if (repo is null)
+            return this;
+        var copy = (ReviewDisputeSettings)MemberwiseClone();
+        copy.Enabled = repo.Enabled ?? Enabled;
+        copy.AuthorAcceptsRisk = repo.AuthorAcceptsRisk ?? AuthorAcceptsRisk;
+        copy.Chain = repo.Chain ?? Chain;
+        copy.Threshold = repo.Threshold ?? Threshold;
+        copy.MaxHolds = repo.MaxHolds ?? MaxHolds;
+        return copy;
+    }
+}
+
+/// <summary>GitHub #228: a <c>Review:Policy:Repos:&lt;repo&gt;:Disputes</c> entry; a member left unset keeps the instance value.</summary>
+public sealed class ReviewRepoDisputeSettings
+{
+    public bool? Enabled { get; set; }
+
+    public string? AuthorAcceptsRisk { get; set; }
+
+    public string? Chain { get; set; }
+
+    public double? Threshold { get; set; }
+
+    public int? MaxHolds { get; set; }
 }
 
 /// <summary>

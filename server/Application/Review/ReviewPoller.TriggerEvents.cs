@@ -66,7 +66,7 @@ public sealed partial class ReviewPoller
             hint = hint with { AuthorLogin = tracked.AuthorLogin };
         var comment = ReviewWebhookEvents.Comment(evt, number);
         var command = comment is null ? null : ReviewCommand.Parse(comment.Body, options.Value.Prefix);
-        if (command is { IsPolicyCommand: false } && !TrustedAssociations.Contains(comment!.AuthorAssociation))
+        if (command is { IsPolicyCommand: false, IsFindingCommand: false } && !TrustedAssociations.Contains(comment!.AuthorAssociation))
             return;
 
         var rules = await RulesAsync(repo, route.RepositoryId, hint.AuthorLogin, ct);

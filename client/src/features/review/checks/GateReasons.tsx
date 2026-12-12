@@ -14,6 +14,20 @@ export function gateReasonsOf(reasons: readonly string[] | undefined, details?: 
 
 /** One reason: a check reason links the check id (hover card) and shows its title after it; any other reason is its text. */
 export function GateReason({ reason, runId }: { reason: GateReasonDto; runId?: string | null }) {
+  // GitHub #228: an escalated dispute reads as its text (key, severity, check, who disputed it and why), then the finding's title.
+  if (reason.kind === 'disputed-finding') {
+    return (
+      <span data-testid={`disputed-finding-${reason.findingKey ?? ''}`}>
+        {reason.text}
+        {reason.title && (
+          <Text component="span" inherit c="dimmed">
+            {' · '}
+            {reason.title}
+          </Text>
+        )}
+      </span>
+    )
+  }
   const parts = splitCheckReason(reason.text)
   const checkId = reason.checkId ?? parts.find((p): p is { checkId: string } => 'checkId' in p)?.checkId ?? null
   if (!checkId) return <span>{reason.text}</span>

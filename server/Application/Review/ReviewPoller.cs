@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -415,7 +416,8 @@ public sealed partial class ReviewPoller(
             if (comment.CreatedAt < floor || memory.Seen.Contains(comment.Id) || ReviewCommand.Parse(comment.Body, settings.Prefix) is not { } command)
                 continue;
             var marker = ReviewCommand.Marker(comment.Id);
-            if (!command.IsPolicyCommand && !TrustedAssociations.Contains(comment.AuthorAssociation))
+            // Policy and finding commands are also the PR author's (checked when handled); the rest need a trusted association.
+            if (!command.IsPolicyCommand && !command.IsFindingCommand && !TrustedAssociations.Contains(comment.AuthorAssociation))
             {
                 logger.LogInformation("Ignored {Verb} on {Repo}#{Pr} from {Login} ({Association}).", command.Verb, name, comment.PrNumber,
                     comment.AuthorLogin, comment.AuthorAssociation);
@@ -456,7 +458,7 @@ public sealed partial class ReviewPoller(
         bool enrolled = true, CodeHostPullRequest? fresh = null)
     {
         var subject = open.GetValueOrDefault(comment.PrNumber);
-        if (command.IsPolicyCommand && !TrustedAssociations.Contains(comment.AuthorAssociation)
+        if ((command.IsPolicyCommand || command.IsFindingCommand) && !TrustedAssociations.Contains(comment.AuthorAssociation)
             && !string.Equals(subject?.AuthorLogin, comment.AuthorLogin, StringComparison.OrdinalIgnoreCase))
             return false;
         var headSha = subject?.HeadSha;
@@ -590,6 +592,8 @@ public sealed partial class ReviewPoller(
             ReviewRunStatus.Closed => ReviewTrackedState.None,
             _ => ReviewTrackedState.Open,
         };
+        if (command.IsFindingCommand)
+            return (await ActOnFindingCommandAsync(store, latest?.Id, pr, comment, command, ct), null);
         if (command.IsPolicyCommand)
             return decisions is null ? ("PR trigger overrides are unavailable.", null)
                 : await ChangePrPolicyAsync(store, decisions, binding, repo, repositoryKey, pr, tracked, latest?.Id,
@@ -625,6 +629,29 @@ public sealed partial class ReviewPoller(
         catch (HttpException ex) when (ex.StatusCode is 404 or 409 or 422)
         {
             return ($"Not queued: {ex.Message}", null);
+        }
+    }
+
+    /// <summary>
+    /// GitHub #228: <c>accept F1 &lt;reason&gt;</c> or <c>wontfix F1 &lt;reason&gt;</c> on the PR's latest run, through the finding response
+    /// (<see cref="ReviewService.RespondFromCommandAsync"/>), as the commenter. Returns the reply: what was done, or why not.
+    /// </summary>
+    private async Task<string> ActOnFindingCommandAsync(IReviewPollingStore store, Guid? runId, CodeHostOpenPullRequest pr,
+        CodeHostConversationComment comment, ReviewCommand command, CancellationToken ct)
+    {
+        var usage = $"`{options.Value.Prefix} {command.Verb} F<n> <reason>`";
+        if (command.FindingKey is null || command.Steer is null)
+            return $"Not applied: {usage} needs the finding's key and a reason.";
+        if (runId is not { } id)
+            return $"Not applied: no Antiphon review of this PR has a finding {command.FindingKey}.";
+        try
+        {
+            return await WithClaimedServiceAsync(store, comment.AuthorLogin, s => s.RespondFromCommandAsync(id, command.FindingKey, command.Verb, command.Steer,
+                pr.AuthorLogin, TrustedAssociations.Contains(comment.AuthorAssociation), null, ct), ct);
+        }
+        catch (HttpException ex) when (ex.StatusCode is 400 or 403 or 404 or 409 or 422)
+        {
+            return $"Not applied: {ex.Message}";
         }
     }
 
@@ -924,9 +951,11 @@ public sealed class ReviewPollingState
 
 /// <summary>
 /// A PR comment command: <c>&lt;prefix&gt; review [steer]</c> or <c>&lt;prefix&gt; recheck</c>, at the start of
-/// the comment (a quoted command does not count). The steer is the rest of the comment.
+/// the comment (a quoted command does not count). The steer is the rest of the comment. GitHub #228: <c>&lt;prefix&gt; accept F1
+/// &lt;reason&gt;</c> and <c>&lt;prefix&gt; wontfix F1 &lt;reason&gt;</c> answer a finding: <see cref="FindingKey"/> is the key and
+/// <see cref="Steer"/> the reason (either is null when missing, and the command is refused with its usage).
 /// </summary>
-public sealed record ReviewCommand(string Verb, string? Steer)
+public sealed partial record ReviewCommand(string Verb, string? Steer)
 {
     public const string Review = "review";
     public const string Recheck = "recheck";
@@ -934,8 +963,16 @@ public sealed record ReviewCommand(string Verb, string? Steer)
     public const string Unskip = "unskip";
     public const string Pause = "pause";
     public const string Resume = "resume";
+    public const string Accept = "accept";
+    public const string WontFix = "wontfix";
 
     public bool IsPolicyCommand => Verb is Skip or Unskip or Pause or Resume;
+
+    /// <summary>GitHub #228: a command that answers one finding (<see cref="Accept"/>, <see cref="WontFix"/>).</summary>
+    public bool IsFindingCommand => Verb is Accept or WontFix;
+
+    /// <summary>GitHub #228: the finding a finding command names (<c>F1</c>), or null when the comment names none.</summary>
+    public string? FindingKey { get; init; }
 
     private const string AnswerPrefix = "<!-- antiphon:comment:";
 
@@ -960,8 +997,24 @@ public sealed record ReviewCommand(string Verb, string? Steer)
             Review or Skip => new ReviewCommand(verb, steer.Length == 0 ? null : steer),
             Unskip or Pause or Resume => new ReviewCommand(verb, null),
             Recheck => new ReviewCommand(Recheck, null),
+            Accept or WontFix => FindingCommand(verb, steer),
             _ => null,
         };
+    }
+
+    [GeneratedRegex(@"^[Ff][0-9]+$")]
+    private static partial Regex FindingKeyPattern();
+
+    private static ReviewCommand FindingCommand(string verb, string rest)
+    {
+        var end = 0;
+        while (end < rest.Length && !char.IsWhiteSpace(rest[end]))
+            end++;
+        var first = rest[..end];
+        if (!FindingKeyPattern().IsMatch(first))
+            return new ReviewCommand(verb, rest.Length == 0 ? null : rest);
+        var reason = rest[end..].Trim();
+        return new ReviewCommand(verb, reason.Length == 0 ? null : reason) { FindingKey = first.ToUpperInvariant() };
     }
 
     /// <summary><c>comment:&lt;id&gt;</c>: the trigger, or the wait summary token, that records the command.</summary>

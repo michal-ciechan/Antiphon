@@ -151,6 +151,33 @@ public class ReviewFixVerifierTests
     }
 
     [Test]
+    public async Task C228_a_disputed_finding_still_present_gets_a_note_not_a_still_present_reply()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var model = new ProviderDecisions().Answer("cheap", "fix_f5", "not-fixed", 0.91);
+        var f5 = Finding("F5", "src/Lease.cs", "try { await _db.SaveChangesAsync(ct); await _flush; }", 12, "c5");
+        f5.Status = ReviewFindingStatus.Disputed;
+        var events = new List<ReviewFindingEvent>();
+        var files = new Dictionary<string, string?>
+        {
+            ["src/Lease.cs"] = string.Join('\n', Enumerable.Range(1, 10).Select(i => $"// {i}"))
+                + "\n    {\n        try { await _db.SaveChangesAsync(ct); await _flush; }\n        finally { _lock.Release(); }\n",
+        };
+
+        var result = await Verifier(model).VerifyAsync(host, Target, Scope(), [f5], p => Task.FromResult(files[p]),
+            (_, e) => events.Add(e), null, CancellationToken.None);
+
+        result.Report.Verdicts.Single(v => v.Key == "F5").Verdict.ShouldBe("not-fixed");
+        f5.Status.ShouldBe(ReviewFindingStatus.Disputed, "the dispute settles it, not the fix check");
+        var note = events.ShouldHaveSingleItem();
+        note.SyncState.ShouldBe(ReviewSyncState.NotApplicable, "no 'still present' reply on a disputed finding's thread");
+        note.Text!.ShouldContain("the finding is disputed, so the dispute settles it");
+        note.Text.ShouldNotContain("after the author's change");
+    }
+
+    [Test]
     [Arguments("ok", ReviewFindingStatus.Fixed)]
     [Arguments("not-enabled", ReviewFindingStatus.Open)]
     public async Task Extension_verdict_is_audited_and_refusals_fall_back_to_the_model(string status, ReviewFindingStatus expected)

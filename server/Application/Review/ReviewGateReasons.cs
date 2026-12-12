@@ -11,14 +11,23 @@ namespace Antiphon.Server.Application.Review;
 /// link the id and show the title without parsing the text back.
 /// </summary>
 /// <param name="Kind"><see cref="ReviewGateReasons.CheckRequiresHuman"/>, <see cref="ReviewGateReasons.CheckUnverified"/> or <see cref="ReviewGateReasons.Text"/>.</param>
+/// <param name="Kind">
+/// <see cref="ReviewGateReasons.CheckRequiresHuman"/>, <see cref="ReviewGateReasons.CheckUnverified"/>, <see cref="ReviewGateReasons.Text"/>
+/// or (GitHub #228) <see cref="ReviewGateReasons.DisputedFinding"/>.
+/// </param>
 /// <param name="Text">The reason as it has always read (for example <c>check SOME_CHECK requires a human</c>).</param>
-public sealed record ReviewGateReason(string Kind, string Text, string? CheckId = null, string? Title = null, string? Severity = null);
+/// <param name="FindingKey">GitHub #228: the disputed finding a <see cref="ReviewGateReasons.DisputedFinding"/> reason is about (<c>F1</c>).</param>
+public sealed record ReviewGateReason(string Kind, string Text, string? CheckId = null, string? Title = null, string? Severity = null,
+    string? FindingKey = null);
 
 public static partial class ReviewGateReasons
 {
     public const string CheckRequiresHuman = "check-requires-human";
     public const string CheckUnverified = "check-unverified";
     public const string Text = "text";
+
+    /// <summary>GitHub #228: a finding whose dispute the adjudicator escalated to the run's DisputedFindings gate.</summary>
+    public const string DisputedFinding = "disputed-finding";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 

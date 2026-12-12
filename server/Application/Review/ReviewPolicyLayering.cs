@@ -784,6 +784,7 @@ public static class ReviewPolicyLayering
         ("authorMayDecideRepos", Loosen.ListAdd),
         ("noHuman", Loosen.AnyChange),
         ("fixVerify.trustAuthorFixed", Loosen.TurnOn),
+        ("disputes.authorAcceptsRisk", Loosen.AnyChange),
     ];
 
     /// <summary>The gates <paramref name="after"/> lowers against <paramref name="before"/>, described.</summary>

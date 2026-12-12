@@ -1,0 +1,461 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>One dispute settled by <see cref="ReviewDisputes.SettleAsync"/>: the finding, what happened (<c>conceded</c>, <c>held</c>,
+/// <c>escalated</c>) and why.</summary>
+public sealed record ReviewDisputeOutcome(string Key, string Outcome, string Detail);
+
+/// <summary>
+/// GitHub #228: settles disputed findings (design section 6, "Dispute: adjudicator: concede, hold, or escalate to a gate"). A finding
+/// is disputed when a person's reply reads as false positive or by design (thread sync, #64/#190) or a person responds Dispute; it
+/// stays open and blocking until settled. Right after the thread sync that recorded it, <see cref="SettleAsync"/> asks the
+/// adjudicator (one batched decision call through <see cref="ReviewDisputeSettings.Chain"/>) to concede, hold or escalate each one:
+/// <list type="bullet">
+/// <item>concede: the finding is dismissed (FalsePositive, ByDesign or AcceptedRisk) by a bot event that finding sync replies on and
+/// resolves the thread with, and a <see cref="SignalKind"/> learn signal records the concession;</item>
+/// <item>hold: the finding is open again, with a reply that says why and how a person may still accept it;</item>
+/// <item>escalate: the finding stays disputed and is listed on the run's <c>DisputedFindings</c> gate, where a person upholds the
+/// dispute, keeps the finding, or closes the item (<c>ReviewService.DecideAsync</c>).</item>
+/// </list>
+/// An answer below <see cref="ReviewDisputeSettings.Threshold"/>, no answer, a blocker or a bypass-category finding the adjudicator
+/// would concede (a person clears a blocker, design 11.6; bypass categories are never conceded alone, design section 6) and a dispute
+/// after <see cref="ReviewDisputeSettings.MaxHolds"/> holds all escalate. Every settlement
+/// event carries a hidden <see cref="Marker"/>, so a dispute is settled once; a later dispute on the same finding is a new one.
+/// </summary>
+public static partial class ReviewDisputes
+{
+    /// <summary>The learn signal kind of a conceded dispute; it supersedes the reply's own <c>reply-intent</c> signal.</summary>
+    public const string SignalKind = "dispute-conceded";
+
+    /// <summary>The learn signal classifier of the adjudicator's concession.</summary>
+    public const string Classifier = "adjudicator";
+
+    public const string Conceded = "conceded";
+    public const string Held = "held";
+    public const string Escalated = "escalated";
+
+    /// <summary>The PR author's accepted-risk reply settled it (<c>AuthorAcceptsRisk: accept</c>).</summary>
+    public const string AuthorAccepted = "author-accepted";
+
+    /// <summary>The PR author's accepted-risk reply is held for a person (<c>AuthorAcceptsRisk: hold</c>).</summary>
+    public const string AuthorHeld = "author-held";
+
+    /// <summary>A person upheld the dispute on the gate.</summary>
+    public const string Upheld = "upheld";
+
+    /// <summary>A person kept the finding on the gate.</summary>
+    public const string Kept = "kept";
+
+    /// <summary>A person closed the gate item with no change.</summary>
+    public const string Closed = "closed";
+
+    private const string MarkerPrefix = "<!-- antiphon:dispute:";
+
+    /// <summary>The hidden tag a settlement event carries (an HTML comment: invisible on the code host).</summary>
+    public static string Marker(string outcome) => $"{MarkerPrefix}{outcome} -->";
+
+    private const int FindingsPerCall = 8;
+    private const int BodyChars = 1500;
+    private const int ThreadChars = 3000;
+
+    public static readonly IReadOnlyList<DecisionOption> Verdicts =
+    [
+        new("concede", "The reply is right: the finding is wrong, the code is meant to be this way, or the risk is knowingly accepted and the reply's reason covers every case the finding names."),
+        new("hold", "The reply does not answer the finding: the defect it describes can still happen."),
+        new("escalate", "A person should decide: the reply rests on facts the state cannot check (deployments, consumers or data outside this pull request), and being wrong would be costly."),
+    ];
+
+    public static readonly IReadOnlyList<DecisionOption> Categories =
+    [
+        new("false_positive", "The finding is wrong: the problem it describes is not there."),
+        new("by_design", "The code is meant to be this way."),
+        new("accepted_risk", "The problem can happen, but the risk is knowingly accepted for a stated reason."),
+    ];
+
+    public static readonly IReadOnlyList<DecisionOption> HoldReasons =
+    [
+        new("defect_present", "The flagged code still does what the finding says, and the reply does not show otherwise."),
+        new("risk_not_contained", "The reply's reason does not cover every case the finding names."),
+        new("needs_owner", "Accepting this risk is not the author's call alone."),
+        new("other", "None of these."),
+    ];
+
+    public static string VerdictName(int index) => $"dispute_{index + 1}_verdict";
+    public static string CategoryName(int index) => $"dispute_{index + 1}_category";
+    public static string HoldName(int index) => $"dispute_{index + 1}_hold";
+
+    /// <summary>The finding's latest Dispute event: the reply or response that disputed it.</summary>
+    public static ReviewFindingEvent? LatestDispute(ReviewFinding finding) =>
+        finding.Events.Where(e => e.Action == ReviewFindingAction.Dispute).MaxBy(e => e.CreatedAt);
+
+    /// <summary>True for a disputed finding with no settlement since its latest dispute.</summary>
+    public static bool IsPending(ReviewFinding finding)
+    {
+        if (finding.Status != ReviewFindingStatus.Disputed)
+            return false;
+        var since = LatestDispute(finding)?.CreatedAt ?? DateTime.MinValue;
+        return !finding.Events.Any(e => e.CreatedAt >= since && IsSettlement(e));
+    }
+
+    /// <summary>True for an event that settled a dispute (it carries a <see cref="Marker"/>).</summary>
+    public static bool IsSettlement(ReviewFindingEvent evt) => evt.Text?.Contains(MarkerPrefix, StringComparison.Ordinal) == true;
+
+    /// <summary>The holds the finding has had.</summary>
+    public static int Holds(ReviewFinding finding) =>
+        finding.Events.Count(e => e.Text?.Contains(Marker(Held), StringComparison.Ordinal) == true);
+
+    /// <summary>
+    /// The reason a concession records: the adjudicator's answer when given, else the dispute's own reading (false positive, else by
+    /// design).
+    /// </summary>
+    public static ReviewReasonCategory CategoryOf(ReviewFinding finding, string? answered = null) => answered?.Trim().ToLowerInvariant() switch
+    {
+        "false_positive" => ReviewReasonCategory.FalsePositive,
+        "by_design" => ReviewReasonCategory.ByDesign,
+        "accepted_risk" => ReviewReasonCategory.AcceptedRisk,
+        _ => LatestDispute(finding)?.Intent == ReviewReplyIntent.FalsePositive ? ReviewReasonCategory.FalsePositive : ReviewReasonCategory.ByDesign,
+    };
+
+    /// <summary>True when <paramref name="login"/> is the PR's author (or the account that opened it).</summary>
+    public static bool IsAuthor(ReviewRun run, string? login) =>
+        !string.IsNullOrWhiteSpace(login) && run.Subject is { } subject
+        && (string.Equals(subject.AuthorLogin, login, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(subject.OpenedByLogin, login, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// GitHub #228 item 2: <c>Review:Policy:Disputes:AuthorAcceptsRisk</c> for a reply thread sync has just recorded as a Dispute.
+    /// It applies to the PR author's own reply read as by design or accepted risk, on a non-blocker: <c>accept</c> settles it like a
+    /// resolved thread (Accepted), <c>hold</c> keeps it disputed for a person, <c>adjudicate</c> leaves it to
+    /// <see cref="SettleAsync"/>. A blocker keeps the NotABlocker rule and always goes to the adjudicator. Returns true when it
+    /// settled or held the finding.
+    /// </summary>
+    public static bool ApplyAuthorPolicy(ReviewRun run, ReviewFinding finding, ReviewFindingEvent dispute, ReviewDisputeSettings? settings, DateTime now,
+        Action<ReviewFindingEvent> addEvent)
+    {
+        if (settings is null || dispute.Intent != ReviewReplyIntent.ByDesign || finding.Severity == ReviewSeverity.Blocker
+            || finding.Status != ReviewFindingStatus.Disputed || !IsAuthor(run, dispute.ActorLogin))
+            return false;
+        switch (settings.AuthorMode())
+        {
+            case ReviewDisputeSettings.Accept:
+                finding.Status = ReviewFindingStatus.Accepted;
+                finding.UpdatedAt = now;
+                Add(finding, ReviewFindingAction.Reply,
+                    $"Accepted as the author's call: {dispute.ActorLogin} says this is by design or an accepted risk, and this repository's "
+                    + "policy (`Review:Policy:Disputes:AuthorAcceptsRisk: accept`) settles that like a resolved thread.",
+                    AuthorAccepted, reply: true, now, addEvent);
+                return true;
+            case ReviewDisputeSettings.Hold:
+                Add(finding, ReviewFindingAction.Reply,
+                    "Kept as disputed: this repository's policy (`Review:Policy:Disputes:AuthorAcceptsRisk: hold`) leaves an accepted risk to a "
+                    + $"person. {HowToAccept(finding)}",
+                    AuthorHeld, reply: true, now, addEvent);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Settles every pending dispute among <paramref name="findings"/> (see the class summary). <paramref name="gate"/> is the run's
+    /// open <c>DisputedFindings</c> gate, or null; a first escalation opens one through <paramref name="addGate"/>. Events go to the
+    /// finding's events and <paramref name="addEvent"/>; a concession's learn signal to <paramref name="addSignal"/>.
+    /// </summary>
+    public static async Task<IReadOnlyList<ReviewDisputeOutcome>> SettleAsync(ReviewRun run, IReadOnlyList<ReviewFinding> findings,
+        ReviewDisputeSettings settings, DecisionChain? decisions, DateTime now, ReviewGate? gate, Action<ReviewGate> addGate,
+        Action<ReviewFindingEvent> addEvent, Action<ReviewLearnSignal> addSignal, string? runLink, CancellationToken ct,
+        IReadOnlyCollection<string>? bypassCategories = null)
+    {
+        var outcomes = new List<ReviewDisputeOutcome>();
+        if (!settings.Enabled)
+            return outcomes;
+        var pending = findings.Where(IsPending).OrderBy(f => f.CreatedAt).ToList();
+        if (pending.Count == 0)
+            return outcomes;
+
+        var ask = new List<ReviewFinding>();
+        foreach (var finding in pending)
+        {
+            if (Holds(finding) >= Math.Max(0, settings.MaxHolds))
+                Escalate(finding, $"it was disputed again after {Holds(finding)} hold{(Holds(finding) == 1 ? "" : "s")}");
+            else if (decisions is null)
+                Escalate(finding, "no dispute adjudicator is configured");
+            else
+                ask.Add(finding);
+        }
+
+        for (var start = 0; start < ask.Count; start += FindingsPerCall)
+        {
+            var batch = ask.Skip(start).Take(FindingsPerCall).ToList();
+            DecisionChainResult? decided = null;
+            string? failure = null;
+            try
+            {
+                decided = await decisions!.DecideAsync(settings.Chain, new DecisionRequest(State(run, batch), Questions(batch)), ct);
+            }
+            catch (DecisionChainException ex)
+            {
+                failure = ex.Message;
+            }
+
+            for (var i = 0; i < batch.Count; i++)
+            {
+                var finding = batch[i];
+                if (decided is null)
+                {
+                    Escalate(finding, $"the adjudicator could not answer ({Clip(failure ?? "no answer", 200)})");
+                    continue;
+                }
+
+                var value = decided.Answers.TryGetValue(VerdictName(i), out var verdict) && !verdict.Refused
+                    ? verdict.Value?.Trim().ToLowerInvariant() : null;
+                if (verdict is null || value is not ("concede" or "hold" or "escalate"))
+                {
+                    Escalate(finding, "the adjudicator gave no answer");
+                    continue;
+                }
+
+                var p = verdict.Confidence ?? 0;
+                var by = $"Antiphon's dispute adjudicator, p={p:0.00}";
+                if (value == "escalate")
+                {
+                    Escalate(finding, $"the adjudicator asks a person to decide ({by})");
+                    continue;
+                }
+
+                if (p < settings.Threshold)
+                {
+                    Escalate(finding, $"the adjudicator leaned to {(value == "concede" ? "conceding" : "holding")} at p={p:0.00}, below the {settings.Threshold:0.00} bar");
+                    continue;
+                }
+
+                if (value == "concede")
+                {
+                    var category = CategoryOf(finding, Answer(decided, CategoryName(i)));
+                    if (finding.Severity == ReviewSeverity.Blocker)
+                    {
+                        Escalate(finding, $"the adjudicator would concede it ({CategoryText(category)}), but a blocker is cleared by a person (design 11.6)");
+                        continue;
+                    }
+
+                    // Design section 6: a bypass category (security, data loss by default) is never conceded by the adjudicator alone.
+                    if (finding.Flags.FirstOrDefault(f => bypassCategories?.Contains(f, StringComparer.OrdinalIgnoreCase) == true) is { } bypass)
+                    {
+                        Escalate(finding, $"the adjudicator would concede it ({CategoryText(category)}), but a {bypass} finding is not conceded without a person");
+                        continue;
+                    }
+
+                    Concede(finding, category, by, verdict);
+                    continue;
+                }
+
+                Hold(finding, Answer(decided, HoldName(i)), by);
+            }
+        }
+
+        return outcomes;
+
+        void Concede(ReviewFinding finding, ReviewReasonCategory category, string by, DecisionAnswer verdict)
+        {
+            var dispute = LatestDispute(finding);
+            finding.Status = ReviewFindingStatus.Dismissed;
+            finding.UpdatedAt = now;
+            var evt = Add(finding, ReviewFindingAction.Dismiss,
+                $"Conceded: the dispute stands ({CategoryText(category)}), so this finding is dismissed ({by}).", Conceded, reply: true, now, addEvent);
+            evt.ReasonCategory = category;
+            evt.Scope = ReviewDismissScope.Instance;
+            addSignal(new ReviewLearnSignal
+            {
+                Id = Guid.NewGuid(),
+                Kind = SignalKind,
+                RunId = run.Id,
+                FindingId = finding.Id,
+                // The dispute's own event: the concession supersedes the reply's classification signal instead of counting twice.
+                FindingEventId = dispute?.Id ?? evt.Id,
+                FindingKey = finding.Key,
+                Repo = run.Subject?.Repo ?? "",
+                PrNumber = run.Subject?.PrNumber,
+                CheckId = finding.CheckId,
+                Outcome = category == ReviewReasonCategory.FalsePositive ? ReviewReplyIntent.FalsePositive : ReviewReplyIntent.ByDesign,
+                Confidence = verdict.Confidence,
+                SourceUrl = finding.ExternalThreadUrl,
+                SourceCommentId = dispute?.ImportedCommentId,
+                ActorLogin = dispute?.ActorLogin ?? ReviewWalk.BotLogin,
+                Classifier = Classifier,
+                Chain = settings.Chain,
+                Provider = verdict.ServedBy?.Provider,
+                Model = verdict.ServedBy?.ResolvedModel,
+                CreatedAt = now,
+            });
+            outcomes.Add(new(finding.Key, Conceded, CategoryText(category)));
+        }
+
+        void Hold(ReviewFinding finding, string? reason, string by)
+        {
+            finding.Status = ReviewFindingStatus.Open;
+            finding.UpdatedAt = now;
+            var why = HoldText(reason);
+            Add(finding, ReviewFindingAction.Reply, $"Kept open: {why} ({by}). {HowToAccept(finding)}", Held, reply: true, now, addEvent);
+            outcomes.Add(new(finding.Key, Held, why));
+        }
+
+        void Escalate(ReviewFinding finding, string why)
+        {
+            gate ??= OpenGate(run, now, addGate);
+            ListOnGate(gate, finding, why);
+            var link = runLink is null ? "" : $" ({runLink})";
+            Add(finding, ReviewFindingAction.Reply,
+                $"Escalated: {why}, so a person settles this dispute on the review's disputed findings gate{link}.", Escalated, reply: true, now, addEvent);
+            outcomes.Add(new(finding.Key, Escalated, why));
+        }
+    }
+
+    /// <summary>The finding keys a DisputedFindings gate lists.</summary>
+    public static IReadOnlyList<string> GateFindingKeys(ReviewGate gate) =>
+        ReviewGateReasons.Read(gate.ReasonDetailsJson, gate.Reasons)
+            .Where(r => r.Kind == ReviewGateReasons.DisputedFinding && r.FindingKey is not null).Select(r => r.FindingKey!).Distinct().ToList();
+
+    /// <summary>What a person can still do to accept the finding: worded for a blocker or a non-blocker.</summary>
+    public static string HowToAccept(ReviewFinding finding) => finding.Severity == ReviewSeverity.Blocker
+        ? $"A blocker stays open until a round verifies a fix, or a reviewer clears it (`/antiphon accept {finding.Key} <reason>` from a collaborator, or NotABlocker in Antiphon)."
+        : $"If the risk is accepted, resolve this thread, comment `/antiphon accept {finding.Key} <reason>`, or dismiss the finding in Antiphon.";
+
+    public static string CategoryText(ReviewReasonCategory category) => category switch
+    {
+        ReviewReasonCategory.FalsePositive => "the finding is wrong",
+        ReviewReasonCategory.AcceptedRisk => "the risk is knowingly accepted",
+        _ => "the code is meant to be this way",
+    };
+
+    public static string HoldText(string? reason) => reason?.Trim().ToLowerInvariant() switch
+    {
+        "risk_not_contained" => "the reply's reason does not cover every case this finding names",
+        "needs_owner" => "accepting this risk is not the author's call alone",
+        "defect_present" => "the flagged code still does what this finding says, and the reply does not show otherwise",
+        _ => "the reply does not settle this finding",
+    };
+
+    private static ReviewGate OpenGate(ReviewRun run, DateTime now, Action<ReviewGate> addGate)
+    {
+        var gate = new ReviewGate
+        {
+            Id = Guid.NewGuid(),
+            RunId = run.Id,
+            Kind = ReviewGateKind.DisputedFindings,
+            Iteration = run.Iterations.Select(i => i.Iteration).DefaultIfEmpty(1).Max(),
+            Status = ReviewQueueItemStatus.Unassigned,
+            TeamKey = run.Subject.OwnerTeams.FirstOrDefault(),
+            OpenedAt = now,
+            Reasons = [],
+        };
+        addGate(gate);
+        return gate;
+    }
+
+    private static void ListOnGate(ReviewGate gate, ReviewFinding finding, string why)
+    {
+        var dispute = LatestDispute(finding);
+        var said = dispute?.Text is { } text ? FirstLine(StripMarkers(text)) : null;
+        var reason = Clip($"{finding.Key} ({finding.Severity.ToString().ToLowerInvariant()}{(finding.CheckId is { } id ? $", {id}" : "")}): disputed by "
+            + $"{dispute?.ActorLogin ?? "a person"}{(said is null ? "" : $": \"{Clip(said, 200)}\"")}; {why}", 1000);
+        var details = ReviewGateReasons.Read(gate.ReasonDetailsJson, gate.Reasons).Where(r => r.FindingKey != finding.Key).ToList();
+        details.Add(new ReviewGateReason(ReviewGateReasons.DisputedFinding, reason, finding.CheckId, finding.Title, finding.Severity.ToString(), finding.Key));
+        gate.Reasons = details.Select(r => r.Text).ToList();
+        gate.ReasonDetailsJson = ReviewGateReasons.Serialize(details);
+    }
+
+    /// <summary>A settlement event, always added (a repeat hold is a new settlement, not a duplicate reply).</summary>
+    private static ReviewFindingEvent Add(ReviewFinding finding, ReviewFindingAction action, string text, string outcome, bool reply, DateTime now,
+        Action<ReviewFindingEvent> addEvent)
+    {
+        var evt = new ReviewFindingEvent
+        {
+            Id = Guid.NewGuid(),
+            FindingId = finding.Id,
+            Action = action,
+            ActorLogin = ReviewWalk.BotLogin,
+            ActorDisplayName = "Antiphon",
+            Text = $"{text}\n\n{Marker(outcome)}",
+            SyncState = reply && finding.ExternalCommentId is not null ? ReviewSyncState.Pending : ReviewSyncState.NotApplicable,
+            CreatedAt = now,
+        };
+        finding.Events.Add(evt);
+        if (evt.SyncState == ReviewSyncState.Pending)
+            finding.SyncState = ReviewSyncState.Pending;
+        addEvent(evt);
+        return evt;
+    }
+
+    private static string? Answer(DecisionChainResult decided, string name) =>
+        decided.Answers.TryGetValue(name, out var answer) && !answer.Refused ? answer.Value : null;
+
+    private static string State(ReviewRun run, IReadOnlyList<ReviewFinding> findings)
+    {
+        var text = new StringBuilder();
+        text.Append($"Pull request {run.Subject.Repo}#{run.Subject.PrNumber}: {run.Subject.Title}. Its author is {run.Subject.AuthorLogin}.\n");
+        text.Append("Each finding below was raised by Antiphon's code review, and a person disputed it. Settle each dispute from the finding, ")
+            .Append("its flagged code and the thread. The author knows the system better than the reviewer did, but an author's claim about ")
+            .Append("code or deployments outside this pull request is a claim, not evidence.\n");
+        for (var i = 0; i < findings.Count; i++)
+        {
+            var f = findings[i];
+            text.Append($"\n## Finding {i + 1}: {f.Key} ({f.Severity.ToString().ToLowerInvariant()}{(f.CheckId is { } id ? $", check {id}" : "")})\n");
+            if (f.FilePath.Length > 0)
+                text.Append($"At {f.FilePath}{(f.LineStart is { } line ? $":{line}" : "")}\n");
+            text.Append($"Title: {f.Title}\n");
+            text.Append($"Body: {Clip(f.Body, BodyChars)}\n");
+            if (!string.IsNullOrWhiteSpace(f.Anchor))
+                text.Append($"Flagged code: `{Clip(f.Anchor.Trim(), 300)}`\n");
+            text.Append("Thread:\n");
+            var thread = new StringBuilder();
+            var dispute = LatestDispute(f);
+            foreach (var e in f.Events.Where(e => !string.IsNullOrWhiteSpace(e.Text)).OrderBy(e => e.CreatedAt))
+            {
+                var who = e.ActorLogin == ReviewWalk.BotLogin ? "Antiphon" : e.ActorLogin;
+                var tag = e == dispute ? " (the dispute)" : e.Action == ReviewFindingAction.Dispute ? " (an earlier dispute)" : "";
+                thread.Append($"- {who}{tag}: {Clip(StripMarkers(e.Text!), 1200)}\n");
+            }
+            text.Append(Clip(thread.ToString(), ThreadChars)).Append('\n');
+        }
+
+        return text.ToString();
+    }
+
+    private static List<DecisionQuestion> Questions(IReadOnlyList<ReviewFinding> findings)
+    {
+        var questions = new List<DecisionQuestion>();
+        for (var i = 0; i < findings.Count; i++)
+        {
+            var n = i + 1;
+            questions.Add(new DecisionQuestion(VerdictName(i), DecisionQuestionKind.Choice,
+                $"Settle the dispute on finding {n}: concede, hold, or escalate to a person.", Verdicts));
+            questions.Add(new DecisionQuestion(CategoryName(i), DecisionQuestionKind.Choice,
+                $"If the dispute on finding {n} is conceded, which reason holds?", Categories));
+            questions.Add(new DecisionQuestion(HoldName(i), DecisionQuestionKind.Choice,
+                $"If finding {n} is held, why?", HoldReasons));
+        }
+
+        return questions;
+    }
+
+    [GeneratedRegex(@"<!--.*?-->|\(code host comment [^)]*\)", RegexOptions.Singleline)]
+    private static partial Regex Hidden();
+
+    private static string StripMarkers(string text) => Hidden().Replace(text, "").Trim();
+
+    private static string FirstLine(string text)
+    {
+        var line = text.Trim().Split('\n', 2)[0].Trim();
+        return line.Length == 0 ? text.Trim() : line;
+    }
+
+    private static string Clip(string text, int max) => text.Length <= max ? text : text[..max] + "...";
+}

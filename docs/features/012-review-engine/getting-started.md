@@ -1693,6 +1693,7 @@ on your own PRs.
 | `human-approve` | A clean round needs a person. The reasons include a human-required category, a large or risky change, an unverified high-severity finding, or conceded disputes (section 8). Once one round of a PR needs a person, every later round of that PR does too. | Approve, another round (with an optional steer), close | No |
 | `human-review` | The bot-only round limit is reached (`HumanGateAfterBotOnlyRounds`, default 3), or a loop goes past its iteration limit | Approve, another round, close | No |
 | `merge-gate` | After every approval, from the bot or a person | Merge, don't merge | Yes (`optional: true`) |
+| Disputed findings | The dispute adjudicator escalates a disputed finding to a person (section 7.7) | Uphold the dispute, keep the finding, close the item | No; `Review:Policy:Disputes:Enabled: false` stops the adjudicator, and disputes then wait for a person |
 
 What each decision does:
 - **Approve** on `human-approve` or `human-review` sets `antiphon/approval` to success at the reviewed
@@ -1728,8 +1729,48 @@ Comments are acted on only when the author is an owner, member or collaborator o
   for the reviewers.
 - `/antiphon recheck` does the same with no steer.
 
-A command must begin the comment. Antiphon reacts with 👀 and replies with what it queued. The
-runs page also has **Check GitHub now**, which runs a poll pass straight away.
+The PR's author may also use these, and so may an owner, member or collaborator (GitHub #228):
+- `/antiphon accept F1 <reason>` accepts finding F1 as it is: it is dismissed as an accepted risk,
+  with the reason, and its thread is resolved. A blocker is cleared this way only by an owner, member
+  or collaborator who is not the PR's author (NotABlocker, design 11.6).
+- `/antiphon wontfix F1 <reason>` is the PR author's call on a non-blocker: it is dismissed as by
+  design ("Won't fix: reason") and its thread is resolved.
+
+Both need the finding's key and a reason; the reason is recorded for the learn loop.
+
+A command must begin the comment. Antiphon reacts with 👀 and replies with what it queued, or with
+why a command was not applied. The runs page also has **Check GitHub now**, which runs a poll pass
+straight away.
+
+### 7.7 Disputed findings: how a PR author accepts or disputes a finding (GitHub #228)
+
+When you think a finding is wrong, or the risk it names is accepted, you have these options:
+- **Reply on its thread.** Say why ("false positive: the value is validated in `Parse`", "by design:
+  the producer and its consumers ship together"). Antiphon reads the reply as a dispute and settles
+  it right after it syncs the thread. Its adjudicator reads the finding, the flagged code and the
+  thread, and does one of three things:
+  - It **concedes**: the finding is dismissed (false positive, by design or accepted risk), the thread
+    is resolved, and the concession is recorded for the learn loop.
+  - It **holds**: the finding is open again, with a reply that says why.
+  - It **escalates**: a person decides on the review's disputed findings gate. They uphold the dispute
+    (the finding is dismissed), keep the finding, or close the item with no change.
+
+  The adjudicator escalates instead of deciding when it is unsure (below
+  `Review:Policy:Disputes:Threshold`), when it would concede a blocker (a person clears a blocker),
+  and when you dispute a finding again after it was held. While a finding is disputed, the fix
+  check does not reply "still present" on its thread; the dispute settles it.
+- **Resolve the thread** on GitHub. A non-blocker is then accepted. A blocker stays open until a
+  round verifies a fix or a reviewer clears it.
+- **Comment** `/antiphon accept F1 <reason>` or `/antiphon wontfix F1 <reason>` (section 7.5).
+- **Dismiss it on the run page**, with a reason.
+
+`Review:Policy:Disputes:AuthorAcceptsRisk` (per repo, `accept`, `adjudicate` or `hold`) decides what
+your own reply does when it says a non-blocker is by design or an accepted risk:
+- `accept` settles it like a resolved thread.
+- `adjudicate` (the default) sends it to the adjudicator, like any other dispute.
+- `hold` keeps it disputed until a person settles it.
+
+A blocker always goes to the adjudicator.
 
 ### 7.6 Code owners (GitHub #75)
 
@@ -1780,6 +1821,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `CrossCheckDedupeLines` | 3 | GitHub #89. Collate merges findings from different checks that are in the same file, within this many lines of each other, and have similar titles: the shorter title shares at least `CrossCheckDedupeTitleOverlap` (default 0.5) of its words, stop words aside. It keeps the more severe (then more confident) finding, combines the flags, and ends the body with "Also raised by: <checks>". Each folded finding is recorded as dropped with the reason `merged into <check> at <file>:<line>`, so you can see which checks overlap. -1 turns it off. A repo can set its own value under `Repos`. Rules only, no model. |
 | `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and sends nothing to the code host. Set it per repo under `Repos` to shadow a repo before going live. See [Dry runs (review without posting)](#dry-runs-review-without-posting). |
 | `ReplyToOthersThreads`, `ResolveOthersThreads`, `ThreadVerdictChain` | true, false, `decisions-default` | GitHub #66. Reconcile gives each open thread another reviewer opened a verdict from this chain. An addressed thread is resolved only with `ResolveOthersThreads`. A not-addressed thread gets a "still open" reply while `ReplyToOthersThreads` is on. |
+| `Disputes` (`Enabled`, `AuthorAcceptsRisk`, `Chain`, `Threshold`, `MaxHolds`) | true, `adjudicate`, `decisions-default`, 0.8, 1 | GitHub #228. Settles disputed findings right after the thread sync that recorded the dispute (section 7.7). The adjudicator asks `Chain` per finding to concede, hold or escalate. It concedes by dismissing the finding with a bot event that resolves the thread, and records a `dispute-conceded` learn signal. It holds by reopening the finding with a reply that says why. It escalates by listing the finding on the run's DisputedFindings gate. An answer below `Threshold`, no answer, a blocker it would concede, and a dispute after `MaxHolds` holds all escalate. `AuthorAcceptsRisk` (`accept`, `adjudicate` or `hold`) is what the PR author's own by-design or accepted-risk reply does on a non-blocker. Every member can be set per repo under `Repos:<repo>:Disputes`, and in policy layers (`disputes.authorAcceptsRisk`). A learn proposal that changes `authorAcceptsRisk` counts as lowering a gate. `Enabled: false` stops the adjudicator, and disputes then wait for a person. |
 | `ReplyIntent` (`Enabled`, `Chain`, `StandingThreshold`, `InstructionChain`) | true, `decisions-default`, 0.5, (none) | GitHub #190. What a person's reply on Antiphon's own finding thread means: fixed or will fix, accepted, false positive, by design or accepted risk, wrong direction (the problem is real, the suggestion is wrong), standing instruction, question or other, plus whether it also gives a standing instruction (p(yes) at or above `StandingThreshold`) and where that applies (this PR, a path glob, the repo, the team). One batched call to `Chain` per thread sync. An unambiguous one-sentence "fixed" or "by design" keeps the regex reading with no call; a refused answer or a chain that is down falls back to the regexes, as does `Enabled: false`. The instruction text is the reply without quoted lines, or a rewrite by the completion chain `InstructionChain` when set. Each classification is stored on the finding event and as a learn signal (`review.learn.signal_recorded`); the run page shows it on the reply and takes a correction. Instance-wide. |
 | `ShowCost` | off | GitHub #114. Run cost, tokens, models and duration on the PR, from the usage stored on the node executions, with no model call. `off` posts every body exactly as before, and the template usage slots render empty. `summary` renders the usage slots in a Publish summary template ("Configuring the PR review summary"). `footer` also adds one line to the default summary (not to an authored template) and to the bot approval body. Because a clean run posts no summary, the approval is where its cost shows. The line looks like `Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · 2 escalated decision answers, answered by c · round 2 · work 2m12s (models 1m04s) · waited 1h24m on author · 1h27m since start · [run](link)`. When the model-call cache (GitHub #118) served every call, the count reads `served from the model cache (5 calls)` instead of `0 model calls`. Its time is labelled and comes work first (GitHub #194): `work` is the engine's own step time and `models` the model calls inside it (shown once they took a second); `waited` is the time in wait nodes and gates, shown only when the run waited, with each party's share in brackets when it waited on more than one (`waited 1h29m (1h24m on author, 5m00s on a person)`); `since start` is the wall clock since the run started, waits included. The `duration.*` summary slots give each part. The escalation part (GitHub #132) counts the decision answers that a later chain entry gave (the GitHub #104 answer traces) and names the models that gave them; it is left out when none escalated. When those executions stored their chain calls (GitHub #128), it also gives the extra cost of the calls that re-asked escalated questions, as in `2 escalated decision answers (+$0.01), answered by c`. Executions recorded before GitHub #128, or with more calls than the stored cap, keep the line without that figure. Either way the cost is already inside the actual and estimated totals. The approval line says `Cost up to approval`, because it is written after route and decide. Any other value stops startup. A repo can set its own value under `Repos`. Editing the summary in place when the run finishes (`ShowCost:UpdateOnComplete`) is not built: the code host interface has no operation to edit a posted review body. |
 | `CostTurnsWarnAt` | 20 | GitHub #201 (the issue's `ShowCost:TurnsWarnAt`). With `ShowCost` `footer`, the cost line's `reviewers:` part sums the one-shot (`cli`) and `api` reviewer calls' agent turns and tool calls (`reviewers: 3 calls, 41 turns (max 27: correctness), 38 tool calls (Read 22, Grep 14, Glob 2)`), and every call of this many turns or more, and every capped call (GitHub #164), gets its own line under it: `- correctness took 27 turns and 38 tool calls, 22 file reads (14 of files not in the pack); capped: ... · [transcript](link)`. The reads, and those of files the pack did not hold, come from the context ledger (GitHub #172), so they show only when transcripts are retained; the link is the call's transcript page (GitHub #199) when `PublicBaseUrl` is set. 0 calls out capped calls only; a negative value stops startup. A repo can set its own under `Repos`, and a policy layer or run override as `costTurnsWarnAt`. Delegated and chain-routed reviewers count no turns. The run page header (Reviewers), the node panel, `GET /api/review-runs/{id}` (`reviewerActivity`, node `activity`) and the node events (`activity`, `reviewerReads`) carry the same numbers. |

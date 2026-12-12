@@ -176,11 +176,13 @@ export type ModelCacheStatus = 'hit' | 'miss' | 'bypassed'
 /** GitHub #90: which gate a parked run waits on, with a readable title. */
 /** GitHub #227: one reason a gate or approval waits for a person, as data; a check reason carries the check's id, title and severity. */
 export interface GateReasonDto {
-  kind: 'check-requires-human' | 'check-unverified' | 'text'
+  kind: 'check-requires-human' | 'check-unverified' | 'text' | 'disputed-finding'
   text: string
   checkId?: string | null
   title?: string | null
   severity?: string | null
+  /** GitHub #228: the disputed finding a 'disputed-finding' reason is about (F1). */
+  findingKey?: string | null
 }
 
 export interface ReviewOpenGateDto {

@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -42,9 +43,14 @@ public static class ReviewThreadSync
     /// regexes' reading (<see cref="ReviewReplyIntents.FastPath"/>, else the fallback).
     /// </param>
     /// <param name="addSignal">GitHub #190: receives the learn signal of each classified reply.</param>
+    /// <param name="disputes">
+    /// GitHub #228: <c>Review:Policy:Disputes</c>, for the PR author's own accepted-risk reply (<see cref="ReviewDisputes.ApplyAuthorPolicy"/>);
+    /// null applies no author policy.
+    /// </param>
     public static ReviewThreadSyncResult Apply(ReviewRun run, List<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads, DateTime now,
         Action<ReviewFinding> addFinding, Action<ReviewFindingEvent> addEvent, string? postingLogin = null, bool trustAuthor = false,
-        IReadOnlyDictionary<string, ReviewReplyClassification>? classified = null, Action<ReviewLearnSignal>? addSignal = null)
+        IReadOnlyDictionary<string, ReviewReplyClassification>? classified = null, Action<ReviewLearnSignal>? addSignal = null,
+        ReviewDisputeSettings? disputes = null)
     {
         int imported = 0, replies = 0, resolved = 0;
         DateTime? latestChange = null;
@@ -94,7 +100,11 @@ public static class ReviewThreadSync
                     if (action == ReviewFindingAction.Fixed && finding.Status == ReviewFindingStatus.Open)
                         (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.WillFix, now);
                     else if (action == ReviewFindingAction.Dispute && finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix)
+                    {
                         (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.Disputed, now);
+                        // GitHub #228: the author's own accepted-risk reply on a non-blocker, by the repo's AuthorAcceptsRisk policy.
+                        ReviewDisputes.ApplyAuthorPolicy(run, finding, evt, disputes, now, addEvent);
+                    }
                     replies++;
                     MarkChange(comment.CreatedAt);
                 }

@@ -89,7 +89,9 @@ public static class ReviewFinishCheck
             {
                 // GitHub #66: a reconcile tells the thread it is still open, once per head.
                 var note = $"Still present in {ReviewIntake.Short(finalHead)} at {finding.FilePath}:{at + 1}.";
-                if (replyStillPresent && finding.ExternalCommentId is not null && finding.Events.All(e => e.Text != note))
+                // GitHub #228: not on a disputed finding: the dispute settles it, and the reply would read as ignoring the author's.
+                if (replyStillPresent && finding.ExternalCommentId is not null && finding.Status != ReviewFindingStatus.Disputed
+                    && finding.Events.All(e => e.Text != note))
                 {
                     addEvent(new ReviewFindingEvent
                     {

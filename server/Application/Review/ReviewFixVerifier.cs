@@ -837,6 +837,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         var linkedAt = moved is { } newPlace ? $" at {newPlace.Shown}" : at;
         var movedNote = moved is { } mv ? $" This thread's line has changed since it was posted; the code is now at {mv.Shown}." : "";
         string? detail = null;
+        var disputed = finding.Status == ReviewFindingStatus.Disputed;
         switch (verdict.Verdict)
         {
             case FixVerifyVerdicts.Fixed when verdict.Provider == RuleProvider:
@@ -868,6 +869,13 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 detail = $"still present at {headShort}{linkedAt}";
                 Event(ReviewFindingAction.Reply, $"Reopened: {who} marked this fixed, but it is still present at {headShort}{at} ({by}).{movedNote}", reply: true);
                 break;
+            case FixVerifyVerdicts.NotFixed when disputed:
+                // GitHub #228: the author disputes this finding; a "still present" reply would read as a rebuttal that ignores the reply.
+                // The dispute is settled by the adjudicator or a person, so the verdict is a note on the finding only.
+                detail = $"still present at {headShort}{linkedAt} (disputed: the dispute settles it)";
+                Event(ReviewFindingAction.Reply,
+                    $"Still present at {headShort}{at} ({by}); not replied on the thread: the finding is disputed, so the dispute settles it.", reply: false);
+                break;
             case FixVerifyVerdicts.NotFixed:
                 detail = $"still present at {headShort}{linkedAt}";
                 Event(ReviewFindingAction.Reply, $"Still present at {headShort}{at} after the author's change ({by}).{movedNote}", reply: true);
@@ -886,7 +894,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 Event(ReviewFindingAction.Reply, $"Outdated at {headShort}: {verdict.Note ?? "the code it is about is gone"}.", reply: true);
                 break;
             case FixVerifyVerdicts.Unverified when verdict.Confidence is { } leanedAt && verdict.Leaning is { } leaning
-                && settings.ReplyOnUnverified && leanedAt >= settings.ReplyMinConfidence:
+                && settings.ReplyOnUnverified && leanedAt >= settings.ReplyMinConfidence && !(disputed && leaning == FixVerifyVerdicts.NotFixed):
             {
                 // GitHub #66: judged, but below the bar: a reply worded by the way it leaned, and the finding's state is left alone.
                 var (lead, shortLead, what) = leaning switch
