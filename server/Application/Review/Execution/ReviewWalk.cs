@@ -567,24 +567,12 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     /// <summary>GitHub #165: the chain <paramref name="node"/> runs: the run's own chain for the step's family when set, else the step's.</summary>
     internal string ChainName(WorkflowNode node) => ReviewWorkflowSteps.ChainName(node, Overrides);
 
-    /// <summary>
-    /// GitHub #165: <c>Review:Reviewers</c> with the run's own reviewer routes laid over it. GitHub #174: each layer bundle's
-    /// <c>models.yaml</c> lies over the instance's routes first, in layer order; a bundle's invalid routes are left out with a warning.
-    /// </summary>
-    internal async Task<ReviewReviewerSettings?> ReviewerSettingsAsync(CancellationToken ct)
-    {
-        var instance = Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value;
-        var bundles = await BundlesAsync(ct);
-        if (bundles.Count > 0)
-        {
-            var problems = new List<string>();
-            instance = Layers.ReviewBundleModels.Over(instance, bundles,
-                Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings(), problems);
-            Warnings.AddRange(problems);
-        }
+    private Layers.ReviewBundleModelResolution? _reviewModels;
 
-        return Overrides is { Reviewers: not null } overrides ? overrides.ReviewersOver(instance) : instance;
-    }
+    /// <summary>The reviewer settings, tier aliases and routing provenance of this walk's pinned bundles and overrides.</summary>
+    internal async Task<Layers.ReviewBundleModelResolution> ReviewModelsAsync(CancellationToken ct) =>
+        _reviewModels ??= Layers.ReviewBundleModels.Resolve(Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value, await BundlesAsync(ct),
+            Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings(), Overrides?.Reviewers);
 
     internal Task<string?> ReadPinnedReviewFileAsync(string path, CancellationToken ct) =>
         ReadReviewFileAsync(WholeRange.BaseSha, path, ct);

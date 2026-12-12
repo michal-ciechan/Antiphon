@@ -2821,7 +2821,7 @@ the head's), with its `policyPaths`; then one path bundle, the `.antiphon/review
   layer.yaml          # name, parent, selectors (globs, languages), guards (GitHub #179), pins of the parent
   policy.yaml         # the repo file's shape: policy: {...} and policyPaths: [...]
   workflow.yaml       # an overlay (extends + ops), never a full copy
-  models.yaml         # reviewer routing in the shape of Review:Reviewers: categories, paths, chainFallback
+  models.yaml         # tier aliases and reviewer routing: tiers, categories, paths, chainFallback
   checks/             # new checks, or checks that replace one below by id
   checks.patch.yaml   # disable inherited checks, or change some of their fields
   prompts/            # reviewer.md (appended to the reviewer instructions), <name>.tpl state templates,
@@ -2987,13 +2987,21 @@ tiers and prompt anchors; a lower layer can only add guards, never drop or loose
   before the repo's own file. The path bundle's `prompts/reviewer.md` joins after the repo file. A bundle's `prompts/<name>.tpl` replaces the state template below it whole, and its
   `prompts/*.patch.md` change one named section of a prompt below it: see "Anchored prompt patches" below.
 - **Models**: each bundle's `models.yaml` lies over `Review:Reviewers` by key, in layer order, under a run's or eval
-  variant's own routes. A bundle whose routes name an unknown tier or an unsafe profile is left out with a warning.
+  variant's own routes. The `tiers` map gives names to tiers already configured in `Review:Agents:Tiers`. An alias
+  uses its backing tier's rank and model. A layer can use the aliases it declares and those it inherits. Each minimum-tier
+  guard resolves its alias using the layers up to and including the one that declared the guard. The effective configuration
+  view lists the alias, backing tier and declaring layer.
 
   ```yaml
-  categories: { security: { tier: deep } }
-  paths: { "style/**": cheap }        # a plain name is a tier
-  chainFallback: deep
+  tiers: { audit: deep }
+  categories: { security: { tier: audit } }
+  paths: { "style/**": cheap }
+  chainFallback: audit
   ```
+
+  Alias names are case-insensitive and must be unique inside the file. An alias cannot use a configured tier's name
+  or point to another alias. Later layers can repeat a mapping to the same backing tier. An invalid alias, a changed
+  inherited mapping, or an invalid route leaves that file's aliases and routes out with a warning.
 - **Workflow**: each bundle's `workflow.yaml` is an overlay, stacked in layer order on the effective default (the
   upstream graph with the instance overlay). Besides the instance overlay's operations it takes `set`, `skip`, `replace`
   and a sub-path `insert` (see "An instance overlay" in section 10). A layer whose overlay conflicts is left out with the
@@ -3237,7 +3245,7 @@ with the candidate, or a case was not scored) or `no-regression`, the reasons, a
 table as `markdown`; `GET /api/review-evals/compare` has the full N-way table. A variant's `layerSelection` (`team`, `facets`,
 `excludeFacets`, GitHub #175) runs the cases as another team or with facets forced or left out.
 
-**Not built yet:** tiers and reviewer counts in `models.yaml`, a lock for the repo layer written by Antiphon (repos are
+**Not built yet:** reviewer counts in `models.yaml`, a lock for the repo layer written by Antiphon (repos are
 not watched), per-item locks for `models.yaml`, `policy.yaml` and whole `checks/` or `.tpl` copies (the re-merge classes
 them against the parent at the layer's commit instead), and keeping a re-merge pull request's running evidence across a
 restart.

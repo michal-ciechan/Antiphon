@@ -262,8 +262,9 @@ public static class ReviewSelectionSteps
         // GitHub #143: each check's model from its front matter, folder or category; the rest follow the severity rule.
         // GitHub #165: a run's own reviewer routes (an eval variant's) lie over Review:Reviewers.
         // GitHub #174: the layer bundles' models.yaml lie over the instance's routes, under the run's own.
-        var reviewerSettings = await walk.ReviewerSettingsAsync(ct);
-        var routes = ReviewModelRouting.ResolveAll(selected, reviewerSettings);
+        var models = await walk.ReviewModelsAsync(ct);
+        walk.Warnings.AddRange(models.Problems);
+        var routes = ReviewModelRouting.ResolveAll(selected, models);
         var agents = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
         // GitHub #179: a check routed below the minimum tier a guard sets for its category, id or folder runs on that tier; the run
         // records the guard, the layer that set it and the layer whose route it raised.
@@ -271,10 +272,8 @@ public static class ReviewSelectionSteps
         var guards = await walk.GuardsAsync(ct);
         if (guards.Any(Layers.ReviewGuardKinds.Models))
         {
-            var origins = ReviewEffectiveConfig.ModelOrigins(walk.Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value, await walk.BundlesAsync(ct),
-                agents, walk.Overrides?.Reviewers);
             routes = Layers.ReviewGuardEnforcement.ApplyMinTiers(selected, routes, guards, agents.EffectiveTiers, guardDecisions,
-                (check, route) => ReviewEffectiveConfig.RouteLayer(check, route, reviewerSettings, origins));
+                (check, route) => ReviewEffectiveConfig.RouteLayer(check, route, models.Settings, models.Origins), models);
             walk.RecordGuards(guardDecisions);
         }
         if (routes.Count > 0)
@@ -291,7 +290,7 @@ public static class ReviewSelectionSteps
             groups = ReviewGrouping.PerCheck(groups, selected, routes);
         // GitHub #210: the shadow checks select picked, grouped by the same rules among themselves (never mixed into a real group, so
         // the real review's packs and answers are unchanged), each group keyed shadow-<key>.
-        var shadow = ShadowGroups(walk, await ShadowSelectedChecksAsync(walk, ct), reviewerSettings, agents, packSettings.Mode, out var shadowNote);
+        var shadow = ShadowGroups(walk, await ShadowSelectedChecksAsync(walk, ct), models, agents, packSettings.Mode, out var shadowNote);
         if (shadow.Count > 0)
             groups = [.. groups, .. shadow];
         var summary = groups.Count == 0
@@ -316,13 +315,13 @@ public static class ReviewSelectionSteps
     /// instance cannot serve leaves the shadow checks out with a note (<paramref name="note"/>); it never fails the real review.
     /// Guards' minimum tiers are not applied: nothing a shadow check finds is posted or counted.
     /// </summary>
-    private static IReadOnlyList<ReviewGroup> ShadowGroups(ReviewWalk walk, IReadOnlyList<ReviewCheck> shadow, ReviewReviewerSettings reviewerSettings,
+    private static IReadOnlyList<ReviewGroup> ShadowGroups(ReviewWalk walk, IReadOnlyList<ReviewCheck> shadow, Layers.ReviewBundleModelResolution models,
         ReviewAgentSettings agents, ReviewPackContextMode mode, out string? note)
     {
         note = null;
         if (shadow.Count == 0)
             return [];
-        var routes = ReviewModelRouting.ResolveAll(shadow, reviewerSettings);
+        var routes = ReviewModelRouting.ResolveAll(shadow, models);
         if (routes.Count > 0)
         {
             var chains = walk.Services.GetService<CompletionChain>();
@@ -372,18 +371,9 @@ public static class ReviewSelectionSteps
     {
         if (selected.Count == 0)
             return 0;
-        var warnings = walk.Warnings.Count;
-        try
-        {
-            var routes = ReviewModelRouting.ResolveAll(selected, await walk.ReviewerSettingsAsync(ct));
-            var agents = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
-            return Grouped(walk, selected, routes, agents).Groups.Count;
-        }
-        finally
-        {
-            if (walk.Warnings.Count > warnings)
-                walk.Warnings.RemoveRange(warnings, walk.Warnings.Count - warnings);
-        }
+        var routes = ReviewModelRouting.ResolveAll(selected, await walk.ReviewModelsAsync(ct));
+        var agents = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
+        return Grouped(walk, selected, routes, agents).Groups.Count;
     }
 
     /// <summary>

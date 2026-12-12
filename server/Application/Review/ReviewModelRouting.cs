@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Review.Checks;
+using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 
@@ -57,10 +58,12 @@ public sealed record ReviewModelRoute(string Kind, string Name, string Source)
 public static class ReviewModelRouting
 {
     /// <summary>The route for <paramref name="check"/>, or null when only the severity rule applies.</summary>
-    public static ReviewModelRoute? Resolve(ReviewCheck check, ReviewReviewerSettings? settings)
+    public static ReviewModelRoute? Resolve(ReviewCheck check, ReviewReviewerSettings? settings) => Resolve(check, settings, null);
+
+    private static ReviewModelRoute? Resolve(ReviewCheck check, ReviewReviewerSettings? settings, ReviewBundleModelResolution? models)
     {
         if (check.Model is { } own)
-            return Route(own, ReviewModelRoute.CheckSource, settings);
+            return Route(own, ReviewModelRoute.CheckSource, settings, models);
         if (settings is null)
             return null;
 
@@ -80,21 +83,29 @@ public static class ReviewModelRouting
     }
 
     /// <summary>GitHub #153: a chain route takes its own fallback tier, else <c>Review:Reviewers:ChainFallback</c>.</summary>
-    private static ReviewModelRoute Route(ReviewModelChoice choice, string source, ReviewReviewerSettings? settings) =>
-        new(choice.Kind, choice.Name, source)
+    private static ReviewModelRoute Route(ReviewModelChoice choice, string source, ReviewReviewerSettings? settings, ReviewBundleModelResolution? models = null) =>
+        new(choice.Kind, choice.Kind == ReviewModelChoice.TierKind ? models?.CanonicalTier(choice.Name) ?? choice.Name : choice.Name, source)
         {
             Fallback = choice.Kind != ReviewModelChoice.ChainKind ? null
-                : (choice.Fallback ?? settings?.ChainFallback) is { } tier && !string.IsNullOrWhiteSpace(tier) ? tier.Trim().ToLowerInvariant()
+                : (choice.Fallback ?? settings?.ChainFallback) is { } tier && !string.IsNullOrWhiteSpace(tier)
+                    ? (models?.CanonicalTier(tier) ?? tier).Trim().ToLowerInvariant()
                 : null,
         };
 
     /// <summary>The routes of every check that has one, by check id; checks on the severity rule are left out.</summary>
-    public static IReadOnlyDictionary<string, ReviewModelRoute> ResolveAll(IEnumerable<ReviewCheck> checks, ReviewReviewerSettings? settings)
+    public static IReadOnlyDictionary<string, ReviewModelRoute> ResolveAll(IEnumerable<ReviewCheck> checks, ReviewReviewerSettings? settings) =>
+        ResolveAll(checks, settings, null);
+
+    internal static IReadOnlyDictionary<string, ReviewModelRoute> ResolveAll(IEnumerable<ReviewCheck> checks, ReviewBundleModelResolution models) =>
+        ResolveAll(checks, models.Settings, models);
+
+    private static IReadOnlyDictionary<string, ReviewModelRoute> ResolveAll(IEnumerable<ReviewCheck> checks, ReviewReviewerSettings? settings,
+        ReviewBundleModelResolution? models)
     {
         var routes = new Dictionary<string, ReviewModelRoute>(StringComparer.OrdinalIgnoreCase);
         foreach (var check in checks)
         {
-            if (Resolve(check, settings) is { } route)
+            if (Resolve(check, settings, models) is { } route)
                 routes[check.Id] = route;
         }
 

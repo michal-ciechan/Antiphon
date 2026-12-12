@@ -3,6 +3,7 @@ using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -387,6 +388,33 @@ public class ReviewModelRoutingTests
         Kind = ReviewNodeKind.Agent, Model = model, InputTokens = 100, OutputTokens = 10, CostUsd = 0.01m, CostBasis = "api-equivalent",
         OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, []) { Model = resolved }),
     };
+
+    [Test]
+    public void C2338_Check_tiers_and_chain_fallbacks_share_the_canonical_group_choice()
+    {
+        var bundle = new ReviewBundle(ReviewLayerKinds.Org, "org", ReviewHost.GitHub, "acme/config", "",
+            new string('a', 40), true, null, new Dictionary<string, string> { ["models.yaml"] = "tiers: { audit: deep }" }, []);
+        var agents = new ReviewAgentSettings();
+        var models = ReviewBundleModels.Resolve(null, [bundle], agents);
+        var checks = new[]
+        {
+            Check("A", "style") with { Model = ReviewModelChoice.Tier("audit") },
+            Check("B", "style") with { Model = ReviewModelChoice.Tier("deep") },
+            Check("C", "style") with { Model = ReviewModelChoice.Chain("quality") with { Fallback = "audit" } },
+            Check("D", "style") with { Model = ReviewModelChoice.Chain("quality") with { Fallback = "deep" } },
+        };
+
+        var routes = ReviewModelRouting.ResolveAll(checks, models);
+        ReviewModelRouting.Problems(routes, checks, agents, chain => chain == "quality").ShouldBeEmpty();
+        var groups = ReviewGrouping.Group(checks, [], 10_000, routes: routes);
+
+        var tierGroup = groups.Single(group => group.Chain is null);
+        (tierGroup.Tier, tierGroup.Key).ShouldBe(("deep", "style@deep"));
+        tierGroup.CheckIds.Order().ShouldBe(["A", "B"]);
+        var chainGroup = groups.Single(group => group.Chain == "quality");
+        chainGroup.ChainFallback.ShouldBe("deep");
+        chainGroup.CheckIds.Order().ShouldBe(["C", "D"]);
+    }
 
     private static ReviewCheck Check(string id, string category, ReviewSeverity severity = ReviewSeverity.Minor, string? flag = null,
         string? source = null) =>

@@ -375,9 +375,12 @@ public sealed class ReviewGuardSet
     /// The highest minimum tier that applies to <paramref name="check"/> (by category, id glob or folder glob), with its guard; null for
     /// none. <paramref name="tiers"/> orders the tiers, least capable first (<c>Review:Agents:Tiers</c>).
     /// </summary>
-    public ReviewGuardRule? MinTier(ReviewCheck check, IReadOnlyList<string> tiers)
+    public ReviewGuardRule? MinTier(ReviewCheck check, IReadOnlyList<string> tiers) => MinTier(check, tiers, null);
+
+    internal ReviewGuardRule? MinTier(ReviewCheck check, IReadOnlyList<string> tiers, ReviewBundleModelResolution? models)
     {
         ReviewGuardRule? best = null;
+        var bestRank = -1;
         foreach (var rule in Rules.Where(r => r.Rule == ReviewGuardRules.MinModelTier))
         {
             var matches = rule.Scope switch
@@ -387,8 +390,14 @@ public sealed class ReviewGuardSet
                 "paths" => ReviewModelRouting.GlobMatches(rule.Target, ReviewModelRouting.FolderOf(check)),
                 _ => false,
             };
-            if (matches && (best is null || ReviewModelTiers.Rank(rule.Tier, tiers) > ReviewModelTiers.Rank(best.Tier, tiers)))
+            if (!matches)
+                continue;
+            var rank = ReviewModelTiers.Rank(models?.CanonicalTier(rule.Tier, rule.LayerIndex) ?? rule.Tier, tiers);
+            if (rank > bestRank)
+            {
                 best = rule;
+                bestRank = rank;
+            }
         }
 
         return best;
@@ -446,17 +455,18 @@ public static class ReviewGuardEnforcement
     /// GitHub #179 (models): each check whose route (or severity rule tier, when it has no route) is below the minimum tier a guard sets
     /// for its category, id or folder is routed to that tier instead; <paramref name="setBy"/> names the layer that chose the lower route.
     /// </summary>
-    public static IReadOnlyDictionary<string, ReviewModelRoute> ApplyMinTiers(IReadOnlyList<ReviewCheck> checks,
+    internal static IReadOnlyDictionary<string, ReviewModelRoute> ApplyMinTiers(IReadOnlyList<ReviewCheck> checks,
         IReadOnlyDictionary<string, ReviewModelRoute> routes, ReviewGuardSet? guards, IReadOnlyList<string> tiers,
-        List<ReviewGuardDecision> decisions, Func<ReviewCheck, ReviewModelRoute?, string>? setBy = null)
+        List<ReviewGuardDecision> decisions, Func<ReviewCheck, ReviewModelRoute?, string>? setBy = null, ReviewBundleModelResolution? models = null)
     {
         if (guards is null || !guards.Any(ReviewGuardKinds.Models))
             return routes;
         var result = new Dictionary<string, ReviewModelRoute>(routes, StringComparer.OrdinalIgnoreCase);
         foreach (var check in checks)
         {
-            if (guards.MinTier(check, tiers) is not { Tier: { } min } rule)
+            if (guards.MinTier(check, tiers, models) is not { Tier: { } declared } rule)
                 continue;
+            var min = models?.CanonicalTier(declared, rule.LayerIndex) ?? declared;
             var route = routes.GetValueOrDefault(check.Id);
             var (kind, name) = route is null ? (ReviewModelChoice.TierKind, ReviewModelRouting.SeverityTier([check])) : (route.Kind, route.Name);
             if (ReviewModelTiers.Rank(kind, name, tiers) >= ReviewModelTiers.Rank(min, tiers))

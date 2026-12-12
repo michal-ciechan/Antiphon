@@ -1581,6 +1581,9 @@ repo wins:
     `resolved/` folder: the agent re-merge proposes new override files for the bundle repo instead.
   - Merge per kind: policy by key (#160), checks by id plus `checks.patch.yaml`, models by key, workflow overlays
     stacked (`set`, `skip`, `replace`, sub-path insert added to #81), prompts appended (anchored patches: #176, below).
+    Model routing resolves each bundle's tier aliases and routes together. Alias backing tiers come from the operator's
+    tier ladder, and inherited aliases keep their original backing tier and provenance. Minimum-tier guards resolve
+    aliases from their own layer's context, and grouping uses canonical tiers.
     The overlay stack ends with the run layer: a run's own `workflowOverlay` (policy admins), under every layer's
     guards. `set` takes dotted param paths (`review.params.maxReviewers: 4`), and each node a `skip` bypassed is
     recorded on the run (`configBundles.skippedNodes`) with the layer that skipped it (#81 follow-up).

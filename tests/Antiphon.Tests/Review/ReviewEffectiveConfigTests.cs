@@ -3,6 +3,7 @@ using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Shouldly;
 using TUnit.Core;
@@ -20,6 +21,25 @@ public class ReviewEffectiveConfigTests
     private const string Team = "team acme/payments@0123456789ab";
     private const string Org = "org org@abcdefabcdef";
     private const string Repo = "repo@eeeeeeeeeeee";
+
+    [Test]
+    public void C2338_No_bundles_keeps_the_bare_route_and_previously_stored_group()
+    {
+        var check = Check("SEED-A", "seed:correctness/SEED-A.md");
+        var instance = new ReviewReviewerSettings { Categories = { ["correctness"] = new() { Tier = "standard" } } };
+        var run = new ReviewRunReviewerOverrides { Categories = { ["correctness"] = new() { Tier = "cheap" } } };
+        var storedGroup = new ReviewEffectiveModelGroup("correctness@deep", "deep", "tier deep from check", [check.Id]);
+        var rows = new Dictionary<string, ReviewEffectiveCheck>();
+
+        var preview = ReviewEffectiveConfig.Models(instance, [], new ReviewAgentSettings(), null, [check], rows, []);
+        var runView = ReviewEffectiveConfig.Models(instance, [], new ReviewAgentSettings(), run, [check], rows, [storedGroup]);
+
+        preview.Rules.ShouldHaveSingleItem().ShouldBe(new ReviewEffectiveModelRule("categories", "correctness", "tier standard", "instance"));
+        runView.Rules.ShouldHaveSingleItem().ShouldBe(new ReviewEffectiveModelRule("categories", "correctness", "tier cheap", "run"));
+        runView.Groups.ShouldHaveSingleItem().ShouldBeSameAs(storedGroup);
+        var resolved = runView.Checks.ShouldHaveSingleItem();
+        (resolved.Name, resolved.SetBy, resolved.Group).ShouldBe(("cheap", "run", storedGroup.Key));
+    }
 
     private static ReviewCheck Check(string id, string source, string severity = "major") =>
         ReviewCheckParser.Parse($"""

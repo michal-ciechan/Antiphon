@@ -26,7 +26,7 @@ public static class ReviewGuardAudit
     /// (under the guards of the layers above that bundle). Empty when it changes none, or the host cannot read files.
     /// </summary>
     public static async Task<IReadOnlyList<ReviewGuardDecision>> PullRequestAsync(CodeHostRouter router, ReviewLayerSettings? layers, ReviewGuardSet guards,
-        IReadOnlyList<ReviewBundle> bundles, ReviewPolicyResolver? policy, Context context, CancellationToken ct)
+        IReadOnlyList<ReviewBundle> bundles, ReviewPolicyResolver? policy, Context context, ReviewAgentSettings agents, CancellationToken ct)
     {
         if (context.HeadSha is not { Length: > 0 } head || context.ChangedPaths.Count == 0)
             return [];
@@ -55,7 +55,7 @@ public static class ReviewGuardAudit
                 var label = $"repo@{ReviewBundle.Short(head)} (this pull request)";
                 var bundle = new ReviewBundle(ReviewLayerKinds.Repo, context.Repo, context.Host, context.Repo, ReviewBundleLayout.RepoRoot, head, true, null,
                     files, []);
-                decisions.AddRange(Audit(bundle, label, guards.RepoIndex, guards));
+                decisions.AddRange(Audit(bundle, label, guards.RepoIndex, guards, agents, bundles.Take(guards.RepoIndex).ToList()));
                 decisions.AddRange(RemovedGuards(bundles.FirstOrDefault(b => b.Kind == ReviewLayerKinds.Repo), bundle, label));
                 if (policy is not null && changed.Contains(ReviewTriggerRepoFile.Path, StringComparer.Ordinal)
                     && await ReadAsync(binding, head, ReviewTriggerRepoFile.Path, ct) is { } policyText)
@@ -69,7 +69,7 @@ public static class ReviewGuardAudit
             }
 
             // A configured bundle's folder in this repo.
-            decisions.AddRange(await BundleFoldersAsync(binding, layers, bundles, policy, context, head, ct));
+            decisions.AddRange(await BundleFoldersAsync(binding, layers, bundles, policy, context, head, agents, ct));
         }
         catch (CodeHostException)
         {
@@ -85,7 +85,8 @@ public static class ReviewGuardAudit
     /// Pure: the decisions are <see cref="ReviewGuardDecision.Flagged"/> (a change to a lower field of a locked check is flagged whatever
     /// its direction; the run refuses only a lowering).
     /// </summary>
-    public static IReadOnlyList<ReviewGuardDecision> Audit(ReviewBundle bundle, string label, int index, ReviewGuardSet guards, IReadOnlyList<string>? tiers = null)
+    public static IReadOnlyList<ReviewGuardDecision> Audit(ReviewBundle bundle, string label, int index, ReviewGuardSet guards,
+        ReviewAgentSettings? agents = null, IReadOnlyList<ReviewBundle>? inherited = null)
     {
         var decisions = new List<ReviewGuardDecision>();
         var problems = new List<string>();
@@ -143,16 +144,22 @@ public static class ReviewGuardAudit
         }
 
         // Models: a category route below its minimum tier.
-        var order = tiers ?? new ReviewAgentSettings().EffectiveTiers;
-        if (ReviewBundleModels.Parse(bundle.File(ReviewBundleLayout.ModelsFile), label, problems) is { } routes)
+        if (bundle.File(ReviewBundleLayout.ModelsFile) is not null && guards.Any(ReviewGuardKinds.Models))
         {
+            agents ??= new ReviewAgentSettings();
+            var order = agents.EffectiveTiers;
+            var models = ReviewBundleModels.Resolve(null, [.. inherited ?? [], bundle], agents);
             foreach (var rule in guards.Rules.Where(r => r.Rule == ReviewGuardRules.MinModelTier && r.Scope == "categories" && r.LayerIndex < index))
             {
-                if (routes.Categories.FirstOrDefault(c => string.Equals(c.Key, rule.Target, StringComparison.OrdinalIgnoreCase)) is { Value: { } route }
-                    && ReviewModelTiers.Rank(route.Tier is { Length: > 0 } ? ReviewModelChoice.TierKind : route.Chain is { Length: > 0 } ? ReviewModelChoice.ChainKind
-                        : ReviewModelChoice.ProfileKind, route.Tier ?? route.Chain ?? route.Profile, order) < ReviewModelTiers.Rank(rule.Tier, order))
-                    decisions.Add(Flagged(rule, label, rule.Target, $"route {route.Tier ?? route.Chain ?? route.Profile}",
-                        $"{ReviewBundleLayout.ModelsFile} routes {rule.Target} to {route.Tier ?? route.Chain ?? route.Profile}, below the minimum tier {rule.Tier}"));
+                if (models.Origins.GetValueOrDefault(("categories", rule.Target.ToLowerInvariant())) != bundle.Label
+                    || models.Settings?.Categories.GetValueOrDefault(rule.Target) is not { } route)
+                    continue;
+                var (kind, name) = !string.IsNullOrWhiteSpace(route.Tier) ? (ReviewModelChoice.TierKind, route.Tier)
+                    : !string.IsNullOrWhiteSpace(route.Chain) ? (ReviewModelChoice.ChainKind, route.Chain) : (ReviewModelChoice.ProfileKind, route.Profile);
+                var minimum = models.CanonicalTier(rule.Tier, rule.LayerIndex);
+                if (ReviewModelTiers.Rank(kind, name, order) < ReviewModelTiers.Rank(minimum, order))
+                    decisions.Add(Flagged(rule, label, rule.Target, $"route {name}",
+                        $"{ReviewBundleLayout.ModelsFile} routes {rule.Target} to {name}, below the minimum tier {minimum}"));
             }
         }
 
@@ -213,7 +220,7 @@ public static class ReviewGuardAudit
     }
 
     private static async Task<IReadOnlyList<ReviewGuardDecision>> BundleFoldersAsync(CodeHostBinding binding, ReviewLayerSettings? layers,
-        IReadOnlyList<ReviewBundle> bundles, ReviewPolicyResolver? policy, Context context, string head, CancellationToken ct)
+        IReadOnlyList<ReviewBundle> bundles, ReviewPolicyResolver? policy, Context context, string head, ReviewAgentSettings agents, CancellationToken ct)
     {
         if (layers is null)
             return [];
@@ -241,7 +248,7 @@ public static class ReviewGuardAudit
                 var name = placeholder.Length == 0 ? kind : folder;
                 var bundle = new ReviewBundle(kind, name, context.Host, context.Repo, folder, head, true, null, files, []);
                 var label = $"{kind} {folder}@{ReviewBundle.Short(head)} (this pull request)";
-                decisions.AddRange(Audit(bundle, label, above.Count, guards));
+                decisions.AddRange(Audit(bundle, label, above.Count, guards, agents, above));
                 if (context.BaseSha is { Length: > 0 } baseSha)
                 {
                     var (baseFiles, _) = await ReviewBundleReader.ReadAsync(binding.Host, binding.Target, baseSha, folder, $"{kind} {folder}", problems, ct);
