@@ -84,12 +84,11 @@ public static class ReviewSourcePins
     }
 
     /// <summary>
-    /// GitHub #68 (audit): the decision with the layer re-merge it took or turned down (method, model, confidence, the layer's hash before and
-    /// after, the pull request), when <paramref name="draft"/> is one; unchanged otherwise.
+    /// GitHub #68 (audit): records the model, confidence and hashes of the draft included with the decision.
     /// </summary>
     public static ReviewSourcePinEvent WithMerge(this ReviewSourcePinEvent row, ReviewSourceDraftDto? draft)
     {
-        if (draft?.Method != Layers.ReviewLayerReMerge.Method)
+        if (draft is null || draft.Method is not (Layers.ReviewLayerReMerge.Method or ReviewSourceDraftAccept.Method))
             return row;
         row.MergeMethod = draft.MergeMethod ?? Layers.ReviewLayerReMerge.AgentMethod;
         row.MergeModel = draft.Model is { Length: > 200 } model ? model[..200] : draft.Model;
