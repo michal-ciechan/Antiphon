@@ -246,64 +246,236 @@ Ordinary Code floor is 28 minutes, the sum of `EstimatedMinutes`. `--expect-abou
 
 ## Verification design
 
-TestDesign refines this section. It does not reopen D-1 through D-13. The file has one `### Checkpoints` heading, the table below. The 37 red methods are the proof that the stub is not the implementation. The 4 green methods are the proof that None and GitHub startup text did not move.
+CARD-2188 point 4, at base `3ee5997bf5d0f4d27d5487d96ccfd5326d4f540c`. The Antiphon board confirms the optional issuer/client/login-claim mode. S1 proves the disabled core and its results. The activation requirements below belong to S2 and require evidence before that mode can boot. Authentication bypass, takeover, unsafe outbound requests and credential exposure are blockers under the [threat model](../../project-context.md#threat-model-operator-decision-2026-11-29). Read-side visibility between authenticated colleagues is advisory. The assigned branch contract governs this task and supersedes the historical rebase instructions for this branch.
+
+The adopted 41-method roster above supplies the original witness names and timing proxy. The closed TestDesign roster below includes those methods and 18 additional witnesses at the same production boundaries.
+
+### Inspection
+
+| Bodies read | Boundary and evidence |
+|---|---|
+| `ReviewAuthSettings.Problem/IsKnown`, `AntiphonComposition` startup options and `Program` authentication/middleware order | Production startup depends on `Problem()` with `ValidateOnStart`. V-38–V-40/R-1 exercise the settings and Review inspects the real registration, middleware order, unchanged routes and absence of an OIDC caller. S1's mode remains invalid. |
+| `ReviewAuthEndpoints` login, callback, logout, `CallbackUrl`, `LocalReturnUrl` and encoded `Page`; `GitHubSignInClient` | GitHub cookie protection and OAuth exchange remain separate. Its callback derives an origin differently, so V-23, V-44 and V-55 reach the new OIDC computation. Only V-41/R-2 call the existing return-path implementation. |
+| `ReviewSignInProtection`, composition's app-wide ring configuration and Review cookie options, `ReviewSignInGateMiddleware`, `ReviewViewer.Resolve/HeaderViewerLogin`, `CurrentUserMiddleware` | Explicit sign-in ring and application name when configured, server ring otherwise. Existing cookie validates the GitHub issuer and carries session grants. V-24, V-30–V-35/R-7 cover core policy outputs. Actual protection, key rollover, cookie issuance, gate, browser session and BYOA wiring require S2 evidence. The 183 cap comes from the landed trusted-proxy slice. |
+| `ReviewIdentityMapper.Map`, `ReviewViewerIdentityService.LoginPattern` and catalog lookup | Saved login takes precedence over overrides, resolver and rules. V-1–V-2, V-26–V-29, V-54/R-8 use the real mapper and a recording catalog; V-53 covers the OIDC subject. S2 owns issuer-scoped identity and grant assignment. |
+| `ReviewSignInApiTests` state, logout and return URL tests, `NewClient`, `Factory` and `FakeGitHubSignIn`; `ReviewIdentityMapperTests` recording catalog and log sink; `DataProtectionKeyRingTests` | Nearest existing GitHub fixture follows the real routes, handles cookies and has a private key ring. It replaces `IGitHubSignIn`, so it cannot attest OIDC transport/validation. S1 uses a smaller in-process fixture. No existing auth test is changed. |
+| `ReviewSourceDrafts.Request/DraftAsync`, `ReviewSourceWatcher` draft and re-merge admission, `ReviewSourcePins` projection and decisions, `ReviewSourcePinStore`, `ReviewIntakeResolutionService`, `ReviewLayerSettings`, `ReviewLayerReMerge.DraftAsync/GateFor` and agent request/parse | Reviewed for overlap, excluded from S1 auth rows. `ReviewSourceConversionTests` and its scripted completion test one draft per upstream move in the live watcher. `ReviewEndToEndApiTests.SourcePins` covers explicit decision and history. The intake resolver describes changes without creating a run or pin. |
+| Base `ReviewService.SelectIntakeRevisionAsync/EnsureEffectiveRevisionAsync`; CARD-2164 reachable S1 and repairs through `ad1443be064f62f1daee30da6d445f99b410407e` | The base resolves the overlay at intake; CARD-2164 passes the gate's result from effective-revision selection to layer stacking. In `ReviewWorkflowOverlayReMerge`, `IntakeAsync` reuses the pin, `Decide` validates the proposal and `AcceptAsync` rechecks the current base and guards. Read its `ReviewWorkflowOverlayReMergeTests.Harness` and overlay API witnesses. The available repair compares locked nodes, gate nodes, and gate-edge identity for both proposed and mechanical paths and rechecks at accept. The abbreviated `1b34b069` did not resolve locally or from advertised refs. The overlap assessment is against the stated reachable tip and needs rechecking if the exact repair differs. |
+
+#### Conversion and overlay boundary
+
+- The instance operator can change `Review:Layers:MergeMinConfidence` (default **0.80**) in trusted configuration. For bundle re-merges the configured org/team bundle maintainer with write authority over that layer's designated `layer.yaml` may set its own `merge.minConfidence`. Server-configured org/team overrides also apply, with the narrowest valid setting winning. An upstream source, draft body or model answer cannot set the bar. The instance overlay uses the global setting. The watched-source conversion draft still requires a person's pin decision.
+- Below-bar layer proposals remain gated with the confidence, effective bar, its source and reason in the draft. The CARD-2164 instance overlay equivalent must keep the same durable `Pending` ledger identity with a confidence reason, null `NewHash` and the last good graph used by intake. The reachable `Decide` compares the bar but does not add a below-bar reason of its own. Its initial conflict text alone is insufficient evidence of that reason. Leave this check with CARD-2164.
+- Upstream text belongs in completion input, and returned model text is a proposal. In CARD-2164 verification, keep the same input hashes and trusted settings while varying a source-file instruction that asks to override the verdict. Use the existing scripted completion seam, feed an otherwise plausible proposal that asks to bypass the gate, and require unchanged gate outcome, the structured reason, no accepted pin and unchanged effective graph. Include valid input at the bar as a positive arm and a fresh intake service over the same ledger for the restart arm. Assert one outcome per source/config/from/to identity on same-input repeats, no second model call and no activation of a pending proposal. Pin acceptance independently revalidates revision and graph. The watcher draft witness is in-memory deduplication. It does not prove a durable overlay restart or general model prompt-injection resistance.
+- Exact CARD-2188 S1/CARD-2164 changed-file intersection at the inspected tip is empty. The S1 auth files do not overlap the nine files in the CARD-2164 branch delta. The named OIDC S2 inventory shares `server/Composition/AntiphonComposition.cs` (auth options versus overlay DI) and `docs/features/012-review-engine/getting-started.md` (sign-in versus overlay documentation). `ReviewService.cs` and `ReviewWorkflowOverlayReMerge.cs` belong to CARD-2164. S1 references the trusted-proxy cap and reads `ReviewViewer.cs`; shared OIDC S2/trusted-proxy edits are in `server/Application/Review/ReviewViewer.cs`. The trusted-proxy S1 is already present at this base. Run OIDC S1 independently, land CARD-2164 with its repair before OIDC S2 touches their shared files, then take S2 from that result.
+
+### Delivery inventory
+
+S1 has synchronous HTTP request/response operations with the configured IdP and returns a core result to its caller. There are zero new or changed queued deliveries, durable recipients, or session inputs. The fake handler proves the request destination and that the response reached the validator. A successful fresh core result proves the synchronous receipt. It substitutes for provider I/O only. Cookie issuance and the receiving browser are S2 boundaries.
+
+CARD-2164 is outside this delivery inventory. Its accepted overlay pin is persisted with the outbox event by `ReviewOutboxCapture`; the existing dispatcher publishes and recovers the outbox for downstream consumers by durable identity. The inspected overlay test's outbox-row observation establishes persistence only. Recipient evidence for busy, already eligible and enqueue/publish failure recovery belongs to CARD-2164. S1's auth result and an outbox row cannot stand in for that evidence.
 
 ### Proves it works now
 
-The recipe is the red-witness section. Classification of all 41 methods: Unit, one executed result each.
+Recipe `OidcSignInCoreTests` in `tests/Antiphon.Tests/Review/OidcSignInCoreTests.cs`, namespace `Antiphon.Tests.Review`. All methods below are Windows-neutral TUnit Unit tests with one result each. Use the real OIDC client, JWT validator, login mapper and settings/descriptor entry points. Script discovery, JWKS and token responses in a per-case `HttpMessageHandler` with an independent request recorder. Build a valid reference transaction first and vary the listed input only. Fixture identity/time/claim sentinels are local. Share signing material per run, use independent tokens and caches per case, and close streams/clients on teardown. Do not let a recorder supply conclusions that the production validator should reach. For rejection cases use a valid signed or otherwise matched control through the same entry point, as applicable. Unless the row says otherwise, every callback refusal asserts unsuccessful result, null login, no Replace action, the stated reason, and no unexpected next request. For rows with multiple arms, use one method and separate named assertions per arm with no argument expansion.
 
-- V-1 through V-37 are the 37 red methods, in the table order above. V-1 is `Preferred_username_is_mapped_before_it_becomes_the_login`.
-- V-38 `Mode_oidc_is_still_an_unknown_mode`, V-39 `GitHub_without_a_client_id_keeps_its_problem_text`, V-40 `Default_mode_is_none_and_has_no_problem`, V-41 `Local_return_url_rejects_an_off_site_target`. These pass on both commits.
+V-1–V-41 use the actual methods and decisive assertions in the S1 red witness. Their assignments are explicit below; the assertion mapping is part of the selection.
+
+| V | Method | Case, reachability and decisive evidence |
+|---|---|---|
+| V-1 | `Preferred_username_is_mapped_before_it_becomes_the_login` | Signed RS256, raw padded username and real rule resolve to `first-last`, rule source and issued subject. First stub failure is the login assertion. |
+| V-2 | `Saved_user_login_wins_over_the_claim` | Same signed claim reaches the catalog; saved `flast` wins. |
+| V-3 | `State_mismatch_does_not_call_the_token_endpoint` | Unmatched state returns state-mismatch with 0 token POSTs. |
+| V-4 | `Nonce_mismatch_refuses_the_id_token` | A correctly signed token for a different nonce reaches nonce-mismatch. |
+| V-5 | `Token_post_sends_the_s256_verifier` | Actual captured form has the verifier matching the authorize challenge, correct synthetic secret and standard grant/client/code fields; callback succeeds. Discovery and JWKS request URLs, headers and bodies contain no credential sentinel. |
+| V-6 | `Issuer_mismatch_refuses_the_id_token` | Valid metadata and signing key, distinct token issuer; issuer-mismatch. |
+| V-7 | `Audience_mismatch_refuses_the_id_token` | Correct issuer/key, wrong single audience; audience-mismatch. |
+| V-8 | `Multi_audience_without_azp_is_refused` | Correct client in the array with missing and wrong `azp` arms; audience-mismatch in each. |
+| V-9 | `Bad_signature_refuses_the_id_token` | Otherwise valid token signed with unrelated fixture material; signature-invalid. |
+| V-10 | `Alg_none_is_refused` | Unsigned JWT fixture from the token endpoint; signature-invalid. |
+| V-11 | `Alg_hs256_is_refused` | Standard symmetric JWT fixture against the asymmetric-key provider profile and a separate validly signed token using an asymmetric algorithm outside the allowlist. Require signature-invalid in both arms. Retain inspection of the actual validator allowlist and key-type checks. |
+| V-12 | `Es256_id_token_is_accepted` | Validator uses the advertised public EC fixture key; login `octocat`. |
+| V-13 | `Ps256_id_token_is_accepted` | Validator uses the advertised public RSA fixture key; login `octocat`. |
+| V-14 | `Unknown_kid_refreshes_once_and_then_refuses` | Two JWKS fetches total, then signature-invalid; parallel requests are not needed to prove this budget. |
+| V-15 | `Rotated_kid_is_accepted_after_one_refresh` | First set lacks the key, refreshed set contains it; successful login and exactly two JWKS fetches. |
+| V-16 | `Token_expired_past_skew_is_refused` | `exp` three minutes before the reference time; lifetime. |
+| V-17 | `Token_expired_within_skew_is_accepted` | `exp` 90 seconds before the reference time; login succeeds. |
+| V-18 | `Jwks_with_nine_keys_is_refused` | Matching signing key among nine would otherwise work; jwks-bounds without using the set. |
+| V-19 | `Discovery_over_256_kib_is_refused` | Oversize discovery is refused before using its endpoints; discovery-bounds. |
+| V-20 | `Discovery_http_failure_fails_closed` | Discovery non-success reaches idp-unreachable, no fallback viewer; no secret in message. |
+| V-21 | `Jwks_http_failure_fails_closed` | Valid discovery and failing JWKS reach idp-unreachable without accepting an unverified token. |
+| V-22 | `Discovery_redirect_is_refused` | Redirect status maps to redirect-refused; one request and no follow-up. |
+| V-23 | `Redirect_uri_matches_public_base_url_exactly` | Authorize query has the exact configured public origin plus callback, independent of the request origin. |
+| V-24 | `State_cookie_is_httponly_lax_and_secure` | Descriptor flags hold for public HTTPS with internal HTTP, direct HTTPS, and local HTTP. Assert HttpOnly, Lax, Secure matrix, exact path and 10-minute max-age. |
+| V-25 | `Success_result_does_not_contain_the_access_token` | Successful callback with all fixture credentials present upstream. Assert the planned result shape, and that public values, JSON and `ToString()` omit access/refresh/raw ID tokens, code, verifier and client secret. On the settings path, the serialized instance carries the OIDC key name and omits the synthetic secret value. |
+| V-26 | `Login_claim_of_184_characters_does_not_call_map` | Literal 184 fails claim-bounds with zero catalog calls; compare the production cap to `CurrentUserMiddleware.MaxRecordedProxyNameLength`. |
+| V-27 | `Mapped_login_of_40_characters_is_refused` | 40 letters yield login-invalid and 39 succeed through the real mapping path. Include an invalid non-length form. |
+| V-28 | `Blank_login_claim_is_refused` | Signed, padded blank login fails claim-bounds. A missing login fails closed as well, even with an otherwise usable email. |
+| V-29 | `Overlong_email_is_dropped_and_login_still_maps` | Valid core result with trimmed display name, identical login and null overlong email. Add control-character and blank metadata arms. |
+| V-30 | `Oidc_session_beats_the_viewer_header` | Conflicting inputs to real precedence return the session identity. |
+| V-31 | `Unsigned_oidc_request_does_not_become_the_header_viewer` | Header alone or unauthenticated BYOA input yields unsigned; a principal outside sign-in mode does not win. |
+| V-32 | `Byoa_key_beats_oidc_session_and_the_header` | All inputs present with distinct values; authenticated BYOA wins. |
+| V-33 | `Logout_clears_the_session_and_has_no_redirect` | Real logout descriptor requests clear and returns no location. |
+| V-34 | `Open_paths_stay_review_auth_version_and_byoa_guides` | Exact equality to four planned paths; extra, missing and overbroad scope all fail. |
+| V-35 | `Callback_replaces_any_existing_session` | Successful callback returns Replace and only a fresh identity. Inspect that its input/result does not carry the previous principal. |
+| V-36 | `Http_authority_off_loopback_is_a_configuration_problem` | Configuration refuses non-loopback HTTP and accepts both planned loopback forms with the same other inputs. |
+| V-37 | `Offline_access_scope_is_rejected` | Valid settings with the forbidden scope produce a problem. |
+| V-38 | `Mode_oidc_is_still_an_unknown_mode` | Actual OIDC settings fail `Problem()`; `IsKnown` is false and `IsOidc` describes the setting. The initial stub commit may expose the name/predicate while keeping startup rejection. |
+| V-39 | `GitHub_without_a_client_id_keeps_its_problem_text` | Exact existing problem sentence using GitHub settings. |
+| V-40 | `Default_mode_is_none_and_has_no_problem` | Default is None with no problem. |
+| V-41 | `Local_return_url_rejects_an_off_site_target` | Real shared validator replaces absolute and ambiguous off-site forms and paths with controls with `/`. Local path/query round-trips intact. |
+
+These additional methods close gaps in the first witness roster. Each must reach its decisive assertion on the compiling stub; fixtures must record absent requests without null dereferences. For a new refusal arm the primary red assertion is the expected typed reason, or the expected diagnostic when testing settings. For a positive arm assert success or a required descriptor field first.
+
+| V | Method | Case, reachability and decisive evidence |
+|---|---|---|
+| V-42 | `Authorize_binds_distinct_attempts_and_required_scopes` | Build two attempts through the production entry point. Assert different state/nonce/verifier, each decodes to 32 random bytes with unpadded base64url encoding, query values match their attempt and independently calculated S256, response type is code, default openid/profile and custom-scope openid are present, and authorize URI has no credentials. Assert identifier/encoding and query invariants, never a specific random draw. |
+| V-43 | `Pkce_mismatch_stops_before_token_post` | Supply a different fixture verifier for a captured challenge and keep state/code valid. Expect pkce-mismatch and zero token POSTs. |
+| V-44 | `Token_post_uses_the_exact_authorize_redirect_uri` | Compare decoded URI strings from authorize and actual request form, including request-origin fallback. A purported callback URI different from the computed URI fails configuration. |
+| V-45 | `Discovery_issuer_must_match_configured_authority` | Serve mismatched documented issuer and a token valid for that documented issuer. Refuse before token use; matching discovery differing only by a trailing slash reaches the success arm. |
+| V-46 | `Advertised_endpoints_must_use_an_allowed_scheme` | Independently vary authorization, JWKS and token metadata with a relative or disallowed-scheme URI. Assert no authorize URI or outbound hop to the denied destination and no completed login; valid absolute and loopback fixture controls. |
+| V-47 | `Redirects_are_refused_at_jwks_and_token_boundaries` | Valid discovery and 3xx at one downstream endpoint at a time. Assert redirect-refused, initial request observed and no request to `Location`. Inspect production redirect configuration as well as the handler result. |
+| V-48 | `Streaming_body_limits_cover_discovery_jwks_and_token` | Serve bounded valid JSON at or under 262144 bytes, then oversize JSON via a lengthless chunking stream, independently for every boundary. Assert failed outcome, read termination at the limit plus overflow detection, disposal and no progression past the failing phase. |
+| V-49 | `Provider_deadlines_cancel_all_three_requests` | Verify ten-second budget at the real production transport configuration for discovery, JWKS and token, including the body-read phase. A controlled handler or body stream waits for the propagated token. Advance a controllable deadline where the transport permits it, or assert its actual configured policy and drive caller cancellation after the request/body barrier. Assert failure and observed cancellation without downstream request or login. Caller cancellation alone earns propagation credit only. Bind the timeout control to the actual production owner after Code. |
+| V-50 | `Required_lifetime_claims_and_future_nbf_are_checked` | Signed tokens without `exp`, with `nbf` beyond skew and a positive `nbf` inside skew. Require lifetime failure in the first two and success in the third. Use a fixed validation clock when exposed, or one captured UTC reference with fixture times clear of the boundaries and no sleeps. |
+| V-51 | `Key_usage_and_missing_key_id_hold_the_boundary` | Only encryption-designated key refuses even if it could verify; no-`kid` token succeeds with one eligible key and fails with two. Distinct eligible public keys ensure a signature-based guess cannot masquerade as uniqueness. |
+| V-52 | `Provider_errors_fail_closed_without_revealing_payloads` | Callback cancel with provider-supplied text makes zero token calls. Token non-success, malformed response, missing ID token or transport failure leaves no login. Record outgoing destinations, messages and structured logs/exceptions if produced. Use a sentinel in bodies and exception messages and require absence outside the intended token form. A separately missing code arm must fail closed with zero token POSTs. |
+| V-53 | `Subject_is_required_and_bounded` | Valid signed fixture, separate absent, blank, 184-character and valid trimmed subject arms; invalid subject yields no accepted identity. The normal result preserves independently asserted issuer and subject. |
+| V-54 | `Email_and_display_claims_cannot_choose_the_login` | Distinct display name, email and configured login. Verified and unverified email markers with the same login cannot change the mapper input, result login or source. Missing login refuses both arms. Use no grant store in this core fixture. |
+| V-55 | `Configuration_rejects_invalid_inputs_and_callback_origins` | Known-good tuple and one-field changes for bad authority, user info/query/fragment, absent client ID/secret, empty login-claim name and invalid scope syntax. Public-origin path/query/fragment/user info forms take the same request-origin fallback as an unset public URL. Validate the actual authorize builder's output and configuration refusal for a mismatched callback URI. |
+| V-56 | `Failed_metadata_is_not_reused_as_success` | A failed initial request cannot mint a login or populate the success cache. Retry after the configured policy allows it and observe fresh metadata and success. A new client simulates restart, fetches its own configuration and accepts only a new validated transaction. Cache hits on repeat valid operations keep issuer and key set isolated to the configured authority. |
+| V-57 | `Metadata_refresh_cadence_is_bounded` | Observe real cache policy at five-minute minimum and one-hour automatic refresh, using its configured options or a controlled clock. Assert fetch counts for two ordinary fresh operations and preserve the separate one-refresh recovery for a key miss (V-14/V-15). A request count with no policy or time observation is insufficient. |
+| V-58 | `State_and_token_from_other_attempts_fail_binding` | Two successful controls with distinct authorize attempts, then a crossed-state case and a correctly signed crossed-nonce case. Require zero token POSTs for crossed state and refusal at nonce for the second. Fresh accepted transaction and request counts establish reachability. This covers transaction binding, while one-time consumption of a whole previously valid callback belongs to S2. |
+| V-59 | `Multi_audience_with_matching_azp_is_accepted` | Eligible multiple audiences, signed token and matching client `azp` produce login. Include a wrong-client-only array arm with matching `azp`, which must reach audience-mismatch. |
 
 ### Guards the regression
 
-- R-1 is V-38, V-39, and V-40. They pin `Problem()` at `ReviewAuthSettings.cs:104` and the GitHub client-id sentence at 108.
-- R-2 is V-41. It pins `LocalReturnUrl` at `ReviewAuthEndpoints.cs:147-151`.
-- `ReviewSignInApiTests` is not a row. S1 does not change the GitHub routes.
+- R-1 (V-38–V-40). OIDC mode still fails real production settings validation; None and the GitHub client-ID diagnostic stay compatible.
+- R-2 (V-23, V-41, V-44, V-55). Return-path validator and exact authorize/exchange callback URI reject origin drift.
+- R-3 (V-3–V-5, V-42–V-43, V-58). State and verifier rejection precede exchange; nonce remains bound to the signed response.
+- R-4 (V-6–V-17, V-45, V-50–V-51, V-59). Issuer, audience, signature, allowed algorithms, key selection and skew checks never yield a successful identity on a rejected case.
+- R-5 (V-18–V-22, V-36, V-46–V-49, V-52, V-56–V-57). Metadata and exchange have bounded transport, failure and refresh behavior. Instrument request and read counts at each boundary.
+- R-6 (V-25, V-42, V-52, V-55). Credentials leave only via the token form; refused cases and success projection expose none of the credential sentinels. Inspect composition's existing `JsonIgnore` boundary.
+- R-7 (V-24, V-30–V-35). Core descriptors retain session replacement, logout, safe cookie attributes, gate scope and BYOA precedence.
+- R-8 (V-1–V-2, V-26–V-29, V-53–V-54). Accepted identity uses the configured signed claim and real mapper. Email, display name and invalid subject never alter the selected login. S2 must prove persistence, principal and UI consequences separately.
 
-### Mutation pack
+### Guard inventory and positive controls
 
-Method-scoped, on the fix commit, after CP-2 is green. Not checkpoint rows. One `--treenode-filter "/*/*/OidcSignInCoreTests/<method>"` per cycle, then restore. Zero tests or a build failure is not a red. Code does not run this pack.
+Each row assigns one guard and one distinct required positive control. Each witness is the exact method named under its V ID. After Code, bind this design to the source SHA, the actual production file/member and the decisive TRX assertion. Use a small compiling change at that boundary. Where overlapping library and application checks would mask a mutant, bind a minimal effective defect that breaks the named invariant while retaining unrelated checks. Exercise the artificial fault only in the isolated fixture. An equivalent mutant, missing method, failing setup, compile error, earlier unexpected assertion or zero executed tests leaves the guard unverified.
 
-| PC | Mutant | Test that must go red |
-|---|---|---|
-| PC-1 | Skip `Map` and use the raw claim | `Saved_user_login_wins_over_the_claim` |
-| PC-2 | Accept a mismatched state | `State_mismatch_does_not_call_the_token_endpoint` |
-| PC-3 | Skip the nonce compare | `Nonce_mismatch_refuses_the_id_token` |
-| PC-4 | Omit `code_verifier` | `Token_post_sends_the_s256_verifier` |
-| PC-5 | Skip the issuer check | `Issuer_mismatch_refuses_the_id_token` |
-| PC-6 | Skip the audience check | `Audience_mismatch_refuses_the_id_token` |
-| PC-7 | Allow `alg=none` | `Alg_none_is_refused` |
-| PC-8 | Accept a bad signature | `Bad_signature_refuses_the_id_token` |
-| PC-9 | Do not refresh an unknown `kid` | `Rotated_kid_is_accepted_after_one_refresh` |
-| PC-10 | Treat a discovery failure as the default viewer | `Discovery_http_failure_fails_closed` |
-| PC-11 | Let the header win over the session | `Oidc_session_beats_the_viewer_header` |
-| PC-12 | Set HttpOnly false | `State_cookie_is_httponly_lax_and_secure` |
-| PC-13 | Copy the access token onto the result | `Success_result_does_not_contain_the_access_token` |
-| PC-14 | Accept a 184-character login claim | `Login_claim_of_184_characters_does_not_call_map` |
-| PC-15 | Accept a 40-character mapped login | `Mapped_login_of_40_characters_is_refused` |
-| PC-16 | Keep the existing session | `Callback_replaces_any_existing_session` |
-| PC-17 | Redirect logout at the provider | `Logout_clears_the_session_and_has_no_redirect` |
-| PC-18 | Allow an http authority that is not loopback | `Http_authority_off_loopback_is_a_configuration_problem` |
+| Guard and plan reference | PC | Compiling defect | Exact witness and required red oracle |
+|---|---|---|---|
+| G-1 D-5 real saved login selection | PC-1 | Bypass mapping in the successful claim projection | V-2 saved login differs from the required `flast`. |
+| G-2 D-4 state checked before exchange | PC-2 | Let the mismatch proceed | V-3 state-mismatch reason assertion fails. |
+| G-3 D-4 signed response bound to nonce | PC-3 | Ignore the nonce result | V-4 nonce-mismatch assertion fails. |
+| G-4 D-4 verifier sent in POST | PC-4 | Remove the verifier form member | V-5 captured verifier/challenge assertion fails. |
+| G-5 D-7 signed token issuer | PC-5 | Ignore token issuer validation | V-6 issuer-mismatch assertion fails. |
+| G-6 D-7 single audience | PC-6 | Accept an unrelated single audience | V-7 audience-mismatch assertion fails. |
+| G-7 D-7 unsigned token refusal | PC-7 | Permit an unsigned token to pass the signature policy | V-10 signature-invalid assertion fails. |
+| G-8 D-7 valid signature from trusted key | PC-8 | Disregard signature verification failure | V-9 signature-invalid assertion fails. |
+| G-9 D-7 recover on signing-key rotation | PC-9 | Suppress the forced refresh on unknown key | V-15 login assertion fails. |
+| G-10 D-7 discovery failure has no viewer | PC-10 | Convert discovery failure to a successful fallback | V-20 failure and null login assertions fail. |
+| G-11 D-8 authenticated session beats header | PC-11 | Select the header ahead of the valid session | V-30 session source assertion fails. |
+| G-12 D-4 state cookie HttpOnly | PC-12 | Set HttpOnly false | V-24 HttpOnly assertion fails. |
+| G-13 D-6 success result omits credentials | PC-13 | Retain the fixture access token in a public result value | V-25 serialized result sentinel absence assertion fails. |
+| G-14 D-5 raw login cap before mapping | PC-14 | Permit length 184 at the mapper boundary | V-26 claim-bounds or zero catalog calls assertion fails. |
+| G-15 D-5 mapped login pattern and size | PC-15 | Remove the mapped login validator | V-27 login-invalid assertion fails for the invalid arm. |
+| G-16 D-3 fresh session replaces prior session | PC-16 | Return Keep for a successful callback | V-35 Replace assertion fails. |
+| G-17 D-9 logout stays local | PC-17 | Set a provider logout redirect | V-33 null redirect assertion fails. |
+| G-18 D-10 authority transport policy | PC-18 | Accept non-loopback HTTP authority | V-36 invalid-configuration assertion fails. |
+| G-19 D-4 verifier/challenge mismatch before exchange | PC-19 | Ignore a mismatch at the exchange boundary | V-43 pkce-mismatch reason assertion fails. |
+| G-20 callback step 6 multi-audience authorized party | PC-20 | Accept an array with no matching authorized party | V-8 audience-mismatch assertion fails. |
+| G-21 callback step 6 multi-audience membership | PC-21 | Treat matching authorized party as sufficient for the array | V-59 wrong-array audience-mismatch assertion fails. |
+| G-22 D-7 asymmetric algorithm/key policy | PC-22 | Weaken the effective policy to accept the fixture's symmetric mode | V-11 signature-invalid assertion fails. Select signing material under the fixture's custody during binding. |
+| G-23 D-7 expiration enforced beyond skew | PC-23 | Bypass past-expiration failure | V-16 lifetime assertion fails. |
+| G-24 D-7 two-minute skew accepts the allowed interval | PC-24 | Remove skew allowance | V-17 successful login assertion fails. |
+| G-25 D-7 expiration required | PC-25 | Treat an absent expiration as valid | V-50 missing-exp lifetime assertion fails. |
+| G-26 D-7 not-before enforced | PC-26 | Ignore future not-before time | V-50 future-nbf lifetime assertion fails. |
+| G-27 D-7 one forced key refresh budget | PC-27 | Remove the retry stop after the second key set | V-14 exact fetch-count assertion fails. Keep a finite mutant path. |
+| G-28 D-7 JWKS key-count cap | PC-28 | Permit one more signing key than planned | V-18 jwks-bounds assertion fails. |
+| G-29 D-7 discovery byte cap | PC-29 | Lift the discovery cap above the finite oversize fixture | V-19 discovery-bounds assertion fails. |
+| G-30 D-7 JWKS streaming cap | PC-30 | Skip JWKS stream overflow detection | V-48 JWKS refusal/read count assertion fails. |
+| G-31 D-7 token streaming cap | PC-31 | Skip token stream overflow detection | V-48 token refusal/read count assertion fails. |
+| G-32 D-10 discovery issuer bound to authority | PC-32 | Allow unrelated discovery issuer | V-45 mismatch refusal assertion fails. |
+| G-33 D-10 advertised endpoint URI policy | PC-33 | Omit authorization/JWKS/token endpoint policy at the shared validation boundary | V-46 denial or zero forbidden-hop assertion fails. |
+| G-34 D-7 discovery refuses redirects | PC-34 | Treat a discovery redirect as a permitted follow-up | V-22 redirect reason or single-request assertion fails. |
+| G-35 D-7 JWKS refuses redirects | PC-35 | Treat a JWKS redirect as a permitted follow-up | V-47 JWKS redirect reason or no follow-up assertion fails. |
+| G-36 D-7 token refuses redirects and credential forwarding | PC-36 | Treat a token redirect as a permitted follow-up | V-47 token redirect reason or no follow-up assertion fails. |
+| G-37 exact S1 behavior, bounded HTTP deadline and cancellation | PC-37 | Remove the common deadline from the production transport configuration or the request/body path it governs | V-49 ten-second policy or observed cancellation assertion fails. If distinct production timeout owners exist, name and map a separate control per owner when binding. |
+| G-38 D-7 JWKS failure refuses login | PC-38 | Allow the flow to proceed as trusted when keys fail to load | V-21 idp-unreachable or unsuccessful result assertion fails. |
+| G-39 callback step 4 token failures refuse login | PC-39 | Let a failing token response reach the success projection | V-52 non-success result assertion fails. |
+| G-40 callback step 1 provider cancellation stops exchange | PC-40 | Continue the callback after provider cancellation | V-52 cancelled or zero calls assertion fails. |
+| G-41 D-7 failed metadata never populates success cache | PC-41 | Cache the first failing outcome as reusable metadata | V-56 recovered fresh fetch/success assertion fails. |
+| G-42 D-7 ordinary refresh throttled | PC-42 | Remove the five-minute refresh interval | V-57 configured minimum or controlled fetch count assertion fails. |
+| G-43 D-7 automatic refresh ceiling | PC-43 | Change the one-hour automatic refresh to a longer period | V-57 configured interval or controlled due-fetch assertion fails. |
+| G-44 exact S1 behavior, encryption key exclusion | PC-44 | Admit encryption-designated keys to validation | V-51 encryption-key-only refusal assertion fails. |
+| G-45 exact S1 behavior, missing key ID requires unique eligible key | PC-45 | Select a key for a no-ID token with multiple eligible keys | V-51 ambiguous-key refusal assertion fails. |
+| G-46 D-9 canonical callback origin | PC-46 | Allow a public URL with an extra component to supply the callback | V-55 invalid-public-origin fallback assertion fails. |
+| G-47 D-9 authorize uses configured callback origin | PC-47 | Prefer request origin for a valid configured public origin | V-23 exact URI assertion fails. |
+| G-48 D-9 exchange reuses authorize callback | PC-48 | Substitute a different URI at the token POST | V-44 exact equality assertion fails. |
+| G-49 D-9 local return path only | PC-49 | Relax the shared local-path boundary | V-41 root-fallback assertion fails on the affected arm. |
+| G-50 D-4 state cookie Secure behind HTTPS | PC-50 | Drop the configured public HTTPS branch from the Secure calculation | V-24 public-HTTPS/internal-HTTP Secure assertion fails. |
+| G-51 D-4 state cookie works with the callback's navigation | PC-51 | Change SameSite to Strict | V-24 Lax assertion fails. |
+| G-52 D-4 state cookie limited path | PC-52 | Broaden the cookie path | V-24 exact path assertion fails. |
+| G-53 D-8 header cannot authenticate | PC-53 | Return the header identity for an unsigned OIDC request | V-31 unsigned assertion fails. |
+| G-54 D-8 BYOA precedence | PC-54 | Prefer the session over the authenticated key | V-32 BYOA source assertion fails. |
+| G-55 D-9 logout requests cookie clear | PC-55 | Keep the session in the logout descriptor | V-33 clear assertion fails. |
+| G-56 D-8 exact route exception scope | PC-56 | Add a protected path to the exception set | V-34 exact route set assertion fails. |
+| G-57 D-10 forbidden scope | PC-57 | Accept offline access scope | V-37 configuration-refusal assertion fails. |
+| G-58 D-5 email is metadata | PC-58 | Let email supply the mapper identity on the missing-login branch | V-54 missing-login refusal assertion fails. |
+| G-59 D-5 unsafe metadata removed | PC-59 | Preserve the over-limit metadata value | V-29 null email assertion fails. |
+| G-60 exact S1 behavior, required bounded subject | PC-60 | Permit an absent or over-limit subject in the success result | V-53 invalid-subject refusal assertion fails. |
+| G-61 D-1 OIDC cannot boot in S1 | PC-61 | Admit OIDC to existing startup-mode validation | V-38 `Problem()` startup refusal assertion fails. |
+| G-62 D-4 fresh state | PC-62 | Substitute a fixed fixture-independent state at creation | V-42 two-attempt distinct-state assertion fails. |
+| G-63 D-6 secret excluded from authorize URI | PC-63 | Include the client secret in the authorize query | V-42 credential absence assertion fails. |
+| G-64 D-6 failure text safe | PC-64 | Forward provider response/exception text to the outward result | V-52 sentinel absence assertion fails. |
+| G-65 D-10 valid client settings and callback URI required | PC-65 | Remove the OIDC configuration gate | V-55 invalid tuple assertion fails. |
+| G-66 D-7 exact asymmetric algorithm allowlist | PC-66 | Permit a valid fixture signature algorithm outside the allowlist | V-11 unlisted-asymmetric-algorithm signature-invalid assertion fails. |
+| G-67 D-4 freshly generated nonce | PC-67 | Repeat the same nonce across authorize attempts | V-42 distinct-nonce assertion fails. |
+| G-68 D-4 freshly generated verifier | PC-68 | Repeat the same verifier across authorize attempts | V-42 distinct-verifier assertion fails. |
+| G-69 D-4 authorize declares S256 | PC-69 | Omit the S256 method field from authorize | V-42 explicit S256 query value assertion fails. |
+| G-70 callback step 3 no exchange without a code | PC-70 | Exchange a missing callback code | V-52 missing-code zero token POST assertion fails. |
+| G-71 D-4 ten-minute state cookie lifetime | PC-71 | Prolong the state-cookie descriptor lifetime | V-24 exact max-age assertion fails. |
+| G-72 D-11 settings serialization excludes client secret | PC-72 | Expose the secret value in serialized auth settings | V-25 serialized settings sentinel absence assertion fails. |
+| G-73 D-6 only token POST receives client secret | PC-73 | Copy the secret to discovery request metadata | V-5 discovery request sentinel absence assertion fails. |
+| G-74 D-4 cryptographic verifier challenge | PC-74 | Replace the challenge calculation with a different transform | V-42 independently calculated S256 challenge equality assertion fails. |
+
+S1 design tally is 74 guards, 74 mapped controls, zero missing or duplicate mappings. Review verifies actual production ownership, separate library checks, real handler settings, negative-path reachability and precise bound test identities. Review inspects the fixed-time compare call sites and cryptographic RNG directly without measuring timing or inferring entropy from a small sample. If Code discovers distinct production guard branches hidden by a shared contract in the table, update the map and count before handing it off. After Code, bind every control to its exact edit site, source SHA and executed method. Each PC runs after land in Mutation with exact filter `/*/*/OidcSignInCoreTests/ExactMethod`, Min 1 and the matching roster identity. Run baseline green, then the intended assertion red, restore the source exactly and rerun green. Preserve separate receipts and TRX identities for each phase. Code executes ordinary V/R only. Review judges guard reachability before land. A fixture that fakes an already validated token, successful login or final guard verdict cannot substitute for these witnesses.
+
+### Out of scope
+
+- S1 has no activation, public route/DTO, client entry point, database dependency, migration, `Down`, app restart, script operation, provider network or GitHub write. GitHub access for this task is read-only. No comment, label or close.
+- Trusted-proxy behavior, conversion, pin approval, overlay re-merge, outbox delivery and their repairs remain with their owners. The overlap findings above do not add their test assemblies or scripts to S1.
+- S2 must bind the following activation-blocking cases to separate methods, guard-to-PC maps and its own checkpoints. They are outside the S1 counts. A descriptor assertion, test-handler response or a server log cannot prove an end-to-end result.
+
+| S2 boundary | Required evidence before activation |
+|---|---|
+| Protected state, nonce, verifier, purpose and replay | In-process web host with the production Data Protection purpose and deterministic IdP. Valid browser completes once. Missing, tampered, expired, cross-browser and wrong-purpose envelopes fail before exchange. Reuse the already accepted callback and then repeat with a fresh fixture code bound to the consumed attempt. Race two callbacks and simulate restart after acceptance over the same private key ring. Only one can issue a session; trace durable consumption or other production ownership of replay prevention. Current S1 attempt comparison, a fake IdP's code counter and cookie deletion alone do not establish consumption. Give the acceptance, expiry, purpose and replay barriers distinct positive controls. |
+| Browser origin and outbound SSRF | Use the real callback origin through approved reverse-proxy/forwarded-header configuration and verify the actual Location/POST. Reject untrusted origins. Allocate an explicit trusted IdP endpoint and egress policy covering the configured authority and discovered endpoints, private/link-local classes, DNS/address changes and redirects; preserve the deliberate local fake-IdP exception in testing. Test with a controlled resolver/connection recorder, proving zero outbound connection to each denied destination and positive local fixture traffic. A permitted URL scheme or a scripted 3xx proves only the respective S1 control. Bind a separate positive control to each origin or outbound policy barrier, plus actual runtime redirect behavior. |
+| Account linking and grant computation | Real principal/catalog and repo-grant boundary. Same `sub` from two fixture issuers and different subjects presenting the same email or login must not silently share an identity, catalog binding or write grant. Verified and unverified email are display metadata under the current plan. Require an authorized binding for any intentional link, keep login-claim trust explicit and reject a foreign issuer cookie. Exercise one allowed and one denied review write, plus BYOA precedence. Bind separate controls to issuer scoping, email/link trust and grant assignment. The existing mapper's raw identity catalog key does not establish issuer-scoped linking. |
+| Session fixation and logout | Actual browser cookie round-trip on `ReviewViewer.AuthScheme`. Establish an old session, complete as a different identity and observe a fresh cookie whose authenticated protected request contains only the new principal/grants. Logout clears the browser cookie, has no provider redirect, and the next protected request returns 401. Enabled OIDC serves protected API/hub paths only to eligible principals, covering restart and wrong-issuer cookies. Give fixation, logout, gate and cookie issuance/attributes separate controls. |
+| Errors and presentation | Record real response Location, headers, rendered HTML, captured log/error sink and browser DOM. Use synthetic markup-like display/email/provider-error text. Assert visible literal text without a parsed element or handler, no credential sentinel, and unsigned protected requests on failure. Use an exact `scripts/antiphon test-client <selected-file>` row for a changed renderer and a route result for callback HTML. Bind separate controls for rendering and secret/error redaction. |
+
+### Existing tests affected
+
+None changed. No CARD-1782 mapped class, migration, public DTO/route, operation label, remote script function or statement budget changes in S1. The neighboring `ReviewSignInApiTests`, `ReviewTrustedProxyViewerTests`, `ReviewIdentityMapperTests` and key-ring tests were inspected for fixture and contract ownership. Their existing selections remain outside the S1 checkpoints.
+
+### Cost
+
+- Code floor **28 minutes** (two 14-minute rows, same 59-method filter, distinct committed sources). Budget is provisional and build-dominated. Allow about 13.5 minutes build/setup and up to 0.5 minute test-host/fixture/body time per row, with queue wait separate. The historical build census in the performance budget is a proxy. Record fresh CP-1/CP-2 build, slot wait, startup, per-test wall and HTTP boundary timing on CARD-2188. Use those receipts to refine the R5 target of about 2× p95 after enough comparable runs; CARD-1404 owns the existing importer calibration gap. An actual run over 30 minutes gets the R1 Debug handoff. Separate slice invocations derive 38 minutes each; whole table derivation is 66 minutes. There is no timeout override.
+- Mutation floor **3108 estimated minutes** on serial cold builds (74 controls × 3 method-filtered phases × 14 minutes). Total **3136 minutes** before queue wait and authoring, including the Code build/setup above, ordinary V/R and PC baseline/red/restored green. The estimate uses the same historical build proxy, with build/setup included in each phase. Measure the first independent method-bound cycle separately and report actual build/setup, fixture and case times. The cumulative campaign exceeds 30 minutes and must be budgeted and tracked under R1 before it is run. Batch only after binding proves distinct files and methods. Most controls share the client. The estimate assumes zero parallel or batching savings.
+- R10 count per case **0 fixture child processes + 0 product child processes**. The run starts one test host per row; share test keys and fixture setup in process. No sockets, AppHost, database, provider login, external CLI, sleeps or human waits. Compared with separate red/green builds per method, grouping 59 cases per source avoids 116 Code builds (provisional 1566 minutes of build/setup at 13.5 minutes each). Exact method selection avoids paying unrelated test-body time per PC. Depend on deterministic clocks/configuration observations and capture fixture phase timing separately from build time.
 
 ### Checkpoints
 
-Closed list. One build per row. `After` differs, so the rows do not share a build. Each build is a fresh `bin-<name>/` ending in a forward slash. Neither path contains `ref`. `Min` 41 is the executed-result floor. Failed tests count as executed. `EstimatedMinutes` 14 is the provisional wall for the build plus these methods.
+Closed ordinary scope. The 37 historical red methods plus V-42–V-59 are 55 red methods on the compiling stub. V-38–V-41 pass in both rows. On CP-1 confirm all 55 named failures by assertion, including V-1's `expected first-last, actual null` decisive witness. The tool can return exit 1 for the intentional red row. Check the 59 executed method identities and failure reasons in fresh TRX. On CP-2 all 59 pass. These two rows use one isolated build each and cover the whole S1 Unit class at the two required source points. Further shards would duplicate builds or cost a second test-host invocation for the same class. Both rows are Windows-neutral. The code-only class is new, so exact discovery and coverage binding remain for Code.
 
-The filter is `/*/*/OidcSignInCoreTests/*`. There is no OR. `-Expect` token is `OidcSignInCoreTests`.
-
-CP-1's primary first failing assertion is `result.Login.ShouldBe("first-last")` in `Preferred_username_is_mapped_before_it_becomes_the_login`. The other 36 red methods fail first at the assertions in the red-witness table. V-38 through V-41 pass on CP-1. CP-2 is the same 41 results, 0 failed.
-
-Code runs one invocation per commit. Head mode. Omit `--runner` and `--platform`. The tool takes its own build slot. Do not wrap it in `build-slot`. Exit 75 means wait. Exit 4 means the row did not run: report it, and do not retry unleased or with `--no-slot`.
-
-`dotnet run --project tools/Antiphon.Checkpoints -- run --plan docs/superpowers/plans/2026-12-10-card-2188-generic-oidc-sign-in-plan.md --after S1-red --expected-source-sha <test-commit sha>`
-
-and the same command with `--after S1` on the fix commit. Direct `dotnet build` stays on native `bin/` and `obj/` and does not pass `OutputPath`.
+Run `dotnet run --project tools/Antiphon.Checkpoints -- run --plan docs/superpowers/plans/2026-12-10-card-2188-generic-oidc-sign-in-plan.md --after S1-red --expected-source-sha <committed-HEAD>` and repeat with `--after S1` on the committed fix. Use head mode and the tool's own build slot. Await completion on exit 75, and report an exit 4 as unavailable slot. Retain each row's fresh TRX, receipt and unedited CHECKPOINT line. The row filter selects just the class and `Min` is the executed-result floor. No client row is needed for S1.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-red | `tests/Antiphon.Tests -> bin-c2188-oidc-red/` | oidc-red | `/*/*/OidcSignInCoreTests/*` | V-1 through V-41 | 41 executed, 4 passed, 37 failed, 0 skipped, exit 1; first failure result.Login.ShouldBe("first-last") | 41 | 14 |
-| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2188-oidc/` | oidc-green | `/*/*/OidcSignInCoreTests/*` | V-1 through V-41 | 41 executed, 41 passed, 0 failed, 0 skipped, exit 0 | 41 | 14 |
+| CP-1 | S1-red | `tests/Antiphon.Tests -> bin-c2188-oidc-red/` | oidc-red | `/*/*/OidcSignInCoreTests/*` | V-1–V-59, R-1–R-8 | 59 executed, 4 passed, 55 intentional assertion failures, 0 skipped, row exit 1 | 59 | 14 |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2188-oidc/` | oidc-green | `/*/*/OidcSignInCoreTests/*` | V-1–V-59, R-1–R-8 | 59 executed, 59 passed, 0 failed/skipped, row exit 0 | 59 | 14 |
 
 ## Restart and migration
 
