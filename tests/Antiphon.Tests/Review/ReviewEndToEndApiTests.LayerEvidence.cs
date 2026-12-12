@@ -30,8 +30,8 @@ public partial class ReviewEndToEndApiTests
         var priorCapabilities = host.Capabilities;
         var priorLayers = EvalSettings.Layers;
         var suite = $"golden-{number}";
-        const string team = "acme/payments";
-        const string source = "layer-team-acme-payments-from-org";
+        var team = $"acme/payments-{number}";
+        var source = $"layer-team-acme-payments-{number}-from-org";
         var pin = new string('1', 40);
         var tip = new string('2', 40);
         var teamPin = new string('3', 40);

@@ -2,7 +2,8 @@ namespace Antiphon.Server.Domain.Entities;
 
 public enum ReviewLayerEvidenceState
 {
-    Starting, Running, Scored, Commenting, Commented, Merging, MergeConfirmed, Held, Completed,
+    Starting = 0, Running = 1, Scored = 2, Commenting = 3, Commented = 4, Merging = 5, MergeConfirmed = 6,
+    Held = 7, Completed = 8,
 }
 
 /// <summary>The private, durable identity and progress of a watched-layer proposal.</summary>
