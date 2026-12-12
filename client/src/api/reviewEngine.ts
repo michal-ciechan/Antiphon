@@ -173,6 +173,14 @@ export type ModelCacheDirective = 'use' | 'refresh' | 'bypass'
 /** GitHub #118: what the model-call cache did for an execution's calls. */
 export type ModelCacheStatus = 'hit' | 'miss' | 'bypassed'
 
+/** CARD-2409: one check captured with the sentence that required a person. */
+export interface ReviewCheckReasonDto {
+  kind: string
+  checkId: string
+  title: string
+  severity: string
+}
+
 /** GitHub #90: which gate a parked run waits on, with a readable title. */
 export interface ReviewOpenGateDto {
   id: string
@@ -181,6 +189,8 @@ export interface ReviewOpenGateDto {
   title: string
   assignee: string | null
   openedAt: string
+  /** CARD-2409: checks captured when the gate opened. Absent or null when the row stored no list. */
+  checkReasons?: ReviewCheckReasonDto[] | null
   /** GitHub #226: the assignee's login (the gate's claim); null when unassigned. */
   assigneeLogin?: string | null
   /** GitHub #226: the logins the gate's open ask is addressed to by name. */
@@ -327,6 +337,8 @@ export interface NodeExecutionDto {
   prompt?: NodePromptDto | null
   /** GitHub #117: an approval step's rationale and the facts behind it. Absent or null for other executions and older rows. */
   approval?: NodeApprovalDto | null
+  /** CARD-2409: checks captured with this execution. A sibling of `approval`. Absent or null when none were stored. */
+  checkReasons?: ReviewCheckReasonDto[] | null
   /**
    * GH-61: true when `summary` is only a preview of a longer stored summary; read the rest with
    * `getExecutionSummaryPage`. Not sent by the server yet (the payload cut is a later slice): absent means whole.
@@ -676,6 +688,8 @@ export interface ReviewGateDto {
   steerPrompt: string | null
   /** why a human is needed */
   reasons: string[]
+  /** CARD-2409: checks captured when the gate opened, beside `reasons`. Absent or null when the column stored no list. */
+  checkReasons?: ReviewCheckReasonDto[] | null
   allowedDecisions: GateDecision[]
   /** computed by the server for the current viewer (`GET /api/review-me`) */
   viewerCanDecide: boolean

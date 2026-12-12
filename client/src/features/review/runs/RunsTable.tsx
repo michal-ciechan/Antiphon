@@ -4,7 +4,7 @@ import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { CostText } from '../components/CostText'
 import { PersonChip } from '../components/PersonChip'
 import { BehindBadge, RunTriggerPolicyStatus } from '../triggers/RunTriggerDetails'
-import { ModelBadges, RunStatusBadge, StageText } from '../components/ReviewBadges'
+import { ModelBadges, OpenGateCheckCount, RunStatusBadge, StageText } from '../components/ReviewBadges'
 import { RoundPips } from '../components/RoundPips'
 import { RunActivity } from '../components/RunActivity'
 import { BOT_ROUND_LIMIT, displayedRunStatus, WAITING_ON_META } from '../reviewMeta'
@@ -121,6 +121,7 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
                 </Table.Td>
                 <Table.Td>
                   <StageText stage={r.stage} openGate={r.openGate} />
+                  <OpenGateCheckCount openGate={r.openGate} runId={r.id} />
                   <Group gap={4}><RunStatusBadge status={displayedRunStatus(r)} size="xs" /><BehindBadge run={r} /></Group>
                   <RunTriggerPolicyStatus run={r} />
                   <RunActivity run={r} now={now} />

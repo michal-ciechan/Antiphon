@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link, useInRouterContext } from 'react-router'
 import { getApiErrorMessage } from '../../../api/client'
 import type { CheckDetail, CheckRunContext } from '../../../api/reviewChecks'
+import type { ReviewCheckReasonDto } from '../../../api/reviewEngine'
 import { currentReviewApiMode } from '../reviewApi'
 import { SetBy } from '../run/SetBy'
 import { checkPagePath, splitCheckReason } from './checkPaths'
@@ -155,11 +156,53 @@ export function CheckLink({
   )
 }
 
-/** GitHub #202: a gate reason with the check it names (`check X requires a human`) as a check link. */
-export function CheckReasonText({ reason, runId }: { reason: string; runId?: string | null }) {
+/** A gate sentence. A check named in `checkReasons` keeps the title stored with the gate; every other sentence stays a title-less link. */
+export function CheckReasonLine({
+  reason,
+  checkReasons,
+  runId,
+}: {
+  reason: string
+  checkReasons?: readonly ReviewCheckReasonDto[] | null
+  runId?: string | null
+}) {
   return (
     <>
-      {splitCheckReason(reason).map((part, i) => ('checkId' in part ? <CheckLink key={i} checkId={part.checkId} runId={runId} /> : <span key={i}>{part.text}</span>))}
+      {splitCheckReason(reason).map((part, i) => {
+        if (!('checkId' in part)) return <span key={i}>{part.text}</span>
+        const stored = checkReasons?.find((check) => check.checkId === part.checkId)
+        return (
+          <CheckLink
+            key={i}
+            checkId={part.checkId}
+            runId={runId}
+            title={stored?.title}
+            showTitle={!!stored && stored.title.length > 0}
+          />
+        )
+      })}
     </>
+  )
+}
+
+/** GitHub #202: a gate reason with the check it names (`check X requires a human`) as a check link. The stored title is not applied. */
+export function CheckReasonText({ reason, runId }: { reason: string; runId?: string | null }) {
+  return <CheckReasonLine reason={reason} runId={runId} />
+}
+
+/** The checks captured on one execution, each linked with the title stored at the time. */
+export function CheckReasonList({ checks, runId }: { checks: readonly ReviewCheckReasonDto[]; runId?: string | null }) {
+  if (checks.length === 0) return null
+  return (
+    <Stack gap={2} mb={4}>
+      <Text size="xs" fw={700}>Check reasons</Text>
+      <Text component="ul" my={0} pl="md" size="xs">
+        {checks.map((check) => (
+          <li key={`${check.kind}:${check.checkId}`}>
+            <CheckLink checkId={check.checkId} runId={runId} title={check.title} showTitle={check.title.length > 0} />
+          </li>
+        ))}
+      </Text>
+    </Stack>
   )
 }

@@ -1,9 +1,13 @@
 import { MantineProvider } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { HttpResponse, http } from 'msw'
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { NodeExecutionDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
+import { server } from '../../../../test/mocks/server'
+import { renderWithProviders, settleQueries, userEvent } from '../../../../test/utils'
 import { botApproval, candidateDecision, humanRequiredApproval, noHumanApproval } from '../../fake/nodeDecisionFixture'
+import { forceReviewApiMode } from '../../reviewApi'
 import { NodeSidePanel } from './NodeSidePanel'
 
 const def: WorkflowNodeDto = { id: 'categorise', kind: 'Decision', run: 'Categorise', description: 'Categorise the change.', params: {} }
@@ -272,20 +276,63 @@ describe('NodeSidePanel approval rationale (GitHub #117)', () => {
     expect(unchecked.container.querySelector('[data-field="human-required"]')).toBeNull()
   })
 
-  it('shows a check link and its title in the Executions output', () => {
+  it('shows a check link and its title in the Executions output', async () => {
     const summary = 'A human must approve: check SOME_CHECK requires a human (policy: instance)'
-    const row = execution({ nodeId: approvalDef.id, kind: 'Code', summary })
-    renderFor(approvalDef, {
-      ...row,
-      checkReasons: [{
-        kind: 'check-requires-human',
-        checkId: 'SOME_CHECK',
-        title: 'The change adds, removes or rewires resources and needs a person',
-        severity: 'Major',
-      }],
-    } as NodeExecutionDto)
+    const storedTitle = 'The change adds, removes or rewires resources and needs a person <b>not-html</b>'
+    const panel = (title: string | undefined) => (
+      <NodeSidePanel
+        def={approvalDef}
+        runId="run-1"
+        execs={[execution({
+          nodeId: approvalDef.id,
+          kind: 'Code',
+          summary,
+          ...(title === undefined ? {} : {
+            checkReasons: [{ kind: 'check-requires-human', checkId: 'SOME_CHECK', title, severity: 'Major' }],
+          }),
+        })]}
+        iteration={1}
+        now={0}
+        policyPending={false}
+        policyUnavailable={false}
+      />
+    )
 
-    expect(screen.getByTestId('check-link-SOME_CHECK')).toBeTruthy()
+    forceReviewApiMode('http')
+    try {
+      server.use(http.get('/api/review-checks/:id', () => HttpResponse.json({
+        id: 'SOME_CHECK', title: 'RENAMED', category: 'change', severity: 'major', status: 'active',
+        requiresHuman: true, purpose: 'needs a person', layer: 'instance', layers: [],
+      })))
+      const named = renderWithProviders(panel(storedTitle))
+      const link = screen.getByTestId('check-link-SOME_CHECK')
+      expect(link.textContent).toContain('SOME_CHECK')
+      expect(link.textContent).toContain(storedTitle)
+      expect(link.querySelector('b')).toBeNull()
+      expect(screen.getByText(summary).tagName).toBe('PRE')
+      await userEvent.setup().hover(link)
+      await settleQueries(named.queryClient)
+      expect(await screen.findByText('RENAMED')).toBeTruthy()
+      expect(link.textContent).toContain(storedTitle)
+      expect(link.textContent).not.toContain('RENAMED')
+      named.unmount()
+
+      server.use(http.get('/api/review-checks/:id', () => new HttpResponse(null, { status: 404 })))
+      const missing = renderWithProviders(panel(storedTitle))
+      const again = screen.getByTestId('check-link-SOME_CHECK')
+      await userEvent.setup().hover(again)
+      await settleQueries(missing.queryClient)
+      expect(await screen.findByText('Could not load the check.')).toBeTruthy()
+      expect(again.textContent).toContain(storedTitle)
+      expect(again.querySelector('b')).toBeNull()
+      missing.unmount()
+    } finally {
+      forceReviewApiMode(null)
+    }
+
+    renderFor(approvalDef, execution({ nodeId: approvalDef.id, kind: 'Code', summary }))
+    expect(screen.getByText(summary)).toBeTruthy()
+    expect(screen.queryByTestId('check-link-SOME_CHECK')).toBeNull()
   })
 })
 

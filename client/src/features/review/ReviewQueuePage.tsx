@@ -7,7 +7,7 @@ import { getApiErrorMessage } from '../../api/client'
 import type { GateKind, QueueItemDto, QueueScope, ReviewViewerDto } from '../../api/reviewEngine'
 import { useByoaPageContext } from '../byoa/byoaContext'
 import { reviewQueueContribution } from '../byoa/pageContexts'
-import { CheckReasonText } from './checks/CheckLink'
+import { CheckReasonLine } from './checks/CheckLink'
 import { FakeApiBanner } from './components/FakeApiBanner'
 import { GatePasses } from './components/GatePasses'
 import { OwnerChips } from './components/OwnerChips'
@@ -78,12 +78,14 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
             {prRef(run.subject)} · R{run.round}
           </Text>
           {gate.reasons.length > 0 && (
-            <Tooltip multiline w={340} label={gate.reasons.join(' · ')}>
-              <Text size="xs" c="pink.4" truncate>
-                <CheckReasonText reason={gate.reasons[0]} runId={run.id} />
-                {gate.reasons.length > 1 && ` +${gate.reasons.length - 1}`}
-              </Text>
-            </Tooltip>
+            <Text size="xs" c="pink.4">
+              {gate.reasons.map((reason, index) => (
+                <span key={`${index}:${reason}`}>
+                  {index > 0 ? ' · ' : null}
+                  <CheckReasonLine reason={reason} checkReasons={gate.checkReasons} runId={run.id} />
+                </span>
+              ))}
+            </Text>
           )}
         </Group>
         <GatePasses passes={gate.passes} now={now} note={false} />

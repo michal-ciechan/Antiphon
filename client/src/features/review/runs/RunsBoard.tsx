@@ -2,7 +2,7 @@ import { Badge, Box, Group, Paper, ScrollArea, Stack, Text, UnstyledButton } fro
 import { useNavigate } from 'react-router'
 import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { CostText } from '../components/CostText'
-import { ModelBadges, StageText } from '../components/ReviewBadges'
+import { ModelBadges, OpenGateCheckCount, StageText } from '../components/ReviewBadges'
 import { RoundPips } from '../components/RoundPips'
 import { RunActivity } from '../components/RunActivity'
 import { fmtAgo, prRef, runCostSplit } from '../reviewFormat'
@@ -29,6 +29,7 @@ function BoardCard({ run, now }: { run: ReviewRunSummaryDto; now: number }) {
         </Box>
         <Group gap={6} mt={4} wrap="nowrap">
           <StageText stage={run.stage} openGate={run.openGate} />
+          <OpenGateCheckCount openGate={run.openGate} runId={run.id} />
           {run.status === 'Failed' && (
             <Badge size="xs" color="danger" variant="light">
               failed

@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { TbAlertTriangle } from 'react-icons/tb'
 import { reviewEngineKeys } from '../../../../api/reviewEngine'
 import type { ContextPlanDto, DecisionCandidateDto, DecisionScoresDto, DiagnosticSeverity, NodeApprovalDto, NodeDecisionDto, NodeExecutionDto, NodePromptDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
-import { CheckLink } from '../../checks/CheckLink'
+import { CheckLink, CheckReasonList } from '../../checks/CheckLink'
 import { CostText } from '../../components/CostText'
 import { SectionLabel } from '../../components/SectionLabel'
 import { ModelBadge } from '../../components/ReviewBadges'
@@ -616,8 +616,9 @@ function ExecutionOutput({ execution, current, runId, inputs }: { execution: Nod
   const prompt = execution.prompt ?? null
   const approval = approvalFields(execution.approval)
   const plan = execution.contextPlan ?? null
+  const checks = execution.checkReasons ?? []
   const hasBody = body.length > OUTPUT_PAGE_SIZE || body.trim().length > 0
-  if (!hasBody && warnings.length === 0 && !decision && !prompt && !approval && !plan) return null
+  if (!hasBody && warnings.length === 0 && !decision && !prompt && !approval && !plan && checks.length === 0) return null
 
   return (
     <Paper withBorder p="xs" style={{
@@ -636,6 +637,7 @@ function ExecutionOutput({ execution, current, runId, inputs }: { execution: Nod
           <PromptFields prompt={prompt} inputs={inputs} continued={execution.status === 'FailedContinued'} />
         </Box>
       )}
+      {checks.length > 0 && <CheckReasonList checks={checks} runId={runId} />}
       {hasBody && (runId && execution.summaryTruncated
         ? <ServerSummaryOutput runId={runId} execution={execution} preview={summaryPreview(body)} />
         : <SummaryOutput text={body} preview={summaryPreview(body)} readPage={(page) => outputPage(body, page)} />)}

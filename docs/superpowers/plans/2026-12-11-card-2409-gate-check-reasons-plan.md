@@ -272,14 +272,14 @@ Closed list. One `### Checkpoints` heading. Run each row once, after its `After`
 
 CP-1 and CP-2 each build `tests/Antiphon.Tests` into their own fresh `bin-c2409-s1/` and `bin-c2409-s2/`. The names contain no `ref` substring. A reused `CP-n` build is refused because S1 and S2 are different `After` groups. Client rows are command rows: Build `n/a`, Min `n/a`, and they take their own slot inside `test-client`. `Serial` true keeps a combined run from overlapping the two Vitest processes. Code runs one `After` at a time, so the four rows are four runs.
 
-On this base CP-3 is 25 tests (24 existing plus the new one) and CP-4 is 37 (25 + 7 existing OpenGate tests + 3 new + 2 GatePanel). After CARD-2180 lands, add that card's new `NodeSidePanel` `it` count to the 24, the 25 and the 37. The filter strings stay the same.
+This checkout is past CARD-2180, and `NodeSidePanel.test.tsx` has 26 existing `it`s. CP-3 is 27 (those 26 plus the new one) and CP-4 is 39 (27 + 7 existing OpenGate tests + 3 new + 2 GatePanel). The filter strings and Min stay the same.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 | --- | --- | --- | --- | --- | --- | --- | ---: | ---: | --- |
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2409-s1/` | reasons-red | `/*/*/Card2409CheckReasonTests/*` | V-1 | exit 1; 1 executed, 1 failed; first failure is `TryGetProperty("checkReasons")` false | 1 | 14 | false |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2409-s2/` | reasons-green | `/*/*/Card2409CheckReasonTests/*` | V-1, V-2, V-3, V-8, V-9, V-10, V-11, R-2 | 2 executed, 0 failed | 2 | 14 | false |
-| CP-3 | S3 | n/a | panel-red | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/workflow/NodeSidePanel.test.tsx` | V-4 | exit 1; 25 tests on base 4e3bfb2e; the new test failed; 24 passed | n/a | 6 | true |
-| CP-4 | S4 | n/a | surfaces-green | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review src/features/review/run/workflow/NodeSidePanel.test.tsx src/features/review/OpenGateSurfaces.test.tsx src/features/review/run/GatePanel.test.tsx` | V-4, V-5, V-6, V-7, V-12, R-1, R-3 | `CLIENT TESTS EXIT CODE: 0`; 37 passed, 0 failed on base 4e3bfb2e | n/a | 6 | true |
+| CP-3 | S3 | n/a | panel-red | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/workflow/NodeSidePanel.test.tsx` | V-4 | exit 1; 27 tests; the new test failed; 26 passed | n/a | 6 | true |
+| CP-4 | S4 | n/a | surfaces-green | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review src/features/review/run/workflow/NodeSidePanel.test.tsx src/features/review/OpenGateSurfaces.test.tsx src/features/review/run/GatePanel.test.tsx` | V-4, V-5, V-6, V-7, V-12, R-1, R-3 | `CLIENT TESTS EXIT CODE: 0`; 39 passed, 0 failed | n/a | 6 | true |
 
 ### Cost
 

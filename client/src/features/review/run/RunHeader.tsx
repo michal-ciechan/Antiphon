@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { TbAlertTriangle, TbArrowLeft, TbChecks, TbDownload, TbExternalLink, TbGitBranch, TbMessagePlus, TbPlayerPlay, TbRefresh, TbSend, TbX } from 'react-icons/tb'
 import { Link } from 'react-router'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
+import { CheckLink } from '../checks/CheckLink'
 import { BlastMini } from '../components/Blast'
 import { CostText } from '../components/CostText'
 import { OwnerChips } from '../components/OwnerChips'
@@ -218,6 +219,15 @@ export function RunHeader({
                 waiting on {WAITING_ON_META[run.waitingOn].label.toLowerCase()}
               </Badge>
             )}
+            {(run.openGate?.checkReasons ?? []).map((check) => (
+              <CheckLink
+                key={`${check.kind}:${check.checkId}`}
+                checkId={check.checkId}
+                runId={run.id}
+                title={check.title}
+                showTitle={check.title.length > 0}
+              />
+            ))}
           </Group>
           <Text fw={700} size="xl" lh={1.25} mt={2}>
             {s.title}

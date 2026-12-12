@@ -112,4 +112,72 @@ describe('GH90 open gate surfaces', () => {
     await waitFor(() => expect(window.location.search).toBe('?gate=MergeGate'))
     await waitFor(() => expect(list).toHaveBeenCalledWith(expect.objectContaining({ gate: 'MergeGate' })))
   })
+
+  it('queue and header show every check reason title and leave head now as text', async () => {
+    const checks = [
+      { kind: 'check-requires-human', checkId: 'SOME_CHECK', title: 'Needs a person', severity: 'Major' },
+      { kind: 'check-unverified-high', checkId: 'UNVERIFIED_HIGH', title: 'Left unverified', severity: 'Major' },
+    ]
+    const reasons = [
+      'check SOME_CHECK requires a human',
+      'high-severity check UNVERIFIED_HIGH was marked unverified (HumanRequiredWhenUnverifiedHighSeverity)',
+      'head now abcdef0',
+    ]
+    forceReviewApiMode('http')
+    const queue = await fake.getQueue('All')
+    const runId = runIdFor(612)
+    server.use(
+      http.get('/api/review-me', () => HttpResponse.json({ login: 'asmith', displayName: 'A Smith', teams: ['payments-core'] })),
+      http.get('/api/review-queue', () => HttpResponse.json(queue.map((item) => item.run.id === runId
+        ? { ...item, gate: { ...item.gate, reasons, checkReasons: checks } }
+        : item))),
+    )
+    useReviewUiStore.getState().setQueueScope('All')
+    const { queryClient } = renderWithProviders(<ReviewQueuePage />)
+    await settleQueries(queryClient)
+    const row = await screen.findByTestId(`review-queue-row-${runId}`)
+    expect(within(row).getByTestId('check-link-SOME_CHECK').textContent).toContain('Needs a person')
+    expect(within(row).getByTestId('check-link-UNVERIFIED_HIGH').textContent).toContain('Left unverified')
+    expect(within(row).getByText(/head now abcdef0/)).toBeInTheDocument()
+    expect(row.textContent).not.toContain(' +2')
+
+    const detail = { ...(await seededRun(612)), waitingOn: 'Humans' as const, openGate: { ...MERGE, checkReasons: checks } }
+    renderWithProviders(<RunHeader run={detail} now={now} onRefresh={() => {}} refreshing={false} />)
+    const header = screen.getByTestId('review-run-header')
+    expect(within(header).getByText('waiting on humans')).toBeInTheDocument()
+    expect(within(header).getByTestId('check-link-SOME_CHECK').textContent).toContain('Needs a person')
+    expect(within(header).getByTestId('check-link-UNVERIFIED_HIGH').textContent).toContain('Left unverified')
+  })
+
+  it('table and board show the check count and hover titles', async () => {
+    const checks = [
+      { kind: 'check-requires-human', checkId: 'SOME_CHECK', title: 'Needs a person', severity: 'Major' },
+      { kind: 'check-unverified-high', checkId: 'UNVERIFIED_HIGH', title: 'Left unverified', severity: 'Major' },
+    ]
+    const { withGate } = await parked()
+    const run = { ...withGate, openGate: { ...MERGE, checkReasons: checks } }
+    const user = userEvent.setup()
+
+    const table = renderWithProviders(<RunsTable runs={[run]} now={now} />)
+    expect(screen.getByTestId('open-gate-check-count')).toHaveTextContent('2')
+    await user.hover(screen.getByTestId('open-gate-check-count'))
+    expect((await screen.findByTestId('check-link-SOME_CHECK')).textContent).toContain('Needs a person')
+    expect(screen.getByTestId('check-link-UNVERIFIED_HIGH').textContent).toContain('Left unverified')
+    table.unmount()
+
+    const board = renderWithProviders(<RunsBoard runs={[run]} now={now} />)
+    expect(screen.getByTestId('open-gate-check-count')).toHaveTextContent('2')
+    await user.hover(screen.getByTestId('open-gate-check-count'))
+    expect((await screen.findByTestId('check-link-SOME_CHECK')).textContent).toContain('Needs a person')
+    expect(screen.getByTestId('check-link-UNVERIFIED_HIGH').textContent).toContain('Left unverified')
+    board.unmount()
+  })
+
+  it('renders no check count when openGate has no checkReasons', async () => {
+    const { withGate } = await parked()
+    renderWithProviders(<RunsTable runs={[withGate]} now={now} />)
+    expect(screen.queryByTestId('open-gate-check-count')).not.toBeInTheDocument()
+    renderWithProviders(<RunsBoard runs={[withGate]} now={now} />)
+    expect(screen.queryByTestId('open-gate-check-count')).not.toBeInTheDocument()
+  })
 })

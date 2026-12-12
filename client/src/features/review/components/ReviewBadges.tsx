@@ -1,4 +1,4 @@
-import { Badge, Group, Stack, Text, Tooltip } from '@mantine/core'
+import { Badge, Group, HoverCard, Stack, Text, Tooltip } from '@mantine/core'
 import { TbCloudCheck, TbCloudOff, TbCloudUpload, TbDatabaseX, TbShieldLock, TbShieldOff } from 'react-icons/tb'
 import type {
   FindingStatus,
@@ -11,6 +11,7 @@ import type {
   Severity,
   SyncState,
 } from '../../../api/reviewEngine'
+import { CheckLink } from '../checks/CheckLink'
 import {
   FINDING_STATUS_META,
   GATE_KIND_META,
@@ -48,6 +49,32 @@ export function StageText({ stage, openGate }: { stage: ReviewStage; openGate?: 
     <Tooltip label={`${openGate.title} · ${openGate.assignee ?? 'unassigned'}`} withArrow openDelay={300}>
       {text}
     </Tooltip>
+  )
+}
+
+/** CARD-2409: how many checks were captured when the gate opened, with those stored titles on hover. */
+export function OpenGateCheckCount({ openGate, runId }: { openGate?: ReviewOpenGateDto | null; runId: string }) {
+  const checks = openGate?.checkReasons
+  if (!checks || checks.length === 0) return null
+  return (
+    <HoverCard width={340} shadow="md" openDelay={300} withinPortal>
+      <HoverCard.Target>
+        <Text size="xs" data-testid="open-gate-check-count">{checks.length}</Text>
+      </HoverCard.Target>
+      <HoverCard.Dropdown>
+        <Stack gap={4}>
+          {checks.map((check) => (
+            <CheckLink
+              key={`${check.kind}:${check.checkId}`}
+              checkId={check.checkId}
+              runId={runId}
+              title={check.title}
+              showTitle={check.title.length > 0}
+            />
+          ))}
+        </Stack>
+      </HoverCard.Dropdown>
+    </HoverCard>
   )
 }
 
