@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Checks;
+using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
@@ -449,6 +450,81 @@ public class ReviewLayerBundleTests
         new ReviewBundleOverride { Layer = "repo", Ref = "x" }.Problem().ShouldNotBeNull().ShouldContain("is not one of org, team, facet");
         new ReviewBundleOverride { Layer = "facet", Ref = "x" }.Problem().ShouldNotBeNull().ShouldContain("facet's name");
         new ReviewBundleOverride { Layer = "org" }.Problem().ShouldNotBeNull().ShouldContain("names no repo");
+    }
+
+    [Test]
+    public async Task C2338_Alias_backs_route_fallback_and_provenance()
+    {
+        var org = Bundle(ReviewLayerKinds.Org, "org", OrgTip, new()
+        {
+            ["models.yaml"] = """
+                categories:
+                  security: audit
+                  money: audit
+                  style: { chain: scripted-chain }
+                chainFallback: audit
+                tiers: { audit: deep }
+                """,
+        });
+        var team = Bundle(ReviewLayerKinds.Team, "acme/payments", TeamPin, new()
+        {
+            ["models.yaml"] = "categories: { money: cheap }",
+        });
+        var checks = new[] { "security", "money", "style" }.Select(category =>
+            ReviewCheckParser.Parse(CheckFile.Replace("PAY-0001", category.ToUpperInvariant() + "-0001", StringComparison.Ordinal),
+                $"seed:{category}/check.md", category).Check!).ToArray();
+        var agents = new ReviewAgentSettings { Cli = { Models = { ["deep"] = "audit-physical-model" } } };
+        var profile = ReviewCliProfiles.Find("claude-code")!;
+        var models = ReviewEffectiveConfig.Models(null, [org, team], agents, null, checks,
+            new Dictionary<string, ReviewEffectiveCheck>(), []);
+
+        var direct = models.Checks.Single(row => row.Category == "security");
+        (direct.Name, direct.Rule).ShouldBe(("deep", ReviewModelRoute.CategorySource), "the alias route must reach its canonical tier");
+        agents.CliModelFor(profile, direct.Name).Value.ShouldBe("audit-physical-model");
+        agents.TierLadder(direct.Name).ShouldBe(agents.TierLadder("deep"));
+        var teamRoute = models.Checks.Single(row => row.Category == "money");
+        (teamRoute.Name, teamRoute.SetBy).ShouldBe(("cheap", team.Label));
+        models.Rules.ShouldContain(new ReviewEffectiveModelRule("tiers", "audit", "deep", org.Label));
+        models.Problems.ShouldBeEmpty();
+
+        var chainRoute = models.Checks.Single(row => row.Category == "style");
+        var completions = Options.Create(new ReviewCompletionSettings
+        {
+            Providers = { ["scripted"] = new ReviewCompletionProvider { Dialect = "scripted", Model = "chain-model" } },
+            Chains = { ["scripted-chain"] = [new ReviewDecisionChainEntry { Provider = "scripted" }] },
+        });
+        var chain = new CompletionChain([new UnusableReviewAnswer()], completions, NullLogger<CompletionChain>.Instance);
+        var recipient = new RecordingTierReviewer(agents, profile);
+        var runner = new ChainReviewAgentRunner(recipient, chain, agents);
+        var request = new ReviewAgentRequest(Guid.NewGuid(), 1, 1, "style", "review pack", "hash", [chainRoute.CheckId],
+            "acme/widgets", 7, BaseSha, 1, Tier: "standard", Chain: chainRoute.Name, ChainFallbackTier: chainRoute.Fallback);
+
+        var outcome = await runner.RunTracedAsync(request, CancellationToken.None);
+
+        (recipient.Requests.ShouldHaveSingleItem().Tier, outcome.Trace?.FallbackTier, recipient.Model)
+            .ShouldBe(("deep", "deep", "audit-physical-model"));
+    }
+
+    private sealed class UnusableReviewAnswer : ICompletionModel
+    {
+        public bool Serves(string dialect) => dialect == "scripted";
+
+        public Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct) =>
+            Task.FromResult(new CompletionResult("not a findings document", new DecisionUsage(1, 1), 0m, "actual",
+                new DecisionServedBy(options.ProviderId, "Http", options.Model)));
+    }
+
+    private sealed class RecordingTierReviewer(ReviewAgentSettings agents, ReviewCliProfile profile) : IReviewAgentRunner
+    {
+        public List<ReviewAgentRequest> Requests { get; } = [];
+        public string? Model { get; private set; }
+
+        public Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
+        {
+            Requests.Add(request);
+            Model = agents.CliModelFor(profile, request.Tier).Value;
+            return Task.FromResult(ReviewAgentResult.Completed("reviewed"));
+        }
     }
 
     private static ReviewBundle Bundle(string kind, string name, string sha, Dictionary<string, string> files) =>
