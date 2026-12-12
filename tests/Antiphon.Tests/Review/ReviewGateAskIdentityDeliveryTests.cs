@@ -46,7 +46,7 @@ public sealed class ReviewGateAskIdentityDeliveryTests
     public async Task A_gate_ask_identity_paragraph_reaches_the_existing_recipients_after_recovery(CancellationToken ct)
     {
         await using var broker = new RedpandaBuilder(SharedRedpandaBroker.Image).Build();
-        using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "c2187-broker-start"))
+        using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "start"))
         using (var startup = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             startup.CancelAfter(TimeSpan.FromSeconds(120));
@@ -67,7 +67,7 @@ public sealed class ReviewGateAskIdentityDeliveryTests
         await using var factory = new Factory(producer, fault);
         using var client = factory.CreateClient();
         await using var slack = new FakeSlackServer();
-        using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "c2187-slack-start"))
+        using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "prepare"))
             await slack.StartAsync();
         using var http = new HttpClient();
         await using var adapter = new SlackChannelAdapter(http, new SlackSettings
@@ -116,7 +116,7 @@ public sealed class ReviewGateAskIdentityDeliveryTests
             Receipts(original.Id).ShouldBeEmpty("no outbound copy was accepted before recovery");
 
             // Recreate the scoped router and store with the same durable ask and topic.
-            using (TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "c2187-retry-publish"))
+            using (TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "queue"))
             {
                 await using var restarted = factory.Services.CreateAsyncScope();
                 await restarted.ServiceProvider.GetRequiredService<AskChatService>().RouteAsync(ct);
@@ -128,7 +128,7 @@ public sealed class ReviewGateAskIdentityDeliveryTests
         }
         finally
         {
-            using var teardown = TestTiming.BeginPhase(TestPhaseKind.HostShutdown, "c2187-gateway-stop");
+            using var teardown = TestTiming.BeginPhase(TestPhaseKind.HostShutdown, "stop");
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             await gateway.StopAsync(stop.Token);
         }
@@ -137,9 +137,9 @@ public sealed class ReviewGateAskIdentityDeliveryTests
         {
             // The topic has one partition and all sends above are acknowledged. Seeing this later HTTP
             // post proves the gateway finished each earlier post, including any unwanted alias copy.
-            using (TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "c2187-barrier-publish"))
+            using (TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "queue"))
                 await producer.SendAsync(new ChannelReply { Channel = "slack", ConversationId = BarrierConversation, Text = marker }, ct);
-            using (TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "c2187-barrier-receive"))
+            using (TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "wait"))
                 await UnifiedOutboundTransport.WaitForAsync(() =>
                     slack.SentMessages.Any(m => m.Channel == BarrierConversation && m.Text == marker));
         }
@@ -227,7 +227,7 @@ public sealed class ReviewGateAskIdentityDeliveryTests
 
     private static async Task SweepAsync(Factory factory, CancellationToken ct)
     {
-        using var phase = TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "c2187-sweep-and-publish");
+        using var phase = TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "run");
         await using var scope = ReviewSystemViewer.CreateScope(
             factory.Services.GetRequiredService<IServiceScopeFactory>(), AskService.System);
         await scope.ServiceProvider.GetRequiredService<AskService>().SweepAsync(ct);
