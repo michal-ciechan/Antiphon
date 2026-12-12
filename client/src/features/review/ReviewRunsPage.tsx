@@ -418,10 +418,15 @@ function RunsList({
   // kept per person in this browser.
   const me = useReviewMe().data
   const login = me?.login ?? ''
-  const [prefs, setPrefs] = useState<RunSectionsPrefs | null>(null)
-  useEffect(() => {
-    if (login) setPrefs(readSectionsPrefs(login))
-  }, [login])
+  // Per-person choice in this browser. The initializer covers a list that mounts with the login
+  // already known; a login that arrives or changes later is adjusted during render, so the stored
+  // choice is the first painted value and setState is not called from an effect.
+  const [prefs, setPrefs] = useState<RunSectionsPrefs | null>(() => (login ? readSectionsPrefs(login) : null))
+  const [prefsLogin, setPrefsLogin] = useState(login)
+  if (login !== prefsLogin) {
+    setPrefsLogin(login)
+    setPrefs(login ? readSectionsPrefs(login) : null)
+  }
   const updatePrefs = (next: RunSectionsPrefs) => {
     setPrefs(next)
     if (login) storeSectionsPrefs(login, next)
