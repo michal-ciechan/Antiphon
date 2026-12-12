@@ -11,6 +11,8 @@ public static class ReviewAuthModes
     /// <summary>Sign in with GitHub; every <c>/api</c> and <c>/hubs</c> request needs a session.</summary>
     public const string GitHub = "GitHub";
 
+    public const string Oidc = "Oidc";
+
     public static bool IsKnown(string? mode) =>
         string.IsNullOrWhiteSpace(mode) || mode.Equals(None, StringComparison.OrdinalIgnoreCase) || mode.Equals(GitHub, StringComparison.OrdinalIgnoreCase);
 }
@@ -39,6 +41,13 @@ public sealed class ReviewAuthSettings
     [JsonIgnore]
     public string? ClientSecret { get; set; }
 
+    public string? Authority { get; set; }
+    public List<string> Scopes { get; set; } = ["openid", "profile"];
+    public string LoginClaim { get; set; } = "preferred_username";
+    public string? EmailClaim { get; set; } = "email";
+    public string? DisplayNameClaim { get; set; } = "name";
+    public string OidcClientSecretConfigKey { get; set; } = "Review:Secrets:OidcClientSecret";
+
     /// <summary>GitHub's web root, where the browser signs in. For Enterprise Server, <c>https://&lt;host&gt;</c>.</summary>
     public string WebBaseUrl { get; set; } = "https://github.com";
 
@@ -66,6 +75,9 @@ public sealed class ReviewAuthSettings
 
     [JsonIgnore]
     public bool IsGitHub => ReviewAuthModes.GitHub.Equals(Mode?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public bool IsOidc => ReviewAuthModes.Oidc.Equals(Mode?.Trim(), StringComparison.OrdinalIgnoreCase);
 
     [JsonIgnore]
     public bool ChecksRepoAccess => !RequiredRepoPermission.Trim().Equals("none", StringComparison.OrdinalIgnoreCase);
