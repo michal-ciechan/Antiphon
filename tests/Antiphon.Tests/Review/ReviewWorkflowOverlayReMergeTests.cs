@@ -272,6 +272,34 @@ public class ReviewWorkflowOverlayReMergeTests
         mechanicalLockPin.Action.ShouldBe("Pending");
         mechanicalLockPin.Note.ShouldNotBeNull().ShouldContain("publish");
         mechanicalLockPin.Note.ShouldContain("locked");
+
+        // Added gate, inserted gate, and a retargeted gate edge still validate. The note names the node or the edge ends, not the overlay text.
+        await AssertGateChangeStaysPending(AddedGate, "side-gate");
+        await AssertGateChangeStaysPending(InsertedGate, "hop-gate");
+        await AssertGateChangeStaysPending(RetargetedGate, "human-approve", "merge-gate");
+        // A new label between the same gate ends is a different edge. A description on that edge is not named.
+        await AssertGateChangeStaysPending(RelabelledGate, "human-approve", "merge-gate");
+        // A node that is not a gate on the base and is a gate once applied.
+        await AssertGateChangeStaysPending(KindBecomesGate, "record-drift");
+
+        var described = Harness.Open();
+        var describedResult = await described.Gate.IntakeAsync(DescriptionOnlyGateEdge(described.Old.Hash()[..12]), null, CancellationToken.None);
+        describedResult.Graph.ShouldNotBeNull();
+        described.Ledger.Pins.ShouldHaveSingleItem().Action.ShouldBe("Accepted");
+
+        var nongate = Harness.Open();
+        var nongateResult = await nongate.Gate.IntakeAsync(NonGateLimit(nongate.Old.Hash()[..12]), null, CancellationToken.None);
+        nongateResult.Graph.ShouldNotBeNull();
+        nongate.Ledger.Pins.ShouldHaveSingleItem().Action.ShouldBe("Accepted");
+
+        var removed = Harness.Open();
+        var removedResult = await removed.Gate.IntakeAsync(RemovedGate(removed.Old.Hash()[..12]), null, CancellationToken.None);
+        removedResult.Graph.ShouldBeNull();
+        var removedPin = removed.Ledger.Pins.ShouldHaveSingleItem();
+        removedPin.Action.ShouldBe("Pending");
+        removedPin.NewHash.ShouldBeNull();
+        removedPin.Note.ShouldNotBeNull().ShouldContain("gate node 'human-review'");
+        removedPin.Note.ShouldNotContain("extra");
     }
 
     /// <summary>CARD-2164: the two new ReviewService parameters stay optional and last, and the not-built list matches the gate.</summary>
@@ -312,6 +340,131 @@ public class ReviewWorkflowOverlayReMergeTests
     {
         var extends = prefix is null ? "extends: pr-review" : $"extends: pr-review@{prefix}";
         return $"{extends}\nset:\n  \"human-approve.decisions\": [approve, another-round]\n";
+    }
+
+    private static string Extends(string? prefix) =>
+        prefix is null ? "extends: pr-review" : $"extends: pr-review@{prefix}";
+
+    /// <summary>A gate the base does not have. <c>close</c> is terminal, so the node needs no edge.</summary>
+    private static string AddedGate(string? prefix) =>
+        $$"""
+        {{Extends(prefix)}}
+        add:
+          nodes:
+            side-gate: { kind: gate, queue: owning-team, decisions: [close], description: "extra" }
+        """;
+
+    /// <summary>A gate on the approve hop. The unlabelled continuation is the approve route.</summary>
+    private static string InsertedGate(string? prefix) =>
+        $$"""
+        {{Extends(prefix)}}
+        insert:
+          - node: hop-gate
+            between: "human-approve[approve] -> merge-gate"
+            definition: { kind: gate, queue: owning-team, decisions: [approve, close], description: "extra" }
+        """;
+
+    /// <summary>
+    /// The approve route skips <c>merge-gate</c> and goes to <c>base-moved</c>, which already follows that gate.
+    /// <c>publish</c> does not validate here: collate must precede it on every path.
+    /// </summary>
+    private static string RetargetedGate(string? prefix) =>
+        $$"""
+        {{Extends(prefix)}}
+        removeEdges: ["human-approve[approve] -> merge-gate"]
+        add:
+          edges:
+            - { edge: "human-approve[approve] -> base-moved", description: "extra" }
+        """;
+
+    /// <summary>The same two gate ends, with a different label. Approve still has that route.</summary>
+    private static string RelabelledGate(string? prefix) =>
+        $$"""
+        {{Extends(prefix)}}
+        removeEdges: ["human-approve[approve] -> merge-gate"]
+        add:
+          edges:
+            - { edge: "human-approve[approve|close] -> merge-gate", description: "extra" }
+        """;
+
+    /// <summary>The same gate edge, with only its description changed.</summary>
+    private static string DescriptionOnlyGateEdge(string? prefix) =>
+        $$"""
+        {{Extends(prefix)}}
+        removeEdges: ["human-approve[approve] -> merge-gate"]
+        add:
+          edges:
+            - { edge: "human-approve[approve] -> merge-gate", description: "extra" }
+        """;
+
+    /// <summary>A wait-to-code edge whose only change is its iteration limit.</summary>
+    private static string NonGateLimit(string? prefix) =>
+        $$"""
+        {{Extends(prefix)}}
+        removeEdges: ["await-fixes[push|recheck] -> intake"]
+        add:
+          edges:
+            - { edge: "await-fixes[push|recheck] -> intake", maxIterations: 21 }
+        """;
+
+    /// <summary><c>human-review</c> leaves the graph. <c>route</c> keeps its round-limit hop.</summary>
+    private static string RemovedGate(string? prefix) =>
+        $$"""
+        {{Extends(prefix)}}
+        remove: [human-review]
+        add:
+          edges: ["route[bot-round-limit] -> human-approve"]
+        """;
+
+    /// <summary>A code node becomes a gate. Its edges stay.</summary>
+    private static string KindBecomesGate(string? prefix) =>
+        $$"""
+        {{Extends(prefix)}}
+        replace:
+          record-drift: { kind: gate, queue: owning-team, decisions: [close], description: "extra" }
+        """;
+
+    private static async Task AssertGateChangeStaysPending(Func<string?, string> overlay, params string[] named)
+    {
+        var proposed = Harness.Open();
+        proposed.Agent.Confidence = 0.95;
+        proposed.Agent.Conflicts = [];
+        proposed.Agent.Files = new Dictionary<string, string> { ["workflow-overlay.yaml"] = overlay(null) };
+        var proposedResult = await proposed.Gate.IntakeAsync(proposed.BothSides(), null, CancellationToken.None);
+        proposedResult.Graph.ShouldBeNull();
+        proposed.Ledger.Revisions.ShouldBe(0);
+        var proposedPin = proposed.Ledger.Pins.ShouldHaveSingleItem();
+        proposedPin.Action.ShouldBe("Pending");
+        proposedPin.NewHash.ShouldBeNull();
+        AssertGateSentence(proposedPin.Note, named);
+
+        var mechanical = Harness.Open();
+        var mechanicalResult = await mechanical.Gate.IntakeAsync(overlay(mechanical.Old.Hash()[..12]), null, CancellationToken.None);
+        mechanicalResult.Graph.ShouldBeNull();
+        mechanical.Ledger.Revisions.ShouldBe(0);
+        var mechanicalPin = mechanical.Ledger.Pins.ShouldHaveSingleItem();
+        mechanicalPin.Action.ShouldBe("Pending");
+        mechanicalPin.NewHash.ShouldBeNull();
+        AssertGateSentence(mechanicalPin.Note, named);
+
+        var accept = Harness.Open();
+        await accept.Gate.IntakeAsync(accept.BothSides(), null, CancellationToken.None);
+        var error = await Should.ThrowAsync<ValidationException>(() => accept.Gate.AcceptAsync(
+            new ReviewSourceDecisionRequest(accept.Current.Hash(), Draft: overlay(null)), CancellationToken.None));
+        error.Code.ShouldBe("review_overlay_remerge_invalid");
+        AssertGateSentence(error.Message, named);
+        var acceptPin = accept.Ledger.Pins.ShouldHaveSingleItem();
+        acceptPin.Action.ShouldBe("Pending");
+        accept.Ledger.Revisions.ShouldBe(0);
+    }
+
+    private static void AssertGateSentence(string? note, IReadOnlyList<string> named)
+    {
+        note.ShouldNotBeNull();
+        note!.Length.ShouldBeLessThanOrEqualTo(2000);
+        note.ShouldNotContain("extra");
+        foreach (var name in named)
+            note.ShouldContain(name);
     }
 
     private static string Override(string prefix, string description) =>
