@@ -20,6 +20,9 @@ public sealed record ReviewPolicyLayerDto(string Scope, string Key, int Revision
     /// read its <c>policy.yaml</c>, and this stored copy is the policy editor's. Null when the stored layer is a layer of its own.
     /// </summary>
     public ReviewPolicyBundleEdit? Bundle { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewActivationHold? Activation { get; init; }
 }
 
 /// <summary>
@@ -67,7 +70,8 @@ public sealed class ReviewPolicyService(
     ReviewTriggerSnapshot? triggers = null,
     Layers.ReviewLayerResolver? layerResolver = null,
     CodeHostRouter? router = null,
-    IOptions<ReviewSettings>? settings = null)
+    IOptions<ReviewSettings>? settings = null,
+    ReviewActivationEvalGate? activation = null)
 {
     public static bool IsPolicyAdmin(ReviewReadScope reads, ReviewViewer viewer) => ReviewService.IsCredentialAdmin(reads, viewer);
 
@@ -125,7 +129,16 @@ public sealed class ReviewPolicyService(
             [.. above, new ReviewPolicyLayerInput(scope, key, policy, Strict: true, MayLowerGates: admin, Detail: $"{scope} {key}")]);
         if (settings?.Value.Layers?.PolicyBundle(scope, key) is { } bundle)
             return await ProposeAsync(scope, key, policy, request.Reason?.Trim(), bundle, ct);
-        var written = await store.WriteAsync(scope, key, policy.ToJsonString(), viewer.Login, request.Reason?.Trim(), time.GetUtcNow().UtcDateTime, ct);
+        var policyJson = policy.ToJsonString();
+        if (activation is { Enabled: true }
+            && await activation.HoldPolicyAsync(scope, key, policyJson, request.Reason?.Trim(), viewer.Login, ct) is { } hold)
+        {
+            return new ReviewPolicyLayerDto(scope, key, 0, policy, viewer.Login, hold.At, request.Reason?.Trim(), false)
+            {
+                Activation = hold,
+            };
+        }
+        var written = await store.WriteAsync(scope, key, policyJson, viewer.Login, request.Reason?.Trim(), time.GetUtcNow().UtcDateTime, ct);
         return ToDto(written!);
     }
 
@@ -254,13 +267,20 @@ public sealed class ReviewPolicyService(
             Note: $"Runs read the {scope} bundle's {path} on {bundle.Repo.Trim()}; this stored copy is the policy editor's.");
     }
 
-    public async Task DeleteLayerAsync(string scope, string key, string? reason, CancellationToken ct)
+    public async Task<ReviewActivationHold?> DeleteLayerAsync(string scope, string key, string? reason, CancellationToken ct)
     {
         (scope, key) = Normalize(scope, key);
         // Removing a layer only falls back to the layers below it, never below the instance guards.
         await RequireWriteAsync(scope, key, ct);
+        if (activation is { Enabled: true } && BundleOf(scope, key) is null)
+        {
+            if (reason is { Length: > 1000 })
+                throw new BadRequestException("The reason is at most 1,000 characters.");
+            return await activation.HoldPolicyAsync(scope, key, null, reason?.Trim(), viewer.Login, ct);
+        }
         if (await store.WriteAsync(scope, key, null, viewer.Login, reason?.Trim(), time.GetUtcNow().UtcDateTime, ct) is null)
             throw new NotFoundException("Review policy layer", $"{scope}/{key}");
+        return null;
     }
 
     public async Task<ReviewResolvedPolicy> PreviewAsync(ReviewPolicyPreviewRequest request, CancellationToken ct) =>

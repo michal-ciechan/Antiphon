@@ -29,7 +29,11 @@ public sealed record WorkflowOverlayRemergeDto(
     string? FromSha,
     string? ToSha,
     string? OverlayHash,
-    IReadOnlyList<string> Reasons);
+    IReadOnlyList<string> Reasons)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewActivationHold? Activation { get; init; }
+}
 
 /// <summary>One both-sides field: the old default, the new default, and the overlay's value.</summary>
 public sealed record WorkflowOverlayRemergePart(string Path, string? OldValue, string? NewValue, string? OverlayValue);
@@ -231,6 +235,7 @@ public sealed class ReviewWorkflowOverlayReMerge
     private readonly ReviewWorkflowService? _workflows;
     private readonly IOptions<ReviewSettings>? _settings;
     private readonly IWorkflowOverlayAdmission _admission;
+    private readonly ReviewActivationEvalGate? _activation;
 
     internal ReviewWorkflowOverlayReMerge(
         IWorkflowOverlayLedger ledger,
@@ -240,7 +245,8 @@ public sealed class ReviewWorkflowOverlayReMerge
         TimeProvider time,
         ReviewWorkflowService? workflows = null,
         IOptions<ReviewSettings>? settings = null,
-        IWorkflowOverlayAdmission? admission = null)
+        IWorkflowOverlayAdmission? admission = null,
+        ReviewActivationEvalGate? activation = null)
     {
         _ledger = ledger;
         _agent = agent;
@@ -250,6 +256,7 @@ public sealed class ReviewWorkflowOverlayReMerge
         _workflows = workflows;
         _settings = settings;
         _admission = admission ?? Process;
+        _activation = activation;
     }
 
     /// <summary>The both-sides classification. A non-rebased overlay is <see cref="ReviewWorkflowOverlay.Apply"/> unchanged.</summary>
@@ -304,8 +311,18 @@ public sealed class ReviewWorkflowOverlayReMerge
         await _admission.WaitAsync(ct);
         try
         {
+            if (rebased && _activation is { Enabled: true } && await _activation.OverlayAttemptedAsync(overlayHash, baseHash, ct))
+                return OverlayIntake.FromResolved(null, null);
+
             if (rebased && await _ledger.FindPinAsync(overlayHash, fromSha, toSha, ct) is { } existing)
-                return await ReuseAsync(existing, ct);
+            {
+                var prior = await ReuseAsync(existing, ct);
+                if (_activation is { Enabled: true } && prior.Graph is { } previouslyApproved
+                    && await _activation.HoldOverlayAsync(previouslyApproved, $"{baseline.Name}+overlay {overlayHash[..12]} on {baseHash[..12]}",
+                        baseHash, overlayHash, existing.Draft, existing.Actor, automatic: true, ct) is not null)
+                    return OverlayIntake.FromResolved(null, null);
+                return prior;
+            }
 
             var classified = Classify(old, baseline, overlayYaml);
             if (!classified.Rebased)
@@ -314,7 +331,7 @@ public sealed class ReviewWorkflowOverlayReMerge
             {
                 var blocked = Guarded(baseline, overlayYaml, classified.Effective);
                 if (blocked.Count == 0)
-                    return await ActivateMechanicalAsync(classified, overlayHash, fromSha, toSha, path, ct);
+                    return await ActivateMechanicalAsync(classified, overlayYaml, overlayHash, fromSha, toSha, path, ct);
                 classified = classified with { Conflicts = classified.Conflicts.Concat(blocked).ToList() };
             }
 
@@ -330,6 +347,12 @@ public sealed class ReviewWorkflowOverlayReMerge
     {
         var pending = await _ledger.NewestPendingAsync(ct);
         var overlay = ReadOverlay();
+        if (_activation is { Enabled: true } && overlay is not null
+            && await _activation.OverlayAcceptedAsync(ReviewWorkflowOverlay.HashOf(overlay), _ledger.CurrentDefaultHash, ct))
+        {
+            return new WorkflowOverlayRemergeDto(false, [], overlay, null, [], null, null, null, null, _ledger.CurrentDefaultHash,
+                ReviewWorkflowOverlay.HashOf(overlay), []);
+        }
         var conflicts = new List<string>();
         var parts = new List<WorkflowOverlayRemergePart>();
         if (overlay is not null)
@@ -372,8 +395,13 @@ public sealed class ReviewWorkflowOverlayReMerge
                     : applied.Conflicts.Count > 0 ? string.Join("; ", applied.Conflicts)
                     : "The overlay does not validate.",
                     "review_overlay_remerge_invalid");
-            var origin = Origin(request.Draft, pending.Draft);
             var name = RevisionName(_ledger.CurrentBase.Name, applied);
+            if (_activation is { Enabled: true })
+            {
+                var hold = await _activation.HoldOverlayAsync(graph, name, toSha, pending.ConfigSha, draft, _viewer.Login, automatic: false, ct);
+                return (await GetAsync(ct)) with { Activation = hold };
+            }
+            var origin = Origin(request.Draft, pending.Draft);
             await _ledger.RememberAsync(graph, name, ct);
             await _ledger.ReplacePendingAsync(pending, AcceptedFrom(pending, draft, origin, graph.Hash(), request.Note), ct);
         }
@@ -429,10 +457,16 @@ public sealed class ReviewWorkflowOverlayReMerge
         return new OverlayIntake(graph, graph, classified, true, false, name, classified.OverlayHash, classified.BaseHash);
     }
 
-    private async Task<OverlayIntake> ActivateMechanicalAsync(WorkflowOverlayResult classified, string overlayHash, string fromSha, string toSha, string? path, CancellationToken ct)
+    private async Task<OverlayIntake> ActivateMechanicalAsync(WorkflowOverlayResult classified, string overlayYaml, string overlayHash, string fromSha, string toSha, string? path, CancellationToken ct)
     {
         var graph = classified.Effective!;
         var name = RevisionName(_ledger.CurrentBase.Name, classified);
+        if (_activation is { Enabled: true })
+        {
+            var hold = await _activation.HoldOverlayAsync(graph, name, toSha, overlayHash, overlayYaml, MechanicalActor, automatic: true, ct);
+            return hold is null ? new OverlayIntake(graph, graph, classified, true, true, name, overlayHash, classified.BaseHash)
+                : OverlayIntake.FromResolved(null, classified with { Effective = null, Skipped = [] });
+        }
         await _ledger.RememberAsync(graph, name, ct);
         await _ledger.AddPinAsync(Pin(overlayHash, fromSha, toSha, ReviewSourcePins.Accepted, MechanicalActor, MechanicalMethod, 1, graph.Hash(), null, [], null, null, null), ct);
         _workflows?.ReportRebase(path, classified);
@@ -467,6 +501,13 @@ public sealed class ReviewWorkflowOverlayReMerge
         if (decision.Graph is { } graph)
         {
             var name = RevisionName(baseline.Name, decision.Applied!);
+            if (_activation is { Enabled: true })
+            {
+                var hold = await _activation.HoldOverlayAsync(graph, name, toSha, overlayHash, decision.Draft,
+                    ReviewLayerReMerge.Actor, automatic: true, ct);
+                return hold is null ? new OverlayIntake(graph, graph, decision.Applied, true, false, name, overlayHash, classified.BaseHash)
+                    : OverlayIntake.FromResolved(null, classified with { Effective = null, Skipped = [] });
+            }
             await _ledger.RememberAsync(graph, name, ct);
             await _ledger.AddPinAsync(Pin(overlayHash, fromSha, toSha, ReviewSourcePins.Accepted, ReviewLayerReMerge.Actor, ReviewLayerReMerge.AgentMethod,
                 proposal!.Confidence, graph.Hash(), proposal.Model, hits.Select(hit => hit.Path).ToList(), null, decision.Draft, ReviewLayerReMerge.DraftOrigin), ct);

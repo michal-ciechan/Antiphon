@@ -28,6 +28,9 @@ public sealed record ReviewSourcePinEventDto(string SourceName, string Action, s
     public string? NewHash { get; init; }
 
     public string? PullRequestUrl { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewActivationHold? Activation { get; init; }
 }
 
 /// <summary>
@@ -62,8 +65,10 @@ public static class ReviewSourcePins
         var list = sources.Where(s => !string.IsNullOrWhiteSpace(s.Name)).ToList();
         var names = list.Select(s => s.Name).ToList();
         var events = names.Count == 0 ? [] : await pins.EventsForAsync(names, ct);
-        return list.Select(s => (s.Name, Sha: Effective(s, events))).Where(p => p.Sha is not null)
+        var effective = list.Select(s => (s.Name, Sha: Effective(s, events))).Where(p => p.Sha is not null)
             .ToDictionary(p => p.Name, p => p.Sha!, StringComparer.Ordinal);
+        return pins is ReviewActivationPinStore { Input: { } candidate }
+            ? new ReviewActivationPinMap(effective, candidate.Name) : effective;
     }
 
     /// <summary>
@@ -113,7 +118,8 @@ public sealed class ReviewSourcePinService(
     ReviewReadScope reads,
     TimeProvider time,
     CompletionChain completions,
-    CodeHostRouter? router = null)
+    CodeHostRouter? router = null,
+    ReviewActivationEvalGate? activation = null)
 {
     public Task<ReviewSourcePinEventDto> AcceptAsync(string name, ReviewSourceDecisionRequest request, CancellationToken ct) =>
         DecideAsync(name, request, ReviewSourcePins.Accepted, ct);
@@ -178,8 +184,10 @@ public sealed class ReviewSourcePinService(
             ? ReviewSourcePins.AcceptedDraft(request.Draft, proposed)
             : (null, null);
         var flagged = ReviewSourceOutputsDto.Of(source).Lines();
+        var held = activation is { Enabled: true } && action == ReviewSourcePins.Accepted && source.Mode != Layers.ReviewLayerWatch.LayerMode
+            && flagged.Any(output => output.StartsWith("check:", StringComparison.Ordinal));
         // GitHub #68: a person accepting a layer re-merge delivered as a pull request approves the pull request: Antiphon merges it.
-        var merged = action == ReviewSourcePins.Accepted ? await MergePullRequestAsync(name, proposed, ct) : null;
+        var merged = action == ReviewSourcePins.Accepted && !held ? await MergePullRequestAsync(name, proposed, ct) : null;
         var note = string.Join(" ", new[] { request.Note, merged }.Where(n => !string.IsNullOrWhiteSpace(n)));
 
         var row = new ReviewSourcePinEvent
@@ -198,6 +206,8 @@ public sealed class ReviewSourcePinService(
             Draft = draft is { Length: > ReviewSourceDrafts.MaxDraftChars } ? draft[..ReviewSourceDrafts.MaxDraftChars] : draft,
             DraftOrigin = origin,
         }.WithMerge(proposed);
+        if (held && await activation!.HoldChecksAsync(source, row, ct) is { } hold)
+            return ToDto(row) with { Action = "Pending", Activation = hold };
         await pins.AddAsync(row, ct);
         await watcher.CheckAsync(ct);
         return ToDto(row);

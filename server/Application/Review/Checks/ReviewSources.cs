@@ -97,8 +97,13 @@ public static class ReviewSources
         var checks = new List<ReviewCheck>();
         foreach (var source in sources.Where(s => string.Equals(s.Mode, ChecksMode, StringComparison.OrdinalIgnoreCase)))
         {
+            var required = pins is ReviewActivationPinMap map && map.Source == source.Name;
             if (await ResolveAsync(router, source, problems, ct, pins) is not { } resolved)
+            {
+                if (required)
+                    throw new InvalidOperationException("The pinned source could not be read for the activation eval.");
                 continue;
+            }
             var root = (source.Path ?? "").Trim().Trim('/');
             try
             {
@@ -107,14 +112,21 @@ public static class ReviewSources
                 {
                     var text = await resolved.Binding.Host.ReadFileAsync(resolved.Binding.Target, resolved.Sha, path, ct);
                     if (text is null)
+                    {
+                        if (required)
+                            throw new InvalidOperationException("A pinned check file could not be read for the activation eval.");
                         continue;
+                    }
                     var relative = root.Length > 0 && path.StartsWith(root + "/", StringComparison.Ordinal) ? path[(root.Length + 1)..] : path;
                     var category = relative.Contains('/') ? relative[..relative.IndexOf('/')] : "general";
+                    var previousProblems = problems.Count;
                     if (add(ReviewCheckParser.Parse(text, $"{SourcePrefix}{resolved.Label}:{relative}", category), problems) is { } check)
                         checks.Add(check);
+                    if (required && previousProblems != problems.Count)
+                        throw new InvalidOperationException("A pinned check file could not be parsed for the activation eval.");
                 }
             }
-            catch (CodeHostException ex)
+            catch (CodeHostException ex) when (!required)
             {
                 problems.Add($"Source {source.Name}: {ex.Message}");
             }
@@ -154,15 +166,20 @@ public static class ReviewSources
         var layers = new List<(string, string)>();
         foreach (var source in sources.Where(s => string.Equals(s.Mode, InstructionsMode, StringComparison.OrdinalIgnoreCase)))
         {
+            var required = pins is ReviewActivationPinMap map && map.Source == source.Name;
             if (await ResolveAsync(router, source, problems, ct, pins) is not { } resolved)
+            {
+                if (required)
+                    throw new InvalidOperationException("The pinned source could not be read for the activation eval.");
                 continue;
+            }
             try
             {
                 if (await resolved.Binding.Host.ReadFileAsync(resolved.Binding.Target, resolved.Sha, (source.Path ?? "").Trim().Trim('/'), ct) is { } text
                     && !string.IsNullOrWhiteSpace(text))
                     layers.Add(($"source {resolved.Label}", text));
             }
-            catch (CodeHostException ex)
+            catch (CodeHostException ex) when (!required)
             {
                 problems.Add($"Source {source.Name}: {ex.Message}");
             }

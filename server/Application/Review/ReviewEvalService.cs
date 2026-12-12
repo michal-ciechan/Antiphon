@@ -120,7 +120,16 @@ public sealed class ReviewEvalService(
         }
     }
 
-    public async Task<ReviewEvalStarted> StartAsync(ReviewEvalStartRequest request, CancellationToken ct)
+    public Task<ReviewEvalStarted> StartAsync(ReviewEvalStartRequest request, CancellationToken ct) =>
+        StartCoreAsync(request, null, ct);
+
+    private sealed record ActivationInput(string EvalId, Guid? WorkflowRevisionId, ReviewActivationSourcePin? Pin, bool Candidate);
+
+    internal Task<ReviewEvalStarted> StartActivationAsync(string suite, string evalId, Guid? workflowRevision,
+        ReviewActivationSourcePin? pin, bool candidate, CancellationToken ct) =>
+        StartCoreAsync(new ReviewEvalStartRequest(suite), new(evalId, workflowRevision, pin, candidate), ct);
+
+    private async Task<ReviewEvalStarted> StartCoreAsync(ReviewEvalStartRequest request, ActivationInput? activation, CancellationToken ct)
     {
         RequireInstanceScope();
         var suite = (request.Suite ?? "").Trim();
@@ -149,7 +158,8 @@ public sealed class ReviewEvalService(
         var definition = variant is null ? null : ReviewEvalVariantDefinition.Read(variant.DefinitionJson);
         var credentialProfile = !string.IsNullOrWhiteSpace(request.CredentialProfile) ? request.CredentialProfile : definition?.CredentialProfile;
         var policyOverrides = request.PolicyOverrides is { Count: > 0 } ? request.PolicyOverrides : definition?.PolicyOverrides;
-        var runOverrides = definition?.RunOverrides();
+        var runOverrides = activation is null ? definition?.RunOverrides()
+            : new ReviewRunOverrides { ActivationEval = true, ActivationSourcePin = activation.Pin };
         if (runOverrides is not null)
             ValidateRunOverrides(runOverrides);
         string? CliProfileOf(ReviewEvalCase c) => definition?.CliProfile ?? c.CliProfile;
@@ -202,7 +212,8 @@ public sealed class ReviewEvalService(
             candidate = new(new() { [request.Template] = new(request.TemplateText, "eval") }, new(), []);
         }
 
-        var evalId = NewEvalId();
+        var evalId = activation?.EvalId ?? NewEvalId();
+        var variantLabel = activation is { Candidate: true } ? "activation-" + evalId : variant?.Name;
         var started = new List<ReviewEvalStartedCase>();
         foreach (var (c, caseRepeats) in plan)
         {
@@ -211,17 +222,17 @@ public sealed class ReviewEvalService(
                 // GitHub #165: each case run carries its eval labels, and the variant's check set, chains and reviewer routing.
                 var run = await reviews.CreateRunAsync(
                     new CreateReviewRunRequest(c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, DryRun: true,
-                        WorkflowRevisionId: definition?.WorkflowRevisionId ?? c.WorkflowRevisionId,
+                        WorkflowRevisionId: activation?.WorkflowRevisionId ?? definition?.WorkflowRevisionId ?? c.WorkflowRevisionId,
                         CliProfile: CliProfileOf(c), ModelCache: modelCache, CredentialProfile: credentialProfile,
                         PolicyOverrides: policyOverrides?.DeepClone().AsObject()),
                     ReviewEvals.Trigger(evalId, suite, c.Name), null, repositoryKey: null, ct, candidate,
                     // GitHub #206: the case as it is now, so the eval is scored against what was asked, not a later edit.
-                    evalLabel: new ReviewRunEvalLabel(evalId, suite, c.Name, variant?.Name, repeat, runOverrides, c.SourceText, c.SourceHash));
+                    evalLabel: new ReviewRunEvalLabel(evalId, suite, c.Name, variantLabel, repeat, runOverrides, c.SourceText, c.SourceHash));
                 started.Add(new(c.Name, run.Id, repeat));
             }
         }
 
-        return new(evalId, suite, started, variant?.Name);
+        return new(evalId, suite, started, variantLabel);
     }
 
     private static string NewEvalId() => Guid.NewGuid().ToString("N")[..12];
