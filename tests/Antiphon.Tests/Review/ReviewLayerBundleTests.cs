@@ -535,7 +535,7 @@ public class ReviewLayerBundleTests
     [Arguments("indirect: audit", "must name a configured tier directly")]
     [Arguments("first: second, second: first", "must name a configured tier directly")]
     [Arguments("self: self", "must name a configured tier directly")]
-+    public void C2338_Invalid_alias_never_enters_effective_tiers(string declaration, string problem)
+    public void C2338_Invalid_alias_never_enters_effective_tiers(string declaration, string problem)
     {
         var org = Bundle(ReviewLayerKinds.Org, "org", OrgTip, new() { ["models.yaml"] = "tiers: { audit: deep }\ncategories: { security: audit }" });
         var team = Bundle(ReviewLayerKinds.Team, "acme/payments", TeamPin, new()
