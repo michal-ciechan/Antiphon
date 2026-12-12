@@ -419,9 +419,12 @@ function RunsList({
   const me = useReviewMe().data
   const login = me?.login ?? ''
   const [prefs, setPrefs] = useState<RunSectionsPrefs | null>(null)
-  useEffect(() => {
-    if (login) setPrefs(readSectionsPrefs(login))
-  }, [login])
+  const [prefsLogin, setPrefsLogin] = useState('')
+  // The stored layout is read when the viewer login arrives. An empty login keeps the previous choice.
+  if (login && login !== prefsLogin) {
+    setPrefsLogin(login)
+    setPrefs(readSectionsPrefs(login))
+  }
   const updatePrefs = (next: RunSectionsPrefs) => {
     setPrefs(next)
     if (login) storeSectionsPrefs(login, next)
