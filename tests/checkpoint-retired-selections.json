@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "card": "CARD-2071",
-  "note": "Plan checkpoint rows whose class operands name no class declared under tests/. Each entry is plan path -> CP id -> operands, checked by PlanCheckpointClassSelectionGuardTests; an entry that resolves again or leaves its plan fails that guard. Repair a live row instead of adding it here. Owner: docs/testing-and-build.md.",
+  "note": "Plan checkpoint rows whose class operands name no class declared under tests/. Each entry is plan path -> CP id -> operands, checked by PlanCheckpointClassSelectionGuardTests; an entry that resolves again or leaves its plan fails that guard. Repair a live row instead of adding it here. Owner: docs/testing-and-build.md. CARD-2338 S2 (Code f66cd34c) deletes CP-3 ReviewLayerReviewerCountTests and CP-4 ReviewLayerReviewerCountTests* on docs/superpowers/plans/2026-12-12-card-2338-remainder-plan.md in the commit that adds the class. CARD-2338 S4 deletes CP-7 ReviewRepoLockTests and CP-8 ReviewRepoLockTests* in the commit that adds that class. CARD-2338 S5 deletes CP-10 ReviewLayerEvidenceStoreTests* and CP-11 ReviewLayerEvidenceMigrationTests* in the commit that adds those classes.",
   "plans": {
     "docs/superpowers/plans/2026-09-07-card-0418-channel-outbound-agent-plan.md": {"CP-3": ["ChannelOutboundMigrationTests*"]},
     "docs/superpowers/plans/2026-09-08-card-0442-worktree-continuity-plan.md": {"CP-7": ["AgentTaskWorktreeBaseMigrationTests"], "CP-10": ["WorktreeBaseSelectionInvariantTests*"]},
@@ -198,6 +198,7 @@
     "docs/superpowers/plans/2026-12-02-card-0271-master-ci-attention-sweep-plan.md": {"CP-2": ["MasterCiAttentionTests"]},
     "docs/superpowers/plans/2026-12-03-card-0278-codex-test-home-guard-plan.md": {"CP-5": ["CodexHerdrNonceTests"]},
     "docs/superpowers/plans/2026-12-03-card-0280-provide-safe-queue-test-clock-factory-and-guard-plan.md": {"CP-2": ["QueueTestClockConstructionTests*"]},
-    "docs/superpowers/plans/2026-12-10-card-2183-eval-budget-and-activation-plan.md": {"CP-4": ["ReviewActivationEvalTests"]}
+    "docs/superpowers/plans/2026-12-10-card-2183-eval-budget-and-activation-plan.md": {"CP-4": ["ReviewActivationEvalTests"]},
+    "docs/superpowers/plans/2026-12-12-card-2338-remainder-plan.md": {"CP-3": ["ReviewLayerReviewerCountTests"], "CP-4": ["ReviewLayerReviewerCountTests*"], "CP-7": ["ReviewRepoLockTests"], "CP-8": ["ReviewRepoLockTests*"], "CP-10": ["ReviewLayerEvidenceStoreTests*"], "CP-11": ["ReviewLayerEvidenceMigrationTests*"]}
   }
 }
