@@ -19,7 +19,8 @@ public sealed class ReviewTraceExportFeed(AppDbContext db) : IReviewTraceExportF
         after = Utc(after);
         var runIds = await db.ReviewRuns.AsNoTracking()
             .Where(run => run.UpdatedAt > after
-                || (run.Status != ReviewRunStatus.Merged && run.Status != ReviewRunStatus.Closed && run.Status != ReviewRunStatus.Failed))
+                || (run.Status != ReviewRunStatus.Merged && run.Status != ReviewRunStatus.Closed
+                    && run.Status != ReviewRunStatus.Failed && run.Status != ReviewRunStatus.SkippedBudget))
             .OrderByDescending(run => run.UpdatedAt)
             .Select(run => run.Id)
             .Take(MaxCandidateRuns)
@@ -40,7 +41,8 @@ public sealed class ReviewTraceExportFeed(AppDbContext db) : IReviewTraceExportF
     {
         after = Utc(after);
         var rows = await db.ReviewRuns.AsNoTracking()
-            .Where(run => (run.Status == ReviewRunStatus.Merged || run.Status == ReviewRunStatus.Closed || run.Status == ReviewRunStatus.Failed)
+            .Where(run => (run.Status == ReviewRunStatus.Merged || run.Status == ReviewRunStatus.Closed
+                    || run.Status == ReviewRunStatus.Failed || run.Status == ReviewRunStatus.SkippedBudget)
                 && run.UpdatedAt > after)
             .OrderBy(run => run.UpdatedAt)
             .Select(run => new { run.Id, run.UpdatedAt })

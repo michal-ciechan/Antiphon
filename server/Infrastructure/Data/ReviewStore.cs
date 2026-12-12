@@ -313,6 +313,7 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
                 && (node.Status == ReviewNodeStatus.Running || node.Status == ReviewNodeStatus.Waiting)
                 && node.Iteration == run.Iterations.Max(current => (int?)current.Iteration)
                 && run.Status != ReviewRunStatus.Closed && run.Status != ReviewRunStatus.Merged
+                && run.Status != ReviewRunStatus.SkippedBudget
                 && db.AgentSessions.Any(session => session.Id == task.AgentSessionId && session.Status == SessionStatus.Running)
             select new { TaskId = task.Id, NodeId = node.Id, RunId = run.Id, node.Iteration, GroupKey = node.ItemKey };
 

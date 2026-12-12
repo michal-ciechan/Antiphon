@@ -21,6 +21,9 @@ public enum ReviewRunStatus
     Merged,
     Closed,
     Failed,
+
+    /// <summary>GitHub #94: a queued eval case was not claimed because its suite was already at the spend ceiling.</summary>
+    SkippedBudget,
 }
 
 public enum ReviewStage

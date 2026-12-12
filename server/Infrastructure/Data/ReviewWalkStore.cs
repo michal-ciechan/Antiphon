@@ -154,6 +154,7 @@ public sealed class ReviewWalkStore(AppDbContext db) : IReviewWalkStore
         public Task<bool> CurrentAsync(CancellationToken ct) =>
             Db.ReviewRuns.AsNoTracking().AnyAsync(row => row.Id == Run.Id
                 && row.Status != ReviewRunStatus.Closed && row.Status != ReviewRunStatus.Merged
+                && row.Status != ReviewRunStatus.SkippedBudget
                 && row.Iterations.Max(iteration => (int?)iteration.Iteration) == Iteration.Iteration, ct);
 
         public Task<ReviewRunStatus> StatusAsync(CancellationToken ct) =>

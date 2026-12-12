@@ -350,6 +350,7 @@ public sealed class AgentTaskService
                 && (node.Status == ReviewNodeStatus.Running || node.Status == ReviewNodeStatus.Waiting)
                 && _db.ReviewRuns.Any(run => run.Id == node.RunId
                     && run.Status != ReviewRunStatus.Closed && run.Status != ReviewRunStatus.Merged
+                    && run.Status != ReviewRunStatus.SkippedBudget
                     && node.Iteration == run.Iterations.Max(iteration => (int?)iteration.Iteration)), ct))
             throw new ConflictException("The reviewer task requires a current review execution.", "review_reviewer_closed");
 

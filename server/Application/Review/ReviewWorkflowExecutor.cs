@@ -44,8 +44,11 @@ public sealed class ReviewWorkflowExecutor(
     ReviewExecutorSignal signal,
     IOptions<ReviewExecutorSettings> options,
     TimeProvider time,
-    ILogger<ReviewWorkflowExecutor> logger, ReviewTriggerSnapshot? triggers = null) : BackgroundService
+    ILogger<ReviewWorkflowExecutor> logger,
+    ReviewTriggerSnapshot? triggers = null,
+    IOptions<ReviewEvalBudgetSettings>? budget = null) : BackgroundService
 {
+    private readonly IOptions<ReviewEvalBudgetSettings>? _evalBudget = budget;
     private const int MaxStepsPerWalk = 64;
     private readonly MemoryCache _extensionCalls = new(new MemoryCacheOptions { SizeLimit = 64 });
 
@@ -106,27 +109,10 @@ public sealed class ReviewWorkflowExecutor(
             candidates = await store.ClaimableRunIdsAsync(staleBefore, ct);
         }
 
-        var walked = 0;
-        foreach (var runId in candidates)
-        {
-            ct.ThrowIfCancellationRequested();
-            await using var scope = scopes.CreateAsyncScope();
-            var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
-            var claimed = await ClaimAsync(scope.ServiceProvider, runId, emitEvents, ct);
-            if (claimed != 1)
-                continue;
-            try
-            {
-                await WalkAsync(scope.ServiceProvider, runId, ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                logger.LogError(ex, "Review run {RunId}: the executor failed outside a node", runId);
-                await FailRunAsync(runId, $"Executor error: {ex.Message}", ct);
-            }
-
-            walked++;
-        }
+        var settings = _evalBudget?.Value;
+        var walked = settings is not null && (settings.MaxConcurrent > 1 || settings.MaxSuiteUsd is not null)
+            ? await BudgetedPassAsync(candidates, settings, ct)
+            : await OneAtATimeAsync(candidates, ct);
 
         try
         {
@@ -140,6 +126,143 @@ public sealed class ReviewWorkflowExecutor(
         }
 
         return walked;
+    }
+
+    /// <summary>The default pass: one claim, then its walk, before the next candidate. No spend query.</summary>
+    private async Task<int> OneAtATimeAsync(List<Guid> candidates, CancellationToken ct)
+    {
+        var walked = 0;
+        foreach (var runId in candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (await ClaimAndWalkAsync(runId, ct))
+                walked++;
+        }
+
+        return walked;
+    }
+
+    /// <summary>
+    /// GitHub #94: eval cases that share an id share a window of at most <see cref="ReviewEvalBudgetSettings.MaxConcurrent"/>.
+    /// Spend is read immediately before each claim. A null eval id is walked alone and is not spend-queried.
+    /// </summary>
+    private async Task<int> BudgetedPassAsync(List<Guid> candidates, ReviewEvalBudgetSettings budget, CancellationToken ct)
+    {
+        // A refused count of 0 would never fill a window and would spin.
+        var cap = Math.Max(1, budget.MaxConcurrent);
+        var walked = 0;
+        var index = 0;
+        while (index < candidates.Count)
+        {
+            ct.ThrowIfCancellationRequested();
+            var evalId = await EvalIdOfAsync(candidates[index], ct);
+            if (evalId is null)
+            {
+                if (await ClaimIfAdmittedAsync(candidates[index], ReviewEvalBudget.Walk, ct) is { } claimed && await WalkClaimedAsync(claimed, ct))
+                    walked++;
+                index++;
+                continue;
+            }
+
+            var window = new List<Guid>();
+            while (index < candidates.Count && window.Count < cap)
+            {
+                var nextId = await EvalIdOfAsync(candidates[index], ct);
+                if (!string.Equals(nextId, evalId, StringComparison.Ordinal))
+                    break;
+                window.Add(candidates[index]);
+                index++;
+            }
+
+            var admitted = new List<Guid>();
+            foreach (var runId in window)
+            {
+                var spent = await TerminalSpendOfAsync(evalId, ct);
+                var decision = ReviewEvalBudget.Admit(spent, budget.MaxSuiteUsd, cap);
+                if (await ClaimIfAdmittedAsync(runId, decision, ct) is { } id)
+                    admitted.Add(id);
+            }
+
+            foreach (var runId in admitted)
+            {
+                if (await WalkClaimedAsync(runId, ct))
+                    walked++;
+            }
+        }
+
+        return walked;
+    }
+
+    /// <summary>Claims when admitted. A skip of a still-queued case does not walk it, including when the skip lost the race.</summary>
+    private async Task<Guid?> ClaimIfAdmittedAsync(Guid runId, string decision, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var store = services.GetRequiredService<IReviewWorkflowExecutorStore>();
+        if (decision == ReviewEvalBudget.Skip)
+        {
+            var state = await store.ClaimStateAsync(runId, ct);
+            if (state.Status == ReviewRunStatus.Running)
+            {
+                var events = services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
+                return await ClaimAsync(services, runId, events, ct) == 1 ? runId : null;
+            }
+
+            if (state.Status == ReviewRunStatus.Queued)
+            {
+                await store.SkipQueuedAsync(runId, Now(), ct);
+                return null;
+            }
+
+            return null;
+        }
+
+        var emitEvents = services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
+        return await ClaimAsync(services, runId, emitEvents, ct) == 1 ? runId : null;
+    }
+
+    private async Task<string?> EvalIdOfAsync(Guid runId, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IReviewWorkflowExecutorStore>().EvalIdAsync(runId, ct);
+    }
+
+    private async Task<decimal> TerminalSpendOfAsync(string evalId, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IReviewWorkflowExecutorStore>().TerminalSpendAsync(evalId, ct);
+    }
+
+    /// <summary>One claim then its walk, on one scope. Returns whether the run was walked.</summary>
+    private async Task<bool> ClaimAndWalkAsync(Guid runId, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
+        var claimed = await ClaimAsync(scope.ServiceProvider, runId, emitEvents, ct);
+        if (claimed != 1)
+            return false;
+        return await WalkOnScopeAsync(scope.ServiceProvider, runId, ct);
+    }
+
+    private async Task<bool> WalkClaimedAsync(Guid runId, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await WalkOnScopeAsync(scope.ServiceProvider, runId, ct);
+    }
+
+    private async Task<bool> WalkOnScopeAsync(IServiceProvider services, Guid runId, CancellationToken ct)
+    {
+        try
+        {
+            await WalkAsync(services, runId, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Review run {RunId}: the executor failed outside a node", runId);
+            await FailRunAsync(runId, $"Executor error: {ex.Message}", ct);
+        }
+
+        return true;
     }
 
     /// <summary>

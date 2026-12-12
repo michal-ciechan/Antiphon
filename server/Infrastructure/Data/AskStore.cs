@@ -151,6 +151,7 @@ public sealed class AskStore(AppDbContext db) : IAskStore
                 where finding.Posted && finding.Status == ReviewFindingStatus.Open && severities.Contains(finding.Severity)
                       && finding.CreatedAt >= since && (finding.CheckId == null || !finding.CheckId.StartsWith(ExternalCheckPrefix))
                       && !run.DryRun && run.Status != ReviewRunStatus.Closed && run.Status != ReviewRunStatus.Merged
+                      && run.Status != ReviewRunStatus.SkippedBudget
                       && !db.Set<Ask>().Any(a => a.SubjectKind == FindingSubject && a.SubjectId == finding.Id.ToString())
                 orderby finding.CreatedAt descending
                 select new

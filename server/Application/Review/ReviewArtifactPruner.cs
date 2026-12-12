@@ -70,7 +70,7 @@ public sealed record ReviewArtifactStatusDto(
 /// <summary>
 /// GitHub #134: deletes the stored artifacts of FINISHED review runs, run by run, through the store's own
 /// <see cref="IReviewArtifactStore.DeleteRunsAsync"/>. A run counts as finished by <see cref="ReviewRunActivityRule"/>
-/// (Merged, Closed, or Failed for longer than <c>Review:RunsList:FailedActiveDays</c>); its finish time is its last
+/// (Merged, Closed, spend-skipped, or Failed for longer than <c>Review:RunsList:FailedActiveDays</c>); its finish time is its last
 /// update. A run with no row in the database is judged by the newest dated folder or write the store holds for it.
 /// An open run is never deleted, whatever its age. Two rules pick runs:
 /// <list type="bullet">

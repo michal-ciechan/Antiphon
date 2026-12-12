@@ -9,6 +9,7 @@ import {
   reviewEvalKeys,
   type ReviewEvalCaseDiffDto,
   type ReviewEvalCaseScoreDto,
+  type ReviewEvalScoreDto,
   type ReviewEvalTraceDiffCaseDto,
 } from '../../../api/reviewEvals'
 import { getApiErrorMessage } from '../../../api/client'
@@ -22,7 +23,7 @@ function pct(value: number | null): string {
   return value == null ? '—' : `${Math.round(value * 100)}%`
 }
 
-function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined; diff: ReviewEvalCaseDiffDto | undefined }) {
+export function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined; diff: ReviewEvalCaseDiffDto | undefined }) {
   if (!score) return <Text size="xs" c="dimmed">Not in this eval's suite</Text>
   return (
     <Stack gap={2}>
@@ -34,6 +35,11 @@ function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined;
           recall {pct(score.recall)} · noise {score.noise} · {fmtCost(score.costUsd)}
           {score.placement ? ` · placed ${score.placement.correct}/${score.placement.expected} right` : ''}
         </Text>
+        {typeof score.latencySeconds === 'number' && (
+          <Text size="xs" c="dimmed" data-testid="eval-case-latency">
+            {`latency ${score.latencySeconds}s`}
+          </Text>
+        )}
         {/* GitHub #206: the case file was edited after this eval ran */}
         {score.caseChanged && (
           <Badge
@@ -134,6 +140,25 @@ function CaseTrace({ item, loading, showSame }: { item: ReviewEvalTraceDiffCaseD
   return <EvalTraceDiffTable diff={item.diff} showSame={showSame} />
 }
 
+/** GitHub #94: the eval header (passed, failed, pending, and the skipped tally when it is above zero). */
+export function EvalSummary({ score }: { score: ReviewEvalScoreDto }) {
+  return (
+    <Text size="xs" c="dimmed">
+      {score.suite}: {score.passed} passed · {score.failed} failed · {score.pending} pending
+      {score.skipped != null && score.skipped > 0 && (
+        <span data-testid="eval-skipped-tally">{` · ${score.skipped} skipped`}</span>
+      )}
+      {` · recall ${pct(score.recall)} · noise ${score.noise} · ${fmtCost(score.costUsd)}`}
+      {score.reviewersPerCase != null ? ` · ${score.reviewersPerCase.toFixed(1)} reviewers per case` : ''}
+      {score.placement
+        ? ` · placement ${pct(score.placementAccuracy ?? null)} (${score.placement.correct}/${score.placement.expected}, ${score.placement.byFacts} by facts)`
+        : ''}
+      {score.flips ? ` · ${score.flips} score ${score.flips === 1 ? 'flip' : 'flips'}` : ''}
+      {score.cappedCalls ? ` · ${score.cappedCalls} capped ${score.cappedCalls === 1 ? 'call' : 'calls'}` : ''}
+    </Text>
+  )
+}
+
 /**
  * /reviews/evals/:evalId?baseline=<evalId> — GitHub #94's eval score, and with a baseline eval GitHub #130's trace diff
  * beside each case: the case's run against the baseline eval's run, node by node.
@@ -201,18 +226,7 @@ export function ReviewEvalPage() {
       <Group justify="space-between" align="flex-end">
         <Stack gap={0}>
           <Title order={4}>Eval {evalId}</Title>
-          {data && (
-            <Text size="xs" c="dimmed">
-              {data.suite}: {data.passed} passed · {data.failed} failed · {data.pending} pending · recall {pct(data.recall)} · noise{' '}
-              {data.noise} · {fmtCost(data.costUsd)}
-              {data.reviewersPerCase != null ? ` · ${data.reviewersPerCase.toFixed(1)} reviewers per case` : ''}
-              {data.placement
-                ? ` · placement ${pct(data.placementAccuracy ?? null)} (${data.placement.correct}/${data.placement.expected}, ${data.placement.byFacts} by facts)`
-                : ''}
-              {data.flips ? ` · ${data.flips} score ${data.flips === 1 ? 'flip' : 'flips'}` : ''}
-              {data.cappedCalls ? ` · ${data.cappedCalls} capped ${data.cappedCalls === 1 ? 'call' : 'calls'}` : ''}
-            </Text>
-          )}
+          {data && <EvalSummary score={data} />}
           {/* GitHub #206: cases edited since the eval ran, and the option to re-score against the current files */}
           {data && (data.casesChanged || expectations) && (
             <Group gap={6} data-testid="eval-cases-changed">

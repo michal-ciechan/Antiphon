@@ -53,7 +53,8 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
             .GroupBy(n => n.RunId)
             .Select(g => g.OrderByDescending(n => n.Sequence).Select(n => new { n.RunId, n.NodeId }).First())
             .ToListAsync(ct)).Where(n => n.NodeId != "review-run-close").Select(n => n.RunId).ToHashSet();
-        return rows.Where(r => r.Status is not (ReviewRunStatus.Closed or ReviewRunStatus.Merged) || closedWithPr.Contains(r.Id))
+        return rows.Where(r => r.Status is not (ReviewRunStatus.Closed or ReviewRunStatus.Merged or ReviewRunStatus.SkippedBudget)
+                || closedWithPr.Contains(r.Id))
             .Select(r => new ReviewTrackedPr(r.GitHubRepositoryKey!, r.GitHubPrNumber!.Value,
                 r.Status == ReviewRunStatus.Closed ? ReviewTrackedState.ClosedWithPr : ReviewTrackedState.Open, r.Id, r.Repo, r.BaseRef, r.HeadSha, r.AuthorLogin)).ToArray();
     }

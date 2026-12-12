@@ -23,6 +23,7 @@ export type ReviewRunStatus =
   | 'AwaitingMerge'
   | 'Merged'
   | 'Closed'
+  | 'SkippedBudget'
   | 'Failed'
 export type ReviewStage =
   | 'Intake'

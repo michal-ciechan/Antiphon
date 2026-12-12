@@ -146,7 +146,7 @@ public sealed class ReviewService(
         foreach (var summary in summaries)
         {
             var owners = summary.Subject.Owners.Where(o => o.Kind == "Team").Select(o => o.Name).ToList();
-            var waitsOnHuman = summary.Status is not (ReviewRunStatus.Merged or ReviewRunStatus.Closed or ReviewRunStatus.Failed)
+            var waitsOnHuman = summary.Status is not (ReviewRunStatus.Merged or ReviewRunStatus.Closed or ReviewRunStatus.Failed or ReviewRunStatus.SkippedBudget)
                 && (summary.OpenGate is not null || summary.WaitingOn == ReviewWaitingOn.Humans);
             if (owners.Count == 0 || !waitsOnHuman)
                 continue;
@@ -681,7 +681,7 @@ public sealed class ReviewService(
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
         var current = run.Iterations.MaxBy(i => i.Iteration);
-        if (current is null || run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged || run.Iterations.All(i => i.HeadSha is null))
+        if (current is null || ReviewRunActivityRule.IsTerminal(run.Status) || run.Iterations.All(i => i.HeadSha is null))
         {
             await PublishAsync(id, ct);
             return;
@@ -751,7 +751,7 @@ public sealed class ReviewService(
             await using var claimed = await db.Database.BeginTransactionAsync(ct);
             await ReviewWalkStore.LockRunWriteAsync(db, id, ct);
             var claimedStatus = await db.ReviewRuns.AsNoTracking().Where(row => row.Id == id).Select(row => row.Status).SingleAsync(ct);
-            if (claimedStatus is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+            if (ReviewRunActivityRule.IsTerminal(claimedStatus))
             {
                 db.ChangeTracker.Clear();
                 return;
@@ -962,6 +962,8 @@ public sealed class ReviewService(
     {
         var run = await store.FindRunAsync(Scope, runId, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(runId);
+        if (run.Status == ReviewRunStatus.SkippedBudget)
+            throw new ConflictException($"Review run {run.Id} is {run.Status}; it takes no more rounds.", "review_run_finished");
         if (reopen && run.Status != ReviewRunStatus.Closed)
             return await GetRunAsync(runId, ct);
         var steer = Steer(steerPrompt);
@@ -1096,6 +1098,8 @@ public sealed class ReviewService(
                 return await GetRunAsync(id, ct);
             if (run.Status == ReviewRunStatus.Merged)
                 throw new ConflictException($"Review run {id} is Merged; a merged run stays merged.", "review_run_finished");
+            if (run.Status == ReviewRunStatus.SkippedBudget)
+                throw new ConflictException($"Review run {id} is SkippedBudget; a spend-skipped run stays skipped.", "review_run_finished");
 
             var previous = run.Status;
             var gates = await db.ReviewGates.Where(g => g.RunId == id && g.Status != ReviewQueueItemStatus.Done).ToListAsync(ct);
@@ -1715,7 +1719,7 @@ public sealed class ReviewService(
         if (requireUnfinished)
         {
             var status = await db.ReviewRuns.AsNoTracking().Where(row => row.Id == runId).Select(row => row.Status).SingleAsync(ct);
-            if (status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+            if (ReviewRunActivityRule.IsTerminal(status))
             {
                 db.ChangeTracker.Clear();
                 return false;
@@ -2839,7 +2843,7 @@ public sealed class ReviewService(
 
     private static void EnsureRespondable(ReviewRun run)
     {
-        if (run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+        if (ReviewRunActivityRule.IsTerminal(run.Status))
             throw new ConflictException($"Review run {run.Id} is {run.Status}; it takes no more responses.", "review_run_finished");
     }
 
@@ -3013,7 +3017,7 @@ public sealed class ReviewService(
             return await DecideDisputedFindingsAsync(gate, request, ct);
         var run = await store.FindRunAsync(Scope, gate.RunId, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.NotFound("Review gate", gateId);
-        if (run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+        if (ReviewRunActivityRule.IsTerminal(run.Status))
             throw new ConflictException($"Review run {run.Id} is {run.Status}.", "review_run_finished");
         var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
         var allowed = AllowedDecisions(gate, workflow);
