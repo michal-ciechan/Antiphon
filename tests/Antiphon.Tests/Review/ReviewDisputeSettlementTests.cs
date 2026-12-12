@@ -30,8 +30,8 @@ public sealed class ReviewDisputeSettlementTests
         var gate = result.Opened[0];
         gate.Kind.ShouldBe(ReviewGateKind.DisputedFindings);
         gate.Reasons.ShouldBe(["F1"]);
-        result.Events.ShouldNotContain(e => e.Action is ReviewFindingAction.Dismiss or ReviewFindingAction.NotABlocker);
-        finding.Events.ShouldNotContain(e => e.Action is ReviewFindingAction.Dismiss or ReviewFindingAction.NotABlocker);
+        result.Events.Any(e => e.Action is ReviewFindingAction.Dismiss or ReviewFindingAction.NotABlocker).ShouldBeFalse();
+        finding.Events.Any(e => e.Action is ReviewFindingAction.Dismiss or ReviewFindingAction.NotABlocker).ShouldBeFalse();
     }
 
     private static ReviewFinding Disputed(string key, ReviewSeverity severity, string reply, ReviewReplyIntent intent) => new()
