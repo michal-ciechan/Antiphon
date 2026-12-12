@@ -72,7 +72,7 @@ first real screen of the new CLI.
 
 ## Never
 
-- `-Phase all`, `-RecycleVolumes`, `-AllowWorktree`, `restart-session-runner --kill-sessions`, Docker prune.
+- `-Phase all`, `-RecycleVolumes`, `-AllowWorktree`, Docker prune. Leave `restart-session-runner --kill-sessions` off for this upgrade. The stale-idle grant (a session older than 24 hours, idle, with no unpublished work) is not a CLI-upgrade step, and a younger, dirty, or mid-turn session still needs the operator.
 - An AppHost restart before the runners carry the CLI the new ladder needs.
 - `git pull` in `C:\src\Antiphon` before an AppHost restart: hosts track the rc tip, not master.
 - Reading or printing `auth.json`, a token, or a secret. Session rollout files are readable; auth

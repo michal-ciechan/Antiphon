@@ -151,9 +151,16 @@ If present, it reads and validates the config for phone-home on 17204. If
 absent, the default launch is direct on 17204. An unreadable or invalid config
 is refused. The explicit `-PhoneHomeConfigPath` selects the phase-1 file on
 the side clone and permits its configured port 17214.
-`--kill-sessions` is the destructive exception: it kills sessions as part of the
-restart. `POST http://localhost:17204/sessions/kill-all` kills sessions without
-being a runner restart. Neither belongs in routine restart recovery.
+`--kill-sessions` stops live sessions as part of the restart. An orchestrator
+may use it, or any other restart, rollout or retire path that stops live
+sessions, only for a session older than 24 hours that is idle: no Working turn,
+no live Blocked question awaiting an answer inside that window, and no
+unpublished work (published, or nothing to publish). A session younger than 24
+hours, one with unpublished or dirty work, or one mid-turn, still needs the
+operator. `POST http://localhost:17204/sessions/kill-all` kills sessions without
+being a runner restart and follows the same rule. Neither belongs in routine
+restart recovery. Never use `-AllowWorktree`. The stops `RecycleUnpublishedWork`,
+`RecycleWorktreeDirty` and `RecycleGitAuditUnknown` are unchanged.
 
 The health observation budget defaults to 180 seconds. Runner exit 2 means the
 wait expired, not that startup stopped; continue with

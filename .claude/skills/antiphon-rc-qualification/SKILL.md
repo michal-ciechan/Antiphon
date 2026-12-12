@@ -203,10 +203,13 @@ These directions override the cited standing rules in
    ceiling can still have a live session; read its transcript before deciding.
 
 7. **Protect human-only boundaries.** Tags, publish and promote stay human-only.
-   Never kill sessions, touch the live qualification supervisor/lock/files, or
+   Never kill this live qualification's sessions, touch the live qualification supervisor/lock/files, or
    modify anything under `C:\Antiphon` outside explicitly assigned, owned work.
-   Do not use `-AllowWorktree`, `restart-session-runner --kill-sessions`, or `--hard` in this workflow. Never
-   delete `antiphon_pgdata` or any state volume; never read
+   Do not use `-AllowWorktree` or `--hard` in this workflow. Do not use
+   `restart-session-runner --kill-sessions` against this live run: it is not a stale idle session.
+   The stale-session grant (older than 24 hours, idle, no Working turn, no live Blocked question
+   awaiting an answer in that window, no unpublished work) does not cover a younger, dirty, or
+   mid-turn session, or this run. Never delete `antiphon_pgdata` or any state volume; never read
    `GET /api/cards/{id}/private-notes`; never print secrets. No unscoped recursive
    or batch deletion: delegates delete only verified exact literal owned paths.
 
