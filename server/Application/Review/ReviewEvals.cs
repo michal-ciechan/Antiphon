@@ -78,6 +78,11 @@ public sealed class ReviewEvalExpectations
     public int? MaxPosted { get; set; }
     public decimal? MaxCostUsd { get; set; }
 
+    /// <summary>
+    /// GitHub #94: the reviewers' wall time, in seconds. Over this the case fails. Absent, latency is recorded and not checked.
+    /// </summary>
+    public double? MaxLatencySeconds { get; set; }
+
     // ---- GitHub #207: categorise beyond categories ----
 
     /// <summary>Categories categorise must not assign.</summary>
@@ -323,6 +328,9 @@ public sealed record ReviewEvalRunState(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PullRequestHeadSha { get; init; }
+
+    /// <summary>GitHub #94: the reviewers' wall time in seconds (the latest fan-out, start to end); null when not known.</summary>
+    public double? LatencySeconds { get; init; }
 }
 
 /// <summary>GitHub #207: a run's blast-radius scores (1-5 each), null where categorise scored none.</summary>
@@ -608,6 +616,9 @@ public sealed record ReviewEvalScore(
 {
     /// <summary>GitHub #118: what the eval's model-cache hits saved across its cases; <see cref="CostUsd"/> is what it spent.</summary>
     public decimal SavedUsd { get; init; }
+
+    /// <summary>GitHub #94: cases the spend ceiling left unclaimed (<c>skipped-budget</c>). Not passed, failed, or pending.</summary>
+    public int Skipped { get; init; }
 
     /// <summary>GitHub #136: the eval's model-cache misses by reason (<c>38 misses: 30 pack.suffix, 8 cli.version</c>).</summary>
     public Cache.ReviewEvalCacheMisses? CacheMisses { get; init; }
