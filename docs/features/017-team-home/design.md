@@ -1,0 +1,300 @@
+# 017: Team home - delivery flow, approvals and environments for a team
+
+Status: decided 2026-12-12 (analysis plus an owner grilling), not started. Phases are GitHub issues (see [Phases](#phases)).
+
+Antiphon can review a PR as a team, but it can't yet run a team's delivery. The review engine already has people, teams,
+queues, SLAs and personal notifications (asks). The rest of the app (cards, agent tasks, landing, the home page) was
+built for one operator, stops at merge, and has no previews. This feature gives a team one repo-defined delivery flow
+from shaping to production, shown on a personal home page that answers three questions: **what needs me**, **where are
+my changes**, and **what is my team doing**.
+
+The analysis behind it walked today's screens as scored scenarios, using the repo's own Storybook (130 stories rendered
+headlessly on mock data). The screenshots used here are in [`screens/`](screens/).
+
+## Decisions (owner grilling, 2026-12-12)
+
+| # | Question | Decision | Recommended |
+| --- | --- | --- | --- |
+| D1 | How does a team run Antiphon? | **One shared server per team or org.** Everyone signs in. Each person's agents run on their own or shared runners that phone home, as server2's runner does today. | same |
+| D2 | Identity for the whole app | **GitHub sign-in plus a second, non-GitHub login.** One login covers every route, including cards, agent tasks and fleet pages, which today always act as the seeded admin. | GitHub only |
+| D3 | Who signs in and approves | **Developers only for now.** Designer, QA and product roles come later. | developers, designers and QA |
+| D4 | What `/` shows | **The team home.** The operator's files cockpit is one click away (a tab or `/cockpit`). | same |
+| D5 | Flow shape | **Named flows per work type** (feature, hotfix, docs, release, ...). Each declares its own stage list. | one flow whose stages skip by rule |
+| D6 | When a person must approve architecture | **Repo rules decide**: paths such as domain, migrations or public API; size; an `arch` label. Every other plan gets a recorded agent architecture review and proceeds. | same |
+| D7 | What a UI review approval blocks | **Nothing. UI review is advisory only.** Previews and an agent's visual check are shown; nobody is required to approve. | blocks merge |
+| D8 | What "dev" and "beta" stages are | **Either, per stage.** A stage is a real deploy target (URL, deploy step, health checks) or a test lane on a pinned SHA, as Antiphon's own nightly and rc lanes are. | same |
+| D9 | Who runs deploys | **Per environment.** Either CI deploys and Antiphon records it (GitHub Deployments or webhook) and gates promotion, or Antiphon runs the deploy command on a runner. | same |
+| D10 | Rollback | **Antiphon proposes, a developer confirms.** A health regression raises a Rollback item with the evidence and the previous good release; one click runs it. | same |
+| D11 | How Send agent to fix starts | **One click wherever findings or failures appear** (page, inbox, Telegram). A repo rule can make it automatic for chosen severities or test lanes. | same |
+| D12 | Who fixes | **The agent that built the change**, resumed in its session or worktree. If that session is gone, the repo's default Code role. | same |
+| D13 | What pushes to a phone | **All four:** needs my approval or answer; findings or failures on my change; a production health regression; my change reached production. | first three |
+| D14 | Scenario book | **Report and flag.** Score drops and layout overlaps raise a review finding, not a hard block. | same |
+| D15 | First phase | **Phase 1, Me.** | same |
+| D16 | How a change gets its flow | **The intake agent picks one and records why** (title, paths, labels). A label, a card field or `/antiphon flow <name>` overrides it. | same |
+| D17 | Team membership | **GitHub org teams, synced** (webhook or daily), plus CODEOWNERS for path ownership. Manual overrides in Antiphon win (review-engine design §12). | same |
+| D18 | The non-GitHub login | **Trusted proxy header first:** Cloudflare Access, Tailscale serve, oauth2-proxy (#96). Generic OIDC follows. | generic OIDC first |
+| D19 | Fleet trouble in Needs me | **Yes, as a Fleet section for operators** (dead sessions, held lands, stuck queues), with Attention's inline actions. Non-operators never see it. | same |
+
+Standing rule that still applies: no human gate by default. A gate is a setting, overridable per layer, and every
+automatic decision says why (owner rule, 2026-12-08). D6, D7 and D11 follow it.
+
+## Jobs
+
+The people are the **author** (opens changes, often through agents), the **reviewer** (architecture, UI or code), the
+**team lead**, the **release owner**, and the **operator** who runs the agent fleet. `docs/product/user-stories.md`
+covers the operator only and lists multi-user as "deliberately not stories yet". This feature replaces that line.
+
+| Job | The person wants |
+| --- | --- |
+| J1 What needs me now? | Every approval, question and decision waiting on me, in one list, most urgent first |
+| J2 Where are my changes? | Each change I own, its stage, who it waits on, and a one-click way to unstick it |
+| J3 Fix what came back | Review findings or failed tests on my change, and an agent sent to fix them |
+| J4 Approve a design early | Architecture feedback on the plan, revised in minutes, before code exists |
+| J5 See what users will see | Rendered screens, Storybook stories and HTML examples, compared with before |
+| J6 What is my team doing? | Work in flight by stage and by person, and what is stuck |
+| J7 After merge | Dev and beta results, what waits for promotion, what is in production and how it behaves |
+| J8 Be told at the right time | A ping for what needs me, a digest for the rest, quiet when nothing does |
+
+## Today, scored
+
+Each step is scored 1 to 5 on **simple** (few steps, little to remember) and **obvious** (you know where to look and what
+to do). Pages without stories (Home, Attention, Inbox, Board, Thread) were scored from the code.
+
+| Scenario | Steps today | Worst step | Verdict |
+| --- | --- | --- | --- |
+| S1 What needs me this morning? | `/` Needs you (3/2) · `/attention` (3/2) · Decisions badge (3/3) · `/review-queue` Mine (4/4) · `/inbox` (4/2) | Home's "Needs you" means any human, filtered by project, not person | 5 places, 2 personal |
+| S2 My PR got findings, get them fixed | `/reviews` Waiting for me (4/3) · Findings tab (3/3) · send an agent (1/1) · recheck (4/3) | No action sends an agent to fix review findings | blocked at step 3 |
+| S3 Approve a design before code | "To read" badge (3/2) · `/plans` (4/4) · `/thread` approve (3/2) · section comments and revision (2/2) | Hand back opens the Delegate modal; no section comments, no revision diff | approval yes, iteration no |
+| S4 Review a UI change | find it (2/1) · see it rendered (1/1) · comment on a screen (1/1) | Text diffs only, nowhere | no previews |
+| S5 Where is my change after merge? | stage (2/1) · dev and beta results (1/1) · promote or deploy (1/1) | Results stay in desktop JSON files and Telegram | not in the app |
+| S6 Team lead: what is in flight? | Orchestrator pipeline (3/3) · `/reviews` sections (4/4) · both together (1/1) | Agent branches are not linked to PRs or review runs | two halves |
+| S7 Tell me when something needs me | asks on chat (4/4) · decisions and blocked agents (3/2) · in the app (2/1) | No inbox count, no push | asks only |
+
+What already works and is the model to copy: the review queue (Mine / My teams / All, working-time SLA, Take and Not me;
+[`screens/review-review-queue--mine.png`](screens/review-review-queue--mine.png)), the review runs list's "waiting for
+me" sections (#226), and asks' per-person delivery (#183).
+
+### Layout defects found by the screenshots
+
+Fix these in phase 1.
+
+| Screen | Defect | Story |
+| --- | --- | --- |
+| Home tasks rail | Card identifier and state badge render on top of each other ("CARNEEDS DECISION") | `home-taskssection--rail` |
+| Review run | Title column squeezed beside the toolbar: one word per line at 1440 px | `review-review-run--findings-as-author`, `--workflow-live` |
+| Review run | The sticky "No replies drafted" bar covers the findings list and the gate panel | `review-review-run--findings-as-author` |
+| Review queue | Actions column clipped ("Assign rand...") at 1440 px | `review-review-queue--mine` |
+
+Also: the story "Pages/Home (Workflows)" renders the workflows dashboard, which is no longer the home page. Eight real
+pages have no story: Home, Mobile home, Attention, Inbox, Board and card modal, Workflow detail, Thread, Plan reader.
+
+## What exists, by area (facts from origin/master, 2026-12-12)
+
+- **Identity.**
+  - `CurrentUserMiddleware` always resolves the seeded admin.
+  - `ReviewViewer` is the only real per-person identity: BYOA key, GitHub OAuth (`/api/review-auth/*`), the proxy header when `Review:AllowViewerHeader` is on, or `DefaultViewerLogin`.
+  - `ReviewSignInGateMiddleware` lets a repository-scoped session reach only review routes.
+  - Teams are configuration only (`Review:Viewers`, `Review:Layers:Teams`) plus CODEOWNERS on `ReviewSubject`. `ReviewService.GetQueueAsync` has a TODO for org sync.
+- **Work items.**
+  - `Card` has agent owners only (`OwnerSessionId`, `AssignedAgentId`), no human assignee or creator.
+  - `AgentTask` callers are agent sessions.
+  - `Ask` has login recipients. `Schedule` has `CreatorLogin`.
+- **Waiting on a human**, nine places:
+  - review gates (5 kinds)
+  - asks
+  - NeedsDecision cards
+  - blocked agent tasks
+  - card pipeline `WaitingForHumanReview`
+  - legacy workflow gates
+  - card completion acceptance
+  - review configuration approvals
+  - imported issues needing review
+
+  Gates tell kinds of review apart only by gate kind, team key and reasons. Nothing models architecture, UI or code review.
+- **Stage models**, four of them:
+  - the review-engine graph (`pr-review.yaml`, overridable by `.antiphon/review/workflow.yaml`)
+  - the card pipeline (`PipelineDefinition` in the database)
+  - the board `WORKFLOW.md` (a prompt, no stages)
+  - legacy `WorkflowTemplate`
+- **Changes.**
+  - Agent worktrees and land requests are not linked to PRs or review runs.
+  - `GET /api/review-runs` has no author filter.
+  - `GitHubMonitorService` is a placeholder.
+- **Fix loops.**
+  - fix-verify rechecks author pushes and reopens with "still present".
+  - PR commands (`/antiphon recheck`, `accept`, `wontfix`).
+  - Agent-side handoff, retry and refine.
+  - File-review threads dispatch to a running agent (`POST /api/review/threads/{id}/dispatch`).
+  - Nothing sends an agent to fix review-engine findings.
+- **Notifications.**
+  - Attention (about 67 kinds) is fleet ops, not per person.
+  - Blocked, decision, escalation and incident notifiers ping every digest channel.
+  - Asks are the only per-person channel: linked chat accounts, quiet hours, reminders, widening after 24 h, digest-only mode.
+  - In the client: toasts, browser notifications only for "agent finished" and Critical alerts, no inbox count, no push.
+- **Previews.**
+  - Review decks (single-file HTML, including release kinds), the trace viewer, deliverable PDFs.
+  - No screenshot, Storybook or UI preview generation for a change.
+  - The repo has a contract-fixture Storybook screenshot chain (`docs/ui-screenshot-testing.md`).
+- **After merge.**
+  - No Environment, Deployment or Promotion entity.
+  - nightly and rc results live in desktop JSON files (`last-complete-green.json`, `complete-green.json`) and Telegram.
+  - Deploys are CLI commands (`deploy-local`, `deploy-server2*`, `promote-release`).
+  - `StageOutcome` (`OrchestrationStage.Deploy`) and `AgentTaskRole.Test`/`Deploy` are the only server hooks.
+  - Staging exists only for Antiphon itself (`docker-compose.server2-staging-server.yml`, what-if by default).
+
+## The design
+
+### Named flows in the repo (D5, D8, D16)
+
+A repo declares its flows in `.antiphon/flows/<name>.yaml`, one file per work type. A flow can also come from the
+team/org/instance layers. It is read at the base SHA and layered like `.antiphon/review/`. The existing
+`.antiphon/review/workflow.yaml` stays the inside of the code-review stage, and the database `PipelineDefinition` stays
+the inside of Build for agent work. A change keeps the flow revision it started on.
+
+```yaml
+# .antiphon/flows/feature.yaml
+name: feature
+default: true            # used when classification is unsure
+stages:
+  - id: shape            # card + plan
+  - id: architecture
+    review: architecture
+    require-person: { paths: ["server/Domain/**", "**/Migrations/**", "docs/adr/**"], labels: [arch], size: ">600 lines" }
+    otherwise: agent     # recorded agent architecture review (D6)
+    approvers: { team: platform-arch }
+    sla: 4h
+  - id: build
+  - id: ui
+    review: ui
+    when: { paths: ["client/src/**"] }
+    preview: { storybook: changed-stories, screenshots: before-after }
+    advisory: true       # D7: shown, never blocks
+  - id: code
+    review: code         # the review engine, .antiphon/review/
+  - id: merge
+  - id: dev
+    environment: { kind: deploy, deployer: ci, checks: [smoke, e2e] }          # D8, D9
+  - id: beta
+    environment: { kind: lane, profile: rc, soak: 24h }                          # a test lane on a pinned SHA
+    promote: { approvers: { team: payments-core } }
+  - id: production
+    environment: { kind: deploy, deployer: antiphon, command: "deploy-prod", watch: 2h }
+    promote: { approvers: { team: payments-core } }
+    rollback: propose    # D10
+fix:
+  auto: { findings: [blocker], lanes: [dev] }   # D11: optional automatic Send agent to fix
+```
+
+```yaml
+# .antiphon/flows/hotfix.yaml
+name: hotfix
+match: { labels: [hotfix], branches: ["hotfix/**"] }   # hints for the classifier
+stages: [build, code, merge, production]
+```
+
+**Classification (D16).** At intake the agent reads the card or PR (title, paths, labels, the `match` hints) and picks a
+flow, recording why on the change. Overrides: a label `flow:<name>`, a card field, or the PR command
+`/antiphon flow <name>`. A change whose flow is unsure gets the `default: true` flow and says so.
+
+**Stage strip.** Every change shows its flow as a strip: done, current, waiting on a person, failed, skipped (a stage
+whose `when` didn't match), not reached. The same strip appears on the home page, the change viewer, review runs and
+cards.
+
+### Team home (D4, D19)
+
+`/` becomes the team home. A **Me / My team / Everyone** lens changes every pane at once. The operator's files cockpit
+moves to `/cockpit`, linked from the header.
+
+- **Needs me**: one list over every place that waits on a person: review gates, asks, plan and architecture approvals, NeedsDecision cards, blocked agent questions, promotions and rollbacks.
+  - Each item has a kind chip (Architecture, UI, Code, Decision, Question, Promote, Rollback), an SLA and an inline primary action: Approve, Answer, Open gate, Promote.
+  - Operators also get a **Fleet** group with Attention's actions (D19).
+  - Its count is in the header on every page and on phones.
+- **My changes**: each change I own (I authored it, or my agent built it), with its stage strip, "waiting on" (me, a reviewer, an agent, CI, an environment) and **Send agent to fix** when findings or failures are open.
+- **Team flow**: counts per stage across the team, with waiting-on-a-person in a distinct colour, and the environments (dev, beta, production) with their latest result and anything waiting to promote.
+- **While you were away**: the phone home's third band, per person.
+
+On a phone the panes stack in this order, matching the three-band phone home already built.
+
+### Three review lanes (D6, D7)
+
+- **Architecture, on the plan.** Before code, on the plan or ADR.
+  - Comment on a section; the agent revises in minutes; the revision diff is shown.
+  - A person approves when the repo's rule requires one. Otherwise a recorded agent architecture review lets the change proceed.
+  - Approval pins the plan revision, and code review later checks the code still matches it.
+  - Builds on the Plan reader, the thread's Approve plan, and card grill (#182).
+- **UI, on rendered screens (advisory).** Each change touching UI builds Storybook for the stories it affects and screenshots them before and after, with a visual diff and an agent's visual check.
+  - Comments pin to a screenshot region and go to the agent like line comments.
+  - Nothing blocks on it (D7).
+  - Builds on the Storybook contract-fixture screenshot chain and review decks.
+- **Code, in the review engine.** Unchanged: findings, gates, SLA, Take / Not me, GitHub threads.
+  - New: Send agent to fix on findings, an author filter, and a link from the agent branch to its run.
+
+### One change viewer
+
+Today a change is read in five places: DiffReview (card modal), BranchDiffViewer (workflow), FilesReviewPanel (home),
+FindingDetail (review run) and decks. Instead, one page per change, with the stage strip on top:
+
+| Tab | Shows | A suggestion goes to |
+| --- | --- | --- |
+| Overview | What and why, explainer deck, stage, who it waits on | - |
+| Design | Plan / ADR, section comments, revisions | agent or author |
+| Files | Diff, raw, rendered (today's FilesReviewPanel) | agent (To agent), author, or a GitHub thread |
+| Screens | Changed stories, before / after, visual diff, open in Storybook | agent, pinned to a region |
+| Findings | Review findings and replies | Send agent to fix, or reply |
+| Checks | CI, dev and beta results, health after deploy | Send agent to fix a failure |
+| Timeline | Every stage entered, approval, deploy and message | - |
+
+### Send agent to fix (D11, D12)
+
+A button wherever open findings or failed checks appear: the change viewer, the review run, the Needs me item, the
+Telegram ask.
+- It resumes the agent that built the change, in its session or worktree, with the findings or failure attached (D12). If that session is gone, it starts the repo's default Code role.
+- fix-verify (review findings) or the failed lane's re-run (tests) closes the loop.
+- A flow's `fix.auto` makes it automatic for chosen severities or lanes (D11). An automatic start says why on the change.
+
+### After merge (D8, D9, D10)
+
+- **Entities:**
+  - `Environment` (per repo, from the flows)
+  - `Deployment`: SHA or release, environment, status, deployer (CI or Antiphon), started by, when
+  - `Promotion`: a gate with approvers, soak and required checks
+  - `TestRun`: per environment or lane, results posted by CI, the nightly runner or an Antiphon lane
+  - `HealthWatch`: URL and expectations after a deploy
+- **CI-deployed environments** report through GitHub Deployments or a webhook. **Antiphon-deployed ones** run the flow's command on a runner and record the verdict.
+- **A health regression** raises a Rollback item, with evidence and the previous good release, to the authors of the shipped changes and the promotion approvers (D10).
+- **Antiphon itself** becomes the first user: the nightly and rc lanes and the `deploy-*` commands post into this model instead of desktop files.
+
+### Notifications (D13)
+
+Every person-addressed event goes through asks, which already handle linked chat accounts, quiet hours, reminders,
+widening and digests. The app adds an inbox count on every page and browser push.
+
+| Event | To | Push (D13) |
+| --- | --- | --- |
+| Needs my approval or answer | assignee, then team after the SLA | yes |
+| Findings or failures on my change (with Send agent to fix) | author | yes |
+| Production health regression (with the proposed rollback) | authors of shipped changes, promotion approvers | yes |
+| My change reached production | author | yes |
+| My change moved stage | author, watchers | in-app only |
+| Fleet trouble | operators | Attention, as today |
+| Everything else | team | daily digest |
+
+### Scenario book (D14)
+
+Built on the contract-fixture chain (`docs/ui-screenshot-testing.md`):
+- **Scenario stories:** one Storybook story per step of each job (J1 to J8), with the review stories' "Viewing as" switcher.
+- **Scoring:** each step is screenshotted and scored 1 to 5 for simple and obvious by an agent from the screenshot, against a rubric: where do I look, what do I do, how many clicks. A person can override a score.
+- **Gallery page:** regenerated on UI changes.
+- **Report and flag (D14):** a score drop or a detected overlap or clipped control raises a review finding, not a hard block. The four defects above are the kind it must catch.
+- **Missing stories:** add stories for the eight pages that have none, starting with Home, Inbox and Attention.
+
+## Phases
+
+| Phase | Issue | Scope |
+| --- | --- | --- |
+| 1 Me | #235 | One identity (GitHub plus the trusted-proxy header) across every route; human owners on cards and tasks; GitHub org team sync with Antiphon overrides; one Needs me endpoint and list with a Fleet group for operators; header count and browser push; team home at `/` with the cockpit at `/cockpit`; the four layout defects |
+| 2 My changes and fixes | #236 | Link agent branches to PRs and review runs; author filter; My changes pane; Send agent to fix (findings and failures) from page, inbox and Telegram, resuming the building agent |
+| 3 Named flows | #237 | `.antiphon/flows/*.yaml` with layers; intake classification with overrides; stage strip everywhere; Team flow pane; architecture / UI / code review kinds; architecture section comments and revisions |
+| 4 Screens | #238 | Per-change Storybook build for affected stories; before/after screenshots and visual diff; agent visual check; region comments to the agent (advisory) |
+| 5 After merge | #239 | Environment, Deployment, Promotion, TestRun, HealthWatch; CI and Antiphon deployers; promotion and rollback items; Antiphon's own lanes and deploys report into it |
+| Alongside | #240 | Scenario book: scenario stories, per-step screenshots and agent scoring, gallery, report-and-flag; stories for the eight missing pages |
