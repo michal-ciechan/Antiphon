@@ -968,7 +968,7 @@ mismatched evidence builds cold. A producing standalone row with an expected SHA
 uses this cache, and the partition key still includes the commit and the fingerprint.
 The same directory holds `CheckpointIntermediates.targets`, imported after the SDK
 targets, so the compile-input hash uses the stable reference assembly instead of the
-fresh output path.
+assembly written into this build's output directory.
 
 The driver invalidates a reusable seal after source, output, owner, ledger and
 graph preflight, immediately before starting the SDK build. Refused preflight
