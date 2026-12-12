@@ -2071,6 +2071,20 @@ public sealed class ReviewService(
             // A comment or review listing that fails leaves thread events already added and records no conversation reply.
         }
 
+        // GitHub #228: settle a dispute after the summary reply is recorded. A null mode reads as gate.
+        var gates = await db.ReviewGates.Where(g => g.RunId == run.Id).ToListAsync(ct);
+        var settlement = await ReviewDisputeSettlement.ApplyAsync(findings, gates, repoPolicy, decisions, now, ct);
+        foreach (var opened in settlement.Opened)
+            db.ReviewGates.Add(opened);
+        foreach (var evt in settlement.Events)
+        {
+            if (db.Entry(evt).State == EntityState.Detached)
+                db.ReviewFindingEvents.Add(evt);
+        }
+
+        foreach (var signal in settlement.Signals)
+            db.ReviewLearnSignals.Add(signal);
+
         return threadResult ?? new ReviewThreadSyncResult(threadsListed ? threads.Count : 0, 0, 0, 0);
     }
 
@@ -2834,6 +2848,9 @@ public sealed class ReviewService(
         var gate = await OpenGateAsync(gateId, ct);
         if (gate.Kind == ReviewGateKind.LearnProposal)
             return await DecideLearnProposalAsync(gate, request, ct);
+        // GitHub #228: before the workflow load. A disputed-findings gate has no revision and must not move the run.
+        if (gate.Kind == ReviewGateKind.DisputedFindings)
+            return await DecideDisputedFindingsAsync(gate, request, ct);
         var run = await store.FindRunAsync(Scope, gate.RunId, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.NotFound("Review gate", gateId);
         if (run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
@@ -2976,6 +2993,64 @@ public sealed class ReviewService(
     }
 
     /// <summary>
+    /// GitHub #228: Approve dismisses every still-unsettled key on the gate; Close upholds them. The run does not move,
+    /// and the decision is not posted as a gate comment. The author cannot decide. Another round is refused.
+    /// </summary>
+    private async Task<ReviewRunDetailDto> DecideDisputedFindingsAsync(ReviewGate gate, GateDecisionRequest request, CancellationToken ct)
+    {
+        var run = await store.FindRunAsync(Scope, gate.RunId, ReviewRunGraph.Walk, tracked: true, ct)
+            ?? throw reads.NotFound("Review gate", gate.Id);
+        var allowed = AllowedDecisions(gate, null!);
+        var gateSubject = await GateSubjectAsync(run.Subject.Host, run.Subject.Repo, run.Subject.AuthorLogin, ct);
+        if (CannotDecideReason(gate, gateSubject with { PermissionRefusal = null }, allowed.Count > 0) is { } reason)
+            throw new ForbiddenException(reason, "review_gate_not_decider");
+        if (gateSubject.PermissionRefusal is { } refusal)
+            throw new ForbiddenException(refusal, "review_gate_repo_permission");
+        if (allowed.FirstOrDefault(rule => rule.Decision == request.Decision) is not { })
+            throw new ConflictException($"Gate {gate.Id} does not allow {request.Decision}.", "review_gate_decision_not_allowed");
+
+        var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == run.Id).ToListAsync(ct);
+        var now = Now();
+        var decided = ReviewDisputeSettlement.Decide(request.Decision, viewer.Login, findings, gate.Reasons, now);
+
+        // Test-only: another decision commits in the gap after this read and before the run write lock.
+        if (BeforeDecideWriteLockAsync is { } beforeDecideLock)
+            await beforeDecideLock(gate.Id, ct);
+
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            await ReviewWalkStore.LockRunWriteAsync(db, run.Id, ct);
+            var current = await db.ReviewGates.AsNoTracking().Where(g => g.Id == gate.Id).Select(g => g.Status).SingleAsync(ct);
+            if (current == ReviewQueueItemStatus.Done)
+            {
+                db.ChangeTracker.Clear();
+                throw new ConflictException($"Review gate {gate.Id} is already decided.", "review_gate_decided");
+            }
+
+            gate.Status = ReviewQueueItemStatus.Done;
+            gate.Decision = request.Decision;
+            gate.DecidedAt = now;
+            gate.DecidedBy = viewer.Login;
+            gate.DecidedViaByoaKeyId = viewer.ByoaKeyId;
+            gate.SteerPrompt = string.IsNullOrWhiteSpace(request.SteerPrompt) ? null : request.SteerPrompt.Trim();
+            foreach (var evt in decided.Events)
+            {
+                if (db.Entry(evt).State == EntityState.Detached)
+                    db.ReviewFindingEvents.Add(evt);
+            }
+
+            foreach (var signal in decided.Signals)
+                db.ReviewLearnSignals.Add(signal);
+
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        await PublishAsync(run.Id, ct);
+        return await GetRunAsync(run.Id, ct);
+    }
+
+    /// <summary>
     /// GitHub #192: a person decides a learn proposal's gate (it sits on the signals' run, which may be finished; the run itself does not
     /// change). Approve merges a gated proposal's pull request once its other proposals passed or were approved; close rejects it. Who
     /// decides changes review configuration for the repo, so it is a review policy administrator.
@@ -3048,6 +3123,9 @@ public sealed class ReviewService(
 
     private static IReadOnlyList<ReviewGateRule> AllowedDecisions(ReviewGate gate, WorkflowDefinition workflow)
     {
+        // GitHub #228: checked before the workflow, which this kind does not have.
+        if (gate.Kind == ReviewGateKind.DisputedFindings)
+            return ReviewGateRule.All.Where(rule => rule.Decision is ReviewGateDecision.Approve or ReviewGateDecision.Close).ToArray();
         if (gate.NodeId is { } id && workflow.Node(id) is { Kind: ReviewNodeKind.Gate } node)
             return node.Decisions.Select(ReviewGateRule.Find).OfType<ReviewGateRule>().ToArray();
         // GitHub #192: a learn proposal's gate is approved (its pull request merges) or closed (the proposal is rejected).
