@@ -26,7 +26,8 @@ public sealed class ReviewPolicyResolver(
     ReviewTriggerSnapshot? triggers = null,
     ILogger<ReviewPolicyResolver>? logger = null,
     ReviewFileClassifier? classifier = null,
-    IOptions<ReviewSettings>? review = null)
+    IOptions<ReviewSettings>? review = null,
+    ReviewActivationEvalContext? activation = null)
 {
     /// <summary>What a resolution reads: the run's repo, base, changed paths, workflow, team and overrides.</summary>
     /// <param name="Team">An explicit <c>org/team</c>; null looks up the repo's layer team when any team layer is stored.</param>
