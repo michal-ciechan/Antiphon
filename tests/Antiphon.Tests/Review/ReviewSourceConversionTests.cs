@@ -232,9 +232,9 @@ public class ReviewSourceConversionTests
             settings.SourceDraftAutoAccept = true;
             var result = await ConvertAsync(settings, Envelope(0.79, CheckOutput(confidence: 0.79)));
 
+            result.Pins.Events.ShouldBeEmpty();
             result.Draft.Gate.ShouldBe("human");
             result.Draft.Reasons.ShouldNotBeNull().ShouldContain(reason => reason.Contains("Review:SourceDraftMinConfidence"));
-            result.Pins.Events.ShouldBeEmpty();
             Directory.EnumerateFiles(root.Path, "*", SearchOption.AllDirectories).ShouldBeEmpty();
             result.Status.State.ShouldBe("moved");
         }
@@ -484,17 +484,8 @@ public class ReviewSourceConversionTests
         using var root = new ConversionDirectory();
         var original = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(CheckText(body: "Original bytes.\r\n"))).ToArray();
         File.WriteAllBytes(root.CheckFile(), original);
-        var blockedParent = Path.Combine(root.Path, "blocked");
-        File.WriteAllText(blockedParent, "Parent is a file.");
         var settings = ConversionSettings(root.Path, "files", MovedSource("skill", ["ACME-0001", "ACME-0002"]));
         settings.SourceDraftAutoAccept = true;
-        var answer = Envelope(0.91, CheckOutput(), CheckOutput("ACME-0002", text: CheckText("ACME-0002", category: "blocked")));
-
-        var stagedFailure = await ConvertAsync(settings, answer);
-        stagedFailure.Pins.Events.ShouldBeEmpty();
-        File.ReadAllBytes(root.CheckFile()).ShouldBe(original);
-        stagedFailure.Draft.Gate.ShouldBe("human");
-        Directory.EnumerateFiles(root.Path, "*.antiphon-draft", SearchOption.AllDirectories).ShouldBeEmpty();
 
         // A directory at the second target permits staging both siblings, then fails the second replace.
         // This reaches restoration after the first file was actually replaced.
@@ -506,6 +497,15 @@ public class ReviewSourceConversionTests
         Directory.Exists(blockedTarget).ShouldBeTrue();
         replaceFailure.Draft.Gate.ShouldBe("human");
         replaceFailure.Draft.Reasons.ShouldNotBeNull().ShouldContain(reason => reason.Contains("Writing source outputs failed"));
+        Directory.EnumerateFiles(root.Path, "*.antiphon-draft", SearchOption.AllDirectories).ShouldBeEmpty();
+
+        var blockedParent = Path.Combine(root.Path, "blocked");
+        File.WriteAllText(blockedParent, "Parent is a file.");
+        var answer = Envelope(0.91, CheckOutput(), CheckOutput("ACME-0002", text: CheckText("ACME-0002", category: "blocked")));
+        var stagedFailure = await ConvertAsync(settings, answer);
+        stagedFailure.Pins.Events.ShouldBeEmpty();
+        File.ReadAllBytes(root.CheckFile()).ShouldBe(original);
+        stagedFailure.Draft.Gate.ShouldBe("human");
         Directory.EnumerateFiles(root.Path, "*.antiphon-draft", SearchOption.AllDirectories).ShouldBeEmpty();
     }
 
@@ -582,8 +582,8 @@ public class ReviewSourceConversionTests
         written.ShouldContain(body);
 
         var fenced = watcher.DraftFor("fence", Tip).ShouldNotBeNull();
-        fenced.Method.ShouldBeNull();
         fenced.Confidence.ShouldBeNull();
+        fenced.Method.ShouldBeNull();
         pins.Events.ShouldHaveSingleItem().SourceName.ShouldBe("body");
         File.Exists(root.CheckFile("ACME-0003")).ShouldBeFalse();
     }
