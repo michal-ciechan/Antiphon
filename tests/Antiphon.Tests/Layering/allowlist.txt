@@ -65,6 +65,7 @@ server/Infrastructure/Agents/SessionRunner/HerdrPaneDisposalOwnership.cs -> Sess
 server/Infrastructure/Agents/SessionRunner/PendingRunnerSessionInventory.cs -> AppDbContext @ server/Infrastructure/Data/AppDbContext.cs
 server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs -> RemoteSpillCourier @ server/Application/Services/RemoteSpillCourier.cs
 server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs -> AppDbContext @ server/Infrastructure/Data/AppDbContext.cs
+server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs -> HostStatsCache @ server/Application/Services/HostStatsCache.cs
 server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs -> RemoteSpillCourier @ server/Application/Services/RemoteSpillCourier.cs
 server/Infrastructure/Agents/WatchdogHostedService.cs -> WatchdogService @ server/Application/Services/WatchdogService.cs
 server/Infrastructure/ExternalChanges/ChangeDetectionService.cs -> GitRepositoryProbeCache @ server/Application/Services/GitRepositoryProbeCache.cs
