@@ -34,8 +34,8 @@ public sealed record ReviewLayerCandidateEvalStarted(string Variant, string Suit
 /// <summary>
 /// GitHub #165 follow-up: a layer candidate against the current pin on one suite: <see cref="Pending"/> case runs not yet scored (no decision
 /// while any is), the decision (<c>no-regression</c>, <c>regressed</c>) and its reasons (a guarded expectation, must-find or must-not-post,
-/// that held at the current pin and fails with the candidate; a case not scored with the candidate), a row per side, a row per case with the
-/// expectations that regressed or improved, and the table as Markdown (what the agent re-merge posts on its pull request).
+/// that held at the current pin and fails with the candidate; a case not scored with the current pin or candidate), a row per side, a row per
+/// case with the expectations that regressed or improved, and the table as Markdown (what the agent re-merge posts on its pull request).
 /// </summary>
 public sealed record ReviewLayerCandidateEvalResult(
     string Suite,
@@ -99,7 +99,7 @@ public static class ReviewLayerCandidateEvals
     /// <summary>
     /// The decision over the baseline (the current pin) and the candidate eval of one suite: no decision while a case run is pending; else
     /// <see cref="Regressed"/> when a must-find or must-not-post expectation held at the current pin and fails with the candidate, or a case was
-    /// not scored with the candidate, and <see cref="NoRegression"/> otherwise.
+    /// not scored with the current pin or candidate, and <see cref="NoRegression"/> otherwise.
     /// </summary>
     public static ReviewLayerCandidateEvalResult Result(ReviewEvalScore baseline, ReviewEvalScore candidate, string candidateLabel, string title)
     {
@@ -120,6 +120,8 @@ public static class ReviewLayerCandidateEvals
             else
                 reasons.AddRange(regressions.Where(r => ReviewLearnEvals.Guarded.Any(g => r.StartsWith(g, StringComparison.Ordinal)))
                     .Select(r => $"The case {name} regresses: {r} held at the current pin and fails with the candidate."));
+            if (before is not { State: "scored" })
+                reasons.Add($"The case {name} was not scored with the current pin ({before?.State ?? "missing"}).");
         }
 
         var variants = new[] { ReviewLearnEvals.Row("current pin", baseline), ReviewLearnEvals.Row($"candidate ({candidateLabel})", candidate) };
