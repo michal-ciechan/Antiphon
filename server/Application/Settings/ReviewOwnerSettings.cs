@@ -9,10 +9,12 @@ public sealed class ReviewOwnerSettings
 {
     public const string Catalog = "catalog";
     public const string Fixed = "fixed";
+    private const string ExtensionPrefix = "extension:";
 
     /// <summary>
     /// The fallback sources, in order: <c>catalog</c> (a service catalog file's <c>spec.owner</c>, see
-    /// <see cref="CatalogPath"/>) and <c>fixed</c> (the repo's <see cref="ReviewRepoOwners.Owners"/>). Empty: none.
+    /// <see cref="CatalogPath"/>), <c>fixed</c> (the repo's <see cref="ReviewRepoOwners.Owners"/>), and
+    /// <c>extension:&lt;name&gt;</c> (a registered owner resolver). Empty: none.
     /// </summary>
     public List<string> Fallbacks { get; set; } = [];
 
@@ -27,6 +29,17 @@ public sealed class ReviewOwnerSettings
 
     public IReadOnlyList<string> FixedOwnersFor(string repo) =>
         Repos.TryGetValue(repo, out var entry) ? entry.Owners : [];
+
+    internal bool UsesExtensions(string repo) => FallbacksFor(repo).Any(fallback => ExtensionName(fallback) is not null);
+
+    internal static string? ExtensionName(string fallback)
+    {
+        var trimmed = fallback.Trim();
+        if (!trimmed.StartsWith(ExtensionPrefix, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var name = trimmed[ExtensionPrefix.Length..].Trim();
+        return name.Length > 0 ? name : null;
+    }
 }
 
 public sealed class ReviewRepoOwners

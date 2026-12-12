@@ -61,6 +61,20 @@ Set `Schema` to a JSON-encoded string in instance configuration. For example, a 
 
 The local [JSON Schema](https://json-schema.org/draft/2020-12/json-schema-validation) subset supports boolean schemas, single primitive `type` values (`object`, `array`, `string`, `number`, `boolean`, `null`), `properties`, `required`, `additionalProperties`, and `items`. Invalid schemas and unsupported keywords fail configuration before dispatch. Text output is evaluated as a JSON string. A schema mismatch records `schema-mismatch`, discards the response, and follows the node's failure policy. The workflow's authored `defaultValue` remains an independent fallback. Only accepted responses are cached, and changing the configured schema invalidates reuse.
 
+## Owner fallbacks
+
+Add `extension:<name>` to `Review:Owners:Fallbacks` or the repository's
+`Review:Owners:Repos:<owner/name>:Fallbacks`. CODEOWNERS at the base commit takes precedence.
+The extension uses the repository's canonical provider key for admission and sends the repository
+slug as the sole named argument, `repo`. Context identifies the base SHA, with no PR number or head
+SHA and a round of zero. Set `Method` to `POST` for an HTTP owner resolver.
+
+Return JSON such as `{"owners":["@acme/platform","alice"]}`. An empty or malformed result, a
+failed call, or a missing canonical repository identity advances to the next configured fallback.
+Intake records the owner source and extension call metadata. Trigger evaluation resolves the
+fallback once for unmatched paths in a snapshot. Each new snapshot rechecks registry admission
+and honors the extension's configured result cache.
+
 ## MCP tool extensions
 
 Enable MCP at server startup with `Review:McpExtensionsEnabled`. It defaults to false. Register a named Streamable HTTP server and an extension bound to a single tool.

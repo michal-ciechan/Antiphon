@@ -44,7 +44,8 @@ public sealed record ReviewIntakePin(string BaseSha, string HeadSha, string Pull
 /// owners with their source, and the file list.
 /// </summary>
 public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Options.IOptions<Antiphon.Server.Application.Settings.ReviewSettings>? settings = null,
-    Microsoft.Extensions.Options.IOptions<Antiphon.Server.Application.Settings.ReviewPolicySettings>? policy = null, ReviewFileClassifier? classifier = null)
+    Microsoft.Extensions.Options.IOptions<Antiphon.Server.Application.Settings.ReviewPolicySettings>? policy = null, ReviewFileClassifier? classifier = null,
+    IReviewExtensionRegistry? extensions = null)
 {
     /// <summary>
     /// The intake node's output: where the subject's owners came from (null when owners were not resolved), and the PR's
@@ -53,7 +54,9 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
     /// <param name="Pin">GitHub #212: the pinned range the run reviewed in place of the PR's current one; null (left out) when not pinned.</param>
     public sealed record IntakeOutput(string? OwnersSource, ReviewSize? Size = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        ReviewIntakePin? Pin = null);
+        ReviewIntakePin? Pin = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        IReadOnlyList<ReviewExtensionCallAudit>? OwnerExtensionCalls = null);
 
     public const string NodeId = "intake";
 
@@ -88,8 +91,9 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
             HeadSha = pin.HeadSha.Trim(),
         };
         var files = await binding.Host.ListChangedFilesAsync(binding.Target, new CodeHostRange(pr.BaseSha, pr.HeadSha), ct);
-        var owners = await ReviewCodeOwners.ResolveAsync(binding, binding.Target.Repo, pr.BaseSha, files,
-            settings?.Value.Owners ?? new Antiphon.Server.Application.Settings.ReviewOwnerSettings(), ct);
+        var ownerBinding = binding with { Target = binding.Target with { Repository = live.Repository } };
+        var owners = await ReviewCodeOwners.ResolveAsync(ownerBinding, binding.Target.Repo, pr.BaseSha, files,
+            settings?.Value.Owners ?? new Antiphon.Server.Application.Settings.ReviewOwnerSettings(), extensions, ct);
         return new IntakeSnapshot(pr, files, owners)
         {
             Size = ReviewSize.Measure(files, policy?.Value.ForRepo(binding.Target.Repo).Policy, classifier),
@@ -132,7 +136,7 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
         var detail = $"base {Short(pr.BaseSha)}, head {Short(pr.HeadSha)}" + (pin is null ? ""
             : pin.Moved ? $" (pinned by the eval case; the pull request's head is now {Short(pin.PullRequestHeadSha)})"
             : " (pinned by the eval case, the pull request's head)");
-        node.OutputJson = System.Text.Json.JsonSerializer.Serialize(new IntakeOutput(owners?.Source, snapshot.Size, pin), OutputJson);
+        node.OutputJson = System.Text.Json.JsonSerializer.Serialize(new IntakeOutput(owners?.Source, snapshot.Size, pin, owners?.ExtensionCalls), OutputJson);
         node.Summary = Summary(snapshot.Files, detail, note, snapshot.Size);
     }
 

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
@@ -139,10 +138,7 @@ internal static class ReviewExtensionSteps
     internal static async Task<ReviewExtensionOutput> CallAsync(IReviewExtensionRegistry registry, ReviewExtensionCallCache cache,
         ReviewExtensionContext context, string name, IReadOnlyDictionary<string, JsonElement> arguments, CancellationToken ct)
     {
-        var canonical = arguments.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-        var argumentsHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(canonical)));
-        var request = new ReviewExtensionRequest(canonical, context);
+        var (request, argumentsHash) = ReviewExtensionCallAudit.Prepare(arguments, context);
         var start = Stopwatch.GetTimestamp();
         await cache.Gate.WaitAsync(ct);
         try
@@ -155,8 +151,9 @@ internal static class ReviewExtensionSteps
                 if (cache.Results.Count < 64)
                     cache.Results.Add(key, result);
             }
-            return new(name, argumentsHash, (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds,
-                result!.Status, result.Value, cacheHit || result.CacheHit, Evidence: result.Evidence, Isolation: result.Isolation);
+            var audit = ReviewExtensionCallAudit.FromResult(name, argumentsHash, start, result!, cacheHit);
+            return new(audit.Extension, audit.ArgumentsHash, audit.LatencyMs, audit.Status, result!.Value, audit.CacheHit,
+                Evidence: result.Evidence, Isolation: audit.Isolation);
         }
         finally
         {
