@@ -38,7 +38,7 @@ public class ReviewLayerReviewerCountTests
         world.Recipient.Requests.Select(request => request.GroupKey).Order(StringComparer.Ordinal).ShouldBe(
             new[] { "check-main", "check-main-replica-2", "check-main-replica-3", "check-second", "check-second-replica-2",
                 "check-profiled", "shadow-check-sample", "shadow-check-sample-replica-2" },
-            "the tier count must reach distinct reviewer keys while the pre-existing suffix keeps its key");
+            customMessage: "the tier count must reach distinct reviewer keys while the pre-existing suffix keeps its key");
         world.Chain.Requests.ShouldHaveSingleItem().Inputs.ShouldContain(input => input.Body.Contains("chained", StringComparison.Ordinal));
         result.Kind.ShouldBe(NodeResultKind.Succeeded, result.Summary);
         groups.Groups.SelectMany(group => group.CheckIds).Order(StringComparer.Ordinal)
