@@ -174,16 +174,16 @@ public sealed class ReviewWorkflowExecutor(
                 index++;
             }
 
-            var claimed = new List<Guid>();
+            var admitted = new List<Guid>();
             foreach (var runId in window)
             {
                 var spent = await TerminalSpendOfAsync(evalId, ct);
                 var decision = ReviewEvalBudget.Admit(spent, budget.MaxSuiteUsd, cap);
                 if (await ClaimIfAdmittedAsync(runId, decision, ct) is { } id)
-                    claimed.Add(id);
+                    admitted.Add(id);
             }
 
-            foreach (var runId in claimed)
+            foreach (var runId in admitted)
             {
                 if (await WalkClaimedAsync(runId, ct))
                     walked++;
