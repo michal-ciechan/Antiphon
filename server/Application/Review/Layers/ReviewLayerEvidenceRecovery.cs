@@ -32,7 +32,7 @@ internal sealed class ReviewLayerEvidenceRecovery(IReviewLayerEvidenceStore stor
             return null;
         var identity = Identity(layer);
         var draftJson = JsonSerializer.Serialize(new Payload(draft, status.ChangedPaths));
-        if (Encoding.UTF8.GetByteCount(draftJson) > ReviewLayerEvidenceRecord.MaxDraftBytes - 32_768)
+        if (Encoding.UTF8.GetByteCount(draftJson) > ReviewLayerEvidenceRecord.MaxDraftBytes - 65_536)
             return null;
         var now = Now;
         return new ReviewLayerEvidenceRecord

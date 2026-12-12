@@ -417,12 +417,15 @@ public sealed class ScriptedCodeHost : ICodeHost
     }
 
     /// <summary>Merges at once when the head is still the expected one, else refuses as GitHub does (409).</summary>
+    public Action<CodeHostTarget, string>? BeforeMerge { get; set; }
+
     public Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CancellationToken ct)
     {
+        BeforeMerge?.Invoke(target, expectedHeadSha);
         var pr = Of(target);
         lock (pr)
         {
-            if (pr.HeadSha != expectedHeadSha)
+            if (!string.IsNullOrEmpty(expectedHeadSha) && pr.HeadSha != expectedHeadSha)
                 throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub PUT merge: HTTP 409: Head branch was modified.", 409);
             pr.Merges.Add((expectedHeadSha, method));
             pr.State = CodeHostPullRequestState.Merged;
@@ -486,6 +489,7 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     /// <summary>Runs before a conversation reply is recorded; throwing loses the reply.</summary>
     public Func<CodeHostTarget, CancellationToken, Task>? BeforeConversationReply { get; set; }
+    public Action<CodeHostTarget, string, string>? AfterConversationReply { get; set; }
 
     /// <summary>Every recorded conversation reply with the repository identity its target carried.</summary>
     public ConcurrentQueue<(int Pr, CodeHostRepositoryIdentity? Repository, string Body)> ConversationReplyTargets { get; } = new();
@@ -495,12 +499,15 @@ public sealed class ScriptedCodeHost : ICodeHost
         if (BeforeConversationReply is { } before)
             await before(target, ct);
         var pr = Of(target);
+        string id;
         lock (pr)
         {
             pr.ConversationReplies.Add(body);
             ConversationReplyTargets.Enqueue((pr.Number, target.Repository, body));
-            return new CodeHostThreadReply($"conversation{pr.ConversationReplies.Count}", null);
+            id = $"conversation{pr.ConversationReplies.Count}";
         }
+        AfterConversationReply?.Invoke(target, id, body);
+        return new CodeHostThreadReply(id, null);
     }
 
     public Func<CodeHostTarget, CancellationToken, Task>? BeforeReaction { get; set; }

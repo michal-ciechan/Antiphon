@@ -1637,8 +1637,11 @@ repo wins:
   default): the layer at the pull request's head is replayed against the current pin on the golden set
   (`Review:Layers:EvidenceSuite`, the same comparison as `POST /api/review-evals/layer-candidates`), the table is posted on
   the pull request once scored, and an approved re-merge merges only then and only with no must-find or must-not-post
-  regression (else it goes to a person). Deviations: the running evidence lives with the draft in memory (a restart leaves
-  the pull request to a person); a pull request merged by hand on the code host records no decision row.
+  regression (else it goes to a person). PostgreSQL stores the proposal identity, original gate, evaluated head and
+  both eval IDs. Watcher and explicit checks recover bounded batches from this ledger. Comment and merge intent precede
+  their host writes. After an interrupted comment, Antiphon looks for its durable marker on the PR. It submits a merge
+  against the stored head and commits the pin audit and evidence completion together after a confirmed receipt. A merge
+  performed by hand on the code host leaves the automatic pin audit empty.
 - **As built (GitHub #68, owner steer 2026-12-08): self-learning by default, per-layer gate, full justification.**
   "I want the system to be self learning by default, without human intervention, just want the PR / commit reasoning to
   have enough info in it to justify in future." `MergeMaxDiffLines` defaults to 0 (no limit). `MergeMinConfidence` and

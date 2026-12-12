@@ -3205,8 +3205,11 @@ reject it with `POST /api/review-sources/{name}/accept` or `reject`, or ask agai
   accepted when no must-find or must-not-post that held at the current pin fails with the candidate, and goes to a person
   with the regression as the reason otherwise (also when the evidence cannot start or be read). A re-merge left for a
   person gets the comparison as evidence only. Without `MergeEvidence` (the default) no eval is started and the body
-  names the variant to run by hand, as before. The evidence is kept with the draft in memory: a restart while it runs
-  leaves the pull request to a person.
+  names the variant to run by hand. With evidence on, Antiphon records the proposal, evaluated head and both eval IDs
+  in PostgreSQL. A restart resumes the original pair. Automatic approval still requires the original gate to have
+  passed, the watched source and pin to match, and the pull request to remain open at the evaluated head. A changed
+  head, an older pull request with no evidence record, an interrupted start without a complete pair, or a merge
+  without a confirmed receipt requires a person. Antiphon records a confirmed merge and its accepted pin together.
 - **Audit.** Every merge is in the lock's `merges`, and every decision row (`GET /api/review-sources/{name}/history`)
   carries `mergeMethod`, `mergeModel`, `mergeConfidence`, `oldHash` and `newHash` (the layer's files before and after, with
   the new lock) and `pullRequestUrl`, with the approver as `actor`. A pull request merged on the code host by hand records

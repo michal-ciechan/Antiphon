@@ -514,7 +514,7 @@ public sealed class ReviewSourceWatcher(
         ReviewLayerEvidenceRecord? record = null;
         if (recovery is not null)
         {
-            if (ownership is null)
+            if (ownership is null || await store!.HasUnresolvedMergeAsync(layer.Source.Name, ct))
                 return ToPerson(draft, "the watched source already has a decision or delivery in progress");
             if (await recovery.FindAsync(layer, status, ct) is { } previous)
                 return ReviewLayerEvidenceRecovery.Draft(previous);

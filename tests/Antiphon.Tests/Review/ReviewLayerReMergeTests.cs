@@ -21,7 +21,7 @@ namespace Antiphon.Tests.Review;
 /// confidence and hashes.
 /// </summary>
 [Category("Unit")]
-public class ReviewLayerReMergeTests
+public partial class ReviewLayerReMergeTests
 {
     private const string OrgPin = "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0";
     private const string OrgTip = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
@@ -321,7 +321,7 @@ public class ReviewLayerReMergeTests
             evidence.Result = new ReviewLayerEvidenceResult(0, ReviewLayerCandidateEvals.NoRegression, [], "No regression on suite golden.", "### Eval evidence\ntable");
             (await watcher.AdvanceEvidenceAsync(CancellationToken.None)).ShouldBe(1);
             evidence.Read.ShouldHaveSingleItem().ShouldBe(("pin00001", "cand0001"), "read once more, now scored");
-            host.Opened(9001).ConversationReplies.ShouldBe(["### Eval evidence\ntable"]);
+            host.Opened(9001).ConversationReplies.ShouldHaveSingleItem().ShouldStartWith("### Eval evidence\ntable\n\n<!-- antiphon-layer-evidence:");
             host.Opened(9001).Merges.ShouldHaveSingleItem().HeadSha.ShouldBe(head);
             host.Opened(9001).MergeCommits.ShouldHaveSingleItem().Message
                 .ShouldContain("the gate auto-approved it under rule `confident-merge` and the eval evidence (no-regression)");
@@ -353,7 +353,7 @@ public class ReviewLayerReMergeTests
             draft.Gate.ShouldBe(ReviewLayerReMerge.HumanGate);
             draft.Reasons.ShouldNotBeNull().ShouldContain("the eval evidence regresses: The case lease regresses: must find src/Lease.cs held at the current pin and fails with the candidate.");
             draft.Evidence.ShouldNotBeNull().Decision.ShouldBe(ReviewLayerCandidateEvals.Regressed);
-            regressing.Opened(9001).ConversationReplies.ShouldBe(["### Eval evidence\nregressed"]);
+            regressing.Opened(9001).ConversationReplies.ShouldHaveSingleItem().ShouldStartWith("### Eval evidence\nregressed\n\n<!-- antiphon-layer-evidence:");
             regressing.Opened(9001).Merges.ShouldBeEmpty();
             noPins.Events.ShouldBeEmpty();
             watcher.Status.ShouldHaveSingleItem().State.ShouldBe("moved");
@@ -418,7 +418,7 @@ public class ReviewLayerReMergeTests
         new(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(settings), TimeProvider.System, NullLogger<ReviewSourceWatcher>.Instance);
 
     private static ServiceProvider Services(ScriptedCodeHost host, IReviewLayerMergeAgent agent, IReviewSourcePinStore pins, IReviewLayerMergeReviewer? reviewer = null,
-        IReviewLayerEvidenceEvals? evidence = null)
+        IReviewLayerEvidenceEvals? evidence = null, MemoryEvidenceStore? evidenceStore = null)
     {
         var services = new ServiceCollection()
             .AddSingleton<ICodeHost>(host)
@@ -433,26 +433,32 @@ public class ReviewLayerReMergeTests
             services.AddSingleton(reviewer);
         if (evidence is not null)
             services.AddSingleton(evidence);
+        if (evidence is not null || evidenceStore is not null)
+            services.AddSingleton<IReviewLayerEvidenceStore>(evidenceStore ?? new MemoryEvidenceStore((MemoryPinStore)pins));
         return services.BuildServiceProvider();
     }
 
     /// <summary>GitHub #165 follow-up: the layer evidence evals, started and read without a database or a model.</summary>
-    private sealed class FakeEvidence : IReviewLayerEvidenceEvals
+    internal sealed class FakeEvidence : IReviewLayerEvidenceEvals
     {
         public List<ReviewLayerEvidenceRequest> Started { get; } = [];
 
         public List<(string Baseline, string Candidate)> Read { get; } = [];
 
         public ReviewLayerEvidenceResult Result { get; set; } = new(1, null, [], null, null);
+        public Exception? StartFailure { get; set; }
 
         public Task<ReviewLayerEvidenceStarted> StartAsync(ReviewLayerEvidenceRequest request, CancellationToken ct)
         {
             Started.Add(request);
+            if (StartFailure is not null)
+                throw StartFailure;
             var name = ReviewLayerCandidateEvals.VariantName(new ReviewBundleOverride { Layer = request.Layer, Name = request.Name, Ref = request.Ref, Sha = request.Sha });
             return Task.FromResult(new ReviewLayerEvidenceStarted(name, request.Suite, "pin00001", "cand0001"));
         }
 
-        public Task<ReviewLayerEvidenceResult> ResultAsync(string baselineEvalId, string candidateEvalId, string title, CancellationToken ct)
+        public Task<ReviewLayerEvidenceResult> ResultAsync(string baselineEvalId, string candidateEvalId, string title,
+            ReviewLayerEvidenceRequest expected, CancellationToken ct)
         {
             if (Result.Pending == 0)
                 Read.Add((baselineEvalId, candidateEvalId));
@@ -484,7 +490,7 @@ public class ReviewLayerReMergeTests
         }
     }
 
-    private sealed class MemoryPinStore : IReviewSourcePinStore
+    internal sealed class MemoryPinStore : IReviewSourcePinStore
     {
         public List<ReviewSourcePinEvent> Events { get; } = [];
 
@@ -518,8 +524,9 @@ public class ReviewLayerReMergeTests
         }, 0.95, [], "ok"));
         var evidence = new FakeEvidence();
         var pins = new MemoryPinStore();
+        var store = new MemoryEvidenceStore(pins);
 
-        await using (var before = Services(host, agent, pins, evidence: evidence))
+        await using (var before = Services(host, agent, pins, evidence: evidence, evidenceStore: store))
         {
             var watcher = Watcher(before, settings);
             await watcher.CheckAsync(ct);
@@ -531,7 +538,7 @@ public class ReviewLayerReMergeTests
         }
 
         evidence.Result = new ReviewLayerEvidenceResult(0, ReviewLayerCandidateEvals.NoRegression, [], "No regression.", "### Eval evidence\ntable");
-        await using var after = Services(host, agent, pins, evidence: evidence);
+        await using var after = Services(host, agent, pins, evidence: evidence, evidenceStore: store);
         var recovered = Watcher(after, settings);
         await recovered.CheckAsync(ct);
         await recovered.AdvanceEvidenceAsync(ct);
