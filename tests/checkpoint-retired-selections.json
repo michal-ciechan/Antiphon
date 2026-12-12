@@ -198,7 +198,6 @@
     "docs/superpowers/plans/2026-12-02-card-0271-master-ci-attention-sweep-plan.md": {"CP-2": ["MasterCiAttentionTests"]},
     "docs/superpowers/plans/2026-12-03-card-0278-codex-test-home-guard-plan.md": {"CP-5": ["CodexHerdrNonceTests"]},
     "docs/superpowers/plans/2026-12-03-card-0280-provide-safe-queue-test-clock-factory-and-guard-plan.md": {"CP-2": ["QueueTestClockConstructionTests*"]},
-    "docs/superpowers/plans/2026-12-10-card-2183-eval-budget-and-activation-plan.md": {"CP-4": ["ReviewActivationEvalTests"]},
     "docs/superpowers/plans/2026-12-12-card-2338-remainder-plan.md": {"CP-3": ["ReviewLayerReviewerCountTests"], "CP-4": ["ReviewLayerReviewerCountTests*"], "CP-7": ["ReviewRepoLockTests"], "CP-8": ["ReviewRepoLockTests*"], "CP-10": ["ReviewLayerEvidenceStoreTests*"], "CP-11": ["ReviewLayerEvidenceMigrationTests*"]}
   }
 }
