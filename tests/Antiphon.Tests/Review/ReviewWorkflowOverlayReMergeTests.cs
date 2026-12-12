@@ -307,15 +307,18 @@ public class ReviewWorkflowOverlayReMergeTests
     public void C2164_ReviewService_trailing_parameters_and_getting_started_sentences()
     {
         var parameters = typeof(ReviewService).GetConstructors().Single().GetParameters();
-        parameters[^1].Name.ShouldBe("overlayLayers");
-        parameters[^1].HasDefaultValue.ShouldBeTrue();
-        parameters[^1].DefaultValue.ShouldBeNull();
-        parameters[^2].Name.ShouldBe("overlayMergeAgent");
-        parameters[^2].HasDefaultValue.ShouldBeTrue();
-        parameters[^2].DefaultValue.ShouldBeNull();
+        parameters[^1].Name.ShouldBe("activationInputs");
+        parameters[^2].Name.ShouldBe("activation");
+        parameters[^3].Name.ShouldBe("overlayLayers");
+        parameters[^4].Name.ShouldBe("overlayMergeAgent");
+        foreach (var optional in parameters.TakeLast(4))
+        {
+            optional.HasDefaultValue.ShouldBeTrue();
+            optional.DefaultValue.ShouldBeNull();
+        }
         var completions = parameters.Single(parameter => parameter.Name == "completions");
         completions.HasDefaultValue.ShouldBeTrue();
-        completions.Position.ShouldBeLessThan(parameters[^2].Position);
+        completions.Position.ShouldBeLessThan(parameters[^4].Position);
 
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Antiphon.sln")))

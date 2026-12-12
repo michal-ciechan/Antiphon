@@ -52,7 +52,9 @@ public sealed class ReviewService(
     Layers.ReviewLayerResolver? layerResolver = null,
     Decisions.CompletionChain? completions = null,
     IReviewLayerMergeAgent? overlayMergeAgent = null,
-    IOptions<ReviewLayerSettings>? overlayLayers = null)
+    IOptions<ReviewLayerSettings>? overlayLayers = null,
+    ReviewActivationEvalGate? activation = null,
+    ReviewActivationEvalContext? activationInputs = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -80,7 +82,8 @@ public sealed class ReviewService(
         viewer,
         time,
         workflows,
-        settings);
+        settings,
+        activation: activation);
 
     private OverlayIntake? _instanceIntake;
 
@@ -1311,6 +1314,8 @@ public sealed class ReviewService(
     {
         var run = await db.ReviewRuns.Include(r => r.Subject).SingleAsync(r => r.Id == id, ct);
         await db.Entry(run).ReloadAsync(ct);
+        if (ReviewRunOverrides.Read(run.RunOverrides)?.ActivationEval == true)
+            throw new ConflictException("An activation eval dry run cannot publish changes.", "review_activation_dry_run");
         if (!run.DryRun || run.Subject.PrNumber is null)
             throw new ConflictException("Only a dry run of a pull request can be published.", "review_not_a_dry_run");
         if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
@@ -1421,6 +1426,8 @@ public sealed class ReviewService(
         var run = await db.ReviewRuns.Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes)
             .AsSplitQuery().SingleAsync(r => r.Id == id, ct);
         await db.Entry(run).ReloadAsync(ct);
+        if (ReviewRunOverrides.Read(run.RunOverrides)?.ActivationEval == true)
+            throw new ConflictException("An activation eval dry run cannot become a live run.", "review_activation_dry_run");
         if (!run.DryRun || run.Subject.PrNumber is not { } number)
             throw new ConflictException("Only a dry run of a pull request can be promoted.", "review_not_a_dry_run");
         if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
@@ -2322,8 +2329,8 @@ public sealed class ReviewService(
         Layers.ReviewGuardSet? guards = null)
     {
         var revision = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Id == id)
-            .Select(w => new { w.Id, w.Name, w.Hash, w.Scope, w.RepositoryKey, w.GraphJson }).FirstOrDefaultAsync(ct);
-        if (revision is null)
+            .Select(w => new { w.Id, w.Name, w.Hash, w.Scope, w.RepositoryKey, w.GraphJson, w.AuthorLogin }).FirstOrDefaultAsync(ct);
+        if (revision is null || (revision.AuthorLogin == ReviewActivationEvalGate.StagedAuthor && activationInputs?.Starting != true))
             throw new ValidationException("workflowRevisionId", $"Workflow revision {id} does not exist.");
         if (revision.Scope == ReviewWorkflowScope.Repository && revision.RepositoryKey != repositoryKey)
             throw new ValidationException("workflowRevisionId", $"Workflow revision {id} is saved for another repository.");
@@ -2416,6 +2423,12 @@ public sealed class ReviewService(
     /// </summary>
     public async Task<(Guid Id, string Hash)> EnsureEffectiveRevisionAsync(CancellationToken ct)
     {
+        if (activationInputs is { Starting: true, LiveOverlay: { } baseline })
+        {
+            _instanceIntake = OverlayIntake.FromResolved(ReviewWorkflowService.FromStoredGraph(baseline.GraphJson), null);
+            return (baseline.Id, baseline.Hash);
+        }
+
         var (workflow, name, overlay) = workflows.ResolveEffective();
         if (overlay is { Rebased: true })
         {
@@ -2445,7 +2458,13 @@ public sealed class ReviewService(
                 _instanceIntake = OverlayIntake.FromResolved(workflow, overlay);
         }
         else
+        {
+            if (activation is { Enabled: true } && workflow is not null && overlay is { Applied: true }
+                && await activation.HoldOverlayAsync(workflow, name, overlay.BaseHash, overlay.OverlayHash, null,
+                    ReviewWorkflowOverlayReMerge.MechanicalActor, automatic: true, ct) is not null)
+                workflow = null;
             _instanceIntake = OverlayIntake.FromResolved(workflow, overlay);
+        }
 
         (Guid Id, string Hash) effective;
         if (overlay is null && workflow is not null)
@@ -2454,6 +2473,11 @@ public sealed class ReviewService(
         {
             var hash = workflow.Hash();
             effective = (await EnsureRevisionAsync(workflow, name, hash, ct), hash);
+        }
+        else if (activation is { Enabled: true })
+        {
+            var active = await activation.FindLiveOverlayAsync(ct);
+            effective = active is not null ? (active.Id, active.Hash) : (await EnsureDefaultRevisionAsync(ct), workflows.DefaultHash);
         }
         else
         {

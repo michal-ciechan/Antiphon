@@ -20,12 +20,16 @@ public static class ReviewPolicyEndpoints
             Results.Ok(await service.GetLayerAsync(scope, key, ct)));
 
         policy.MapPut("/layers/{scope}/{key}", async (string scope, string key, ReviewPolicyLayerWriteRequest request, ReviewPolicyService service,
-            CancellationToken ct) => Results.Ok(await service.WriteLayerAsync(scope, key, request, ct)));
+            CancellationToken ct) =>
+        {
+            var result = await service.WriteLayerAsync(scope, key, request, ct);
+            return result.Activation is { } hold ? Results.Accepted(value: hold) : Results.Ok(result);
+        });
 
         policy.MapDelete("/layers/{scope}/{key}", async (string scope, string key, string? reason, ReviewPolicyService service, CancellationToken ct) =>
         {
-            await service.DeleteLayerAsync(scope, key, reason, ct);
-            return Results.NoContent();
+            var hold = await service.DeleteLayerAsync(scope, key, reason, ct);
+            return hold is null ? Results.NoContent() : Results.Accepted(value: hold);
         });
 
         policy.MapGet("/layers/{scope}/{key}/revisions", async (string scope, string key, ReviewPolicyService service, CancellationToken ct) =>

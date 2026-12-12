@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
@@ -29,6 +30,12 @@ public sealed class ReviewRunReviewerOverrides
 /// </summary>
 public sealed record ReviewRunOverrides
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ActivationEval { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewActivationSourcePin? ActivationSourcePin { get; init; }
+
     public string? ChecksFolder { get; init; }
 
     public IReadOnlyList<string>? CheckIds { get; init; }
@@ -77,7 +84,7 @@ public sealed record ReviewRunOverrides
     /// </summary>
     public IReadOnlyList<string>? EnableChecks { get; init; }
 
-    public bool IsEmpty => string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
+    public bool IsEmpty => !ActivationEval && ActivationSourcePin is null && string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
         && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false } && string.IsNullOrWhiteSpace(ContextPlanMode)
         && string.IsNullOrWhiteSpace(ReviewerTransport) && string.IsNullOrWhiteSpace(ReviewerToolLoop) && Bundles is not { Count: > 0 }
         && LayerSelection is not { IsEmpty: false }

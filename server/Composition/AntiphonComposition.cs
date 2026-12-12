@@ -238,6 +238,13 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewEvalBudgetSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewEvalBudgetSettings>, ReviewEvalBudgetSettingsValidator>();
+        builder.Services.AddOptions<ReviewActivationEvalSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewActivationEvalSettings.SectionName))
+            .Validate(options => options.Problems().Count == 0, "Review:ActivationEval:Suite must be an eval suite folder name.")
+            .Validate<IOptions<ReviewSettings>>((options, review) => !options.Enabled || !review.Value.Sources.Any(source => source.Name is
+                ReviewActivationEvalSettings.PolicySource or ReviewActivationEvalSettings.ChecksSource or ReviewActivationEvalSettings.OverlaySource),
+                "Review:Sources cannot use an activation audit source name while Review:ActivationEval is enabled.")
+            .ValidateOnStart();
         builder.Services.AddOptions<ReviewAgentSettings>()
             .Bind(builder.Configuration.GetSection(ReviewAgentSettings.SectionName))
             .Validate(s => ReviewAgentTransports.IsKnown(s.Transport),
@@ -1619,8 +1626,12 @@ internal static class AntiphonComposition
             sp.GetRequiredService<ReviewViewer>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ReviewWorkflowService>(),
-            sp.GetRequiredService<IOptions<ReviewSettings>>()));
+            sp.GetRequiredService<IOptions<ReviewSettings>>(),
+            activation: sp.GetRequiredService<ReviewActivationEvalGate>()));
         builder.Services.AddScoped<ReviewEvalService>();
+        builder.Services.AddSingleton<ReviewActivationEvalGate>();
+        builder.Services.AddScoped<ReviewActivationEvalContext>();
+        builder.Services.AddScoped<IReviewActivationEvalStore, ReviewActivationEvalStore>();
         builder.Services.AddScoped<IReviewEvalScoreStore, ReviewEvalScoreStore>();
         // GitHub #165: named eval variants, eval case runs by their labels, and imported runs. A host without a database resolves no store.
         builder.Services.AddScoped<IReviewEvalStore>(sp =>
@@ -1678,7 +1689,8 @@ internal static class AntiphonComposition
         // CARD-1729 Phase 9: the pin decisions. A host whose test composition drops the database resolves no store,
         // and the source watcher then reads no decisions, as it did before the port.
         builder.Services.AddScoped<IReviewSourcePinStore>(sp =>
-            sp.GetService<AppDbContext>() is { } pinDb ? new ReviewSourcePinStore(pinDb) : null!);
+            sp.GetService<AppDbContext>() is { } pinDb
+                ? new ReviewActivationPinStore(new ReviewSourcePinStore(pinDb), sp.GetRequiredService<ReviewActivationEvalContext>()) : null!);
         builder.Services.AddScoped<ReviewSourcePinService>();
         builder.Services.AddScoped<IReviewDemoSeedStore, ReviewDemoSeedStore>();
         builder.Services.AddScoped<ReviewDemoSeeder>();

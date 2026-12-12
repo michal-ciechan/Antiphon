@@ -46,7 +46,8 @@ public sealed class ReviewWorkflowExecutor(
     TimeProvider time,
     ILogger<ReviewWorkflowExecutor> logger,
     ReviewTriggerSnapshot? triggers = null,
-    IOptions<ReviewEvalBudgetSettings>? budget = null) : BackgroundService
+    IOptions<ReviewEvalBudgetSettings>? budget = null,
+    ReviewActivationEvalGate? activation = null) : BackgroundService
 {
     private readonly IOptions<ReviewEvalBudgetSettings>? _evalBudget = budget;
     private const int MaxStepsPerWalk = 64;
@@ -125,6 +126,8 @@ public sealed class ReviewWorkflowExecutor(
             logger.LogWarning(ex, "Review finding sync failed; the next pass retries.");
         }
 
+        if (activation is { Enabled: true })
+            await activation.AdvanceAsync(ct);
         return walked;
     }
 
@@ -341,6 +344,15 @@ public sealed class ReviewWorkflowExecutor(
     private async Task WalkAsync(IServiceProvider services, Guid runId, CancellationToken ct)
     {
         var run = await services.GetRequiredService<IReviewWorkflowExecutorStore>().TrackedWalkRunAsync(runId, ct);
+        if (run is { DryRun: true, EvalId: not null }
+            && ReviewRunOverrides.Read(run.RunOverrides) is { ActivationEval: true, ActivationSourcePin: { } pin })
+        {
+            var config = services.GetRequiredService<IOptions<ReviewSettings>>().Value.Sources.FirstOrDefault(source => source.Name == pin.Name);
+            if (config is null || ReviewActivationEvalGate.Fingerprint(config) != pin.SourceFingerprint)
+                throw new InvalidOperationException("The source configuration changed before the activation eval could read its pinned checks.");
+            services.GetRequiredService<ReviewActivationEvalContext>().Pin = pin;
+        }
+
         var iteration = run.Iterations.MaxBy(i => i.Iteration)
             ?? throw new InvalidOperationException($"Review run {runId} has no iteration.");
         var workflow = await services.GetRequiredService<ReviewWorkflowService>().LoadPinnedAsync(services.GetRequiredService<IReviewStore>(), run.WorkflowRevisionId, ct);

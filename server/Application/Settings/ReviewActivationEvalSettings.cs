@@ -4,6 +4,9 @@ namespace Antiphon.Server.Application.Settings;
 public sealed class ReviewActivationEvalSettings
 {
     public const string SectionName = "Review:ActivationEval";
+    public const string PolicySource = "activation-policy";
+    public const string ChecksSource = "activation-checks";
+    public const string OverlaySource = "activation-overlay";
 
     public bool Enabled { get; set; }
 

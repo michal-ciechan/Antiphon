@@ -48,6 +48,19 @@ public sealed class ReviewPolicyResolver(
         var notes = new List<string>();
         var layers = new List<ReviewPolicyLayerInput>();
         var stored = store is null ? [] : await store.ListAsync(ct);
+        if (activation?.Policy is { } replacement)
+        {
+            var layersAtStart = stored.Where(layer => layer.Scope != replacement.Scope || layer.Key != replacement.Key).ToList();
+            if (replacement.PolicyJson is { } json)
+            {
+                var previous = stored.FirstOrDefault(layer => layer.Scope == replacement.Scope && layer.Key == replacement.Key);
+                layersAtStart.Add(new ReviewPolicyLayer
+                {
+                    Scope = replacement.Scope, Key = replacement.Key, PolicyJson = json, Revision = (previous?.Revision ?? 0) + 1,
+                });
+            }
+            stored = layersAtStart;
+        }
         // GitHub #196: the risk-tier path declarations of the repo file and the bundles, and the changed production files they are
         // decided over (also what policyPaths appliesWhen: all reads).
         var declarations = new List<ReviewRiskTierDeclaration>();

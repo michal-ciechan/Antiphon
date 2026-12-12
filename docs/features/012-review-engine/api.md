@@ -569,6 +569,7 @@ fetch path and the environment variable name. Task credentials authorize this pa
 | `GET /api/review-runs/{id}/nodes/{executionId}/cache` | One execution's cache status, key manifest and kept reason; for a miss, up to 5 earlier executions of the same node and item on the same repository and PR (each shown only when its run is in scope); for a hit, the entry and its origin run (named only when in scope) | Yes | Yes |
 | `GET /api/review-runs/{id}/trace` | Run, subject, iterations, executions and gates, exported as one trace; with `sessions=true`, also the run's reviewer task session transcripts (GitHub #127) and one-shot reviewers' retained transcripts (GitHub #147) | Yes | Yes |
 | `GET /api/review-runs/{id}/executions/{executionId}/trace` | One execution's retained attempts and transcripts as a trace (GitHub #147) | Yes | Yes |
+| `GET /api/review-evals/activation` | Activation holds, newest first, with suite, eval IDs, state, reason, and hashes | Yes: instance-wide access | Yes |
 | `GET /api/review-evals/runs/{evalId}/trace-diff` | Two evals' case runs (subject, iterations, executions), aligned node by node | Yes: instance-wide access, then each run through the viewer's scope | Yes |
 | `GET /api/review-artifacts/status` | The artifact store's per-run sizes across every repository, and the volume's free space | Yes: instance-wide access | Not applicable |
 | `POST /api/review-artifacts/prune` | The artifact store's per-run sizes, and each stored run's status and last update, across every repository | Yes: instance-wide access | Not applicable |

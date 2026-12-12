@@ -11,9 +11,9 @@ namespace Antiphon.Server.Infrastructure.Data;
 /// <c>open</c>, <c>keys</c>, <c>iteration</c>, <c>original</c>, <c>candidate</c>, <c>subject</c>, <c>earlier</c>, <c>path</c>),
 /// so its SQL and parameter names are unchanged.
 /// </summary>
-public sealed class ReviewWalkStore(AppDbContext db) : IReviewWalkStore
+public sealed class ReviewWalkStore(AppDbContext db, IReviewSourcePinStore? pins = null) : IReviewWalkStore
 {
-    public IReviewSourcePinStore SourcePins { get; } = new ReviewSourcePinStore(db);
+    public IReviewSourcePinStore SourcePins { get; } = pins ?? new ReviewSourcePinStore(db);
 
     public IReviewContextReadStore ContextReads { get; } = new ReviewContextReadStore(db);
 

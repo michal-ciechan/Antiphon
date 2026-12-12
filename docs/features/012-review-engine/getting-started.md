@@ -4144,7 +4144,9 @@ softExpect:                  # any expectation, all soft (for fields with no ite
 
 The eval is stored as the runs' first-iteration trigger (`eval:<id>:<suite>/<case>`), so a suite and case name together
 are at most 46 characters. Instance-wide review access is required. The list page does not start or import a suite.
-Labelled import is built (`POST /api/review-evals/suites/{suite}/import`). A passing eval is not required before activation.
+Labelled import is built (`POST /api/review-evals/suites/{suite}/import`). By default, a passing eval is not required before activation.
+
+Enable `Review:ActivationEval:Enabled` to hold a no-bundle policy write or delete, a non-layer `check:` source accept through the decision API, or an instance workflow overlay persist until a dry-run comparison finishes without regression. `Review:ActivationEval:Suite` defaults to the layer evidence suite (normally `golden`). The held request returns HTTP 202 with both reserved eval IDs. The executor starts the comparison from the stored proposal and applies it only while the live and candidate hashes still match. Read the hold and its reason at `GET /api/review-evals/activation`. A hand edit of the instance checks folder and a bundle policy pull request are not gated. `MergeEvidence` stays the upstream-merge gate.
 
 #### Calibrating verifier thresholds (GitHub #108)
 

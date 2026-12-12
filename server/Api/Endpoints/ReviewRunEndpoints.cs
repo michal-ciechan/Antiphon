@@ -96,7 +96,10 @@ public static class ReviewRunEndpoints
             return Results.Ok(watcher.Status);
         }).AllowRepositoryReview();
         sourcesGroup.MapPost("/{name}/accept", async (string name, ReviewSourceDecisionRequest request, ReviewSourcePinService service, CancellationToken ct) =>
-            Results.Ok(await service.AcceptAsync(name, request, ct))).AllowRepositoryReview();
+        {
+            var result = await service.AcceptAsync(name, request, ct);
+            return result.Activation is { } hold ? Results.Accepted(value: hold) : Results.Ok(result);
+        }).AllowRepositoryReview();
         sourcesGroup.MapPost("/{name}/reject", async (string name, ReviewSourceDecisionRequest request, ReviewSourcePinService service, CancellationToken ct) =>
             Results.Ok(await service.RejectAsync(name, request, ct))).AllowRepositoryReview();
         // GitHub #119: an agent drafts the conversion of a moved source into its declared outputs (Review:SourceDraftChain).
@@ -124,7 +127,8 @@ public static class ReviewRunEndpoints
         overlayGroup.MapPost("/accept", async (ReviewSourceDecisionRequest request, ReviewWorkflowOverlayReMerge gate, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
             RequireInstance(reads, viewer);
-            return Results.Ok(await gate.AcceptAsync(request, ct));
+            var result = await gate.AcceptAsync(request, ct);
+            return result.Activation is { } hold ? Results.Accepted(value: hold) : Results.Ok(result);
         }).AllowRepositoryReview();
         overlayGroup.MapPost("/reject", async (ReviewSourceDecisionRequest request, ReviewWorkflowOverlayReMerge gate, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
@@ -159,6 +163,12 @@ public static class ReviewRunEndpoints
         }).AllowRepositoryReview();
         evals.MapPost("/runs", async (ReviewEvalStartRequest request, ReviewEvalService service, CancellationToken ct) =>
             Results.Accepted(value: await service.StartAsync(request, ct))).AllowRepositoryReview();
+        evals.MapGet("/activation", async (HttpContext http, ReviewActivationEvalGate gate, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer);
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await gate.ListAsync(ct));
+        }).AllowRepositoryReview();
         evals.MapPost("/suites/{suite}/import", async (string suite, ReviewEvalImportRequest request, ReviewEvalService service, CancellationToken ct) =>
             Results.Ok(await service.ImportRunAsync(suite, request, ct))).AllowRepositoryReview();
         // GitHub #165: the eval list (local and imported), newest first, by suite and variant.
