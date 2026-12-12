@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
@@ -12,6 +14,7 @@ namespace Antiphon.Server.Application.Review;
 public sealed record ReviewOwnerResolution(IReadOnlyList<string> Teams, IReadOnlyList<string> Users, string Source)
 {
     public bool Any => Teams.Count > 0 || Users.Count > 0;
+    internal IReadOnlyList<ReviewExtensionCallAudit>? ExtensionCalls { get; init; }
 }
 
 /// <summary>One CODEOWNERS line: its pattern and owners (none: the line clears ownership for what it matches).</summary>
@@ -160,13 +163,17 @@ public static class ReviewCodeOwners
     /// The owners of <paramref name="files"/> at <paramref name="baseSha"/>: CODEOWNERS first, then the configured
     /// fallbacks in order. A file the host cannot read counts as absent; the source always says what happened.
     /// </summary>
-    public static async Task<ReviewOwnerResolution> ResolveAsync(CodeHostBinding binding, string repo, string baseSha,
-        IReadOnlyList<CodeHostChangedFile> files, ReviewOwnerSettings settings, CancellationToken ct)
+    public static Task<ReviewOwnerResolution> ResolveAsync(CodeHostBinding binding, string repo, string baseSha,
+        IReadOnlyList<CodeHostChangedFile> files, ReviewOwnerSettings settings, CancellationToken ct) =>
+        ResolveAsync(binding, repo, baseSha, files, settings, null, ct);
+
+    internal static async Task<ReviewOwnerResolution> ResolveAsync(CodeHostBinding binding, string repo, string baseSha,
+        IReadOnlyList<CodeHostChangedFile> files, ReviewOwnerSettings settings, IReviewExtensionRegistry? registry, CancellationToken ct)
     {
         var codeOwners = await ReadRulesAsync(binding, baseSha, ct);
         var owners = codeOwners?.Resolve(files.Select(file => file.Path));
         return owners is { Any: true } ? owners
-            : await ResolveFallbackAsync(binding, repo, baseSha, codeOwners?.Location, settings, ct);
+            : await ResolveFallbackAsync(binding, repo, baseSha, codeOwners?.Location, settings, registry, ct);
     }
 
     internal sealed record OwnerFile(string Location, IReadOnlyList<CodeOwnersRule> Rules)
@@ -188,12 +195,16 @@ public static class ReviewCodeOwners
     }
 
     internal static async Task<ReviewOwnerResolution> ResolveFallbackAsync(CodeHostBinding binding, string repo,
-        string baseSha, string? codeOwnersPath, ReviewOwnerSettings settings, CancellationToken ct)
+        string baseSha, string? codeOwnersPath, ReviewOwnerSettings settings, IReviewExtensionRegistry? registry, CancellationToken ct)
     {
         var why = codeOwnersPath is null ? "no CODEOWNERS" : $"{codeOwnersPath} matched none of the changed files";
         var fallbacks = settings.FallbacksFor(repo);
+        HashSet<string>? attempted = null;
+        List<ReviewExtensionCallAudit>? calls = null;
+        var missingRepository = false;
         foreach (var fallback in fallbacks)
         {
+            ct.ThrowIfCancellationRequested();
             switch (fallback.Trim().ToLowerInvariant())
             {
                 case ReviewOwnerSettings.Catalog when binding.Host.Capabilities.CanReadFiles && baseSha.Length > 0:
@@ -201,7 +212,7 @@ public static class ReviewCodeOwners
                     {
                         // A catalog group has no org prefix, so it is a team by kind, not by the @org/team shape.
                         var source = $"{why}; fallback: catalog owner ({settings.CatalogPath})";
-                        return owner.StartsWith('@') ? new([owner], [], source) : new([], [owner], source);
+                        return owner.StartsWith('@') ? Resolved([owner], [], source) : Resolved([], [owner], source);
                     }
 
                     break;
@@ -210,14 +221,61 @@ public static class ReviewCodeOwners
                     {
                         var (teams, users) = Split(fixedOwners);
                         if (teams.Count > 0 || users.Count > 0)
-                            return new(teams, users, $"{why}; fallback: Review:Owners:Repos:{repo}");
+                            return Resolved(teams, users, $"{why}; fallback: Review:Owners:Repos:{repo}");
                     }
 
+                    break;
+                default:
+                    if (registry is null || ReviewOwnerSettings.ExtensionName(fallback) is not { } name)
+                        break;
+                    if (binding.Target.Repository is not { } repository)
+                    {
+                        missingRepository = true;
+                        break;
+                    }
+                    if (!(attempted ??= new(StringComparer.OrdinalIgnoreCase)).Add(name))
+                        break;
+                    var (request, hash) = ReviewExtensionCallAudit.Prepare(
+                        new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["repo"] = JsonSerializer.SerializeToElement(repo) },
+                        new(repository.Key, null, baseSha, null, 0));
+                    var start = Stopwatch.GetTimestamp();
+                    var result = await registry.InvokeAsync(name, request, ct);
+                    ct.ThrowIfCancellationRequested();
+                    (calls ??= []).Add(ReviewExtensionCallAudit.FromResult(name, hash, start, result));
+                    if (ReadExtensionOwners(result) is { } owners)
+                        return Resolved(owners.Teams, owners.Users, $"{why}; fallback: extension:{name}");
                     break;
             }
         }
 
-        return new([], [], fallbacks.Count == 0 ? $"{why} and no fallback configured" : $"{why}, and no fallback ({string.Join(", ", fallbacks)}) gave an owner");
+        return Resolved([], [], fallbacks.Count == 0 ? $"{why} and no fallback configured"
+            : $"{why}, and no fallback ({string.Join(", ", fallbacks)}) gave an owner");
+
+        ReviewOwnerResolution Resolved(IReadOnlyList<string> teams, IReadOnlyList<string> users, string source) =>
+            new(teams, users, missingRepository ? $"{source}; owner extension skipped: canonical repository identity unavailable" : source)
+            {
+                ExtensionCalls = calls,
+            };
+    }
+
+    private static (List<string> Teams, List<string> Users)? ReadExtensionOwners(ReviewExtensionResult result)
+    {
+        if (result.Status != "ok" || result.Value is not { ValueKind: JsonValueKind.Object } value
+            || !value.TryGetProperty("owners", out var owners) || owners.ValueKind != JsonValueKind.Array)
+            return null;
+
+        var tokens = new List<string>();
+        foreach (var item in owners.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String)
+                return null;
+            var token = item.GetString()!.Trim();
+            if (token.Length > 0 && token != "@" && !token.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
+                tokens.Add(token);
+        }
+
+        var (teams, users) = Split(tokens);
+        return teams.Count > 0 || users.Count > 0 ? (teams, users) : null;
     }
 
     private static async Task<string?> ReadAsync(CodeHostBinding binding, string sha, string path, CancellationToken ct)

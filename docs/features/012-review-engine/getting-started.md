@@ -1790,6 +1790,8 @@ tried in order:
 - `catalog`: the `spec.owner` of a service catalog file (`Review:Owners:CatalogPath`, default
   `catalog-info.yaml`). `group:payments` is the team `@payments`, and `user:jdoe` is a user.
 - `fixed`: the owners listed in `Review:Owners:Repos:<owner/name>:Owners`.
+- `extension:<name>`: the owners returned by a [registered resolver](http-extensions.md#owner-fallbacks)
+  enabled for the verified repository. A refusal, failure or unusable owner list advances to the next fallback.
 
 A repo can set its own order in `Review:Owners:Repos:<owner/name>:Fallbacks`. A new gate takes the
 first owner team as its team. "Assign at random" picks from the user owners and from the

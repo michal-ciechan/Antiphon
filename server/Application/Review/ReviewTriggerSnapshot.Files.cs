@@ -60,14 +60,7 @@ public sealed partial class ReviewTriggerSnapshot
                 var resolved = codeOwners?.Resolve([file]);
                 if (resolved is not { Any: true })
                 {
-                    fallback ??= await CachedAsync(_ownerFallbacks, (RepositoryCacheKey(binding), pr.BaseSha), TimeSpan.FromDays(1),
-                        async () =>
-                        {
-                            await using var scope = scopes.CreateAsyncScope();
-                            var settings = scope.ServiceProvider.GetRequiredService<IOptions<ReviewSettings>>().Value.Owners;
-                            return await ReviewCodeOwners.ResolveFallbackAsync(binding, binding.Target.Repo, pr.BaseSha,
-                                codeOwners?.Location, settings, ct);
-                        });
+                    fallback ??= await OwnerFallbackAsync(binding, pr.BaseSha, codeOwners?.Location, ct);
                     resolved = fallback;
                 }
                 owners[file] = new(resolved.Teams, resolved.Users, resolved.Source);
@@ -79,6 +72,25 @@ public sealed partial class ReviewTriggerSnapshot
             ChangedPaths = PathsOf(files).ToArray(), FilePolicyPaths = paths, FileOwners = owners, ChangedFileCount = fileCount,
             FilesCutShort = fileCount > ReviewTriggerPaths.PathLimit,
         };
+    }
+
+    private async Task<ReviewOwnerResolution> OwnerFallbackAsync(CodeHostBinding binding, string baseSha, string? codeOwnersPath,
+        CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var repo = binding.Target.Repo;
+        var settings = scope.ServiceProvider.GetRequiredService<IOptions<ReviewSettings>>().Value.Owners;
+        if (!settings.UsesExtensions(repo))
+            return await CachedAsync(_ownerFallbacks, (RepositoryCacheKey(binding), baseSha), TimeSpan.FromDays(1),
+                () => ReviewCodeOwners.ResolveFallbackAsync(binding, repo, baseSha, codeOwnersPath, settings, null, ct));
+
+        // Each snapshot rechecks registry admission. The registry owns result caching for extensions.
+        var registry = scope.ServiceProvider.GetRequiredService<IReviewExtensionRegistry>();
+        var result = await ReviewCodeOwners.ResolveFallbackAsync(binding, repo, baseSha, codeOwnersPath, settings, registry, ct);
+        if (result.ExtensionCalls is { } calls)
+            foreach (var call in calls)
+                call.Log(logger);
+        return result;
     }
 
     public static IEnumerable<string> PathsOf(IEnumerable<CodeHostChangedFile> files) =>
