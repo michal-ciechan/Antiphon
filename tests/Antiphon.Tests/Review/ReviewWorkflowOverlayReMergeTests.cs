@@ -452,7 +452,9 @@ public class ReviewWorkflowOverlayReMergeTests
         var error = await Should.ThrowAsync<ValidationException>(() => accept.Gate.AcceptAsync(
             new ReviewSourceDecisionRequest(accept.Current.Hash(), Draft: overlay(null)), CancellationToken.None));
         error.Code.ShouldBe("review_overlay_remerge_invalid");
-        AssertGateSentence(error.Message, named);
+        // The 3-argument ValidationException keeps the generic Message and puts the sentence on the field.
+        var field = error.Errors["draft"].ShouldHaveSingleItem();
+        AssertGateSentence(field, named);
         var acceptPin = accept.Ledger.Pins.ShouldHaveSingleItem();
         acceptPin.Action.ShouldBe("Pending");
         accept.Ledger.Revisions.ShouldBe(0);
