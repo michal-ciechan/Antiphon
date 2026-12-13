@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -43,6 +44,11 @@ public sealed class OidcSignInClient : IOidcSignIn, IDisposable
             UseCookies = false,
             MaxResponseDrainSize = 0,
         }) { }
+
+    /// <summary>CARD-2188 S2: every request resolves its host again and dials only answers <see cref="OidcEgressPolicy"/> allows.</summary>
+    internal OidcSignInClient(ReviewAuthSettings auth, string? secret, string? publicBaseUrl, ReviewIdentityMapper mapper,
+        TimeProvider time, HttpMessageHandler inner, IOidcAddressResolver resolver)
+        : this(auth, secret, publicBaseUrl, mapper, time, new OidcEgressHandler(resolver, inner)) { }
 
     internal OidcSignInClient(ReviewAuthSettings auth, string? secret, string? publicBaseUrl, ReviewIdentityMapper mapper,
         TimeProvider time, HttpMessageHandler handler)
@@ -416,6 +422,10 @@ public sealed class OidcSignInClient : IOidcSignIn, IDisposable
                 ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
             }
         }
+        catch (OidcEgressRefusedException)
+        {
+            throw new OidcFailure(OidcEgressPolicy.Refused);
+        }
         catch (Exception ex) when (ex is HttpRequestException or IOException or DecoderFallbackException or OperationCanceledException)
         {
             throw new OidcFailure(ct.IsCancellationRequested ? "cancelled" : "idp-unreachable");
@@ -460,3 +470,35 @@ public sealed class OidcSignInClient : IOidcSignIn, IDisposable
         public string Reason { get; } = reason;
     }
 }
+
+/// <summary>
+/// CARD-2188 S2, D-7: resolves each request's host again, refuses the whole answer set before any send when
+/// <see cref="OidcEgressPolicy.Allow"/> refuses one answer, and hands the allowed answers to the connect callback.
+/// </summary>
+internal sealed class OidcEgressHandler(IOidcAddressResolver resolver, HttpMessageHandler inner) : DelegatingHandler(inner)
+{
+    internal static readonly HttpRequestOptionsKey<IPAddress[]> AllowedAddresses = new("Antiphon.Review.Oidc.AllowedAddresses");
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var host = request.RequestUri is { IsAbsoluteUri: true } uri ? uri.DnsSafeHost : null;
+        if (string.IsNullOrEmpty(host))
+            throw new OidcEgressRefusedException();
+        IPAddress[] answers;
+        try
+        {
+            answers = await resolver.ResolveAsync(host, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Resolver text never crosses this boundary.
+            throw new HttpRequestException("idp-unreachable");
+        }
+        if (!OidcEgressPolicy.Allow(host, answers))
+            throw new OidcEgressRefusedException();
+        request.Options.Set(AllowedAddresses, answers.ToArray());
+        return await base.SendAsync(request, cancellationToken);
+    }
+}
+
+internal sealed class OidcEgressRefusedException() : HttpRequestException(OidcEgressPolicy.Refused);

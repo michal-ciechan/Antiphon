@@ -48,6 +48,15 @@ public sealed class ReviewAuthSettings
     public string? DisplayNameClaim { get; set; } = "name";
     public string OidcClientSecretConfigKey { get; set; } = "Review:Secrets:OidcClientSecret";
 
+    /// <summary>
+    /// CARD-2188 S2: when true, an OIDC subject with no <see cref="OidcBindings"/> entry signs in as its mapped
+    /// <see cref="LoginClaim"/>. Default false: an unbound subject gets no login, whatever <see cref="RequiredRepoPermission"/> says.
+    /// </summary>
+    public bool TrustLoginClaim { get; set; }
+
+    /// <summary>CARD-2188 S2: issuer and subject pairs bound to a review login. Email never selects a binding.</summary>
+    public List<OidcBinding> OidcBindings { get; set; } = [];
+
     /// <summary>GitHub's web root, where the browser signs in. For Enterprise Server, <c>https://&lt;host&gt;</c>.</summary>
     public string WebBaseUrl { get; set; } = "https://github.com";
 
@@ -126,4 +135,12 @@ public sealed class ReviewAuthSettings
             return "Review:Auth:SessionHours must be positive.";
         return null;
     }
+}
+
+/// <summary>One OIDC account link (<c>Review:Auth:OidcBindings</c>): the issuer and the subject together name one login.</summary>
+public sealed class OidcBinding
+{
+    public string? Issuer { get; set; }
+    public string? Subject { get; set; }
+    public string? Login { get; set; }
 }

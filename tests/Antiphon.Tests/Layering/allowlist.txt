@@ -85,9 +85,16 @@ server/Application/Services/DesktopLegacyReleasePolicyService.cs -> WorktreeRefl
 
 # slice CARD-2188
 # The OIDC provider implements the Application sign-in port and reuses the review login policy.
+# CARD-2188 S2: the attempt store and the egress handler implement the S2 seams.
+server/Infrastructure/Review/OidcActivationStore.cs -> IOidcAttemptConsumption @ server/Application/Review/OidcActivation.cs
+server/Infrastructure/Review/OidcActivationStore.cs -> IOidcAttemptProtector @ server/Application/Review/OidcActivation.cs
+server/Infrastructure/Review/OidcActivationStore.cs -> OidcSignInAttempt @ server/Application/Review/OidcSignIn.cs
+server/Infrastructure/Review/OidcActivationStore.cs -> OidcStateCookie @ server/Application/Review/OidcSignIn.cs
+server/Infrastructure/Review/OidcSignInClient.cs -> IOidcAddressResolver @ server/Application/Review/OidcActivation.cs
 server/Infrastructure/Review/OidcSignInClient.cs -> IOidcSignIn @ server/Application/Review/OidcSignIn.cs
 server/Infrastructure/Review/OidcSignInClient.cs -> OidcAuthorizeResult @ server/Application/Review/OidcSignIn.cs
 server/Infrastructure/Review/OidcSignInClient.cs -> OidcConfigurationProblem @ server/Application/Review/OidcSignIn.cs
+server/Infrastructure/Review/OidcSignInClient.cs -> OidcEgressPolicy @ server/Application/Review/OidcActivation.cs
 server/Infrastructure/Review/OidcSignInClient.cs -> OidcSessionAction @ server/Application/Review/OidcSignIn.cs
 server/Infrastructure/Review/OidcSignInClient.cs -> OidcSignInAttempt @ server/Application/Review/OidcSignIn.cs
 server/Infrastructure/Review/OidcSignInClient.cs -> OidcSignInResult @ server/Application/Review/OidcSignIn.cs
