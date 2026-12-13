@@ -41,10 +41,16 @@ public static class CodexPointerComposerEvidence
             || !CodexStartupScreen.TryReadFooterOnlyModel(lines[footer].Trim(), out _)) return false;
         var bottom = footer - 1;
         while (bottom >= 0 && string.IsNullOrWhiteSpace(lines[bottom])) bottom--;
+        // CARD-2437: Codex 0.177 rules the composer above and below. Step over exactly the one
+        // rule under it; the composer's first row must then sit under the top rule.
+        var ruled = bottom >= 0 && CodexStartupScreen.IsComposerRuleRow(lines[bottom]);
+        if (ruled) bottom--;
         for (var row = bottom; row >= 0; row--)
         {
             if (CodexStartupScreen.TryParseComposer(lines[row], out _, out var first))
             {
+                if (ruled && !CodexStartupScreen.HasComposerTopRule(lines, row))
+                    return false;
                 content = first + string.Concat(lines.Skip(row + 1).Take(bottom - row));
                 return true;
             }

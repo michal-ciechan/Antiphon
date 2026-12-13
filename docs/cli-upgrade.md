@@ -207,9 +207,11 @@ So a readiness fix needs an AppHost restart (step 5), and a CLI bump needs an im
 
 The image goes **before** the AppHost restart. A cold Codex launch is refused with HTTP 409
 `codex_cli_model_unsupported` when the selected launcher's CLI observation is fresh and
-fingerprint-matched, older than the 0.169.1 floor, and the model is exactly `gpt-6.2-sol`
-or `gpt-6.2-astra`. Unknown, stale, skewed, unparsable or non-Codex observations fail open
-and never refuse, so an unobserved CLI can still receive the new slug and reject it
+fingerprint-matched and the model's catalog floor is not met: the model is exactly `gpt-6.2-sol`
+or `gpt-6.2-astra` and the observed CLI is older than 0.169.1, or the model is exactly
+`gpt-6.3-astra` and the observed CLI is older than 0.177.3 (CARD-2437). Unknown, stale,
+skewed, unparsable or non-Codex observations fail open and never refuse, so an unobserved
+CLI can still receive the new slug and reject it
 ([0.170 everywhere note](investigations/2026-11-20-codex-0-170-everywhere.md) §4).
 `FailureCode` stays null. The message names the model, the floor and the observed version.
 

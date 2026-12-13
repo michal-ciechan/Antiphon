@@ -24,6 +24,24 @@ public sealed class CodexCliVersion : IComparable<CodexCliVersion>, IComparable
 
     public static CodexCliVersion Gpt62CatalogFloor { get; } = Parse("0.169.1")!;
 
+    /// <summary>
+    /// CARD-2437: codex-cli 0.177.3 is the first linux-x64 binary whose bundled catalog lists
+    /// <c>gpt-6.3-astra</c> (0.177.1 does not, although the help center names it as the ChatGPT-auth
+    /// floor; docs/investigations/2026-12-13-card-2437-astra-6-3-cli.md).
+    /// </summary>
+    public static CodexCliVersion Gpt63AstraCatalogFloor { get; } = Parse("0.177.3")!;
+
+    /// <summary>
+    /// The bundled-catalog floor the runner enforces at cold launch for an exact model slug, or null
+    /// when the runner enforces none. Exact and case-sensitive: the launch argv carries the canonical slug.
+    /// </summary>
+    public static CodexCliVersion? LaunchCatalogFloor(string? model) => model switch
+    {
+        "gpt-6.2-sol" or "gpt-6.2-astra" => Gpt62CatalogFloor,
+        "gpt-6.3-astra" => Gpt63AstraCatalogFloor,
+        _ => null,
+    };
+
     /// <summary>The first valid whole banner line in bounded LF/CRLF stdout; EOF may end the last line.</summary>
     public static CodexCliVersion? ParseBanner(string? output)
     {

@@ -29,6 +29,10 @@ namespace Antiphon.Server.Application.Services;
 /// use <c>AgentTaskService.SameModelEscalationNote</c>'s same-alias fresh-context wording; the
 /// former increases reasoning effort. The note compares aliases for every kind.</para>
 ///
+/// <para>CARD-2437: <c>gpt-6.3-astra</c> is an explicit delegatable alias with floor 0.177.3, the
+/// first linux-x64 binary whose bundled catalog lists it. It is not a rung: routing moves only after
+/// both host smokes and an operator decision (card note 2026-12-13).</para>
+///
 /// <para><c>gpt-6.2-sol</c> is bundled from codex-cli 0.169.1 onward and supports both medium and
 /// high effort in 0.170.0. Its catalog default is still <c>low</c>. Do not pass bare <c>astra</c>
 /// or <c>sol</c>, and do not pass <c>ultra</c>.</para>
@@ -43,6 +47,7 @@ public static class CodexModelLadder
     private static readonly Entry Sol = new(ModelAlias.Gpt62Sol, Codex62Floor);
     private static readonly Entry Low = new(ModelAlias.Gpt56Luna, null);
     private static readonly CodexCliVersion Codex61SolFloor = CodexCliVersion.Parse("0.159.1")!;
+    private static readonly CodexCliVersion Codex63AstraFloor = CodexCliVersion.Gpt63AstraCatalogFloor;
 
     /// <summary>The rung for <paramref name="level"/>; any level other than Frontier and Low is Sol.</summary>
     public static Entry For(AgentModelLevel level) => level switch
@@ -65,6 +70,8 @@ public static class CodexModelLadder
         if (string.Equals(model, ModelAlias.Gpt62Sol, StringComparison.OrdinalIgnoreCase)
             || string.Equals(model, ModelAlias.Gpt62Astra, StringComparison.OrdinalIgnoreCase))
             return Codex62Floor;
+        if (string.Equals(model, ModelAlias.Gpt63Astra, StringComparison.OrdinalIgnoreCase))
+            return Codex63AstraFloor;
         if (string.Equals(model, ModelAlias.Gpt61Sol, StringComparison.OrdinalIgnoreCase))
             return Codex61SolFloor;
         return null;
