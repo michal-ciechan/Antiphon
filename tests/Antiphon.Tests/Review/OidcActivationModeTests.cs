@@ -307,8 +307,8 @@ public sealed class OidcActivationModeTests
             new FakeSignIn(BoundSuccess() with { Subject = "sub-x", Login = "someone", Email = "octocat" }),
             new FakeProtector(Attempt()), new CountingConsumption(true));
         claimed.Reason.ShouldBe("signed-in");
-        claimed.Principal?.Identity?.Name.ShouldBe("someone");
-        claimed.Principal?.Identity?.Name.ShouldNotBe("octocat");
+        (claimed.Principal?.Identity?.Name).ShouldBe("someone");
+        (claimed.Principal?.Identity?.Name).ShouldNotBe("octocat");
     }
 
     [Test]
@@ -321,15 +321,15 @@ public sealed class OidcActivationModeTests
 
         var outcome = await Callback(auth, client, new FakeProtector(Attempt()), consumption);
 
-        outcome.Principal?.Identity?.Name.ShouldBe("octocat");
+        (outcome.Principal?.Identity?.Name).ShouldBe("octocat");
         outcome.Reason.ShouldBe("signed-in");
         var principal = outcome.Principal.ShouldNotBeNull();
         principal.Identity!.AuthenticationType.ShouldBe(ReviewViewer.AuthScheme);
         principal.Identity.IsAuthenticated.ShouldBeTrue();
-        principal.FindFirst(ClaimTypes.NameIdentifier)?.Value.ShouldBe("sub-octo");
-        principal.FindFirst(ReviewViewer.IssuerClaim)?.Value.ShouldBe(Authority);
+        (principal.FindFirst(ClaimTypes.NameIdentifier)?.Value).ShouldBe("sub-octo");
+        (principal.FindFirst(ReviewViewer.IssuerClaim)?.Value).ShouldBe(Authority);
         principal.HasClaim(ReviewViewer.AllReposClaim, "true").ShouldBeTrue();
-        principal.FindFirst(ReviewViewer.DisplayNameClaim)?.Value.ShouldBe("Octo Cat");
+        (principal.FindFirst(ReviewViewer.DisplayNameClaim)?.Value).ShouldBe("Octo Cat");
         foreach (var claim in principal.Claims)
         {
             claim.Value.ShouldNotContain(AccessToken);
