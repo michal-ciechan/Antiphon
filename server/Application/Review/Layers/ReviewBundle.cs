@@ -398,8 +398,24 @@ public sealed record ReviewBundle(
 
     private ReviewLayerLock? _lock;
 
-    /// <summary>GitHub #177: the bundle's <c>sources.lock</c> (per-item hashes, parents, merges); empty when it has none.</summary>
-    public ReviewLayerLock Lock => _lock ??= ReviewLayerLock.Parse(File(ReviewBundleLayout.LockFile));
+    /// <summary>
+    /// GitHub #177: the bundle's <c>sources.lock</c> (per-item hashes, parents, merges); empty when it has none. CARD-2338 S4: a lock that
+    /// records a context (<see cref="ReviewLayerLock.Context"/>) other than <see cref="LockContext"/> is no lock: it was written against
+    /// other layers below this one, so it supplies no history.
+    /// </summary>
+    public ReviewLayerLock Lock => (_lock ??= ReviewLayerLock.Parse(File(ReviewBundleLayout.LockFile))) is { Context: { } recorded } parsed
+        && LockContext is { } wanted && !string.Equals(recorded, wanted, StringComparison.OrdinalIgnoreCase) ? ReviewLayerLock.Empty : _lock;
+
+    /// <summary>
+    /// CARD-2338 S4: for the repo root, the context of the layers the run reads below it (<see cref="ReviewLayerLock.ContextOf"/>); null where no
+    /// context applies (an org, team or facet bundle, or a bundle read outside a run).
+    /// </summary>
+    public string? LockContext { get; init; }
+
+    /// <summary>CARD-2338 S4: <see cref="Files"/> without a check or prompt patch file scoped to another repo or team (GitHub #204).</summary>
+    public IReadOnlyDictionary<string, string> ScopedFiles => ScopeRepo is null ? Files
+        : Files.Where(f => !(f.Key.StartsWith(ReviewBundleLayout.ChecksFolder, StringComparison.Ordinal) || ReviewPromptPatchFile.IsPatch(f.Key)) || InScope(f.Value))
+            .ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
 
     public ReviewConfigBundleEntry Entry() =>
         new(Kind, Name, Host, Repo, Root, Sha, Pinned, Ref, Hash, Files.Count, Candidate ? true : null, Selected);
