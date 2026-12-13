@@ -53,6 +53,33 @@ public sealed class ScriptedCodeHost : ICodeHost
     public Task<bool> IsTeamMemberAsync(CodeHostTarget target, string organization, string team, string login, CancellationToken ct) =>
         Task.FromResult(TeamMembership?.Invoke(organization, team, login) == true);
 
+    /// <summary>CARD-2170: how many times assignment asked for a team's members (<see cref="ListTeamMembersAsync"/>).</summary>
+    public int TeamListCalls => Volatile.Read(ref _teamListCalls);
+
+    private int _teamListCalls;
+
+    /// <summary>CARD-2170: thrown by <see cref="ListTeamMembersAsync"/> when set (a refused or failed teams call).</summary>
+    public Exception? TeamListFailure { get; set; }
+
+    /// <summary>CARD-2170: the members returned for (organization, team slug); null (the default) is "cannot list".</summary>
+    public Func<string, string, IReadOnlyList<CodeHostTeamMember>?>? TeamList { get; set; }
+
+    public void ResetTeamList()
+    {
+        Interlocked.Exchange(ref _teamListCalls, 0);
+        TeamListFailure = null;
+        TeamList = null;
+    }
+
+    public Task<IReadOnlyList<CodeHostTeamMember>?> ListTeamMembersAsync(CodeHostTarget target, string organization, string teamSlug,
+        CancellationToken ct)
+    {
+        Interlocked.Increment(ref _teamListCalls);
+        if (TeamListFailure is { } failure)
+            throw failure;
+        return Task.FromResult(TeamList?.Invoke(organization, teamSlug));
+    }
+
     /// <summary>GitHub #181: every pull request opened (a prompt change), in order; numbered from 9001.</summary>
     public ConcurrentQueue<(CodeHostTarget Target, CodeHostPullRequestDraft Draft)> OpenedPullRequests { get; } = new();
 
