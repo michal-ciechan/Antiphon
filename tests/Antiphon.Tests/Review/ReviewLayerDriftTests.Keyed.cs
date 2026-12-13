@@ -323,6 +323,55 @@ public partial class ReviewLayerDriftTests
         mergeProblems.ShouldHaveSingleItem().ShouldContain("models.yaml could not be compared with its parent");
     }
 
+    /// <summary>
+    /// D-3 (Review finding on S3): a copied check is locked by the whole content of the parent's check, not by its definition hash. A parent edit to
+    /// the check's flags alone, or to an <c>@humans</c> section alone, leaves id, severity, triggers and the <c>@model</c> prompt hash as they were,
+    /// yet the copy replaces that text: the copy is touched in the report and in the re-merge, which goes to the merge agent and never takes
+    /// <see cref="ReviewLayerReMerge.LockRefresh"/>.
+    /// </summary>
+    [Test]
+    [Arguments("flags")]
+    [Arguments("humans")]
+    public async Task C2338_Copied_check_whole_content_edit_is_touched(string edit)
+    {
+        const string check = "---\nid: SEC-0001\ntitle: SQL injection\nseverity: major\ncategory: security\nstatus: active\nflags: [owasp]\n---\n"
+            + "# @model: Prompt\nFlag string-built SQL.\n\n# @humans: Why this check exists\nInjection is our top incident class.\n";
+        var changed = edit == "flags"
+            ? check.Replace("flags: [owasp]", "flags: [owasp, pci]", StringComparison.Ordinal)
+            : check.Replace("Injection is our top incident class.", "Injection was our top incident class in 2025.", StringComparison.Ordinal);
+        changed.ShouldNotBe(check);
+        var orgAtPin = new Dictionary<string, string> { ["checks/security.md"] = check };
+        var orgAtTip = new Dictionary<string, string> { ["checks/security.md"] = changed };
+        var mine = check.Replace("Flag string-built SQL.", "Flag string-built SQL and raw ORM queries.", StringComparison.Ordinal);
+        var (items, texts) = ReviewLayerDrift.Lock(new Dictionary<string, string> { ["checks/mine.md"] = mine }, KeyedUpstream(orgAtPin));
+        items.Keys.ShouldBe(["checks/mine.md"]);
+        var lockText = new ReviewLayerLock(new Dictionary<string, ReviewBundlePin> { ["org"] = new("acme/review-config", "company", "main", OrgPin) },
+            items, [], new Dictionary<string, string>(), texts).Write();
+        var team = new Dictionary<string, string> { ["checks/mine.md"] = mine, ["sources.lock"] = lockText };
+
+        // The report: the copy is touched against the org now.
+        var reported = ReviewLayerDrift.Detect("team", team, KeyedUpstream(orgAtTip), ReviewLayerLock.Parse(lockText)).ShouldHaveSingleItem();
+        (reported.File, reported.Kind, reported.State).ShouldBe(("checks/mine.md", ReviewLockItem.CopyKind, ReviewDriftStates.DriftedTouched),
+            $"a {edit}-only parent edit changes the text the copy replaces");
+
+        // The re-merge: the copy is a merge item, so the agent is asked and the lock is never refreshed without a person or the agent.
+        var host = KeyedHost(null, null, team, orgAtPin, orgAtTip);
+        var agent = new KeyedMergeAgent(new ReviewLayerMergeProposal(new Dictionary<string, string>(), 0.5, [], "Kept the team's wider prompt."));
+        using var services = KeyedServices(host, agent);
+        var watcher = new ReviewSourceWatcher(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(KeyedSettings()), TimeProvider.System,
+            NullLogger<ReviewSourceWatcher>.Instance);
+        (await watcher.CheckAsync(CancellationToken.None)).Single(s => s.Name == KeyedReMerge).State.ShouldBe("moved");
+
+        var draft = await watcher.ReMergeAsync(KeyedReMerge, CancellationToken.None);
+
+        draft.MergeMethod.ShouldNotBe(ReviewLayerReMerge.LockRefresh, $"a {edit}-only parent edit to a copied check must not lock-refresh");
+        draft.ApprovalRule.ShouldNotBe(ReviewLayerReMerge.RuleLockRefresh);
+        var item = agent.Requests.ShouldHaveSingleItem().Items.ShouldHaveSingleItem();
+        (item.File, item.Kind, item.State).ShouldBe(("checks/mine.md", ReviewLockItem.CopyKind, ReviewDriftStates.DriftedTouched));
+        var part = item.Parts.ShouldHaveSingleItem();
+        (part.LockedText, part.NewText).ShouldBe((check.TrimEnd(), changed.TrimEnd()));
+    }
+
     private static ReviewLayerUpstream KeyedUpstream(Dictionary<string, string> orgFiles) => ReviewLayerUpstream.Of("org", orgFiles, ReviewLayerSystem.None);
 
     private static string KeyedLock(IReadOnlyDictionary<string, ReviewLockItem> items, IReadOnlyDictionary<string, string> texts) =>
