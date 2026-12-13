@@ -214,12 +214,19 @@ public sealed class GuidesService(
         var name = repo ?? "<owner/name>";
         return guide switch
         {
-            "flows" or "after-merge" => $"GET {root}/api/flows?repo={name}&sha=<your branch's commit> must list no problems.",
-            "screens" => $"once the pull request is open, GET {root}/api/screens?repo={name}&pr=<its number> shows the run, or why it was skipped.",
-            "add-a-repo" => $"open a small pull request; a review run for it appears at {root}/reviews within a few minutes.",
+            "flows" or "after-merge" => $"before you push, {CheckFile(root, ".antiphon/flows/<name>.yaml")} for each flow file you wrote. "
+                + $"Once the branch is pushed, GET {root}/api/flows?repo={name}&sha=<your branch's commit> must list no problems too.",
+            "screens" => $"before you push, {CheckFile(root, ".antiphon/screens.yaml")}. Once the pull request is open, "
+                + $"GET {root}/api/screens?repo={name}&pr=<its number> shows the run, or why it was skipped.",
+            "add-a-repo" => $"if you wrote .antiphon/review/policy.yaml, {CheckFile(root, ".antiphon/review/policy.yaml")} before you push. "
+                + $"Then open a small pull request; a review run for it appears at {root}/reviews within a few minutes.",
             _ => "follow the guide's Check it section.",
         };
     }
+
+    /// <summary>GitHub #242: the check that needs no push: the file's text through the reader Antiphon uses.</summary>
+    private static string CheckFile(string root, string file) =>
+        $"POST {root}/api/config/check with {{\"file\": \"{file}\", \"text\": \"<the whole file>\"}} must answer \"ok\": true with no problems";
 
     private static string? Cap(string? text) =>
         text is null ? null : text.Length <= MaxKnownChars ? text : text[..(MaxKnownChars - 1)] + "…";

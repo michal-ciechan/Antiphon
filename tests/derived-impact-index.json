@@ -1020,9 +1020,9 @@
     },
     {
       "path": "README.md",
-      "classes": 155,
+      "classes": 156,
       "reason": "cap",
-      "owed": 130,
+      "owed": 131,
       "first": [
         "AgentContextContractTests",
         "AgentSessionServiceIntegrationTests",
@@ -1070,6 +1070,7 @@
         "ClosingReportNudgeLifecycleTests",
         "CodexProviderEndpointProjectionTests",
         "CommitOnSettlePolicyTests",
+        "ConfigGuideExamplesTests",
         "ContinuationSettlementTests",
         "DelegateBranchDeliveryTests",
         "DelegateScriptWorktreeBaseTests",
@@ -3246,9 +3247,9 @@
     },
     {
       "path": "server/Application/Exceptions/ValidationException.cs",
-      "classes": 127,
+      "classes": 128,
       "reason": "cap",
-      "owed": 102,
+      "owed": 103,
       "first": [
         "ModelAvailabilityManualTests",
         "ReviewWorkflowOverlayReMergeTests",
@@ -3302,6 +3303,7 @@
         "CommitOnSettlePolicyTests",
         "ComplexityChainRoleTests",
         "ComplexityCreateTests",
+        "ConfigCheckTests",
         "DefaultRunnerCreateTests",
         "DefaultRunnerRerouteTests",
         "DelegationTestServicesTests",
@@ -9514,20 +9516,21 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 55,
+      "classes": 56,
       "reason": "cap",
-      "owed": 30,
+      "owed": 31,
       "first": [
         "ReviewRoutedGroupingTests",
         "ReviewSummaryDetailsTests",
+        "ConfigCheckTests",
         "ReviewApprovalBarTests",
         "ReviewGuardTests",
         "ReviewPackageSourcesTests",
         "ReviewShippedRangeSelectionTests",
-        "ReviewVerificationTests",
-        "ReviewActivationEvalTests"
+        "ReviewVerificationTests"
       ],
       "owedClasses": [
+        "ConfigCheckTests",
         "ReviewActivationEvalTests",
         "ReviewApprovalBarTests",
         "ReviewCallCapTests",
@@ -20844,9 +20847,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 103,
+      "classes": 104,
       "reason": "cap",
-      "owed": 78,
+      "owed": 79,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -20872,6 +20875,7 @@
         "ChannelOutboundEndpointTests",
         "ChannelPreamblePresetEndpointTests",
         "ClosedCardSweepApiTests",
+        "ConfigGuideExamplesTests",
         "DbRateEndpointTests",
         "DiagnosisEndpointTests",
         "DiagnosticsBundleEndpointTests",
@@ -23813,6 +23817,8 @@
     {
       "path": ".antiphon/flows/default.yaml",
       "classes": [
+        "ConfigCheckTests",
+        "ConfigGuideExamplesTests",
         "GuidesApiTests"
       ]
     },
@@ -23832,6 +23838,7 @@
     {
       "path": ".antiphon/screens.yaml",
       "classes": [
+        "ConfigCheckTests",
         "ConfigGuideExamplesTests",
         "GuidesApiTests",
         "ScenarioScoresUnitTests",
@@ -27538,6 +27545,8 @@
     {
       "path": "server/Application/Dtos/GuideDtos.cs",
       "classes": [
+        "ConfigCheckTests",
+        "ConfigGuideExamplesTests",
         "GuidesApiTests"
       ]
     },
@@ -34841,6 +34850,12 @@
       "classes": [
         "OrchestratorInstructionsRefreshTests",
         "RunnerAlarmWiringTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/ConfigCheckService.cs",
+      "classes": [
+        "ConfigCheckTests"
       ]
     },
     {

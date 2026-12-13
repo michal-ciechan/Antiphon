@@ -326,7 +326,8 @@ not real. In development Vite proxies `/byoa/*.md` to the server.
 `/byoa/{id}.md`: `get-started`, `add-a-repo`, `flows`, `screens`, `after-merge`, `teams-and-people`, `notifications` and
 `agents-and-runners`. They are listed on the Guides page (`/guides`, the header's help icon) with a Copy prompt for your agent
 button and in the index's "Configure Antiphon" table, but not in `GET /api/byoa`. The text lives in
-`server/Application/Services/ConfigGuides.cs`; `ConfigGuideExamplesTests` parses every example with the real parser. See
+`server/Application/Services/ConfigGuides.cs`; `ConfigGuideExamplesTests` parses every example with the real parser, and checks
+each through `POST /api/config/check` (GitHub #242), which any key may call to check a file it has not pushed. See
 [the team home design](../017-team-home/design.md) "Onboarding and guides as built".
 
 ## Settings

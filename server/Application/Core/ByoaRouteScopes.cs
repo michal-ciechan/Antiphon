@@ -56,6 +56,8 @@ public static class ByoaRouteScopes
         new("GET", "/api/byoa/auth", null),
         new("GET", "/api/byoa/me", null),
         new("GET", "/api/byoa/activity", ByoaScopes.ReviewsRead),
+        // GitHub #242: checking a configuration file reads only the posted text (no repo, no commit, nothing stored), so any key may.
+        new("POST", "/api/config/check", null, Note: "Reads only the posted text: no repo, no commit, nothing stored."),
 
         // Experiments: the review-evals routes (before the review GETs).
         // GitHub #207: checking a suite reads its case files only (no run, no model call).
@@ -150,6 +152,12 @@ public static class ByoaRouteScopes
         new("GET", "/api/review-sources/**", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-layers/**", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-polling", ByoaScopes.ReviewsRead),
+        // GitHub #242: the configuration guides' "Check it" reads: a repo's flows at a commit, its environments, a PR's screens run and the
+        // scenario book.
+        new("GET", "/api/flows", ByoaScopes.ReviewsRead),
+        new("GET", "/api/environments", ByoaScopes.ReviewsRead),
+        new("GET", "/api/screens", ByoaScopes.ReviewsRead),
+        new("GET", "/api/scenarios", ByoaScopes.ReviewsRead),
 
         // Cards: projects, boards and cards. Spawning work from a card is an agents write.
         new("POST", "/api/cards/{id}/spawn", ByoaScopes.AgentsWrite),

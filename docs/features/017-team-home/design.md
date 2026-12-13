@@ -844,9 +844,24 @@ the guide's Markdown URL and what the guide sets up, then what Antiphon already 
   `.antiphon/screens.yaml` exists and what it says (`ScreensService.ConfigAtHeadAsync`); whether Antiphon follows the repo;
 - a person guide: who you are, your teams, operator or not.
 
-Then the steps: read the existing files, write in the guide's format, check the result (`GET /api/flows?repo=&sha=` for flows),
-open it as a pull request on a new branch. It never holds a key; for a short-lived one, the header's BYOA drawer offers it. A
+Then the steps: read the existing files, write in the guide's format, check the result (`POST /api/config/check` before pushing;
+`GET /api/flows?repo=&sha=` once pushed, for flows), open it as a pull request on a new branch. It never holds a key; for a short-lived one, the header's BYOA drawer offers it. A
 sign-in that reaches only reviews gets the guide and the steps without the repo facts.
+
+**Checking a file before it is pushed** (GitHub #242). `POST /api/config/check` with `{ file, text, repo? }` reads one file with the
+reader Antiphon reads it with at a commit (`ConfigCheckService`) and answers `{ file, kind, ok, problems[], warnings[], read[] }`:
+- `.antiphon/flows/*.yaml`: `FlowParser` (with the stages' environments) and the catalog's 64,000-character cap;
+- `.antiphon/screens.yaml`: `ScreensConfig.Parse`;
+- `.antiphon/review/policy.yaml`: the triggers and policy readers, then the policy layering a review runs over this instance's
+  `Review:Policy` (`repo` picks its `Review:Policy:Repos` entry), every `policyPaths` entry applied as if the change touched it. A
+  layer a review would leave out is a problem; what a reader passes over, or a value a guard refuses, is a warning.
+
+`read` says what Antiphon understood (a flow's stages, the screens' viewports and book, the policy's sections). The route reads no
+repo, no commit and nothing stored, so any BYOA key may call it (and a sign-in that reaches only reviews). Rules between files (two
+flows marked `default: true`, a team layer's flow of the same name) need the files together: `GET /api/flows?repo=&sha=` checks
+those once the branch is pushed. That route, `GET /api/environments`, `GET /api/screens` and `GET /api/scenarios` are open to a key
+with `reviews.read`, so the guides' "Check it" steps work with a key. Every guide example is also checked through the route in
+`ConfigGuideExamplesTests`.
 
 **The home page.**
 - With no repo followed: "Antiphon is not following any repo yet", with Add a repo, Get started and All guides.

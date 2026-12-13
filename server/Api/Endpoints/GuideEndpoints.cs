@@ -1,4 +1,5 @@
 using Antiphon.Server.Api.Middleware;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -30,5 +31,13 @@ public static class GuideEndpoints
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(await service.PromptAsync(id, repo, host ?? ReviewHost.GitHub, viewer, ByoaEndpoints.BaseUrl(http, review.Value, null), ct));
         });
+
+        // GitHub #242: check a configuration file from its text, before it is pushed. Reads nothing stored and no repo, so any BYOA key and
+        // a sign-in that reaches only reviews may call it.
+        app.MapPost("/api/config/check", (ConfigCheckRequest request, HttpContext http, ConfigCheckService service) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(service.Check(request));
+        }).WithTags("Guides").WithMetadata(new RepositoryReviewEndpoint());
     }
 }

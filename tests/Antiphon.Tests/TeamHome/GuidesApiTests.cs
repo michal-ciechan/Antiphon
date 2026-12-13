@@ -81,7 +81,8 @@ public sealed class GuidesApiTests(GuidesApiTests.Factory factory)
         prompt.Known.ShouldContain(k => k.StartsWith("Flow default (default) from .antiphon/flows/default.yaml") && k.Contains("stages build, code, merge"));
         prompt.Known.ShouldContain(k => k.StartsWith("Problems Antiphon reports:") && k.Contains("colour"));
         prompt.Prompt.ShouldContain("/byoa/flows.md");
-        prompt.Prompt.ShouldContain($"/api/flows?repo={Shop}&sha=<your branch's commit> must list no problems.");
+        prompt.Prompt.ShouldContain("/api/config/check with {\"file\": \".antiphon/flows/<name>.yaml\"");
+        prompt.Prompt.ShouldContain($"/api/flows?repo={Shop}&sha=<your branch's commit> must list no problems too.");
         prompt.Prompt.ShouldContain("Open it as a pull request on a new branch");
         Regex.IsMatch(prompt.Prompt, "byoa_[A-Za-z0-9_-]{43}").ShouldBeFalse();
 

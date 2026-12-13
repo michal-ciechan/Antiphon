@@ -29,3 +29,25 @@ public static class GuideFlowStates
     /// <summary>No change has been classified on the repo yet.</summary>
     public const string Unknown = "unknown";
 }
+
+/// <summary>
+/// GitHub #242: <c>POST /api/config/check</c>. <see cref="File"/> is the file's path in the repo (<c>.antiphon/flows/default.yaml</c>,
+/// <c>.antiphon/screens.yaml</c>, <c>.antiphon/review/policy.yaml</c>) and <see cref="Text"/> its whole text. <see cref="Repo"/> is
+/// optional: it picks the instance's <c>Review:Policy:Repos</c> entry a review policy file is layered over.
+/// </summary>
+public sealed record ConfigCheckRequest(string? File, string? Text, string? Repo = null);
+
+/// <summary>
+/// GitHub #242: what the reader made of the file. <see cref="Problems"/> are what Antiphon would refuse (a flow with a problem is not
+/// used; a policy layer with one is left out); <see cref="Warnings"/> are what it reads past. <see cref="Read"/> says, in a few lines,
+/// what it understood (the flow's stages, the screens' viewports, the policy's sections), so an agent can see it read what was meant.
+/// </summary>
+public sealed record ConfigCheckDto(string File, string Kind, bool Ok, IReadOnlyList<string> Problems, IReadOnlyList<string> Warnings,
+    IReadOnlyList<string> Read);
+
+public static class ConfigCheckKinds
+{
+    public const string Flow = "flow";
+    public const string Screens = "screens";
+    public const string ReviewPolicy = "review-policy";
+}

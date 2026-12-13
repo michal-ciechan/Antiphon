@@ -27,14 +27,17 @@ public static partial class ConfigGuides
         at {{BASE_URL}}. Most configuration is files in their repository, read from the default branch, so:
 
         - Edit what is there. Read the repo's existing `.antiphon/` files first and change only what the person asked for.
-        - Check the result. Antiphon reports every problem in a file it reads (the routes below say where); a file with a
-          problem is not used, and the reason is shown. Fix every problem before you finish.
+        - Check the result before you push. `POST {{BASE_URL}}/api/config/check` with
+          `{ "file": "<its path in the repo>", "text": "<the whole file>" }` reads a flow file, `.antiphon/screens.yaml` or
+          `.antiphon/review/policy.yaml` with the reader Antiphon uses and answers `{ ok, problems, warnings, read }`. A file with a
+          problem is not used. Fix every problem before you finish; `read` says what Antiphon understood.
         - Open it as a pull request on a new branch, with a description that says what changed and why. Do not push to the
           default branch.
         - Never write a secret (a key, a token, a password) into a file, a commit or your output. Settings that hold secrets are
           set by an operator on the server, not in the repo.
-        - Reading Antiphon needs no key for these guides. If the person gave you a BYOA key, send it in `X-Antiphon-Api-Key`
-          (from the `ANTIPHON_API_KEY` environment variable); see {{BASE_URL}}/byoa/index.md.
+        - If the person gave you a BYOA key, send it in `X-Antiphon-Api-Key` (from the `ANTIPHON_API_KEY` environment
+          variable); see {{BASE_URL}}/byoa/index.md. Any key may check a file; reading a repo's flows, environments and screens
+          needs `reviews.read`. Where Antiphon asks no one to sign in, no key is needed.
         """;
 
     public static IReadOnlyList<ConfigGuide> All { get; } =
@@ -118,6 +121,9 @@ public static partial class ConfigGuides
 
             ## 4. Check it
 
+            - Before you push: `POST {{BASE_URL}}/api/config/check` with
+              `{ "file": ".antiphon/review/policy.yaml", "text": "<the whole file>" }` must list no problems. It layers the file
+              over this instance's policy as a review does, so a value a review would leave out is a problem here.
             - Open a small pull request. A review run appears on {{BASE_URL}}/reviews within a few minutes, and the change shows
               on the home page under My changes for its author.
             - The run's Policy tab shows the policy it used and the layer each value came from.
@@ -217,8 +223,13 @@ public static partial class ConfigGuides
 
             ## Check it
 
-            `GET {{BASE_URL}}/api/flows?repo=<owner/name>` lists the flows Antiphon reads at the default branch, layer by layer,
-            with every problem. To check your branch before it is merged, add `&sha=<the commit>`. `problems` must be empty.
+            Before you push, send each flow file you wrote to `POST {{BASE_URL}}/api/config/check` with
+            `{ "file": ".antiphon/flows/<name>.yaml", "text": "<the whole file>" }`. `problems` must be empty, and `read` lists the
+            stages Antiphon understood. It needs no push and no commit.
+
+            Once the branch is pushed, `GET {{BASE_URL}}/api/flows?repo=<owner/name>&sha=<the commit>` lists the flows Antiphon reads
+            at that commit, layer by layer, with every problem, including those between files (two flows marked `default: true`).
+            Without `sha` it reads the default branch. `problems` must be empty.
             """),
 
         new("screens", "Screens",
@@ -265,6 +276,8 @@ public static partial class ConfigGuides
 
             ## Check it
 
+            - Before you push: `POST {{BASE_URL}}/api/config/check` with `{ "file": ".antiphon/screens.yaml", "text": "<the whole file>" }`
+              must list no problems.
             - `GET {{BASE_URL}}/api/screens?repo=<owner/name>&pr=<number>` shows a PR's run and why it was skipped, if it was.
             - `POST {{BASE_URL}}/api/screens/run` with `{ "repo": "<owner/name>", "prNumber": <n> }` runs it again by hand.
             - `GET {{BASE_URL}}/api/scenarios?repo=<owner/name>` shows the book.
@@ -335,7 +348,10 @@ public static partial class ConfigGuides
 
             ## Check it
 
-            - `GET {{BASE_URL}}/api/flows?repo=<owner/name>` must list no problems (environment keys are checked there).
+            - Before you push: `POST {{BASE_URL}}/api/config/check` with each flow file you changed
+              (`{ "file": ".antiphon/flows/<name>.yaml", "text": "<the whole file>" }`) must list no problems; environment keys are
+              checked there.
+            - Once pushed: `GET {{BASE_URL}}/api/flows?repo=<owner/name>&sha=<the commit>` must list no problems.
             - `GET {{BASE_URL}}/api/environments?repo=<owner/name>` lists the environments Antiphon read, in flow order, with the
               latest deployment and test run.
             """),

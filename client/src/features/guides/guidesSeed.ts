@@ -119,7 +119,9 @@ export const MARKDOWN: Record<string, string> = {
     '',
     '## Check it',
     '',
-    `\`GET ${BASE}/api/flows?repo=<owner/name>\` lists the flows Antiphon reads at the default branch, with every problem.`,
+    `Before you push, send each flow file to \`POST ${BASE}/api/config/check\` with \`{ "file": ".antiphon/flows/<name>.yaml", "text": "<the whole file>" }\`. \`problems\` must be empty.`,
+    '',
+    `Once the branch is pushed, \`GET ${BASE}/api/flows?repo=<owner/name>&sha=<the commit>\` lists the flows Antiphon reads at that commit, with every problem.`,
   ].join('\n'),
 }
 
