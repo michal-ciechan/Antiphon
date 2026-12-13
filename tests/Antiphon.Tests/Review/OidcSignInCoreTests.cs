@@ -1036,6 +1036,15 @@ public sealed class OidcSignInCoreTests
             Reads.Add(identity);
             return _saved.TryGetValue((identity, host), out login!);
         }
+
+        public IReadOnlyList<string> FindByLogin(string login, string host) =>
+            _saved.Where(entry => string.Equals(entry.Key.Host, host, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(entry.Value)
+                    && string.Equals(entry.Value.Trim(), login, StringComparison.OrdinalIgnoreCase))
+                .Select(entry => entry.Key.Identity)
+                .Order(StringComparer.Ordinal)
+                .ToArray();
+
         public void Set(string identity, string host, string login) => _saved[(identity, host)] = login;
         public void Remove(string identity, string host) => _saved.Remove((identity, host));
     }
