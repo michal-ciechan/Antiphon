@@ -195,9 +195,9 @@ Green on the red commit and green after the fix. These call production code that
 
 That is 37 red methods and 4 green methods, 41 executed results, no `[Arguments]`. None of the method names is a prefix of another. The class name `OidcSignInCoreTests` is not a prefix of another test class.
 
-### S2. Wiring, UI, and docs (named, not planned here)
+### S2 and S3
 
-S2 is the commit that may make `Mode=Oidc` boot, and it must land the gate in that same commit. Call sites that still mean "sign-in is on" only for GitHub:
+S2 is planned in [2026-12-13-card-2188-generic-oidc-s2-plan.md](2026-12-13-card-2188-generic-oidc-s2-plan.md). It adds issuer-scoped linking, single-use state, egress, and session admission. `Mode=Oidc` still fails startup. The call sites below are S3, the activation commit, which lands the gate in that same commit. S3 is not planned in full here. Call sites that still mean "sign-in is on" only for GitHub:
 
 - `ReviewAuthSettings.IsKnown` and `Problem()`, then the composition message at `AntiphonComposition.cs:157`.
 - Composition 154–156 resolves `OidcClientSecretConfigKey` when `IsOidc`, and does not log the value. `OnValidatePrincipal` 207–212 also rejects an OIDC session whose issuer claim is not the configured authority.
