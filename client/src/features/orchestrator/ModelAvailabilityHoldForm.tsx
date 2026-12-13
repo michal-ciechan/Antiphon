@@ -28,6 +28,7 @@ const ALIASES_BY_KIND: Record<string, { value: string; label: string }[]> = {
     { value: 'gpt-6.2-sol', label: 'gpt-6.2-sol' },
     { value: 'gpt-5.6-luna', label: 'gpt-5.6-luna' },
     { value: 'gpt-6.2-astra', label: 'gpt-6.2-astra' },
+    { value: 'gpt-6.3-astra', label: 'gpt-6.3-astra' },
   ],
 }
 
