@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
@@ -146,9 +147,19 @@ public sealed partial class PhoneHomeRollingRunnerTests
         old.GetProperty("acceptingNewWork").GetBoolean().ShouldBeTrue();
     }
 
-    private static Task<HttpResponseMessage> PostRetireAsync(
-        RollingWorld world, string id, string reason, string confirmRunnerId, bool token, bool proxied = false) =>
-        world.Host.PostOperatorAsync($"/api/session-runners/{id}/retire",
-            new { reason, confirmRunnerId },
-            token ? OperatorTokenFile.ReadOrCreate(world.Host.OperatorTokenPath) : null, proxied);
+    // CARD-2436 D-3: the one-shot body is refused, so a forced retire previews (allowYounger: the seeded sessions are fresh)
+    // and then applies the preview's operation id. A refused preview is the answer.
+    private static async Task<HttpResponseMessage> PostRetireAsync(
+        RollingWorld world, string id, string reason, string confirmRunnerId, bool token, bool proxied = false)
+    {
+        var path = $"/api/session-runners/{id}/retire";
+        var operatorToken = token ? OperatorTokenFile.ReadOrCreate(world.Host.OperatorTokenPath) : null;
+        var preview = await world.Host.PostOperatorAsync(path,
+            new { reason, confirmRunnerId, dryRun = true, allowYounger = true }, operatorToken, proxied);
+        if (preview.StatusCode != HttpStatusCode.OK)
+            return preview;
+        using var census = JsonDocument.Parse(await preview.Content.ReadAsStringAsync());
+        var operationId = census.RootElement.GetProperty("operationId").GetString();
+        return await world.Host.PostOperatorAsync(path, new { reason, confirmRunnerId, operationId }, operatorToken, proxied);
+    }
 }

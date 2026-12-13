@@ -40,6 +40,36 @@ namespace Antiphon.Nightly
         public Func<int, int> ListeningOwner { get; init; } = RunnerProcesses.ListeningOwner;
     }
 
+    /// <summary>
+    /// CARD-2436 D-6: what --kill-sessions consults before it kills. The local runner's GET /sessions says who is alive; the
+    /// server's stale-admission preview for <see cref="RunnerId"/> (POST /api/session-runners/{id}/retire, dryRun) joins
+    /// tasks, blocked questions and AlwaysOn. The command never applies the preview and never force-retires the runner.
+    /// </summary>
+    public sealed class RunnerKillSessionsGate
+    {
+        /// <summary>The age floor, the server's own (RunnerRetireService.MinimumSessionAge).</summary>
+        public static readonly TimeSpan MinimumAge = TimeSpan.FromHours(24);
+
+        /// <summary>The line printed when the server census could not be read and --allow-younger let the local age gate decide.</summary>
+        public const string UncheckedLine =
+            "Server census unreadable: --allow-younger applied the local 24-hour age gate only; idle, blocked, unpublished and AlwaysOn were not checked.";
+
+        /// <summary>The server API base (ANTIPHON_API), without a trailing slash.</summary>
+        public string ServerApi { get; init; } = OperatorApi.DefaultApi;
+
+        /// <summary>The operator token file the preview presents.</summary>
+        public string OperatorTokenFile { get; init; } = "";
+
+        /// <summary>The desktop runner's server id.</summary>
+        public string RunnerId { get; init; } = "local";
+
+        /// <summary>--allow-younger: the preview records the exception; in a server outage it is the only bypass, and the local age gate still applies.</summary>
+        public bool AllowYounger { get; init; }
+
+        /// <summary>The server transport; null uses a 30-second HTTP transport.</summary>
+        public NightlyReportHttp ServerHttp { get; init; }
+    }
+
     /// <summary>The production IRunnerRestartPlatform: this machine, for the checkout at root.</summary>
     public sealed class RunnerRestartOs : IRunnerRestartPlatform
     {
@@ -57,13 +87,17 @@ namespace Antiphon.Nightly
         private readonly string _expectedExe;
         private readonly int _port;
         private readonly RunnerProcessSeams _processes;
+        private readonly RunnerKillSessionsGate _killGate;
 
         /// <summary>
         /// The platform of the checkout at root. commandClock is the command's monotonic clock, started at command entry
-        /// (CommandOrigin 0). port replaces 17204 (tests); processes replaces this machine's process reads (tests).
+        /// (CommandOrigin 0). port replaces 17204 (tests); processes replaces this machine's process reads (tests); killGate is
+        /// what --kill-sessions consults (default: the server at ANTIPHON_API's default, no operator token file).
         /// </summary>
-        public RunnerRestartOs(string root, NightlyHost host, IFileSystem files, Stopwatch commandClock, int port = RunnerPort, RunnerProcessSeams processes = null)
+        public RunnerRestartOs(string root, NightlyHost host, IFileSystem files, Stopwatch commandClock, int port = RunnerPort, RunnerProcessSeams processes = null,
+            RunnerKillSessionsGate killGate = null)
         {
+            _killGate = killGate ?? new RunnerKillSessionsGate();
             if (string.IsNullOrWhiteSpace(root)) throw new ArgumentException("the checkout root is required", nameof(root));
             _host = host ?? throw new ArgumentNullException(nameof(host));
             Files = files ?? throw new ArgumentNullException(nameof(files));
@@ -189,11 +223,130 @@ namespace Antiphon.Nightly
                     }
                     break;
                 case RunnerRestartOperations.KillSessions:
+                    // CARD-2436 S1 red scaffold: the gate is not consulted yet.
                     if (!KillAll()) _host.Out.WriteLine("kill-all endpoint unavailable; checking detached pty-host stragglers.");
                     foreach (var pid in _processes.IdsByName("Antiphon.PtyHost")) Stop(_processes.Identity(pid));
                     break;
                 default:
                     throw new InvalidOperationException("Unknown control operation " + operation);
+            }
+        }
+
+        // CARD-2436 D-6: refuses (throws, so no kill-all and no pty-host stop) unless the local list is read and every listed
+        // session passes the server's stale admission; a server outage refuses unless --allow-younger, which then applies the
+        // local age gate only and says what was not checked.
+        private void AdmitKillSessions()
+        {
+            var listed = ListLocalSessions();
+            var now = _host.UtcNow;
+            var young = listed.Where(session => now - session.StartedAtUtc < RunnerKillSessionsGate.MinimumAge).ToList();
+            var server = PreviewKillSessions(out var unread);
+            if (server == null)
+            {
+                if (!_killGate.AllowYounger)
+                    throw new InvalidOperationException("--kill-sessions refused: the server census could not be read (" + unread + "). Nothing was killed.");
+                if (young.Count > 0)
+                    throw new InvalidOperationException("--kill-sessions refused: session " + string.Join(",", young.Select(s => s.SessionId))
+                        + " is under 24 hours old and the server census could not be read. Nothing was killed.");
+                _host.Out.WriteLine(RunnerKillSessionsGate.UncheckedLine);
+                return;
+            }
+            if (young.Count > 0 && !_killGate.AllowYounger)
+                throw new InvalidOperationException("--kill-sessions refused: session " + string.Join(",", young.Select(s => s.SessionId))
+                    + " is under 24 hours old. Nothing was killed.");
+            if (server["admitted"]?.GetValue<bool>() != true)
+            {
+                var refusals = (server["refusals"] as JsonArray)?.Select(node => node?.GetValue<string>()).Where(text => !string.IsNullOrEmpty(text)) ?? Enumerable.Empty<string>();
+                throw new InvalidOperationException("--kill-sessions refused by the server census: " + string.Join("; ", refusals) + ". Nothing was killed.");
+            }
+            _host.Out.WriteLine("kill-sessions admitted by server preview " + (server["operationId"]?.GetValue<string>() ?? "?") + " for " + listed.Count.ToString(CultureInfo.InvariantCulture) + " live session(s).");
+        }
+
+        private sealed record LocalSession(string SessionId, DateTime StartedAtUtc);
+
+        // GET /sessions on the local runner (15 s): the non-exited sessions with their start. Unreadable refuses.
+        private List<LocalSession> ListLocalSessions()
+        {
+            string text;
+            try
+            {
+                using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false };
+                using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+                using var response = client.GetAsync(Url("/sessions")).GetAwaiter().GetResult();
+                if (!response.IsSuccessStatusCode)
+                    throw new InvalidOperationException("--kill-sessions refused: the runner session list answered HTTP " + ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture) + ". Nothing was killed.");
+                text = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            }
+            catch (Exception e) when (IsTransport(e) && !(e is InvalidOperationException && e.Message.StartsWith("--kill-sessions", StringComparison.Ordinal)))
+            {
+                throw new InvalidOperationException("--kill-sessions refused: the runner session list could not be read (" + e.Message + "). Nothing was killed.");
+            }
+            try
+            {
+                var sessions = new List<LocalSession>();
+                foreach (var node in JsonNode.Parse(text) as JsonArray ?? throw new JsonException("not an array"))
+                {
+                    var status = node?["status"]?.GetValue<string>();
+                    if (string.Equals(status, "Exited", StringComparison.Ordinal)) continue;
+                    var id = node?["sessionId"]?.GetValue<string>() ?? throw new JsonException("a session has no sessionId");
+                    var started = node["startedAt"]?.GetValue<DateTime>() ?? throw new JsonException("session " + id + " has no startedAt");
+                    sessions.Add(new LocalSession(id, started.Kind == DateTimeKind.Local ? started.ToUniversalTime() : DateTime.SpecifyKind(started, DateTimeKind.Utc)));
+                }
+                return sessions;
+            }
+            catch (Exception e) when (e is JsonException || e is FormatException || e is InvalidOperationException)
+            {
+                throw new InvalidOperationException("--kill-sessions refused: the runner session list is not readable (" + e.Message + "). Nothing was killed.");
+            }
+        }
+
+        // The server's stale-admission preview; null with the reason when the server cannot be read (no token, transport, 5xx).
+        // A 4xx answer is a refusal, not an outage.
+        private JsonNode PreviewKillSessions(out string unread)
+        {
+            unread = null;
+            var token = OperatorApi.ReadToken(Files, _killGate.OperatorTokenFile, out var refusal);
+            if (token == null)
+            {
+                unread = refusal;
+                return null;
+            }
+            var runner = Uri.EscapeDataString(_killGate.RunnerId);
+            var body = new JsonObject
+            {
+                ["reason"] = "restart-session-runner --kill-sessions",
+                ["confirmRunnerId"] = _killGate.RunnerId,
+                ["dryRun"] = true,
+                ["allowYounger"] = _killGate.AllowYounger,
+                ["admission"] = "stale",
+                ["requester"] = "restart-session-runner",
+            };
+            var headers = new Dictionary<string, string>(StringComparer.Ordinal) { [OperatorApi.OperatorTokenHeader] = token };
+            NightlyReportHttpResponse answer;
+            try
+            {
+                var http = _killGate.ServerHttp ?? NightlyReport.HttpTransport(timeout: TimeSpan.FromSeconds(30));
+                answer = http("POST", OperatorApi.Base(_killGate.ServerApi) + "/api/session-runners/" + runner + "/retire", headers, OperatorApi.Json(body));
+            }
+            catch (Exception e)
+            {
+                unread = e.Message;
+                return null;
+            }
+            if (answer == null || answer.Status == 0 || answer.Status >= 500)
+            {
+                unread = OperatorApi.Failure(answer);
+                return null;
+            }
+            if (answer.Status != 200)
+                throw new InvalidOperationException("--kill-sessions refused by the server: " + OperatorApi.Failure(answer) + ". Nothing was killed.");
+            try
+            {
+                return JsonNode.Parse(answer.Body ?? "") ?? throw new JsonException("empty preview");
+            }
+            catch (JsonException e)
+            {
+                throw new InvalidOperationException("--kill-sessions refused: the server preview is not readable (" + e.Message + "). Nothing was killed.");
             }
         }
 

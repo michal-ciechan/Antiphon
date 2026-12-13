@@ -54,6 +54,10 @@ public sealed class RunnerRetireJobUnitTests
         public Task<SessionRunnerState?> FindStateAsync(string runnerId, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<AgentSession>> ListBoundSessionsAsync(string runnerId, CancellationToken ct) => throw new NotSupportedException();
         public void AddIncident(AgentIncident incident) => throw new NotSupportedException();
+        public Task<List<RunnerResetSessionRow>> ListResetSessionsAsync(string runnerId, IReadOnlyCollection<Guid> listedIds, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<List<AgentTask>> ListOpenBoundTasksAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     private sealed class Work : IUnitOfWork

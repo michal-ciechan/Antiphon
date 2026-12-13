@@ -137,6 +137,7 @@ internal sealed class PhoneHomeTestHost : IAsyncDisposable
             builder.Services.AddScoped<IRunnerStateStore, DbRunnerStateStore>();
             // CARD-1729 Phase 9: RunnerRetireJob resolves its store from each pass's scope.
             builder.Services.AddScoped<IRunnerRetireStore, RunnerRetireStore>();
+            builder.Services.AddSingleton<RunnerResetPreviewStore>();
             // CARD-1729 Phase 9: a RemoteSpillCourier a test registers resolves its store from this scope.
             builder.Services.AddScoped<IRemoteSpillCourierStore, RemoteSpillCourierStore>();
             // CARD-1729 Phase 9: OperatorShutdownCoordinator records interrupted launches through this store.
