@@ -9,6 +9,8 @@ export const KIND_META: Record<NeedsMeKind, { label: string; color: string }> = 
   Question: { label: 'Question', color: 'yellow' },
   Promote: { label: 'Promote', color: 'teal' },
   Rollback: { label: 'Rollback', color: 'danger' },
+  Shipped: { label: 'Shipped', color: 'success' },
+  Failure: { label: 'Failed after merge', color: 'danger' },
 }
 
 export const AUDIENCE_LABEL: Record<NeedsMeAudience, string | null> = {

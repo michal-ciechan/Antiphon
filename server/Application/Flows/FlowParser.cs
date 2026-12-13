@@ -110,7 +110,14 @@ public static partial class FlowParser
 
         if (problems.Count > start)
             return null;
-        return new FlowDefinition(name!, isDefault, description, match, stages, fix) { Revision = Revision(text) };
+        var definition = new FlowDefinition(name!, isDefault, description, match, stages, fix) { Revision = Revision(text) };
+
+        // GitHub #239: environment, promote and rollback keys validate here, so a bad one shows where flow problems show.
+        var specs = EnvironmentSpecs.Of(definition, problems);
+        if (specs.Count(s => s.Production && definition.Stages.First(st => st.Id == s.Key).Extras?["environment"] is JsonObject environment
+                && environment["production"] is not null) > 1)
+            problems.Add("only one environment stage can say production: true.");
+        return problems.Count > start ? null : definition;
     }
 
     /// <summary>The first 12 hex characters of the SHA-256 of <paramref name="text"/> with line endings normalised.</summary>

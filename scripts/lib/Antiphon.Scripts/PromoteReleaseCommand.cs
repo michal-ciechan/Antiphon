@@ -6,7 +6,8 @@
 // the pinned scripts and source trees are those of the checkout this executable was built in (else the current
 // directory's). The [promote-release] lines, then one compact JSON line on stdout. Exit 0 promoted, resumed or --what-if;
 // 1 a remote write or the journal record failed; 2 usage; 3 refused. An operator step: never run it from a delegate.
-// ASCII only.
+// GitHub #239: a promoted (or resumed) release is reported to Antiphon's after-merge model as a deployment to the "release"
+// environment at the peeled SHA (best effort, on stderr). ASCII only.
 using System;
 using System.IO;
 using System.Linq;
@@ -25,6 +26,9 @@ namespace Antiphon.Scripts
             var scripts = Path.Combine(SourceCheckout.Root() ?? Environment.CurrentDirectory, "scripts");
             var options = ReleasePromoteOptions.Parse(args.Skip(1).ToArray(), scripts, Environment.GetEnvironmentVariable);
             var result = ReleasePromote.Run(options, ReleaseGateHost.Production(Console.Out));
+            if (!options.WhatIf && result.ExitCode == 0 && (result.Promoted || result.Resumed) && result.Sha.Length > 0)
+                DeployCommands.ReportDeployment(NightlyHost.Production(Console.Out, Console.Error), "release", null, result.Sha, true, result.Tag,
+                    "promote-release " + result.PreReleaseTag + " -> " + result.Tag);
             Console.Out.WriteLine(result.ToJson());
             return result.ExitCode;
         }

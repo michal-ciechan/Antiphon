@@ -119,6 +119,13 @@ public interface ICodeHost
         Task.FromResult<IReadOnlyList<CodeHostRelease>?>(null);
 
     /// <summary>
+    /// GitHub #239: the newest deployments to one environment (at most <paramref name="max"/>), each with its latest status, so a CI
+    /// environment's deployments show up in Antiphon. Null when the host has no deployments API.
+    /// </summary>
+    Task<IReadOnlyList<CodeHostDeployment>?> ListDeploymentsAsync(CodeHostTarget target, string environment, int max, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostDeployment>?>(null);
+
+    /// <summary>
     /// CARD-2219: the login reviews are posted as on this host (a GitHub App's <c>&lt;slug&gt;[bot]</c> or the token owner), so a
     /// thread Antiphon opened is never taken for another reviewer's. Null when the host cannot tell.
     /// </summary>
@@ -331,6 +338,9 @@ public sealed record CodeHostPullRequest(
 {
     public int? ChangedFileCount { get; init; }
     public string? AuthorAssociation { get; init; }
+
+    /// <summary>GitHub #239: the commit the merge made on the base branch (merged PRs only): what environments are reached by.</summary>
+    public string? MergeCommitSha { get; init; }
 }
 
 public enum CodeHostFileStatus
@@ -445,6 +455,62 @@ public sealed record CodeHostThreadReply(string CommentId, string? Url);
 
 /// <summary>GitHub #232: a tag and the commit it names.</summary>
 public sealed record CodeHostTag(string Name, string Sha);
+
+/// <summary>
+/// GitHub #239: one deployment and its latest status: <c>queued</c>, <c>in_progress</c>, <c>pending</c>, <c>success</c>,
+/// <c>failure</c>, <c>error</c> or <c>inactive</c> (null when it has no status yet).
+/// </summary>
+public sealed record CodeHostDeployment(
+    string Id,
+    string Sha,
+    string? Ref,
+    string Environment,
+    string? Creator,
+    DateTime CreatedAt,
+    string? State,
+    DateTime? StateAt,
+    string? EnvironmentUrl,
+    string? LogUrl,
+    string? Description);
+
+/// <summary>GitHub #239: reading GitHub deployment JSON (the REST list and the <c>deployment</c> / <c>deployment_status</c> webhooks).</summary>
+public static class CodeHostDeployments
+{
+    /// <summary>A deployment object, no status yet; null without an id, sha or environment.</summary>
+    public static CodeHostDeployment? Parse(System.Text.Json.JsonElement d)
+    {
+        if (d.ValueKind != System.Text.Json.JsonValueKind.Object)
+            return null;
+        var id = d.TryGetProperty("id", out var idValue)
+            ? idValue.ValueKind == System.Text.Json.JsonValueKind.Number ? idValue.GetRawText() : Text(d, "id")
+            : null;
+        var sha = Text(d, "sha");
+        var environment = Text(d, "environment");
+        if (id is not { Length: > 0 } || sha is not { Length: > 0 } || environment is not { Length: > 0 })
+            return null;
+        return new CodeHostDeployment(id, sha, Text(d, "ref"), environment,
+            d.TryGetProperty("creator", out var creator) && creator.ValueKind == System.Text.Json.JsonValueKind.Object ? Text(creator, "login") : null,
+            Time(d, "created_at") ?? DateTime.MinValue, null, null, null, null, Text(d, "description"));
+    }
+
+    /// <summary>The deployment with a status object's state, time and URLs.</summary>
+    public static CodeHostDeployment WithStatus(CodeHostDeployment deployment, System.Text.Json.JsonElement status) => deployment with
+    {
+        State = Text(status, "state"),
+        StateAt = Time(status, "created_at") ?? Time(status, "updated_at"),
+        EnvironmentUrl = Text(status, "environment_url"),
+        LogUrl = Text(status, "log_url") ?? Text(status, "target_url"),
+    };
+
+    private static string? Text(System.Text.Json.JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+
+    private static DateTime? Time(System.Text.Json.JsonElement e, string name) =>
+        Text(e, name) is { } text && DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at)
+            ? at
+            : null;
+}
 
 /// <summary>GitHub #232: a published release: its tag, title and notes (markdown, as written).</summary>
 public sealed record CodeHostRelease(string TagName, string? Name, string? Body, DateTime? PublishedAt);

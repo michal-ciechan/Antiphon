@@ -4,7 +4,7 @@ import { apiGet, apiPost, apiPut } from './client'
 
 /** GitHub #235: the team home's API (docs/features/017-team-home/design.md). */
 
-export type NeedsMeKind = 'Architecture' | 'UI' | 'Code' | 'Decision' | 'Question' | 'Promote' | 'Rollback'
+export type NeedsMeKind = 'Architecture' | 'UI' | 'Code' | 'Decision' | 'Question' | 'Promote' | 'Rollback' | 'Shipped' | 'Failure'
 export type NeedsMeLens = 'me' | 'team' | 'everyone'
 export type NeedsMeAudience = 'me' | 'team' | 'unowned' | 'everyone'
 

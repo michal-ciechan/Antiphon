@@ -77,6 +77,8 @@ export const handlers: HttpHandler[] = [
     const url = new URL(request.url)
     return HttpResponse.json({ repo: url.searchParams.get('repo') ?? '', prNumber: Number(url.searchParams.get('pr') ?? 0), run: null, shots: [], comments: [], canSendToAgent: false, cannotSendReason: 'No review run for this pull request yet: sending to the agent needs one.' })
   }),
+  // GitHub #239: no environments unless a test says otherwise.
+  http.get('/api/environments', () => HttpResponse.json({ repo: null, repos: [], environments: [] })),
   http.get('/api/review-triggers/decisions', () => HttpResponse.json([])),
   // The board search box also asks the server (debounced); no hits unless a test says otherwise.
   http.get('/api/cards/search', () =>

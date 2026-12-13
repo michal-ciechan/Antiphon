@@ -227,6 +227,7 @@ public sealed class NightlyRunParityTests
         var host = NightlyHost.Production(output, new StringWriter());
         var bindings = NightlyRunBindings.Production(host, NightlyRunWorld.StagedCli);
         bindings.RcEvidence = new RcRunEvidenceRecorder("off", false, false, null);
+        bindings.PostTestRun = null;
         var result = NightlyRun.Run(options, host, bindings);
         return (result, output.ToString().Replace("\r\n", "\n").TrimEnd('\n').Split('\n')[^1]);
     }

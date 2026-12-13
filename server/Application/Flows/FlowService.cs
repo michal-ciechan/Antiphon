@@ -32,7 +32,8 @@ public sealed partial class FlowService(
     IOptionsMonitor<TeamHomeSettings> settings,
     TimeProvider time,
     ILogger<FlowService> logger,
-    IScreensStore screensStore)
+    IScreensStore screensStore,
+    IAfterMergeStore afterMergeStore)
 {
     public const int MaxPlanContentChars = 100_000;
     public const int SweepDays = 14;
@@ -275,7 +276,9 @@ public sealed partial class FlowService(
         var strip = FlowStripBuilder.Build(flow, row.Source, row.Reason, row.Unsure, Facts(row), state, Problems(row));
         var json = JsonSerializer.Serialize(strip, Json);
         var current = strip.Stages.FirstOrDefault(s => s.Id == strip.Current);
-        var active = !(state.Merged || state.Closed);
+        // GitHub #239: a merged change stays in flight while an environment stage is deploying, waiting on a promotion or failed.
+        var active = !(state.Merged || state.Closed)
+            || (state.Merged && !state.Closed && current is not null && flow.Stage(current.Id) is { } stage && EnvironmentSpecs.IsEnvironment(stage));
         if (row.PrNumber is null && row.CardId is Guid cardId)
             active &= state.CardStatus is not (CardStatus.Done or CardStatus.Canceled) && !await CardHasPrFlowAsync(cardId, ct)
                 && (await store.CardAsync(cardId, ct))?.ArchivedAt is null;
@@ -328,9 +331,14 @@ public sealed partial class FlowService(
         var closed = !merged && (row.PrState == PrClosed || run?.Status == ReviewRunStatus.Closed);
         var reviews = await store.ArchitectureAsync(row.Repo, row.PrNumber, row.CardId, ct);
         var screens = row.PrNumber is int pr && row.Repo.Length > 0 ? await screensStore.LatestAsync(row.Repo, pr, ct) : null;
+        // GitHub #239: once merged, each environment stage is where the change's reach (and any waiting promotion) puts it.
+        var environments = merged && row.PrNumber is int mergedPr && row.Repo.Length > 0
+            ? await AfterMerge.AfterMergeFacts.ForChangeAsync(afterMergeStore, row.Repo, mergedPr, Now, ct)
+            : null;
         return new FlowChangeState(cardStatus, build, row.PrNumber is not null, merged, closed, run?.Status, run?.Stage, run?.OpenFindings ?? 0,
             run?.GateWaitingOn, reviews.Select(a => new FlowArchitectureFact(a.StageId, a.Reviewer, a.Decision, a.Actor, a.CreatedAt, a.PlanRevision, a.Summary)).ToList(),
-            screens is null ? null : new FlowScreensFact(screens.Status, screens.Stories, screens.Changed, screens.Flagged, screens.Reason));
+            screens is null ? null : new FlowScreensFact(screens.Status, screens.Stories, screens.Changed, screens.Flagged, screens.Reason),
+            environments);
     }
 
     /// <summary>

@@ -3,6 +3,7 @@ using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Security;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Api.Middleware;
@@ -37,7 +38,7 @@ public sealed class ReviewSignInGateMiddleware(RequestDelegate next, IOptionsMon
                     && context.GetEndpoint()?.Metadata.GetMetadata<RepositoryReviewEndpoint>() is null)
                     throw new MaskedNotFoundException("Resource", context.Request.Path);
             }
-            else if (!HasDelegationCredential(context))
+            else if (!HasDelegationCredential(context) && !HasReportCredential(context))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 await context.Response.WriteAsJsonAsync(new
@@ -62,6 +63,20 @@ public sealed class ReviewSignInGateMiddleware(RequestDelegate next, IOptionsMon
             && token.All(char.IsAsciiHexDigit);
     }
 
+    /// <summary>
+    /// GitHub #239: scripts (the nightly runner, the deploy commands) report test runs and deployments with the operator token, and
+    /// GitHub's deployment webhook signs its body (the handler checks the signature and answers 404 without a secret).
+    /// </summary>
+    private static bool HasReportCredential(HttpContext context)
+    {
+        var metadata = context.GetEndpoint()?.Metadata;
+        if (metadata?.GetMetadata<SignedWebhookEndpoint>() is not null)
+            return true;
+        return metadata?.GetMetadata<OperatorReportEndpoint>() is not null
+            && context.RequestServices.GetService<IOptions<PhoneHomeRunnerSettings>>() is { } runner
+            && OperatorCredential.HeaderMatches(context, runner.Value);
+    }
+
     public static bool NeedsSignIn(PathString path) =>
         (path.StartsWithSegments("/api") || path.StartsWithSegments("/hubs")) && !OpenPaths.Any(p => path.StartsWithSegments(p))
         && !path.Equals(ByoaIndex, StringComparison.OrdinalIgnoreCase);
@@ -72,3 +87,9 @@ internal sealed class RepositoryReviewEndpoint;
 
 /// <summary>The handler authorizes the token and returns only its own task assignment.</summary>
 internal sealed class CurrentTaskAssignmentEndpoint;
+
+/// <summary>GitHub #239: a report route a script may call with the operator token instead of a session.</summary>
+internal sealed class OperatorReportEndpoint;
+
+/// <summary>GitHub #239: a webhook route whose handler verifies the sender's signature itself.</summary>
+internal sealed class SignedWebhookEndpoint;

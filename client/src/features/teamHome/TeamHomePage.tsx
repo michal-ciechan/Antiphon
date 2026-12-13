@@ -8,6 +8,7 @@ import { useMe } from '../../api/teamHome'
 import { stateLabel } from '../board/boardVisuals'
 import { MobileHomePage } from '../home/MobileHomePage'
 import { formatRelativeAgo } from '../home/tasks/homeTasksModel'
+import { EnvironmentsPane } from '../afterMerge/EnvironmentsPane'
 import { TeamFlowPane } from '../flows/TeamFlowPane'
 import { useNow } from '../review/useNow'
 import { MyChangesPane } from './MyChangesPane'
@@ -34,6 +35,7 @@ export function TeamHomePage() {
             <NeedsMePane now={now} />
             <MyChangesPane now={now} />
             <TeamFlowPane />
+            <EnvironmentsPane />
           </Stack>
         }
       />
@@ -69,6 +71,7 @@ function TeamHomeDesktop({ now }: { now: number }) {
           <Stack gap="md">
             <NeedsMePane now={now} />
             <TeamFlowPane />
+            <EnvironmentsPane />
           </Stack>
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 5 }}>

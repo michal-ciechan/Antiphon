@@ -3246,9 +3246,9 @@
     },
     {
       "path": "server/Application/Exceptions/ValidationException.cs",
-      "classes": 126,
+      "classes": 127,
       "reason": "cap",
-      "owed": 101,
+      "owed": 102,
       "first": [
         "ModelAvailabilityManualTests",
         "ReviewWorkflowOverlayReMergeTests",
@@ -3257,9 +3257,10 @@
         "StartRefAvailabilityTests",
         "WorktreeDefaultContinuationTests",
         "WorktreeStartRefDispatchTests",
-        "AgentTaskCallerResolutionTests"
+        "AfterMergeUnitTests"
       ],
       "owedClasses": [
+        "AfterMergeUnitTests",
         "AgentBundleAttachmentTests",
         "AgentBundleAttachmentsUnitTests",
         "AgentControlServiceIntegrationTests",
@@ -3365,23 +3366,25 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 59,
+      "classes": 61,
       "reason": "cap",
-      "owed": 34,
+      "owed": 36,
       "first": [
+        "ReviewCodeOwnersResolveTests",
         "ReviewCodeOwnersTests",
         "ReviewLayerSelectionTests",
         "ReviewRegexCheckTests",
         "ReviewStateTemplateTests",
         "ReviewContextPlanTests",
         "ReviewEvalPinnedHeadTests",
-        "ReviewLayerReMergeTests",
-        "ReviewPackDiffTests"
+        "ReviewLayerReMergeTests"
       ],
       "owedClasses": [
+        "AfterMergeUnitTests",
         "CardGrillUpstreamWatchTests",
         "FlowApiTests",
         "ReviewCheckLayersTests",
+        "ReviewCodeOwnersResolveTests",
         "ReviewCodeOwnersTests",
         "ReviewContextPlanTests",
         "ReviewConversationRepliesTests",
@@ -6635,6 +6638,18 @@
       ]
     },
     {
+      "path": "server/Application/Services/ExternalTrackerSyncService.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "RcReleaseBaselineTests"
+      ],
+      "owedClasses": [
+        "RcReleaseBaselineTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/GitWorkspaceService.Discovery.cs",
       "classes": 40,
       "reason": "cap",
@@ -9397,9 +9412,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 104,
+      "classes": 105,
       "reason": "cap",
-      "owed": 79,
+      "owed": 80,
       "first": [
         "ReviewFixVerifierTests",
         "ReviewLayerSelectionTests",
@@ -9411,6 +9426,7 @@
         "ReviewIntakeResolverTests"
       ],
       "owedClasses": [
+        "AfterMergeApiTests",
         "AgentTaskAssignmentEndpointTests",
         "AgentTaskInputFallbackTests",
         "ApiReviewAgentRunnerTests",
@@ -10481,9 +10497,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 562,
+      "classes": 563,
       "reason": "cap",
-      "owed": 537,
+      "owed": 538,
       "first": [
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -10498,6 +10514,7 @@
         "AbandonedLandingReconcilerTests",
         "AdmissionClass53RetryTests",
         "AdvisoryChangePolicyTests",
+        "AfterMergeApiTests",
         "AgentAttachHerdrTests",
         "AgentControlServiceIntegrationTests",
         "AgentLaunchEnvTests",
@@ -11794,9 +11811,9 @@
     },
     {
       "path": "server/Domain/Entities/Project.cs",
-      "classes": 224,
+      "classes": 225,
       "reason": "cap",
-      "owed": 199,
+      "owed": 200,
       "first": [
         "AgentTaskLandAdoptionTests",
         "AgentTaskProjectScopeTests",
@@ -11808,6 +11825,7 @@
         "BoardProjectArchiveTests"
       ],
       "owedClasses": [
+        "AfterMergeApiTests",
         "AgentSessionCancelledTurnTests",
         "AgentSessionLaunchFailureTests",
         "AgentTaskAutoTitleTests",
@@ -12011,9 +12029,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "ReviewEvalBudgetTests",
         "ReviewFinalPromptCacheHitTests",
@@ -12025,6 +12043,7 @@
         "ReviewTranscriptTraceApiTests"
       ],
       "owedClasses": [
+        "AfterMergeApiTests",
         "AppDbContextModelTests",
         "AskSchemaTests",
         "BaselineEquivalenceTests",
@@ -12720,9 +12739,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 911,
+      "classes": 913,
       "reason": "cap",
-      "owed": 886,
+      "owed": 888,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12735,6 +12754,8 @@
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
+        "AfterMergeApiTests",
+        "AfterMergeSchemaTests",
         "AgentAttachHerdrTests",
         "AgentChannelServiceIntegrationTests",
         "AgentControlServiceIntegrationTests",
@@ -13661,9 +13682,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 910,
+      "classes": 912,
       "reason": "cap",
-      "owed": 885,
+      "owed": 887,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13676,6 +13697,8 @@
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
+        "AfterMergeApiTests",
+        "AfterMergeSchemaTests",
         "AgentAttachHerdrTests",
         "AgentChannelServiceIntegrationTests",
         "AgentControlServiceIntegrationTests",
@@ -15019,9 +15042,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 910,
+      "classes": 912,
       "reason": "cap",
-      "owed": 885,
+      "owed": 887,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15034,6 +15057,8 @@
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
+        "AfterMergeApiTests",
+        "AfterMergeSchemaTests",
         "AgentAttachHerdrTests",
         "AgentChannelServiceIntegrationTests",
         "AgentControlServiceIntegrationTests",
@@ -15967,9 +15992,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 911,
+      "classes": 913,
       "reason": "cap",
-      "owed": 886,
+      "owed": 888,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15982,6 +16007,8 @@
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
+        "AfterMergeApiTests",
+        "AfterMergeSchemaTests",
         "AgentAttachHerdrTests",
         "AgentChannelServiceIntegrationTests",
         "AgentControlServiceIntegrationTests",
@@ -16871,9 +16898,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 910,
+      "classes": 912,
       "reason": "cap",
-      "owed": 885,
+      "owed": 887,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16886,6 +16913,8 @@
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
+        "AfterMergeApiTests",
+        "AfterMergeSchemaTests",
         "AgentAttachHerdrTests",
         "AgentChannelServiceIntegrationTests",
         "AgentControlServiceIntegrationTests",
@@ -20494,9 +20523,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
-      "classes": 50,
+      "classes": 51,
       "reason": "cap",
-      "owed": 25,
+      "owed": 26,
       "first": [
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersResolveTests",
@@ -20508,6 +20537,7 @@
         "ReviewActivationEvalTests"
       ],
       "owedClasses": [
+        "AfterMergeApiTests",
         "C2272HistoricalLocalEvalTests",
         "ChangeApiTests",
         "ReviewActivationEvalTests",
@@ -20804,9 +20834,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 101,
+      "classes": 102,
       "reason": "cap",
-      "owed": 76,
+      "owed": 77,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -20818,6 +20848,7 @@
         "HangfireStartupSafetyTests"
       ],
       "owedClasses": [
+        "AfterMergeApiTests",
         "AgentReplyStyleEndpointTests",
         "AgentTaskAssignmentEndpointTests",
         "AgentTaskRoleBindingTests",
@@ -22874,9 +22905,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 801,
+      "classes": 802,
       "reason": "cap",
-      "owed": 776,
+      "owed": 777,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -22890,6 +22921,7 @@
       "owedClasses": [
         "AdmissionClass53RetryTests",
         "AdvisoryChangePolicyTests",
+        "AfterMergeSchemaTests",
         "AgentAttachHerdrTests",
         "AgentBundleAttachmentTests",
         "AgentChannelServiceIntegrationTests",
@@ -25373,6 +25405,7 @@
     {
       "path": "scripts/lib/Antiphon.Nightly/DelegateWatch.cs",
       "classes": [
+        "AfterMergeApiTests",
         "BootPromptDeliveryHistoryUnitTests",
         "C2272HistoricalLocalEvalTests",
         "HostCleanupAttentionUnitTests",
@@ -26201,6 +26234,33 @@
       ]
     },
     {
+      "path": "server/Application/AfterMerge/AfterMergeFacts.cs",
+      "classes": [
+        "AfterMergeUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/AfterMerge/AfterMergeRunners.cs",
+      "classes": [
+        "AfterMergeApiTests",
+        "AfterMergeUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/AfterMerge/AfterMergeService.Gates.cs",
+      "classes": [
+        "AfterMergeApiTests",
+        "AfterMergeUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/AfterMerge/AfterMergeService.cs",
+      "classes": [
+        "AfterMergeApiTests",
+        "AfterMergeUnitTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/AgentKindIntegrations.cs",
       "classes": [
         "AgentProtocolAdapterFactoryTests",
@@ -26976,6 +27036,12 @@
       ]
     },
     {
+      "path": "server/Application/Dtos/AfterMergeDtos.cs",
+      "classes": [
+        "AfterMergeApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Dtos/AgentDtos.cs",
       "classes": [
         "AgentAttachHerdrTests",
@@ -27338,6 +27404,7 @@
     {
       "path": "server/Application/Dtos/ChangeDtos.cs",
       "classes": [
+        "AfterMergeApiTests",
         "ChangeApiTests",
         "ChangeUnitTests",
         "FlowApiTests"
@@ -27440,6 +27507,8 @@
     {
       "path": "server/Application/Dtos/FlowDtos.cs",
       "classes": [
+        "AfterMergeApiTests",
+        "AfterMergeUnitTests",
         "FlowApiTests",
         "FlowUnitTests",
         "ScreensApiTests",
@@ -27575,6 +27644,7 @@
     {
       "path": "server/Application/Dtos/NeedsMeDtos.cs",
       "classes": [
+        "AfterMergeApiTests",
         "ChangeApiTests",
         "FlowApiTests",
         "ScreensApiTests",
@@ -28452,6 +28522,12 @@
       ]
     },
     {
+      "path": "server/Application/Flows/EnvironmentSpec.cs",
+      "classes": [
+        "AfterMergeUnitTests"
+      ]
+    },
+    {
       "path": "server/Application/Flows/FlowCatalog.cs",
       "classes": [
         "FlowUnitTests"
@@ -28460,6 +28536,7 @@
     {
       "path": "server/Application/Flows/FlowClassifier.cs",
       "classes": [
+        "AfterMergeUnitTests",
         "FlowApiTests",
         "FlowUnitTests",
         "ScreensUnitTests"
@@ -28468,6 +28545,7 @@
     {
       "path": "server/Application/Flows/FlowDefinition.cs",
       "classes": [
+        "AfterMergeUnitTests",
         "FlowApiTests",
         "FlowUnitTests"
       ]
@@ -28475,12 +28553,14 @@
     {
       "path": "server/Application/Flows/FlowParser.cs",
       "classes": [
+        "AfterMergeUnitTests",
         "FlowUnitTests"
       ]
     },
     {
       "path": "server/Application/Flows/FlowService.cs",
       "classes": [
+        "AfterMergeApiTests",
         "FlowApiTests",
         "FlowUnitTests",
         "ScreensApiTests"
@@ -28489,6 +28569,7 @@
     {
       "path": "server/Application/Flows/FlowStripBuilder.cs",
       "classes": [
+        "AfterMergeUnitTests",
         "FlowApiTests",
         "FlowUnitTests",
         "ScreensUnitTests"
@@ -28805,13 +28886,13 @@
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
       "classes": [
+        "AfterMergeApiTests",
         "ChangeUnitTests",
         "GitHubCodeHostTests",
         "GitHubThreadResolutionTests",
         "ReviewBaseMovedScopeTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCodeHostAuditTests",
-        "ReviewCodeOwnersResolveTests",
         "ReviewConversationReplySyncTests",
         "ReviewDeckKindsTests",
         "ReviewDependencyGraphTests",
@@ -31664,6 +31745,7 @@
     {
       "path": "server/Application/Review/ReviewSystemViewer.cs",
       "classes": [
+        "AfterMergeApiTests",
         "CardGrillApiTests",
         "ChangeApiTests",
         "FlowApiTests",
@@ -35297,6 +35379,7 @@
     {
       "path": "server/Application/Services/ExternalTrackerSyncService.cs",
       "classes": [
+        "AfterMergeApiTests",
         "AgentAttachHerdrTests",
         "AgentChannelServiceIntegrationTests",
         "AgentStartRecoveryTests",
@@ -35317,7 +35400,6 @@
         "OrchestratorServiceIntegrationTests",
         "OrchestratorStateProjectionTests",
         "OrchestratorTrackerCadenceTests",
-        "RcReleaseBaselineTests",
         "RemoteExecutableLaunchTests",
         "ScheduleCardActionTests",
         "SessionHealthTests",
@@ -39719,6 +39801,7 @@
     {
       "path": "server/Application/Settings/TeamHomeSettings.cs",
       "classes": [
+        "AfterMergeApiTests",
         "FlowApiTests",
         "ScreensApiTests",
         "TeamHomeUnitTests"
@@ -40067,6 +40150,13 @@
       "path": "server/Domain/Agents/RunnerBindingInvalidation.cs",
       "classes": [
         "RoutingBindingCacheTests"
+      ]
+    },
+    {
+      "path": "server/Domain/Entities/AfterMerge.cs",
+      "classes": [
+        "AfterMergeSchemaTests",
+        "AfterMergeUnitTests"
       ]
     },
     {
@@ -41008,6 +41098,8 @@
     {
       "path": "server/Domain/Entities/ChangeFlow.cs",
       "classes": [
+        "AfterMergeApiTests",
+        "AfterMergeSchemaTests",
         "FlowApiTests",
         "FlowSchemaTests",
         "FlowUnitTests",
@@ -41017,6 +41109,7 @@
     {
       "path": "server/Domain/Entities/ChangeLink.cs",
       "classes": [
+        "AfterMergeApiTests",
         "ChangeApiTests",
         "ChangeSchemaTests",
         "FlowApiTests",
@@ -42863,6 +42956,12 @@
         "LandingStoreTests",
         "LandingTransactionTests",
         "WorktreeResidueSweepTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/AfterMergeStore.cs",
+      "classes": [
+        "AfterMergeSchemaTests"
       ]
     },
     {
@@ -46620,6 +46719,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Orchestration/AfterMergeHostedService.cs",
+      "classes": [
+        "AfterMergeApiTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Orchestration/AgedQueueRowExpiryRunner.cs",
       "classes": [
         "C0747LandReceiptReplayTests",
@@ -46714,6 +46819,7 @@
     {
       "path": "server/Infrastructure/Orchestration/ChangeAutoFixHostedService.cs",
       "classes": [
+        "AfterMergeApiTests",
         "ChangeApiTests",
         "FlowApiTests",
         "ScreensApiTests"
@@ -46737,6 +46843,7 @@
     {
       "path": "server/Infrastructure/Orchestration/FlowHostedService.cs",
       "classes": [
+        "AfterMergeApiTests",
         "FlowApiTests",
         "ScreensApiTests"
       ]
@@ -46771,6 +46878,7 @@
     {
       "path": "server/Infrastructure/Orchestration/ScreensHostedService.cs",
       "classes": [
+        "AfterMergeApiTests",
         "ScreensApiTests"
       ]
     },
@@ -54033,6 +54141,7 @@
     {
       "path": "tests/Antiphon.Tests.Invariants/AgentContextContractTests.cs",
       "classes": [
+        "AfterMergeApiTests",
         "BootPromptDeliveryHistoryUnitTests",
         "C2272HistoricalLocalEvalTests",
         "HostCleanupAttentionUnitTests",
@@ -57292,6 +57401,7 @@
     {
       "path": "tests/Antiphon.Tests/Review/C2272HistoricalLocalEvalTests.cs",
       "classes": [
+        "AfterMergeApiTests",
         "BootPromptDeliveryHistoryUnitTests",
         "HostCleanupAttentionUnitTests",
         "RcReleaseBaselineTests"
@@ -58583,6 +58693,7 @@
     {
       "path": "tests/Antiphon.Tests/TeamHome/FlowUnitTests.cs",
       "classes": [
+        "AfterMergeUnitTests",
         "FlowApiTests",
         "ScreensApiTests",
         "ScreensUnitTests"

@@ -21,7 +21,8 @@ public sealed record FlowChangeState(
     int OpenFindings,
     string? GateWaitingOn,
     IReadOnlyList<FlowArchitectureFact> Architecture,
-    FlowScreensFact? Screens = null)
+    FlowScreensFact? Screens = null,
+    IReadOnlyList<FlowEnvironmentFact>? Environments = null)
 {
     public static readonly FlowChangeState Nothing = new(null, null, false, false, false, null, null, 0, null, []);
 }
@@ -58,9 +59,15 @@ public static class ArchitectureDecisions
 }
 
 /// <summary>
+/// GitHub #239: where a merged change is in one environment stage: done (deployed, or the lane passed), current (deploying), waiting
+/// (a promotion waits on its approvers), failed (the deploy or a check failed, health regressed, or it was rolled back).
+/// </summary>
+public sealed record FlowEnvironmentFact(string StageId, string State, string? Detail, string? WaitingOn = null);
+
+/// <summary>
 /// GitHub #237: a change's strip. Each stage is done, current, waiting on a person, failed, skipped (its <c>when</c> did not match) or not
 /// reached. Stages are read by review kind (architecture, UI, code) or by their usual ids (<c>shape</c>, <c>build</c>, <c>merge</c>); any
-/// other stage counts as passed once a later stage has started. Environment stages wait for phase 5.
+/// other stage counts as passed once a later stage has started. GitHub #239: environment stages come from the change's reaches.
 /// </summary>
 public static class FlowStripBuilder
 {
@@ -91,16 +98,15 @@ public static class FlowStripBuilder
             stages.Add(known);
         }
 
-        // A stage Antiphon cannot see yet counts as passed once a later one has started; environments wait for phase 5.
+        // A stage Antiphon cannot see yet counts as passed once a later one has started.
         foreach (var index in generic)
         {
             var stage = flow.Stages[index];
             var later = stages.Skip(index + 1).OfType<FlowStageDto>()
                 .Any(s => s.State is FlowStageStates.Done or FlowStageStates.Current or FlowStageStates.Waiting or FlowStageStates.Failed);
-            var environment = stage.Extras?.ContainsKey("environment") == true;
             stages[index] = later
                 ? Stage(stage, FlowStageStates.Done, "passed (a later stage has started)")
-                : Stage(stage, FlowStageStates.NotReached, environment ? "environments are tracked from phase 5" : null);
+                : Stage(stage, FlowStageStates.NotReached, null);
         }
 
         var list = stages.OfType<FlowStageDto>().ToList();
@@ -127,6 +133,14 @@ public static class FlowStripBuilder
 
     private static FlowStageDto? Known(FlowStage stage, FlowFacts facts, FlowChangeState state)
     {
+        if (EnvironmentSpecs.IsEnvironment(stage))
+        {
+            // GitHub #239: an environment stage is what the change's reach says, never "passed" by a later stage.
+            if (state.Environments?.FirstOrDefault(e => e.StageId == stage.Id) is { } fact)
+                return Stage(stage, fact.State, fact.Detail, fact.WaitingOn);
+            return Stage(stage, FlowStageStates.NotReached, state.Merged ? "not here yet" : "after merge");
+        }
+
         switch (stage.Review)
         {
             case FlowReviewKinds.Architecture:

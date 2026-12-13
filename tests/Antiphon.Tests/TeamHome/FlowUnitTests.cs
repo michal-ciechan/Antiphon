@@ -142,7 +142,7 @@ public sealed class FlowUnitTests
         Of(strip, "ui").State.ShouldBe(FlowStageStates.Skipped);
         (Of(strip, "shape").State, Of(strip, "build").State, Of(strip, "code").State).ShouldBe(
             (FlowStageStates.Done, FlowStageStates.Done, FlowStageStates.Current));
-        Of(strip, "staging").ShouldSatisfyAllConditions(s => s.State.ShouldBe(FlowStageStates.NotReached), s => s.Detail!.ShouldContain("phase 5"));
+        Of(strip, "staging").ShouldSatisfyAllConditions(s => s.State.ShouldBe(FlowStageStates.NotReached), s => s.Detail.ShouldBe("after merge"));
         (strip.Current, strip.WaitingOnPerson, strip.Unsure).ShouldBe(("code", false, true));
     }
 

@@ -13,6 +13,12 @@ public enum NeedsMeKind
     Question,
     Promote,
     Rollback,
+
+    /// <summary>GitHub #239 (D13): my change reached production (a notice: "Got it" clears it).</summary>
+    Shipped,
+
+    /// <summary>GitHub #239 (D13): a dev/beta check (or deploy) failed on my merged change: send an agent to fix it.</summary>
+    Failure,
 }
 
 /// <summary>

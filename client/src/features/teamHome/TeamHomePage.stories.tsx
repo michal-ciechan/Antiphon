@@ -105,7 +105,7 @@ const STRIP: FlowStripDto = {
     { id: 'build', label: 'Build', review: null, state: 'done', advisory: false, detail: null, waitingOn: null },
     { id: 'code', label: 'Code review', review: 'code', state: 'failed', advisory: false, detail: '3 open finding(s)', waitingOn: null },
     { id: 'merge', label: 'Merge', review: null, state: 'not-reached', advisory: false, detail: null, waitingOn: null },
-    { id: 'staging', label: 'Staging', review: null, state: 'not-reached', advisory: false, detail: 'environments are tracked from phase 5', waitingOn: null },
+    { id: 'staging', label: 'Staging', review: null, state: 'not-reached', advisory: false, detail: 'after merge', waitingOn: null },
   ],
   current: 'architecture', waitingOnPerson: true, problems: [],
 }

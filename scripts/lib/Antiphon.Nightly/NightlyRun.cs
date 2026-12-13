@@ -141,6 +141,12 @@ namespace Antiphon.Nightly
         public RcRunEvidenceRecorder RcEvidence { get; set; }
 
         /// <summary>
+        /// GitHub #239: posts the finished run as a test run on its SHA (the after-merge model; the body -> one log line); null: nothing
+        /// is posted. Never called with --no-report.
+        /// </summary>
+        public Func<JsonObject, string> PostTestRun { get; set; }
+
+        /// <summary>
         /// W2-nightly S20, the nightly-run command's bindings: the checkout this code was built from as the product root
         /// (NightlyTests.ProductRoot), the given CLI dll for the tests hop, the report in-process on its production seams
         /// over the host, the selection attempt in this process (NightlyRun.SelectionAttempt), and the shadow evidence
@@ -157,6 +163,8 @@ namespace Antiphon.Nightly
                 Report = options => NightlyReport.Run(options, NightlyReportSeams.Production(host, host.Variables)).ExitCode,
                 SelectionAttempts = NightlyRun.SelectionAttempt,
                 RcEvidence = new RcRunEvidenceRecorder(host.Variables("ANTIPHON_RC_RUN_EVIDENCE"), false, false, line => NightlyTests.RunLine(host, line)),
+                PostTestRun = body => AfterMergeReport.Post(NightlyReport.HttpTransport(timeout: TimeSpan.FromSeconds(15)), new System.IO.Abstractions.FileSystem(),
+                    host.Variables, AfterMergeReport.TestRunsRoute, body),
             };
         }
     }
@@ -648,6 +656,17 @@ namespace Antiphon.Nightly
                         Directory.CreateDirectory(store.Root);
                         WriteState(host, store.GreenPath, state, true);
                         result.GreenPath = store.GreenPath;
+                    }
+
+                    // GitHub #239: the run's result as a test run on the SHA it qualified (the rc lane for a candidate, else nightly).
+                    if (!options.NoReport && bindings.PostTestRun != null && !string.IsNullOrWhiteSpace(sha))
+                    {
+                        var testRunName = string.IsNullOrWhiteSpace(candidateId) ? "nightly" : "rc";
+                        var testRunPassed = exitCode == 0 && coverageComplete && testsPassed;
+                        var testRunSummary = "exit " + exitCode.ToString(CultureInfo.InvariantCulture) + ", tests " + (testsPassed ? "passed" : "failed")
+                            + ", coverage " + (coverageComplete ? "complete" : "incomplete") + (creditKind.Length > 0 ? ", credit " + creditKind : "");
+                        RunLine(host, bindings.PostTestRun(AfterMergeReport.TestRun(AfterMergeReport.Repo(host.Variables), testRunName, sha, testRunPassed,
+                            string.IsNullOrWhiteSpace(candidateId) ? null : candidateId, result.RunId, testRunSummary)));
                     }
                 }
             }

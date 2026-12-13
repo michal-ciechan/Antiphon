@@ -22,6 +22,8 @@
 //   scripts/antiphon deploy-server2). The behaviour is Antiphon.Nightly's Server2RollingDeploy on the production host, the real file
 //   system and Server2RollingOs (ssh and git as children, found on PATH; since unit 66 the host cases are the verify-docker-stack command in this process), or the
 //   script's C727_TEST_* fixture seams (Server2RollingStubOs) when a harness sets them.
+// GitHub #239: deploy-local and an executed deploy-server2-server report the deployment to Antiphon's after-merge model
+// (AfterMergeReport, best effort, on stderr so the verdict stays the last stdout line); a refusal reports nothing.
 // The checkout is the one this executable was built in, else the current directory. ASCII only.
 using System;
 using System.IO.Abstractions;
@@ -62,11 +64,23 @@ namespace Antiphon.Scripts
             var host = NightlyHost.Production(Console.Out, Console.Error);
             var files = new FileSystem();
             var platform = new AppHostOs(host, files, options.RepoRoot, OperatorCommands.OperatorTokenFile());
-            return DeployLocal.Run(options, host, files, new DeployLocalSteps
+            var exit = DeployLocal.Run(options, host, files, new DeployLocalSteps
             {
                 RestartAppHost = (restart, stepHost) => AppHostCommands.RestartOn(restart, stepHost, platform),
                 VerifyDevStack = (verify, stepHost) => AppHostCommands.VerifyOn(verify, stepHost, platform),
             });
+            if (exit is 0 or 1)
+                ReportDeployment(host, "local", options.RepoRoot, null, exit == 0, null, exit == 0 ? "deploy-local: DEPLOY VERDICT ok" : "deploy-local: a step failed");
+            return exit;
+        }
+
+        /// <summary>GitHub #239: one deployment report to the after-merge model (never fails the deploy).</summary>
+        internal static void ReportDeployment(NightlyHost host, string environment, string checkout, string sha, bool succeeded, string release, string note)
+        {
+            var commit = string.IsNullOrWhiteSpace(sha) ? AfterMergeReport.HeadSha(checkout) : sha;
+            var body = AfterMergeReport.Deployment(AfterMergeReport.Repo(host.Variables), environment, commit, succeeded, release, null, Environment.UserName, note);
+            Console.Error.WriteLine(AfterMergeReport.Post(NightlyReport.HttpTransport(timeout: TimeSpan.FromSeconds(15)), new FileSystem(), host.Variables,
+                AfterMergeReport.DeploymentsRoute, body));
         }
 
         // Exit 0 REMOTE DEPLOY VERDICT: ok (the preflight, and the deploy when asked and approved), 1 failed or refused; usage 2.
@@ -95,11 +109,14 @@ namespace Antiphon.Scripts
         {
             var options = Server2ServerDeployOptions.Parse(args.Skip(1).ToArray(), Checkout);
             var host = NightlyHost.Production(Console.Out, Console.Error);
-            return Server2ServerDeploy.Run(options, host, new FileSystem(), new Server2ServerDeploySeams
+            var exit = Server2ServerDeploy.Run(options, host, new FileSystem(), new Server2ServerDeploySeams
             {
                 Resolve = new OperatorToolOs(host.Variables).Find,
                 GateHttp = LinuxServerRestart.Http(),
             });
+            if (options.Execute && !options.WhatIf && exit is 0 or 1)
+                ReportDeployment(host, "server2", Checkout, null, exit == 0, null, exit == 0 ? "deploy-server2-server: ok" : "deploy-server2-server: failed");
+            return exit;
         }
 
         // Exit 0 the plan (the default, --what-if) or ok (--execute on the server2 host daemon, accepted), 2 refused (one SERVER2-STAGING

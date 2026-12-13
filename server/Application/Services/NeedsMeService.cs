@@ -26,7 +26,8 @@ public sealed class NeedsMeService(
     ReviewViewer viewer,
     TimeProvider time,
     Flows.FlowService flows,
-    Screens.ScreensService screens)
+    Screens.ScreensService screens,
+    AfterMerge.AfterMergeService afterMerge)
 {
     public const string LensMe = "me";
     public const string LensTeam = "team";
@@ -135,6 +136,10 @@ public sealed class NeedsMeService(
 
         // 7. GitHub #238: changed screens (advisory UI items), for whoever opted in and the UI stage's approvers.
         items.AddRange(await screens.NeedsMeAsync(viewer, ct));
+
+        // 8. GitHub #239 (D13): promotions for their approvers, proposed rollbacks for the shipped changes' authors and approvers, "my
+        // change reached production" and "a check failed on my merged change".
+        items.AddRange(await afterMerge.NeedsMeAsync(viewer, isOperator, ct));
 
         var fleet = isOperator ? feed.Items.Where(i => !PersonalKinds.Contains(i.Kind)).ToList() : [];
         return (items.OrderBy(i => SlaRank(i.SlaState)).ThenBy(i => i.Since).ToList(), fleet);

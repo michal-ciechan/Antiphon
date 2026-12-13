@@ -135,7 +135,7 @@ public sealed class ScriptedCodeHost : ICodeHost
         {
             return new CodeHostPullRequest(pr.Number, pr.Title, pr.Description, pr.Author, null,
                 "main", pr.BaseSha, $"fix/pr-{pr.Number}", pr.HeadSha, $"https://github.example/acme/widgets/pull/{pr.Number}", pr.State, false,
-                RepositoryIdentity?.Invoke(target), pr.Labels.ToList()) { AuthorAssociation = pr.AuthorAssociation };
+                RepositoryIdentity?.Invoke(target), pr.Labels.ToList()) { AuthorAssociation = pr.AuthorAssociation, MergeCommitSha = pr.MergeCommitSha };
         }
     }
 
@@ -252,6 +252,8 @@ public sealed class ScriptedCodeHost : ICodeHost
             SourceReads.Enqueue(("compare", target.Repo, fromRef, toRef));
             if (RefComparisons.TryGetValue((target.Repo, fromRef, toRef), out var scripted))
                 return Task.FromResult(scripted);
+            if (CompareRefs?.Invoke(target.Repo, fromRef, toRef) is { } computed)
+                return Task.FromResult(computed);
             return SourceComparisons.TryGetValue((target.Repo, fromRef, toRef), out var comparison)
                 ? Task.FromResult(comparison)
                 : throw new CodeHostException(CodeHostFailureKind.NotFound, "Not Found");
@@ -292,6 +294,20 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public Task<IReadOnlyList<CodeHostTag>?> ListTagsAsync(CodeHostTarget target, CancellationToken ct) =>
         Task.FromResult(Tags.TryGetValue(target.Repo, out var tags) ? tags : null);
+
+    /// <summary>GitHub #239: a comparison of two refs (no PR) worked out by the test, after <see cref="RefComparisons"/>.</summary>
+    public Func<string, string, string, CodeHostComparison?>? CompareRefs { get; set; }
+
+    /// <summary>GitHub #239: the GitHub deployments per repo and environment name, as <c>ListDeploymentsAsync</c> answers them.</summary>
+    public ConcurrentDictionary<(string Repo, string Environment), List<CodeHostDeployment>> Deployments { get; } = new();
+
+    public Task<IReadOnlyList<CodeHostDeployment>?> ListDeploymentsAsync(CodeHostTarget target, string environment, int max, CancellationToken ct)
+    {
+        if (!Deployments.TryGetValue((target.Repo, environment), out var list))
+            return Task.FromResult<IReadOnlyList<CodeHostDeployment>?>([]);
+        lock (list)
+            return Task.FromResult<IReadOnlyList<CodeHostDeployment>?>(list.OrderByDescending(d => d.CreatedAt).Take(max).ToList());
+    }
 
     public Task<IReadOnlyList<CodeHostRelease>?> ListReleasesAsync(CodeHostTarget target, CancellationToken ct) =>
         Task.FromResult(Releases.TryGetValue(target.Repo, out var releases) ? releases : null);
@@ -559,6 +575,9 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public string HeadSha { get; set; } = headSha;
     public string UpdatedHead { get; set; } = new('e', 40);
     public CodeHostPullRequestState State { get; set; } = CodeHostPullRequestState.Open;
+
+    /// <summary>GitHub #239: the merge commit a merged PR reports.</summary>
+    public string? MergeCommitSha { get; set; }
     public IReadOnlyList<CodeHostChangedFile> Files { get; set; } = files;
     /// <summary>The PR's whole diff (base to head); a test sets it when a push changes it.</summary>
     public string Diff { get; set; } = diff;

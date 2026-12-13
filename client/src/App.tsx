@@ -62,6 +62,9 @@ const ChannelsPage = lazy(() =>
 const ChangeViewerPage = lazy(() =>
   import('./features/flows/ChangeViewerPage').then((m) => ({ default: m.ChangeViewerPage })),
 )
+const ReleasePage = lazy(() =>
+  import('./features/afterMerge/ReleasePage').then((m) => ({ default: m.ReleasePage })),
+)
 const PlanReaderPage = lazy(() =>
   import('./features/plans/PlanReaderPage').then((m) => ({ default: m.PlanReaderPage })),
 )
@@ -287,6 +290,17 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Change error">
                       <SuspenseBoundary variant="page">
                         <ChangeViewerPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                {/* GitHub #239: a release (a deployment) with its changes, checks, health and deck. */}
+                <Route
+                  path="releases/:id"
+                  element={
+                    <ErrorBoundary fallbackTitle="Release error">
+                      <SuspenseBoundary variant="page">
+                        <ReleasePage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }

@@ -154,5 +154,137 @@ internal static class ChangeModel
             e.Property(c => c.SentTo).HasMaxLength(16);
             e.HasIndex(c => new { c.Repo, c.PrNumber, c.CreatedAt });
         });
+
+        // GitHub #239: environments, deployments, promotions, test runs, health watches, shipped changes and how far each got.
+        model.Entity<DeployEnvironment>(e =>
+        {
+            e.ToTable("Environments");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Host).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.Repo).IsRequired().HasMaxLength(300);
+            e.Property(x => x.Key).IsRequired().HasMaxLength(100);
+            e.Property(x => x.Label).IsRequired().HasMaxLength(200);
+            e.Property(x => x.Kind).IsRequired().HasMaxLength(16);
+            e.Property(x => x.Deployer).HasMaxLength(16);
+            e.Property(x => x.Source).HasMaxLength(16);
+            e.Property(x => x.GitHubEnvironment).HasMaxLength(200);
+            e.Property(x => x.Url).HasMaxLength(1000);
+            e.Property(x => x.Command).HasMaxLength(2000);
+            e.Property(x => x.RollbackCommand).HasMaxLength(2000);
+            e.Property(x => x.Profile).HasMaxLength(100);
+            e.Property(x => x.ChecksJson).IsRequired().HasMaxLength(4000);
+            e.Property(x => x.HealthJson).HasMaxLength(4000);
+            e.Property(x => x.PromoteJson).HasMaxLength(4000);
+            e.Property(x => x.Rollback).HasMaxLength(16);
+            e.Property(x => x.FlowName).HasMaxLength(200);
+            e.HasIndex(x => new { x.Host, x.Repo, x.Key }).IsUnique();
+        });
+
+        model.Entity<Deployment>(e =>
+        {
+            e.ToTable("Deployments");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Host).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.Repo).IsRequired().HasMaxLength(300);
+            e.Property(x => x.Sha).IsRequired().HasMaxLength(64);
+            e.Property(x => x.Release).HasMaxLength(200);
+            e.Property(x => x.Status).IsRequired().HasMaxLength(16);
+            e.Property(x => x.Deployer).IsRequired().HasMaxLength(16);
+            e.Property(x => x.Source).IsRequired().HasMaxLength(16);
+            e.Property(x => x.ExternalId).HasMaxLength(200);
+            e.Property(x => x.StartedBy).HasMaxLength(200);
+            e.Property(x => x.Url).HasMaxLength(1000);
+            e.Property(x => x.LogUrl).HasMaxLength(1000);
+            e.Property(x => x.Note).HasMaxLength(2000);
+            e.Property(x => x.Log).HasMaxLength(8000);
+            e.HasIndex(x => new { x.EnvironmentId, x.CreatedAt });
+            e.HasIndex(x => new { x.EnvironmentId, x.ExternalId }).IsUnique().HasFilter("\"ExternalId\" IS NOT NULL");
+            e.HasIndex(x => new { x.Status, x.Deployer });
+        });
+
+        model.Entity<Promotion>(e =>
+        {
+            e.ToTable("Promotions");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Host).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.Repo).IsRequired().HasMaxLength(300);
+            e.Property(x => x.Sha).IsRequired().HasMaxLength(64);
+            e.Property(x => x.Release).HasMaxLength(200);
+            e.Property(x => x.State).IsRequired().HasMaxLength(16);
+            e.Property(x => x.ChecksJson).IsRequired().HasMaxLength(4000);
+            e.Property(x => x.DecidedBy).HasMaxLength(200);
+            e.Property(x => x.Note).HasMaxLength(2000);
+            e.HasIndex(x => new { x.EnvironmentId, x.Sha }).IsUnique();
+            e.HasIndex(x => x.State);
+        });
+
+        model.Entity<TestRun>(e =>
+        {
+            e.ToTable("TestRuns");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Host).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.Repo).IsRequired().HasMaxLength(300);
+            e.Property(x => x.Name).IsRequired().HasMaxLength(100);
+            e.Property(x => x.Sha).IsRequired().HasMaxLength(64);
+            e.Property(x => x.Release).HasMaxLength(200);
+            e.Property(x => x.Status).IsRequired().HasMaxLength(16);
+            e.Property(x => x.Url).HasMaxLength(1000);
+            e.Property(x => x.Source).IsRequired().HasMaxLength(40);
+            e.Property(x => x.ExternalId).HasMaxLength(200);
+            e.Property(x => x.Summary).HasMaxLength(4000);
+            e.HasIndex(x => new { x.Repo, x.Sha });
+            e.HasIndex(x => new { x.EnvironmentId, x.CreatedAt });
+            e.HasIndex(x => new { x.Repo, x.Source, x.ExternalId }).IsUnique().HasFilter("\"ExternalId\" IS NOT NULL");
+        });
+
+        model.Entity<HealthWatch>(e =>
+        {
+            e.ToTable("HealthWatches");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Host).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.Repo).IsRequired().HasMaxLength(300);
+            e.Property(x => x.Url).IsRequired().HasMaxLength(1000);
+            e.Property(x => x.ExpectText).HasMaxLength(500);
+            e.Property(x => x.State).IsRequired().HasMaxLength(16);
+            e.Property(x => x.LastError).HasMaxLength(1000);
+            e.Property(x => x.EvidenceJson).IsRequired().HasMaxLength(8000);
+            e.Property(x => x.RollbackState).HasMaxLength(16);
+            e.Property(x => x.RollbackBy).HasMaxLength(200);
+            e.HasIndex(x => x.DeploymentId).IsUnique();
+            e.HasIndex(x => new { x.State, x.Until });
+        });
+
+        model.Entity<ShippedChange>(e =>
+        {
+            e.ToTable("ShippedChanges");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Host).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.Repo).IsRequired().HasMaxLength(300);
+            e.Property(x => x.Title).IsRequired().HasMaxLength(500);
+            e.Property(x => x.Author).HasMaxLength(200);
+            e.Property(x => x.MergeSha).IsRequired().HasMaxLength(64);
+            e.HasIndex(x => new { x.Host, x.Repo, x.PrNumber }).IsUnique();
+            e.HasIndex(x => new { x.Repo, x.MergedAt });
+        });
+
+        model.Entity<ChangeReach>(e =>
+        {
+            e.ToTable("ChangeReaches");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Host).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.Repo).IsRequired().HasMaxLength(300);
+            e.Property(x => x.Sha).IsRequired().HasMaxLength(64);
+            e.Property(x => x.State).IsRequired().HasMaxLength(16);
+            e.Property(x => x.Detail).HasMaxLength(1000);
+            e.HasIndex(x => new { x.ShippedChangeId, x.EnvironmentId }).IsUnique();
+            e.HasIndex(x => new { x.Repo, x.PrNumber });
+        });
     }
 }

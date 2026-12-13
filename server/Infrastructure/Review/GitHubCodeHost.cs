@@ -336,6 +336,28 @@ public sealed class GitHubCodeHost(
         return tags;
     }
 
+    /// <summary>
+    /// GitHub #239: <c>GET deployments?environment=</c>, the newest <paramref name="max"/> (at most 20), each with its latest status
+    /// (<c>GET deployments/{id}/statuses?per_page=1</c>).
+    /// </summary>
+    public async Task<IReadOnlyList<CodeHostDeployment>?> ListDeploymentsAsync(CodeHostTarget target, string environment, int max, CancellationToken ct)
+    {
+        var count = Math.Clamp(max, 1, 20);
+        using var doc = ParseArray(await GetAsync(target,
+            $"{RepoPath(target)}/deployments?environment={Uri.EscapeDataString(environment)}&per_page={count}", JsonMediaType, ct), "deployment list");
+        var deployments = new List<CodeHostDeployment>();
+        foreach (var item in doc.RootElement.EnumerateArray().Take(count))
+        {
+            if (CodeHostDeployments.Parse(item) is not { } deployment)
+                continue;
+            using var statuses = ParseArray(await GetAsync(target,
+                $"{RepoPath(target)}/deployments/{Uri.EscapeDataString(deployment.Id)}/statuses?per_page=1", JsonMediaType, ct), "deployment statuses");
+            deployments.Add(statuses.RootElement.GetArrayLength() > 0 ? CodeHostDeployments.WithStatus(deployment, statuses.RootElement[0]) : deployment);
+        }
+
+        return deployments;
+    }
+
     /// <summary>GitHub #232: <c>GET releases</c>, the newest 30, drafts left out.</summary>
     public async Task<IReadOnlyList<CodeHostRelease>?> ListReleasesAsync(CodeHostTarget target, CancellationToken ct)
     {
@@ -1292,6 +1314,7 @@ public sealed class GitHubCodeHost(
             UpdatedAt: Time(root, "updated_at"), ClosedAt: Time(root, "closed_at") ?? Time(root, "merged_at"))
         {
             AuthorAssociation = Text(root, "author_association"),
+            MergeCommitSha = state == CodeHostPullRequestState.Merged ? Text(root, "merge_commit_sha") : null,
             ChangedFileCount = root.TryGetProperty("changed_files", out var changedFiles) &&
                 changedFiles.ValueKind == JsonValueKind.Number && changedFiles.TryGetInt32(out var count) ? count : null,
         };

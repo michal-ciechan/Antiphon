@@ -608,3 +608,116 @@ The model does not see the pixels. The layout check measures overlaps and clippi
 - The note is written from measurements, not by a model looking at the screenshots.
 - Runs build in a project's local checkout on the Antiphon host; a remote runner is not supported yet.
 - Region comments are not re-anchored when a later run moves the story.
+
+## Phase 5 as built (#239)
+
+**Environments come from the flows.** An environment is a flow stage with an `environment` key. A name alone
+(`environment: staging`) is a CI deploy target whose GitHub environment is that name. A mapping says more:
+
+```yaml
+- id: dev
+  environment:
+    github-environment: Development    # the GitHub Deployments environment (default: the stage id)
+    checks: [smoke]                    # checks posted for this environment after a deploy
+- id: beta
+  environment:
+    kind: lane                         # deploy (default) or lane: a test profile run on a pinned SHA
+    profile: e2e                       # the test run name that counts (default: the stage id)
+- id: production
+  environment:
+    deployer: antiphon                 # ci (default: CI deploys, Antiphon records) or antiphon (Antiphon runs the command)
+    command: pwsh -File deploy.ps1     # run in the project's checkout; ANTIPHON_DEPLOY_SHA, _RELEASE, _ENVIRONMENT, _REPO, _ID, _ROLLBACK
+    rollback-command: pwsh -File rollback.ps1
+    source: github                     # for ci: github (poll GitHub Deployments, default) or api (reports only)
+    url: https://widgets.example.com
+    watch: 30m                         # watch health this long after each deploy
+    health: { url: https://widgets.example.com/health, status: 200, contains: ok }
+    soak: 1h
+    production: true                   # default: the last environment stage
+  promote:                             # a gate into this environment
+    approvers: { users: ["@lead"], team: release }
+    checks: [e2e]                      # test runs that must have passed on the SHA
+    soak: 1h                           # time since the SHA passed the previous environment
+  rollback: propose                    # propose (default when watched) or none
+```
+
+A flow that gets these wrong does not validate, and the problems are shown as for any flow. Every few minutes
+(`EnvironmentSyncMinutes`) Antiphon reads each tracked repo's flows at the default branch into `Environments` rows. An environment
+no flow declares any more stays as undeclared, with its history.
+
+**Model.** `Environments`, `Deployments` (a SHA or release, status, deployer, source, started by, times, rollback of),
+`Promotions` (one per environment and SHA: waiting, approved, rejected, deploying, done, failed or superseded), `TestRuns` (per
+environment or lane, or none), `HealthWatches` (one per deployment) and two that tie them to changes: `ShippedChanges` (a merged PR
+and its merge commit) and `ChangeReaches` (where that change is in each environment).
+
+**How a change moves.** `AfterMergeService` sweeps every `SweepSeconds` as the `after-merge` system viewer, and at once when a
+deploy or rollback is queued.
+- A merged PR flow becomes a shipped change with the merge commit GitHub reports.
+- **CI environments** (`deployer: ci`): with `source: github`, GitHub Deployments are polled every `GitHubPollSeconds` (the newest
+  10, each with its latest status). GitHub's `deployment_status` webhook does the same at once (`POST /api/deployments/github`,
+  signed with `WebhookSecret`). Anything can report with `POST /api/deployments`; the same `externalId` updates the same deployment.
+- **Antiphon environments** (`deployer: antiphon`): Antiphon queues a deploy when a promotion is approved, or, with no gate, when
+  the previous environment passes (the first environment after merge gets each newest merge). The worker runs the command in the
+  checkout of the project whose repository is the repo. It records the verdict and the last 60 log lines, and stops the process
+  tree at `DeployTimeoutMinutes`.
+- **Lanes** take test runs (`POST /api/test-runs`). A run with no environment goes to the lane whose profile or key is its name.
+- A deployment or run "contains" a change when its SHA has the merge commit (the code host's compare). Then the change's reach
+  there is deploying, deployed (passed for a lane) or failed. A later deployment does not undo deployed. A failed check posted for
+  a deploy environment fails the reach of the changes that arrived with that SHA. A succeeded rollback to a SHA without the change
+  marks it rolled back.
+- **Promotions.** When a release passes an environment and the next one has `promote`, a promotion opens (an older waiting one is
+  superseded). It is ready when every required check passed on the SHA and the soak is over. Its approvers (users, or members of
+  the teams) approve or reject it; approving one that is not ready answers 409 with what it waits for. For an Antiphon environment
+  approval queues the deploy; for a CI one the deploy job asks `GET /api/promotions/gate` and the promotion is done when CI reports
+  that SHA there.
+
+**Health and rollback (D10).** A succeeded deployment to a watched environment starts a watch; the previous one stops. Each probe
+is a GET (10 s) that must answer the status and contain the text. `FailuresToRegress` failures in a row mark it regressed, with the
+evidence (the last 20 failed probes). If the environment proposes rollbacks and has an earlier good release, a rollback to it is
+proposed. Antiphon never runs it by itself. One click (`POST /api/rollbacks/{id}/confirm`) by an author of the shipped changes, an
+approver or an operator runs the rollback command (else the deploy command) at the previous release, recorded as a rollback
+deployment. A CI environment without a rollback command gets a requested rollback, which its next deployment of that SHA completes.
+Dismiss closes it.
+
+**Where it shows.**
+- **Strip:** a merged change's environment stages show its reach: current while deploying, waiting while a promotion waits on its
+  approvers, done when deployed or passed, failed when a deploy or check failed or it was rolled back. Before merge they read "after
+  merge". A merged change stays in flight (on the team home) while an environment stage is current, waiting or failed.
+- **Team home:** the Environments pane shows each repo's environments in flow order: what each runs now, a waiting promotion with its
+  checks, and health. A release opens its page.
+- **Release page** (`/releases/{deploymentId}`): the changes that first arrived with it and their strips, the checks on its SHA, the
+  promotion, health with the evidence and Roll back, the deploy log, and the release explainer deck (the multi-PR deck from the
+  previous release to this one).
+- **Needs me (D13; each new item is a push):**
+  - Promote, for its approvers.
+  - Rollback, for the shipped changes' authors and the approvers.
+  - Shipped ("#12 reached production"), for the author, cleared by Got it.
+  - Failed after merge, for the author: a failed deploy or check, or a rollback, with Send agent to fix. The agent gets a follow-up
+    brief: start a branch from the base, fix, open a new PR that names the merged one, and change nothing if the failure is not this
+    change's.
+
+**Antiphon dogfoods it.** `.antiphon/flows/default.yaml` declares local, rc (a lane), release and server2 (promoted by the owner
+once rc passed on the SHA). With the operator token, best effort, and off with `ANTIPHON_AFTER_MERGE_REPORT=0`:
+- The nightly runner posts each finished run as a test run on its SHA: `rc` for a candidate, else `nightly`.
+- `deploy-local` posts a deployment to local, an executed `deploy-server2-server` to server2, and `promote-release` to release at
+  the tag's SHA.
+
+So the rc qualification result is a TestRun the UI reads from the API, not from desktop files.
+
+| Key (`TeamHome:AfterMerge`) | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | true | Sweep, record reports and show items |
+| `SweepSeconds` | 60 | The sweep interval (10 to 3600) |
+| `EnvironmentSyncMinutes` | 10 | How often each repo's flows are read again |
+| `GitHubPollSeconds` | 300 | How often GitHub Deployments are polled per CI environment |
+| `HealthProbeSeconds` | 60 | Between probes of a watched deployment |
+| `FailuresToRegress` | 3 | Failed probes in a row that mark a regression |
+| `DeployTimeoutMinutes` | 60 | The most a deploy command may take |
+| `LookbackDays` | 30 | Merged changes older than this are not tracked |
+| `NoticeDays` | 7 | Shipped, failure and rollback items older than this drop out of Needs me |
+| `WebhookSecret` | empty | GitHub's webhook secret; empty turns the webhook route off (404) |
+
+**Not in phase 5.**
+- Deploy commands run on the Antiphon host, in the project's checkout; a remote runner is not supported yet.
+- Containment needs the code host's compare (GitHub); a local-only repo records deployments but not which changes they carry.
+- Dev and beta failures reach the author as Needs me items; a chat message for them is not sent yet.

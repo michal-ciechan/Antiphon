@@ -285,6 +285,34 @@ public sealed class ChangeService(
         return await StartFixAsync(run, link, text.ToString(), title, startedBy, reason, [], [], startedBy, false, ct);
     }
 
+    /// <summary>
+    /// GitHub #239: after merge there is no branch to push to, so a check that failed on a merged change goes to the building agent
+    /// (or a fresh one in the project checkout) as a follow-up: start from the base branch, fix, and open a new pull request that
+    /// names the merged one. Recorded as a fix on the merged change's run.
+    /// </summary>
+    public async Task<SendToFixResultDto> SendFollowUpAsync(Guid runId, string heading, string body, string title, string startedBy, string reason,
+        string? mergeSha, CancellationToken ct)
+    {
+        var run = await RunAsync(runId, ct);
+        var subject = run.Subject;
+        if (subject.PrNumber is not int pr)
+            throw new ConflictException("Only a pull request can be followed up by an agent.", "change_fix_not_pr");
+        if (run.Status != ReviewRunStatus.Merged)
+            throw new ConflictException("The change is not merged yet: Send agent to fix works on its branch instead.", "change_follow_up_not_merged");
+        var link = await LinkAsync(subject.Host, subject.Repo, pr, subject.HeadRef, subject.Url, ct);
+        var text = new StringBuilder();
+        text.AppendLine($"{heading}: {subject.Repo}#{pr} \"{subject.Title}\" was merged{(mergeSha is { Length: > 0 } ? $" as {Short(mergeSha)}" : "")}. Started by {startedBy}.");
+        text.AppendLine();
+        text.AppendLine("The pull request is merged, so fix it in a follow-up:");
+        text.AppendLine($"1. Start from the base branch: `git fetch origin {subject.BaseRef}` then `git switch -c fix/after-merge-{pr} FETCH_HEAD`.");
+        text.AppendLine("2. Make the fix and run the tests that cover it.");
+        text.AppendLine($"3. Commit, push the branch and open a pull request against {subject.BaseRef} whose description says it follows up #{pr}. Do not merge.");
+        text.AppendLine("If the failure is not caused by this change, change nothing and say why in your reply.");
+        text.AppendLine();
+        text.Append(body.Trim()).AppendLine();
+        return await StartFixAsync(run, link, text.ToString(), title, startedBy, reason, [], [], startedBy, false, ct);
+    }
+
     private async Task<SendToFixResultDto> StartFixAsync(ReviewRunSummaryDto run, ChangeLink? link, string brief, string title, string owner, string why,
         List<Guid> findingIds, List<string> failed, string startedBy, bool automatic, CancellationToken ct)
     {

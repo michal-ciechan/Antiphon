@@ -18,6 +18,46 @@ public sealed class TeamHomeSettings
     public FlowSettings Flows { get; set; } = new();
 
     public ScreensSettings Screens { get; set; } = new();
+
+    /// <summary>GitHub #239: environments, deployments, promotions, test runs and health watches after merge.</summary>
+    public AfterMergeSettings AfterMerge { get; set; } = new();
+}
+
+/// <summary>GitHub #239 (team home phase 5): what happens after merge, per repo, from the flows' environment stages.</summary>
+public sealed class AfterMergeSettings
+{
+    /// <summary>Off: no environment sync, no polling, no health watches, no promotion or rollback items; the report endpoints refuse.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>How often the sweep runs (ship merged changes, work out reaches, open promotions, run queued Antiphon deploys).</summary>
+    public int SweepSeconds { get; set; } = 60;
+
+    /// <summary>How often environments are re-read from the flows at each repo's default branch.</summary>
+    public int EnvironmentSyncMinutes { get; set; } = 10;
+
+    /// <summary>How often a CI environment with <c>source: github</c> lists its GitHub deployments.</summary>
+    public int GitHubPollSeconds { get; set; } = 300;
+
+    /// <summary>How often a watched deployment's health URL is probed.</summary>
+    public int HealthProbeSeconds { get; set; } = 60;
+
+    /// <summary>Failed probes in a row that make a regression (and propose a rollback).</summary>
+    public int FailuresToRegress { get; set; } = 3;
+
+    /// <summary>An Antiphon deployer's command is stopped after this long and the deployment fails.</summary>
+    public int DeployTimeoutMinutes { get; set; } = 60;
+
+    /// <summary>Merged changes this recent are tracked into environments.</summary>
+    public int LookbackDays { get; set; } = 30;
+
+    /// <summary>"Reached production" and "a check failed on my change" items show this long unless dismissed.</summary>
+    public int NoticeDays { get; set; } = 7;
+
+    /// <summary>
+    /// The secret GitHub signs <c>deployment_status</c> webhooks with (<c>X-Hub-Signature-256</c>) for
+    /// <c>POST /api/deployments/github</c>. Empty: that endpoint answers 404.
+    /// </summary>
+    public string? WebhookSecret { get; set; }
 }
 
 /// <summary>

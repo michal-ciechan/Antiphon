@@ -1020,6 +1020,14 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<Antiphon.Server.Application.Screens.IScreensRunner, Antiphon.Server.Application.Screens.ProcessScreensRunner>();
         builder.Services.AddScoped<Antiphon.Server.Application.Screens.ScreensService>();
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Orchestration.ScreensHostedService>();
+        // GitHub #239: after merge (environments, deployments, promotions, test runs, health watches, rollbacks).
+        builder.Services.AddScoped<IAfterMergeStore, AfterMergeStore>();
+        builder.Services.AddSingleton<Antiphon.Server.Application.AfterMerge.IDeployRunner, Antiphon.Server.Application.AfterMerge.ProcessDeployRunner>();
+        builder.Services.AddHttpClient(Antiphon.Server.Application.AfterMerge.HttpHealthProbe.ClientName);
+        builder.Services.AddSingleton<Antiphon.Server.Application.AfterMerge.IHealthProbe, Antiphon.Server.Application.AfterMerge.HttpHealthProbe>();
+        builder.Services.AddSingleton<Antiphon.Server.Application.AfterMerge.AfterMergeSignal>();
+        builder.Services.AddScoped<Antiphon.Server.Application.AfterMerge.AfterMergeService>();
+        builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Orchestration.AfterMergeHostedService>();
         // GitHub #183: asks (actionable updates): the store, the one producer port, the subject agents and the sweep.
         builder.Services.Configure<AskSettings>(builder.Configuration.GetSection(AskSettings.Section));
         builder.Services.AddScoped<IAskStore, AskStore>();
