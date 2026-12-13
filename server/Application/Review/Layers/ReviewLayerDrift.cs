@@ -561,8 +561,9 @@ public static class ReviewLayerDrift
     }
 
     /// <summary>
-    /// What a whole copy replaces: for <c>checks/*.md</c> the upstream check with the copy's id (its definition hash; the parent's file text, else
-    /// the check's text), for a template or prompt the parent's file at the same path (its text with line endings and trailing space normalized).
+    /// What a whole copy replaces: for <c>checks/*.md</c> the upstream check with the copy's id (the parent's file text, else the check's text), for a
+    /// template or prompt the parent's file at the same path; either text with line endings and trailing space normalized, hashed whole (D-3), so a
+    /// parent edit to flags, related files or an <c>@humans</c> section is drift for the copy as much as a prompt or severity edit.
     /// </summary>
     private static (string Name, string Hash, string? Text)? CopyCounterpart(string path, string text, ReviewLayerUpstream upstream)
     {
@@ -573,7 +574,8 @@ public static class ReviewLayerDrift
             var file = upstream.ParentFiles.Where(f => f.Key.StartsWith(ReviewBundleLayout.ChecksFolder, StringComparison.Ordinal)
                     && f.Key.EndsWith(".md", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f.Key, StringComparer.Ordinal)
                 .FirstOrDefault(f => string.Equals(ReviewCheckParser.Parse(f.Value, f.Key).Check?.Id, check.Id, StringComparison.OrdinalIgnoreCase)).Value;
-            return (check.Id, CheckHash(check), file is null ? check.Text : WholeText(file));
+            var body = WholeText(file ?? check.Text);
+            return (check.Id, Sha(body), body);
         }
 
         return upstream.ParentFiles.GetValueOrDefault(path) is { } parent ? (path, Sha(WholeText(parent)), WholeText(parent)) : null;
