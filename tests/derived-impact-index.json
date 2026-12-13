@@ -9472,14 +9472,14 @@
       "reason": "cap",
       "owed": 85,
       "first": [
+        "ReviewCallCapWorkflowTests",
         "ReviewPromptNodeTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewFixVerifierTests",
         "ReviewLayerReMergeTests",
         "ReviewLayerSelectionTests",
         "ReviewRunsListApiTests",
-        "ReviewSourceWatcherTests",
-        "ReviewStoredCredentialTests"
+        "ReviewSourceWatcherTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -9499,6 +9499,7 @@
         "ReviewArtifactPrunerTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCallCapTests",
+        "ReviewCallCapWorkflowTests",
         "ReviewCategorisationTests",
         "ReviewCheckLayersTests",
         "ReviewCheckLinksTests",
@@ -9525,7 +9526,6 @@
         "ReviewGuardTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
-        "ReviewLayerDriftTests",
         "ReviewLayerReMergeTests",
         "ReviewLayerReviewerCountTests",
         "ReviewLayerSelectionTests",
@@ -29615,6 +29615,7 @@
       "path": "server/Application/Interfaces/IReviewLayerMergeAgent.cs",
       "classes": [
         "ReviewLayerBundleTests",
+        "ReviewLayerDriftTests",
         "ReviewLayerReMergeTests",
         "ReviewWorkflowOverlayReMergeTests"
       ]
@@ -30804,7 +30805,14 @@
         "ReviewDeckPromptTests",
         "ReviewEffectiveConfigTests",
         "ReviewLayerDriftTests",
+        "ReviewLayerReMergeTests",
         "ReviewWorkflowOverlayTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Layers/ReviewLayerMergeInputs.cs",
+      "classes": [
+        "ReviewLayerDriftTests"
       ]
     },
     {
@@ -39689,7 +39697,6 @@
         "OidcActivationBoundaryTests",
         "OidcSignInCoreTests",
         "ReviewActivationEvalTests",
-        "ReviewCallCapWorkflowTests",
         "ReviewCategoriseSamplingTests",
         "ReviewCliProfileTests",
         "ReviewCredentialHotReloadTests",
@@ -39698,6 +39705,7 @@
         "ReviewGateAskIdentityTests",
         "ReviewIdentityMapperTests",
         "ReviewLayerBundleTests",
+        "ReviewLayerDriftTests",
         "ReviewModelCacheManifestTests",
         "ReviewModelCacheTests",
         "ReviewModelPricingTests",
