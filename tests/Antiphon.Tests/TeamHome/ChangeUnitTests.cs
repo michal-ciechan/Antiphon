@@ -11,6 +11,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.TeamHome;
 
 /// <summary>GitHub #236: who a change waits on, failed checks, the fix brief, repo names from git URLs and the auto-fix rule's switch.</summary>
+[Category("Unit")]
 public sealed class ChangeUnitTests
 {
     private static readonly DateTime At = new(2026, 12, 12, 12, 0, 0, DateTimeKind.Utc);

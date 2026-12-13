@@ -11,6 +11,7 @@ namespace Antiphon.Tests.TeamHome;
 /// GitHub #241: the configuration guides stay true. Every example in a guide names its file (<c>```yaml file=...</c>) and is read here by
 /// the parser Antiphon reads that file with, so a format change breaks the build instead of leaving a guide wrong.
 /// </summary>
+[Category("Unit")]
 public sealed class ConfigGuideExamplesTests
 {
     [Test]
