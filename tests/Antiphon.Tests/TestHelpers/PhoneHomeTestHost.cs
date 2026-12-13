@@ -96,6 +96,10 @@ internal sealed class PhoneHomeTestHost : IAsyncDisposable
                 settings.Value.OperatorTokenPath = host.OperatorTokenPath;
             settings.Value.Limits ??= limits ?? new PhoneHomeLimits();
         }
+        // CARD-2398: the server aborts a socket silent past HeartbeatDeadlineSeconds, timed by the
+        // injected clock. Hosted peers never heartbeat and tests advance that clock by minutes, so the
+        // shared host turns the deadline off; a test that exercises it sets it in configureRunnerSettings.
+        settings.Value.HeartbeatDeadlineSeconds = 0;
         configureRunnerSettings?.Invoke(settings.Value);
         if (connectionString is not null)
         {
