@@ -1,4 +1,4 @@
-import { Alert, Anchor, Loader, Stack, Table, Text, Title } from '@mantine/core'
+import { Alert, Anchor, Group, Loader, Stack, Table, Text, Title } from '@mantine/core'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { reviewTriggerApi, type TriggerRuleScope } from '../../../api/reviewEngine'
 import { useReviewMe } from '../useReview'
@@ -7,6 +7,7 @@ import { ReviewRunsLink } from './RunTriggerDetails'
 import { TriggerRuleEditor } from './TriggerRuleEditor'
 import { triggerRuleLink } from './triggerRuleLinks'
 import { triggerDate, triggerError, useTriggerQuery } from './useTriggerPolicy'
+import { GuideLink } from '../../guides/GuideLink'
 
 const ruleScopes: readonly string[] = ['instance', 'org', 'repo']
 
@@ -73,7 +74,10 @@ export function MyReviewSettingsPage() {
   return (
     <Stack p="md">
       <ReviewRunsLink />
-      <Title order={2}>My review settings</Title>
+      <Group justify="space-between" align="center">
+        <Title order={2}>My review settings</Title>
+        <GuideLink id="add-a-repo" title="Add a repo" />
+      </Group>
       <Text size="sm">This rule applies to your own pull requests. Inherited settings here are instance values. Repository, team and organization rules can also apply to a specific PR.</Text>
       {me.isLoading && <Loader size="sm" />}
       {me.error && <Alert color="red">{triggerError(me.error)}</Alert>}

@@ -11,6 +11,7 @@ import { PEOPLE, scenarioMeta, step, teamHomeAs } from './scenario'
 /** J6: work in flight by stage and by person, and what is stuck. */
 export default {
   ...scenarioMeta('J6'),
+  title: 'Scenarios/J6 What is my team doing?',
   beforeEach: () => {
     fakeReviewApi.reset()
   },

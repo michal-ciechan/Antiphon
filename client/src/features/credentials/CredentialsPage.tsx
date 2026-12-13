@@ -34,6 +34,7 @@ import {
   type StoredCredentialDto,
   type StoredCredentialTestDto,
 } from '../../api/credentials'
+import { GuideLink } from '../guides/GuideLink'
 
 function when(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString() : 'never'
@@ -142,6 +143,7 @@ export function CredentialsPage() {
           <Text fw={700} size="lg">
             LLM credentials
           </Text>
+          <GuideLink id="agents-and-runners" title="Agents and runners" />
         </Group>
         <Text size="xs" c="dimmed" maw={820}>
           Your own LLM keys for review runs, A/B tests and eval suites. Each is stored encrypted and never shown again: only its fingerprint (last 4

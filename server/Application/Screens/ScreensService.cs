@@ -204,6 +204,32 @@ public sealed class ScreensService(
         }
     }
 
+    /// <summary>
+    /// GitHub #241: the repo's screens.yaml at its default branch head, for a configuration guide's prompt: the head, the config (null
+    /// when there is no file) and its problems; null when the default branch cannot be read.
+    /// </summary>
+    public async Task<(string Head, ScreensConfig? Config, List<string> Problems)?> ConfigAtHeadAsync(ReviewHost host, string repo, CancellationToken ct)
+    {
+        try
+        {
+            var binding = router.Resolve(host, repo, null, null, null);
+            if (!binding.Host.Capabilities.CanReadFiles)
+                return null;
+            var branches = await binding.Host.ReadTemplateEvidenceAsync(binding.Target, CodeHostTemplateEvidence.DefaultBranch, "", ct);
+            if (branches is not { Count: > 0 })
+                return null;
+            var head = (await binding.Host.GetBranchStateAsync(binding.Target, branches[0], branches[0], ct)).BaseTipSha;
+            if (string.IsNullOrWhiteSpace(head))
+                return null;
+            return await ConfigAsync(binding, head, ct) is { } found ? (head, found.Config, found.Problems) : (head, null, []);
+        }
+        catch (Exception ex) when (ex is CodeHostException or HttpException or InvalidOperationException)
+        {
+            logger.LogDebug(ex, "The screens.yaml of {Repo} could not be read for a guide", repo);
+            return null;
+        }
+    }
+
     private async Task<(ScreensConfig Config, List<string> Problems)?> ConfigAsync(CodeHostBinding binding, string sha, CancellationToken ct)
     {
         var text = await binding.Host.ReadFileAsync(binding.Target, sha, ScreensConfig.FilePath, ct);

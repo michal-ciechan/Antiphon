@@ -2,6 +2,7 @@ import { Alert, Anchor, Box, Button, CopyButton, Group, Paper, Skeleton, Stack, 
 import { TbCheck, TbCopy } from 'react-icons/tb'
 import { Link, useParams } from 'react-router'
 import { RenderedMarkdown } from '../../shared/RenderedMarkdown'
+import classes from '../../shared/GuideMarkdown.module.css'
 import { useByoaPageContext, type ByoaGuideArea } from './byoaContext'
 import { ByoaIcon } from './ByoaIcon'
 import { useByoaGuide } from './useByoa'
@@ -77,7 +78,7 @@ export function ByoaGuidePage() {
             {guide.error instanceof Error ? guide.error.message : 'The guide could not be loaded.'}
           </Alert>
         ) : (
-          <Box data-testid="byoa-guide">
+          <Box data-testid="byoa-guide" className={classes.markdown}>
             <RenderedMarkdown>{guide.data ?? ''}</RenderedMarkdown>
           </Box>
         )}

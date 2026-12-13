@@ -11,9 +11,10 @@ import {
   Drawer,
   Stack,
   Badge,
+  ActionIcon,
 } from '@mantine/core'
 import { useDisclosure, useViewportSize } from '@mantine/hooks'
-import { TbWifi, TbWifiOff, TbLoader } from 'react-icons/tb'
+import { TbWifi, TbWifiOff, TbLoader, TbHelp } from 'react-icons/tb'
 import { Outlet, useNavigate, NavLink } from 'react-router'
 import { useConnectionStore } from '../stores/connectionStore'
 import { ReportBugButton } from '../features/diagnostics/ReportBugButton'
@@ -187,6 +188,12 @@ export function Layout() {
             <NeedsMeBadge />
             {/* GitHub #113: BYOA, on every page (Alt+Shift+B) */}
             <ByoaHeaderButton />
+            {/* GitHub #241: help: the configuration guides, on every page */}
+            <Tooltip label="Guides: set up Antiphon" withArrow position="bottom">
+              <ActionIcon component={NavLink} to="/guides" variant="subtle" color="gray" size="lg" aria-label="Guides" data-testid="header-guides">
+                <TbHelp size={20} />
+              </ActionIcon>
+            </Tooltip>
             <ReportBugButton />
             <ConnectionIndicator />
             <UserMenu

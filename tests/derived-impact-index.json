@@ -3366,9 +3366,9 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 61,
+      "classes": 62,
       "reason": "cap",
-      "owed": 36,
+      "owed": 37,
       "first": [
         "ReviewBaseMovedScopeTests",
         "ReviewCodeOwnersResolveTests",
@@ -3383,6 +3383,7 @@
         "AfterMergeUnitTests",
         "CardGrillUpstreamWatchTests",
         "FlowApiTests",
+        "GuidesApiTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCheckLayersTests",
         "ReviewCodeOwnersResolveTests",
@@ -3710,10 +3711,11 @@
     },
     {
       "path": "server/Application/Review/ReviewViewer.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "ReviewIdentityMapperTests",
         "ReviewLiveGitHubTests",
         "ReviewPollingApiTests",
         "ReviewTraceExportTests",
@@ -3721,6 +3723,7 @@
         "ReviewViewerIdentityServiceTests"
       ],
       "owedClasses": [
+        "ReviewIdentityMapperTests",
         "ReviewLiveGitHubTests",
         "ReviewPollingApiTests",
         "ReviewTraceExportTests",
@@ -9412,9 +9415,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 105,
+      "classes": 106,
       "reason": "cap",
-      "owed": 80,
+      "owed": 81,
       "first": [
         "ReviewFixVerifierTests",
         "ReviewLayerSelectionTests",
@@ -9439,6 +9442,7 @@
         "DataProtectionKeyRingStatusTests",
         "DelegateWatchDeliveryTests",
         "FlowApiTests",
+        "GuidesApiTests",
         "ReviewArtifactPrunerTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCallCapTests",
@@ -12739,9 +12743,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 913,
+      "classes": 914,
       "reason": "cap",
-      "owed": 888,
+      "owed": 889,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13099,6 +13103,7 @@
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
+        "GuidesApiTests",
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
         "HerdrAlwaysOnChannelParityTests",
@@ -13682,9 +13687,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 912,
+      "classes": 913,
       "reason": "cap",
-      "owed": 887,
+      "owed": 888,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14042,6 +14047,7 @@
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
+        "GuidesApiTests",
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
         "HerdrAlwaysOnChannelParityTests",
@@ -15042,9 +15048,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 912,
+      "classes": 913,
       "reason": "cap",
-      "owed": 887,
+      "owed": 888,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15402,6 +15408,7 @@
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
+        "GuidesApiTests",
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
         "HerdrAlwaysOnChannelParityTests",
@@ -15992,9 +15999,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 913,
+      "classes": 914,
       "reason": "cap",
-      "owed": 888,
+      "owed": 889,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16352,6 +16359,7 @@
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
+        "GuidesApiTests",
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
         "HerdrAlwaysOnChannelParityTests",
@@ -16898,9 +16906,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 912,
+      "classes": 913,
       "reason": "cap",
-      "owed": 887,
+      "owed": 888,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -17258,6 +17266,7 @@
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
+        "GuidesApiTests",
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
         "HerdrAlwaysOnChannelParityTests",
@@ -20523,18 +20532,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
+        "ScreensApiTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewPolicyBundleEditTests",
         "ReviewRegexCheckTests",
         "ScriptedCodeHostTests",
         "C2272HistoricalLocalEvalTests",
-        "ChangeApiTests",
-        "ReviewActivationEvalTests"
+        "ChangeApiTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -20562,6 +20571,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowScopedSaveApiTests",
+        "ScreensApiTests",
         "ScriptedCodeHostTests"
       ]
     },
@@ -20834,9 +20844,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 102,
+      "classes": 103,
       "reason": "cap",
-      "owed": 77,
+      "owed": 78,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -20871,6 +20881,7 @@
         "FileSystemBrowseApiTests",
         "FlowApiTests",
         "GrokRulesLiveMappedDispatchTests",
+        "GuidesApiTests",
         "HangfireStartupSafetyTests",
         "HealthEndpointTests",
         "HostOccupancySampleEndpointTests",
@@ -23800,6 +23811,12 @@
       ]
     },
     {
+      "path": ".antiphon/flows/default.yaml",
+      "classes": [
+        "GuidesApiTests"
+      ]
+    },
+    {
       "path": ".antiphon/review/prompts/reviewer.md",
       "classes": [
         "ReviewEffectiveConfigTests",
@@ -23815,6 +23832,8 @@
     {
       "path": ".antiphon/screens.yaml",
       "classes": [
+        "ConfigGuideExamplesTests",
+        "GuidesApiTests",
         "ScenarioScoresUnitTests",
         "ScreensApiTests",
         "ScreensUnitTests"
@@ -27517,6 +27536,12 @@
       ]
     },
     {
+      "path": "server/Application/Dtos/GuideDtos.cs",
+      "classes": [
+        "GuidesApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Dtos/HomeTaskDtos.cs",
       "classes": [
         "HomeTaskServiceIntegrationTests"
@@ -28526,7 +28551,8 @@
     {
       "path": "server/Application/Flows/EnvironmentSpec.cs",
       "classes": [
-        "AfterMergeUnitTests"
+        "AfterMergeUnitTests",
+        "ConfigGuideExamplesTests"
       ]
     },
     {
@@ -28556,6 +28582,7 @@
       "path": "server/Application/Flows/FlowParser.cs",
       "classes": [
         "AfterMergeUnitTests",
+        "ConfigGuideExamplesTests",
         "FlowUnitTests"
       ]
     },
@@ -31931,6 +31958,7 @@
     {
       "path": "server/Application/Review/ReviewTriggerRepoFile.cs",
       "classes": [
+        "ConfigGuideExamplesTests",
         "ReviewPolicyBundleEditTests",
         "ReviewPolicyLayeringTests",
         "ReviewPolicyPathLabelTests",
@@ -32002,6 +32030,7 @@
         "ByoaBearerAndHistoryTests",
         "DelegateWatchDeliveryTests",
         "FlowUnitTests",
+        "GuidesApiTests",
         "ReviewCheckLinksTests",
         "ReviewConversationReplySyncTests",
         "ReviewCredentialHotReloadTests",
@@ -32010,7 +32039,6 @@
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptServiceUnitTests",
         "ReviewGateSummaryTests",
-        "ReviewIdentityMapperTests",
         "ReviewPackDispatchApiTests",
         "ReviewPolicyBundleEditTests",
         "ReviewPromptChangeServiceUnitTests",
@@ -32254,6 +32282,7 @@
     {
       "path": "server/Application/Screens/ScreensConfig.cs",
       "classes": [
+        "ConfigGuideExamplesTests",
         "ScenarioScoresUnitTests",
         "ScreensApiTests",
         "ScreensUnitTests"
@@ -33942,7 +33971,9 @@
       "path": "server/Application/Services/ByoaGuides.cs",
       "classes": [
         "ByoaBearerAndHistoryTests",
-        "ByoaGuideTests"
+        "ByoaGuideTests",
+        "ConfigGuideExamplesTests",
+        "GuidesApiTests"
       ]
     },
     {
@@ -34813,6 +34844,13 @@
       ]
     },
     {
+      "path": "server/Application/Services/ConfigGuides.cs",
+      "classes": [
+        "ConfigGuideExamplesTests",
+        "GuidesApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/ContextCompaction.cs",
       "classes": [
         "ContextCompactionSettingsTests"
@@ -35568,6 +35606,12 @@
         "GrokCredentialProbeDispatcherTests",
         "GrokSignInIncidentTests",
         "GrokSignInRuntimeTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/GuidesService.cs",
+      "classes": [
+        "ConfigGuideExamplesTests"
       ]
     },
     {
@@ -39815,6 +39859,7 @@
       "classes": [
         "AfterMergeApiTests",
         "FlowApiTests",
+        "GuidesApiTests",
         "ScreensApiTests",
         "TeamHomeUnitTests"
       ]
@@ -40168,7 +40213,8 @@
       "path": "server/Domain/Entities/AfterMerge.cs",
       "classes": [
         "AfterMergeSchemaTests",
-        "AfterMergeUnitTests"
+        "AfterMergeUnitTests",
+        "GuidesApiTests"
       ]
     },
     {
@@ -41115,6 +41161,7 @@
         "FlowApiTests",
         "FlowSchemaTests",
         "FlowUnitTests",
+        "GuidesApiTests",
         "ScreensSchemaTests"
       ]
     },
@@ -46735,7 +46782,8 @@
     {
       "path": "server/Infrastructure/Orchestration/AfterMergeHostedService.cs",
       "classes": [
-        "AfterMergeApiTests"
+        "AfterMergeApiTests",
+        "GuidesApiTests"
       ]
     },
     {
@@ -46859,6 +46907,7 @@
       "classes": [
         "AfterMergeApiTests",
         "FlowApiTests",
+        "GuidesApiTests",
         "ScreensApiTests"
       ]
     },
@@ -46893,6 +46942,7 @@
       "path": "server/Infrastructure/Orchestration/ScreensHostedService.cs",
       "classes": [
         "AfterMergeApiTests",
+        "GuidesApiTests",
         "ScreensApiTests"
       ]
     },
@@ -57445,6 +57495,7 @@
       "classes": [
         "CardGrillUpstreamWatchTests",
         "FlowApiTests",
+        "GuidesApiTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCodeOwnersTests",
         "ReviewDelegationRunnerApiTests",
@@ -57466,8 +57517,7 @@
         "ReviewShippedRangeSelectionTests",
         "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests",
-        "ReviewVerifyUnitsTests",
-        "ScreensApiTests"
+        "ReviewVerifyUnitsTests"
       ]
     },
     {

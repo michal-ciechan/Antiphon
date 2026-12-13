@@ -133,6 +133,8 @@ const CredentialsPage = lazy(() =>
 const ByoaGuidePage = lazy(() =>
   import('./features/byoa/ByoaGuidePage').then((m) => ({ default: m.ByoaGuidePage })),
 )
+const GuidesPage = lazy(() => import('./features/guides/GuidesPage').then((m) => ({ default: m.GuidesPage })))
+const GuidePage = lazy(() => import('./features/guides/GuidePage').then((m) => ({ default: m.GuidePage })))
 
 const queryClient = new QueryClient()
 
@@ -505,6 +507,27 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="LLM credentials error">
                       <SuspenseBoundary variant="page">
                         <CredentialsPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                {/* GitHub #241: the configuration guides (the header's help entry; Markdown at /byoa/{id}.md). */}
+                <Route
+                  path="guides"
+                  element={
+                    <ErrorBoundary fallbackTitle="Guides error">
+                      <SuspenseBoundary variant="page">
+                        <GuidesPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="guides/:id"
+                  element={
+                    <ErrorBoundary fallbackTitle="Guide error">
+                      <SuspenseBoundary variant="page">
+                        <GuidePage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }

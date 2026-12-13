@@ -116,8 +116,11 @@ public static class ByoaEndpoints
 
     private static IResult Guide(string area, string baseUrl)
     {
-        var guide = ByoaGuides.Find(area) ?? throw new NotFoundException("BYOA guide", area);
-        return Results.Text(ByoaGuides.Render(guide, baseUrl), MarkdownContentType);
+        // GitHub #241: the configuration guides are served beside the usage guides, at the same addresses.
+        if (ByoaGuides.Find(area) is { } guide)
+            return Results.Text(ByoaGuides.Render(guide, baseUrl), MarkdownContentType);
+        var config = ConfigGuides.Find(area) ?? throw new NotFoundException("BYOA guide", area);
+        return Results.Text(ConfigGuides.Render(config, baseUrl), MarkdownContentType);
     }
 
     private static ByoaIndexDto Index(string baseUrl, string? query)

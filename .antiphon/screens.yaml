@@ -8,6 +8,6 @@ viewports:
   - { name: phone, width: 390, height: 844 }
 max-stories: 40
 timeout: 25m
-# GitHub #240: the scenario book (every step of the team jobs J1 to J8 in client/src/scenarios/), made at the default branch head
+# GitHub #240: the scenario book (every step of the team jobs J1 to J9 in client/src/scenarios/), made at the default branch head
 # when client/ changes, scored for simple and obvious, shown on /scenarios.
 book: true

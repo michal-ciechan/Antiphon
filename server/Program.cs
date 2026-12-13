@@ -416,6 +416,7 @@ try
     app.MapFlowEndpoints();
     app.MapScreensEndpoints();
     app.MapAfterMergeEndpoints();
+    app.MapGuideEndpoints();
     app.MapDiagnosisEndpoints();
     app.MapDistillationEndpoints();
     app.MapAgentEndpoints();

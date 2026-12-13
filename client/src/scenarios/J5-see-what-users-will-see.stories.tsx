@@ -6,7 +6,8 @@ import { Page } from './ScenarioPage'
 import { PEOPLE, scenarioMeta, step } from './scenario'
 
 /** J5: rendered screens, Storybook stories and HTML examples, compared with before. */
-export default scenarioMeta('J5')
+// Storybook indexes the file statically: the default export is an object literal with a literal title (scenario.test.ts).
+export default { ...scenarioMeta('J5'), title: 'Scenarios/J5 See what users will see' }
 type Story = StoryObj
 
 const who = PEOPLE.uiReviewer

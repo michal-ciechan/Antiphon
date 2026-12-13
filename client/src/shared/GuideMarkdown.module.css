@@ -1,0 +1,25 @@
+/* GitHub #241: a guide's Markdown (the configuration guides and the BYOA guides) never makes the page wider than the screen. */
+.markdown {
+  min-width: 0;
+  overflow-wrap: break-word;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.markdown code {
+  font-size: 0.9em;
+}
+
+.markdown pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.markdown h2 {
+  font-size: 1.25rem;
+}

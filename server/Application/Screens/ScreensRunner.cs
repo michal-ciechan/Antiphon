@@ -66,7 +66,7 @@ public sealed record ScreensManifestStory(string Id, string Title, string Name, 
     public ScreensManifestScenario? Scenario { get; init; }
 }
 
-/// <summary>GitHub #240: a scenario step: its job (J1 to J8) and title, its step number and title, who it is for and what they are trying to do.</summary>
+/// <summary>GitHub #240: a scenario step: its job (J1 to J9) and title, its step number and title, who it is for and what they are trying to do.</summary>
 public sealed record ScreensManifestScenario(string Job, string? JobTitle, int Step, string? StepTitle, string? Person, string? Goal);
 
 public sealed record ScreensManifestShot(

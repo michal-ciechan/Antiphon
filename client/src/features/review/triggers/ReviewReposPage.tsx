@@ -8,6 +8,7 @@ import { TriggerOverridesTable } from './TriggerOverridesTable'
 import { ReviewRunsLink } from './RunTriggerDetails'
 import { teamRuleLink, triggerRuleLink } from './triggerRuleLinks'
 import { decidingRule, isLiveReview, ruleOrigin, triggerDate, triggerError, triggerQueries, triggerValue, useTriggerQuery } from './useTriggerPolicy'
+import { GuideLink } from '../../guides/GuideLink'
 
 function ExplainPr({ repo }: { repo: string }) {
   const [pr, setPr] = useState<number | string>('')
@@ -251,6 +252,7 @@ export function ReviewReposPage() {
       <Group justify="space-between">
         <Title order={2}>Review repos</Title>
         <Group>
+          <GuideLink id="add-a-repo" title="Add a repo" />
           <Anchor size="sm" component={Link} to={triggerRuleLink('instance', 'default')}>Instance rule</Anchor>
           {[...new Set(ordered.map((repo) => repo.owner))].map((owner) => (
             <Anchor key={owner} size="sm" component={Link} to={triggerRuleLink('org', owner)}>{owner} org rule</Anchor>

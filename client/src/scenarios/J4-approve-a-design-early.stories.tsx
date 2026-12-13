@@ -14,6 +14,7 @@ import { PEOPLE, scenarioMeta, step, teamHomeAs } from './scenario'
 /** J4: architecture feedback on the plan, revised in minutes, before code exists. */
 export default {
   ...scenarioMeta('J4'),
+  title: 'Scenarios/J4 Approve a design early',
   beforeEach: () => {
     fakeReviewApi.reset()
   },

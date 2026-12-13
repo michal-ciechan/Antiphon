@@ -282,7 +282,7 @@ widening and digests. The app adds an inbox count on every page and browser push
 ### Scenario book (D14)
 
 Built on the contract-fixture chain (`docs/ui-screenshot-testing.md`):
-- **Scenario stories:** one Storybook story per step of each job (J1 to J8), with the review stories' "Viewing as" switcher.
+- **Scenario stories:** one Storybook story per step of each job (J1 to J9), with the review stories' "Viewing as" switcher.
 - **Scoring:** each step is screenshotted and scored 1 to 5 for simple and obvious by an agent from the screenshot, against a rubric: where do I look, what do I do, how many clicks. A person can override a score.
 - **Gallery page:** regenerated on UI changes.
 - **Report and flag (D14):** a score drop or a detected overlap or clipped control raises a review finding, not a hard block. The four defects above are the kind it must catch.
@@ -724,7 +724,7 @@ So the rc qualification result is a TestRun the UI reads from the API, not from 
 
 ## Scenario book as built (GitHub #240, decision D14)
 
-**What it is.** One Storybook story per step of each team job (J1 to J8), screenshotted at desktop and phone width, scored 1 to 5 for
+**What it is.** One Storybook story per step of each team job (J1 to J9), screenshotted at desktop and phone width, scored 1 to 5 for
 *simple* (where do I look?) and *obvious* (what do I do, in how many clicks?), on a gallery at `/scenarios` that is made again when the
 web client changes. It reports and flags; it never blocks.
 
@@ -751,6 +751,7 @@ web client changes. It reports and flags; it never blocks.
 | J6 What is my team doing? | See work in flight by stage; see what waits on my team; check the team's review queue |
 | J7 After merge | See dev, beta and production; look into the regressed release |
 | J8 Be told at the right time | Turn on pings for what needs me; set quiet hours and a digest |
+| J9 Find my way in (GitHub #241) | Land on the home page; open the guides; read Add a repo (a new teammate); see my repo is on the built-in flow; copy the Flows prompt (a repo owner); see which repos are set up (an operator) |
 
 **Page stories.** The eight pages without a story now have one. Home, Mobile home, Inbox, Attention, Board and card modal, Thread
 and Workflow detail are seeded from contract fixtures captured by `ContractSnapshotTests.Page_story_contracts`
@@ -802,3 +803,56 @@ the UI stage's detail, the visual check's note and Needs me. Nothing waits on it
 | `BookLookbackDays` | 30 | Repos with PR screens runs this recent get a book from the sweep |
 
 **Also.** `npm run screenshots` captures scenario steps at phone width as well (`<id>--phone.png`).
+
+## Onboarding and guides as built (GitHub #241)
+
+**What it is.** Someone new should be able to tell what waits on them and how to set Antiphon up, from the home page, in two clicks
+or fewer. The walkthrough that checked it, as three people, with screenshots and scores, is in [walkthrough.md](walkthrough.md).
+
+**The guides.** Eight configuration guides (`server/Application/Services/ConfigGuides.cs`), each with what it sets up and when you
+need it: Get started, Add a repo, Flows, Screens, After merge, Teams and people, Notifications, Agents and runners.
+- Each is Markdown at `/byoa/{id}.md` (and `GET /api/byoa/guides/{id}`), like the BYOA usage guides, with `{{BASE_URL}}` filled.
+  The BYOA index lists them under "Configure Antiphon". They are kept out of `ByoaGuides.All`, so the `/api/byoa` index stays the
+  usage guides.
+- Each starts with the same "How to use this guide" block for an agent: edit what is there, check the result, open a pull request
+  on a new branch, never write a secret.
+- Every example names its file (```` ```yaml file=.antiphon/flows/default.yaml ````). `ConfigGuideExamplesTests` parses each with
+  the real parser (`FlowParser` and `EnvironmentSpecs`, `ScreensConfig.Parse`, the review policy reader) and fails on any problem,
+  so a format change breaks the build instead of leaving a guide wrong. `GuidesApiTests` checks every route a guide names is
+  registered.
+
+**The Guides page** (`/guides`, `GuidesPage.tsx`) shows a card per guide: title, what it sets up, when you need it, Read the guide,
+Markdown, and Copy prompt for your agent.
+- **Read the guide** opens `/guides/:id`: the Markdown without its title, summary and the block for the agent, which the page and
+  the prompt already carry. `?repo=owner/name` fills in the copy prompt's repo.
+- **Followed repos** (only for a sign-in that can see them):
+  - a repo guide's card says how many have it set up ("1 of 3 repos with their own flows");
+  - "Repos that need a guide" comes first, naming a flow with a problem (which falls back to the default) and the repos on the
+    built-in flow, each with a link to the Flows guide for that repo;
+  - every followed repo is listed below the guides.
+
+The page is linked from:
+- the header's help icon, on every page;
+- the home page's next steps and empty states;
+- each settings page: Review repos and My review settings (Add a repo), Settings, Hosts, LLM credentials and BYOA keys (Agents
+  and runners), and the Inbox's chat accounts (Notifications).
+
+**Copy prompt for your agent** (`GET /api/guides/{id}/prompt`, `GuidesService.Prompt`), BYOA style. The prompt names this site,
+the guide's Markdown URL and what the guide sets up, then what Antiphon already knows:
+- a repo guide, for the repo picked on the card (the followed repos are offered): the flows at the default branch with their
+  stages and every problem (`FlowService.CatalogAsync`), or that the built-in flow applies; the environments read; whether
+  `.antiphon/screens.yaml` exists and what it says (`ScreensService.ConfigAtHeadAsync`); whether Antiphon follows the repo;
+- a person guide: who you are, your teams, operator or not.
+
+Then the steps: read the existing files, write in the guide's format, check the result (`GET /api/flows?repo=&sha=` for flows),
+open it as a pull request on a new branch. It never holds a key; for a short-lived one, the header's BYOA drawer offers it. A
+sign-in that reaches only reviews gets the guide and the steps without the repo facts.
+
+**The home page.**
+- With no repo followed: "Antiphon is not following any repo yet", with Add a repo, Get started and All guides.
+- For a sign-in that reaches only reviews: "New to Antiphon?", what Needs me lists, and the same links.
+- An empty Needs me says what will show up there (reviews, approvals, agents' questions, card decisions, promotions and
+  rollbacks), with Get started.
+- Under the Team flow pane: the repos still on the built-in flow, with Configure flows (for one repo, the guide opens with it
+  filled in). The pane hides its team and repo filters while there is nothing to filter.
+- "No team yet" under the greeting links the Teams and people guide.

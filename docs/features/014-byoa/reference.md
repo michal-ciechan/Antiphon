@@ -322,6 +322,13 @@ sign-in. The text lives in `server/Application/Services/ByoaGuides.cs` (compiled
 cannot lose it); `ByoaGuideTests` fails when a guide names a route that does not exist or a scope that is
 not real. In development Vite proxies `/byoa/*.md` to the server.
 
+**Configuration guides** (GitHub #241). Beside the usage guides, eight guides for setting Antiphon up are served the same way at
+`/byoa/{id}.md`: `get-started`, `add-a-repo`, `flows`, `screens`, `after-merge`, `teams-and-people`, `notifications` and
+`agents-and-runners`. They are listed on the Guides page (`/guides`, the header's help icon) with a Copy prompt for your agent
+button and in the index's "Configure Antiphon" table, but not in `GET /api/byoa`. The text lives in
+`server/Application/Services/ConfigGuides.cs`; `ConfigGuideExamplesTests` parses every example with the real parser. See
+[the team home design](../017-team-home/design.md) "Onboarding and guides as built".
+
 ## Settings
 
 | Setting | Default | Meaning |

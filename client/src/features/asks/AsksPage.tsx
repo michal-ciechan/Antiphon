@@ -8,6 +8,7 @@ import {
   useSetChatLinkEnabled,
   type AskActionDto, type AskDto, type AskListState, type AskPreferencesDto, type AskPreferencesUpdate, type FindingDelivery,
 } from '../../api/asks'
+import { GuideLink } from '../guides/GuideLink'
 
 // GitHub #183: the asks inbox. Open asks for the viewer with the kind's actions as buttons and a command box (the same commands
 // every channel parses), the thread with prompts and agent replies, and the answered, expired and cancelled history. The older
@@ -60,7 +61,10 @@ export function ChatAccounts() {
   const revoke = useRevokeChatLink()
   return (
     <Stack gap="xs" data-testid="chat-accounts">
-      <Title order={4}>Chat accounts</Title>
+      <Group justify="space-between" align="center">
+        <Title order={4}>Chat accounts</Title>
+        <GuideLink id="notifications" title="Notifications" />
+      </Group>
       <Text size="sm" c="dimmed">Asks can also reach you in Slack or Telegram, where you can act on them. Link an account with a one-time code.</Text>
       {links.isError && <Alert color="red" variant="light">{getApiErrorMessage(links.error, 'Could not load chat accounts')}</Alert>}
       {links.data?.map((link) => (

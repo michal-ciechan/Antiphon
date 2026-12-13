@@ -71,6 +71,21 @@ public static class ByoaGuides
             | Schedules | {{BASE_URL}}/byoa/schedules.md | schedules.read, schedules.write, schedules.spend |
 
             The same index as JSON: `GET {{BASE_URL}}/api/byoa`. Reading the guides needs no key.
+
+            ## Configure Antiphon
+
+            Guides for setting Antiphon up for a repo or a person, also on the Guides page ({{BASE_URL}}/guides):
+
+            | Guide | Markdown |
+            |---|---|
+            | Get started | {{BASE_URL}}/byoa/get-started.md |
+            | Add a repo | {{BASE_URL}}/byoa/add-a-repo.md |
+            | Flows | {{BASE_URL}}/byoa/flows.md |
+            | Screens | {{BASE_URL}}/byoa/screens.md |
+            | After merge | {{BASE_URL}}/byoa/after-merge.md |
+            | Teams and people | {{BASE_URL}}/byoa/teams-and-people.md |
+            | Notifications | {{BASE_URL}}/byoa/notifications.md |
+            | Agents and runners | {{BASE_URL}}/byoa/agents-and-runners.md |
             """),
 
         new("reviews", "Reviews", "Read runs and findings, start dry runs, respond to findings, decide gates.",

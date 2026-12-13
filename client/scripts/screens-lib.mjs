@@ -351,7 +351,8 @@ export function textLabel(text) {
 /**
  * GitHub #240: the text checks, from the text measured in the page (`collectTexts`) and the page size (`pageOutline`'s `page`):
  * - `overlap`: two unrelated pieces of text drawn over each other (a badge over an id) by more than `minOverlap` px² and a third
- *   of the smaller;
+ *   of the smaller. Inline text that wraps is compared line by line (`rects`, GitHub #241), so a long link or path wrapped to the
+ *   next line is not taken for text drawn over its neighbours;
  * - `squeezed`: text of three or more words wrapped to about one word per line in a narrow box (a title in a column too thin for it);
  * - `covered`: text a sticky or fixed bar hides (a click at its centre lands on the bar);
  * - `overflow`: the page is wider than the viewport (it scrolls sideways).
@@ -365,11 +366,16 @@ export function textFindings(texts, page, viewport, { minOverlap = 16, minShare 
       const b = visible[j]
       if (a.fixed || b.fixed) continue
       if (a.ancestors?.includes(b.id) || b.ancestors?.includes(a.id)) continue
-      const overlap = intersection(a.rect, b.rect)
-      if (!overlap) continue
-      const share = area(overlap) / Math.max(1, Math.min(area(a.rect), area(b.rect)))
-      if (area(overlap) >= minOverlap && share >= minShare)
-        findings.push({ kind: 'overlap', element: textLabel(a), other: textLabel(b), rect: overlap })
+      let worst = null
+      for (const ra of a.rects?.length ? a.rects : [a.rect]) {
+        for (const rb of b.rects?.length ? b.rects : [b.rect]) {
+          const overlap = intersection(ra, rb)
+          if (!overlap) continue
+          const share = area(overlap) / Math.max(1, Math.min(area(ra), area(rb)))
+          if (area(overlap) >= minOverlap && share >= minShare && (!worst || area(overlap) > area(worst))) worst = overlap
+        }
+      }
+      if (worst) findings.push({ kind: 'overlap', element: textLabel(a), other: textLabel(b), rect: worst })
     }
   }
   for (const t of visible) {
@@ -415,6 +421,9 @@ export function collectTexts() {
     if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) continue
     const r = node.getBoundingClientRect()
     if (r.width <= 1 || r.height <= 1 || r.bottom < 0 || r.top > innerHeight) continue
+    // GitHub #241: inline text that wraps has one box per line; its bounding box spans both lines and would cover its neighbours.
+    const lineBoxes = style.display === 'inline' ? Array.from(node.getClientRects()).filter((b) => b.width > 1 && b.height > 1) : []
+    const rects = lineBoxes.length > 1 ? lineBoxes.map((b) => ({ x: b.left, y: b.top, width: b.width, height: b.height })) : undefined
     const ancestors = []
     for (let p = node.parentElement; p && p !== document.body; p = p.parentElement) if (ids.has(p)) ancestors.push(ids.get(p))
     const text = Array.from(node.childNodes).filter((c) => c.nodeType === 3).map((c) => c.textContent).join(' ').replace(/\s+/g, ' ').trim()
@@ -433,6 +442,7 @@ export function collectTexts() {
       id: ids.get(node),
       text: text.slice(0, 120),
       rect: { x: r.left, y: r.top, width: r.width, height: r.height },
+      rects,
       ancestors,
       lines: Math.max(1, Math.round(r.height / lineHeight)),
       words: text.split(' ').filter(Boolean).length,

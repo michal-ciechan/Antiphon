@@ -23,6 +23,7 @@ import { BYOA_KEY_ENV, BYOA_KEY_HEADER, type ByoaKeyCreatedDto, type ByoaKeyDto 
 import { useByoaPageContext } from './byoaContext'
 import { ByoaIcon } from './ByoaIcon'
 import { useByoaKeyRequests, useByoaKeys, useByoaScopes, useCreateByoaKey, useRevokeByoaKey } from './useByoa'
+import { GuideLink } from '../guides/GuideLink'
 
 const LIFETIMES = [
   { value: 'default', label: 'Instance default (30 days unless changed)' },
@@ -104,6 +105,7 @@ export function ByoaKeysPage() {
             <Text fw={700} size="lg">
               BYOA keys
             </Text>
+            <GuideLink id="agents-and-runners" title="Agents and runners" />
           </Group>
           <Text size="xs" c="dimmed" maw={760}>
             A BYOA (bring your own agent) key lets an agent on your machine act as you. It can never do more than you can, it is limited to its scopes,

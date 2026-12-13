@@ -1,0 +1,191 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { Route, Routes } from 'react-router'
+import { server } from '../../test/mocks/server'
+import { renderWithProviders } from '../../test/utils'
+import type { GuidePromptDto, GuidesDto, GuideSummaryDto } from '../../api/guides'
+import { Layout } from '../../shared/Layout'
+import { NeedsMeList } from '../teamHome/NeedsMePane'
+import { GuidePage } from './GuidePage'
+import { GuidesPage } from './GuidesPage'
+import { BuiltinFlowHint, HomeNextSteps } from './HomeNextSteps'
+
+function guide(id: string, title: string, repoScoped: boolean): GuideSummaryDto {
+  return {
+    id,
+    title,
+    summary: `${title}: what it sets up.`,
+    when: `When you need ${title}.`,
+    repoScoped,
+    markdownUrl: `http://localhost/byoa/${id}.md`,
+    pagePath: `/guides/${id}`,
+  }
+}
+
+const GUIDES: GuideSummaryDto[] = [
+  guide('get-started', 'Get started', false),
+  guide('add-a-repo', 'Add a repo', true),
+  guide('flows', 'Flows', true),
+  guide('notifications', 'Notifications', false),
+]
+
+function guides(extra: Partial<GuidesDto> = {}): GuidesDto {
+  return {
+    guides: GUIDES,
+    repos: [
+      { repo: 'acme/widgets', flows: 'builtin', flowProblem: null, environments: 0, screens: false },
+      { repo: 'acme/shop', flows: 'declared', flowProblem: null, environments: 2, screens: true },
+    ],
+    canSeeRepos: true,
+    ...extra,
+  }
+}
+
+let writeText: ReturnType<typeof vi.fn>
+
+beforeEach(() => {
+  writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+})
+
+describe('GitHub #241: the Guides page', () => {
+  it('lists each guide with its description, a Markdown link and a copy prompt, and copies the prompt for the chosen repo', async () => {
+    let asked: string | null = null
+    server.use(
+      http.get('/api/guides', () => HttpResponse.json(guides())),
+      http.get('/api/guides/:id/prompt', ({ params, request }) => {
+        asked = `${String(params.id)}?${new URL(request.url).searchParams.toString()}`
+        const body: GuidePromptDto = {
+          id: String(params.id),
+          repo: 'acme/widgets',
+          prompt: 'I want to configure Antiphon ... Read this guide first and follow it: http://localhost/byoa/flows.md',
+          known: ['No flow file at the default branch: the built-in flow (build, code, merge) applies.'],
+        }
+        return HttpResponse.json(body)
+      }),
+    )
+    renderWithProviders(<GuidesPage />)
+    const card = await screen.findByTestId('guide-card-flows')
+    expect(within(card).getByText('Flows: what it sets up.')).toBeInTheDocument()
+    expect(within(card).getByText('When you need Flows.')).toBeInTheDocument()
+    expect(within(card).getByText('1 of 2 repos with their own flows')).toBeInTheDocument()
+    expect(within(card).getByRole('link', { name: /Markdown/ })).toHaveAttribute('href', 'http://localhost/byoa/flows.md')
+    expect(within(card).getByRole('link', { name: 'Flows' })).toHaveAttribute('href', '/guides/flows')
+    expect(screen.getByTestId('guide-card-notifications')).toBeInTheDocument()
+    // A person guide takes no repo.
+    expect(within(screen.getByTestId('guide-card-notifications')).queryByPlaceholderText('owner/name')).toBeNull()
+
+    const user = userEvent.setup()
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await user.type(within(card).getByPlaceholderText('owner/name'), 'acme/widgets')
+    await user.click(within(card).getByTestId('copy-guide-prompt-flows'))
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    expect(asked).toBe('flows?repo=acme%2Fwidgets')
+    expect(writeText.mock.calls[0][0]).toContain('/byoa/flows.md')
+    const known = await screen.findByTestId('guide-prompt-known-flows')
+    expect(within(known).getByText(/the built-in flow \(build, code, merge\) applies/)).toBeInTheDocument()
+    expect(within(card).getByTestId('copy-guide-prompt-flows')).toHaveTextContent('Copied')
+
+    // Above the guides, the repos that need one.
+    expect(screen.getByTestId('needs-setup')).toHaveTextContent('acme/widgets uses the built-in flow.')
+    // What each followed repo has set up, with a way to configure the ones on the built-in flow.
+    const widgets = screen.getByTestId('followed-repo-acme/widgets')
+    expect(widgets).toHaveTextContent('The built-in flow')
+    expect(within(widgets).getByRole('link', { name: 'Configure flows' })).toHaveAttribute('href', '/guides/flows?repo=acme%2Fwidgets')
+    expect(screen.getByTestId('followed-repo-acme/shop')).toHaveTextContent('Its own flows')
+  })
+
+  it('for a sign-in that reaches only reviews, says nothing about repos it cannot see', async () => {
+    server.use(http.get('/api/guides', () => HttpResponse.json(guides({ repos: [], canSeeRepos: false }))))
+    renderWithProviders(<GuidesPage />)
+    const card = await screen.findByTestId('guide-card-add-a-repo')
+    expect(within(card).queryByText(/follows/)).toBeNull()
+    expect(screen.queryByTestId('followed-repos')).toBeNull()
+  })
+
+  it('shows one guide rendered from its Markdown with the copy prompt', async () => {
+    server.use(
+      http.get('/api/guides', () => HttpResponse.json(guides())),
+      http.get('/api/byoa/guides/:area', ({ params }) =>
+        new HttpResponse(`# Configuration guide: ${String(params.area)}\n\nFlows: what it sets up.\n\n## How to use this guide\n\nYou are a coding agent.\n\n## The file\n\nOne file per flow.`, {
+          headers: { 'Content-Type': 'text/markdown' },
+        })),
+    )
+    window.history.pushState({}, '', '/guides/flows?repo=acme%2Fwidgets')
+    renderWithProviders(
+      <Routes>
+        <Route path="/guides/:id" element={<GuidePage />} />
+      </Routes>,
+    )
+    const markdown = await screen.findByTestId('guide-markdown')
+    await waitFor(() => expect(within(markdown).getByText('The file')).toBeInTheDocument())
+    // The page shows the title and summary itself; the agent's instructions stay in the Markdown and the prompt.
+    expect(within(markdown).queryByText('How to use this guide')).toBeNull()
+    expect(within(markdown).queryByText('Configuration guide: flows')).toBeNull()
+    expect(within(markdown).queryByText('Flows: what it sets up.')).toBeNull()
+    expect(await screen.findByText('Flows: what it sets up.')).toBeInTheDocument()
+    // ?repo= picks the repo for the copy prompt.
+    expect(screen.getByPlaceholderText('owner/name')).toHaveValue('acme/widgets')
+    expect(screen.getByTestId('copy-guide-prompt-flows')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /flows\.md/ })).toHaveAttribute('href', 'http://localhost/byoa/flows.md')
+    window.history.pushState({}, '', '/')
+  })
+})
+
+describe('GitHub #241: help on every page', () => {
+  it('the header links the Guides page', async () => {
+    renderWithProviders(<Layout />)
+    await waitFor(() => expect(screen.getByTestId('header-guides')).toHaveAttribute('href', '/guides'))
+    expect(screen.getByRole('link', { name: 'Guides' })).toBe(screen.getByTestId('header-guides'))
+  })
+})
+
+describe('GitHub #241: home empty states link their guides', () => {
+  it('with no repo followed, offers Add a repo (one click to the guide)', async () => {
+    server.use(http.get('/api/guides', () => HttpResponse.json(guides({ repos: [] }))))
+    renderWithProviders(<HomeNextSteps />)
+    const steps = await screen.findByTestId('home-next-steps')
+    expect(within(steps).getByText('Antiphon is not following any repo yet')).toBeInTheDocument()
+    expect(within(steps).getByRole('link', { name: 'Add a repo' })).toHaveAttribute('href', '/guides/add-a-repo')
+    expect(within(steps).getByRole('link', { name: 'All guides' })).toHaveAttribute('href', '/guides')
+  })
+
+  it('for a sign-in that reaches only reviews, explains Needs me and links Get started', async () => {
+    server.use(http.get('/api/guides', () => HttpResponse.json(guides({ repos: [], canSeeRepos: false }))))
+    renderWithProviders(<HomeNextSteps />)
+    const steps = await screen.findByTestId('home-next-steps')
+    expect(within(steps).getByText('New to Antiphon?')).toBeInTheDocument()
+    expect(within(steps).getByRole('link', { name: 'Get started' })).toHaveAttribute('href', '/guides/get-started')
+    expect(within(steps).getByRole('link', { name: 'Add a repo' })).toHaveAttribute('href', '/guides/add-a-repo')
+  })
+
+  it('says nothing once repos are followed, and names the repos still on the built-in flow', async () => {
+    server.use(http.get('/api/guides', () => HttpResponse.json(guides())))
+    const { queryClient } = renderWithProviders(
+      <>
+        <HomeNextSteps />
+        <BuiltinFlowHint />
+      </>,
+    )
+    const hint = await screen.findByTestId('builtin-flow-hint')
+    expect(hint).toHaveTextContent('acme/widgets uses the built-in flow (build, code review, merge).')
+    expect(within(hint).getByRole('link', { name: 'Configure flows' })).toHaveAttribute('href', '/guides/flows?repo=acme%2Fwidgets')
+    expect(queryClient.getQueryData(['guides'])).toBeTruthy()
+    expect(screen.queryByTestId('home-next-steps')).toBeNull()
+  })
+
+  it('an empty Needs me says what will show up there', () => {
+    renderWithProviders(
+      <NeedsMeList
+        now={Date.parse('2026-12-13T12:00:00Z')}
+        data={{ login: 'alice', displayName: null, isOperator: false, teams: [], lens: 'me', items: [], fleet: null, count: 0, generatedAt: '2026-12-13T12:00:00Z' }}
+      />,
+    )
+    const help = screen.getByTestId('needs-me-empty-help')
+    expect(help).toHaveTextContent('Reviews of your pull requests')
+    expect(within(help).getByRole('link', { name: 'Get started' })).toHaveAttribute('href', '/guides/get-started')
+  })
+})

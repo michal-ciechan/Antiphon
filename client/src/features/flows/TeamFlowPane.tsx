@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { TbHandStop, TbRoute } from 'react-icons/tb'
 import { useTeamFlow, type TeamFlowFlowDto, type TeamFlowStageDto } from '../../api/flows'
 import type { NeedsMeLens } from '../../api/teamHome'
+import { BuiltinFlowHint } from '../guides/HomeNextSteps'
 
 const LENSES: { value: NeedsMeLens; label: string }[] = [
   { value: 'me', label: 'Me' },
@@ -41,30 +42,33 @@ export function TeamFlowPane() {
         </Group>
         <SegmentedControl size="xs" value={lens} onChange={(v) => setLens(v as NeedsMeLens)} data={LENSES} aria-label="Whose changes" />
       </Group>
-      <Group gap="xs" wrap="wrap">
-        <Select
-          size="xs"
-          placeholder="All teams"
-          clearable
-          searchable
-          data={data?.teams ?? []}
-          value={team}
-          onChange={setTeam}
-          aria-label="Filter by team"
-          w={180}
-        />
-        <Select
-          size="xs"
-          placeholder="All repos"
-          clearable
-          searchable
-          data={data?.repos ?? []}
-          value={repo}
-          onChange={setRepo}
-          aria-label="Filter by repo"
-          w={220}
-        />
-      </Group>
+      {/* GitHub #241: no filters when there is nothing to filter (a first day) */}
+      {(team !== null || repo !== null || (data && (data.teams.length > 0 || data.repos.length > 0))) && (
+        <Group gap="xs" wrap="wrap">
+          <Select
+            size="xs"
+            placeholder="All teams"
+            clearable
+            searchable
+            data={data?.teams ?? []}
+            value={team}
+            onChange={setTeam}
+            aria-label="Filter by team"
+            w={180}
+          />
+          <Select
+            size="xs"
+            placeholder="All repos"
+            clearable
+            searchable
+            data={data?.repos ?? []}
+            value={repo}
+            onChange={setRepo}
+            aria-label="Filter by repo"
+            w={220}
+          />
+        </Group>
+      )}
       <Paper withBorder radius="md" p="xs">
         {flow.isLoading ? (
           <Stack gap={6}>
@@ -87,6 +91,7 @@ export function TeamFlowPane() {
           </Stack>
         )}
       </Paper>
+      <BuiltinFlowHint />
     </Stack>
   )
 }

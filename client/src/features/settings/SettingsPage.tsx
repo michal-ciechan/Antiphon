@@ -1,4 +1,4 @@
-import { Container, Title, Paper, Tabs } from '@mantine/core'
+import { Container, Group, Title, Paper, Tabs } from '@mantine/core'
 import { useSearchParams } from 'react-router'
 import { TemplateManager } from './TemplateManager'
 import { ProviderConfig } from './ProviderConfig'
@@ -8,6 +8,7 @@ import { AgentTuiConfig } from './AgentTuiConfig'
 import { ApiKeysSection } from './ApiKeysSection'
 import { RoutingSettingsTab } from './RoutingSettingsTab'
 import { ConcurrencySettingsTab } from './ConcurrencySettingsTab'
+import { GuideLink } from '../guides/GuideLink'
 
 const SETTINGS_TABS = [
   'templates',
@@ -26,9 +27,10 @@ export function SettingsPage() {
   const tab = (SETTINGS_TABS as readonly string[]).includes(requested) ? requested : 'templates'
   return (
     <Container size="lg" py="xl">
-      <Title order={2} mb="lg">
-        Settings
-      </Title>
+      <Group justify="space-between" align="center" mb="lg">
+        <Title order={2}>Settings</Title>
+        <GuideLink id="agents-and-runners" title="Agents and runners" />
+      </Group>
       <Paper p="md" radius="md" withBorder>
         {/* Controlled by `?tab=` so later navigation switches the panel (`C506 V16 controlled-tab`); a click
             sets only `tab` (`C506 S3F1 active-tab-click`, `away-and-back`, `unknown-tab`). */}

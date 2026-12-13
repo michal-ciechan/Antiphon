@@ -9,6 +9,7 @@ import { stateLabel } from '../board/boardVisuals'
 import { MobileHomePage } from '../home/MobileHomePage'
 import { formatRelativeAgo } from '../home/tasks/homeTasksModel'
 import { EnvironmentsPane } from '../afterMerge/EnvironmentsPane'
+import { HomeNextSteps } from '../guides/HomeNextSteps'
 import { TeamFlowPane } from '../flows/TeamFlowPane'
 import { useNow } from '../review/useNow'
 import { MyChangesPane } from './MyChangesPane'
@@ -32,6 +33,7 @@ export function TeamHomePage() {
       <MobileHomePage
         needsMe={
           <Stack gap="md">
+            <HomeNextSteps />
             <NeedsMePane now={now} />
             <MyChangesPane now={now} />
             <TeamFlowPane />
@@ -58,7 +60,15 @@ function TeamHomeDesktop({ now }: { now: number }) {
                 ? 'Signed in as the bootstrap admin: sign in with GitHub to act as yourself.'
                 : me.data.teams.length > 0
                   ? `Teams: ${me.data.teams.filter((t) => !t.includes('/')).join(', ')}`
-                  : 'No team yet'}
+                  : (
+                    <>
+                      No team yet.{' '}
+                      {/* GitHub #241: where teams come from */}
+                      <Anchor component={Link} to="/guides/teams-and-people" size="xs">
+                        How teams work
+                      </Anchor>
+                    </>
+                  )}
             </Text>
           )}
         </Stack>
@@ -66,6 +76,7 @@ function TeamHomeDesktop({ now }: { now: number }) {
           Open cockpit
         </Button>
       </Group>
+      <HomeNextSteps />
       <Grid gutter="md">
         <Grid.Col span={{ base: 12, md: 7 }}>
           <Stack gap="md">

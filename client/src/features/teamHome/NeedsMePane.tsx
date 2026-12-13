@@ -89,11 +89,21 @@ export function NeedsMeList({ data, now }: { data: NeedsMeDto; now: number }) {
     <Stack gap="xs">
       {data.items.length === 0 ? (
         <Paper withBorder radius="md" p="md">
-          <Group gap="xs">
-            <TbCircleCheck size={18} color="var(--mantine-color-green-5)" />
-            <Text size="sm" c="dimmed">
-              {data.lens === 'me' ? 'Nothing needs you right now.' : 'Nothing is waiting here.'}
-            </Text>
+          <Group gap="xs" wrap="nowrap" align="flex-start">
+            <TbCircleCheck size={18} color="var(--mantine-color-green-5)" style={{ flexShrink: 0 }} />
+            <Stack gap={2}>
+              <Text size="sm" c="dimmed">
+                {data.lens === 'me' ? 'Nothing needs you right now.' : 'Nothing is waiting here.'}
+              </Text>
+              {/* GitHub #241: say what will show up, for someone new */}
+              <Text size="xs" c="dimmed" data-testid="needs-me-empty-help">
+                Reviews of your pull requests, architecture approvals, questions from agents, decisions on your cards, promotions and
+                rollbacks show up here.{' '}
+                <Anchor component={Link} to="/guides/get-started" size="xs">
+                  Get started
+                </Anchor>
+              </Text>
+            </Stack>
           </Group>
         </Paper>
       ) : (

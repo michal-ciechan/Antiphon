@@ -6,7 +6,8 @@ import { Page } from './ScenarioPage'
 import { PEOPLE, scenarioMeta, step, teamHomeAs } from './scenario'
 
 /** J8: a ping for what needs me, a digest for the rest, quiet when nothing does. */
-export default scenarioMeta('J8')
+// Storybook indexes the file statically: the default export is an object literal with a literal title (scenario.test.ts).
+export default { ...scenarioMeta('J8'), title: 'Scenarios/J8 Be told at the right time' }
 type Story = StoryObj
 
 const who = PEOPLE.author

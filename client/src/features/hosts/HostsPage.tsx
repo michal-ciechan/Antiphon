@@ -2,6 +2,7 @@ import { Alert, Container, Loader, SimpleGrid, Stack, Text, Title } from '@manti
 import { useHostStats } from '../../api/hosts'
 import { HostCard } from './HostCard'
 import { useHostStatsLive } from './useHostStatsLive'
+import { GuideLink } from '../guides/GuideLink'
 import './hosts.css'
 
 export function HostsPage({ live = true }: { live?: boolean }) {
@@ -23,7 +24,7 @@ function HostsContent({ data, isLoading, isError, refetch }: {
 }) {
   return <Container size="xl" py="xl">
     <Stack gap="lg">
-      <div><Title order={2}>Hosts</Title><Text size="sm" c="dimmed">Current health and the last 30 minutes of runner samples</Text></div>
+      <div><Title order={2}>Hosts</Title><Text size="sm" c="dimmed">Current health and the last 30 minutes of runner samples</Text><GuideLink id="agents-and-runners" title="Agents and runners" /></div>
       {isLoading && <Loader aria-label="Loading hosts" />}
       {isError && <Alert color="danger" title="Hosts unavailable"><button type="button" onClick={() => void refetch()}>Retry</button></Alert>}
       {!isLoading && !isError && data?.length === 0 && <Text c="dimmed">No hosts configured</Text>}

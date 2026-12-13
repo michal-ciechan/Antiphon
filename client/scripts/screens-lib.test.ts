@@ -191,6 +191,19 @@ describe('screens-lib', () => {
     ])
   })
 
+  it('compares wrapped inline text line by line, so a link wrapped to the next line is not text drawn over its neighbours (GitHub #241)', () => {
+    // A link that ends one line and wraps to the start of the next: its bounding box spans both lines and covers "Seen".
+    const link = {
+      id: 0, text: 'https://antiphon.example/reviews/repos', rect: { x: 80, y: 100, width: 240, height: 40 }, ancestors: [], lines: 2, words: 1,
+      rects: [{ x: 200, y: 100, width: 120, height: 20 }, { x: 80, y: 120, width: 60, height: 20 }],
+    }
+    const seen = { id: 1, text: 'Seen', rect: { x: 160, y: 120, width: 40, height: 20 }, ancestors: [], lines: 1, words: 1 }
+    expect(lib.textFindings([link, seen], null, { width: 390, height: 844 })).toEqual([])
+    // Drawn over a line of it, it is still an overlap.
+    const badge = { id: 2, text: 'New', rect: { x: 90, y: 121, width: 40, height: 18 }, ancestors: [], lines: 1, words: 1 }
+    expect(lib.textFindings([link, badge], null, { width: 390, height: 844 }).map((f: { kind: string }) => f.kind)).toEqual(['overlap'])
+  })
+
   it('flags a title squeezed to one word per line (the review run title), not a short wrapped label', () => {
     const findings = lib.textFindings(
       [

@@ -34,7 +34,7 @@ public sealed record ScreenShotDto(
 /// </summary>
 public sealed record ScreenScoreDto(int? Simple, int? Obvious, string? Why, string? By, int? BaseSimple, int? BaseObvious);
 
-/// <summary>GitHub #240: a story's <c>parameters.scenario</c>: the job (J1 to J8), the step, who it is for and what they want.</summary>
+/// <summary>GitHub #240: a story's <c>parameters.scenario</c>: the job (J1 to J9), the step, who it is for and what they want.</summary>
 public sealed record ScenarioStepDto(string Job, string? JobTitle, int Step, string? StepTitle, string? Person, string? Goal);
 
 /// <summary>GitHub #240: a person's own score for a step at one viewport, kept across regenerated books.</summary>

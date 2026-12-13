@@ -81,7 +81,7 @@ the stories the PR affects, at the base and the head, and shows them on the chan
 
 ## 5. The scenario book (`client/src/scenarios/`, GitHub #240)
 
-One story per step of each team job (J1 to J8), titled `Scenarios/<job>/<n> <step>`, each with
+One story per step of each team job (J1 to J9), titled `Scenarios/<job>/<n> <step>`, each with
 `parameters.scenario` (job, step, person, goal) and the person set as the viewer (`scenario.tsx`).
 docs/features/017-team-home/design.md "Scenario book as built" has the full list.
 

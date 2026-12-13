@@ -11,6 +11,7 @@ import { PEOPLE, scenarioMeta, step, teamHomeAs } from './scenario'
 /** J3: review findings or failed tests on my change, and an agent sent to fix them. */
 export default {
   ...scenarioMeta('J3'),
+  title: 'Scenarios/J3 Fix what came back',
   beforeEach: () => {
     fakeReviewApi.reset()
   },

@@ -79,6 +79,9 @@ export const handlers: HttpHandler[] = [
   }),
   // GitHub #239: no environments unless a test says otherwise.
   http.get('/api/environments', () => HttpResponse.json({ repo: null, repos: [], environments: [] })),
+  // GitHub #241: one followed repo with its own flows, so the home shows no next steps unless a test says otherwise.
+  http.get('/api/guides', () =>
+    HttpResponse.json({ guides: [], repos: [{ repo: 'acme/widgets', flows: 'declared', flowProblem: null, environments: 0, screens: false }], canSeeRepos: true })),
   http.get('/api/review-triggers/decisions', () => HttpResponse.json([])),
   // The board search box also asks the server (debounced); no hits unless a test says otherwise.
   http.get('/api/cards/search', () =>

@@ -193,7 +193,7 @@ export function useSendScreenComments() {
 
 // ------------------------------------------------------------------ scenario book (GitHub #240)
 
-/** A story's `parameters.scenario`: the job (J1 to J8), the step, who it is for and what they want. */
+/** A story's `parameters.scenario`: the job (J1 to J9), the step, who it is for and what they want. */
 export interface ScenarioStepDto {
   job: string
   jobTitle: string | null
