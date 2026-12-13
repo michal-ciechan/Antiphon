@@ -3232,10 +3232,11 @@
     },
     {
       "path": "server/Application/Exceptions/ServiceUnavailableException.cs",
-      "classes": 32,
+      "classes": 33,
       "reason": "cap",
-      "owed": 7,
+      "owed": 8,
       "first": [
+        "WorktreeRetirementRaceTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyWriteValidationUnitTests",
         "C1964RecoveryPumpStallTests",
@@ -3251,7 +3252,8 @@
         "PhoneHomeConnectionTests",
         "PhoneHomeDeferredKillTests",
         "PhoneHomePendingInventoryTests",
-        "StandingSessionSelectionTests"
+        "StandingSessionSelectionTests",
+        "WorktreeRetirementRaceTests"
       ]
     },
     {
@@ -3519,9 +3521,9 @@
       "reason": "cap",
       "owed": 37,
       "first": [
+        "AgentTaskPipelineStatusTests",
         "C1514HostLoadHistoryTests",
         "C1744G2PlacementTests",
-        "RunnerRetireServiceUnitTests",
         "TaskPlatformPlacementTests",
         "HostStatsPollCancellationTests",
         "CodexCliObservationTests",
@@ -3530,6 +3532,7 @@
       ],
       "owedClasses": [
         "AgentSessionRuntimeBoundedReadTests",
+        "AgentTaskPipelineStatusTests",
         "AttentionServiceTests",
         "BlockedTaskParkReclaimTests",
         "BlockedTaskParkReleaseTests",
@@ -3555,7 +3558,6 @@
         "RemoteWorktreeMirrorTests",
         "RunnerCodexCliEvidenceTests",
         "RunnerRetireJobUnitTests",
-        "RunnerRetireServiceUnitTests",
         "RunnerSettlementSyncTests",
         "RunnerSlotReconcileJobUnitTests",
         "RunnerSlotServiceUnitTests",
@@ -28576,6 +28578,7 @@
         "PhoneHomeStrandedQueueTests",
         "RoutingBindingCacheTests",
         "RoutingExhaustedPlacementTests",
+        "RunnerRetireServiceUnitTests",
         "SessionMessageQueueDeliveredSpillRecoveryTests",
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueWedgedHeadTests",
@@ -28584,8 +28587,7 @@
         "StandingRestartEscalationTests",
         "StartRefAvailabilityTests",
         "TaskPlatformPlacementTests",
-        "WindowsGrokRoutingPolicyTests",
-        "WorktreeRetirementRaceTests"
+        "WindowsGrokRoutingPolicyTests"
       ]
     },
     {
@@ -29791,7 +29793,6 @@
       "classes": [
         "AgentServiceIntegrationTests",
         "AgentTaskDispatchBaseGuardTests",
-        "AgentTaskPipelineStatusTests",
         "C0824WindowsSlotAdmissionTests",
         "C0824WindowsSlotCheckoutTests",
         "CapacityAdmissionLifecycleTests",
@@ -29806,6 +29807,7 @@
         "RoutingExhaustedPlacementTests",
         "RunnerCatalogueTests",
         "RunnerGrokCredentialProbeDispatcherTests",
+        "RunnerRetireServiceUnitTests",
         "RunnerSeatOrphanSweepTests",
         "SessionRunnerCatalogueUnitTests",
         "SessionRuntimeActionTemporaryBlockTests",
@@ -37273,6 +37275,7 @@
     {
       "path": "server/Application/Services/RunnerRetireService.cs",
       "classes": [
+        "PhoneHomeRollingRunnerTests",
         "PhoneHomeRunnerRetirementCycleTests",
         "RunnerRetireServiceUnitTests"
       ]
