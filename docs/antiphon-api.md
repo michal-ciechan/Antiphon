@@ -1653,8 +1653,8 @@ Local review's gates are refused while it is set (CARD-2196, getting-started 7.1
 | POST | `/api/review-workflows/validate` | `WorkflowGraphDto` | `WorkflowValidationDto` (`{ valid, diagnostics }`) |
 | GET | `/api/review-polling` | | `ReviewPollingDto` with settings, running state and last pass |
 | POST | `/api/review-polling/poll` | No body | `ReviewPollingDto` after an on-demand pass. Per-repo failures appear in `lastPass.repos[].error`. |
-| GET | `/api/review-auth/status` | | `{ mode, signedIn, login, displayName, gatewayMode }`. Mode is `None` or `GitHub`. `gatewayMode` is the resolved `Byoa:Gateway:Mode` (`direct`, `sign-in` or `header-identity`). GitHub #223: `header-identity` tells the UI that a non-JSON 401 is an expired gateway session. |
-| GET | `/api/review-auth/login` | Optional query `returnUrl` (local path) | 302 to GitHub with a 10-minute sign-in state cookie. 404 in `None` mode. |
+| GET | `/api/review-auth/status` | | `{ mode, signedIn, login, displayName, gatewayMode }`. Mode is `None`, `GitHub` or `Oidc`. `gatewayMode` is the resolved `Byoa:Gateway:Mode` (`direct`, `sign-in` or `header-identity`). GitHub #223: `header-identity` tells the UI that a non-JSON 401 is an expired gateway session. |
+| GET | `/api/review-auth/login` | Optional query `returnUrl` (local path) | 302 to GitHub, or to the OIDC provider in `Oidc` mode, with a 10-minute sign-in state cookie. 404 in `None` mode. |
 | GET | `/api/review-auth/callback` | OAuth query `code` and `state` with the sign-in state cookie, or `error` on cancellation | Sets the session cookie and redirects to the return path (302). HTML error page on failure. |
 | POST | `/api/review-auth/logout` | No body | Clears the session cookie and returns an HTML signed-out page |
 

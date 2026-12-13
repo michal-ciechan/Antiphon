@@ -126,7 +126,7 @@ internal sealed class DataProtectionKeyRingStartupNotice(
             return Task.CompletedTask;
 
         var auth = review.Value.Auth;
-        var signInOn = string.Equals(auth.Mode?.Trim(), ReviewAuthModes.GitHub, StringComparison.OrdinalIgnoreCase);
+        var signInOn = auth.SignInRequired;
         var signIn = !signInOn
             ? "Review sign-in is off."
             : string.IsNullOrWhiteSpace(auth.KeyRingPath)

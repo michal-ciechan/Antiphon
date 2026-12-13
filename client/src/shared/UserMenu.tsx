@@ -100,7 +100,8 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
   })
   const data = status.data
   const savedLogin = identities.data?.items[0]?.login ?? ''
-  if (!data || data.mode !== 'GitHub' || !data.signedIn || !data.login)
+  const signInMode = data?.mode === 'GitHub' || data?.mode === 'Oidc'
+  if (!data || !signInMode || !data.signedIn || !data.login)
     return (
       <Menu position="bottom-end" withArrow>
         <Menu.Target>
@@ -129,9 +130,13 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
         </UnstyledButton>
       </Menu.Target>
       <Menu.Dropdown>
-        <Menu.Label>Signed in with GitHub</Menu.Label>
+        <Menu.Label>{data.mode === 'GitHub' ? 'Signed in with GitHub' : 'Signed in with OIDC'}</Menu.Label>
         <IdentityFacts viewer={viewer.data} />
-        <Menu.Item leftSection={<TbBrandGithub size={14} />} disabled style={{ cursor: 'default' }}>
+        <Menu.Item
+          leftSection={data.mode === 'GitHub' ? <TbBrandGithub size={14} /> : undefined}
+          disabled
+          style={{ cursor: 'default' }}
+        >
           <Text size="sm" fw={600}>
             {name}
           </Text>

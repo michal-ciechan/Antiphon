@@ -485,7 +485,7 @@ and the remaining routes.
 | GET | `/api/review-runs/{id}/findings/export` | Posted, not posted (below the bar) and dropped findings as one JSON document. |
 | GET | `/api/review-queue` | `{ items, total }` of open gates with their run and SLA. `scope` defaults to `All`. Use `Mine` for assignments to the viewer (or query `login`) and unassigned gates for the viewer's teams. Use `Teams` for the viewer's team gates, or all team-owned gates when the viewer has no configured teams. |
 
-Use `GET /api/review-auth/status` to check the sign-in mode. With `Review:Auth:Mode=GitHub`,
+Use `GET /api/review-auth/status` to check the sign-in mode. With `Review:Auth:Mode=GitHub` or `Oidc`,
 sign in at `/api/review-auth/login` in the browser and send the resulting
 `antiphon.review.session` cookie with these reads. A request without a session returns 401
 `sign_in_required`. When running the examples with an authenticated PowerShell web session,

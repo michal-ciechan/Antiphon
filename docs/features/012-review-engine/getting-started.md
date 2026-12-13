@@ -38,7 +38,7 @@ Read this table before you plan a rollout for more than one person:
 |---|---|
 | Code hosts | GitHub: github.com, or GitHub Enterprise Server through `BaseUrl`. Not GitLab, Bitbucket or Azure DevOps. |
 | Triggers | Polling only. There is no webhook receiver. |
-| Users | Sign-in with GitHub (section 7.1), **off by default**. With it off, everyone who opens the UI acts as one viewer (`Review:DefaultViewerLogin`), so keep the UI on a private network. Turn it on only on a server that runs the review engine alone. |
+| Users | Sign-in with GitHub or OIDC (section 7.1), **off by default**. With it off, everyone who opens the UI acts as one viewer (`Review:DefaultViewerLogin`), so keep the UI on a private network. Turn it on only on a server that runs the review engine alone. |
 | Teams | Code owners come from CODEOWNERS, else configured fallbacks (section 7.6). The runs list reads GitHub team membership when the code host can (cached for six hours): a viewer's `Review:Viewers` teams answer first, and a team they do not list is asked of the host. When neither can answer, every owner team is shown. Assign at random still counts a team owner only through `Review:Viewers` teams. |
 | Workflow | One built-in workflow, compiled into the server. A deployment or a repo cannot supply its own yet. |
 | Per-repo tuning | A repo can add its own checks (`.antiphon/review/checks/`). A repo `policy.yaml`, repo prompts and a repo workflow are designed but not read yet. |
@@ -1608,7 +1608,58 @@ What happens then:
   or the review compose file. On a full Antiphon, the session runner and the scripts call the API
   without a session, so they would be locked out.
 
-In both modes:
+**To turn on OIDC sign-in (CARD-2188):** for a deployment with its own OpenID Connect provider
+(Keycloak, Entra ID, Okta and the like) and no authenticating proxy.
+1. Register a confidential client at the provider with the callback URL
+   `{Review:PublicBaseUrl}/api/review-auth/callback` (without `PublicBaseUrl`, the request's own origin), the
+   authorization-code flow with PKCE, and the scopes `openid profile`.
+2. Set these, the secret through your secret store:
+   ```
+   Review__Auth__Mode=Oidc
+   Review__Auth__Authority=https://idp.example.com/realms/review
+   Review__Auth__ClientId=antiphon-review
+   Review__Secrets__OidcClientSecret=<the client secret>
+   Review__Auth__KeyRingPath=/state/review-signin-keys
+   Review__Auth__OidcBindings__0__Issuer=https://idp.example.com/realms/review
+   Review__Auth__OidcBindings__0__Subject=<the provider's subject for this person>
+   Review__Auth__OidcBindings__0__Login=octocat
+   Review__Auth__AllowedLogins__0=octocat
+   Review__PublicBaseUrl=https://review.example.com
+   ```
+3. Restart the server; a running server never changes mode. Its log says `Review sign-in: OIDC (issuer …, client …)`
+   with the binding count, and `GET /api/review-auth/status` answers `"mode": "Oidc"`.
+
+**The server refuses to start** in OIDC mode, naming the problem, when:
+- `Authority`, `ClientId`, the client secret (`Review:Secrets:OidcClientSecret`, or the key `OidcClientSecretConfigKey`
+  names) or `KeyRingPath` is not set. The GitHub secret is never read in OIDC mode, so it never reaches the provider.
+  Single-use sign-in attempts are recorded in `<KeyRingPath>/oidc-attempts`, so a replayed callback is refused after
+  a restart too.
+- an `OidcBindings` entry lacks its `Issuer`, `Subject` or `Login`;
+- `RequiredRepoPermission` is not `none` and `AllowedLogins` is empty: OIDC sign-in reads no repo access, so either
+  list the logins or set `RequiredRepoPermission=none`;
+- the `Authority` is not https (http only on `localhost` or `127.0.0.1`), `Scopes` include `offline_access`, or
+  `LoginClaim` is the e-mail claim.
+
+What happens then:
+- **Every `/api` and `/hubs` request needs a session**, as with GitHub sign-in. The `X-Review-Viewer` header
+  never authenticates while OIDC sign-in is on: the header and OIDC never both name the viewer.
+- **Who may sign in:** a person whose provider issuer and subject an `OidcBindings` entry links to a login, when
+  that login is in `AllowedLogins` or `RequiredRepoPermission` is `none`. They then decide on every repo, subject
+  to `HeaderViewerRequiredRepoPermission` per decision (below). E-mail never links an account. With
+  `TrustLoginClaim` (off by default) an unbound subject signs in as its `LoginClaim` (`preferred_username`), mapped
+  by `Review:Identity` (saved logins included), unless that login is bound to another subject. Anyone else sees a
+  "No access" page and gets no session.
+- **Pages** show a fixed sentence and a reason code only (`state-expired`, `cancelled`, `no-login`,
+  `no-access`, `audience-mismatch` and so on), never the provider's error text, a claim or a token.
+- **Who acts:** the linked login, `loginSource` `OIDC sign-in`. The viewer cannot save a different login.
+- **Sign out** ends the Antiphon session only. Your session at the provider is unchanged, so the next sign-in may
+  take one click.
+- **BYOA keys** are bound to the authority: a key made with sign-in off or under GitHub sign-in stops working, and
+  its owner makes a new one.
+- A non-empty `PathBase` is not supported: the callback is always the origin plus `/api/review-auth/callback`.
+- Actions outside the review engine still run as the seeded `admin`, as with GitHub sign-in.
+
+In every mode:
 - **PR comment commands** act as the GitHub user who wrote the comment.
 - **The poller** acts as `antiphon`, and everything is posted on GitHub as the App's bot.
 
@@ -1638,7 +1689,8 @@ resolver answer for that identity is used instead when there is one, and otherwi
 that request only. After a failure the resolver is not asked again for 30 seconds, so a dead resolver
 does not slow every request. `GET /api/review-me` shows the `identity`, the mapped
 `login` and its `loginSource` (`user`, `override`, `resolver`, `extension`, `rule`, `identity`, `code-host sign-in` when
-GitHub sign-in already gives the login, or `byoa key` when a BYOA key supplies it), so a mismatch is visible.
+GitHub sign-in already gives the login, `OIDC sign-in` when OIDC sign-in does, or `byoa key` when a BYOA key supplies
+it), so a mismatch is visible.
 
 Looking up a GitHub login returns every matching identity in source order: `user`, `override`, `rule`,
 then `identity` when the login can also map to itself. Saved logins and overrides can be reversed.
@@ -1674,7 +1726,9 @@ doing OIDC against Keycloak, can name the viewer in a header:
   - The gate's `viewerCanDecide` and `viewerCannotDecideReason` carry the same check, so the UI does
     not offer a decision the server would refuse. That costs one GitHub call per repo per request
     while the setting is on.
-  - GitHub sign-in (`Review:Auth:Mode` GitHub) skips this check: it checks repo access at sign-in.
+  - GitHub sign-in (`Review:Auth:Mode` GitHub) skips this check: it checks repo access at sign-in. OIDC sign-in
+    does not: it reads no repo access at sign-in, so with the setting on an OIDC viewer's linked login is checked per
+    decision, like a header viewer's.
 - The proxy must strip a client-sent copy of the header at the edge. Restrict the server's ingress to
   the proxy, because anyone who can reach the server directly can send the header. API clients go
   through the proxy with their bearer token like a browser does.
@@ -1686,15 +1740,16 @@ doing OIDC against Keycloak, can name the viewer in a header:
   that reload does not help, it shows "Your session expired, sign in again" with a button. Any other
   mode keeps today's behaviour: a non-JSON 401 stays an error on the page (GitHub #223).
 
-Not built yet: a generic OIDC sign-in mode in Antiphon itself. A request the trusted-proxy header
+OIDC sign-in in Antiphon itself is the alternative to a proxy (above). A request the trusted-proxy header
 authenticates records the mapped login on `ICurrentUser.UserName`. `UserId` stays the seeded admin.
 The header grants no rights.
 
 ### 7.2 Who may decide a gate
 
 Anyone may decide a gate, except the PR's author, compared case-insensitively. A repo listed in
-`Review:Policy:AuthorMayDecideRepos` lets the author decide too. With sign-in on, a person also needs
-`RequiredRepoPermission` on the PR's repo, while a login in `AllowedLogins` may decide on every repo.
+`Review:Policy:AuthorMayDecideRepos` lets the author decide too. With GitHub sign-in on, a person also needs
+`RequiredRepoPermission` on the PR's repo, while a login in `AllowedLogins` may decide on every repo. With OIDC sign-in
+on, everyone who can sign in may decide on every repo, unless `HeaderViewerRequiredRepoPermission` is set (section 7.1).
 There are no team checks yet.
 
 With sign-in off, the UI acts as one login. So set `DefaultViewerLogin` to your own login, and add

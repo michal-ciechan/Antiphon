@@ -78,10 +78,7 @@ public static class OidcRoutes
 public static class OidcConfigurationProblem
 {
     /// <summary>CARD-2188 S3 (D-5): the provider rules startup can check without a request (no callback comparison).</summary>
-    public static string? CheckStartup(ReviewAuthSettings auth, string? secret) => null;
-
-    public static string? Check(ReviewAuthSettings auth, string? secret, string? publicBaseUrl,
-        string requestOrigin, string? redirectUri)
+    public static string? CheckStartup(ReviewAuthSettings auth, string? secret)
     {
         if (!TryProviderUri(auth.Authority, out var issuer) || issuer.Query.Length != 0)
             return "configuration";
@@ -94,6 +91,14 @@ public static class OidcConfigurationProblem
             scope.Equals("offline_access", StringComparison.OrdinalIgnoreCase) ||
             scope.Any(c => c is < '!' or > '~' or '"' or '\\')))
             return "scope-rejected";
+        return null;
+    }
+
+    public static string? Check(ReviewAuthSettings auth, string? secret, string? publicBaseUrl,
+        string requestOrigin, string? redirectUri)
+    {
+        if (CheckStartup(auth, secret) is { } problem)
+            return problem;
         var expected = CallbackUri(publicBaseUrl, requestOrigin);
         return expected is not null && string.Equals(redirectUri, expected, StringComparison.Ordinal)
             ? null

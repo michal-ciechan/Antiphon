@@ -11,10 +11,19 @@ public static class ReviewAuthModes
     /// <summary>Sign in with GitHub; every <c>/api</c> and <c>/hubs</c> request needs a session.</summary>
     public const string GitHub = "GitHub";
 
+    /// <summary>
+    /// CARD-2188 S3: sign in with a generic OpenID Connect provider (<c>Review:Auth:Authority</c>); every <c>/api</c> and
+    /// <c>/hubs</c> request needs a session, and startup refuses a setup that cannot fail closed.
+    /// </summary>
     public const string Oidc = "Oidc";
 
-    public static bool IsKnown(string? mode) =>
-        string.IsNullOrWhiteSpace(mode) || mode.Equals(None, StringComparison.OrdinalIgnoreCase) || mode.Equals(GitHub, StringComparison.OrdinalIgnoreCase);
+    /// <summary>Blank, <c>None</c>, <c>GitHub</c> or <c>Oidc</c>, case-insensitive and trimmed.</summary>
+    public static bool IsKnown(string? mode)
+    {
+        var value = mode?.Trim();
+        return string.IsNullOrEmpty(value) || value.Equals(None, StringComparison.OrdinalIgnoreCase) ||
+            value.Equals(GitHub, StringComparison.OrdinalIgnoreCase) || value.Equals(Oidc, StringComparison.OrdinalIgnoreCase);
+    }
 }
 
 /// <summary>
@@ -22,13 +31,16 @@ public static class ReviewAuthModes
 /// person signs in through a GitHub App's (or an OAuth App's) user authorization, and may sign in when
 /// their login is in <see cref="AllowedLogins"/> or when they have at least
 /// <see cref="RequiredRepoPermission"/> on one of the repos this instance reviews. They decide gates
-/// only on those repos (an allowed login, on every repo). Repo access is read once, at sign-in.
+/// only on those repos (an allowed login, on every repo). Repo access is read once, at sign-in. CARD-2188 S3: with
+/// <see cref="Mode"/> <c>Oidc</c>, a person signs in with a generic OpenID Connect provider (<see cref="Authority"/>), as the
+/// login an <see cref="OidcBindings"/> entry links to their issuer and subject, on every repo, when that login is in
+/// <see cref="AllowedLogins"/> or <see cref="RequiredRepoPermission"/> is <c>none</c>.
 /// </summary>
 public sealed class ReviewAuthSettings
 {
     public const string DefaultClientSecretConfigKey = "Review:Secrets:GitHubOAuthClientSecret";
 
-    /// <summary><c>None</c> (default) or <c>GitHub</c>. Any other value stops the server at startup.</summary>
+    /// <summary><c>None</c> (default), <c>GitHub</c> or <c>Oidc</c>. Any other value stops the server at startup.</summary>
     public string Mode { get; set; } = ReviewAuthModes.None;
 
     /// <summary>The GitHub App's Client ID (<c>Iv23…</c>), or an OAuth App's client id.</summary>
@@ -37,7 +49,10 @@ public sealed class ReviewAuthSettings
     /// <summary>The configuration key that holds the client secret; the value itself never sits in this section.</summary>
     public string ClientSecretConfigKey { get; set; } = DefaultClientSecretConfigKey;
 
-    /// <summary>Resolved from <see cref="ClientSecretConfigKey"/> at startup (Program.cs). Never logged or serialised.</summary>
+    /// <summary>
+    /// Resolved at startup by <see cref="ResolveClientSecret"/>: from <see cref="OidcClientSecretConfigKey"/> in OIDC mode,
+    /// else from <see cref="ClientSecretConfigKey"/>. Never logged or serialised.
+    /// </summary>
     [JsonIgnore]
     public string? ClientSecret { get; set; }
 
@@ -90,18 +105,26 @@ public sealed class ReviewAuthSettings
 
     /// <summary>CARD-2188 S3 (D-2): a session is required and the viewer header is not an authenticator.</summary>
     [JsonIgnore]
-    public bool SignInRequired => IsGitHub;
+    public bool SignInRequired => IsGitHub || IsOidc;
 
     /// <summary>CARD-2188 S3 (D-8): the issuer a session or BYOA key must carry in this mode, or null when none applies.</summary>
-    public string? SessionIssuer() => IsGitHub ? Issuer().AbsoluteUri : null;
+    public string? SessionIssuer() =>
+        IsGitHub ? Issuer().AbsoluteUri
+        : IsOidc && !string.IsNullOrWhiteSpace(Authority) ? (Authority.EndsWith('/') ? Authority[..^1] : Authority)
+        : null;
 
     /// <summary>
-    /// CARD-2188 S3 (D-4): fills <see cref="ClientSecret"/> from configuration when it is empty. The value is never logged.
+    /// CARD-2188 S3 (D-4): fills <see cref="ClientSecret"/> from configuration when it is empty: in OIDC mode from
+    /// <see cref="OidcClientSecretConfigKey"/> only, otherwise from <see cref="ClientSecretConfigKey"/> only. It never falls
+    /// back from one key to the other, so the GitHub secret is never sent to an OIDC token endpoint. Never logged.
     /// </summary>
     public void ResolveClientSecret(Func<string, string?> read)
     {
-        if (string.IsNullOrEmpty(ClientSecret) && !string.IsNullOrWhiteSpace(ClientSecretConfigKey))
-            ClientSecret = read(ClientSecretConfigKey);
+        if (!string.IsNullOrEmpty(ClientSecret))
+            return;
+        var key = IsOidc ? OidcClientSecretConfigKey : ClientSecretConfigKey;
+        if (!string.IsNullOrWhiteSpace(key))
+            ClientSecret = read(key);
     }
 
     [JsonIgnore]
@@ -138,7 +161,9 @@ public sealed class ReviewAuthSettings
     public string? Problem()
     {
         if (!ReviewAuthModes.IsKnown(Mode))
-            return $"Review:Auth:Mode '{Mode}' is not None or GitHub.";
+            return $"Review:Auth:Mode '{Mode}' is not None, GitHub or Oidc.";
+        if (IsOidc)
+            return OidcProblem();
         if (!IsGitHub)
             return null;
         if (string.IsNullOrWhiteSpace(ClientId))
@@ -147,6 +172,34 @@ public sealed class ReviewAuthSettings
             return $"Review:Auth:Mode is GitHub but the client secret ({ClientSecretConfigKey}) is not set.";
         if (ChecksRepoAccess && Rank(RequiredRepoPermission) == 0)
             return $"Review:Auth:RequiredRepoPermission '{RequiredRepoPermission}' is not read, triage, write, maintain, admin or none.";
+        if (SessionHours <= 0)
+            return "Review:Auth:SessionHours must be positive.";
+        return null;
+    }
+
+    // CARD-2188 S3 (D-5): an OIDC setup that cannot fail closed refuses to start. The provider URI, scope and login-claim
+    // rules are Application's (OidcConfigurationProblem.CheckStartup, joined by ReviewAuthStartup).
+    private string? OidcProblem()
+    {
+        if (string.IsNullOrWhiteSpace(Authority))
+            return "Review:Auth:Mode is Oidc but Review:Auth:Authority is not set.";
+        if (string.IsNullOrWhiteSpace(ClientId))
+            return "Review:Auth:Mode is Oidc but Review:Auth:ClientId is not set.";
+        if (string.IsNullOrWhiteSpace(ClientSecret))
+            return $"Review:Auth:Mode is Oidc but the client secret ({OidcClientSecretConfigKey}) is not set.";
+        if (string.IsNullOrWhiteSpace(KeyRingPath))
+            return "Review:Auth:Mode is Oidc but Review:Auth:KeyRingPath is not set; consumed sign-in attempts must survive a restart.";
+        var bindings = OidcBindings ?? [];
+        for (var i = 0; i < bindings.Count; i++)
+        {
+            if (bindings[i] is not { } binding || string.IsNullOrWhiteSpace(binding.Issuer) ||
+                string.IsNullOrWhiteSpace(binding.Subject) || string.IsNullOrWhiteSpace(binding.Login))
+                return $"Review:Auth:OidcBindings[{i}] needs an Issuer, a Subject and a Login.";
+        }
+        if (ChecksRepoAccess && Rank(RequiredRepoPermission) == 0)
+            return $"Review:Auth:RequiredRepoPermission '{RequiredRepoPermission}' is not read, triage, write, maintain, admin or none.";
+        if (ChecksRepoAccess && !(AllowedLogins ?? []).Any(login => !string.IsNullOrWhiteSpace(login)))
+            return $"Review:Auth:Mode is Oidc and RequiredRepoPermission is '{RequiredRepoPermission}', but OIDC sign-in does not read repo access: list Review:Auth:AllowedLogins or set RequiredRepoPermission to none.";
         if (SessionHours <= 0)
             return "Review:Auth:SessionHours must be positive.";
         return null;
