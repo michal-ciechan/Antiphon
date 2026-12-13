@@ -86,3 +86,20 @@ public class PushSubscription
     /// <summary>Consecutive failed sends; the subscription is dropped when the push service says it is gone (404/410).</summary>
     public int Failures { get; set; }
 }
+
+/// <summary>
+/// GitHub #244: one person's own settings that belong to no channel or feature: when they dismissed the home page's first-day Set up
+/// checklist. One row per login (lowercased), made on first write.
+/// </summary>
+public class PersonSetting
+{
+    public const int LoginMaxLength = 200;
+
+    /// <summary>The login, lowercased.</summary>
+    public string Login { get; set; } = string.Empty;
+
+    /// <summary>When the person dismissed the Set up checklist; null while it shows.</summary>
+    public DateTime? SetupDismissedAt { get; set; }
+
+    public DateTime UpdatedAt { get; set; }
+}

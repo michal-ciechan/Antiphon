@@ -35744,6 +35744,12 @@
       ]
     },
     {
+      "path": "server/Application/Services/GuideSetupService.cs",
+      "classes": [
+        "GuidesApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/GuidesService.cs",
       "classes": [
         "ConfigGuideExamplesTests",
@@ -42418,6 +42424,7 @@
       "path": "server/Domain/Entities/Team.cs",
       "classes": [
         "FlowSchemaTests",
+        "GuidesApiTests",
         "TeamHomeApiTests",
         "TeamHomeSchemaTests",
         "TeamHomeUnitTests"

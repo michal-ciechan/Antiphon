@@ -9,7 +9,7 @@ import { stateLabel } from '../board/boardVisuals'
 import { MobileHomePage } from '../home/MobileHomePage'
 import { formatRelativeAgo } from '../home/tasks/homeTasksModel'
 import { EnvironmentsPane } from '../afterMerge/EnvironmentsPane'
-import { HomeNextSteps } from '../guides/HomeNextSteps'
+import { HomeNextSteps, HomeSetupChecklist } from '../guides/HomeNextSteps'
 import { TeamFlowPane } from '../flows/TeamFlowPane'
 import { useNow } from '../review/useNow'
 import { MyChangesPane } from './MyChangesPane'
@@ -19,7 +19,8 @@ import { NeedsMePane } from './NeedsMePane'
 const ACTIVE_TASK_STATES = new Set(['Queued', 'Dispatched', 'Working', 'Blocked'])
 
 /**
- * GitHub #235: the team home at `/` (docs/features/017-team-home/design.md). Needs me first, then the signed-in person's
+ * GitHub #235: the team home at `/` (docs/features/017-team-home/design.md). GitHub #241/#244: the next steps and the first-day Set up
+ * checklist above everything else, while they apply. Needs me first, then the signed-in person's
  * changes (GitHub #236: PRs they authored or their agents built, each with its flow strip, GitHub #237), the Team flow pane
  * (GitHub #237: changes per flow stage) and own work in flight (cards and agent tasks they own). The
  * files cockpit moved to `/cockpit`, linked here and in the header. On a phone the three bands stay, with Needs me and My
@@ -34,6 +35,7 @@ export function TeamHomePage() {
         needsMe={
           <Stack gap="md">
             <HomeNextSteps />
+            <HomeSetupChecklist />
             <NeedsMePane now={now} />
             <MyChangesPane now={now} />
             <TeamFlowPane />
@@ -77,6 +79,7 @@ function TeamHomeDesktop({ now }: { now: number }) {
         </Button>
       </Group>
       <HomeNextSteps />
+      <HomeSetupChecklist />
       <Grid gutter="md">
         <Grid.Col span={{ base: 12, md: 7 }}>
           <Stack gap="md">

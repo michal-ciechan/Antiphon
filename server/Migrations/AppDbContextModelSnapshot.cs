@@ -9107,6 +9107,23 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("OutputDistillations", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.PersonSetting", b =>
+                {
+                    b.Property<string>("Login")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("SetupDismissedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Login");
+
+                    b.ToTable("PersonSettings", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.PipelineDefinition", b =>
                 {
                     b.Property<Guid>("Id")

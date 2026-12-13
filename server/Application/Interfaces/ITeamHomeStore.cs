@@ -57,6 +57,15 @@ public interface ITeamHomeStore
 
     Task<IReadOnlyList<PushSubscription>> ListPushSubscriptionsAsync(CancellationToken ct);
 
+    /// <summary>GitHub #244: whether the login (any case) has at least one browser push subscription.</summary>
+    Task<bool> HasPushSubscriptionAsync(string login, CancellationToken ct);
+
+    /// <summary>GitHub #244: the person's own settings, or null before their first write.</summary>
+    Task<PersonSetting?> FindPersonSettingAsync(string login, CancellationToken ct);
+
+    /// <summary>GitHub #244: record (a time) or clear (null) the dismissal of the home page's Set up checklist.</summary>
+    Task<PersonSetting> SetSetupDismissedAsync(string login, DateTime? dismissedAt, DateTime now, CancellationToken ct);
+
     /// <summary>Record a send: a success resets failures; <paramref name="gone"/> (404/410) deletes the subscription.</summary>
     Task RecordPushResultAsync(Guid id, bool ok, bool gone, DateTime now, CancellationToken ct);
 

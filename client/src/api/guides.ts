@@ -1,5 +1,5 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { apiGet } from './client'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { apiGet, apiPut } from './client'
 
 /** GitHub #241: one configuration guide on the Guides page (`GET /api/guides`). */
 export interface GuideSummaryDto {
@@ -31,6 +31,8 @@ export interface GuideOwnRepoDto {
   repo: string
   /** changes, environments or screens runs there in the last month, or Antiphon reviews its pull requests */
   followed: boolean
+  /** GitHub #244: its flow state, as on a followed repo */
+  flows: GuideFlowState
 }
 
 export interface GuidesDto {
@@ -50,8 +52,28 @@ export interface GuidePromptDto {
   known: string[]
 }
 
+export type GuideSetupItemId = 'repo' | 'flows' | 'notifications' | 'byoa'
+
+/** GitHub #244: one item of the home page's first-day Set up checklist, ticked from what Antiphon already knows. */
+export interface GuideSetupItemDto {
+  id: GuideSetupItemId
+  title: string
+  done: boolean
+  /** what Antiphon found, or what is missing */
+  detail: string
+  /** the guide to follow (a page path, maybe with ?repo=) */
+  guidePath: string
+}
+
+/** `GET /api/guides/setup`: the checklist, and whether the person hid it (kept per person). */
+export interface GuideSetupDto {
+  items: GuideSetupItemDto[]
+  dismissed: boolean
+}
+
 export const guideKeys = {
   all: ['guides'] as const,
+  setup: ['guides', 'setup'] as const,
 }
 
 export function useGuides() {
@@ -65,6 +87,23 @@ export function useGuides() {
 export function fetchGuidePrompt(id: string, repo: string | null): Promise<GuidePromptDto> {
   const query = repo ? `?repo=${encodeURIComponent(repo)}` : ''
   return apiGet<GuidePromptDto>(`/guides/${encodeURIComponent(id)}/prompt${query}`)
+}
+
+export function useGuideSetup() {
+  return useQuery({
+    queryKey: guideKeys.setup,
+    queryFn: () => apiGet<GuideSetupDto>('/guides/setup'),
+    staleTime: 60_000,
+  })
+}
+
+/** Hides (true) or shows again (false) the Set up checklist, for the signed-in person. */
+export function useSetGuideSetupDismissed() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (dismissed: boolean) => apiPut<GuideSetupDto>('/guides/setup', { dismissed }),
+    onSuccess: (data) => client.setQueryData(guideKeys.setup, data),
+  })
 }
 
 /** Writes a guide's prompt (for the repo, when the guide takes one); the caller copies it. */

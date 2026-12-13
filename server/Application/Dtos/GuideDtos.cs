@@ -20,8 +20,29 @@ public sealed record GuidesDto(IReadOnlyList<GuideSummaryDto> Guides, IReadOnlyL
 /// <summary>
 /// GitHub #243: a repo the person may push to (GitHub reported write access when they signed in, through the GitHub App), and whether
 /// Antiphon follows it: changes, environments or screens runs there in the last month, or it reviews the repo's pull requests.
+/// GitHub #244: <see cref="Flows"/> is its flow state as in <see cref="GuideRepoDto.Flows"/> (<see cref="GuideFlowStates"/>).
 /// </summary>
-public sealed record GuideOwnRepoDto(string Repo, bool Followed);
+public sealed record GuideOwnRepoDto(string Repo, bool Followed, string Flows);
+
+/// <summary>
+/// GitHub #244: <c>GET /api/guides/setup</c>, the home page's first-day Set up checklist for the signed-in person. Each item ticks itself
+/// from what Antiphon already knows; <see cref="Dismissed"/> is the person's own choice to hide it, kept per person.
+/// </summary>
+public sealed record GuideSetupDto(IReadOnlyList<GuideSetupItemDto> Items, bool Dismissed);
+
+/// <summary>One checklist item: <see cref="Id"/> is one of <see cref="GuideSetupItems"/>, <see cref="GuidePath"/> the guide to follow.</summary>
+public sealed record GuideSetupItemDto(string Id, string Title, bool Done, string Detail, string GuidePath);
+
+/// <summary>GitHub #244: <c>PUT /api/guides/setup</c>: hide (true) or show again (false) the Set up checklist.</summary>
+public sealed record GuideSetupRequest(bool? Dismissed);
+
+public static class GuideSetupItems
+{
+    public const string Repo = "repo";
+    public const string Flows = "flows";
+    public const string Notifications = "notifications";
+    public const string Byoa = "byoa";
+}
 
 /// <summary>GitHub #241: <c>GET /api/guides/{id}/prompt</c>: the text to paste into a coding agent, and the facts it carries.</summary>
 public sealed record GuidePromptDto(string Id, string? Repo, string Prompt, IReadOnlyList<string> Known);

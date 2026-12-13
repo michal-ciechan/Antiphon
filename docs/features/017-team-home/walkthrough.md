@@ -155,4 +155,5 @@ It listed what it had to guess. The Flows guide now answers:
 - #242: check a config file without pushing it (`POST /api/config/check`), so an agent can do the prompt's check step.
 - #243: offer the person's own GitHub repos in the copy prompt's repo box, with what Antiphon knows about them (done: `yourRepos`
   on `GET /api/guides`, see design.md "Your own repos").
-- #244: a first-day Set up checklist on the home page that ticks itself.
+- #244: a first-day Set up checklist on the home page that ticks itself (done: `GET /api/guides/setup`, see design.md "The Set up
+  checklist").

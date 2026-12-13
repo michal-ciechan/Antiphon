@@ -82,6 +82,12 @@ export const handlers: HttpHandler[] = [
   // GitHub #241: one followed repo with its own flows, so the home shows no next steps unless a test says otherwise.
   http.get('/api/guides', () =>
     HttpResponse.json({ guides: [], repos: [{ repo: 'acme/widgets', flows: 'declared', flowProblem: null, environments: 0, screens: false }], canSeeRepos: true, yourRepos: [] })),
+  // GitHub #244: the Set up checklist is done (so hidden) unless a test says otherwise.
+  http.get('/api/guides/setup', () =>
+    HttpResponse.json({
+      items: ['repo', 'flows', 'notifications', 'byoa'].map((id) => ({ id, title: id, done: true, detail: '', guidePath: '/guides' })),
+      dismissed: false,
+    })),
   http.get('/api/review-triggers/decisions', () => HttpResponse.json([])),
   // The board search box also asks the server (debounced); no hits unless a test says otherwise.
   http.get('/api/cards/search', () =>

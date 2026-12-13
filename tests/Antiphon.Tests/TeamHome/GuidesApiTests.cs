@@ -31,6 +31,7 @@ namespace Antiphon.Tests.TeamHome;
 /// the built-in flow, environments); <c>GET /api/guides/{id}/prompt</c> writes the copy prompt with what Antiphon knows about the repo,
 /// read through the scripted code host (never GitHub). Every guide is served as Markdown at <c>/byoa/{id}.md</c> and names only
 /// registered routes. GitHub #243: a sign-in that reaches only reviews gets the repos it may push to, and their facts in a prompt.
+/// GitHub #244: the home page's Set up checklist ticks itself, and a dismissal is kept per person.
 /// </summary>
 [NotInParallel]
 [ClassDataSource<GuidesApiTests.Factory>(Shared = SharedType.PerClass)]
@@ -151,7 +152,7 @@ public sealed class GuidesApiTests(GuidesApiTests.Factory factory)
         var list = await guides.ListAsync(viewer, "http://antiphon.test", default);
         list.CanSeeRepos.ShouldBeFalse();
         list.Repos.ShouldBeEmpty();
-        list.YourRepos.ShouldBe([new GuideOwnRepoDto(Shop, true), new GuideOwnRepoDto(Newer, false)]);
+        list.YourRepos.ShouldBe([new GuideOwnRepoDto(Shop, true, GuideFlowStates.Declared), new GuideOwnRepoDto(Newer, false, GuideFlowStates.Unknown)]);
 
         // A repo of yours is read for you: whether it is followed, its flow files and their problems.
         var shop = await guides.PromptAsync("flows", Shop, ReviewHost.GitHub, viewer, "http://antiphon.test", default);
@@ -176,6 +177,71 @@ public sealed class GuidesApiTests(GuidesApiTests.Factory factory)
         var operatorList = await client.GetFromJsonAsync<GuidesDto>("/api/guides", Json);
         operatorList!.CanSeeRepos.ShouldBeTrue();
         operatorList.YourRepos.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task The_setup_checklist_ticks_itself_from_what_Antiphon_knows_and_a_dismissal_is_kept_per_person()
+    {
+        await SeedAsync();
+        // A login of its own each run, so nothing another test (or an earlier run) made counts.
+        var login = $"th244.{Guid.NewGuid():N}"[..20];
+        var shopKey = $"https://api.github.com/|244{Random.Shared.Next(100_000, 999_999)}";
+        var newcomer = new ReviewViewer(login, null, [], new HashSet<string>())
+        {
+            LoginSource = "code-host sign-in",
+            WritableRepositoryKeys = new HashSet<string>(),
+        };
+        using var scope = factory.Services.CreateScope();
+        var setup = scope.ServiceProvider.GetRequiredService<GuideSetupService>();
+
+        // A new GitHub sign-in: four unticked items, each linking its guide.
+        var first = await setup.GetAsync(newcomer, "http://antiphon.test", default);
+        first.Items.Select(i => i.Id).ShouldBe([GuideSetupItems.Repo, GuideSetupItems.Flows, GuideSetupItems.Notifications, GuideSetupItems.Byoa]);
+        first.Items.ShouldAllBe(i => !i.Done);
+        first.Items.Select(i => i.GuidePath).ShouldBe(["/guides/add-a-repo", "/guides/flows", "/guides/notifications", "/guides/agents-and-runners"]);
+        first.Dismissed.ShouldBeFalse();
+
+        // After following a repo with flows (Shop, now one of theirs), the first two tick on reload.
+        await scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>().ObserveRepositoryAsync(
+            new(ReviewHost.GitHub, shopKey, Shop, "th241", false), default);
+        await factory.Services.GetRequiredService<ReviewTriggerSnapshot>().ReloadAsync(default);
+        var owner = newcomer with { WritableRepositoryKeys = new HashSet<string>([shopKey]) };
+        var reload = await setup.GetAsync(owner, "http://antiphon.test", default);
+        reload.Items[0].Done.ShouldBeTrue();
+        reload.Items[0].Detail.ShouldBe($"Antiphon follows {Shop}.");
+        reload.Items[1].Done.ShouldBeTrue();
+        reload.Items[1].Detail.ShouldBe($"{Shop} has its own flows.");
+        reload.Items[2].Done.ShouldBeFalse();
+        reload.Items[3].Done.ShouldBeFalse();
+
+        // Notifications: a push subscription (the login in any case). BYOA: a key the person made.
+        await scope.ServiceProvider.GetRequiredService<ITeamHomeStore>().UpsertPushSubscriptionAsync(new PushSubscription
+        {
+            Id = Guid.NewGuid(), Login = login.ToUpperInvariant(), Endpoint = $"https://push.example.test/{Guid.NewGuid():N}", P256dh = "p256dh",
+            Auth = "auth", CreatedAt = DateTime.UtcNow,
+        }, default);
+        using var client = Client(login);
+        var made = await client.PostAsJsonAsync("/api/byoa/keys", new { name = "setup checklist", scopes = new[] { "reviews.read" } });
+        made.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var done = await setup.GetAsync(owner, "http://antiphon.test", default);
+        done.Items.ShouldAllBe(i => i.Done);
+        done.Items[2].Detail.ShouldBe("Browser push is on.");
+        done.Items[3].Detail.ShouldBe("You made a BYOA key.");
+
+        // The person hides it; that is kept for them (a fresh scope reads it back) and for no one else.
+        (await setup.SetDismissedAsync(owner, new GuideSetupRequest(true), "http://antiphon.test", default)).Dismissed.ShouldBeTrue();
+        using (var other = factory.Services.CreateScope())
+        {
+            var again = other.ServiceProvider.GetRequiredService<GuideSetupService>();
+            (await again.GetAsync(owner, "http://antiphon.test", default)).Dismissed.ShouldBeTrue();
+            (await again.GetAsync(newcomer with { Login = login + "x" }, "http://antiphon.test", default)).Dismissed.ShouldBeFalse();
+        }
+
+        // Over HTTP, for the same person: read, show again, and a body that says neither is refused.
+        (await client.GetFromJsonAsync<GuideSetupDto>("/api/guides/setup", Json))!.Dismissed.ShouldBeTrue();
+        (await client.PutAsJsonAsync("/api/guides/setup", new { dismissed = false })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await client.GetFromJsonAsync<GuideSetupDto>("/api/guides/setup", Json))!.Dismissed.ShouldBeFalse();
+        (await client.PutAsJsonAsync("/api/guides/setup", new { })).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
     }
 
     [Test]
@@ -211,10 +277,10 @@ public sealed class GuidesApiTests(GuidesApiTests.Factory factory)
         missing.ShouldBeEmpty();
     }
 
-    private HttpClient Client()
+    private HttpClient Client(string viewer = "th241.alice")
     {
         var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add(ReviewViewer.HeaderName, "th241.alice");
+        client.DefaultRequestHeaders.Add(ReviewViewer.HeaderName, viewer);
         return client;
     }
 

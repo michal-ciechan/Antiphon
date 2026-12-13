@@ -8,7 +8,7 @@ import { teamHomeKeys, type NeedsMeDto } from '../api/teamHome'
 import { TeamFlowPane } from '../features/flows/TeamFlowPane'
 import { GuidePage } from '../features/guides/GuidePage'
 import { GuidesPage } from '../features/guides/GuidesPage'
-import { REPOS, seedGuides } from '../features/guides/guidesSeed'
+import { REPOS, seedGuides, setupItem } from '../features/guides/guidesSeed'
 import { myWorkSince } from '../features/teamHome/myWorkSince'
 import { NOW } from '../features/teamHome/teamHomeSeed'
 import { TeamHomePage } from '../features/teamHome/TeamHomePage'
@@ -31,7 +31,7 @@ const operator = PEOPLE.lead
 
 /**
  * A first-day home: nothing waits on them, no change, no card or task, no flow; a sign-in that reaches only reviews, which can push
- * to one repo Antiphon follows and one it does not (GitHub #243).
+ * to one repo Antiphon follows and one it does not (GitHub #243). Their Set up checklist (GitHub #244) has the followed repo ticked.
  */
 function firstDay(person: ScenarioPerson) {
   const client = teamHomeAs(person)
@@ -47,14 +47,26 @@ function firstDay(person: ScenarioPerson) {
     lens: 'team', team: null, repo: null, flows: [], changes: 0, waitingOnPerson: 0, repos: [], teams: [], generatedAt: empty.generatedAt,
   })
   client.setQueryData(afterMergeKeys.environments(null), { repo: null, repos: [], environments: [] })
-  return seedGuides(client, {
-    repos: [],
-    canSeeRepos: false,
-    yourRepos: [
-      { repo: REPOS[0].repo, followed: true },
-      { repo: 'lumen/onboarding', followed: false },
-    ],
-  })
+  return seedGuides(
+    client,
+    {
+      repos: [],
+      canSeeRepos: false,
+      yourRepos: [
+        { repo: REPOS[0].repo, followed: true, flows: 'builtin' },
+        { repo: 'lumen/onboarding', followed: false, flows: 'unknown' },
+      ],
+    },
+    {
+      items: [
+        setupItem('repo', true, `Antiphon follows ${REPOS[0].repo}.`),
+        setupItem('flows', false, `${REPOS[0].repo} uses the built-in flow (build, code review, merge).`),
+        setupItem('notifications', false, 'No browser push and no linked chat yet.'),
+        setupItem('byoa', false, 'No key yet: one lets your own coding agent act in Antiphon for you.'),
+      ],
+      dismissed: false,
+    },
+  )
 }
 
 function guideRoutes() {

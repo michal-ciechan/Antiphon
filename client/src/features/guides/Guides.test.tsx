@@ -5,12 +5,12 @@ import { http, HttpResponse } from 'msw'
 import { Route, Routes } from 'react-router'
 import { server } from '../../test/mocks/server'
 import { renderWithProviders } from '../../test/utils'
-import type { GuidePromptDto, GuidesDto, GuideSummaryDto } from '../../api/guides'
+import type { GuidePromptDto, GuideSetupDto, GuideSetupItemDto, GuidesDto, GuideSummaryDto } from '../../api/guides'
 import { Layout } from '../../shared/Layout'
 import { NeedsMeList } from '../teamHome/NeedsMePane'
 import { GuidePage } from './GuidePage'
 import { GuidesPage } from './GuidesPage'
-import { BuiltinFlowHint, HomeNextSteps } from './HomeNextSteps'
+import { BuiltinFlowHint, HomeNextSteps, HomeSetupChecklist } from './HomeNextSteps'
 
 function guide(id: string, title: string, repoScoped: boolean): GuideSummaryDto {
   return {
@@ -50,8 +50,8 @@ function reviewsOnly(): GuidesDto {
     repos: [],
     canSeeRepos: false,
     yourRepos: [
-      { repo: 'acme/shop', followed: true },
-      { repo: 'bob/sandbox', followed: false },
+      { repo: 'acme/shop', followed: true, flows: 'declared' },
+      { repo: 'bob/sandbox', followed: false, flows: 'unknown' },
     ],
   })
 }
@@ -264,5 +264,69 @@ describe('GitHub #241: home empty states link their guides', () => {
     const help = screen.getByTestId('needs-me-empty-help')
     expect(help).toHaveTextContent('Reviews of your pull requests')
     expect(within(help).getByRole('link', { name: 'Get started' })).toHaveAttribute('href', '/guides/get-started')
+  })
+})
+
+function setup(done: Partial<Record<GuideSetupItemDto['id'], boolean>> = {}, dismissed = false): GuideSetupDto {
+  const item = (id: GuideSetupItemDto['id'], title: string, guidePath: string): GuideSetupItemDto => ({
+    id,
+    title,
+    done: done[id] ?? false,
+    detail: done[id] ? `${title}: done.` : `${title}: not yet.`,
+    guidePath,
+  })
+  return {
+    items: [
+      item('repo', 'A repo followed', '/guides/add-a-repo'),
+      item('flows', 'Its own flows', '/guides/flows?repo=acme%2Fshop'),
+      item('notifications', 'Notifications on', '/guides/notifications'),
+      item('byoa', 'A BYOA key made', '/guides/agents-and-runners'),
+    ],
+    dismissed,
+  }
+}
+
+describe('GitHub #244: the first-day Set up checklist', () => {
+  it('a new sign-in sees four unticked items, each linking its guide, and dismissing it is stored on the server', async () => {
+    let sent: unknown = null
+    server.use(
+      http.get('/api/guides/setup', () => HttpResponse.json(setup())),
+      http.put('/api/guides/setup', async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json(setup({}, true))
+      }),
+    )
+    renderWithProviders(<HomeSetupChecklist />)
+    const list = await screen.findByTestId('setup-checklist')
+    expect(list).toHaveTextContent('0 of 4 done')
+    for (const id of ['repo', 'flows', 'notifications', 'byoa']) expect(screen.getByTestId(`setup-item-${id}`)).toHaveAttribute('data-done', 'false')
+    expect(within(list).getByRole('link', { name: 'A repo followed' })).toHaveAttribute('href', '/guides/add-a-repo')
+    expect(within(list).getByRole('link', { name: 'Its own flows' })).toHaveAttribute('href', '/guides/flows?repo=acme%2Fshop')
+    expect(within(list).getByRole('link', { name: 'Notifications on' })).toHaveAttribute('href', '/guides/notifications')
+    expect(within(list).getByRole('link', { name: 'A BYOA key made' })).toHaveAttribute('href', '/guides/agents-and-runners')
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Dismiss the Set up checklist' }))
+    await waitFor(() => expect(screen.queryByTestId('setup-checklist')).toBeNull())
+    expect(sent).toEqual({ dismissed: true })
+  })
+
+  it('ticks what is done (a followed repo with its own flows) and hides once every item is', async () => {
+    server.use(http.get('/api/guides/setup', () => HttpResponse.json(setup({ repo: true, flows: true }))))
+    const { queryClient } = renderWithProviders(<HomeSetupChecklist />)
+    const list = await screen.findByTestId('setup-checklist')
+    expect(list).toHaveTextContent('2 of 4 done')
+    expect(screen.getByTestId('setup-item-repo')).toHaveAttribute('data-done', 'true')
+    expect(screen.getByTestId('setup-item-flows')).toHaveAttribute('data-done', 'true')
+    expect(screen.getByTestId('setup-item-byoa')).toHaveAttribute('data-done', 'false')
+
+    queryClient.setQueryData(['guides', 'setup'], setup({ repo: true, flows: true, notifications: true, byoa: true }))
+    await waitFor(() => expect(screen.queryByTestId('setup-checklist')).toBeNull())
+  })
+
+  it('stays hidden once the person dismissed it', async () => {
+    server.use(http.get('/api/guides/setup', () => HttpResponse.json(setup({}, true))))
+    const { queryClient } = renderWithProviders(<HomeSetupChecklist />)
+    await waitFor(() => expect(queryClient.getQueryData(['guides', 'setup'])).toBeTruthy())
+    expect(screen.queryByTestId('setup-checklist')).toBeNull()
   })
 })

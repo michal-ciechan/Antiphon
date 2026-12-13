@@ -880,6 +880,19 @@ those once the branch is pushed. That route, `GET /api/environments`, `GET /api/
 with `reviews.read`, so the guides' "Check it" steps work with a key. Every guide example is also checked through the route in
 `ConfigGuideExamplesTests`.
 
+**The Set up checklist** (GitHub #244). Under the next steps, the home page shows a small "Set up" checklist for the signed-in
+person (`GET /api/guides/setup`, `GuideSetupService`), each item linking its guide and ticking itself from what Antiphon knows:
+1. A repo followed (Add a repo): for a sign-in that sees every repo, any repo Antiphon follows; otherwise one of your own repos
+   (`yourRepos`) that Antiphon follows.
+2. Its own flows (Flows): one of those repos has declared flows (`yourRepos[].flows`, the same state as the followed repos'). Not
+   done, it links the Flows guide for the repo on the built-in flow.
+3. Notifications on (Notifications): a browser push subscription, or a linked chat account (not revoked) that receives asks.
+4. A BYOA key made (Agents and runners): any key you made, even one since revoked or expired.
+
+It hides once every item is done, or when the person dismisses it (`PUT /api/guides/setup` with `{ dismissed }`). The dismissal is
+kept per person in `PersonSettings` (one row per lowercased login, `SetupDismissedAt`), so it holds on every device; `false` shows
+it again. A BYOA key cannot read or change it (the guides routes are not in the BYOA table).
+
 **The home page.**
 - With no repo followed: "Antiphon is not following any repo yet", with Add a repo, Get started and All guides.
 - For a sign-in that reaches only reviews: "New to Antiphon?", what Needs me lists, and the same links.

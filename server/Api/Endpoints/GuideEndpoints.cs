@@ -25,6 +25,21 @@ public static class GuideEndpoints
             return Results.Ok(await service.ListAsync(viewer, ByoaEndpoints.BaseUrl(http, review.Value, null), ct));
         });
 
+        // GitHub #244: the home page's first-day Set up checklist, and the person's own choice to hide it.
+        guides.MapGet("/setup", async (HttpContext http, ReviewViewer viewer, IOptions<ReviewSettings> review, GuideSetupService service,
+            CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await service.GetAsync(viewer, ByoaEndpoints.BaseUrl(http, review.Value, null), ct));
+        });
+
+        guides.MapPut("/setup", async (GuideSetupRequest request, HttpContext http, ReviewViewer viewer, IOptions<ReviewSettings> review,
+            GuideSetupService service, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await service.SetDismissedAsync(viewer, request, ByoaEndpoints.BaseUrl(http, review.Value, null), ct));
+        });
+
         guides.MapGet("/{id}/prompt", async (string id, string? repo, ReviewHost? host, HttpContext http, ReviewViewer viewer,
             IOptions<ReviewSettings> review, GuidesService service, CancellationToken ct) =>
         {

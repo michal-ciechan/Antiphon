@@ -1029,6 +1029,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<Antiphon.Server.Application.AfterMerge.AfterMergeService>();
         builder.Services.AddScoped<GuidesService>();
         builder.Services.AddSingleton<ConfigCheckService>();
+        builder.Services.AddScoped<GuideSetupService>();
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Orchestration.AfterMergeHostedService>();
         // GitHub #183: asks (actionable updates): the store, the one producer port, the subject agents and the sweep.
         builder.Services.Configure<AskSettings>(builder.Configuration.GetSection(AskSettings.Section));

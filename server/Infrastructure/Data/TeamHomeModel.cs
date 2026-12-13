@@ -51,5 +51,11 @@ internal static class TeamHomeModel
             e.HasIndex(s => s.Endpoint).IsUnique();
             e.HasIndex(s => s.Login);
         });
+        model.Entity<PersonSetting>(e =>
+        {
+            e.ToTable("PersonSettings");
+            e.HasKey(s => s.Login);
+            e.Property(s => s.Login).HasMaxLength(PersonSetting.LoginMaxLength);
+        });
     }
 }

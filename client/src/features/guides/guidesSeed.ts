@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 import { byoaKeys } from '../../api/byoa'
-import { guideKeys, type GuideRepoDto, type GuideSummaryDto, type GuidesDto } from '../../api/guides'
+import { guideKeys, type GuideRepoDto, type GuideSetupDto, type GuideSetupItemDto, type GuideSummaryDto, type GuidesDto } from '../../api/guides'
 
 /**
  * GitHub #241: the Guides page's data for stories (the scenario book's J9 walkthrough), so it renders with no network. The guides
@@ -125,9 +125,28 @@ export const MARKDOWN: Record<string, string> = {
   ].join('\n'),
 }
 
-/** Seeds the Guides page (and each guide's Markdown) into `client`. */
-export function seedGuides(client: QueryClient, data: Partial<GuidesDto> = {}): QueryClient {
+/** GitHub #244: a Set up checklist item, for stories. */
+export function setupItem(id: GuideSetupItemDto['id'], done: boolean, detail: string): GuideSetupItemDto {
+  const titles = { repo: 'A repo followed', flows: 'Its own flows', notifications: 'Notifications on', byoa: 'A BYOA key made' }
+  const guides = { repo: 'add-a-repo', flows: 'flows', notifications: 'notifications', byoa: 'agents-and-runners' }
+  return { id, title: titles[id], done, detail, guidePath: `/guides/${guides[id]}` }
+}
+
+/** Every item done, so the checklist is hidden (the default for stories that are not about it). */
+export const SETUP_DONE: GuideSetupDto = {
+  items: [
+    setupItem('repo', true, 'Antiphon follows 3 repos.'),
+    setupItem('flows', true, 'lumen/payments has its own flows.'),
+    setupItem('notifications', true, 'Browser push is on.'),
+    setupItem('byoa', true, 'You made a BYOA key.'),
+  ],
+  dismissed: false,
+}
+
+/** Seeds the Guides page (and each guide's Markdown, and the home page's Set up checklist) into `client`. */
+export function seedGuides(client: QueryClient, data: Partial<GuidesDto> = {}, setup: GuideSetupDto = SETUP_DONE): QueryClient {
   client.setQueryData(guideKeys.all, { guides: GUIDES, repos: REPOS, canSeeRepos: true, yourRepos: [], ...data } satisfies GuidesDto)
+  client.setQueryData(guideKeys.setup, setup)
   for (const [id, text] of Object.entries(MARKDOWN)) client.setQueryData(byoaKeys.guide(id), text)
   return client
 }

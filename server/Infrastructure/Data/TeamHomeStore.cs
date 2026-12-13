@@ -246,6 +246,40 @@ public sealed class TeamHomeStore(AppDbContext db) : ITeamHomeStore
     public async Task<IReadOnlyList<PushSubscription>> ListPushSubscriptionsAsync(CancellationToken ct) =>
         await db.Set<PushSubscription>().AsNoTracking().ToListAsync(ct);
 
+    public Task<bool> HasPushSubscriptionAsync(string login, CancellationToken ct)
+    {
+        var lowered = login.ToLowerInvariant();
+        return db.Set<PushSubscription>().AsNoTracking().AnyAsync(s => s.Login.ToLower() == lowered, ct);
+    }
+
+    public Task<PersonSetting?> FindPersonSettingAsync(string login, CancellationToken ct)
+    {
+        var key = SettingKey(login);
+        return db.Set<PersonSetting>().AsNoTracking().FirstOrDefaultAsync(s => s.Login == key, ct);
+    }
+
+    public async Task<PersonSetting> SetSetupDismissedAsync(string login, DateTime? dismissedAt, DateTime now, CancellationToken ct)
+    {
+        var key = SettingKey(login);
+        var row = await db.Set<PersonSetting>().FirstOrDefaultAsync(s => s.Login == key, ct);
+        if (row is null)
+        {
+            row = new PersonSetting { Login = key };
+            db.Set<PersonSetting>().Add(row);
+        }
+
+        row.SetupDismissedAt = dismissedAt;
+        row.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        return row;
+    }
+
+    private static string SettingKey(string login)
+    {
+        var lowered = login.Trim().ToLowerInvariant();
+        return lowered.Length <= PersonSetting.LoginMaxLength ? lowered : lowered[..PersonSetting.LoginMaxLength];
+    }
+
     public async Task RecordPushResultAsync(Guid id, bool ok, bool gone, DateTime now, CancellationToken ct)
     {
         var existing = await db.Set<PushSubscription>().FirstOrDefaultAsync(s => s.Id == id, ct);

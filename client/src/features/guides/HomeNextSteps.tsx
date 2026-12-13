@@ -1,7 +1,7 @@
-import { Alert, Anchor, Button, Group, Text } from '@mantine/core'
-import { TbBook, TbRoute } from 'react-icons/tb'
+import { Alert, Anchor, Button, CloseButton, Group, Paper, Stack, Text } from '@mantine/core'
+import { TbBook, TbCircle, TbCircleCheck, TbRoute } from 'react-icons/tb'
 import { Link } from 'react-router'
-import { useGuides } from '../../api/guides'
+import { useGuides, useGuideSetup, useSetGuideSetupDismissed } from '../../api/guides'
 
 /**
  * GitHub #241: what to do next, on the home page, for someone new. With no repo followed: Add a repo. For a sign-in that reaches only
@@ -57,6 +57,57 @@ export function HomeNextSteps() {
         </Button>
       </Group>
     </Alert>
+  )
+}
+
+/**
+ * GitHub #244: the first-day Set up checklist on the home page: a repo followed, its own flows, notifications on, a BYOA key made. Each
+ * item ticks itself from what Antiphon already knows (`GET /api/guides/setup`) and links its guide. It hides once every item is done,
+ * or when the person dismisses it (kept per person, on the server).
+ */
+export function HomeSetupChecklist() {
+  const setup = useGuideSetup()
+  const dismiss = useSetGuideSetupDismissed()
+  const data = setup.data
+  if (!data || data.dismissed || data.items.every((i) => i.done)) return null
+  const done = data.items.filter((i) => i.done).length
+  return (
+    <Paper withBorder radius="md" p="sm" data-testid="setup-checklist">
+      <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
+        <Stack gap={2}>
+          <Text fw={700}>Set up</Text>
+          <Text size="xs" c="dimmed">
+            {done} of {data.items.length} done. Each item ticks itself once Antiphon sees it.
+          </Text>
+        </Stack>
+        <CloseButton
+          size="sm"
+          aria-label="Dismiss the Set up checklist"
+          disabled={dismiss.isPending}
+          onClick={() => dismiss.mutate(true)}
+          data-testid="setup-checklist-dismiss"
+        />
+      </Group>
+      <Stack gap={6} mt="xs">
+        {data.items.map((item) => (
+          <Group key={item.id} gap={8} wrap="nowrap" align="flex-start" data-testid={`setup-item-${item.id}`} data-done={item.done}>
+            {item.done ? (
+              <TbCircleCheck size={18} color="var(--mantine-color-green-6)" style={{ flexShrink: 0, marginTop: 1 }} aria-label="Done" />
+            ) : (
+              <TbCircle size={18} color="var(--mantine-color-gray-5)" style={{ flexShrink: 0, marginTop: 1 }} aria-label="Not done" />
+            )}
+            <Stack gap={0} style={{ minWidth: 0 }}>
+              <Anchor component={Link} to={item.guidePath} size="sm" fw={600} td={item.done ? 'line-through' : undefined} c={item.done ? 'dimmed' : undefined}>
+                {item.title}
+              </Anchor>
+              <Text size="xs" c="dimmed">
+                {item.detail}
+              </Text>
+            </Stack>
+          </Group>
+        ))}
+      </Stack>
+    </Paper>
   )
 }
 

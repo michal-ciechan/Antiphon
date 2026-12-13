@@ -60,8 +60,9 @@ public sealed class GuidesService(
         if (names.Count == 0)
             return [];
         var follows = await FollowsAsync(ct);
+        var states = await StatesAsync(ct);
         return names.Values.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).Take(MaxRepos)
-            .Select(repo => new GuideOwnRepoDto(repo, follows.Followed(repo))).ToList();
+            .Select(repo => new GuideOwnRepoDto(repo, follows.Followed(repo), states.Of(repo).Flows)).ToList();
     }
 
     /// <summary>The viewer's writable repository keys with the name each goes by; empty for a viewer whose sign-in proved none.</summary>
@@ -127,21 +128,37 @@ public sealed class GuidesService(
         if (names.Count == 0)
             return [];
 
+        var states = await StatesAsync(ct);
+        var screened = withScreens.Select(r => r.Repo).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return names.Select(repo =>
+        {
+            var (state, problem, count) = states.Of(repo);
+            return new GuideRepoDto(repo, state, Cap(problem), count, screened.Contains(repo));
+        }).ToList();
+    }
+
+    /// <summary>Each repo's flow state (from its active changes, or its declared environments), first flow problem and environments.</summary>
+    private async Task<RepoStates> StatesAsync(CancellationToken ct)
+    {
         var rows = (await flowStore.ActiveAsync(5_000, ct)).GroupBy(r => r.Repo, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
         var environments = (await afterMerge.EnvironmentsAsync(null, ct)).Where(e => e.Declared)
             .GroupBy(e => e.Repo, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
-        var screened = withScreens.Select(r => r.Repo).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return names.Select(repo =>
+        return new RepoStates(rows, environments);
+    }
+
+    private sealed record RepoStates(Dictionary<string, List<ChangeFlow>> Rows, Dictionary<string, int> Environments)
+    {
+        public (string Flows, string? Problem, int Environments) Of(string repo)
         {
-            rows.TryGetValue(repo, out var active);
-            var count = environments.GetValueOrDefault(repo);
+            Rows.TryGetValue(repo, out var active);
+            var count = Environments.GetValueOrDefault(repo);
             var state = active is { Count: > 0 }
                 ? active.Any(r => r.Layer != FlowLayers.Builtin) ? GuideFlowStates.Declared : GuideFlowStates.Builtin
                 : count > 0 ? GuideFlowStates.Declared : GuideFlowStates.Unknown;
             var problem = active?.Select(r => r.Problems).FirstOrDefault(p => !string.IsNullOrWhiteSpace(p));
-            return new GuideRepoDto(repo, state, Cap(problem), count, screened.Contains(repo));
-        }).ToList();
+            return (state, problem, count);
+        }
     }
 
     public async Task<GuidePromptDto> PromptAsync(string id, string? repo, ReviewHost host, ReviewViewer viewer, string baseUrl, CancellationToken ct)
