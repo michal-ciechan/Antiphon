@@ -10,7 +10,8 @@ namespace Antiphon.Tests.Application;
 
 /// <summary>
 /// Frontier uses <c>gpt-6.2-astra</c>. High and Medium use <c>gpt-6.2-sol</c>.
-/// The runner image pin must clear the documented 0.169.1 floor of both models.
+/// The runner image pin must clear the documented 0.169.1 floor of both models (and, since
+/// CARD-2437, the 0.177.3 floor of the explicit <c>gpt-6.3-astra</c>; see CodexGpt63AstraTests).
 /// </summary>
 [Category("Unit")]
 public sealed class CodexGpt62LadderTests
@@ -21,11 +22,11 @@ public sealed class CodexGpt62LadderTests
     private const string Floor62 = "0.169.1";
     private const string Floor61 = "0.159.1";
     private const string DocumentedAstraFloor = "0.153.4";
-    private const string ImageVersion = "0.170.0";
+    private const string ImageVersion = "0.177.4";
     private const string NpmIntegrity =
-        "sha512-6cCZJaZL17tiTAvhd1Pirt8vsV1dP8CfG94+IHygUO4m24oYLQrIInJJLyKzcMv/uUonbu1dF2JmcXhA/s5bsg==";
+        "sha512-DRvCCqRt4krDATyxcEYVHHniCshGkSlDOAyZXp0APe1y9F3ZFlDnNKZSnGVtQVUPhjR/h5t4GeT8jCp/kUnfFw==";
     private const string ImageSha512 =
-        "e9c09925a64bd7bb624c0be17753e2aedf2fb15d5d3fc09f1bde3e207ca050ee26db8a182d0ac82272492f22b370cbffb94a276eed5d176266717840fece5bb2";
+        "0d1bc20aa46de24ac3013cb17046151c79e20ac846912943380c995e9d003ded72f45dd91650e734a6529c656d41550f86347f879b7819e4fc8c2a7f9149df17";
 
     [Test]
     public void Codex_tiers_resolve_to_the_pinned_model_slugs()
@@ -98,12 +99,12 @@ public sealed class CodexGpt62LadderTests
             .Where(entry => entry.Kind == AgentKind.Codex)
             .Select(entry => entry.Alias)
             .ToArray();
-        codex.ShouldBe([ModelAlias.Gpt6Astra, Sol62, ModelAlias.Gpt56Luna, Astra62]);
+        codex.ShouldBe([ModelAlias.Gpt6Astra, Sol62, ModelAlias.Gpt56Luna, Astra62, "gpt-6.3-astra"]);
         codex.ShouldNotContain(Sol61);
     }
 
     [Test]
-    public void Dockerfile_pin_matches_the_published_0_170_0_tarball_and_clears_the_floor()
+    public void Dockerfile_pin_matches_the_published_tarball_and_clears_the_floor()
     {
         var body = DockerStackDocuments.Read("docker/session-runner-grok/Dockerfile").Replace("\r\n", "\n");
         var version = Regex.Match(body, @"ARG CODEX_VERSION=([0-9]+\.[0-9]+\.[0-9]+)\n");
