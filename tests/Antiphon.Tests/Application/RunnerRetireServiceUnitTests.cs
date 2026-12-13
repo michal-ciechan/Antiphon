@@ -350,6 +350,100 @@ public sealed class RunnerRetireServiceUnitTests
         operatorPreview.Sessions.ShouldHaveSingleItem().AlwaysOn.ShouldBeTrue();
     }
 
+    [Test]
+    public async Task Unavailable_inventory_issues_no_ticket_and_kills_nothing()
+    {
+        var world = new ResetWorld();
+        world.Directory.InventoryAvailable = false;
+        var blocked = world.Live(TimeSpan.FromHours(30), agentStatus: "blocked");
+        var known = world.Known(Guid.NewGuid());
+        known.StartedAt = (T0 - TimeSpan.FromHours(30)).UtcDateTime;
+
+        var refused = await Should.ThrowAsync<ConflictException>(() => world.PreviewAsync());
+
+        refused.Code.ShouldBe("runner_reset_inventory_unavailable");
+        world.Running(blocked).ShouldBeTrue("an unread inventory does not kill the session the census never classified");
+        world.Directory.Retires.ShouldBeEmpty();
+        world.Store.Incidents.ShouldBeEmpty();
+        world.Work.Saves.ShouldBe(0);
+        world.State.RetiredAt.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task Apply_refuses_when_the_inventory_is_unavailable()
+    {
+        var world = new ResetWorld();
+        var session = world.Live(TimeSpan.FromHours(30));
+        var ticket = world.Previews.Issue("server2", new string('a', 64), RunnerResetAdmission.Stale, false, T0, "leftovers", "ops@desk");
+        world.Directory.InventoryAvailable = false;
+
+        var refused = await Should.ThrowAsync<ConflictException>(() => world.Service.ApplyAsync("server2", ticket.OperationId, false, default));
+
+        refused.Code.ShouldBe("runner_reset_inventory_unavailable");
+        world.Directory.Retires.ShouldBeEmpty("apply calls no ForceAsync when the inventory is not available");
+        world.Running(session).ShouldBeTrue();
+        world.Store.Incidents.ShouldBeEmpty();
+        world.Work.Saves.ShouldBe(0);
+        world.State.RetiredAt.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task Apply_refuses_when_the_forced_retire_is_not_sent()
+    {
+        var retired = new ResetWorld();
+        var old = retired.Live(TimeSpan.FromHours(30));
+        var retiredPreview = await retired.PreviewAsync();
+        retired.State.RetiredAt = T0;
+        retired.State.RetireReason = "idle";
+        (await Should.ThrowAsync<ConflictException>(() => retired.Service.ApplyAsync("server2", retiredPreview.OperationId, false, default)))
+            .Code.ShouldBe("runner_reset_retire_not_sent");
+        retired.Directory.Retires.ShouldBeEmpty();
+        retired.Running(old).ShouldBeTrue();
+        retired.Store.Incidents.ShouldBeEmpty();
+        retired.Work.Saves.ShouldBe(0);
+        retired.State.RetireReason.ShouldBe("idle");
+
+        var offline = new ResetWorld();
+        var live = offline.Live(TimeSpan.FromHours(30));
+        var offlinePreview = await offline.PreviewAsync();
+        offline.Directory.PhoneHomeAvailable = false;
+        (await Should.ThrowAsync<ConflictException>(() => offline.Service.ApplyAsync("server2", offlinePreview.OperationId, false, default)))
+            .Code.ShouldBe("runner_reset_retire_not_sent");
+        offline.Directory.Retires.ShouldBeEmpty();
+        offline.Running(live).ShouldBeTrue();
+        offline.Store.Incidents.ShouldBeEmpty();
+        offline.Work.Saves.ShouldBe(0);
+        offline.State.RetiredAt.ShouldBeNull("a retire that was not sent does not stamp the row");
+
+        var broken = new ResetWorld();
+        var session = broken.Live(TimeSpan.FromHours(30));
+        var brokenPreview = await broken.PreviewAsync();
+        broken.Directory.RetireException = new ServiceUnavailableException("runner disconnected", "runner_unavailable");
+        (await Should.ThrowAsync<ConflictException>(() => broken.Service.ApplyAsync("server2", brokenPreview.OperationId, false, default)))
+            .Code.ShouldBe("runner_reset_retire_not_sent");
+        broken.Running(session).ShouldBeTrue();
+        broken.Store.Incidents.ShouldBeEmpty();
+        broken.Work.Saves.ShouldBe(0);
+        broken.State.RetiredAt.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task Apply_reports_only_the_sessions_the_retire_covered()
+    {
+        var world = new ResetWorld();
+        var serverOnly = world.Known(Guid.NewGuid());
+        serverOnly.StartedAt = (T0 - TimeSpan.FromHours(30)).UtcDateTime;
+        var listed = world.Live(TimeSpan.FromHours(30));
+        var preview = await world.PreviewAsync();
+
+        var applied = await world.Service.ApplyAsync("server2", preview.OperationId, false, default);
+
+        world.Directory.Retires.ShouldBe([true]);
+        applied.Killed.ShouldBe([listed]);
+        applied.Killed.ShouldNotContain(serverOnly.Id);
+        world.Running(listed).ShouldBeFalse();
+    }
+
     private static RunnerRetireService Build(Store store, Work work, TimeProvider? clock = null, PhoneHomeRunnerSettings? settings = null) =>
         new(store, work, new Directory(), settings ?? new PhoneHomeRunnerSettings(), clock ?? new FakeTimeProvider(T0),
             NullLogger.Instance);
@@ -421,6 +515,9 @@ public sealed class RunnerRetireServiceUnitTests
     {
         private readonly Dictionary<string, List<SessionRunnerSessionDto>> _inventory = new(StringComparer.Ordinal);
         public List<bool> Retires { get; } = [];
+        public bool InventoryAvailable { get; set; } = true;
+        public bool PhoneHomeAvailable { get; set; } = true;
+        public Exception? RetireException { get; set; }
         public List<SessionRunnerSessionDto> Inventory(string runnerId) =>
             _inventory.TryGetValue(runnerId, out var list) ? list : _inventory[runnerId] = [];
 
@@ -432,10 +529,13 @@ public sealed class RunnerRetireServiceUnitTests
         public Task<SessionRunnerOwner?> GetOwnerAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<SessionRunnerBinding> GetBindingAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct) =>
-            Task.FromResult<RunnerInventory>(new RunnerInventory.Available([.. Inventory(runnerId!)]));
+            Task.FromResult<RunnerInventory>(InventoryAvailable
+                ? new RunnerInventory.Available([.. Inventory(runnerId!)])
+                : new RunnerInventory.Unavailable("session list failed"));
         public Guid? GetLiveStoreId(string? runnerId) => throw new NotSupportedException();
         public DateTimeOffset CodexCliEvidenceNow => T0;
-        public PhoneHomeRunnerStatusDto Status(string runnerId) => new(runnerId, null, null, 1, true, true, T0, "linux", null, null);
+        public PhoneHomeRunnerStatusDto Status(string runnerId) =>
+            new(runnerId, null, null, 1, PhoneHomeAvailable, true, T0, "linux", null, null);
         public void ApplyState(string runnerId, RunnerState state) { }
         public int? KnownLiveSessionCount(string runnerId) => Inventory(runnerId).Count(s => s.Status != "Exited");
 
@@ -444,6 +544,8 @@ public sealed class RunnerRetireServiceUnitTests
             var client = System.Reflection.DispatchProxy.Create<IPhoneHomeRunnerClient, RetireProxy>();
             ((RetireProxy)(object)client).OnRetire = force =>
             {
+                if (RetireException is not null)
+                    throw RetireException;
                 Retires.Add(force);
                 var sessions = Inventory(runnerId);
                 var killed = 0;
