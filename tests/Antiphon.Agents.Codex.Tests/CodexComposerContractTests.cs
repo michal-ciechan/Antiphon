@@ -268,6 +268,66 @@ public class CodexComposerContractTests
     }
 
     /// <summary>
+    /// CARD-2437: codex-cli 0.177 draws the composer between two full-width U+2500 rules, directly over the model
+    /// footer (measured fixtures v0177-idle and v0177-astra-typed in Antiphon.Agents.Pty.Tests). Production readers:
+    /// CodexStartupScreen's ruled-composer step and CodexPointerComposerEvidence. Asserted on the idle composer at the
+    /// ready gate and on a wrapped typed body: the row over the composer's first row and the row under its last row are
+    /// each a rule as wide as the 120-column grid, and the bottom rule sits directly over the footer.
+    /// </summary>
+    [Test]
+    [Arguments("fake")]
+    [Arguments("real")]
+    [Timeout(180_000)]
+    public async Task Composer_is_drawn_between_full_width_rules(string target, CancellationToken cancellationToken)
+    {
+        CodexContractTargets.SkipIfNotEligible(target);
+        await using var codex = CodexContractTargets.Create(target);
+        await codex.StartSessionAsync(pasteBurst: false, cancellationToken);
+        (await codex.Adapter.WaitForReadyAsync(cancellationToken)).ShouldBeTrue($"[{target}] ready");
+
+        var idle = (await codex.Client.GetSnapshotAsync(codex.SessionId, cancellationToken)).RenderedScreen;
+        AssertRuledComposer(target, "idle", idle, expectedComposerRows: 1);
+
+        var body = "CX-RULED " + string.Concat(Enumerable.Repeat("wrapped composer text ", 8)).TrimEnd();
+        await codex.WriteAsync(body, cancellationToken);
+        var typed = "";
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+        while (DateTime.UtcNow < deadline)
+        {
+            typed = (await codex.Client.GetSnapshotAsync(codex.SessionId, cancellationToken)).RenderedScreen;
+            if (CodexPointerComposerEvidence.IsComplete(typed, body))
+                break;
+            await Task.Delay(100, cancellationToken);
+        }
+        CodexPointerComposerEvidence.IsComplete(typed, body)
+            .ShouldBeTrue($"[{target}] the typed body must be whole in the ruled composer. Screen:\n{typed}");
+        AssertRuledComposer(target, "typed", typed, expectedComposerRows: 2);
+    }
+
+    private static void AssertRuledComposer(string target, string phase, string screen, int expectedComposerRows)
+    {
+        const int gridColumns = 120;
+        var lines = CodexStartupScreen.NormalizeLines(screen);
+        var footer = Array.FindLastIndex(lines, CodexStartupScreen.IsModelEffortCwdFooter);
+        footer.ShouldBeGreaterThan(2, $"[{target}] {phase}: a model footer. Screen:\n{screen}");
+
+        var bottomRule = footer - 1;
+        IsFullWidthRule(lines[bottomRule], gridColumns)
+            .ShouldBeTrue($"[{target}] {phase}: the row directly over the footer must be a full-width rule. Screen:\n{screen}");
+
+        var top = bottomRule - 1;
+        while (top >= 0 && !CodexStartupScreen.TryParseComposer(lines[top], out _, out _))
+            top--;
+        top.ShouldBeGreaterThan(0, $"[{target}] {phase}: a composer row under the bottom rule. Screen:\n{screen}");
+        (bottomRule - top).ShouldBe(expectedComposerRows, $"[{target}] {phase}: composer rows. Screen:\n{screen}");
+        IsFullWidthRule(lines[top - 1], gridColumns)
+            .ShouldBeTrue($"[{target}] {phase}: the row over the composer must be a full-width rule. Screen:\n{screen}");
+    }
+
+    private static bool IsFullWidthRule(string line, int columns) =>
+        CodexStartupScreen.IsComposerRuleRow(line) && line.Trim().Length == columns;
+
+    /// <summary>
     /// Launch (canary shape, paste burst on), reach the composer through the production ready gate, and take one
     /// warm-up turn through the production adapter so the rollout exists and the tailer is bound.
     /// </summary>
