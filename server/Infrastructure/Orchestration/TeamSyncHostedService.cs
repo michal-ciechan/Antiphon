@@ -90,7 +90,7 @@ public sealed class TeamSyncHostedService(
                 if (await _wake.WaitAsync(interval, stoppingToken))
                     await Task.Delay(WebhookDebounce, time, stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 return;
             }
