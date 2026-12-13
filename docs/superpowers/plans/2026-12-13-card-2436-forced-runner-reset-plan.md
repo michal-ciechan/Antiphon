@@ -179,7 +179,9 @@ Files:
 
 Tests:
 
-- `tests/Antiphon.Tests.Scripts/Scripts/RetireRunnerVolumesTests.cs`
+- `tests/Antiphon.Tests/Scripts/VolumeRetirementApplyGateTests.cs`
+
+`RetireRunnerVolumesTests` fakes ssh and does not run `c1609_refuse_protected_targets`. The behavior witness is `VolumeRetirementApplyGateTests` on `C1008HostFixture`. `Close_packet` reads the script text and stays green while the packet still contains the functions.
 
 Witnesses:
 
@@ -207,82 +209,186 @@ Witnesses:
 - The phase parser rejects the flag as implying `--allow-younger`. The flag is its own switch.
 - The new autonomy sentence is present, and the old stale sentence is unchanged.
 
+## Performance budget
+
+Selection is the checkpoint rows in ### Checkpoints, plus Review's two deferred impacted rows. No full `Antiphon.Tests` assembly, no Unit lane, and no nightly golden class in Code.
+
+New tests start no container. CP-2 reuses `RollingWorld`, which starts the existing testcontainer and an isolated schema. That is the only database start in the closed set. S1 unit tests use the in-memory store and an inventory fake constructed inside the test. Restart and drain tests use the existing loopback stub and recording HTTP. S2 uses `C1008HostFixture`: bash with `docker` rebound to `scripts/fixtures/c1008-fake-docker.sh`. Build time and slot wait are recorded separately from the test body. Teardown is the fixture dispose those classes already have.
+
+Row walls, ceilings, and the measured sample are in ### Cost. No per-test timeout attribute. A row, selection, or run over 30 minutes is a Debug card with the TRX.
+
 ## Verification design
 
-V-1. Server-absent session is listed and, on apply, killed through the existing forced retire.
-V-2. A session under 24 hours refuses unless the preview carried `allowYounger`.
-V-3. Postgres volume names are absent from the temp target list and refused if injected. Dry-run removes nothing.
-V-4. A foreign, stale, or reused operation id refuses.
-V-5. `drain-temp --expendable-leftovers` force-retires an all-old census and does not force-retire a young session.
-V-6. Accept-listed-loss covers audit exits 3 and 4 only.
-V-7. The attention kind is appended, distinct, and drawn. The 0..28 prefix is unchanged.
-V-8. The pinned stale sentence is unchanged and the new grant sentence is present.
-
-R-1. The two existing forced-retire integration methods pass against the preview-then-apply body.
-R-2. `impacted-classes --path` on the slice files selects the three rows in the table above. Code runs the direct rows in the checkpoints. Review runs the two deferred rows.
+Code runs the closed table below, one `--after` invocation per slice, from the assigned worktree, with `--expected-source-sha` set to that slice's commit. The table is the green set. Code commits the new tests so they fail on the current production line, then the fix, then the same rows green. The two existing `Forced_retire_*` methods, plus `Forced_retire_of_a_runner_that_is_not_draining_is_refused`, go red when the one-shot body is refused and green after `PostRetireAsync` previews and then applies. A passing row with zero executed tests is a stub. Exit 0 on a red witness is not red.
 
 Restart impact: none in this task. The server and the runner pick up the route when they next run this commit. A master land is not activation.
 
-## Performance budget
+### Inspection
 
-Selection: the checkpoint rows below, plus Review's two deferred impacted rows. No full `Antiphon.Tests` assembly, no Unit lane, no nightly golden class in Code.
+| Bodies read | Boundary |
+|---|---|
+| `RunnerRetireService.ForceAsync`; `SessionRunnerEndpoints` retire; `PhoneHomeCommandDispatcher.RetireAsync`; `SessionRunnerRuntime.KillAllAsync` | One-shot body becomes `runner_reset_preview_required`. Preview does not call `RetireAsync` or stamp `RetiredAt`. Apply recomputes the census and calls the existing `ForceAsync`. `KillAllAsync` stops every non-exited runner session, including `server=absent`. V-1, V-2, V-4, R-1. |
+| `RunnerRestartOs.KillSessions` and `RunnerRestartOsTests` | Local `GET /sessions`, then the server preview. Young session: no kill-all and no pty stop. Unreadable server: refuse, unless `--allow-younger` applies the local age gate only and prints that idle, blocked, unpublished, and `AlwaysOn` were not checked. Desktop does not call `ForceAsync`. V-2. |
+| `RunnerDrain` retire parse and post | `retire` requires `--runner-id` equal to `--confirm`. Preview prints the operation id and posts no apply body. V-1, V-4. |
+| `c1609_refuse_protected_targets`, `c1609_prepare_exchange`, `VolumeRetirementApplyGateTests.Preview` | Temp targets stay the four temp names. Injected `antiphon_pgdata`, `antiphon-server2-postgres_pgdata`, and `pgdata` return `RecycleProtectedVolume` and remove nothing. Dry-run prints `would delete:` and `C1609_RETIREMENT state=Ready` and leaves `Removed` empty. Exits 3 and 4 reach Ready only with `ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS=enabled-<that c1008 id>` and the finding on the Ready record. Apply re-audits. Any other audit exit still refuses. V-3, V-6. |
+| `Server2RollingDeploy.DrainTemp`, `Server2RollingDriverTests` | `--expendable-leftovers` on `drain-temp` previews, applies when every session is expendable-admitted, then runs the existing wait. A session under 24 hours skips the apply and still throws `TempContainerExitTimeout`. The flag does not imply `--allow-younger`. V-5. |
+| `AttentionKind` (`HostIoWaitSustained = 66`), `AttentionKindWireTests`, `UnmarkedWaitingContractTests`, `attentionVisuals.test.ts` | Append `OperatorRunnerReset = 67`. Do not renumber. Do not add it to `LIVENESS_KINDS` or `CENSUS_CLOSED`. V-7. |
+| `StandingPipelinePolicyDocumentationTests` owner and short-copy methods; `docs/orchestration-loop.md` autonomy section; `docs/docker-stack.md` gates 8 and 9 | The pinned stale sentence stays byte-for-byte. The owner section gains the expendable-leftovers sentence. Gate 8 names the flag and the timeout that remains when a session is younger. Gate 9 names `--accept-listed-loss` as operator-only. V-8. |
 
-No container start, readiness wait, migration, snapshot, restore, or clone. S1 unit tests use the existing in-memory `IRunnerRetireStore` and a new inventory fake, constructed inside the test. The two integration methods reuse `RollingWorld`. Restart and drain tests use the existing loopback stub. S2 uses the existing fake docker in `RetireRunnerVolumesTests`. Build time and build-slot wait are recorded separately from the test body. Teardown is the fixture dispose those classes already have.
+`RetireRunnerVolumesTests` fakes ssh and does not execute `c1609_refuse_protected_targets`. It is not a V/R witness. `RollingWorld` is the only database start in the closed set. The volume fixture rebinds `docker` to `scripts/fixtures/c1008-fake-docker.sh`.
 
-There is no measured p95 for these rows on this base. The estimates below are provisional: the new bodies are in-process fakes, and the two rolling methods are the only ones that boot the existing integration world. TestDesign measures one run of each row and replaces the estimate with the observed p95. Do not add a per-test timeout attribute. About twice a measured p95 is the cap if a timeout is later required. A row, selection, or run over 30 minutes is a Debug card with the TRX. The checkpoint importer's 15-minute floor and 3x multiplier stay as they are.
+### Delivery inventory
 
-Recording: each row's TRX, the `CHECKPOINT` line, and the slot-wait line. Each row is its own run. The placeholders below are per-row ceilings, each under 30 minutes. They are not one combined selection. TestDesign replaces each ceiling with the measured duration.
+The preview ticket is a process singleton, not a queue. A server restart drops it. No migration and no new session-input path. A request insert, a queue insert, or a `Sent` ack is not receipt. Busy, already-eligible, and crash-enqueue cases do not apply to these in-process seams.
 
-| Row | Placeholder | Why |
+| Delivery | Producer and destination | Receipt |
 |---|---|---|
-| CP-1 | 2 min | In-memory store, no database process |
-| CP-2 | 8 min | Two methods, existing rolling world |
-| CP-3 | 4 min | In-process deploy driver, whole class |
-| CP-4 | 4 min | Fake docker, whole small class |
-| CP-5 | 3 min | Loopback stub |
-| CP-6 | 3 min | Script parse and HTTP stub |
-| CP-7 | 2 min | File reads |
-| CP-8 | 2 min | Enum reflection |
-| CP-9 | 2 min | One enum method |
-| CP-10 | 3 min | One Vitest file |
+| Session kill | Apply calls existing `ForceAsync`, then `RetireAsync(force: true)`, then `KillAllAsync`. | The killed set contains the `server=absent` id. One `RunnerForceRetired` incident names that id. One `OperatorRunnerReset` attention row in the last 24 hours names it. V-1. |
+| Preview | `dryRun: true` writes the in-memory ticket and returns the census and operation id. | No `RetireAsync`, no `RetiredAt`, no volume journal, no kill. V-1, V-4. |
+| Volume delete | Existing c1008 apply after both tokens and a re-audit that matches the Ready finding. | Dry-run and preview: `Removed` empty and no `volume rm` in the fake trace. V-3, V-6. |
+| Desktop kill-all | `POST /sessions/kill-all` only after a stale admission. | Young or unreadable census: the recording stub has no kill-all and no pty stop. V-2. |
+
+If `RetireAsync` throws `ServiceUnavailableException`, `ForceAsync` already catches it and still stamps. An absent session is not killed when the runner is unreachable. That is the current behavior. The substitutes are the in-memory store and a new inventory fake, `C1008HostFixture`, the loopback stub, and the recording HTTP client.
+
+### Proves it works now
+
+- V-1: A runner-listed session with no server row is named `server=absent` on the preview, and the preview kills nothing. Apply puts that id in the killed set and writes the incident and the `OperatorRunnerReset` row. `Preview_names_a_server_absent_session_and_kills_nothing`, `Apply_kills_an_old_server_absent_session_and_records_the_audit`. CP-1.
+- V-2: A session younger than 24 hours refuses apply unless the preview stored `allowYounger`. Apply cannot add the flag. Desktop `--kill-sessions` does not post kill-all for a young session. `Apply_refuses_a_session_younger_than_one_day_without_allow_younger`, `Kill_sessions_refuses_a_session_younger_than_one_day`. CP-1, CP-5.
+- V-3: The temp target list is the four temp names. Injected `antiphon-server2-postgres_pgdata`, `pgdata`, or `antiphon_pgdata` returns `RecycleProtectedVolume` and removes nothing. A secrets path is not a target. Dry-run removes nothing. `Protected_targets_refuse_postgres_volumes`, `Scripted_apply_refuses_until_the_operation_token_matches`, `Valid_token_refuses_protected_names_and_keeps_host_state`. CP-4.
+- V-4: A foreign, expired, consumed, or missing operation id is refused, and a census digest mismatch is refused. `runner-drain retire` without `--apply` prints the id and posts no apply body. A missing `--runner-id` is a usage error. `Apply_refuses_a_foreign_or_stale_operation_id`, `Retire_without_apply_prints_the_id_and_posts_no_apply_body`, `Retire_without_runner_id_is_a_usage_error`. CP-1, CP-6.
+- V-5: `drain-temp --expendable-leftovers` with every session at least 24 hours old previews, applies, and then runs the existing wait. One session under 24 hours does not apply and still throws `TempContainerExitTimeout`. The flag does not imply `--allow-younger`. `Expendable_drain_force_retires_old_leftovers_then_the_existing_wait`, `Expendable_drain_does_not_apply_a_young_session`, `Expendable_leftovers_does_not_imply_allow_younger`. CP-3.
+- V-6: With the accept variable, audit exits 3 and 4 reach Ready, name the finding, and remove nothing. Without it, they refuse. Any other audit exit refuses. An apply whose re-audit does not match the Ready finding refuses. `Accept_listed_loss_still_refuses_an_unknown_audit`. CP-4.
+- V-7: `OperatorRunnerReset` is 67, distinct, and drawn. The 0..28 prefix is unchanged. `AttentionKindWireTests`, `unmarked_waiting_attention_kind_is_appended_after_report_unsettled`, `attentionVisuals.test.ts`. CP-8, CP-9, CP-10.
+- V-8: The new autonomy sentence is present and the pinned stale sentence is unchanged. `operational_autonomy_owner_pins_authority_checks_and_human_only_steps`, `operational_autonomy_short_copies_pin_the_runner_restart_boundary`. CP-7.
+
+### Guards the regression
+
+| ID | Decisive assertion |
+|---|---|
+| R-1 | The three `Forced_retire_*` methods pass against preview-then-apply. The not-draining method still ends Conflict, with an empty retire list and no `SessionRunnerStates` row. CP-2. |
+| R-2 | `impacted-classes --path` on the slice files selects `attention-action-contract`, `contracts`, `nightly-live-lane`, and `input-delivery-uncertainty`. Code runs the direct rows in this table. Review runs `ContractSnapshotTests` and `AttentionServiceTests` with the deferred rows. |
+
+### Guard inventory
+
+| Guard | Plan boundary | PC |
+|---|---|---|
+| G-1 | D-2. Age under 24 hours refuses apply unless the preview stored `allowYounger`. | PC-1 |
+| G-2 | D-2. Apply cannot set `allowYounger` when the preview omitted it. | PC-11 |
+| G-3 | D-1, D-2. An old idle `server=absent` session is in the kill set. | PC-2 |
+| G-4 | D-3. An unknown, foreign, expired, or consumed operation id refuses. | PC-3 |
+| G-5 | D-3. A census digest mismatch refuses. | PC-10 |
+| G-6 | D-3. Preview does not call `RetireAsync` and does not stamp `RetiredAt`. | PC-4 |
+| G-7 | D-2. Working, Blocked, or an absent session whose `AgentStatus` is blocked refuses stale admission. | PC-12 |
+| G-8 | D-2. `landRequestedAt` or `landStartedAt` refuses the preview. | PC-13 |
+| G-9 | D-2. A queued unbound task refuses the preview and stays queued. | PC-14 |
+| G-10 | D-2. `AlwaysOn` refuses the orchestrator expendable flag. An operator preview may include it. | PC-15 |
+| G-11 | D-4. Postgres names are not temp targets and are refused if injected. | PC-5 |
+| G-12 | D-4. Dry-run removes nothing. | PC-8 |
+| G-13 | D-4. Accept-listed-loss does not admit an audit exit other than 3 or 4. | PC-6 |
+| G-14 | D-4. Exits 3 and 4 still refuse without the accept variable. | PC-16 |
+| G-15 | D-4. An apply re-audit that does not match the Ready finding refuses. | PC-17 |
+| G-16 | D-5. `drain-temp --expendable-leftovers` force-retires an all-old census, then the existing wait. | PC-7 |
+| G-17 | D-5. The same phase does not apply when a session is under 24 hours. | PC-18 |
+| G-18 | D-5. The flag does not imply `--allow-younger`. | PC-19 |
+| G-19 | D-6. Desktop kill-sessions does not post kill-all when a session is under 24 hours. | PC-9 |
+| G-20 | D-6. Desktop kill-sessions refuses when the server census cannot be read, unless `--allow-younger` applies the local age gate and prints the unchecked line. | PC-20 |
+| G-21 | D-7. `runner-drain retire` without `--apply` does not post the apply body. | PC-21 |
+| G-22 | D-7. `runner-drain retire` without `--runner-id` is a usage error and does not default to `server2`. | PC-22 |
+| G-23 | D-8. The new autonomy sentence is present and both pinned stale sentences stay byte-for-byte. | PC-23 |
+
+23 guards, 23 PCs, none unmapped, no guard mapped twice. The attention-kind append has no PC. `AttentionKindWireTests`, the 0..28 prefix, and the every-kind loops in `attentionVisuals.test.ts` already fail a duplicate value, a renumber, or a missing client visual. `homeTasksModel.test.ts` already pins `LIVENESS_KINDS.size` at 11. That pin is an existing regression, not a new row and not a safety-critical kill or delete guard.
+
+### Positive controls
+
+Code runs V/R only. Review judges this design before land. SourceLanding Mutation runs every variant after land, one variant at a time, method-scoped:
+
+`--treenode-filter "/*/*/ClassName/ExactTestMethod"`
+
+Each cycle is baseline, one compiling defect, the named red, restore, fresh green. Zero tests, a compile error, or an extra failed method is not red. All 33 variants are `higher-tier-required` with reason `binding-missing`. Binding required after Code, against the landed SHA, per `docs/mechanical-pc-contract.md`. Line numbers in this plan are navigation only. Variants on one method use assertion order so each mutant fails its own line. Code may add words to a new test name. It keeps the trailing stem and checks the roster for a suffix collision.
+
+| PC | Variant | Case | Compiling defect | Reachability | Oracle |
+|---|---|---|---|---|---|
+| PC-1 | treat-young-as-old | V-2 | Treat age under 24 hours as old. | One session started under 24 hours ago, preview without `allowYounger`. | `Apply_refuses_a_session_younger_than_one_day_without_allow_younger`: the young session is killed. |
+| PC-2 | drop-absent | V-1 | Drop `server=absent` ids from the kill set. | One old idle runner session with no server row. | `Apply_kills_an_old_server_absent_session_and_records_the_audit`: the unknown session is still running. |
+| PC-3 | foreign | V-4 | Accept an operation id that is not in the store. | Apply with a foreign id. | `Apply_refuses_a_foreign_or_stale_operation_id`: the foreign id applies. |
+| PC-3 | expired | V-4 | Ignore ticket expiry. | Apply after 900 seconds. | Same method, next assertion: the expired id applies. |
+| PC-3 | consumed | V-4 | Leave a consumed ticket usable. | Second apply of the same id. | Same method, next assertion: the consumed id applies. |
+| PC-3 | missing | V-4 | Treat a missing id as the one-shot body. | Apply with no operation id. | Same method, next assertion: the missing id applies. |
+| PC-4 | preview-calls-force | V-1 | Call `ForceAsync` from the preview path. | Preview of an old `server=absent` session. | `Preview_names_a_server_absent_session_and_kills_nothing`: the preview kills. |
+| PC-5 | drop-refuse | V-3 | Remove `antiphon-server2-postgres_pgdata` and `pgdata` from `c1609_refuse_protected_targets`. | Inject `antiphon-server2-postgres_pgdata`. | `Protected_targets_refuse_postgres_volumes`: the injected name is not refused. |
+| PC-5 | emit-postgres | V-3 | Add `antiphon_pgdata` to the temp target list. | Read the temp target list. The refuse-case deletion does not catch the builder. | Same method, next assertion: the temp list contains a postgres name. |
+| PC-6 | admit-unknown | V-6 | Let an audit exit other than 3 or 4 reach Ready when the accept variable is set. | Audit exit other than 3 or 4, accept variable set. | `Accept_listed_loss_still_refuses_an_unknown_audit`: `RecycleGitAuditUnknown` reaches Ready. |
+| PC-7 | skip-force | V-5 | Skip the force-retire when `--expendable-leftovers` is set. | Every session is at least 24 hours old. | `Expendable_drain_force_retires_old_leftovers_then_the_existing_wait`: the phase still throws `TempContainerExitTimeout`. |
+| PC-8 | dry-run-deletes | V-3 | Call the delete from the dry-run path. | `Preview()` on the existing fixture. | `Scripted_apply_refuses_until_the_operation_token_matches`: preview `Removed` is not empty, or the trace contains `volume rm`. |
+| PC-9 | skip-age | V-2 | Skip the desktop age check and post kill-all. | One listed session under 24 hours. | `Kill_sessions_refuses_a_session_younger_than_one_day`: kill-all was posted or a pty host was stopped. |
+| PC-10 | ignore-digest | V-4 | Apply when the recomputed census digest differs. | Change the census after the preview. | `Apply_refuses_a_foreign_or_stale_operation_id`, digest assertion after the id assertions: the changed census still applies. |
+| PC-11 | apply-adds-flag | V-2 | Let apply set `allowYounger` when the preview omitted it. | Young session, preview without the flag, apply body sets it. | `Apply_refuses_a_session_younger_than_one_day_without_allow_younger`, assertion after the plain refusal: the apply kills. |
+| PC-12 | admit-busy | V-2 | Admit a Working, Blocked, or absent-blocked session. | One old Working session, and one absent session whose `AgentStatus` is blocked. | `Apply_refuses_a_working_or_blocked_session`: the preview or the apply proceeds. An old Blocked session on the expendable admission stays admitted. |
+| PC-13 | ignore-land | V-4 | Ignore `landRequestedAt` and `landStartedAt`. | One bound task with either stamp set. | `Apply_refuses_an_in_flight_land`: the preview is issued. |
+| PC-14 | admit-queued | V-4 | Issue the preview while a queued unbound task exists. | One queued unbound task. | `Preview_refuses_a_queued_unbound_task_and_leaves_it_queued`: the preview is issued. |
+| PC-14 | cancel-queued | V-4 | Fail or cancel the queued task. | Same queued task. | Same method, next assertion: the task is no longer queued. |
+| PC-15 | orchestrator-admits | V-5 | Admit `AlwaysOn` on the orchestrator expendable preview. | One old `AlwaysOn` session, orchestrator flag. | `Expendable_preview_refuses_always_on_unless_the_operator_ticket_allows_it`: the orchestrator preview is issued. |
+| PC-15 | operator-refuses | V-5 | Refuse `AlwaysOn` on the operator ticket. | Same session, operator preview. | Same method, next assertion: the operator preview is refused. |
+| PC-16 | ready-without-accept | V-6 | Let exits 3 and 4 reach Ready without the accept variable. | Audit exit 3, variable unset. | `Accept_listed_loss_still_refuses_an_unknown_audit`, assertion before the unknown-exit case: exit 3 or 4 reaches Ready and the variable is unset. |
+| PC-17 | skip-reaudit | V-6 | Skip the apply re-audit. | Ready finding is unpublished work; the re-audit result differs. | Same method, later assertion: the apply deletes. |
+| PC-18 | apply-young | V-5 | Treat a session under 24 hours as expendable-admitted inside `DrainTemp`. | One session under 24 hours. | `Expendable_drain_does_not_apply_a_young_session`: the apply body was posted, or `TempContainerExitTimeout` was not thrown. |
+| PC-19 | imply-allow-younger | V-5 | Store `allowYounger` when only `--expendable-leftovers` was passed. | The phase parser, flag alone. | `Expendable_leftovers_does_not_imply_allow_younger`: the preview ticket has `allowYounger` true. |
+| PC-20 | unread-kills | V-2 | Post kill-all when the server census cannot be read. | Server unread, no `--allow-younger`. | `Kill_sessions_refuses_when_the_server_census_cannot_be_read`: kill-all was posted. |
+| PC-20 | outage-skips-age | V-2 | On the `--allow-younger` outage path, skip the local age gate. | Server unread, `--allow-younger`, one local session under 24 hours. | Same method, next assertion: kill-all was posted. |
+| PC-20 | omit-disclosure | V-2 | Omit the line that idle, blocked, unpublished, and `AlwaysOn` were not checked. | Server unread, `--allow-younger`, every local session at least 24 hours old. | Same method, next assertion: that line is absent. |
+| PC-21 | preview-posts-apply | V-4 | Post the apply body from `retire` without `--apply`. | `retire` with `--runner-id` and `--confirm` and no `--apply`. | `Retire_without_apply_prints_the_id_and_posts_no_apply_body`: the recording client received an apply body. |
+| PC-22 | default-server2 | V-4 | Default `retire` to runner id `server2` when `--runner-id` is missing. | `retire` with no `--runner-id`. | `Retire_without_runner_id_is_a_usage_error`: the command exits 0 or posts to `server2`. |
+| PC-23 | drop-grant | V-8 | Delete the new expendable-leftovers sentence from the autonomy owner. | Read `docs/orchestration-loop.md`. | `operational_autonomy_owner_pins_authority_checks_and_human_only_steps`: the new assertion does not find the sentence. |
+| PC-23 | edit-stale-sentence | V-8 | Change the pinned `--kill-sessions` sentence in that owner section. | Same read. | Same method, the existing sentence assertion: the pinned sentence is absent. |
+| PC-23 | edit-short-copy | V-8 | Change the short `--kill-sessions` sentence in `AGENTS.md` or the orchestrator skill. | Read those two files. | `operational_autonomy_short_copies_pin_the_runner_restart_boundary`: the short sentence is absent. |
+
+Filters: PC-1 and PC-11 use `RunnerRetireServiceUnitTests/Apply_refuses_a_session_younger_than_one_day_without_allow_younger`. PC-3 and PC-10 use `Apply_refuses_a_foreign_or_stale_operation_id`. PC-5 uses `VolumeRetirementApplyGateTests/Protected_targets_refuse_postgres_volumes`. PC-6, PC-16, and PC-17 use `Accept_listed_loss_still_refuses_an_unknown_audit`. PC-8 uses `Scripted_apply_refuses_until_the_operation_token_matches`. PC-9 and PC-20 use `RunnerRestartOsTests/Kill_sessions_refuses_a_session_younger_than_one_day` and `Kill_sessions_refuses_when_the_server_census_cannot_be_read`. PC-23's third variant uses the short-copy method. The other filters are the method stems in the oracle column, on the class named in the checkpoint that covers that PC.
+
+### Out of scope
+
+A second killer, a second volume deleter, `docker volume rm` from a new command, `down -v`, a caller-supplied age floor, waiving `RecycleGitAuditUnknown` or `reason=registry-missing`, and routing desktop `--kill-sessions` through `ForceAsync`. `retire-temp` is unchanged unless the operator also passes `--accept-listed-loss`. No migration. `RunnerRetireRequest` on the phone-home frame stays `(Force, Reason)`. The LIVENESS size pin and `ContractSnapshotTests` stay out of this table.
+
+### Existing tests affected
+
+The classes in the CARD-1782 table in this plan stay as written. Code rows are the checkpoint filters. Review runs the deferred `contracts` and `input-delivery-uncertainty` rows, including `AttentionServiceTests`. `homeTasksModel.test.ts` pins `LIVENESS_KINDS.size` at 11. Code runs that file only if a slice edit makes it red, and reports that unlisted run. `RetireRunnerVolumesTests.Close_packet` reads the scripts. If it goes red, Code reports it unlisted.
 
 ### Checkpoints
 
-Proposed closed set. TestDesign freezes `Min` from a measured run and does not add a row. Filters are class-wide only where the class is the direct witness. The rolling class is method-filtered so the rest of `PhoneHomeRollingRunnerTests` stays out. Pipes in a filter are escaped for the table.
+One isolated build and one exact filter per row. CP-2, CP-5, and CP-9 reuse CP-1 because they are the same project and the same After group. CP-4 is a second `Antiphon.Tests` build because its After group is S2. CP-3 and CP-6 are separate `Antiphon.Tests.Scripts` builds because their After groups differ. Command Min is `n/a`. Pipes in a filter are escaped. `Min` is the TUnit executed count, including `[Arguments]` rows. Failed tests count as executed.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | tests/Antiphon.Tests | reset-unit | `/*/*/RunnerRetireServiceUnitTests/*` | V-1, V-2, V-4 | 0 failed | 7 | 2 | false |
-| CP-2 | S1 | tests/Antiphon.Tests | reset-route | `/*/*/PhoneHomeRollingRunnerTests/(Forced_retire_requires_the_operator_token_and_the_runner_id_confirmation*)\|(Forced_retire_fails_bound_sessions_writes_an_incident_and_sends_a_forced_retire*)/*` | R-1 | 0 failed | 2 | 8 | true |
-| CP-3 | S3 | tests/Antiphon.Tests.Scripts | drain-flag | `/*/*/Server2RollingDriverTests/*` | V-5 | 0 failed | 20 | 4 | false |
-| CP-4 | S2 | tests/Antiphon.Tests.Scripts | volumes | `/*/*/RetireRunnerVolumesTests/*` | V-3, V-6 | 0 failed | 7 | 4 | false |
-| CP-5 | S1 | tests/Antiphon.Tests | desktop-kill | `/*/*/RunnerRestartOsTests/*` | V-2 | 0 failed | 10 | 3 | true |
-| CP-6 | S1 | tests/Antiphon.Tests.Scripts | drain-cli | `/*/*/RunnerDrainScriptTests/*` | V-1, V-4 | 0 failed | 5 | 3 | true |
-| CP-7 | S3 | tests/Antiphon.Tests.Invariants | policy-pin | `/*/*/StandingPipelinePolicyDocumentationTests/(operational_autonomy_owner_pins_authority_checks_and_human_only_steps*)\|(operational_autonomy_short_copies_pin_the_runner_restart_boundary*)/*` | V-8 | 0 failed | 2 | 2 | false |
-| CP-8 | S1 | tests/Antiphon.Server.Core.Tests | kind-wire | `/*/*/AttentionKindWireTests/*` | V-7 | 0 failed | 5 | 2 | false |
-| CP-9 | S1 | tests/Antiphon.Tests | kind-prefix | `/*/*/UnmarkedWaitingContractTests/unmarked_waiting_attention_kind_is_appended_after_report_unsettled` | V-7 | 0 failed | 1 | 2 | false |
-| CP-10 | S1 | client (test-client) | kind-visual | `attentionVisuals.test` | V-7 | 0 failed | 26 | 3 | true |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2436-tests/` | reset-unit | `/*/*/RunnerRetireServiceUnitTests/*` | V-1, V-2, V-4 | 0 failed | 11 | 14 | false |
+| CP-2 | S1 | CP-1 | reset-route | `/*/*/PhoneHomeRollingRunnerTests/(Forced_retire_requires_the_operator_token_and_the_runner_id_confirmation*)\|(Forced_retire_fails_bound_sessions_writes_an_incident_and_sends_a_forced_retire*)\|(Forced_retire_of_a_runner_that_is_not_draining_is_refused*)` | R-1 | 0 failed | 3 | 2 | true |
+| CP-3 | S3 | `tests/Antiphon.Tests.Scripts -> bin-c2436-drain-flag/` | drain-flag | `/*/*/Server2RollingDriverTests/*` | V-5 | 0 failed | 43 | 2 | false |
+| CP-4 | S2 | `tests/Antiphon.Tests -> bin-c2436-volumes/` | volumes | `/*/*/VolumeRetirementApplyGateTests/(Protected_targets_refuse_postgres_volumes*)\|(Accept_listed_loss_still_refuses_an_unknown_audit*)\|(Scripted_apply_refuses_until_the_operation_token_matches*)\|(State_volume_named_in_the_plan_is_refused_before_delete*)\|(Valid_token_refuses_protected_names_and_keeps_host_state*)` | V-3, V-6 | 0 failed | 5 | 15 | false |
+| CP-5 | S1 | CP-1 | desktop-kill | `/*/*/RunnerRestartOsTests/*` | V-2 | 0 failed | 22 linux / 23 windows | 1 | true |
+| CP-6 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c2436-drain-cli/` | drain-cli | `/*/*/RunnerDrainScriptTests/*` | V-1, V-4 | 0 failed | 8 | 2 | true |
+| CP-7 | S3 | `tests/Antiphon.Tests.Invariants -> bin-c2436-policy/` | policy-pin | `/*/*/StandingPipelinePolicyDocumentationTests/(operational_autonomy_owner_pins_authority_checks_and_human_only_steps*)\|(operational_autonomy_short_copies_pin_the_runner_restart_boundary*)` | V-8 | 0 failed | 2 | 1 | false |
+| CP-8 | S1 | `tests/Antiphon.Server.Core.Tests -> bin-c2436-kind-wire/` | kind-wire | `/*/*/AttentionKindWireTests/*` | V-7 | 0 failed | 5 | 1 | false |
+| CP-9 | S1 | CP-1 | kind-prefix | `/*/*/UnmarkedWaitingContractTests/unmarked_waiting_attention_kind_is_appended_after_report_unsettled` | V-7 | 0 failed | 1 | 1 | false |
+| CP-10 | S1 | n/a | kind-visual | `scripts/antiphon test-client src/features/attention/attentionVisuals.test.ts` | V-7 | 32 passed, 0 failed | n/a | 3 | true |
 
-CP-1 min 7 is the 3 tests in the class today plus 4 new ones. CP-3 min 20 is 19 plus 1. CP-4 min 7 is 5 plus 2. CP-5 min 10 is 9 plus 1. CP-6 min 5 is 3 plus 2. CP-8 min 5 and CP-10 min 26 are the current counts. Those classes do not need a new method. The every-kind loops cover the appended kind.
+CP-1 min 11 is 3 tests in the class today plus 8 new methods. CP-2 min 3 is the three `PostRetireAsync` callers. The rolling-upgrade method stays out. CP-3 min 43 is 40 executed results today (8 methods plus 32 `[Arguments]` rows) plus 3 new methods. CP-4 min 5 is 3 existing methods plus 2 new ones. The class has 13 tests; the filter is these five. They are `NativeLinuxOnly` for CARD-1050. A Windows skip is not this row's pass. Code runs them on server2 Linux. CP-5 is `22 linux / 23 windows`. The Linux run executed 20 and skipped 1 (`Hung_http_response_is_canceled_at_wait_deadline(False)`, Windows-only), plus 2 new methods. Windows executes the skipped row, 21 plus 2. CP-6 min 8 is 6 executed results today (two methods plus four `[Arguments]` rows) plus 2 new methods. CP-7 min 2, CP-8 min 5, and CP-9 min 1 are the current methods. CP-10's expect is the measured vitest count. The file has 26 `it` calls and one `it.each` of 6, so the count is 32 unless the run says otherwise. Adding `OperatorRunnerReset` to `ATTENTION_VISUALS` does not add an `it`.
 
-CP-2, CP-5, and CP-6 are `Integration`. The others are `Unit`, except CP-10, which is Vitest. CP-10 is the one non-TUnit row: `scripts/antiphon test-client` for that file, under a build slot. The checkpoint tool's `row` verb does not run it. It is listed so the run is not unlisted.
+Code runs, per slice:
 
-Native project output. Checkpoint isolation uses the tool's own output directory. Do not pass `OutputPath` on a direct build. One lease per build.
+`dotnet run --project tools/Antiphon.Checkpoints -- run --plan docs/superpowers/plans/2026-12-13-card-2436-forced-runner-reset-plan.md --after S1 --expected-source-sha <slice sha>`
 
-Suffix check: `RunnerRetireServiceUnitTests`, `Server2RollingDriverTests`, `RetireRunnerVolumesTests`, `RunnerRestartOsTests`, `RunnerDrainScriptTests`, `AttentionKindWireTests`, and `UnmarkedWaitingContractTests` are unique class names. The two `Forced_retire_…` method names are not prefixes of each other. `operational_autonomy_owner_…` and `operational_autonomy_short_…` are not prefixes of each other.
+and the same for S2 and S3. The tool takes the build slot. A direct build stays on native `bin/` and `obj/` and does not pass `OutputPath`.
 
-## Mutation recipes
+Suffix check: `RunnerRetireServiceUnitTests`, `Server2RollingDriverTests`, `VolumeRetirementApplyGateTests`, `RunnerRestartOsTests`, `RunnerDrainScriptTests`, `AttentionKindWireTests`, and `UnmarkedWaitingContractTests` are unique class names. The three `Forced_retire_…` stems are not prefixes of each other. The two policy methods are not prefixes of each other. The five volume stems are not prefixes of each other.
 
-Method-scoped. One red, then restore, then the same test green. A zero-test or a build failure is not red.
+### Cost
 
-| PC | Mutant | Filter | Expected red |
-|---|---|---|---|
-| PC-1 | Treat age under 24 hours as old | `/*/*/RunnerRetireServiceUnitTests/Apply_refuses_a_session_younger_than_one_day_without_allow_younger` | The young session is killed |
-| PC-2 | Drop `server=absent` ids from the kill set | `/*/*/RunnerRetireServiceUnitTests/Apply_kills_an_old_server_absent_session_and_records_the_audit` | The unknown session is still running |
-| PC-3 | Accept any operation id | `/*/*/RunnerRetireServiceUnitTests/Apply_refuses_a_foreign_or_stale_operation_id` | A foreign id applies |
-| PC-4 | Call `ForceAsync` from the preview path | `/*/*/RunnerRetireServiceUnitTests/Preview_names_a_server_absent_session_and_kills_nothing` | The preview kills |
-| PC-5 | Remove the postgres names from `c1609_refuse_protected_targets` | `/*/*/RetireRunnerVolumesTests/Protected_targets_refuse_postgres_volumes` | An injected `antiphon-server2-postgres_pgdata` is not refused |
-| PC-6 | Let accept-listed-loss continue on an audit exit other than 3 or 4 | `/*/*/RetireRunnerVolumesTests/Accept_listed_loss_still_refuses_an_unknown_audit` | `RecycleGitAuditUnknown` reaches Ready |
-| PC-7 | Skip the force-retire when `--expendable-leftovers` is set | `/*/*/Server2RollingDriverTests/Expendable_drain_force_retires_old_leftovers_then_the_existing_wait` | The phase still throws `TempContainerExitTimeout` |
+Ordinary Code floor is the sum of `EstimatedMinutes`: 42 minutes. That is three slice invocations, not one combined run. S1 derives `max(30, 2×24+10)` = 58 minutes. S2 derives 40. S3 derives 30. A whole-table invocation would derive 94 minutes. Code does not run the whole table at once. Row ceiling is `max(15, 3×EstimatedMinutes)`. Slot wait stays outside `EstimatedMinutes`.
 
-New test names in that table are the names S1–S3 add. Code may add words. It keeps the trailing stem so the filter still matches one method, and it checks the roster for a suffix collision before the run.
+Measured on this worktree on 2026-12-13. Slot wait was 0s on every run. Load was under 16 at each start. The native `Antiphon.Tests` build took 30.24s (wall 92s) and reported 0 errors. That build is incremental. The census cold p90 is 784s, and a fresh `bin-c2436-*` directory is that cold build. CP-1's 3 tests passed in 6.8s (wall 10s). CP-2's 3 tests passed in 42.7s (wall 46s) on a warm testcontainer. CP-4's three existing methods passed in 76.2s (wall 81s). CP-5 executed 20, skipped 1, failed 0, total 21, in 7.3s (wall 11s). CP-9's one test passed in 5.5s (wall 8s). The native `Antiphon.Tests.Scripts` build took 20.06s (wall 21s) after that graph was already compiled. CP-3 executed 40, failed 0, in 2.1s (wall 5s). CP-6 executed 6, failed 0, in 0.9s (wall 4s). The `Antiphon.Server.Core.Tests` build took 9.32s (wall 10s). CP-8 executed 5 in 0.5s (wall 3s). CP-7 executed 2 in 1.0s (wall 3s) against the invariants assembly already built with `Antiphon.Tests`. CP-10 ran 32 tests, 0 failed, command wall 68s, of which the vitest body was 2.36s. The command also typechecks and lints.
+
+`EstimatedMinutes` is the smallest positive integer at least twice that sample, except the two `Antiphon.Tests` building rows. Twice the cold p90 is 26.2 minutes, and 3×26 exceeds the 45-minute advisory, so CP-1 is 14 and CP-4 is 15. Fourteen minutes covers the 784s p90 plus the 7s unit body. Fifteen minutes covers the p90 plus the measured 76s volume body. Five methods on that fixture are about 127s of body. The derived ceiling `max(15, 3×15)` is 45 minutes and covers that scale. CP-2 is 2. CP-5, CP-7, CP-8, and CP-9 are 1. CP-3 and CP-6 are 2, one minute past twice the 20s native Scripts compile, because each row's `bin-c2436-*` directory is a fresh output. CP-10 is 3, twice the 68s command. Later mutation phases use 2 minutes on `Antiphon.Tests` and 1 minute on the other two projects. The 30s native rebuild was warm. The first PC receipt replaces those later-phase figures.
+
+`docs/investigations/2026-11-30-dev-loop-speed.md` measured `Antiphon.Tests` checkpoint builds at median 507 seconds and p90 784 seconds (n=105), flat from load 15 through 45+. Below load 15 the same note records about 44 seconds, and those builds were incremental. Slot-wait median on that census was 45 seconds and p90 421 seconds. That wait stays outside `EstimatedMinutes`. The importer defaults are not the R5 formula. CARD-1404 owns that gap.
+
+Mutation floor, after land, is 33 variants and 66 phases (one red and one green each). Antiphon.Tests has 25 variants (50 phases): the first phase uses the CP-1 cold budget and the later 49 phases use 2 minutes, between the census incremental p10 of 57 seconds and the cold median, not a p95. The first PC receipt replaces them. Tests.Scripts has 5 variants (10 phases): the first uses the CP-3 budget of 2 minutes and the later 9 use 1 minute. Invariants has 3 variants (6 phases): the first uses the CP-7 budget of 1 minute and the later 5 use 1 minute. PC floor 129 minutes. Code plus Mutation is 171 minutes before slot wait. One lease per build. A row, selection, or run over 30 minutes is a Debug card with the TRX. No per-test `[Timeout]`.
+
+R10. New `RunnerRetireServiceUnitTests` methods start zero child processes. They use the in-memory store and an inventory fake constructed inside the test. `GetInventoryAsync` on today's unit store throws `NotSupportedException`. New volume methods use `C1008HostFixture`: one bash per scripted method, `docker` rebound to the fake script, zero host-docker starts. New `DrainTemp` methods use in-process `RunC727` and start zero extra processes. The class-wide CP-3 still includes T-20, which starts bash once to probe jq. Desktop and drain CLI tests use the existing loopback stub and recording HTTP. No shared Postgres, migration, or snapshot on the new tests. CP-2's three methods are the only database starts: `RollingWorld` clones an isolated schema on the existing testcontainer. No seam or budget gap to return to Plan.
