@@ -156,7 +156,8 @@ public static class ReviewLayerReMerge
             ours.GetValueOrDefault(ReviewBundleLayout.LayerFile), problems);
 
         // GitHub #68 (trigger): every override classed against the bundle lock; only drifted-touched and conflict items need a merge.
-        var allItems = ReviewLayerMergeInputs.Items(label, ours, baseFiles, theirs, layer.Parent, defaults);
+        // CARD-2338 S3: a keyed file that does not read, or a part with no old value, makes the comparison incomplete: a problem (a conflict).
+        var allItems = ReviewLayerMergeInputs.Items(label, ours, baseFiles, theirs, layer.Parent, defaults, problems);
         var flagged = allItems.Where(i => ReviewDriftStates.Flags(i.State)).ToList();
         // The guards the layer is under: the instance's and the parent bundle's at the new upstream commit.
         var parentBundle = layer.Parent == ReviewLayerLock.SystemParent ? null
@@ -207,7 +208,9 @@ public static class ReviewLayerReMerge
         var anchors = ReviewPromptLockHashes.Of(merged, theirs);
         // GitHub #177 point 1: and per item, every override of the merged layer against the new parent: each prompt patch's anchors,
         // the workflow overlay's nodes and the checks patch's fields, with the touched parts' texts as merged (the last merged result).
-        var (items, texts) = ReviewLayerDrift.Lock(merged, ReviewLayerUpstream.Of(layer.Parent, theirs, defaults));
+        // CARD-2338 S3: with the keyed files and whole copies; a proposed keyed file that does not read is a conflict too.
+        var (items, texts) = ReviewLayerDrift.Lock(merged, ReviewLayerUpstream.Of(layer.Parent, theirs, defaults), conflicts, label);
+        conflicts = conflicts.Distinct(StringComparer.Ordinal).ToList();
 
         // GitHub #68 (gate): auto-merge only when every item is current or drifted-clean, or with no conflict, enough confidence, a small diff
         // and no guarded part touched.

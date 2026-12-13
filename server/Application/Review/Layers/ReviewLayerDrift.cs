@@ -1,12 +1,15 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Services;
+using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
 namespace Antiphon.Server.Application.Review.Layers;
@@ -432,13 +435,164 @@ public static class ReviewLayerDrift
     private static ReviewCheck? Find(IReadOnlyDictionary<string, ReviewCheck> checks, string id) =>
         checks.TryGetValue(id, out var check) ? check : checks.FirstOrDefault(c => string.Equals(c.Key, id, StringComparison.OrdinalIgnoreCase)).Value;
 
+    // ---- keyed files and whole copies (CARD-2338 S3) ----
+
+    /// <summary>
+    /// A keyed part's state: unlocked when the lock names no old value; touched when the recorded value (or the recorded absence) differs
+    /// from the parent's value now; gone (a conflict) when the parent removed a value the layer was locked against.
+    /// </summary>
+    public static ReviewLayerItemPart KeyedPart(string name, string? locked, string? now)
+    {
+        var state = locked is null ? ReviewLayerItemPart.New
+            : locked == ReviewLockItem.Absent ? (now is null ? ReviewLayerItemPart.Same : ReviewLayerItemPart.Changed)
+            : now is null ? ReviewLayerItemPart.Gone
+            : string.Equals(locked, now, StringComparison.OrdinalIgnoreCase) ? ReviewLayerItemPart.Same : ReviewLayerItemPart.Changed;
+        return new ReviewLayerItemPart(name, state, locked, now ?? ReviewLockItem.Absent);
+    }
+
+    /// <summary>
+    /// The state of a keyed or copy item: as <see cref="StateOf"/>, except that a part the lock does not record (an older or short lock)
+    /// leaves the item unlocked rather than current, so a missing old value never reads as no change.
+    /// </summary>
+    public static string LockedStateOf(bool locked, IReadOnlyList<ReviewLayerItemPart> parts, string? lockedBase, string? baseNow)
+    {
+        if (parts.Any(p => p.State == ReviewLayerItemPart.Gone))
+            return ReviewDriftStates.Conflict;
+        if (!locked)
+            return ReviewDriftStates.Unlocked;
+        if (parts.Any(p => p.State == ReviewLayerItemPart.Changed))
+            return ReviewDriftStates.DriftedTouched;
+        if (parts.Any(p => p.State == ReviewLayerItemPart.New))
+            return ReviewDriftStates.Unlocked;
+        return StateOf(true, parts, lockedBase, baseNow);
+    }
+
+    /// <summary>
+    /// A keyed file's state (<c>policy.yaml</c>, <c>models.yaml</c>) against the parent's file of the same name, one part per key the layer
+    /// sets. Null when the layer sets no key, or when either file does not read (a problem: the comparison is incomplete).
+    /// </summary>
+    public static ReviewLayerItemState? Keyed(string layer, string path, string text, ReviewLayerUpstream upstream, ReviewLayerLock locks, List<string>? problems)
+    {
+        if (ReadKeyed(layer, path, text, upstream, problems) is not (var mine, var parent, var parentHash) || mine.Parts.Count == 0)
+            return null;
+        var item = locks.Item(path);
+        var parts = mine.Parts.Keys.Select(id => KeyedPart(id, item?.Part(id), parent.HashAt(id))).ToList();
+        return new ReviewLayerItemState(layer, path, ReviewLockItem.KeyedKind, LockedStateOf(item is not null, parts, item?.BaseHash, parentHash))
+        {
+            BaseLayer = item?.BaseLayer ?? upstream.Parent, LockedHash = item?.BaseHash, Hash = parentHash, Parts = parts,
+        };
+    }
+
+    /// <summary>The lock of a keyed file: the parent file's digest, each key's parent hash (or <see cref="ReviewLockItem.Absent"/>) and its canonical text.</summary>
+    public static ReviewLockItem? KeyedLock(string layer, string path, string text, ReviewLayerUpstream upstream, IDictionary<string, string> texts,
+        List<string>? problems)
+    {
+        if (ReadKeyed(layer, path, text, upstream, problems) is not (var mine, var parent, var parentHash) || mine.Parts.Count == 0)
+            return null;
+        var parts = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var id in mine.Parts.Keys)
+        {
+            if (parent.ValueAt(id) is { } value)
+                texts[parts[id] = Sha(value)] = value;
+            else
+                parts[id] = ReviewLockItem.Absent;
+        }
+
+        return new ReviewLockItem(ReviewLockItem.KeyedKind) { BaseLayer = upstream.Parent, BaseHash = parentHash, Parts = parts, ResolvedHash = mine.Digest };
+    }
+
+    private static (ReviewKeyedFile Mine, ReviewKeyedFile Parent, string ParentHash)? ReadKeyed(string layer, string path, string text, ReviewLayerUpstream upstream,
+        List<string>? problems)
+    {
+        if (ReviewKeyedFile.Read(path, text, out var problem) is not { } mine)
+        {
+            problems?.Add($"{layer}: {path} could not be compared with its parent ({problem}); no lock is proposed for it.");
+            return null;
+        }
+
+        var parentText = upstream.ParentFiles.GetValueOrDefault(path);
+        if (ReviewKeyedFile.Read(path, parentText, out problem) is not { } parent)
+        {
+            problems?.Add($"{layer}: {path} could not be compared with {upstream.Parent}'s {path} ({problem}); no lock is proposed for it.");
+            return null;
+        }
+
+        return (mine, parent, parentText is null ? ReviewLockItem.Absent : parent.Digest);
+    }
+
+    /// <summary>
+    /// A whole copy's state: the parent check with the same id (the copy replaces it in the catalogue) or the parent template at the same path.
+    /// A copy whose counterpart is gone while the lock records one is a conflict; a file with neither is the layer's own and no item.
+    /// </summary>
+    public static ReviewLayerItemState? Copy(string layer, string path, string text, ReviewLayerUpstream upstream, ReviewLayerLock locks)
+    {
+        var item = locks.Item(path);
+        var counterpart = CopyCounterpart(path, text, upstream);
+        ReviewLayerItemPart part;
+        if (counterpart is null)
+        {
+            if (item?.Parts.FirstOrDefault() is not { Key: not null } recorded)
+                return null;
+            part = new ReviewLayerItemPart(recorded.Key, ReviewLayerItemPart.Gone, recorded.Value, null);
+        }
+        else
+        {
+            part = ReviewLayerItemPart.Of(counterpart.Value.Name, item?.Part(counterpart.Value.Name), counterpart.Value.Hash);
+        }
+
+        return new ReviewLayerItemState(layer, path, ReviewLockItem.CopyKind, LockedStateOf(item is not null, [part], item?.BaseHash, counterpart?.Hash))
+        {
+            BaseLayer = item?.BaseLayer ?? upstream.Parent, LockedHash = item?.BaseHash, Hash = counterpart?.Hash, Parts = [part],
+        };
+    }
+
+    /// <summary>The lock of a whole copy: its counterpart's identity and whole-content hash, with the counterpart's text.</summary>
+    public static ReviewLockItem? CopyLock(string path, string text, ReviewLayerUpstream upstream, IDictionary<string, string> texts)
+    {
+        if (CopyCounterpart(path, text, upstream) is not (var name, var hash, var body))
+            return null;
+        if (body is not null)
+            texts[hash] = body;
+        return new ReviewLockItem(ReviewLockItem.CopyKind)
+        {
+            BaseLayer = upstream.Parent, BaseHash = hash, Parts = new Dictionary<string, string>(StringComparer.Ordinal) { [name] = hash },
+            ResolvedHash = Sha(WholeText(text)),
+        };
+    }
+
+    /// <summary>
+    /// What a whole copy replaces: for <c>checks/*.md</c> the upstream check with the copy's id (its definition hash; the parent's file text, else
+    /// the check's text), for a template or prompt the parent's file at the same path (its text with line endings and trailing space normalized).
+    /// </summary>
+    private static (string Name, string Hash, string? Text)? CopyCounterpart(string path, string text, ReviewLayerUpstream upstream)
+    {
+        if (path.StartsWith(ReviewBundleLayout.ChecksFolder, StringComparison.Ordinal))
+        {
+            if (ReviewCheckParser.Parse(text, path).Check?.Id is not { } id || upstream.Checks is not { } checks || Find(checks, id) is not { } check)
+                return null;
+            var file = upstream.ParentFiles.Where(f => f.Key.StartsWith(ReviewBundleLayout.ChecksFolder, StringComparison.Ordinal)
+                    && f.Key.EndsWith(".md", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f.Key, StringComparer.Ordinal)
+                .FirstOrDefault(f => string.Equals(ReviewCheckParser.Parse(f.Value, f.Key).Check?.Id, check.Id, StringComparison.OrdinalIgnoreCase)).Value;
+            return (check.Id, CheckHash(check), file is null ? check.Text : WholeText(file));
+        }
+
+        return upstream.ParentFiles.GetValueOrDefault(path) is { } parent ? (path, Sha(WholeText(parent)), WholeText(parent)) : null;
+    }
+
+    /// <summary>A whole file's text as a copy compares it: LF line endings, no trailing whitespace at the end.</summary>
+    public static string WholeText(string text) => text.ReplaceLineEndings("\n").TrimEnd();
+
     // ---- a bundle's items ----
 
     /// <summary>
     /// Every override of a bundle (<paramref name="files"/>) against <paramref name="upstream"/>, in file order: its prompt patches, its
     /// workflow overlay and its checks patch. A patch file that does not read is not an item (the run reports it as invalid).
+    /// CARD-2338 S3: then its keyed files (<c>policy.yaml</c>, <c>models.yaml</c>) and its whole copies of a parent check or template. A
+    /// keyed file that does not read, here or in the parent, is no item and a problem in <paramref name="problems"/>: its comparison is
+    /// incomplete, so no lock is proposed for the bundle.
     /// </summary>
-    public static IReadOnlyList<ReviewLayerItemState> Detect(string layer, IReadOnlyDictionary<string, string> files, ReviewLayerUpstream upstream, ReviewLayerLock locks)
+    public static IReadOnlyList<ReviewLayerItemState> Detect(string layer, IReadOnlyDictionary<string, string> files, ReviewLayerUpstream upstream, ReviewLayerLock locks,
+        List<string>? problems = null)
     {
         var items = new List<ReviewLayerItemState>();
         foreach (var (path, text) in files.Where(f => ReviewPromptPatchFile.IsPatch(f.Key)).OrderBy(f => f.Key, StringComparer.Ordinal))
@@ -462,15 +616,28 @@ public static class ReviewLayerDrift
             items.Add(Workflow(layer, overlay, graph, locks));
         if (ReviewChecksPatch.Parse(files.GetValueOrDefault(ReviewBundleLayout.ChecksPatchFile), layer, []) is { } checksPatch && upstream.Checks is { } checks)
             items.Add(Checks(layer, checksPatch, checks, locks));
+        foreach (var path in new[] { ReviewBundleLayout.PolicyFile, ReviewBundleLayout.ModelsFile })
+        {
+            if (files.GetValueOrDefault(path) is { } keyed && Keyed(layer, path, keyed, upstream, locks, problems) is { } item)
+                items.Add(item);
+        }
+
+        foreach (var (path, text) in files.Where(f => ReviewLayerMergeInputs.IsCopy(f.Key)).OrderBy(f => f.Key, StringComparer.Ordinal))
+        {
+            if (Copy(layer, path, text, upstream, locks) is { } item)
+                items.Add(item);
+        }
+
         return items;
     }
 
     /// <summary>
     /// The per-item lock of a bundle's overrides (<paramref name="files"/>) against <paramref name="upstream"/>, with the last merged texts of
-    /// their touched parts: what Antiphon writes in <c>sources.lock</c> after a merge (or proposes for a bundle with no lock).
+    /// their touched parts: what Antiphon writes in <c>sources.lock</c> after a merge (or proposes for a bundle with no lock). CARD-2338 S3: with
+    /// its keyed files and whole copies; a keyed file that does not read is left out and named in <paramref name="problems"/> as of <paramref name="label"/>.
     /// </summary>
     public static (IReadOnlyDictionary<string, ReviewLockItem> Items, IReadOnlyDictionary<string, string> Texts) Lock(IReadOnlyDictionary<string, string> files,
-        ReviewLayerUpstream upstream)
+        ReviewLayerUpstream upstream, List<string>? problems = null, string label = "layer")
     {
         var items = new SortedDictionary<string, ReviewLockItem>(StringComparer.Ordinal);
         var texts = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -506,6 +673,18 @@ public static class ReviewLayerDrift
             items[ReviewBundleLayout.WorkflowFile] = WorkflowLock(overlay, graph, upstream.Parent, texts);
         if (ReviewChecksPatch.Parse(files.GetValueOrDefault(ReviewBundleLayout.ChecksPatchFile), "layer", []) is { } checksPatch && upstream.Checks is { } checks)
             items[ReviewBundleLayout.ChecksPatchFile] = ChecksLock(checksPatch, checks, upstream.Parent);
+        foreach (var path in new[] { ReviewBundleLayout.PolicyFile, ReviewBundleLayout.ModelsFile })
+        {
+            if (files.GetValueOrDefault(path) is { } keyed && KeyedLock(label, path, keyed, upstream, texts, problems) is { } item)
+                items[path] = item;
+        }
+
+        foreach (var (path, text) in files.Where(f => ReviewLayerMergeInputs.IsCopy(f.Key)))
+        {
+            if (CopyLock(path, text, upstream, texts) is { } item)
+                items[path] = item;
+        }
+
         return (items, texts);
     }
 }
@@ -576,4 +755,174 @@ public sealed record ReviewLayerUpstream(string Parent, IReadOnlyDictionary<stri
             return (ReviewPromptAnchors.Parse(text, "parent", ReviewPromptAnchors.CheckHeading), ReviewLayerLock.SystemParent);
         return null;
     }
+}
+
+/// <summary>
+/// CARD-2338 S3: one keyed file (<c>policy.yaml</c> or <c>models.yaml</c>) as the lock compares it: each part by id with its canonical value
+/// (canonical JSON: mapping keys sorted, plain numbers, booleans and nulls normalized, sequences and model routes as one value), and the
+/// digest of them all. In <c>models.yaml</c> a part is one entry of <c>tiers</c>, <c>reviewerCounts</c>, <c>categories</c> or <c>paths</c>
+/// (names other than paths compared case-insensitively, as the resolver reads them) or <c>chainFallback</c>; in <c>policy.yaml</c> a part
+/// is one leaf (a scalar, a sequence or an empty mapping). A part id joins its keys with dots and quotes a key that is not a plain name.
+/// </summary>
+public sealed partial class ReviewKeyedFile
+{
+    private static readonly string[] ModelSections = ["tiers", ReviewBundleModels.ReviewerCountsSection, "categories", "paths"];
+
+    private ReviewKeyedFile(IReadOnlyDictionary<string, string> parts)
+    {
+        Parts = parts;
+        Digest = ReviewLayerDrift.Sha(string.Join("\n", parts.Select(p => $"{p.Key}\u0001{p.Value}")));
+    }
+
+    public static readonly ReviewKeyedFile Empty = new(new SortedDictionary<string, string>(StringComparer.Ordinal));
+
+    /// <summary>Each part's canonical value by id, in ordinal id order.</summary>
+    public IReadOnlyDictionary<string, string> Parts { get; }
+
+    public string Digest { get; }
+
+    /// <summary>
+    /// The file's parts; an absent or empty file has none. Null, with the <paramref name="problem"/>, for a file that is not YAML, whose root is
+    /// not a mapping, or (for <c>models.yaml</c>) with a section the resolver does not read.
+    /// </summary>
+    public static ReviewKeyedFile? Read(string path, string? yaml, out string? problem)
+    {
+        problem = null;
+        if (string.IsNullOrWhiteSpace(yaml))
+            return Empty;
+        YamlNode root;
+        try
+        {
+            var stream = SafeYaml.Load(yaml);
+            if (stream.Documents.Count == 0)
+                return Empty;
+            root = stream.Documents[0].RootNode;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            problem = "it is not valid YAML";
+            return null;
+        }
+
+        if (root is YamlScalarNode { Value: null or "" or "~" })
+            return Empty;
+        if (root is not YamlMappingNode mapping)
+        {
+            problem = "its root is not a mapping";
+            return null;
+        }
+
+        var parts = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        problem = path == ReviewBundleLayout.ModelsFile ? Models(mapping, parts) : Leaves(mapping, [], parts);
+        return problem is null ? new ReviewKeyedFile(parts) : null;
+    }
+
+    /// <summary>
+    /// The parent's value that one of the layer's parts overrides: the part itself, else the parent's parts below it (one mapping), else the
+    /// parent's value above it (a scalar where the layer sets a mapping). Null when the parent has none.
+    /// </summary>
+    public string? ValueAt(string id)
+    {
+        if (Parts.TryGetValue(id, out var value))
+            return value;
+        var below = Parts.Where(p => p.Key.StartsWith(id + ".", StringComparison.Ordinal)).ToList();
+        if (below.Count > 0)
+            return "{" + string.Join(",", below.Select(p => $"{Json(p.Key[(id.Length + 1)..])}:{p.Value}")) + "}";
+        var above = Parts.FirstOrDefault(p => id.StartsWith(p.Key + ".", StringComparison.Ordinal));
+        return above.Key is null ? null : "{" + $"{Json(above.Key)}:{above.Value}" + "}";
+    }
+
+    /// <summary>The hash of <see cref="ValueAt"/>, or null.</summary>
+    public string? HashAt(string id) => ValueAt(id) is { } value ? ReviewLayerDrift.Sha(value) : null;
+
+    /// <summary>A part id: the keys joined with dots, each key that is not a plain name written as a JSON string.</summary>
+    public static string Id(IEnumerable<string> keys) => string.Join(".", keys.Select(k => PlainKey().IsMatch(k) ? k : Json(k)));
+
+    /// <summary>A YAML value as canonical JSON.</summary>
+    public static string Canonical(YamlNode node) => node switch
+    {
+        YamlMappingNode map => "{" + string.Join(",", map.Children.Select(c => (Key: KeyOf(c.Key), c.Value)).OrderBy(c => c.Key, StringComparer.Ordinal)
+            .Select(c => $"{Json(c.Key)}:{Canonical(c.Value)}")) + "}",
+        YamlSequenceNode list => "[" + string.Join(",", list.Children.Select(Canonical)) + "]",
+        YamlScalarNode scalar => Scalar(scalar),
+        _ => "null",
+    };
+
+    private static string? Models(YamlMappingNode root, SortedDictionary<string, string> parts)
+    {
+        foreach (var (key, value) in root.Children)
+        {
+            var section = (key as YamlScalarNode)?.Value?.Trim();
+            if (section == "chainFallback")
+            {
+                parts[section] = Canonical(value);
+                continue;
+            }
+
+            if (section is null || !ModelSections.Contains(section, StringComparer.Ordinal))
+                return $"'{section}' is not a models.yaml section";
+            if (value is YamlScalarNode { Value: null or "" or "~" })
+                continue;
+            if (value is not YamlMappingNode entries)
+                return $"'{section}' is not a mapping";
+            foreach (var (name, route) in entries.Children)
+            {
+                if (name is not YamlScalarNode { Value: { } raw } || raw.Trim().Length == 0)
+                    return $"'{section}' has a key that is not a name";
+                var id = Id([section, section == "paths" ? raw.Trim() : raw.Trim().ToLowerInvariant()]);
+                if (!parts.TryAdd(id, Canonical(route)))
+                    return $"'{section}' sets {id} more than once";
+            }
+        }
+
+        return null;
+    }
+
+    private static string? Leaves(YamlMappingNode map, List<string> keys, SortedDictionary<string, string> parts)
+    {
+        foreach (var (key, value) in map.Children)
+        {
+            if (key is not YamlScalarNode { Value: { } raw } || raw.Trim().Length == 0)
+                return $"{(keys.Count == 0 ? "the root" : Id(keys))} has a key that is not a name";
+            var path = new List<string>(keys) { raw.Trim() };
+            if (value is YamlMappingNode { Children.Count: > 0 } child)
+            {
+                if (Leaves(child, path, parts) is { } problem)
+                    return problem;
+            }
+            else if (!parts.TryAdd(Id(path), Canonical(value)))
+            {
+                return $"{Id(path)} is set more than once";
+            }
+        }
+
+        return null;
+    }
+
+    private static string KeyOf(YamlNode key) => key is YamlScalarNode { Value: { } value } ? value.Trim() : Canonical(key);
+
+    private static string Scalar(YamlScalarNode scalar)
+    {
+        var value = scalar.Value ?? "";
+        if (scalar.Style is not (ScalarStyle.Plain or ScalarStyle.Any))
+            return Json(value);
+        var trimmed = value.Trim();
+        if (trimmed.Length == 0 || trimmed == "~" || trimmed.Equals("null", StringComparison.OrdinalIgnoreCase))
+            return "null";
+        if (trimmed.Equals("true", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("false", StringComparison.OrdinalIgnoreCase))
+            return trimmed.ToLowerInvariant();
+        return Number().IsMatch(trimmed) && decimal.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+            ? number.ToString("G29", CultureInfo.InvariantCulture)
+            : Json(trimmed);
+    }
+
+    private static string Json(string value) => JsonSerializer.Serialize(value, QuoteJson);
+
+    private static readonly JsonSerializerOptions QuoteJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    [GeneratedRegex(@"^[A-Za-z0-9_-]+$", RegexOptions.CultureInvariant)]
+    private static partial Regex PlainKey();
+
+    [GeneratedRegex(@"^[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?$", RegexOptions.CultureInvariant)]
+    private static partial Regex Number();
 }

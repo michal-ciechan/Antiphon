@@ -11,15 +11,30 @@ namespace Antiphon.Server.Application.Review.Layers;
 /// <summary>
 /// GitHub #177: what one override in a layer's bundle was written against, as its <c>sources.lock</c> records it: the upstream layer
 /// (<see cref="BaseLayer"/>), the hash of the whole upstream unit it overrides (<see cref="BaseHash"/>: the prompt document, the
-/// workflow graph, the patched checks) and the hash of every part it touches (<see cref="Parts"/>: the prompt anchors it patches, the
-/// workflow nodes its overlay names, the checks and fields its <c>checks.patch.yaml</c> changes), plus the hash of the result
-/// Antiphon merged (<see cref="ResolvedHash"/>).
+/// workflow graph, the patched checks, the parent's keyed file, the copied check or template) and the hash of every part it touches
+/// (<see cref="Parts"/>: the prompt anchors it patches, the workflow nodes its overlay names, the checks and fields its
+/// <c>checks.patch.yaml</c> changes, the keys its <c>policy.yaml</c> or <c>models.yaml</c> sets, the check id or template path a whole
+/// copy replaces), plus the hash of the result Antiphon merged (<see cref="ResolvedHash"/>).
 /// </summary>
+/// <remarks>
+/// CARD-2338 S3: a keyed part the parent did not have when the layer was locked is recorded as <see cref="Absent"/>, so a parent that adds
+/// it later is touched drift, while a part the lock does not name at all (an older lock) is unlocked: only the parent at the historical
+/// commit may fill it, never the parent now.
+/// </remarks>
 public sealed record ReviewLockItem(string Kind)
 {
     public const string PromptKind = "prompt";
     public const string WorkflowKind = "workflow";
     public const string ChecksKind = "checks";
+
+    /// <summary>CARD-2338 S3: <c>policy.yaml</c> and <c>models.yaml</c>, locked per key.</summary>
+    public const string KeyedKind = "keyed";
+
+    /// <summary>CARD-2338 S3: a whole copy of a parent check (by check id) or template (by path), locked by its whole content.</summary>
+    public const string CopyKind = "copy";
+
+    /// <summary>CARD-2338 S3: the recorded hash of a keyed part the parent did not have.</summary>
+    public const string Absent = "absent";
 
     /// <summary>The prompt a patch file names (<c>reviewer</c>, <c>check:&lt;id&gt;</c>, ...); null for the other kinds.</summary>
     public string? Patches { get; init; }
@@ -32,17 +47,22 @@ public sealed record ReviewLockItem(string Kind)
 
     public string? ResolvedHash { get; init; }
 
-    /// <summary>The kind of the item a bundle file is: its workflow overlay, its checks patch, or an anchored prompt patch.</summary>
+    /// <summary>
+    /// The kind of the item a bundle file is: its workflow overlay, its checks patch, a keyed file, a whole copy of a parent check or template,
+    /// or an anchored prompt patch (or a whole deck prompt file).
+    /// </summary>
     public static string KindOf(string path) => path == ReviewBundleLayout.WorkflowFile ? WorkflowKind
         : path == ReviewBundleLayout.ChecksPatchFile ? ChecksKind
+        : path is ReviewBundleLayout.PolicyFile or ReviewBundleLayout.ModelsFile ? KeyedKind
+        : ReviewLayerMergeInputs.IsCopy(path) ? CopyKind
         : PromptKind;
 
     /// <summary>The locked hash of one part (a check id is matched case-insensitively, as the catalogue matches ids).</summary>
     public string? Part(string name) => Parts.TryGetValue(name, out var hash) ? hash
-        : Kind == ChecksKind ? Parts.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value
+        : Kind is ChecksKind or CopyKind ? Parts.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value
         : null;
 
-    internal string PartsKey => Kind switch { WorkflowKind => "nodes", ChecksKind => "checks", _ => "anchors" };
+    internal string PartsKey => Kind switch { WorkflowKind => "nodes", ChecksKind => "checks", KeyedKind => "keys", CopyKind => "copies", _ => "anchors" };
 
     internal string HashKey => Kind == WorkflowKind ? "graphHash" : "hash";
 }
@@ -66,13 +86,21 @@ public sealed record ReviewLockMerge(string? Parent, string? From, string? To, s
 ///     base: { layer: org, graphHash: &lt;h&gt;, nodes: { review: &lt;h&gt;, verify: &lt;h&gt; } }
 ///   checks.patch.yaml:
 ///     base: { layer: org, hash: &lt;h&gt;, checks: { "security/sql-injection": &lt;h&gt; } }
+///   policy.yaml:
+///     base: { layer: org, hash: &lt;h&gt;, keys: { approval.blockMinConfidence: &lt;h&gt;, "\"skip.paths\"": absent } }
+///   models.yaml:
+///     base: { layer: org, hash: &lt;h&gt;, keys: { reviewerCounts.deep: &lt;h&gt;, "paths.\"src/**\"": &lt;h&gt;, tiers.audit: &lt;h&gt; } }
+///   checks/sql.md:
+///     base: { layer: org, hash: &lt;h&gt;, copies: { SEC-0001: &lt;h&gt; } }
 /// merges:
 ///   - { parent: org, from: &lt;sha&gt;, to: &lt;sha&gt;, method: agent, model: "...", confidence: 0.92, approvedBy: "auto" }
 /// texts:
 ///   &lt;h&gt;: "the upstream text of a touched part, as last merged"
 /// </code>
-/// <c>texts</c> holds, by hash, the upstream text of each touched anchor section and workflow node as the layer was last merged onto
-/// it, so a run keeps the last merged result while an upstream change to a touched part waits for a re-merge (GitHub #177 point 4).
+/// <c>texts</c> holds, by hash, the upstream text of each touched anchor section, workflow node, keyed value (canonical JSON) and copied
+/// check or template as the layer was last merged onto it, so a run keeps the last merged result while an upstream change to a touched
+/// part waits for a re-merge (GitHub #177 point 4). CARD-2338 S3: a keyed part id joins its YAML keys with dots and writes a key that is
+/// not a plain name (a dot, a glob) as a JSON string, so a literal <c>"a.b"</c> key and a nested <c>a: { b }</c> never share an id.
 /// GitHub #176's <c>anchors</c> map (<c>"reviewer#do-not-flag": &lt;h&gt;</c>) is still read for locks written before the items.
 /// </summary>
 public sealed partial record ReviewLayerLock(
