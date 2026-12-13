@@ -1073,7 +1073,7 @@
         "ClosingReportNudgeLifecycleTests",
         "CodexProviderEndpointProjectionTests",
         "CommitOnSettlePolicyTests",
-        "ConfigGuideExamplesTests",
+        "ConfigGuideExamplesRouteTests",
         "ContinuationSettlementTests",
         "DelegateBranchDeliveryTests",
         "DelegateScriptWorktreeBaseTests",
@@ -20954,7 +20954,7 @@
         "ChannelOutboundEndpointTests",
         "ChannelPreamblePresetEndpointTests",
         "ClosedCardSweepApiTests",
-        "ConfigGuideExamplesTests",
+        "ConfigGuideExamplesRouteTests",
         "DbRateEndpointTests",
         "DiagnosisEndpointTests",
         "DiagnosticsBundleEndpointTests",
@@ -23905,7 +23905,7 @@
       "path": ".antiphon/flows/default.yaml",
       "classes": [
         "ConfigCheckTests",
-        "ConfigGuideExamplesTests",
+        "ConfigGuideExamplesRouteTests",
         "GuidesApiTests"
       ]
     },
@@ -23926,6 +23926,7 @@
       "path": ".antiphon/screens.yaml",
       "classes": [
         "ConfigCheckTests",
+        "ConfigGuideExamplesRouteTests",
         "ConfigGuideExamplesTests",
         "GuidesApiTests",
         "ScenarioScoresUnitTests",
@@ -27634,7 +27635,7 @@
       "path": "server/Application/Dtos/GuideDtos.cs",
       "classes": [
         "ConfigCheckTests",
-        "ConfigGuideExamplesTests",
+        "ConfigGuideExamplesRouteTests",
         "GuidesApiTests"
       ]
     },
@@ -34991,6 +34992,7 @@
     {
       "path": "server/Application/Services/ConfigGuides.cs",
       "classes": [
+        "ConfigGuideExamplesRouteTests",
         "ConfigGuideExamplesTests",
         "GuidesApiTests"
       ]
