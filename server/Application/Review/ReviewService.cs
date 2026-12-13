@@ -2938,8 +2938,9 @@ public sealed class ReviewService(
     }
 
     /// <summary>
-    /// Assigns a gate. With no login, picks at random from the subject's user code owners, excluding the
-    /// author and anyone who passed (design 11.4; team members and load weighting come later).
+    /// Assigns a gate. With no login, picks at random from the subject's user code owners and the members of its owner
+    /// teams (<see cref="OwnerTeamPoolAsync"/>), excluding the author and anyone who passed (design 11.4; load weighting
+    /// comes later). When nobody remains the pick is the loud <c>review_no_eligible_reviewer</c> conflict.
     /// </summary>
     public async Task<ReviewGateDto> AssignAsync(Guid gateId, string? login, CancellationToken ct)
     {
@@ -2956,18 +2957,7 @@ public sealed class ReviewService(
         else
         {
             var excluded = new HashSet<string>(gate.Passes.Select(p => p.Login), StringComparer.OrdinalIgnoreCase) { subject.AuthorLogin };
-            // GitHub #75: a team owner counts through Review:Viewers team membership; GitHub #235 adds the org sync's
-            // effective memberships (a manual override wins over the synced value).
-            var teams = subject.OwnerTeams.Select(t => t.TrimStart('@')).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var slugs = teams.Select(t => t.Contains('/') ? t[(t.LastIndexOf('/') + 1)..] : t).Select(t => t.ToLower()).ToList();
-            var synced = await db.Set<Antiphon.Server.Domain.Entities.TeamMembership>().AsNoTracking()
-                .Where(m => slugs.Contains(m.TeamKey.ToLower())
-                    && (m.Override == Antiphon.Server.Domain.Entities.TeamMembership.OverrideInclude || (m.Override == null && m.Synced)))
-                .Select(m => m.Login).ToListAsync(ct);
-            var members = settings.Value.Viewers
-                .Where(v => v.Value.Teams.Any(t => teams.Contains(t.TrimStart('@'))))
-                .Select(v => v.Key)
-                .Concat(synced);
+            var members = await OwnerTeamPoolAsync(subject, ct);
             var candidates = subject.OwnerUsers.Concat(members)
                 .Select(o => o.TrimStart('@'))
                 .Where(o => o.Length > 0 && !excluded.Contains(o))
@@ -2983,6 +2973,93 @@ public sealed class ReviewService(
         gate.Status = ReviewQueueItemStatus.Assigned;
         await TouchAndSaveAsync(gate, ct);
         return ToDto(gate, await GateSubjectAsync(subject.Host, subject.Repo, subject.AuthorLogin, ct), workflow);
+    }
+
+    /// <summary>
+    /// GitHub #75 / CARD-2170: the people random assignment may pick for the subject's owner teams. The stored owner handles
+    /// are never rewritten. Each team is independent:
+    /// <list type="bullet">
+    /// <item>An <c>@org/team</c> is listed through the code host when it can read team membership. A returned list is the
+    /// team's pool (an empty list is a successful read of nobody). A synced <c>TeamMembership</c> row is not the token's
+    /// permission, so it is neither used before the call nor unioned with the list.</item>
+    /// <item>When the host cannot list (no capability, a null list, no binding) or the call is refused or fails (401/403,
+    /// rate limit, transport, timeout), the team keeps its handle and contributes its <c>Review:Viewers</c> only.</item>
+    /// <item>A team token that is not <c>org/slug</c> has no org to ask: <c>Review:Viewers</c> of it plus the org sync's
+    /// effective memberships of its slug (GitHub #235; a manual override wins over the synced value).</item>
+    /// </list>
+    /// </summary>
+    private async Task<List<string>> OwnerTeamPoolAsync(ReviewSubject subject, CancellationToken ct)
+    {
+        var pool = new List<string>();
+        var catalog = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        CodeHostBinding? binding = null;
+        var resolved = false;
+        foreach (var owner in subject.OwnerTeams)
+        {
+            var team = owner.Trim().TrimStart('@');
+            if (team.Length == 0)
+                continue;
+            if (ReviewTriggerSnapshot.NormalizeTeam(team) is not { } slug)
+            {
+                catalog.Add(team);
+                continue;
+            }
+
+            if (!resolved)
+            {
+                resolved = true;
+                try
+                {
+                    binding = router.Resolve(subject);
+                }
+                catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
+                {
+                    logger?.LogWarning(ex, "Could not resolve the code host to list owner teams for {Repo}; assigning from Review:Viewers", subject.Repo);
+                }
+            }
+
+            var listed = binding is { } host && host.Host.Capabilities.CanReadTeamMembership
+                ? await ListOwnerTeamAsync(host, slug, ct)
+                : null;
+            pool.AddRange(listed ?? ViewersOf(team));
+        }
+
+        if (catalog.Count > 0)
+        {
+            var slugs = catalog.Select(t => t.Contains('/') ? t[(t.LastIndexOf('/') + 1)..] : t).Select(t => t.ToLower()).ToList();
+            pool.AddRange(catalog.SelectMany(ViewersOf));
+            pool.AddRange(await db.Set<Antiphon.Server.Domain.Entities.TeamMembership>().AsNoTracking()
+                .Where(m => slugs.Contains(m.TeamKey.ToLower())
+                    && (m.Override == Antiphon.Server.Domain.Entities.TeamMembership.OverrideInclude || (m.Override == null && m.Synced)))
+                .Select(m => m.Login).ToListAsync(ct));
+        }
+
+        return pool;
+    }
+
+    /// <summary>The configured <c>Review:Viewers</c> whose teams name this owner team (a leading <c>@</c> ignored, any case).</summary>
+    private IEnumerable<string> ViewersOf(string team) => settings.Value.Viewers
+        .Where(v => v.Value.Teams.Any(t => string.Equals(t.Trim().TrimStart('@'), team, StringComparison.OrdinalIgnoreCase)))
+        .Select(v => v.Key);
+
+    /// <summary>
+    /// CARD-2170: one <c>org/slug</c> team's member logins, or null when the host did not answer: a null list, or any
+    /// <see cref="CodeHostException"/> (rejected, rate limited, unavailable, not found, unsupported) or a timeout. A cancelled
+    /// request propagates; it is not a fallback.
+    /// </summary>
+    private async Task<IReadOnlyList<string>?> ListOwnerTeamAsync(CodeHostBinding binding, string slug, CancellationToken ct)
+    {
+        var parts = slug.Split('/');
+        try
+        {
+            var members = await binding.Host.ListTeamMembersAsync(binding.Target, parts[0], parts[1], ct);
+            return members?.Select(m => m.Login).ToList();
+        }
+        catch (Exception ex) when (ex is CodeHostException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            logger?.LogWarning(ex, "Could not list the members of {Team}; assigning from Review:Viewers", slug);
+            return null;
+        }
     }
 
     /// <summary>"Not me": the viewer returns the gate to the team queue with a reason and is skipped by the next pick.</summary>

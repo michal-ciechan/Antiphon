@@ -39,7 +39,7 @@ Read this table before you plan a rollout for more than one person:
 | Code hosts | GitHub: github.com, or GitHub Enterprise Server through `BaseUrl`. Not GitLab, Bitbucket or Azure DevOps. |
 | Triggers | Polling only. There is no webhook receiver. |
 | Users | Sign-in with GitHub (section 7.1), **off by default**. With it off, everyone who opens the UI acts as one viewer (`Review:DefaultViewerLogin`), so keep the UI on a private network. Turn it on only on a server that runs the review engine alone. |
-| Teams | Code owners come from CODEOWNERS, else configured fallbacks (section 7.6). The runs list reads GitHub team membership when the code host can (cached for six hours): a viewer's `Review:Viewers` teams answer first, and a team they do not list is asked of the host. When neither can answer, every owner team is shown. Assign at random still counts a team owner only through `Review:Viewers` teams. |
+| Teams | Code owners come from CODEOWNERS, else configured fallbacks (section 7.6). The runs list reads GitHub team membership when the code host can (cached for six hours): a viewer's `Review:Viewers` teams answer first, and a team they do not list is asked of the host. When neither can answer, every owner team is shown. Assign at random lists an `@org/team` owner's members through the code host when it can read team membership; an empty list adds nobody from that team, and a refused or failed list keeps the handle and uses that team's `Review:Viewers`. A team owner without an org stays on `Review:Viewers` plus the org sync's effective memberships. |
 | Workflow | One built-in workflow, compiled into the server. A deployment or a repo cannot supply its own yet. |
 | Per-repo tuning | A repo can add its own checks (`.antiphon/review/checks/`). A repo `policy.yaml`, repo prompts and a repo workflow are designed but not read yet. |
 | Policy | Server configuration (`Review:Policy`), shared by every repo, apart from two per-repo lists: gates switched off, and repos whose authors may decide their own gates. |
@@ -1802,8 +1802,14 @@ tried in order:
   enabled for the verified repository. A refusal, failure or unusable owner list advances to the next fallback.
 
 A repo can set its own order in `Review:Owners:Repos:<owner/name>:Fallbacks`. A new gate takes the
-first owner team as its team. "Assign at random" picks from the user owners and from the
-`Review:Viewers` whose `Teams` include an owner team, and never picks the author.
+first owner team as its team. "Assign at random" picks from the user owners and from each owner team's
+members. An `@org/team` is listed through the code host when it can read team membership: the returned list is
+that team's pool (an empty list adds nobody from it; a synced team membership row is not used instead). When the
+host cannot list, or the call is refused or fails (401/403, rate limit, transport, timeout), the stored handle stays
+and the team contributes the `Review:Viewers` whose `Teams` include it. A team owner without an org (`@payments`)
+has no org to ask and uses those viewers plus the org sync's effective memberships. The pick never takes the author
+or anyone who passed, even when the host lists them; when nobody remains the call is a 409
+`review_no_eligible_reviewer`.
 
 ## 8. Policy
 
@@ -4890,7 +4896,7 @@ These are in [design.md](design.md) but not in the code:
 - Webhooks; polling is the only trigger.
 - Sign-in with anything but GitHub, and checking who may decide a gate by team or trust. Sign-in
   checks repo access only.
-- Expanding `@org/team` owners through the GitHub teams API; gate queues by team.
+- Gate queues by team.
 - A repository `.antiphon/review/` bundle is read when `Review:Layers` is on (`workflow.yaml` as that layer's overlay; `checks/`, `prompts/reviewer.md`, and `policy.yaml` stay with the readers that already own them).
 - Saving workflow edits from the UI.
 - When `Review:WorkflowOverlayPath` extends an older default, a clean three-way result activates and a conflict or a low-confidence agent merge opens a gate (approve, edit, or reject) while runs keep the last good graph; the audit is a `ReviewSourcePinEvent` (method, confidence, approver) and there is no pull request. A custom command node is still not built.
