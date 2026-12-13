@@ -416,6 +416,13 @@ public enum AttentionKind
 
     /// <summary>CARD-2119: an allow-listed physical host has an open sustained iowait episode.</summary>
     HostIoWaitSustained = 66,
+
+    /// <summary>
+    /// CARD-2436 D-3: an operator reset force-retired a runner in the last 24 hours (one row per
+    /// <c>RunnerForceRetired</c> incident). Warning. The row names the requester, the reason and each killed
+    /// session with its age and <c>server=known</c> or <c>server=absent</c>.
+    /// </summary>
+    OperatorRunnerReset = 67,
 }
 
 /// <summary>

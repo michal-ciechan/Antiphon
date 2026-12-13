@@ -292,6 +292,10 @@ public sealed partial class AttentionService
         // under another name (a failed optional receipt read attaches none).
         items.AddRange(await BuildBootReplyMissingItemsAsync(now, since, attachedIncidents, ct));
         items.AddRange(await BuildRecentIncidentItemsAsync(since, attachedIncidents, ct));
+        // CARD-2436 D-3: RunnerForceRetired is Warning, below the recent-incident floor; one reset row per incident.
+        items.AddRange(RunnerRetireService.ResetAttention(await _db.AgentIncidents.AsNoTracking()
+            .Where(i => i.Kind == AgentIncidentKind.RunnerForceRetired && i.CreatedAt >= since)
+            .ToListAsync(ct), since));
         items.AddRange(BuildFailureUnacknowledgedItems(unacknowledged, costs, checkDigests));
         items.AddRange(await BuildOrchestratorInvestigationItemsAsync(since, ct));
         items.AddRange(await BuildOrchestratorWorkspaceItemsAsync(since, ct));
