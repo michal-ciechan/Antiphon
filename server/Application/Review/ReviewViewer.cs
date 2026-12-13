@@ -53,8 +53,22 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
         return string.IsNullOrEmpty(login) ? null : login;
     }
 
+    /// <summary>
+    /// CARD-2225 S2: the request's one mapping of an admitted trusted-proxy header, or null when the header branch does not
+    /// apply (the same conditions as <see cref="HeaderViewerLogin"/>).
+    /// </summary>
+    public static async Task<ReviewProxyIdentity?> MapHeaderAsync(ReviewSettings settings, string? header, ReviewIdentityMapper? mapper,
+        CancellationToken ct)
+    {
+        if (!settings.AllowViewerHeader || settings.Auth.IsGitHub || string.IsNullOrWhiteSpace(header))
+            return null;
+        var trimmed = header.Trim();
+        return new ReviewProxyIdentity(trimmed, mapper is null ? new ReviewMappedLogin(trimmed, "identity") : mapper.Map(trimmed));
+    }
+
     public static ReviewViewer Resolve(ReviewSettings settings, string? header, string fallbackLogin, ClaimsPrincipal? user = null,
-        ReviewIdentityMapper? mapper = null, string? displayNameHeader = null, string? emailHeader = null)
+        ReviewIdentityMapper? mapper = null, string? displayNameHeader = null, string? emailHeader = null,
+        ReviewProxyIdentity? proxy = null)
     {
         // GitHub #113: a BYOA key acts as the viewer who made it, with that viewer's repositories at the time. It wins
         // over the proxy header and the default viewer, in every sign-in mode.
@@ -121,4 +135,14 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
     }
 
     public ReviewViewerDto ToDto() => new(Login, DisplayName, Teams) { Identity = Identity, LoginSource = LoginSource, Email = Email };
+}
+
+/// <summary>
+/// CARD-2225 S2: a trusted proxy's admitted identity and the login it mapped to, computed once per request by the
+/// pre-authentication middleware and reused by the scoped viewer, so the audit actor and the viewer never disagree.
+/// </summary>
+public sealed record ReviewProxyIdentity(string Identity, ReviewMappedLogin Mapped)
+{
+    /// <summary>The <c>HttpContext.Items</c> key the middleware stores this under.</summary>
+    public const string ItemKey = "Antiphon.ReviewProxyIdentity";
 }

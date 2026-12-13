@@ -18,6 +18,14 @@ public sealed class ReviewIdentitySettings
     /// </summary>
     public string? ResolverUrl { get; set; }
 
+    /// <summary>
+    /// CARD-2225 S2: the registered review extension (<c>Review:Extensions:&lt;name&gt;</c>) that maps a trusted proxy's admitted
+    /// identity. It replaces <see cref="ResolverUrl"/> when set, and runs only when that extension also sets
+    /// <c>AllowIdentityResolution: true</c>. It receives <c>identity</c> and <c>host</c> only, and answers <c>{ "login": "first-last" }</c>
+    /// or JSON <c>null</c> for an unknown identity.
+    /// </summary>
+    public string? ResolverExtension { get; set; }
+
     /// <summary>Sent as a bearer token to the resolver. Set it from a secret store, never in a checked-in file.</summary>
     public string? ResolverToken { get; set; }
 

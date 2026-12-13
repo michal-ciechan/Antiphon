@@ -9,6 +9,21 @@ public interface IReviewExtensionRegistry
     IReadOnlyList<ReviewExtensionDescriptor> List(string? repositoryKey) => [];
 
     Task<ReviewExtensionResult> InvokeAsync(string name, ReviewExtensionRequest request, CancellationToken ct);
+
+    /// <summary>
+    /// CARD-2225 S2: an opaque value that changes whenever the named extension's configuration or its instance-scoped identity
+    /// grant (<c>AllowIdentityResolution</c>) changes, or null when the extension may not resolve identities. Answers cached from
+    /// one value are never served under another.
+    /// </summary>
+    string? IdentityAuthority(string name) => null;
+
+    /// <summary>
+    /// CARD-2225 S2: an instance-scoped identity lookup with no repository, pull request or SHAs. Admitted only by the
+    /// extension's explicit identity grant, never by repository enablement, then held to the same schema, backend, host and
+    /// size checks as <see cref="InvokeAsync"/>.
+    /// </summary>
+    Task<ReviewExtensionResult> InvokeIdentityAsync(string name, IReadOnlyDictionary<string, JsonElement> arguments,
+        CancellationToken ct) => Task.FromResult(new ReviewExtensionResult("not-enabled"));
 }
 
 public sealed record ReviewExtensionRequest(

@@ -1541,6 +1541,28 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<FeatureStatusService>();
     }
 
+    /// <summary>
+    /// The scoped review viewer before team sync: a background scope's system viewer, else the request's BYOA key, code-host
+    /// sign-in, trusted-proxy header (CARD-2225 S2: the middleware's one mapping of it) or default viewer.
+    /// </summary>
+    internal static ReviewViewer RequestViewer(IServiceProvider sp)
+    {
+        if (sp.GetRequiredService<ReviewSystemViewer>().Viewer is { } system)
+            return system;
+        var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
+        var reviewSettings = sp.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        // GitHub #96: the proxy's header names are configurable.
+        string? Header(string? name) => string.IsNullOrWhiteSpace(name) ? null : http?.Request.Headers[name.Trim()].ToString();
+        return ReviewViewer.Resolve(
+            reviewSettings,
+            Header(string.IsNullOrWhiteSpace(reviewSettings.ViewerHeaderName) ? ReviewViewer.HeaderName : reviewSettings.ViewerHeaderName),
+            sp.GetRequiredService<ICurrentUser>().UserName,
+            http?.User,
+            sp.GetRequiredService<ReviewIdentityMapper>(),
+            Header(reviewSettings.ViewerDisplayNameHeader),
+            Header(reviewSettings.ViewerEmailHeader));
+    }
+
     public static void AddAntiphonIntegrations(this WebApplicationBuilder builder, PostgresConnection applicationPostgres)
     {
         // GitHub integration (FR59-FR64) — feature-flagged per project
@@ -1636,20 +1658,10 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewSystemViewer>();
         builder.Services.AddScoped(sp =>
         {
-            if (sp.GetRequiredService<ReviewSystemViewer>().Viewer is { } system)
-                return system;
+            var resolved = RequestViewer(sp);
+            if (sp.GetRequiredService<ReviewSystemViewer>().Viewer is not null)
+                return resolved;
             var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
-            var reviewSettings = sp.GetRequiredService<IOptions<ReviewSettings>>().Value;
-            // GitHub #96: the proxy's header names are configurable.
-            string? Header(string? name) => string.IsNullOrWhiteSpace(name) ? null : http?.Request.Headers[name.Trim()].ToString();
-            var resolved = ReviewViewer.Resolve(
-                reviewSettings,
-                Header(string.IsNullOrWhiteSpace(reviewSettings.ViewerHeaderName) ? ReviewViewer.HeaderName : reviewSettings.ViewerHeaderName),
-                sp.GetRequiredService<ICurrentUser>().UserName,
-                http?.User,
-                sp.GetRequiredService<ReviewIdentityMapper>(),
-                Header(reviewSettings.ViewerDisplayNameHeader),
-                Header(reviewSettings.ViewerEmailHeader));
             // GitHub #235: teams also come from the GitHub org sync (effective memberships; manual overrides win). The
             // directory caches them, so this blocks only on a cold cache, and a database failure yields no synced teams.
             if (http is null || PersonDirectory.IsAdmin(resolved.Login))

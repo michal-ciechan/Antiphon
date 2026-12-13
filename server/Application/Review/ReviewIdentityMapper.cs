@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -46,6 +47,7 @@ public sealed class ReviewIdentityMapper
     private readonly TimeProvider _time;
     private readonly ILogger<ReviewIdentityMapper> _logger;
     private readonly IReviewViewerIdentityCatalog? _catalog;
+    private readonly IReviewExtensionRegistry? _extensions;
     private readonly ConcurrentDictionary<(string Identity, string Host), (ReviewMappedLogin Answer, DateTimeOffset Until)> _cache = new();
     private long _resolverDownUntilTicks;
 
@@ -66,8 +68,10 @@ public sealed class ReviewIdentityMapper
     internal int CachedCount => _cache.Count;
 
     public ReviewIdentityMapper(IOptionsMonitor<ReviewSettings> settings, ILogger<ReviewIdentityMapper> logger,
-        IHttpClientFactory? http = null, TimeProvider? time = null, IReviewViewerIdentityCatalog? catalog = null)
+        IHttpClientFactory? http = null, TimeProvider? time = null, IReviewViewerIdentityCatalog? catalog = null,
+        IReviewExtensionRegistry? extensions = null)
     {
+        _extensions = extensions;
         _settings = settings;
         _logger = logger;
         _http = http;
@@ -76,6 +80,9 @@ public sealed class ReviewIdentityMapper
         // A changed rule, override or resolver must not keep answering from the old settings for CacheMinutes.
         settings.OnChange((_, _) => _cache.Clear());
     }
+
+    /// <summary>CARD-2225 S2: the trusted-proxy mapping, awaited on the request.</summary>
+    public Task<ReviewMappedLogin> MapAsync(string identity, string? host, CancellationToken ct) => Task.FromResult(Map(identity, host));
 
     public ReviewMappedLogin Map(string identity, string? host = null)
     {
