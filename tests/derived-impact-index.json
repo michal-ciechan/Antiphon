@@ -778,7 +778,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 418,
+      "classes": 419,
       "reason": "allowlist"
     },
     {
@@ -2432,9 +2432,9 @@
       "reason": "cap",
       "owed": 68,
       "first": [
+        "WorktreeRetirementRaceTests",
         "AgentTaskCheckScheduleTests",
         "CapacityRecoveryRefusalTests",
-        "CodexDelegateDispatchTests",
         "MatrixDefaultComplexityCreateTests",
         "PinnedAgentKindTests",
         "ScheduleCardActionTests",
@@ -2464,7 +2464,6 @@
         "CardPlatformTests",
         "ChannelOutboundIsolatedTests",
         "CodexCliObservationTests",
-        "CodexDelegateDispatchTests",
         "CodexPhoneHomeCreateTests",
         "CommitOnSettlePolicyTests",
         "CompletionModelTests",
@@ -2509,7 +2508,8 @@
         "VerificationRoundDispatchTests",
         "VerificationRoundSettlementTests",
         "WindowsGrokRoutingPolicyTests",
-        "WorktreeDefaultCallerTests"
+        "WorktreeDefaultCallerTests",
+        "WorktreeRetirementRaceTests"
       ]
     },
     {
@@ -2600,12 +2600,12 @@
       "reason": "cap",
       "owed": 84,
       "first": [
+        "RemotePoolFollowUpAdmissionTests",
         "RolePolicyInvalidValuesCreateTests",
         "WorktreeDefaultContinuationTests",
         "AdvisoryChangePolicyTests",
         "AgentTaskCheckScheduleTests",
         "CapacityRecoveryRefusalTests",
-        "CodexDelegateDispatchTests",
         "MatrixDefaultComplexityCreateTests",
         "PinnedAgentKindTests"
       ],
@@ -2637,7 +2637,6 @@
         "ChannelOutboundIsolatedTests",
         "CheckpointSourceApprovalTests",
         "CodexCliObservationTests",
-        "CodexDelegateDispatchTests",
         "CodexPhoneHomeCreateTests",
         "CommitOnSettlePolicyTests",
         "CompletionModelTests",
@@ -2670,6 +2669,7 @@
         "PostLandMutationAdmissionTests",
         "ProviderSignInRequiredCreateTests",
         "ReleaseGateActivationTests",
+        "RemotePoolFollowUpAdmissionTests",
         "RepairSourceLandRefusalTests",
         "RepairSourceRecoveryLandingTests",
         "RequiredSingleCandidateRefusalTests",
@@ -18780,14 +18780,14 @@
       "reason": "cap",
       "owed": 493,
       "first": [
+        "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
         "HerdrRunnerSessionTests",
         "C0824WorkspaceSlotCustodyTests",
         "HerdrPlacementCheckRouteTests",
         "HerdrStatusPushTests",
         "PermissionWaitTests",
-        "PhoneHomeConnectionTests",
-        "C1677TempSweepDispatchTests"
+        "PhoneHomeConnectionTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -18936,7 +18936,6 @@
         "CodexCommandLengthSessionTests",
         "CodexContractTests",
         "CodexHerdrRealCliStubProxyCanaryTests",
-        "CodexLaunchRefusalTests",
         "CodexProviderAuthRoutingTests",
         "CodexQuotaEvidenceTests",
         "CodexRealCliStubProxyCanaryTests",
@@ -19177,6 +19176,7 @@
         "RunnerSlotEndpointTests",
         "RunnerStartupDiagnosticsTests",
         "RunnerStartupReadinessTests",
+        "RunnerTaskConversationTests",
         "RunnerTaskSettlementTests",
         "RunnerWorkspaceBindingTests",
         "RunnerWorktreeRetentionServiceUnitTests",
@@ -20543,18 +20543,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 89,
+      "classes": 90,
       "reason": "cap",
-      "owed": 64,
+      "owed": 65,
       "first": [
+        "RunnerPushCredentialDocsTests",
         "AdditiveMigrationRuleWitnessTests",
         "CodexGpt62LadderTests",
         "CodexRootExecContractInvariantTests",
         "CommitOnSettleDocumentationTests",
         "EvidencePolicyWorkflowTests",
         "GrokRunnerImageContractTests",
-        "GrokSha256PinTests",
-        "HangfireLeaseDocumentationTests"
+        "GrokSha256PinTests"
       ],
       "owedClasses": [
         "AdditiveMigrationRuleWitnessTests",
@@ -20604,6 +20604,7 @@
         "ReviewEvalCaseFormatTests",
         "ReviewTestQualityChecklistWitnessTests",
         "RunnerDrainScriptInvariantTests",
+        "RunnerPushCredentialDocsTests",
         "RunnerSlotsCommandInvariantTests",
         "SeedSmokeTargetingPackContractTests",
         "SelectorLineEndingAttributeTests",
@@ -24574,6 +24575,7 @@
       "path": "docker/session-runner-grok/Dockerfile",
       "classes": [
         "CodexGpt62LadderTests",
+        "CodexGpt63AstraTests",
         "CodexRunnerImageContractTests",
         "CustodyHelperContractTests",
         "DindRunnerContractTests",
@@ -24760,6 +24762,7 @@
       "classes": [
         "BootStallDocumentationTests",
         "CodexGpt62LadderTests",
+        "CodexGpt63AstraTests",
         "DockerStackDocumentationTests",
         "GrokRunnerImageContractTests",
         "PublishedRoutingDocumentationTests",
@@ -24810,7 +24813,8 @@
     {
       "path": "docs/cli-upgrade.md",
       "classes": [
-        "AgentContextContractTests"
+        "AgentContextContractTests",
+        "CodexGpt63AstraTests"
       ]
     },
     {
@@ -26400,7 +26404,8 @@
         "AgentProtocolAdapterFactoryTests",
         "C1729LayeringGuardTests",
         "CodexAgentKindIntegrationTests",
-        "CodexBoundaryGuardTests"
+        "CodexBoundaryGuardTests",
+        "CodexGpt63AstraTests"
       ]
     },
     {
@@ -26778,6 +26783,7 @@
         "CodexBootPointerCanaryTests",
         "CodexDelegateDispatchTests",
         "CodexGpt62LadderTests",
+        "CodexGpt63AstraTests",
         "ComplexityDispatcherTests",
         "DelegationCapabilityTests",
         "DispatchModelAliasUnitTests",
@@ -27294,6 +27300,7 @@
         "AgentTaskAgentKindTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskServiceIntegrationTests",
+        "CodexDelegateDispatchTests",
         "ComplexityCreateTests",
         "DefaultRunnerCreateTests",
         "DefaultRunnerPinTests",
@@ -27313,7 +27320,6 @@
         "TaskPlatformPlacementTests",
         "WorktreeDefaultAdmissionTests",
         "WorktreeDefaultContinuationTests",
-        "WorktreeRetirementRaceTests",
         "WorktreeStartRefDispatchTests"
       ]
     },
@@ -27356,6 +27362,7 @@
         "AgentTaskLandApprovalRequestTests",
         "AgentTaskLandRequestTests",
         "AgentTaskServiceIntegrationTests",
+        "CodexDelegateDispatchTests",
         "ComplexityCreateTests",
         "DefaultRunnerCreateTests",
         "DefaultRunnerPinTests",
@@ -27364,7 +27371,6 @@
         "ModelAvailabilityCreateTests",
         "MutationAdmissionTests",
         "PhoneHomeRollingRunnerTests",
-        "RemotePoolFollowUpAdmissionTests",
         "RepairSourceDispatchTests",
         "RolePolicyToolBundleDispatchTests",
         "RoutingPinCandidateCreateTests",
@@ -36431,6 +36437,7 @@
         "CodexCliObservationTests",
         "CodexDelegateDispatchTests",
         "CodexGpt62LadderTests",
+        "CodexGpt63AstraTests",
         "ComplexityDispatcherTests",
         "ComplexityRoutingComposeTests",
         "DelegationSequencingE2ETests",
@@ -47787,7 +47794,8 @@
         "CodexAgentKindIntegrationTests",
         "CodexBootPointerCanaryTests",
         "CodexBootWedgeProbeTests",
-        "CodexComposerContractTests"
+        "CodexComposerContractTests",
+        "CodexV0177StartupTests"
       ]
     },
     {
@@ -47808,12 +47816,14 @@
         "CodexAccountBootstrapTests",
         "CodexBootPointerCanaryTests",
         "CodexBootWedgeProbeTests",
+        "CodexComposerContractTests",
         "CodexContractTests",
         "CodexReadyTrackerTests",
         "CodexReadyWaitTests",
         "CodexStartupReadinessTests",
         "CodexV0156StartupPromptTests",
-        "CodexV0160StartupTests"
+        "CodexV0160StartupTests",
+        "CodexV0177StartupTests"
       ]
     },
     {
@@ -48094,6 +48104,7 @@
         "ClaudeEffortDismissalReplayTests",
         "ClaudeGoldenReplayTests",
         "CodexV0160FixtureTests",
+        "CodexV0177StartupTests",
         "CodexWorkingIndicatorTests",
         "FakeClaudeContractTests",
         "GrokStartupReadinessTests",
@@ -49824,6 +49835,7 @@
         "CodexCliObservationTests",
         "CodexDelegateDispatchTests",
         "CodexGpt62LadderTests",
+        "CodexGpt63AstraTests",
         "ModelAliasTests",
         "ModelLevelAliasDisplayTests",
         "PhoneHomeTaskDispatchProjectionTests"
@@ -50324,6 +50336,7 @@
         "CodexCliVersionProbeTests",
         "CodexContractTests",
         "CodexGpt62LadderTests",
+        "CodexGpt63AstraTests",
         "CodexProcessSpawnLimitTests",
         "RunnerCodexCliEvidenceTests"
       ]
@@ -50834,6 +50847,7 @@
         "AgentSessionLaunchFailureTests",
         "AgentTaskDeliveryWatchdogTests",
         "C1677RetentionDispatchTests",
+        "CodexLaunchRefusalTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "HerdrAdoptionSweepTests",
         "HerdrAttachTests",
@@ -50849,7 +50863,6 @@
         "RunnerContractMapperTranscriptEventTests",
         "RunnerReadJsonTests",
         "RunnerSessionGenerationTests",
-        "RunnerTaskConversationTests",
         "SessionRunnerHttpClientHerdrWireTests",
         "SessionRunnerStreamReadinessTests",
         "StandingResumeReceiptReadinessTests",
@@ -52719,6 +52732,7 @@
         "CodexV0156StartupPromptTests",
         "CodexV0160FixtureTests",
         "CodexV0160StartupTests",
+        "CodexV0177StartupTests",
         "CodexWorkingIndicatorTests",
         "RunnerCodexAdapterReadyTests",
         "RunnerCodexAdapterTurnCompleteTests",
@@ -57511,6 +57525,7 @@
         "C1744G1DesktopWinComposeTests",
         "CheckpointToolProjectContractTests",
         "ClaudeTokenRefreshOptInTests",
+        "CodexGpt63AstraTests",
         "CodexRunnerImageContractTests",
         "CustodyHelperContractTests",
         "DindRunnerContractTests",
@@ -57526,7 +57541,6 @@
         "PostgresPoolConfigurationTests",
         "RcBridgeProbePlatformTests",
         "RemoteScriptContractTests",
-        "RunnerPushCredentialDocsTests",
         "Server2PostgresComposeInvariantTests",
         "Server2ProductionServerContractTests",
         "Server2SidecarStandingAgentsTests",
