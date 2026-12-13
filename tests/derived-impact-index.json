@@ -3727,10 +3727,11 @@
     },
     {
       "path": "server/Application/Review/ReviewViewer.cs",
-      "classes": 32,
+      "classes": 33,
       "reason": "cap",
-      "owed": 7,
+      "owed": 8,
       "first": [
+        "GuidesApiTests",
         "ReviewGateSummaryTests",
         "ReviewIdentityMapperTests",
         "ReviewLiveGitHubTests",
@@ -3740,6 +3741,7 @@
         "ReviewViewerIdentityServiceTests"
       ],
       "owedClasses": [
+        "GuidesApiTests",
         "ReviewGateSummaryTests",
         "ReviewIdentityMapperTests",
         "ReviewLiveGitHubTests",
@@ -9464,18 +9466,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 107,
+      "classes": 108,
       "reason": "cap",
-      "owed": 82,
+      "owed": 83,
       "first": [
+        "ReviewCliFailureWorkflowTests",
         "ReviewFixVerifierTests",
         "ReviewLayerReMergeTests",
         "ReviewLayerSelectionTests",
         "ReviewRunsListApiTests",
         "ReviewSourceWatcherTests",
         "ReviewStoredCredentialTests",
-        "ApiReviewAgentRunnerTests",
-        "DataProtectionKeyRingStatusTests"
+        "ApiReviewAgentRunnerTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -9499,6 +9501,7 @@
         "ReviewCheckLayersTests",
         "ReviewCheckLinksTests",
         "ReviewCheckParserTests",
+        "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersTests",
         "ReviewContextPlanTests",
         "ReviewConversationRepliesTests",
@@ -30916,8 +30919,15 @@
       ]
     },
     {
+      "path": "server/Application/Review/OidcActivation.cs",
+      "classes": [
+        "OidcActivationBoundaryTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/OidcSignIn.cs",
       "classes": [
+        "OidcActivationBoundaryTests",
         "OidcSignInCoreTests"
       ]
     },
@@ -31411,6 +31421,7 @@
     {
       "path": "server/Application/Review/ReviewIdentityMapper.cs",
       "classes": [
+        "OidcActivationBoundaryTests",
         "OidcSignInCoreTests",
         "ReviewIdentityMapperTests",
         "ReviewTrustedProxyViewerTests",
@@ -32149,7 +32160,7 @@
         "ByoaBearerAndHistoryTests",
         "DelegateWatchDeliveryTests",
         "FlowUnitTests",
-        "GuidesApiTests",
+        "OidcActivationBoundaryTests",
         "ReviewCheckLinksTests",
         "ReviewConversationReplySyncTests",
         "ReviewCredentialHotReloadTests",
@@ -39533,6 +39544,7 @@
       "classes": [
         "AgentTaskAssignmentEndpointTests",
         "DataProtectionKeyRingStatusTests",
+        "OidcActivationBoundaryTests",
         "OidcSignInCoreTests",
         "ReviewCredentialHotReloadTests",
         "ReviewDeckTests",
@@ -39620,11 +39632,11 @@
         "ClaudeCliTransportTests",
         "CompletionModelTests",
         "DecisionChainTests",
+        "OidcActivationBoundaryTests",
         "OidcSignInCoreTests",
         "ReviewActivationEvalTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCategoriseSamplingTests",
-        "ReviewCliFailureWorkflowTests",
         "ReviewCliProfileTests",
         "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests",
@@ -47238,8 +47250,15 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Review/OidcActivationStore.cs",
+      "classes": [
+        "OidcActivationBoundaryTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Review/OidcSignInClient.cs",
       "classes": [
+        "OidcActivationBoundaryTests",
         "OidcSignInCoreTests"
       ]
     },
@@ -47270,6 +47289,12 @@
       "path": "server/Infrastructure/Review/ReviewOneShotNativeTranscript.cs",
       "classes": [
         "ReviewCliTranscriptTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Review/ReviewSignInProtection.cs",
+      "classes": [
+        "OidcActivationBoundaryTests"
       ]
     },
     {
