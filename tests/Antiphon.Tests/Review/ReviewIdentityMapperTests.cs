@@ -460,7 +460,7 @@ public class ReviewIdentityMapperTests
         (await mapper.MapAsync("shape.person", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("shape-person", "rule"));
         clock.Advance(ReviewIdentityMapper.ResolverFailureBackoff + TimeSpan.FromSeconds(1));
         (await mapper.MapAsync("refused.person", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("refused-person", "rule"));
-        registry.Count.ShouldBe(6);
+        registry.Count.ShouldBe(7, "ok, null, hostile, blank twice, shape and refused each dispatched once");
         legacy.Calls.ShouldBeEmpty("a configured extension is the only external resolver; its miss never tries the URL");
 
         // Without a rule, a refusal falls back to the identity unchanged.

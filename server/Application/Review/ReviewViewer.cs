@@ -63,7 +63,8 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
         if (!settings.AllowViewerHeader || settings.Auth.IsGitHub || string.IsNullOrWhiteSpace(header))
             return null;
         var trimmed = header.Trim();
-        return new ReviewProxyIdentity(trimmed, mapper is null ? new ReviewMappedLogin(trimmed, "identity") : mapper.Map(trimmed));
+        return new ReviewProxyIdentity(trimmed,
+            mapper is null ? new ReviewMappedLogin(trimmed, "identity") : await mapper.MapAsync(trimmed, null, ct));
     }
 
     public static ReviewViewer Resolve(ReviewSettings settings, string? header, string fallbackLogin, ClaimsPrincipal? user = null,
@@ -86,20 +87,30 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
             && !string.IsNullOrWhiteSpace(identity.Name))
             return FromPrincipal(settings, user, identity.Name!) with { LoginSource = "code-host sign-in" };
 
-        // The helper decides the header branch. Resolve still maps this raw header itself.
-        var headerLogin = HeaderViewerLogin(settings, header, mapper);
+        // CARD-2225 S2: the request's one mapping of this same admitted header, when the middleware made it; else the
+        // helper decides the header branch and Resolve maps the raw header itself.
+        var trimmedHeader = string.IsNullOrWhiteSpace(header) ? null : header.Trim();
+        var requestMapping = settings.AllowViewerHeader && !settings.Auth.IsGitHub && trimmedHeader is not null
+            && proxy is not null && string.Equals(proxy.Identity, trimmedHeader, StringComparison.Ordinal)
+            ? proxy.Mapped
+            : null;
+        var headerLogin = requestMapping is not null
+            ? (string.IsNullOrEmpty(requestMapping.Login) ? null : requestMapping.Login)
+            : HeaderViewerLogin(settings, header, mapper);
         var name = headerLogin is not null
-            ? header!.Trim()
+            ? trimmedHeader!
             : !string.IsNullOrWhiteSpace(settings.DefaultViewerLogin) ? settings.DefaultViewerLogin.Trim() : fallbackLogin;
         // GitHub #97: an identity-provider name becomes the code-host login that runs, owners and gates use.
-        var mapped = mapper?.Map(name) ?? new ReviewMappedLogin(name, "identity");
+        var mapped = headerLogin is not null && requestMapping is not null
+            ? requestMapping
+            : mapper?.Map(name) ?? new ReviewMappedLogin(name, "identity");
         var login = mapped.Login;
-        if (!settings.Viewers.TryGetValue(login, out var known))
-            settings.Viewers.TryGetValue(name, out known);
+        if (!settings.Viewers.TryGetValue(login, out var configured))
+            settings.Viewers.TryGetValue(name, out configured);
         // GitHub #96: a trusted proxy's display-name and e-mail headers count only for a header-named viewer.
         var fromHeader = headerLogin is not null;
-        var displayName = known?.DisplayName ?? (fromHeader && !string.IsNullOrWhiteSpace(displayNameHeader) ? displayNameHeader.Trim() : null);
-        return new ReviewViewer(login, displayName, known?.Teams ?? [])
+        var displayName = configured?.DisplayName ?? (fromHeader && !string.IsNullOrWhiteSpace(displayNameHeader) ? displayNameHeader.Trim() : null);
+        return new ReviewViewer(login, displayName, configured?.Teams ?? [])
         {
             Identity = name,
             LoginSource = mapped.Source,

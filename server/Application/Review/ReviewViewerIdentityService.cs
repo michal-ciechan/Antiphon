@@ -72,7 +72,7 @@ public sealed class ReviewViewerIdentityService(
     }
 
     private static bool CanEdit(string? source) =>
-        source is "user" or "override" or "resolver" or "rule" or "identity";
+        source is "user" or "override" or "resolver" or ReviewIdentityMapper.ExtensionSource or "rule" or "identity";
 
     private void RefuseUnlessEditable()
     {

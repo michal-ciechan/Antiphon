@@ -1560,7 +1560,8 @@ internal static class AntiphonComposition
             http?.User,
             sp.GetRequiredService<ReviewIdentityMapper>(),
             Header(reviewSettings.ViewerDisplayNameHeader),
-            Header(reviewSettings.ViewerEmailHeader));
+            Header(reviewSettings.ViewerEmailHeader),
+            http?.Items[ReviewProxyIdentity.ItemKey] as ReviewProxyIdentity);
     }
 
     public static void AddAntiphonIntegrations(this WebApplicationBuilder builder, PostgresConnection applicationPostgres)
