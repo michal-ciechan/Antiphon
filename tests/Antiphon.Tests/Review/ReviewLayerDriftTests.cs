@@ -22,7 +22,7 @@ namespace Antiphon.Tests.Review;
 /// layers report behind <c>GET /api/review-layers</c>.
 /// </summary>
 [Category("Unit")]
-public class ReviewLayerDriftTests
+public partial class ReviewLayerDriftTests
 {
     private const string OrgPin = "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0";
     private const string OrgTip = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
