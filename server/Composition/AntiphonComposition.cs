@@ -1742,6 +1742,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewLearnEvalStore, ReviewLearnEvalStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnEvalService>();
         // GitHub #204: the learn signal backfill of replies recorded before #190 (POST /api/review-learn/backfill).
+        builder.Services.AddScoped<IReviewLearnBackfillStore, ReviewLearnBackfillStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnBackfillService>();
         // GitHub #174: layered configuration bundles (Review:Layers): the resolver each new run stamps its bundles with, the facet
         // selection (GitHub #175: a facet applies when the PR's production files match its selectors; with no facet configured
