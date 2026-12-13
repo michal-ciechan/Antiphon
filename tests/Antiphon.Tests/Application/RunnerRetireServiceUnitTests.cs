@@ -361,7 +361,7 @@ public sealed class RunnerRetireServiceUnitTests
 
         var refused = await Should.ThrowAsync<ConflictException>(() => world.PreviewAsync());
 
-        refused.Code.ShouldBe("runner_reset_inventory_unavailable");
+        refused.Code.ShouldBe(RunnerRetireService.InventoryUnavailable);
         world.Running(blocked).ShouldBeTrue("an unread inventory does not kill the session the census never classified");
         world.Directory.Retires.ShouldBeEmpty();
         world.Store.Incidents.ShouldBeEmpty();
@@ -379,7 +379,7 @@ public sealed class RunnerRetireServiceUnitTests
 
         var refused = await Should.ThrowAsync<ConflictException>(() => world.Service.ApplyAsync("server2", ticket.OperationId, false, default));
 
-        refused.Code.ShouldBe("runner_reset_inventory_unavailable");
+        refused.Code.ShouldBe(RunnerRetireService.InventoryUnavailable);
         world.Directory.Retires.ShouldBeEmpty("apply calls no ForceAsync when the inventory is not available");
         world.Running(session).ShouldBeTrue();
         world.Store.Incidents.ShouldBeEmpty();
@@ -396,7 +396,7 @@ public sealed class RunnerRetireServiceUnitTests
         retired.State.RetiredAt = T0;
         retired.State.RetireReason = "idle";
         (await Should.ThrowAsync<ConflictException>(() => retired.Service.ApplyAsync("server2", retiredPreview.OperationId, false, default)))
-            .Code.ShouldBe("runner_reset_retire_not_sent");
+            .Code.ShouldBe(RunnerRetireService.RetireNotSent);
         retired.Directory.Retires.ShouldBeEmpty();
         retired.Running(old).ShouldBeTrue();
         retired.Store.Incidents.ShouldBeEmpty();
@@ -408,7 +408,7 @@ public sealed class RunnerRetireServiceUnitTests
         var offlinePreview = await offline.PreviewAsync();
         offline.Directory.PhoneHomeAvailable = false;
         (await Should.ThrowAsync<ConflictException>(() => offline.Service.ApplyAsync("server2", offlinePreview.OperationId, false, default)))
-            .Code.ShouldBe("runner_reset_retire_not_sent");
+            .Code.ShouldBe(RunnerRetireService.RetireNotSent);
         offline.Directory.Retires.ShouldBeEmpty();
         offline.Running(live).ShouldBeTrue();
         offline.Store.Incidents.ShouldBeEmpty();
@@ -420,7 +420,7 @@ public sealed class RunnerRetireServiceUnitTests
         var brokenPreview = await broken.PreviewAsync();
         broken.Directory.RetireException = new ServiceUnavailableException("runner disconnected", "runner_unavailable");
         (await Should.ThrowAsync<ConflictException>(() => broken.Service.ApplyAsync("server2", brokenPreview.OperationId, false, default)))
-            .Code.ShouldBe("runner_reset_retire_not_sent");
+            .Code.ShouldBe(RunnerRetireService.RetireNotSent);
         broken.Running(session).ShouldBeTrue();
         broken.Store.Incidents.ShouldBeEmpty();
         broken.Work.Saves.ShouldBe(0);

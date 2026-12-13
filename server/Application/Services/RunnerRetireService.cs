@@ -36,6 +36,8 @@ public sealed class RunnerRetireService(
     public const string QueuedTask = "runner_reset_queued_task";
     public const string LandInFlight = "runner_reset_land_in_flight";
     public const string AlwaysOnRefused = "runner_reset_always_on";
+    public const string InventoryUnavailable = "runner_reset_inventory_unavailable";
+    public const string RetireNotSent = "runner_reset_retire_not_sent";
 
     public async Task<int> RunAsync(CancellationToken ct)
     {
@@ -118,6 +120,9 @@ public sealed class RunnerRetireService(
     {
         var tickets = Previews();
         var census = await CensusAsync(runnerId, admission, allowYounger, ct);
+        if (!census.InventoryAvailable)
+            throw new ConflictException(
+                $"Runner {runnerId} inventory could not be read; reset refused.", InventoryUnavailable);
         var landing = census.Sessions.SelectMany(session => session.Tasks)
             .Where(task => task.LandInFlight).Select(task => task.TaskId).ToList();
         if (landing.Count > 0)
@@ -161,6 +166,9 @@ public sealed class RunnerRetireService(
                 "allowYounger is a preview choice; this preview did not make it.", AllowYoungerNotPreviewed);
 
         var census = await CensusAsync(runnerId, ticket.Admission, ticket.AllowYounger, ct);
+        if (!census.InventoryAvailable)
+            throw new ConflictException(
+                $"Runner {runnerId} inventory could not be read; reset refused.", InventoryUnavailable);
         if (!string.Equals(census.Digest, ticket.CensusDigest, StringComparison.Ordinal))
             throw new ConflictException($"Runner {runnerId} census changed since the preview; preview again.", CensusChanged);
         if (!census.Admitted)
@@ -168,8 +176,8 @@ public sealed class RunnerRetireService(
                 $"Runner {runnerId} reset is not admitted: {string.Join("; ", census.Refusals)}", NotAdmitted);
 
         var failed = await ForceAsync(runnerId, ticket.Reason, census, ticket.Requester, ct);
-        return new RunnerResetApplyResult(
-            ticket.OperationId, runnerId, census.Sessions.Select(session => session.SessionId).ToList(), failed);
+        var killed = census.Sessions.Where(session => session.RunnerStatus is not null).Select(session => session.SessionId).ToList();
+        return new RunnerResetApplyResult(ticket.OperationId, runnerId, killed, failed);
     }
 
     public Task ForceAsync(string runnerId, string reason, CancellationToken ct) => ForceAsync(runnerId, reason, null, null, ct);
@@ -181,7 +189,14 @@ public sealed class RunnerRetireService(
         if (row is not { Draining: true })
             throw new ConflictException($"Runner '{runnerId}' is not draining.",
                 PhoneHomeProblemTypes.RunnerNotDraining);
-        if (row.RetiredAt is not null)
+        if (census is not null)
+        {
+            if (row.RetiredAt is not null)
+                throw new ConflictException(
+                    $"Runner {runnerId} is already retired; the forced retire was not sent.", RetireNotSent);
+            await SendResetRetireAsync(runnerId, reason, ct);
+        }
+        else if (row.RetiredAt is not null)
             return [];
 
         var now = clock.GetUtcNow();
@@ -219,6 +234,35 @@ public sealed class RunnerRetireService(
         });
         await unitOfWork.SaveAsync(ct);
 
+        if (census is null)
+            await TrySendLegacyRetireAsync(runnerId, reason, ct);
+        await StampAsync(row, clock.GetUtcNow(), $"forced:{reason}", ct);
+        return failedTasks;
+    }
+
+    // Sends the reset's forced retire before any save. Already retired, phone-home unavailable, no live client, or
+    // ServiceUnavailable conflicts and leaves the row unstamped.
+    private async Task SendResetRetireAsync(string runnerId, string reason, CancellationToken ct)
+    {
+        if (directory is not IPhoneHomeRunnerDirectory phoneHome
+            || !phoneHome.Status(runnerId).Available
+            || phoneHome.TryGetLiveClient(runnerId) is not { } client)
+            throw new ConflictException(
+                $"Runner {runnerId} forced retire was not sent; reset refused.", RetireNotSent);
+        try
+        {
+            await client.RetireAsync(true, reason, ct);
+        }
+        catch (ServiceUnavailableException ex)
+        {
+            logger.LogWarning(ex, "Runner {RunnerId} disconnected during forced retirement", runnerId);
+            throw new ConflictException(
+                $"Runner {runnerId} forced retire was not sent; reset refused.", ex, RetireNotSent);
+        }
+    }
+
+    private async Task TrySendLegacyRetireAsync(string runnerId, string reason, CancellationToken ct)
+    {
         if (directory is IPhoneHomeRunnerDirectory phoneHome
             && phoneHome.Status(runnerId).Available
             && phoneHome.TryGetLiveClient(runnerId) is { } client)
@@ -232,8 +276,6 @@ public sealed class RunnerRetireService(
                 logger.LogWarning(ex, "Runner {RunnerId} disconnected during forced retirement", runnerId);
             }
         }
-        await StampAsync(row, clock.GetUtcNow(), $"forced:{reason}", ct);
-        return failedTasks;
     }
 
     /// <summary>The durable audit of an applied reset: requester, reason, and each session with its age and server side.</summary>

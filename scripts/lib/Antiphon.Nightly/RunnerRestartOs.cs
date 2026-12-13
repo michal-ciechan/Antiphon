@@ -233,14 +233,20 @@ namespace Antiphon.Nightly
         }
 
         // CARD-2436 D-6: refuses (throws, so no kill-all and no pty-host stop) unless the local list is read and every listed
-        // session passes the server's stale admission; a server outage refuses unless --allow-younger, which then applies the
-        // local age gate only and says what was not checked.
+        // session passes the server's stale admission. inventoryAvailable other than true is the unread-server refusal.
+        // Kill-all runs only when every local id is on the preview with a null refusal. A server outage refuses unless
+        // --allow-younger, which then applies the local age gate only and says what was not checked.
         private void AdmitKillSessions()
         {
             var listed = ListLocalSessions();
             var now = _host.UtcNow;
             var young = listed.Where(session => now - session.StartedAtUtc < RunnerKillSessionsGate.MinimumAge).ToList();
             var server = PreviewKillSessions(out var unread);
+            if (server != null && !InventoryIsAvailable(server))
+            {
+                unread = "inventoryAvailable is not true";
+                server = null;
+            }
             if (server == null)
             {
                 if (!_killGate.AllowYounger)
@@ -259,7 +265,49 @@ namespace Antiphon.Nightly
                 var refusals = (server["refusals"] as JsonArray)?.Select(node => node?.GetValue<string>()).Where(text => !string.IsNullOrEmpty(text)) ?? Enumerable.Empty<string>();
                 throw new InvalidOperationException("--kill-sessions refused by the server census: " + string.Join("; ", refusals) + ". Nothing was killed.");
             }
+            foreach (var session in listed)
+            {
+                if (!PreviewListsAdmitted(server, session.SessionId))
+                    throw new InvalidOperationException("--kill-sessions refused: session " + session.SessionId
+                        + " was not listed by the server preview with a null refusal. Nothing was killed.");
+            }
             _host.Out.WriteLine("kill-sessions admitted by server preview " + (server["operationId"]?.GetValue<string>() ?? "?") + " for " + listed.Count.ToString(CultureInfo.InvariantCulture) + " live session(s).");
+        }
+
+        // True only for a JSON true. Missing, false, null, or any other shape is an unread census.
+        private static bool InventoryIsAvailable(JsonNode server)
+        {
+            var node = server["inventoryAvailable"];
+            return node is JsonValue value && value.GetValueKind() == JsonValueKind.True;
+        }
+
+        // A local id is admitted only when the preview lists it and every matching entry has a null refusal.
+        private static bool PreviewListsAdmitted(JsonNode server, string sessionId)
+        {
+            if (server["sessions"] is not JsonArray sessions)
+                return false;
+            var listed = false;
+            foreach (var node in sessions)
+            {
+                if (!string.Equals(SessionIdText(node == null ? null : node["sessionId"]), sessionId, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!RefusalIsNull(node == null ? null : node["refusal"]))
+                    return false;
+                listed = true;
+            }
+            return listed;
+        }
+
+        private static string SessionIdText(JsonNode node)
+        {
+            if (node is not JsonValue value || value.GetValueKind() != JsonValueKind.String)
+                return "";
+            return value.GetValue<string>();
+        }
+
+        private static bool RefusalIsNull(JsonNode refusal)
+        {
+            return refusal == null || (refusal is JsonValue value && value.GetValueKind() == JsonValueKind.Null);
         }
 
         private sealed record LocalSession(string SessionId, DateTime StartedAtUtc);
