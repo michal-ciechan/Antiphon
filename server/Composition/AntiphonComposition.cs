@@ -1736,7 +1736,9 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewLearnAgent, Antiphon.Server.Application.Review.Learn.CompletionReviewLearnAgent>();
         builder.Services.AddHostedService<Antiphon.Server.Application.Review.Learn.ReviewLearnScheduler>();
         // GitHub #192: the A/B eval gate on learn proposals (Review:Learn:Eval, on by default since GitHub #204) and the learn cases it replays.
+        builder.Services.AddScoped<IReviewLearnCaseReadStore, ReviewLearnCaseReadStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnCaseStore>();
+        builder.Services.AddScoped<IReviewLearnEvalStore, ReviewLearnEvalStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnEvalService>();
         // GitHub #204: the learn signal backfill of replies recorded before #190 (POST /api/review-learn/backfill).
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnBackfillService>();

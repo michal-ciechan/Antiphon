@@ -7,8 +7,6 @@ using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -18,7 +16,7 @@ namespace Antiphon.Server.Application.Review.Learn;
 /// GitHub #192: the learn cases on disk: one eval case per PR in <c>Review:EvalSuitesPath/&lt;Review:Learn:Eval:CaseSuite&gt;/</c>, created or
 /// updated from classified learn signals (<see cref="ReviewLearnCases"/>) at the base and head the finding was reviewed at.
 /// </summary>
-public sealed class ReviewLearnCaseStore(AppDbContext db, IOptions<ReviewSettings> settings)
+public sealed class ReviewLearnCaseStore(IReviewLearnCaseReadStore store, IOptions<ReviewSettings> settings)
 {
     /// <summary>
     /// Creates or updates the case of each signal's PR, in signal order (a later reading of a finding replaces an earlier one); returns
@@ -37,10 +35,9 @@ public sealed class ReviewLearnCaseStore(AppDbContext db, IOptions<ReviewSetting
             return ([], []);
 
         var findingIds = signals.Select(s => s.FindingId).Distinct().ToList();
-        var findings = await db.ReviewFindings.AsNoTracking().Where(f => findingIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, ct);
+        var findings = await store.FindingsByIdAsync(findingIds, ct);
         var runIds = signals.Select(s => s.RunId).Distinct().ToList();
-        var runs = await db.ReviewRuns.AsNoTracking().Include(r => r.Subject).Include(r => r.Iterations).Where(r => runIds.Contains(r.Id))
-            .ToDictionaryAsync(r => r.Id, ct);
+        var runs = await store.RunsWithIterationsAsync(runIds, ct);
         var folder = Path.Combine(root, suite);
         var written = new Dictionary<string, (ReviewEvalCase Case, string Header)>(StringComparer.Ordinal);
         foreach (var signal in signals.OrderBy(s => s.CreatedAt))
@@ -87,7 +84,8 @@ public sealed class ReviewLearnCaseStore(AppDbContext db, IOptions<ReviewSetting
 /// and merges it without a person or routes the proposal to a <c>LearnProposal</c> gate with the diff of outcomes.
 /// </summary>
 public sealed class ReviewLearnEvalService(
-    AppDbContext db,
+    IReviewLearnEvalStore store,
+    IUnitOfWork work,
     ReviewEvalService evals,
     ReviewLearnCaseStore cases,
     ReviewReadScope reads,
@@ -101,7 +99,7 @@ public sealed class ReviewLearnEvalService(
     public const string VariantPrefix = "learn-";
 
     /// <summary>The most proposals one scheduled pass starts or advances.</summary>
-    public const int MaxPerPass = 20;
+    public const int MaxPerPass = IReviewLearnEvalStore.MaxPerPass;
 
     private ReviewLearnEvalSettings Eval => settings.Value.Learn?.Eval ?? new ReviewLearnEvalSettings();
 
@@ -116,7 +114,7 @@ public sealed class ReviewLearnEvalService(
             throw new BadRequestException("The A/B eval gate is off; set Review:Learn:Eval:Enabled.", "review_learn_eval_off");
         if (ReviewLearnPrerequisites.EvalProblem(settings.Value) is { } missing)
             throw new BadRequestException($"The A/B eval gate cannot run: {missing}.", "review_learn_eval_off");
-        var proposal = await db.ReviewLearnProposals.SingleOrDefaultAsync(p => p.Id == id, ct) ?? throw new NotFoundException("Review learn proposal", id);
+        var proposal = await store.FindTrackedProposalAsync(id, ct) ?? throw new NotFoundException("Review learn proposal", id);
         // GitHub #204: the gate is switchable per layer and repo.
         if (ReviewLearnMerges.Switches(settings.Value, proposal).EvalEnabled is { Value: false } off)
             throw new BadRequestException($"The A/B eval gate is off for this proposal ({off.From}).", "review_learn_eval_off");
@@ -124,7 +122,7 @@ public sealed class ReviewLearnEvalService(
             throw new ConflictException($"Learn proposal {id} is {proposal.Status}; only an awaiting-eval or evaluating proposal, or a proposed one "
                 + "not yet in a pull request (evaluated in place), is A/B tested.", "review_learn_eval_state");
         await StepAsync(proposal, ct);
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
         return ReviewLearnProposalDto.From(proposal);
     }
 
@@ -135,27 +133,24 @@ public sealed class ReviewLearnEvalService(
         if (!Learn.EvalEnabledAnywhere(settings.Value.Layers) || !ReviewLearnPrerequisites.EvalReady(settings.Value))
             return 0;
         // GitHub #204: a proposal not yet in a pull request (Review:Learn:Eval:BeforePullRequest, or OpenPullRequests off) is evaluated in place.
-        var candidates = await db.ReviewLearnProposals.AsNoTracking()
-            .Where(p => p.Status == ReviewLearnStatuses.AwaitingEval || p.Status == ReviewLearnStatuses.Evaluating
-                || (p.Status == ReviewLearnStatuses.Proposed && p.PullRequestNumber == null && p.FilePath != null && p.PatchText != null))
-            .OrderBy(p => p.CreatedAt).Select(p => new { p.Id, p.Repo, p.LayerKind, p.TargetLayer, p.Team }).Take(MaxPerPass * 5).ToListAsync(ct);
+        var candidates = await store.EvalCandidatesAsync(ct);
         var ids = candidates.Where(p => Learn.For(p.Repo, p.TargetLayer ?? p.LayerKind, p.Team, settings.Value.Layers).EvalEnabled.Value)
             .Select(p => p.Id).Take(MaxPerPass).ToList();
         var changed = 0;
         foreach (var id in ids)
         {
-            var proposal = await db.ReviewLearnProposals.SingleAsync(p => p.Id == id, ct);
+            var proposal = await store.GetTrackedProposalAsync(id, ct);
             var before = proposal.Status;
             try
             {
                 await StepAsync(proposal, ct);
-                await db.SaveChangesAsync(ct);
+                await work.SaveAsync(ct);
                 changed += proposal.Status == before ? 0 : 1;
             }
             catch (Exception ex) when (ex is HttpException or CodeHostException or IOException)
             {
                 logger?.LogWarning(ex, "Review learn A/B of proposal {ProposalId} did not advance", id);
-                db.ChangeTracker.Clear();
+                work.Discard();
             }
         }
 
@@ -196,7 +191,7 @@ public sealed class ReviewLearnEvalService(
             return;
         }
 
-        var signals = await db.ReviewLearnSignals.AsNoTracking().Where(s => proposal.SignalIds.Contains(s.Id)).ToListAsync(ct);
+        var signals = await store.SignalsOfAsync(proposal, ct);
         var id8 = proposal.Id.ToString("N")[..8];
         var suite = SuitePrefix + id8;
         IReadOnlyList<string> built, caseProblems;
@@ -241,9 +236,7 @@ public sealed class ReviewLearnEvalService(
         // The cost caps: the estimate (each case at its mean earlier run cost, two variants) against the proposal's and the day's cap.
         // GitHub #214: each earlier run's cost over all its executions, the reviewer fan-out items included.
         var names = goldenCases.Concat(built).Distinct(StringComparer.Ordinal).ToList();
-        var history = (await db.ReviewRuns.AsNoTracking()
-                .Where(r => r.EvalCase != null && names.Contains(r.EvalCase) && r.Status != ReviewRunStatus.Queued && r.Status != ReviewRunStatus.Running)
-                .Select(r => new { r.EvalCase, CostUsd = r.Nodes.Sum(n => n.CostUsd) }).ToListAsync(ct))
+        var history = (await store.CaseRunCostsAsync(names, ct))
             .GroupBy(r => r.EvalCase!).ToDictionary(g => g.Key, g => g.Average(r => r.CostUsd), StringComparer.Ordinal);
         var estimate = ReviewLearnEvals.Estimate(names, history, eval.CaseRunUsd);
         proposal.EvalEstimateUsd = estimate;
@@ -255,8 +248,7 @@ public sealed class ReviewLearnEvalService(
         }
 
         var dayStart = now.Date;
-        var spent = await db.ReviewLearnProposals.AsNoTracking().Where(p => p.Id != proposal.Id && p.EvalStartedAt >= dayStart)
-            .SumAsync(p => p.EvalCostUsd > 0 ? p.EvalCostUsd : p.EvalEstimateUsd, ct);
+        var spent = await store.SpentSinceAsync(proposal, dayStart, ct);
         if (spent + estimate > eval.MaxDailyUsd)
         {
             await GateAsync(proposal, [$"The A/B would cost about ${estimate:0.00}; with ${spent:0.00} of A/B runs today that is over the per-day cap "
@@ -306,7 +298,7 @@ public sealed class ReviewLearnEvalService(
         if (baseline.Pending > 0 || candidate.Pending > 0)
             return;
         var now = time.GetUtcNow().UtcDateTime;
-        var signals = await db.ReviewLearnSignals.AsNoTracking().Where(s => proposal.SignalIds.Contains(s.Id)).ToListAsync(ct);
+        var signals = await store.SignalsOfAsync(proposal, ct);
         var outcome = ReviewLearnEvals.Decide(baseline, candidate, proposal.EvalCases, signals, Eval.MinConfidence, $"`{proposal.EvalVariant}` with the patch");
         proposal.EvalJson = JsonSerializer.Serialize(outcome, ReviewWalk.Json);
         proposal.EvalResult = Cap(ReviewLearnEvals.Summary(outcome), 4000);
@@ -350,12 +342,12 @@ public sealed class ReviewLearnEvalService(
 
         if (ReviewLearnMerges.AutoMergeRefusal(switches, proposal) is { } why)
         {
-            proposal.GateId = await ReviewLearnMerges.OpenGateAsync(db, proposal,
+            proposal.GateId = await ReviewLearnMerges.OpenGateAsync(store, proposal,
                 [$"The A/B passed: {proposal.EvalResult}", $"Not merged without a person: {why} Approve this gate to merge the pull request."], now, ct);
             return;
         }
 
-        await ReviewLearnMerges.TryMergeAsync(db, router, settings.Value, proposal, now, null, ct);
+        await ReviewLearnMerges.TryMergeAsync(store, router, settings.Value, proposal, now, null, ct);
     }
 
     /// <summary>Routes the proposal to a <c>LearnProposal</c> gate on its signals' run with <paramref name="reasons"/>.</summary>
@@ -370,7 +362,7 @@ public sealed class ReviewLearnEvalService(
             await PostAsync(proposal, $"### A/B result for learn proposal `{proposal.Id.ToString("N")[..8]}` (GitHub #192)\n\n**Decision: gate.** {string.Join(" ", reasons)}\n", ct);
         }
 
-        proposal.GateId = await ReviewLearnMerges.OpenGateAsync(db, proposal, reasons, now, ct);
+        proposal.GateId = await ReviewLearnMerges.OpenGateAsync(store, proposal, reasons, now, ct);
         if (proposal.GateId is null)
             proposal.Problem = "The proposal has no run to hold its gate.";
     }
@@ -435,7 +427,7 @@ public static class ReviewLearnMerges
     /// needed) and every proposal's evidence, A/B table and patch; the decision is also kept in each proposal's provenance (<c>merge</c>).
     /// <paramref name="decidedBy"/>: the person whose approval merges it; null for the A/B gate's auto-merge.
     /// </remarks>
-    public static async Task<string?> TryMergeAsync(AppDbContext db, CodeHostRouter router, ReviewSettings settings, ReviewLearnProposal proposal,
+    public static async Task<string?> TryMergeAsync(IReviewLearnMergeStore store, CodeHostRouter router, ReviewSettings settings, ReviewLearnProposal proposal,
         DateTime now, string? decidedBy, CancellationToken ct)
     {
         var eval = settings.Learn?.Eval ?? new ReviewLearnEvalSettings();
@@ -444,8 +436,7 @@ public static class ReviewLearnMerges
             return "The proposal has no pull request.";
         if (decidedBy is null && AutoMergeRefusal(switches, proposal) is { } refusal)
             return refusal;
-        var others = await db.ReviewLearnProposals.Where(p => p.Id != proposal.Id && p.Host == proposal.Host && p.LayerRepo == proposal.LayerRepo
-            && p.PullRequestNumber == number).ToListAsync(ct);
+        var others = await store.TrackedPullRequestPeersAsync(proposal, number, ct);
         var all = others.Append(proposal).OrderBy(p => p.CreatedAt).ToList();
         if (all.Any(p => p.Status is not (ReviewLearnStatuses.Passed or ReviewLearnStatuses.Approved)))
             return "The pull request waits for its other proposals.";
@@ -513,11 +504,11 @@ public static class ReviewLearnMerges
     }
 
     /// <summary>A <c>LearnProposal</c> gate on the proposal's run (its newest iteration) with <paramref name="reasons"/>; null without a run.</summary>
-    public static async Task<Guid?> OpenGateAsync(AppDbContext db, ReviewLearnProposal proposal, IReadOnlyList<string> reasons, DateTime now, CancellationToken ct)
+    public static async Task<Guid?> OpenGateAsync(IReviewLearnMergeStore store, ReviewLearnProposal proposal, IReadOnlyList<string> reasons, DateTime now, CancellationToken ct)
     {
         if (proposal.RunId is not { } runId)
             return null;
-        var iteration = await db.ReviewIterations.AsNoTracking().Where(i => i.RunId == runId).Select(i => (int?)i.Iteration).MaxAsync(ct) ?? 1;
+        var iteration = await store.NewestIterationAsync(runId, ct) ?? 1;
         var gate = new ReviewGate
         {
             Id = Guid.NewGuid(), RunId = runId, Kind = ReviewGateKind.LearnProposal, Iteration = iteration, Status = ReviewQueueItemStatus.Unassigned,
@@ -525,7 +516,7 @@ public static class ReviewLearnMerges
             Reasons = [$"Learn proposal {proposal.Id.ToString("N")[..8]}: {proposal.Kind} on {proposal.Target ?? proposal.CheckId}"
                 + (proposal.PullRequestUrl is { } url ? $" ({url})" : ""), .. reasons.Select(r => r.Length <= 1000 ? r : r[..1000])],
         };
-        db.ReviewGates.Add(gate);
+        store.AddGate(gate);
         return gate.Id;
     }
 
@@ -534,10 +525,10 @@ public static class ReviewLearnMerges
     /// were approved); close rejects the proposal. A guard-refused proposal (#191) stays refused on approve: its change is made by hand.
     /// GitHub #204: a proposal evaluated in place has no pull request yet: approval opens it (with <c>Review:Learn:OpenPullRequests</c>), then merges it.
     /// </summary>
-    public static async Task DecideAsync(AppDbContext db, CodeHostRouter router, ReviewSettings settings, ReviewGate gate, ReviewGateDecision decision,
+    public static async Task DecideAsync(IReviewLearnMergeStore store, CodeHostRouter router, ReviewSettings settings, ReviewGate gate, ReviewGateDecision decision,
         string decidedBy, DateTime now, CancellationToken ct)
     {
-        if (await db.ReviewLearnProposals.FirstOrDefaultAsync(p => p.GateId == gate.Id, ct) is not { } proposal)
+        if (await store.TrackedProposalOfGateAsync(gate, ct) is not { } proposal)
             return;
         proposal.UpdatedAt = now;
         if (decision == ReviewGateDecision.Close)
@@ -568,6 +559,6 @@ public static class ReviewLearnMerges
                 return;
         }
 
-        await TryMergeAsync(db, router, settings, proposal, now, decidedBy, ct);
+        await TryMergeAsync(store, router, settings, proposal, now, decidedBy, ct);
     }
 }
