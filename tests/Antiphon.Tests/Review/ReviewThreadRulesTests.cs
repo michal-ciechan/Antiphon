@@ -200,6 +200,58 @@ public class ReviewThreadRulesTests
         ReviewFindingSync.Resolves(new ReviewFindingEvent { Action = ReviewFindingAction.WillFix, ActorLogin = "dana" }, trustAuthor: true).ShouldBeFalse();
     }
 
+    private const string Host15 = """{"path":"src/Lease.cs","line":15,"rule":"same file, closing bracket"}""";
+
+    /// <summary>GitHub #93: a change under a proxy thread's host line says nothing about the finding it hosts.</summary>
+    [Test]
+    public void An_outdated_proxy_host_line_does_not_confirm_a_persons_fixed()
+    {
+        var run = Run();
+        var claimed = Claimed(Finding(run, "F1", ReviewSeverity.Minor, commentId: "c1"));
+        claimed.HostAnchorJson = Host15;
+        var events = new List<ReviewFindingEvent>();
+        var threads = new[] { new CodeHostReviewThread("T1", IsResolved: false, IsOutdated: true, "src/Lease.cs", 15, [Comment("c1", "antiphon")]) };
+
+        var result = ReviewThreadSync.Apply(run, [claimed], threads, Now, _ => { }, events.Add);
+
+        events.ShouldNotContain(e => e.Action == ReviewFindingAction.Fixed, "the outdated line is the proxy host, not the finding's line");
+        result.Resolved.ShouldBe(0);
+        claimed.Status.ShouldBe(ReviewFindingStatus.Fixed, "still the person's unconfirmed claim");
+    }
+
+    /// <summary>GitHub #93: with a host stored, a thread the code host reports without a line cannot show the host line changed.</summary>
+    [Test]
+    public void A_missing_thread_line_on_a_stored_host_does_not_confirm()
+    {
+        var run = Run();
+        var claimed = Claimed(Finding(run, "F1", ReviewSeverity.Minor, commentId: "c1"));
+        claimed.HostAnchorJson = Host15;
+        var events = new List<ReviewFindingEvent>();
+        var threads = new[] { new CodeHostReviewThread("T1", IsResolved: false, IsOutdated: true, "src/Lease.cs", null, [Comment("c1", "antiphon")]) };
+
+        ReviewThreadSync.Apply(run, [claimed], threads, Now, _ => { }, events.Add);
+
+        events.ShouldNotContain(e => e.Action == ReviewFindingAction.Fixed);
+    }
+
+    /// <summary>Width check: an outdated thread on a line other than the stored host still confirms, as without a host.</summary>
+    [Test]
+    public void An_outdated_line_that_is_not_the_stored_host_still_confirms()
+    {
+        var run = Run();
+        var claimed = Claimed(Finding(run, "F1", ReviewSeverity.Minor, commentId: "c1"));
+        claimed.HostAnchorJson = Host15;
+        var events = new List<ReviewFindingEvent>();
+        var threads = new[] { new CodeHostReviewThread("T1", IsResolved: false, IsOutdated: true, "src/Lease.cs", 16, [Comment("c1", "antiphon")]) };
+
+        ReviewThreadSync.Apply(run, [claimed], threads, Now, _ => { }, events.Add);
+
+        var confirmed = events.ShouldHaveSingleItem();
+        (confirmed.FindingId, confirmed.Action, confirmed.ActorLogin)
+            .ShouldBe((claimed.Id, ReviewFindingAction.Fixed, Antiphon.Server.Application.Review.Execution.ReviewWalk.BotLogin));
+        confirmed.Text!.ShouldContain("The thread is outdated");
+    }
+
     /// <summary>GitHub #146: a person marks <paramref name="finding"/> Fixed in Antiphon.</summary>
     private static ReviewFinding Claimed(ReviewFinding finding)
     {

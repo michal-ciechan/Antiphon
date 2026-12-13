@@ -188,4 +188,15 @@ public sealed class AppDbContextModelTests
         column.GetMaxLength().ShouldBe(16);
         column.GetColumnType().ShouldBe("character varying(16)");
     }
+
+    /// <summary>CARD-2184 (GitHub #93): the proxy host stored on a finding is an optional jsonb column.</summary>
+    [Test]
+    public void Review_finding_host_anchor_is_nullable_jsonb()
+    {
+        using var db = NewContext();
+        var property = db.Model.FindEntityType(typeof(ReviewFinding))!.FindProperty(nameof(ReviewFinding.HostAnchorJson)).ShouldNotBeNull();
+        property.IsNullable.ShouldBeTrue();
+        property.GetColumnName().ShouldBe("HostAnchorJson");
+        property.GetColumnType().ShouldBe("jsonb");
+    }
 }
