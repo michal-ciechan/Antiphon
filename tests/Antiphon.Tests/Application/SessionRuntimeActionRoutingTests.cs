@@ -373,15 +373,17 @@ public partial class SessionRuntimeActionRoutingTests
             PromptSubmissionMatch.IsConfirmedBy(source.Body, source.Body[..250]).ShouldBeTrue("the clipped receipt must retain identity");
             PromptSubmissionMatch.IsCompleteIn(source.Body, source.Body[..250]).ShouldBeFalse();
         }
+        // The review envelope has more than two newlines, so Claude types the pointer.
+        // A clip of that short line is not a reachable Truncated receipt.
+        var typed = TypedBodySpill.ClaudeChannelReference(source.Id);
         SessionRunnerTranscriptEvent Entry(string kind, string? text, Guid? session = null, bool error = false) =>
             new(session ?? h.SessionId, Interlocked.Increment(ref sequence), kind, Guid.NewGuid().ToString(), null,
                 h.Clock.GetUtcNow(), kind == TranscriptKinds.UserPrompt ? "user" : "assistant", text,
                 null, null, null, null, kind == TranscriptKinds.TurnEnd ? "end_turn" : null, IsApiError: error);
         h.Adapter.OnSubmitted = body =>
         {
-            body.ShouldBe(source.Body);
-            runner.Produce(Entry(TranscriptKinds.UserPrompt,
-                variant == "incomplete-body" ? body[..250] : body));
+            body.ShouldBe(typed);
+            runner.Produce(Entry(TranscriptKinds.UserPrompt, body));
             return Task.CompletedTask;
         };
         using var pump = new SessionRunnerEventPump(h.Provider.GetRequiredService<IServiceScopeFactory>(),
@@ -394,10 +396,13 @@ public partial class SessionRuntimeActionRoutingTests
             await using (var db = h.CreateObserverContext())
             {
                 var delivered = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == source.Id);
-                delivered.DeliveryVerdict.ShouldBe(variant == "incomplete-body" ? DeliveryVerdict.Truncated : DeliveryVerdict.Delivered);
+                delivered.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+                delivered.Body.ShouldBe(typed);
                 var receipt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == h.SessionId && t.Sequence == 3);
                 receipt.Kind.ShouldBe(TranscriptKinds.UserPrompt);
-                receipt.Text.ShouldBe(variant == "incomplete-body" ? source.Body[..250] : source.Body);
+                receipt.Text.ShouldBe(typed);
+                var cwd = await db.AgentSessions.Where(s => s.Id == h.SessionId).Select(s => s.Cwd).SingleAsync();
+                File.ReadAllText(TypedBodySpill.InboxAbsolutePath(cwd!, source.Id.ToString("D"))).ShouldBe(source.Body);
             }
             var destination = h.SessionId;
             await using (var db = h.CreateObserverContext())
@@ -459,13 +464,13 @@ public partial class SessionRuntimeActionRoutingTests
             }
             await restarted.OnTranscriptActionAsync(destination, boundary, default);
             await restarted.OnTranscriptActionAsync(destination, boundary, default);
-            if (variant is "wrong-session" or "wrong-origin" or "incomplete-body" or "ttl" or "api-error")
+            if (variant is "wrong-session" or "wrong-origin" or "ttl" or "api-error")
             {
                 await AssertUnconsumedAsync();
                 if (variant != "api-error") return;
                 // Model the provider resuming the same already delivered request after
                 // an API failure. The original durable correlation must still be owed.
-                runner.Produce(Entry(TranscriptKinds.UserPrompt, source.Body));
+                runner.Produce(Entry(TranscriptKinds.UserPrompt, typed));
                 runner.Produce(Entry(TranscriptKinds.AssistantText, answer));
                 end = Entry(TranscriptKinds.TurnEnd, null);
                 runner.Produce(end);

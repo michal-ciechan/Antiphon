@@ -443,12 +443,18 @@ public class ReviewLoopTests
         thread.ShouldNotBeNull();
         thread!.Status.ShouldBe("AwaitingAgent");
 
-        // Idle session → the queue delivered the prompt straight into the (fake) adapter.
+        // Idle session → the queue types the Claude channel pointer. The envelope stays in the inbox file.
         var prompt = h.Adapter.SubmittedBodies.ShouldHaveSingleItem();
-        prompt.ShouldContain($"[Review #{thread.Id:N}"[..17]);
-        prompt.ShouldContain("notes/report.md:12");
-        prompt.ShouldContain("> the questionable line");
-        prompt.ShouldContain("Is this number right?");
+        await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
+        {
+            var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.ReviewThreadId == thread.Id);
+            prompt.ShouldBe(TypedBodySpill.ClaudeChannelReference(row.Id));
+            var held = File.ReadAllText(TypedBodySpill.InboxAbsolutePath(h.Workspace, row.Id.ToString("D")));
+            held.ShouldContain($"[Review #{thread.Id:N}"[..17]);
+            held.ShouldContain("notes/report.md:12");
+            held.ShouldContain("> the questionable line");
+            held.ShouldContain("Is this number right?");
+        }
 
         // The agent's turn completes; its reply must land on THIS thread.
         await h.InsertTurnAsync(prompt, "Checked — the number is correct, source linked in the doc.");
@@ -471,6 +477,13 @@ public class ReviewLoopTests
         // First dispatch is delivered immediately (idle); the second queues behind the now-working
         // session — deliver its turn first, then flush.
         var promptA = h.Adapter.SubmittedBodies.ShouldHaveSingleItem();
+        await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
+        {
+            var rowA = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.ReviewThreadId == a!.Id);
+            promptA.ShouldBe(TypedBodySpill.ClaudeChannelReference(rowA.Id));
+            File.ReadAllText(TypedBodySpill.InboxAbsolutePath(h.Workspace, rowA.Id.ToString("D")))
+                .ShouldContain("Question A");
+        }
 
         await h.InsertTurnAsync(promptA, "Answer A");
         await h.Replies.OnTurnEndAsync(h.SessionId, CancellationToken.None);
@@ -478,7 +491,13 @@ public class ReviewLoopTests
         var b = await h.CreateThreadAsync(new CreateReviewThreadRequest(
             "b.md", 2, null, "Question B", Dispatch: true), CancellationToken.None);
         var promptB = h.Adapter.SubmittedBodies.Skip(1).Single();
-        promptB.ShouldContain("Question B");
+        await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
+        {
+            var rowB = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.ReviewThreadId == b!.Id);
+            promptB.ShouldBe(TypedBodySpill.ClaudeChannelReference(rowB.Id));
+            File.ReadAllText(TypedBodySpill.InboxAbsolutePath(h.Workspace, rowB.Id.ToString("D")))
+                .ShouldContain("Question B");
+        }
 
         await h.InsertTurnAsync(promptB, "Answer B");
         await h.Replies.OnTurnEndAsync(h.SessionId, CancellationToken.None);

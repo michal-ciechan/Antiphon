@@ -58,16 +58,17 @@ public class SessionRuntimeActionDeferralTests
         h.Runtime.SetTestPending(h.SessionId, null);
         if (variant == "status-delivery") await actions.RequestAsync(h.SessionId, "status", default);
         else await h.Runtime.ObserveTranscriptAsync(Entry(h, 3, TranscriptKinds.TurnEnd), default);
-        var receipt = Entry(h, 4, TranscriptKinds.UserPrompt, source.Body);
+        var typed = TypedBodySpill.ClaudeChannelReference(source.Id);
+        var receipt = Entry(h, 4, TranscriptKinds.UserPrompt, typed);
         h.Adapter.OnSubmitted = body =>
         {
-            body.ShouldBe(source.Body);
+            body.ShouldBe(typed);
             return h.Runtime.ObserveTranscriptAsync(receipt, default);
         };
         await actions.DrainPageAsync(h.SessionId, default);
         h.Now.ShouldBeLessThan(original.DueAt, "the newer wake must make progress before the capped retry");
         if (finishedOnly) Finished(h).ShouldBe(1, "the later boundary must finish before the handoff retry is due");
-        else h.Adapter.SubmittedBodies.ShouldBe([source.Body], "the original typed handoff must execute before its retry is due");
+        else h.Adapter.SubmittedBodies.ShouldBe([typed], "the spilled handoff pointer must execute before its retry is due");
         await using (var db = h.CreateObserverContext())
         {
             (await db.SessionRuntimeActions.AnyAsync(a => a.Id == original.Id)).ShouldBeFalse("acknowledge the original handoff");
@@ -79,7 +80,10 @@ public class SessionRuntimeActionDeferralTests
                 row.Status.ShouldBe(QueuedMessageStatus.Sent);
                 row.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
                 row.DeliveryAttempts.ShouldBe(1);
-                (await db.TranscriptEntries.SingleAsync(t => t.Uuid == receipt.Uuid)).Text.ShouldBe(source.Body);
+                row.Body.ShouldBe(typed);
+                (await db.TranscriptEntries.SingleAsync(t => t.Uuid == receipt.Uuid)).Text.ShouldBe(typed);
+                var cwd = await db.AgentSessions.Where(s => s.Id == h.SessionId).Select(s => s.Cwd).SingleAsync();
+                File.ReadAllText(TypedBodySpill.InboxAbsolutePath(cwd!, source.Id.ToString("D"))).ShouldBe(source.Body);
             }
         }
         if (variant == "status-delivery") Finished(h).ShouldBe(0, "typed handoffs and status requests are not turn boundaries");
