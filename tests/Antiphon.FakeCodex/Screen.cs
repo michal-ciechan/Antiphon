@@ -3,7 +3,8 @@ using System.Text;
 namespace Antiphon.FakeCodex;
 
 /// <summary>
-/// Full-frame repaints in the measured Codex layouts (fixtures v0156-trust-prompt and v0160-idle/running/done in
+/// Full-frame repaints in the measured Codex layouts (fixtures v0156-trust-prompt, v0160-idle/running/done and the
+/// v0177-* ruled composer in
 /// Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup): what CodexStartupScreen, CodexTrustPromptDetector,
 /// CodexWorkingIndicator and CodexPointerComposerEvidence read. Every repaint clears and redraws the whole screen.
 /// </summary>
@@ -80,11 +81,17 @@ internal static class Screen
             lines.Add(working);
             lines.Add("");
         }
+        // codex-cli 0.177 (fixtures v0177-*): the composer sits between two full-width rules, the lower one directly
+        // over the model footer.
+        lines.Add(Rule());
         lines.AddRange(ComposerRows(composer));
-        lines.Add("");
+        lines.Add(Rule());
         lines.Add($"  {DisplayModel(model)} {effort} · {cwd}");
         return lines;
     }
+
+    /// <summary>A full-width row of U+2500, the 0.177 composer rule (CodexStartupScreen.IsComposerRuleRow).</summary>
+    private static string Rule() => new('─', Width);
 
     /// <summary>The composer: the idle hint, a held burst as a chip, or the text wrapped (last ten rows).</summary>
     private static IEnumerable<string> ComposerRows(Composer composer)
