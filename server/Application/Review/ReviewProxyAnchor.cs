@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Antiphon.Server.Application.Review;
@@ -124,20 +126,56 @@ public static partial class ReviewProxyAnchor
         return $"ℹ️ This thread is about `{where}`{link}, outside this PR's diff. It is attached to this line only so the item has its own conversation; this line is not the subject.\n\n";
     }
 
-    /// <summary>The stored form of <paramref name="host"/>: camelCase JSON, null noted fields omitted.</summary>
-    public static string? Write(ReviewHostAnchor host) => null;
+    private static readonly JsonSerializerOptions HostJson = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
-    /// <summary>The stored host, or null for no host or JSON that does not read as one.</summary>
-    public static ReviewHostAnchor? Read(string? json) => null;
+    /// <summary>The stored form of <paramref name="host"/>: camelCase JSON, null noted fields omitted. Always a new string.</summary>
+    public static string Write(ReviewHostAnchor host) => JsonSerializer.Serialize(host, HostJson);
 
-    /// <summary>The line the finding's anchor is on in <paramref name="diff"/>'s right side, or null when the diff does not show it.</summary>
-    public static int? RealLine(string? diff, string path, string anchor) => null;
+    /// <summary>The stored host, or null for no host or JSON that does not read as one (never throws).</summary>
+    public static ReviewHostAnchor? Read(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<ReviewHostAnchor>(json, HostJson) is { Path.Length: > 0, Line: > 0 } host ? host : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
-    /// <summary>The one reply on a proxy thread saying the real line is now in the diff, or null when there is nothing to say.</summary>
-    public static string? Note(ReviewHostAnchor host, int? realLine, string path, string? blobRoot, string headSha) => null;
+    /// <summary>
+    /// The line the finding's anchor is on in <paramref name="diff"/>'s right side (an added or context line), or null when the
+    /// diff does not show it. No file text: a line that is only in the file is not in the diff.
+    /// </summary>
+    public static int? RealLine(string? diff, string path, string anchor) => ReviewDiffAnchors.Locate(diff, path, anchor)?.Line;
 
-    /// <summary>True when an outdated thread is the stored proxy host line, so its change says nothing about the finding.</summary>
-    public static bool OutdatedLineIsProxyHost(string? hostAnchorJson, string? threadPath, int? threadLine) => false;
+    /// <summary>
+    /// The one reply on a proxy thread saying the real line is now in the diff, with a permalink at <paramref name="headSha"/> when
+    /// the blob root is known; null when the real line is not in the diff or the host was already noted.
+    /// </summary>
+    public static string? Note(ReviewHostAnchor host, int? realLine, string path, string? blobRoot, string headSha)
+    {
+        if (realLine is not { } line || host.NotedHeadSha is not null)
+            return null;
+        var link = blobRoot is null ? "" : $" ([view]({blobRoot}/blob/{headSha}/{path}#L{line}))";
+        return $"ℹ️ The line this thread is about, `{path}:{line}`, is now in this PR's diff{link}. The conversation stays on this thread. This host line is still not the subject.";
+    }
+
+    /// <summary>
+    /// True when an outdated thread is the stored proxy host line, so its change says nothing about the finding: a stored host and
+    /// the thread on the same path and line, or a thread the code host reports without a path or line. No stored host: false.
+    /// </summary>
+    public static bool OutdatedLineIsProxyHost(string? hostAnchorJson, string? threadPath, int? threadLine)
+    {
+        if (Read(hostAnchorJson) is not { } host)
+            return false;
+        if (threadPath is null || threadLine is null)
+            return true;
+        return string.Equals(threadPath, host.Path, StringComparison.Ordinal) && threadLine == host.Line;
+    }
 
     /// <summary><c>https://github.com/owner/repo</c> from a pull request URL, or null.</summary>
     public static string? BlobRoot(string? pullRequestUrl)
