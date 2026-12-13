@@ -6,6 +6,12 @@ namespace Antiphon.Server.Application.Review;
 public sealed record ReviewProxyHost(string Path, int Line, string Rule);
 
 /// <summary>
+/// The proxy host stored on a finding (<c>ReviewFinding.HostAnchorJson</c>, GitHub #93): the line its thread sits on, the rule that
+/// chose it, and, once the real line has entered the diff, the head and line the one note named.
+/// </summary>
+public sealed record ReviewHostAnchor(string Path, int Line, string Rule, string? NotedHeadSha = null, int? NotedLine = null);
+
+/// <summary>
 /// GitHub #93: GitHub takes inline comments only on lines in the PR diff, so a finding anchored elsewhere (an unchanged
 /// line, or a file the PR does not touch) got no thread. A proxy host is the most innocent right-side diff line: in the
 /// finding's file when it is in the diff, else (with <c>any-file</c>) a file in the same folder, else any changed file.
@@ -117,6 +123,21 @@ public static partial class ReviewProxyAnchor
         var link = blobRoot is null ? "" : $" ([view]({blobRoot}/blob/{headSha}/{path}{(line is { } n ? $"#L{n}" : "")}))";
         return $"ℹ️ This thread is about `{where}`{link}, outside this PR's diff. It is attached to this line only so the item has its own conversation; this line is not the subject.\n\n";
     }
+
+    /// <summary>The stored form of <paramref name="host"/>: camelCase JSON, null noted fields omitted.</summary>
+    public static string? Write(ReviewHostAnchor host) => null;
+
+    /// <summary>The stored host, or null for no host or JSON that does not read as one.</summary>
+    public static ReviewHostAnchor? Read(string? json) => null;
+
+    /// <summary>The line the finding's anchor is on in <paramref name="diff"/>'s right side, or null when the diff does not show it.</summary>
+    public static int? RealLine(string? diff, string path, string anchor) => null;
+
+    /// <summary>The one reply on a proxy thread saying the real line is now in the diff, or null when there is nothing to say.</summary>
+    public static string? Note(ReviewHostAnchor host, int? realLine, string path, string? blobRoot, string headSha) => null;
+
+    /// <summary>True when an outdated thread is the stored proxy host line, so its change says nothing about the finding.</summary>
+    public static bool OutdatedLineIsProxyHost(string? hostAnchorJson, string? threadPath, int? threadLine) => false;
 
     /// <summary><c>https://github.com/owner/repo</c> from a pull request URL, or null.</summary>
     public static string? BlobRoot(string? pullRequestUrl)

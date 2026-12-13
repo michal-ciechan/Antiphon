@@ -161,6 +161,88 @@ public partial class ReviewEndToEndApiTests
         });
     }
 
+    private const string LeaseFileWithGate =
+        "namespace Leasing;\n\npublic sealed class Lease\n{\n    private readonly object _gate = new();\n    public Lease(IDbContext db)\n    {\n    }\n}\n";
+
+    private const string GateStepDiff = """
+        diff --git a/src/Lease.cs b/src/Lease.cs
+        --- a/src/Lease.cs
+        +++ b/src/Lease.cs
+        @@ -3,4 +3,5 @@ namespace Leasing;
+         public sealed class Lease
+         {
+        +    private readonly object _gate = new();
+             public Lease(IDbContext db)
+             {
+        """;
+
+    /// <summary>The whole-PR diff after the gate push: the constructor (line 6) is a context line of the new first hunk.</summary>
+    private const string GateWholeDiff = """
+        diff --git a/src/Lease.cs b/src/Lease.cs
+        --- a/src/Lease.cs
+        +++ b/src/Lease.cs
+        @@ -3,4 +3,5 @@ namespace Leasing;
+         public sealed class Lease
+         {
+        +    private readonly object _gate = new();
+             public Lease(IDbContext db)
+             {
+        @@ -10,4 +11,6 @@ public sealed class Lease
+             public async Task SaveAsync(CancellationToken ct)
+             {
+        -        await _db.SaveChangesAsync(ct);
+        +        try { await _db.SaveChangesAsync(ct); }
+        +        finally { _lock.Release(); }
+        +        _released = true;
+             }
+        diff --git a/tests/LeaseTests.cs b/tests/LeaseTests.cs
+        new file mode 100644
+        --- /dev/null
+        +++ b/tests/LeaseTests.cs
+        @@ -0,0 +1,2 @@
+        +// covers the release
+        +public class LeaseTests { }
+        """;
+
+    /// <summary>
+    /// CARD-2184 (GitHub #93): a later push whose whole-PR diff shows the proxied finding's real line gets one reply on the round-1
+    /// proxy thread naming that line; the finding keeps that thread and gets no second inline comment.
+    /// </summary>
+    [Test]
+    public async Task A_later_diff_containing_the_real_anchor_replies_on_the_proxy_thread()
+    {
+        const int number = 2353;
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.FileContents[(HeadSha, "src/Lease.cs")] = LeaseFile;
+        factory.Host.FileContents[(FixedHeadSha, "src/Lease.cs")] = LeaseFileWithGate;
+        factory.Decisions.Categorise(externalContract: 0.1).Yes("still_present_f1", 0.9);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
+        factory.Reviewer.Script(number, 1, "correctness",
+            new ScriptedFinding("SEED-0001", "major", 0.9, "src/Lease.cs", "public Lease(IDbContext db)", "The constructor never takes the lock", "Take it."));
+        await WithProxyAnchorAsync("same-file", async client =>
+        {
+            var id = await StartAsync(client, "acme/widgets", number);
+            await WaitForAsync(client, id, "AwaitingFixes");
+            pr.Read(p => p.Reviews.ShouldHaveSingleItem().Comments.ShouldHaveSingleItem()).Line.ShouldBe(15, "round 1 proxies F1 onto the closing bracket");
+
+            pr.Read(p => p.Heads[FixedHeadSha] = (Files, GateWholeDiff));
+            pr.Push(FixedHeadSha, [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 0)], GateStepDiff);
+            (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            var run = await WaitForNodeAsync(client, id, 2, "publish");
+
+            var note = pr.Read(p => p.Replies.Where(r => r.Body.Contains("is now in this PR's diff")).ToList())
+                .ShouldHaveSingleItem("one note on the proxy thread");
+            note.CommentId.ShouldBe("c1", "the note is a reply on the round-1 proxy thread");
+            note.Body.ShouldContain("src/Lease.cs");
+            note.Body.ShouldContain("`src/Lease.cs:6`");
+            pr.Read(p => p.Reviews.SelectMany(r => r.Comments).Count(c => c.Path == "src/Lease.cs" && c.Line == 6))
+                .ShouldBe(0, "F1 gets no second inline comment on its real line");
+            var findings = await FindingsAsync(client, id);
+            findings["F1"].GetProperty("externalThreadUrl").GetString()!.ShouldEndWith("#discussion_r1", Case.Sensitive);
+            Node(run, 2, "publish").GetProperty("summary").GetString()!.ShouldContain("Noted the real line is now in the diff: F1");
+        });
+    }
+
     private async Task WithProxyAnchorAsync(string mode, Func<HttpClient, Task> body)
     {
         var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
