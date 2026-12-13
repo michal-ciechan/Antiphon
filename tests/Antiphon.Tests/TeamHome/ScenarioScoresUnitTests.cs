@@ -13,6 +13,7 @@ namespace Antiphon.Tests.TeamHome;
 /// three-line answer, the rule's scores from the outline and the problems, the score drop between a PR's base and head, the screens.yaml
 /// <c>book</c> key, the book's note, and the screenshot as an image part in the OpenAI and Anthropic request bodies.
 /// </summary>
+[Category("Unit")]
 public sealed class ScenarioScoresUnitTests
 {
     private static readonly ScenarioStepDto Step = new("J1", "What needs me now?", 2, "Answer the top question", "Alice (author)",

@@ -18,6 +18,7 @@ namespace Antiphon.Tests.TeamHome;
 /// example is also checked through <c>POST /api/config/check</c> with a key that holds only <c>reviews.read</c>, as an agent checks a file
 /// it has not pushed.
 /// </summary>
+[Category("Unit")]
 public sealed class ConfigGuideExamplesTests
 {
     [Test]

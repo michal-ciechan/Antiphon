@@ -11,6 +11,7 @@ namespace Antiphon.Tests.Scripts;
 /// the operator token header and ANTIPHON_API, the off switch, a missing token or SHA, and a failed post never throwing. In process
 /// with a fake HTTP and file system: nothing is sent anywhere.
 /// </summary>
+[Category("Unit")]
 public sealed class AfterMergeReportTests
 {
     private const string TokenPath = @"C:\op\operator-token";

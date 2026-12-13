@@ -63,6 +63,7 @@ internal static class FlowFixtures
     }
 }
 
+[Category("Unit")]
 public sealed class FlowUnitTests
 {
     private static FlowFacts Facts(string title, IReadOnlyList<string> paths, params string[] labels) =>
