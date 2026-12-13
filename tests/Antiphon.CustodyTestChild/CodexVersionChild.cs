@@ -22,6 +22,8 @@ internal static class CodexVersionChild
         "nonzero-notice", "nonzero-stdout", "nonzero-stderr", "nonzero-both", "stderr-banner", "malformed-stdout", "empty",
         // The fixture's literal older records (it ran them as pwsh -Command): no receipt root is read or written.
         "version-old", "version-floor",
+        // CARD-2437: the fleet's 0.170.0 (below the gpt-6.3-astra floor) and the 0.177.3 floor itself.
+        "version-0170", "version-0177",
     };
 
     internal static int Run(string[] args)
@@ -41,9 +43,15 @@ internal static class CodexVersionChild
 
     private static int Execute(string mode, string receiptRoot)
     {
-        if (mode is "version-old" or "version-floor")
+        if (mode is "version-old" or "version-floor" or "version-0170" or "version-0177")
         {
-            Console.Out.WriteLine(mode == "version-old" ? "codex-cli 0.156.1" : "codex-cli 0.159.1");
+            Console.Out.WriteLine(mode switch
+            {
+                "version-old" => "codex-cli 0.156.1",
+                "version-0170" => "codex-cli 0.170.0",
+                "version-0177" => "codex-cli 0.177.3",
+                _ => "codex-cli 0.159.1",
+            });
             return 0;
         }
         if (!Directory.Exists(receiptRoot)) throw new InvalidOperationException("missing owned receipt root");
