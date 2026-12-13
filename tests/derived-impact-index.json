@@ -42425,6 +42425,7 @@
       "classes": [
         "FlowSchemaTests",
         "GuidesApiTests",
+        "ReviewEndToEndApiTests",
         "TeamHomeApiTests",
         "TeamHomeSchemaTests",
         "TeamHomeUnitTests"
