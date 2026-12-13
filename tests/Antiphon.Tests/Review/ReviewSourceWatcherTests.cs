@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -13,6 +14,77 @@ namespace Antiphon.Tests.Review;
 [Category("Unit")]
 public class ReviewSourceWatcherTests
 {
+    [Test]
+    public async Task C2338_Pending_evidence_cannot_merge()
+    {
+        var fixture = new ReviewLayerReMergeTests.EvidenceFixture();
+        await fixture.StartAsync();
+        await fixture.AdvanceAsync();
+        fixture.Pr.State.ShouldBe(CodeHostPullRequestState.Open);
+        fixture.Pr.Merges.ShouldBeEmpty();
+        fixture.Pins.ShouldBeEmpty();
+        (await fixture.RecoverAsync()).Evidence.ShouldNotBeNull().State.ShouldBe(ReviewLayerMergeEvidenceDto.Running);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2338_Source_or_pin_change_invalidates_recovered_approval(bool changePin)
+    {
+        var fixture = new ReviewLayerReMergeTests.EvidenceFixture();
+        await fixture.StartAsync();
+        fixture.Score();
+        if (changePin)
+            await fixture.DecidePinAsync(ReviewSourcePins.Accepted);
+        else
+            fixture.Settings.Layers.Teams["acme/payments"].Ref = "changed";
+
+        var draft = await fixture.RecoverAsync();
+        draft.Gate.ShouldBe(ReviewLayerReMerge.HumanGate);
+        fixture.Pr.Merges.ShouldBeEmpty();
+        if (changePin)
+            fixture.Pins.ShouldHaveSingleItem().Actor.ShouldBe("ops");
+        else
+            fixture.Pins.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C2338_Manual_reject_wins_before_auto_merge_claim()
+    {
+        var fixture = new ReviewLayerReMergeTests.EvidenceFixture();
+        await fixture.StartAsync();
+        fixture.Score();
+        await fixture.RejectWithStaleWatcherAsync();
+        fixture.Pins.ShouldHaveSingleItem().Action.ShouldBe(ReviewSourcePins.Rejected);
+        fixture.Pr.State.ShouldBe(CodeHostPullRequestState.Open);
+        fixture.Pr.Merges.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C2338_Evidence_defaults_off_and_drafts_do_not_publish()
+    {
+        var defaults = new ReviewLayerSettings();
+        defaults.MergeEvidence.ShouldBeFalse();
+        var fixture = new ReviewLayerReMergeTests.EvidenceFixture(configure: layers =>
+        {
+            layers.MergeEvidence = defaults.MergeEvidence;
+            layers.MergeDelivery = defaults.MergeDelivery;
+        });
+        await fixture.StartAsync();
+        fixture.Host.OpenedPullRequests.ShouldBeEmpty();
+        fixture.EvalStarts.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task C2338_Default_draft_delivery_stays_local()
+    {
+        var fixture = new ReviewLayerReMergeTests.EvidenceFixture(configure: layers =>
+            layers.MergeDelivery = new ReviewLayerSettings().MergeDelivery);
+        await fixture.StartAsync();
+        fixture.Host.OpenedPullRequests.ShouldBeEmpty();
+        fixture.EvalStarts.ShouldBe(0);
+    }
+
     private const string Pin = "1111111111111111111111111111111111111111";
     private const string Tip = "2222222222222222222222222222222222222222";
 

@@ -74,7 +74,7 @@ public class ReviewLayerCandidateEvalTests
         regressed.Cases.ShouldHaveSingleItem().Regressions.ShouldHaveSingleItem();
         regressed.Markdown.ShouldNotBeNull().ShouldContain("| `lease` | passes | fails | regressed: must find src/Lease.cs");
 
-        // A case the candidate did not score (its run is gone) is a regression too: the evidence does not cover it.
+        // An unscored case on either side makes the comparison incomplete.
         var missing = ReviewEvals.Summarise("cand0004", "golden", [ReviewEvals.Score(golden, null)]);
         ReviewLayerCandidateEvals.Result(pin, missing, "v", "t").Reasons.ShouldHaveSingleItem().ShouldStartWith("The case lease was not scored with the candidate");
     }

@@ -34,8 +34,8 @@ public sealed record ReviewLayerCandidateEvalStarted(string Variant, string Suit
 /// <summary>
 /// GitHub #165 follow-up: a layer candidate against the current pin on one suite: <see cref="Pending"/> case runs not yet scored (no decision
 /// while any is), the decision (<c>no-regression</c>, <c>regressed</c>) and its reasons (a guarded expectation, must-find or must-not-post,
-/// that held at the current pin and fails with the candidate; a case not scored with the candidate), a row per side, a row per case with the
-/// expectations that regressed or improved, and the table as Markdown (what the agent re-merge posts on its pull request).
+/// that held at the current pin and fails with the candidate; a case not scored with the current pin or candidate), a row per side, a row per
+/// case with the expectations that regressed or improved, and the table as Markdown (what the agent re-merge posts on its pull request).
 /// </summary>
 public sealed record ReviewLayerCandidateEvalResult(
     string Suite,
@@ -99,12 +99,17 @@ public static class ReviewLayerCandidateEvals
     /// <summary>
     /// The decision over the baseline (the current pin) and the candidate eval of one suite: no decision while a case run is pending; else
     /// <see cref="Regressed"/> when a must-find or must-not-post expectation held at the current pin and fails with the candidate, or a case was
-    /// not scored with the candidate, and <see cref="NoRegression"/> otherwise.
+    /// not scored with the current pin or candidate, or either side has no cases. Otherwise <see cref="NoRegression"/>.
     /// </summary>
     public static ReviewLayerCandidateEvalResult Result(ReviewEvalScore baseline, ReviewEvalScore candidate, string candidateLabel, string title)
     {
         var rows = new List<ReviewLearnEvalCaseRow>();
         var reasons = new List<string>();
+        if (baseline.Cases.Count == 0)
+            reasons.Add("The current pin has no cases to score.");
+        if (candidate.Cases.Count == 0)
+            reasons.Add("The candidate has no cases to score.");
+
         foreach (var name in baseline.Cases.Select(c => c.Case).Union(candidate.Cases.Select(c => c.Case)).Distinct(StringComparer.Ordinal))
         {
             var before = baseline.Cases.FirstOrDefault(c => c.Case == name);
@@ -120,6 +125,8 @@ public static class ReviewLayerCandidateEvals
             else
                 reasons.AddRange(regressions.Where(r => ReviewLearnEvals.Guarded.Any(g => r.StartsWith(g, StringComparison.Ordinal)))
                     .Select(r => $"The case {name} regresses: {r} held at the current pin and fails with the candidate."));
+            if (before is not { State: "scored" })
+                reasons.Add($"The case {name} was not scored with the current pin ({before?.State ?? "missing"}).");
         }
 
         var variants = new[] { ReviewLearnEvals.Row("current pin", baseline), ReviewLearnEvals.Row($"candidate ({candidateLabel})", candidate) };
@@ -181,14 +188,28 @@ public sealed class ReviewLayerEvidenceEvals(IServiceScopeFactory scopes) : IRev
     {
         await using var scope = scopes.CreateAsyncScope();
         var started = await Evals(scope.ServiceProvider).StartLayerCandidateAsync(new ReviewLayerCandidateEvalRequest(request.Layer, request.Name,
-            Ref: request.Ref, Sha: request.Sha, Suite: request.Suite, Description: request.Description), ct);
+            Repo: request.Repo, Path: request.Path, Ref: request.Ref, Sha: request.Sha, Suite: request.Suite, Description: request.Description), ct);
         return new ReviewLayerEvidenceStarted(started.Variant, started.Suite, started.BaselineEvalId, started.CandidateEvalId);
     }
 
-    public async Task<ReviewLayerEvidenceResult> ResultAsync(string baselineEvalId, string candidateEvalId, string title, CancellationToken ct)
+    public async Task<ReviewLayerEvidenceResult> ResultAsync(string baselineEvalId, string candidateEvalId, string title,
+        ReviewLayerEvidenceRequest expected, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var result = await Evals(scope.ServiceProvider).LayerCandidateAsync(candidateEvalId, baselineEvalId, title, ct);
+        var services = scope.ServiceProvider;
+        var result = await Evals(services).LayerCandidateAsync(candidateEvalId, baselineEvalId, title, ct);
+        if (result.Pending == 0)
+        {
+            var runs = await services.GetRequiredService<IReviewStore>().ListRunsAsync(ReviewRunScope.Instance,
+                new ReviewRunFilter { Eval = new ReviewRunEvalFilter(EvalId: candidateEvalId) }, ct);
+            var candidateBundles = runs.SelectMany(run => ReviewConfigBundleStamp.Read(run.ConfigBundles)?.Bundles ?? [])
+                .Where(bundle => bundle.Candidate == true && bundle.Kind == expected.Layer).ToList();
+            if (result.Suite != expected.Suite || candidateBundles.Count == 0 || candidateBundles.Any(bundle =>
+                    !string.Equals(bundle.Sha, expected.Sha, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(bundle.Repo, expected.Repo, StringComparison.OrdinalIgnoreCase) || bundle.Path != expected.Path
+                    || (expected.Name is not null && !string.Equals(bundle.Name, expected.Name, StringComparison.OrdinalIgnoreCase))))
+                return new ReviewLayerEvidenceResult(0, null, [], null, null);
+        }
         return new ReviewLayerEvidenceResult(result.Pending, result.Decision, result.Reasons, result.Summary, result.Markdown);
     }
 

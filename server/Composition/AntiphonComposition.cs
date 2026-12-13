@@ -1739,6 +1739,8 @@ internal static class AntiphonComposition
             sp.GetService<AppDbContext>() is { } pinDb
                 ? new ReviewActivationPinStore(new ReviewSourcePinStore(pinDb), sp.GetRequiredService<ReviewActivationEvalContext>()) : null!);
         builder.Services.AddScoped<ReviewSourcePinService>();
+        builder.Services.AddScoped<IReviewLayerEvidenceStore>(sp =>
+            sp.GetService<AppDbContext>() is { } db ? new ReviewLayerEvidenceStore(db) : null!);
         builder.Services.AddScoped<IReviewDemoSeedStore, ReviewDemoSeedStore>();
         builder.Services.AddScoped<ReviewDemoSeeder>();
         builder.Services.AddScoped<DecisionChain>();

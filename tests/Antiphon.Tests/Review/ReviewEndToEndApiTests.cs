@@ -468,6 +468,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         public ScriptedReviewer Reviewer { get; } = new();
         public ScriptedCompletions Completions { get; } = new();
         internal VerifyCommitCut VerifyCut { get; } = new();
+        internal EvidenceEnqueueCut EvidenceCut { get; } = new();
         public ScriptedRepoAccess RepoAccess { get; } = new();
 
         /// <summary>GitHub #183 phase 2: the messaging bus as the server sees it (no Kafka); the tests read what it sent.</summary>
@@ -477,7 +478,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         {
             services.RemoveAll<IAntiphonMessagingProducer>();
             services.AddSingleton<IAntiphonMessagingProducer>(Messaging);
-            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(VerifyCut));
+            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(VerifyCut, EvidenceCut));
             services.RemoveAll<IReviewRepoAccess>();
             services.AddSingleton<IReviewRepoAccess>(RepoAccess);
             services.RemoveAll<ICodeHost>();

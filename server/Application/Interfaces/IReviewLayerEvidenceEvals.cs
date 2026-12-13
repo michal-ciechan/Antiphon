@@ -5,7 +5,8 @@ namespace Antiphon.Server.Application.Interfaces;
 /// <c>facet</c>), its name (a team, a facet), the branch and/or commit of the bundle repo, the suite (the golden set) and the variant's
 /// description.
 /// </summary>
-public sealed record ReviewLayerEvidenceRequest(string Layer, string? Name, string? Ref, string? Sha, string Suite, string Description);
+public sealed record ReviewLayerEvidenceRequest(string Layer, string? Name, string? Ref, string? Sha, string Suite, string Description,
+    string Repo, string Path);
 
 /// <summary>GitHub #165 follow-up: the two evals of a layer candidate comparison: the current pin (baseline) and the candidate variant.</summary>
 public sealed record ReviewLayerEvidenceStarted(string Variant, string Suite, string BaselineEvalId, string CandidateEvalId);
@@ -24,5 +25,6 @@ public interface IReviewLayerEvidenceEvals
 {
     Task<ReviewLayerEvidenceStarted> StartAsync(ReviewLayerEvidenceRequest request, CancellationToken ct);
 
-    Task<ReviewLayerEvidenceResult> ResultAsync(string baselineEvalId, string candidateEvalId, string title, CancellationToken ct);
+    Task<ReviewLayerEvidenceResult> ResultAsync(string baselineEvalId, string candidateEvalId, string title,
+        ReviewLayerEvidenceRequest expected, CancellationToken ct);
 }

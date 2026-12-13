@@ -110,10 +110,7 @@ public static class ReviewRunEndpoints
         sourcesGroup.MapPost("/check", async (ReviewSourceWatcher watcher, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
             RequireInstance(reads, viewer);
-            await watcher.CheckAsync(ct);
-            // GitHub #165 follow-up: re-merge pull requests whose eval evidence is scored get it posted (and a held merge decided).
-            await watcher.AdvanceEvidenceAsync(ct);
-            return Results.Ok(watcher.Status);
+            return Results.Ok(await watcher.CheckAndAdvanceEvidenceAsync(ct));
         }).AllowRepositoryReview();
 
         // CARD-2164: the instance workflow overlay re-merge gate. The same instance check as review sources. No store on the read.
