@@ -53,6 +53,8 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Review/Execution/ReviewSummaryRenderer.cs` | done: 4d7681cb0c (bottom z16) |
 | `server/Application/Review/Execution/ReviewTemplateHistory.cs` | done: 4d7681cb0c (bottom z16) |
 | `server/Application/Review/Execution/ReviewWalk.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Learn/ReviewLearnEvalService.cs` | claimed: bottom z19 |
+| `server/Application/Review/Learn/ReviewLearnService.cs` | claimed: bottom z19 |
 | `server/Application/Review/ReviewDemoSeeder.cs` | done: 1108056cb9 (bottom z16) |
 | `server/Application/Review/ReviewEffectiveConfigService.cs` | done: db7413afa3 (bottom z18) |
 | `server/Application/Review/ReviewEvalService.cs` | done: edfabab4c3 (bottom z17) |
@@ -68,6 +70,7 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Review/ReviewWorkflowExecutor.cs` | done: ce8b0f8b70 (bottom z17) |
 | `server/Application/Review/ReviewWorkflowService.cs` | done: 4d7681cb0c (bottom z16) |
 | `server/Application/Review/ScheduledReviewRuns.cs` | done: a492674fb1 (bottom z15) |
+| `server/Application/Review/Workflows/ReviewWorkflowOverlayReMerge.cs` | claimed: bottom z19 |
 | `server/Application/Services/AgedQueueRowExpiry.cs` | done: dc80ef9fd6 (bottom z14) |
 | `server/Application/Services/AgentBundleAttachments.cs` | done: d0f39db2fd (bottom z15) |
 | `server/Application/Services/AgentChannelService.cs` | done: ae32ffce6c (bottom z14) |
@@ -203,6 +206,7 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/RunnerStateService.cs` | done: 3163a5a6c1 (bottom z04) |
 | `server/Application/Services/RunnerWorktreeRetentionService.cs` | done: 3163a5a6c1 (bottom z04) |
 | `server/Application/Services/ScheduledDelegates.cs` | done: 3163a5a6c1 (bottom z04) |
+| `server/Application/Services/SessionCompactionTracker.cs` | claimed: bottom z19 |
 | `server/Application/Services/SessionContextUsage.cs` | done: 3163a5a6c1 (bottom z04) |
 | `server/Application/Services/SessionDeliveryProfile.cs` | done: c46b8021fb (bottom z03) |
 | `server/Application/Services/SessionHealthService.cs` | done: c46b8021fb (bottom z03) |
