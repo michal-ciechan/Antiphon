@@ -2,7 +2,7 @@ import { Alert, Anchor, Badge, Button, Group, Paper, SimpleGrid, Skeleton, Stack
 import { TbBook, TbExternalLink } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { getApiErrorMessage } from '../../api/client'
-import { useGuides, type GuideRepoDto, type GuideSummaryDto } from '../../api/guides'
+import { useGuides, type GuideOwnRepoDto, type GuideRepoDto, type GuideSummaryDto } from '../../api/guides'
 import { useByoaPageContext } from '../byoa/byoaContext'
 import { CopyGuidePrompt } from './CopyGuidePrompt'
 
@@ -20,6 +20,7 @@ export function GuidesPage() {
     apiRoutes: [{ method: 'GET', path: '/api/guides', description: 'the configuration guides and the repos Antiphon follows' }],
   })
   const repos = (guides.data?.repos ?? []).map((r) => r.repo)
+  const yourRepos = guides.data?.yourRepos ?? []
   return (
     <Stack gap="md" p="md" maw={1200} mx="auto" data-testid="guides-page">
       <Stack gap={4}>
@@ -52,12 +53,14 @@ export function GuidesPage() {
       ) : (
         <>
           {guides.data?.canSeeRepos && <NeedsSetup repos={guides.data.repos} />}
+          {!guides.data?.canSeeRepos && yourRepos.length > 0 && <YourRepos repos={yourRepos} />}
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
             {(guides.data?.guides ?? []).map((guide) => (
               <GuideCard
                 key={guide.id}
                 guide={guide}
                 repos={repos}
+                yourRepos={yourRepos}
                 state={guides.data?.canSeeRepos ? stateFor(guide, guides.data.repos) : null}
               />
             ))}
@@ -88,7 +91,17 @@ function stateFor(guide: GuideSummaryDto, repos: GuideRepoDto[]): string | null 
   return null
 }
 
-function GuideCard({ guide, repos, state }: { guide: GuideSummaryDto; repos: string[]; state: string | null }) {
+function GuideCard({
+  guide,
+  repos,
+  yourRepos,
+  state,
+}: {
+  guide: GuideSummaryDto
+  repos: string[]
+  yourRepos: GuideOwnRepoDto[]
+  state: string | null
+}) {
   return (
     <Paper withBorder radius="md" p="md" data-testid={`guide-card-${guide.id}`}>
       <Stack gap="xs">
@@ -114,9 +127,40 @@ function GuideCard({ guide, repos, state }: { guide: GuideSummaryDto; repos: str
             Markdown
           </Button>
         </Group>
-        <CopyGuidePrompt guide={guide} repos={repos} compact />
+        <CopyGuidePrompt guide={guide} repos={repos} yourRepos={yourRepos} compact />
       </Stack>
     </Paper>
+  )
+}
+
+/**
+ * GitHub #243: for a sign-in that reaches only reviews, the repos it may push to, each marked whether Antiphon follows it, with the
+ * guide to start from: Flows for a followed repo, Add a repo for one Antiphon does not follow yet.
+ */
+function YourRepos({ repos }: { repos: GuideOwnRepoDto[] }) {
+  return (
+    <Alert color="blue" variant="light" title="Your repos" data-testid="your-repos">
+      <Stack gap={4}>
+        {repos.slice(0, 10).map((r) => (
+          <Text key={r.repo} size="sm" data-testid={`your-repo-${r.repo}`}>
+            <Text span ff="monospace" size="sm">
+              {r.repo}
+            </Text>
+            {r.followed ? ': Antiphon follows it. ' : ': Antiphon does not follow it yet. '}
+            <Anchor
+              component={Link}
+              to={`/guides/${r.followed ? 'flows' : 'add-a-repo'}?repo=${encodeURIComponent(r.repo)}`}
+              size="sm"
+            >
+              {r.followed ? 'Configure flows' : 'Add it'}
+            </Anchor>
+          </Text>
+        ))}
+        <Text size="xs" c="dimmed">
+          The repos you can push to, from your GitHub sign-in. A copy prompt for one of them carries what Antiphon knows about it.
+        </Text>
+      </Stack>
+    </Alert>
   )
 }
 

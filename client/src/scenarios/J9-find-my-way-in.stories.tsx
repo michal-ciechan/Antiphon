@@ -29,7 +29,10 @@ const newcomer = PEOPLE.newcomer
 const owner = PEOPLE.author
 const operator = PEOPLE.lead
 
-/** A first-day home: nothing waits on them, no change, no card or task, no flow; a sign-in that reaches only reviews. */
+/**
+ * A first-day home: nothing waits on them, no change, no card or task, no flow; a sign-in that reaches only reviews, which can push
+ * to one repo Antiphon follows and one it does not (GitHub #243).
+ */
 function firstDay(person: ScenarioPerson) {
   const client = teamHomeAs(person)
   const empty: NeedsMeDto = {
@@ -44,7 +47,14 @@ function firstDay(person: ScenarioPerson) {
     lens: 'team', team: null, repo: null, flows: [], changes: 0, waitingOnPerson: 0, repos: [], teams: [], generatedAt: empty.generatedAt,
   })
   client.setQueryData(afterMergeKeys.environments(null), { repo: null, repos: [], environments: [] })
-  return seedGuides(client, { repos: [], canSeeRepos: false })
+  return seedGuides(client, {
+    repos: [],
+    canSeeRepos: false,
+    yourRepos: [
+      { repo: REPOS[0].repo, followed: true },
+      { repo: 'lumen/onboarding', followed: false },
+    ],
+  })
 }
 
 function guideRoutes() {

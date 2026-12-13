@@ -52,7 +52,8 @@ one click (Add a repo in the notice), or two through the header's help icon (Gui
   repos at all.
 - Now: the header wraps, and the repo hints show only to someone who can see the repos.
 - Still 4 / 4: eight cards with three actions each is a lot to scan, and a repo guide's `owner/name` box is not explained until
-  you use it. #243 offers the person's own repos there.
+  you use it. #243 offers the person's own repos there (done: the box groups them, marked followed or not, and the page lists
+  them under "Your repos").
 
 ### 3. Read Add a repo (new teammate)
 
@@ -152,5 +153,6 @@ It listed what it had to guess. The Flows guide now answers:
 ## Filed
 
 - #242: check a config file without pushing it (`POST /api/config/check`), so an agent can do the prompt's check step.
-- #243: offer the person's own GitHub repos in the copy prompt's repo box, with what Antiphon knows about them.
+- #243: offer the person's own GitHub repos in the copy prompt's repo box, with what Antiphon knows about them (done: `yourRepos`
+  on `GET /api/guides`, see design.md "Your own repos").
 - #244: a first-day Set up checklist on the home page that ticks itself.

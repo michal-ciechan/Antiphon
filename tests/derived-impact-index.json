@@ -12088,9 +12088,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 156,
+      "classes": 157,
       "reason": "cap",
-      "owed": 131,
+      "owed": 132,
       "first": [
         "ReviewEvalBudgetTests",
         "ReviewFinalPromptCacheHitTests",
@@ -12115,6 +12115,7 @@
         "EffectiveTranscriptTimestampMigrationTests",
         "FlowApiTests",
         "FlowSchemaTests",
+        "GuidesApiTests",
         "LegacyMigrationChainTests",
         "MigrationWindowGuardTests",
         "NodeDecisionCallsTests",
@@ -32095,6 +32096,7 @@
     {
       "path": "server/Application/Review/ReviewTriggerSnapshot.Files.cs",
       "classes": [
+        "GuidesApiTests",
         "ReviewCodeOwnersTests",
         "ReviewPollingApiTests",
         "ReviewTriggerPolicyApiTests",
@@ -32104,6 +32106,7 @@
     {
       "path": "server/Application/Review/ReviewTriggerSnapshot.Phase3.cs",
       "classes": [
+        "GuidesApiTests",
         "ReviewCodeOwnersTests",
         "ReviewPollingApiTests",
         "ReviewTriggerPolicyApiTests",
@@ -32113,6 +32116,7 @@
     {
       "path": "server/Application/Review/ReviewTriggerSnapshot.Teams.cs",
       "classes": [
+        "GuidesApiTests",
         "ReviewCodeOwnersTests",
         "ReviewPollingApiTests",
         "ReviewTriggerPolicyApiTests",
@@ -32122,6 +32126,7 @@
     {
       "path": "server/Application/Review/ReviewTriggerSnapshot.cs",
       "classes": [
+        "GuidesApiTests",
         "ReviewCodeOwnersTests",
         "ReviewPollingApiTests",
         "ReviewTriggerPolicyApiTests",
@@ -35741,7 +35746,8 @@
     {
       "path": "server/Application/Services/GuidesService.cs",
       "classes": [
-        "ConfigGuideExamplesTests"
+        "ConfigGuideExamplesTests",
+        "GuidesApiTests"
       ]
     },
     {

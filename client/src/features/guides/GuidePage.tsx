@@ -56,7 +56,12 @@ export function GuidePage() {
       {guide && (
         <Paper withBorder radius="md" p="sm">
           <Group justify="space-between" align="flex-start" wrap="wrap" gap="sm">
-            <CopyGuidePrompt guide={guide} repos={(guides.data?.repos ?? []).map((r) => r.repo)} initialRepo={presetRepo} />
+            <CopyGuidePrompt
+              guide={guide}
+              repos={(guides.data?.repos ?? []).map((r) => r.repo)}
+              yourRepos={guides.data?.yourRepos ?? []}
+              initialRepo={presetRepo}
+            />
             <Anchor href={markdownUrl} target="_blank" rel="noreferrer" size="sm">
               <Group gap={4}>
                 {id}.md

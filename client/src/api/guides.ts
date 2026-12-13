@@ -26,11 +26,20 @@ export interface GuideRepoDto {
   screens: boolean
 }
 
+/** GitHub #243: a repo the person may push to (GitHub reported write access when they signed in), and whether Antiphon follows it. */
+export interface GuideOwnRepoDto {
+  repo: string
+  /** changes, environments or screens runs there in the last month, or Antiphon reviews its pull requests */
+  followed: boolean
+}
+
 export interface GuidesDto {
   guides: GuideSummaryDto[]
   repos: GuideRepoDto[]
   /** false for a sign-in that reaches only reviews: its repos are not listed */
   canSeeRepos: boolean
+  /** GitHub #243: the repos you may push to, from your GitHub sign-in; listed even when canSeeRepos is false */
+  yourRepos: GuideOwnRepoDto[]
 }
 
 /** `GET /api/guides/{id}/prompt`: the text to paste into a coding agent, and the facts it carries. */

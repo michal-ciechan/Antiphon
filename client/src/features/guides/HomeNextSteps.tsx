@@ -11,6 +11,7 @@ export function HomeNextSteps() {
   const guides = useGuides()
   const data = guides.data
   if (!data) return null
+  const yours = data.yourRepos ?? []
   if (!data.canSeeRepos)
     return (
       <Alert color="blue" variant="light" icon={<TbBook size={18} />} title="New to Antiphon?" data-testid="home-next-steps">
@@ -18,6 +19,13 @@ export function HomeNextSteps() {
           Needs me below lists what waits on you: reviews of your pull requests and anything a teammate or an agent asked you. To set
           Antiphon up for your repo, start with the guides.
         </Text>
+        {yours.length > 0 && (
+          <Text size="sm" mt={4} data-testid="home-your-repos">
+            You can push to {yours.slice(0, 3).map((r) => r.repo).join(', ')}
+            {yours.length > 3 ? ` and ${yours.length - 3} more` : ''}: pick one in a guide's repo box and its copy prompt carries what
+            Antiphon knows about it.
+          </Text>
+        )}
         <Group gap="xs" mt="xs">
           <Button component={Link} to="/guides/get-started" size="xs">
             Get started

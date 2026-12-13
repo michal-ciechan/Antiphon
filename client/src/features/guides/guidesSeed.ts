@@ -127,7 +127,7 @@ export const MARKDOWN: Record<string, string> = {
 
 /** Seeds the Guides page (and each guide's Markdown) into `client`. */
 export function seedGuides(client: QueryClient, data: Partial<GuidesDto> = {}): QueryClient {
-  client.setQueryData(guideKeys.all, { guides: GUIDES, repos: REPOS, canSeeRepos: true, ...data } satisfies GuidesDto)
+  client.setQueryData(guideKeys.all, { guides: GUIDES, repos: REPOS, canSeeRepos: true, yourRepos: [], ...data } satisfies GuidesDto)
   for (const [id, text] of Object.entries(MARKDOWN)) client.setQueryData(byoaKeys.guide(id), text)
   return client
 }

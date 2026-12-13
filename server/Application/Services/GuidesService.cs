@@ -17,6 +17,8 @@ namespace Antiphon.Server.Application.Services;
 /// <see cref="PromptAsync"/> writes the text a person pastes into their own coding agent: the guide's Markdown URL, this site's address,
 /// what Antiphon already knows about the repo (its flows and their problems, its screens.yaml, the environments it has seen), how to
 /// check the result and open it as a pull request, and never a secret.
+/// GitHub #243: a sign-in that reaches only reviews still gets the repos it may push to (<see cref="YourReposAsync"/>), and a prompt
+/// for one of them carries the same facts an operator's does: reading your own repo is enough.
 /// </summary>
 public sealed class GuidesService(
     IAfterMergeStore afterMerge,
@@ -25,6 +27,8 @@ public sealed class GuidesService(
     FlowService flows,
     ScreensService screens,
     PersonDirectory directory,
+    ReviewTriggerSnapshot triggers,
+    IReviewSignInStore signIns,
     TimeProvider time,
     ILogger<GuidesService> logger)
 {
@@ -39,9 +43,77 @@ public sealed class GuidesService(
         var root = baseUrl.TrimEnd('/');
         var guides = ConfigGuides.All.Select(g => new GuideSummaryDto(g.Id, g.Title, g.Summary, g.When, g.RepoScoped, $"{root}/byoa/{g.Id}.md",
             $"/guides/{g.Id}")).ToList();
+        var yours = await YourReposAsync(viewer, ct);
         if (!NeedsMeService.HasFleetAccess(viewer))
-            return new GuidesDto(guides, [], false);
-        return new GuidesDto(guides, await ReposAsync(ct), true);
+            return new GuidesDto(guides, [], false, yours);
+        return new GuidesDto(guides, await ReposAsync(ct), true, yours);
+    }
+
+    /// <summary>
+    /// GitHub #243: the repos this sign-in may push to, each marked whether Antiphon follows it. They are the reviewed repos GitHub
+    /// reported write access on when the person signed in (<see cref="ReviewSignInService"/>, read through the GitHub App, so only repos
+    /// it can read), named from Antiphon's own records of them: the review trigger repositories, then the review subjects.
+    /// </summary>
+    private async Task<List<GuideOwnRepoDto>> YourReposAsync(ReviewViewer viewer, CancellationToken ct)
+    {
+        var names = await PushableAsync(viewer, ct);
+        if (names.Count == 0)
+            return [];
+        var follows = await FollowsAsync(ct);
+        return names.Values.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).Take(MaxRepos)
+            .Select(repo => new GuideOwnRepoDto(repo, follows.Followed(repo))).ToList();
+    }
+
+    /// <summary>The viewer's writable repository keys with the name each goes by; empty for a viewer whose sign-in proved none.</summary>
+    private async Task<Dictionary<string, string>> PushableAsync(ReviewViewer viewer, CancellationToken ct)
+    {
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (viewer.WritableRepositoryKeys is not { Count: > 0 } keys)
+            return names;
+        var snapshot = await triggers.GetAsync(ct);
+        foreach (var repo in triggers.Repositories(snapshot))
+        {
+            if (repo.Host == ReviewHost.GitHub && keys.Contains(repo.RepositoryId) && repo.FullName.Split('/') is [{ Length: > 0 }, { Length: > 0 }])
+                names.TryAdd(repo.RepositoryId, repo.FullName.Trim());
+        }
+
+        var missing = keys.Where(k => !names.ContainsKey(k)).ToList();
+        if (missing.Count > 0)
+        {
+            foreach (var (key, name) in await signIns.GitHubRepoNamesAsync(missing, ct))
+            {
+                if (name.Split('/') is [{ Length: > 0 }, { Length: > 0 }])
+                    names.TryAdd(key, name.Trim());
+            }
+        }
+
+        return names;
+    }
+
+    private async Task<bool> CanPushAsync(ReviewViewer viewer, ReviewHost host, string repo, CancellationToken ct) =>
+        host == ReviewHost.GitHub && (await PushableAsync(viewer, ct)).Values.Contains(repo, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What Antiphon follows: repos with changes or environments, or screens runs, in the last month, and those it reviews.</summary>
+    private async Task<Follows> FollowsAsync(CancellationToken ct)
+    {
+        var since = Now.AddDays(-LookbackDays);
+        var tracked = (await afterMerge.TrackedReposAsync(since, ct)).Select(r => r.Repo).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var screened = (await screensStore.ScreensReposAsync(since, ct)).Select(r => r.Repo).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var snapshot = await triggers.GetAsync(ct);
+        var reviewed = triggers.PollingRepositories(snapshot).Where(r => r.Host == ReviewHost.GitHub).Select(r => r.Repo.Trim())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new Follows(tracked, screened, reviewed);
+    }
+
+    private sealed record Follows(HashSet<string> Tracked, HashSet<string> Screened, HashSet<string> Reviewed)
+    {
+        public bool Followed(string repo) => Tracked.Contains(repo) || Screened.Contains(repo) || Reviewed.Contains(repo);
+
+        public string Fact(string repo) =>
+            Tracked.Contains(repo) ? $"Antiphon already follows {repo}: it has changes or environments there."
+            : Screened.Contains(repo) ? $"Antiphon already follows {repo}: screens run on it."
+            : Reviewed.Contains(repo) ? $"Antiphon follows {repo}: it reviews its pull requests, but has seen no change flow or environment there in the last {LookbackDays} days."
+            : $"Antiphon has seen no change on {repo} in the last {LookbackDays} days.";
     }
 
     /// <summary>The repos Antiphon follows: those with a change flow or an environment, or with screens runs, in the last month.</summary>
@@ -84,10 +156,11 @@ public sealed class GuidesService(
         var fleet = NeedsMeService.HasFleetAccess(viewer);
         if (guide.RepoScoped && name is not null)
         {
-            if (fleet)
+            // GitHub #243: a repo the person may push to is read for them even when the sign-in reaches only reviews.
+            if (fleet || await CanPushAsync(viewer, host, name, ct))
                 known.AddRange(await RepoFactsAsync(guide.Id, host, name, ct));
             else
-                known.Add("Antiphon did not look at the repo: this sign-in reaches only reviews.");
+                known.Add($"Antiphon did not look at the repo: this sign-in reaches only reviews, and {name} is not among the repos it may push to.");
         }
         else if (!guide.RepoScoped)
         {
@@ -106,21 +179,14 @@ public sealed class GuidesService(
 
     private async Task<List<string>> RepoFactsAsync(string guide, ReviewHost host, string repo, CancellationToken ct)
     {
-        var facts = new List<string>();
+        // GitHub #243: every repo prompt says whether Antiphon follows the repo.
+        var facts = new List<string> { (await FollowsAsync(ct)).Fact(repo) };
         if (guide is "flows" or "after-merge" or "add-a-repo")
             facts.AddRange(await FlowFactsAsync(host, repo, ct));
         if (guide is "after-merge")
             facts.AddRange(await EnvironmentFactsAsync(repo, ct));
         if (guide is "screens")
             facts.AddRange(await ScreensFactsAsync(host, repo, ct));
-        if (guide is "add-a-repo")
-        {
-            var tracked = (await afterMerge.TrackedReposAsync(Now.AddDays(-LookbackDays), ct)).Any(r => string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase));
-            facts.Insert(0, tracked
-                ? $"Antiphon already follows {repo}: it has changes or environments there."
-                : $"Antiphon has seen no change on {repo} in the last {LookbackDays} days.");
-        }
-
         return facts;
     }
 

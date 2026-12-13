@@ -846,7 +846,24 @@ the guide's Markdown URL and what the guide sets up, then what Antiphon already 
 
 Then the steps: read the existing files, write in the guide's format, check the result (`POST /api/config/check` before pushing;
 `GET /api/flows?repo=&sha=` once pushed, for flows), open it as a pull request on a new branch. It never holds a key; for a short-lived one, the header's BYOA drawer offers it. A
-sign-in that reaches only reviews gets the guide and the steps without the repo facts.
+sign-in that reaches only reviews gets the guide and the steps without the repo facts, unless the repo is one of its own (below).
+
+**Your own repos** (GitHub #243). A GitHub sign-in already reads, once, which reviewed repos the person may push to
+(`ReviewSignInService`: GitHub's collaborator permission through the GitHub App, so only repos the App can read; write access or
+more), and carries their repository keys in the session. `GET /api/guides` names them in `yourRepos[{ repo, followed }]`, even for a
+sign-in that reaches only reviews:
+- the name comes from Antiphon's own records of the repo: the review trigger repositories (webhook-seen, enrolled or configured),
+  then the review subjects (`IReviewSignInStore.GitHubRepoNamesAsync`, the name a key was last reviewed under);
+- `followed` is true when Antiphon has changes, environments or screens runs there in the last 30 days, or reviews its pull requests
+  (polling or enrollment).
+
+The repo box offers them first, grouped "Your repos, followed by Antiphon" and "Your repos, not followed yet", then the other
+followed repos. For a sign-in that reaches only reviews the Guides page lists them under "Your repos" (Configure flows for a
+followed one, Add it for one that is not), and the home page's "New to Antiphon?" names them. A prompt for one of your repos
+carries what an operator's does (its flows and problems, whether a flow file exists, its screens.yaml, its environments), because
+reading your own repo is enough. Every repo prompt now starts with whether Antiphon follows the repo. A repo that is not yours, for
+a sign-in that reaches only reviews, still gets no facts, and the prompt says so. Sign in again to pick up a repo you were given
+push access to since.
 
 **Checking a file before it is pushed** (GitHub #242). `POST /api/config/check` with `{ file, text, repo? }` reads one file with the
 reader Antiphon reads it with at a commit (`ConfigCheckService`) and answers `{ file, kind, ok, problems[], warnings[], read[] }`:

@@ -11,9 +11,17 @@ public sealed record GuideRepoDto(string Repo, string Flows, string? FlowProblem
 
 /// <summary>
 /// GitHub #241: <c>GET /api/guides</c>. The guides, and the repos Antiphon follows. <see cref="CanSeeRepos"/> is false for a sign-in that
-/// reaches only reviews, whose repos are then not listed.
+/// reaches only reviews, whose repos are then not listed. GitHub #243: <see cref="YourRepos"/> are the repos the person may push to,
+/// from their GitHub sign-in, listed even when <see cref="CanSeeRepos"/> is false.
 /// </summary>
-public sealed record GuidesDto(IReadOnlyList<GuideSummaryDto> Guides, IReadOnlyList<GuideRepoDto> Repos, bool CanSeeRepos);
+public sealed record GuidesDto(IReadOnlyList<GuideSummaryDto> Guides, IReadOnlyList<GuideRepoDto> Repos, bool CanSeeRepos,
+    IReadOnlyList<GuideOwnRepoDto> YourRepos);
+
+/// <summary>
+/// GitHub #243: a repo the person may push to (GitHub reported write access when they signed in, through the GitHub App), and whether
+/// Antiphon follows it: changes, environments or screens runs there in the last month, or it reviews the repo's pull requests.
+/// </summary>
+public sealed record GuideOwnRepoDto(string Repo, bool Followed);
 
 /// <summary>GitHub #241: <c>GET /api/guides/{id}/prompt</c>: the text to paste into a coding agent, and the facts it carries.</summary>
 public sealed record GuidePromptDto(string Id, string? Repo, string Prompt, IReadOnlyList<string> Known);

@@ -39,8 +39,21 @@ function guides(extra: Partial<GuidesDto> = {}): GuidesDto {
       { repo: 'acme/shop', flows: 'declared', flowProblem: null, environments: 2, screens: true },
     ],
     canSeeRepos: true,
+    yourRepos: [],
     ...extra,
   }
+}
+
+/** GitHub #243: a GitHub sign-in that reaches only reviews, which may push to one followed repo and one Antiphon does not follow. */
+function reviewsOnly(): GuidesDto {
+  return guides({
+    repos: [],
+    canSeeRepos: false,
+    yourRepos: [
+      { repo: 'acme/shop', followed: true },
+      { repo: 'bob/sandbox', followed: false },
+    ],
+  })
 }
 
 let writeText: ReturnType<typeof vi.fn>
@@ -106,6 +119,63 @@ describe('GitHub #241: the Guides page', () => {
     expect(screen.queryByTestId('followed-repos')).toBeNull()
   })
 
+  it('GitHub #243: a sign-in that reaches only reviews picks one of its own repos on /guides/flows, marked whether Antiphon follows it', async () => {
+    let asked: string | null = null
+    server.use(
+      http.get('/api/guides', () => HttpResponse.json(reviewsOnly())),
+      http.get('/api/byoa/guides/:area', () => new HttpResponse('# Configuration guide: flows\n\n## The file\n\nOne file per flow.', {
+        headers: { 'Content-Type': 'text/markdown' },
+      })),
+      http.get('/api/guides/:id/prompt', ({ params, request }) => {
+        asked = `${String(params.id)}?${new URL(request.url).searchParams.toString()}`
+        const body: GuidePromptDto = {
+          id: String(params.id),
+          repo: 'bob/sandbox',
+          prompt: 'I want to configure Antiphon ... No flow file at the default branch',
+          known: ['Antiphon has seen no change on bob/sandbox in the last 30 days.', 'No flow file at the default branch: the built-in flow (build, code, merge) applies.'],
+        }
+        return HttpResponse.json(body)
+      }),
+    )
+    window.history.pushState({}, '', '/guides/flows')
+    renderWithProviders(
+      <Routes>
+        <Route path="/guides/:id" element={<GuidePage />} />
+      </Routes>,
+    )
+    const user = userEvent.setup()
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const box = await screen.findByPlaceholderText('owner/name')
+    // Two repos of their own: none is picked for them.
+    expect(box).toHaveValue('')
+    await user.click(box)
+    expect(await screen.findByText('Your repos, followed by Antiphon')).toBeInTheDocument()
+    expect(screen.getByText('Your repos, not followed yet')).toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: 'bob/sandbox' }))
+    expect(box).toHaveValue('bob/sandbox')
+    await user.click(screen.getByTestId('copy-guide-prompt-flows'))
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    expect(asked).toBe('flows?repo=bob%2Fsandbox')
+    const known = await screen.findByTestId('guide-prompt-known-flows')
+    expect(within(known).getByText(/No flow file at the default branch/)).toBeInTheDocument()
+    window.history.pushState({}, '', '/')
+  })
+
+  it('GitHub #243: the Guides page lists your repos for a sign-in that reaches only reviews, each with the guide to start from', async () => {
+    server.use(http.get('/api/guides', () => HttpResponse.json(reviewsOnly())))
+    renderWithProviders(<GuidesPage />)
+    const yours = await screen.findByTestId('your-repos')
+    const shop = within(yours).getByTestId('your-repo-acme/shop')
+    expect(shop).toHaveTextContent('Antiphon follows it.')
+    expect(within(shop).getByRole('link', { name: 'Configure flows' })).toHaveAttribute('href', '/guides/flows?repo=acme%2Fshop')
+    const sandbox = within(yours).getByTestId('your-repo-bob/sandbox')
+    expect(sandbox).toHaveTextContent('Antiphon does not follow it yet.')
+    expect(within(sandbox).getByRole('link', { name: 'Add it' })).toHaveAttribute('href', '/guides/add-a-repo?repo=bob%2Fsandbox')
+    // Still nothing about the repos Antiphon follows that this sign-in cannot see.
+    expect(screen.queryByTestId('followed-repos')).toBeNull()
+  })
+
   it('shows one guide rendered from its Markdown with the copy prompt', async () => {
     server.use(
       http.get('/api/guides', () => HttpResponse.json(guides())),
@@ -160,6 +230,13 @@ describe('GitHub #241: home empty states link their guides', () => {
     expect(within(steps).getByText('New to Antiphon?')).toBeInTheDocument()
     expect(within(steps).getByRole('link', { name: 'Get started' })).toHaveAttribute('href', '/guides/get-started')
     expect(within(steps).getByRole('link', { name: 'Add a repo' })).toHaveAttribute('href', '/guides/add-a-repo')
+    expect(screen.queryByTestId('home-your-repos')).toBeNull()
+  })
+
+  it('GitHub #243: for a sign-in that reaches only reviews, names the repos it can push to', async () => {
+    server.use(http.get('/api/guides', () => HttpResponse.json(reviewsOnly())))
+    renderWithProviders(<HomeNextSteps />)
+    expect(await screen.findByTestId('home-your-repos')).toHaveTextContent('You can push to acme/shop, bob/sandbox')
   })
 
   it('says nothing once repos are followed, and names the repos still on the built-in flow', async () => {

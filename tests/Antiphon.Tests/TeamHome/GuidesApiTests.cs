@@ -30,7 +30,7 @@ namespace Antiphon.Tests.TeamHome;
 /// GitHub #241: the Guides page. <c>GET /api/guides</c> lists every configuration guide with the repos Antiphon follows (declared flows,
 /// the built-in flow, environments); <c>GET /api/guides/{id}/prompt</c> writes the copy prompt with what Antiphon knows about the repo,
 /// read through the scripted code host (never GitHub). Every guide is served as Markdown at <c>/byoa/{id}.md</c> and names only
-/// registered routes.
+/// registered routes. GitHub #243: a sign-in that reaches only reviews gets the repos it may push to, and their facts in a prompt.
 /// </summary>
 [NotInParallel]
 [ClassDataSource<GuidesApiTests.Factory>(Shared = SharedType.PerClass)]
@@ -38,8 +38,10 @@ namespace Antiphon.Tests.TeamHome;
 public sealed class GuidesApiTests(GuidesApiTests.Factory factory)
 {
     private const string BaseSha = "a241a241a241a241a241a241a241a241a241a241";
+    private const string EmptySha = "e243e243e243e243e243e243e243e243e243e243";
     private const string Plain = "th241/plain";
     private const string Shop = "th241/shop";
+    private const string Newer = "th243/newer";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
@@ -100,11 +102,16 @@ public sealed class GuidesApiTests(GuidesApiTests.Factory factory)
     {
         using var client = Client();
         var screens = await client.GetFromJsonAsync<GuidePromptDto>($"/api/guides/screens/prompt?repo={Plain}", Json);
-        screens!.Known.ShouldBe(
+        screens!.Known.Skip(1).ShouldBe(
         [
             ".antiphon/screens.yaml at a241a241a241: workdir client, stories src/**/*.stories.{ts,tsx,js,jsx}, viewports desktop 1440x900, scenario book src/scenarios/**/*.stories.{ts,tsx}.",
             "Antiphon reports no problem in it.",
         ]);
+
+        // GitHub #243: every repo prompt starts with whether Antiphon follows the repo.
+        await SeedAsync();
+        var followed = await client.GetFromJsonAsync<GuidePromptDto>($"/api/guides/screens/prompt?repo={Plain}", Json);
+        followed!.Known[0].ShouldBe($"Antiphon already follows {Plain}: it has changes or environments there.");
 
         var person = await client.GetFromJsonAsync<GuidePromptDto>($"/api/guides/notifications/prompt?repo={Plain}", Json);
         person!.Repo.ShouldBeNull();
@@ -113,6 +120,62 @@ public sealed class GuidesApiTests(GuidesApiTests.Factory factory)
 
         (await client.GetAsync("/api/guides/secrets/prompt")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await client.GetAsync("/api/guides/flows/prompt?repo=not-a-repo")).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Test]
+    public async Task A_sign_in_that_reaches_only_reviews_is_offered_its_own_repos_and_a_prompt_for_one_reads_it()
+    {
+        await SeedAsync();
+        const string issuer = "https://api.github.com/";
+        var shopKey = $"{issuer}|243001";
+        var newerKey = $"{issuer}|243002";
+        using var scope = factory.Services.CreateScope();
+        // Shop is named by the review trigger repositories (a webhook saw it); Newer only by a review subject.
+        await scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>().ObserveRepositoryAsync(
+            new(ReviewHost.GitHub, shopKey, Shop, "th241", false), default);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.ReviewSubjects.Where(s => s.ProviderRepositoryKey == newerKey).ExecuteDeleteAsync();
+        db.ReviewSubjects.AddRange(
+            new ReviewSubject { Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = "th243/old-name", ProviderRepositoryKey = newerKey, PrNumber = 1, Title = "Old", CreatedAt = DateTime.UtcNow.AddDays(-2) },
+            new ReviewSubject { Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = Newer, ProviderRepositoryKey = newerKey, PrNumber = 2, Title = "New", CreatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        await factory.Services.GetRequiredService<ReviewTriggerSnapshot>().ReloadAsync(default);
+
+        // The session's repository keys, as ReviewSignInService wrote them: a key Antiphon has no name for is left out.
+        var viewer = new ReviewViewer("th243.bob", null, [], new HashSet<string>([shopKey, newerKey]))
+        {
+            LoginSource = "code-host sign-in",
+            WritableRepositoryKeys = new HashSet<string>([shopKey, newerKey, $"{issuer}|243999"]),
+        };
+        var guides = scope.ServiceProvider.GetRequiredService<GuidesService>();
+        var list = await guides.ListAsync(viewer, "http://antiphon.test", default);
+        list.CanSeeRepos.ShouldBeFalse();
+        list.Repos.ShouldBeEmpty();
+        list.YourRepos.ShouldBe([new GuideOwnRepoDto(Shop, true), new GuideOwnRepoDto(Newer, false)]);
+
+        // A repo of yours is read for you: whether it is followed, its flow files and their problems.
+        var shop = await guides.PromptAsync("flows", Shop, ReviewHost.GitHub, viewer, "http://antiphon.test", default);
+        shop.Known[0].ShouldBe($"Antiphon already follows {Shop}: it has changes or environments there.");
+        shop.Known.ShouldContain(k => k.StartsWith("Flow default (default) from .antiphon/flows/default.yaml"));
+        shop.Known.ShouldContain(k => k.StartsWith("Problems Antiphon reports:") && k.Contains("colour"));
+        var newer = await guides.PromptAsync("flows", Newer.ToUpperInvariant(), ReviewHost.GitHub, viewer, "http://antiphon.test", default);
+        newer.Known.ShouldBe(
+        [
+            $"Antiphon has seen no change on {Newer.ToUpperInvariant()} in the last 30 days.",
+            "No flow file at the default branch: the built-in flow (build, code, merge) applies.",
+            "Antiphon reports no problem in the flows.",
+        ]);
+        newer.Prompt.ShouldContain("No flow file at the default branch");
+
+        // Not yours: no facts, and the prompt says why.
+        var plain = await guides.PromptAsync("flows", Plain, ReviewHost.GitHub, viewer, "http://antiphon.test", default);
+        plain.Known.ShouldBe([$"Antiphon did not look at the repo: this sign-in reaches only reviews, and {Plain} is not among the repos it may push to."]);
+
+        // An operator's list is unchanged, with no repos of their own (their sign-in reaches every repo).
+        using var client = Client();
+        var operatorList = await client.GetFromJsonAsync<GuidesDto>("/api/guides", Json);
+        operatorList!.CanSeeRepos.ShouldBeTrue();
+        operatorList.YourRepos.ShouldBeEmpty();
     }
 
     [Test]
@@ -216,7 +279,10 @@ public sealed class GuidesApiTests(GuidesApiTests.Factory factory)
                 book: true
                 """;
             host.TemplateEvidence = (_, kind, _) => kind == CodeHostTemplateEvidence.DefaultBranch ? new[] { "main" } : null;
-            host.RepositoryBranch = (_, _) => new CodeHostBranchState(BaseSha, BaseSha, 0, 0);
+            // GitHub #243: Newer has no .antiphon/ file at its default branch.
+            host.RepositoryBranch = (target, _) => string.Equals(target.Repo, Newer, StringComparison.OrdinalIgnoreCase)
+                ? new CodeHostBranchState(EmptySha, EmptySha, 0, 0)
+                : new CodeHostBranchState(BaseSha, BaseSha, 0, 0);
             return host;
         }
 
