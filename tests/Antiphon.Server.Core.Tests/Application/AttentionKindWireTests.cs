@@ -79,6 +79,19 @@ public class AttentionKindWireTests
     }
 
     [Test]
+    public void Operator_runner_reset_keeps_appended_value_67_and_json_name()
+    {
+        // CARD-2436 D-3: appended after HostIoWaitSustained = 66; parsed by name so a missing member fails here, not the build.
+        Enum.TryParse<AttentionKind>("OperatorRunnerReset", out var kind).ShouldBeTrue("operator-runner-reset-member");
+        ((int)kind).ShouldBe(67, "operator-runner-reset-wire-value");
+        ((int)AttentionKind.HostIoWaitSustained).ShouldBe(66, "host-iowait-not-renumbered");
+        Enum.GetValues<AttentionKind>().Count(value => (int)value == 67).ShouldBe(1, "operator-runner-reset-distinct");
+        var json = JsonSerializer.Serialize(kind, ServerJson);
+        json.ShouldBe("\"OperatorRunnerReset\"", "operator-runner-reset-json-name");
+        JsonSerializer.Deserialize<AttentionKind>(json, ServerJson).ShouldBe(kind, "operator-runner-reset-round-trip");
+    }
+
+    [Test]
     public void Workspace_disk_low_keeps_appended_value_65_and_json_name()
     {
         // CARD-1677 S3 (R-4).

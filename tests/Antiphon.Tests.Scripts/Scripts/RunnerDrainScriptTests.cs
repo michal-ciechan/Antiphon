@@ -19,7 +19,7 @@ public sealed class RunnerDrainScriptTests
     public async Task Script_is_ascii_offers_the_four_verbs_and_sends_the_token_without_printing_it()
     {
         foreach (var verb in new[] { "status", "drain", "clear", "retire" })
-            RunnerDrainOptions.Parse([verb, "--reason", "why", "--confirm", "server2"], null, null, "token-file").Verb.ShouldBe(verb);
+            RunnerDrainOptions.Parse(verb == "retire" ? [verb, "--reason", "why", "--runner-id", "server2", "--confirm", "server2"] : [verb, "--reason", "why"], null, null, "token-file").Verb.ShouldBe(verb);
         Should.Throw<NightlyUsageException>(() => RunnerDrainOptions.Parse(["undrain"], null, null, "token-file"));
         Should.Throw<NightlyUsageException>(() => RunnerDrainOptions.Parse(["drain"], null, null, "token-file")).Message.ShouldBe("drain requires --reason");
         Should.Throw<NightlyUsageException>(() => RunnerDrainOptions.Parse(["retire", "--reason", "why", "--runner-id", "server2", "--confirm", "server2-temp"], null, null, "t"))
@@ -49,10 +49,14 @@ public sealed class RunnerDrainScriptTests
         http.Calls[^1].Path.ShouldBe("/api/session-runners/server2/drain/clear");
         http.Calls[^1].Body.ShouldBe("""{"reason":"rolling rollback"}""");
 
-        Run(http, directory.Path, "retire", "--reason", "gone", "--runner-id", "server2-temp", "--confirm", "server2-temp").Exit.ShouldBe(0);
+        Run(http, directory.Path, "retire", "--reason", "gone", "--runner-id", "server2-temp", "--confirm", "server2-temp", "--apply", "c2436abc").Exit.ShouldBe(0);
         http.Calls[^1].Path.ShouldBe("/api/session-runners/server2-temp/retire");
         using (var retire = JsonDocument.Parse(http.Calls[^1].Body!))
+        {
             retire.RootElement.GetProperty("confirmRunnerId").GetString().ShouldBe("server2-temp");
+            retire.RootElement.GetProperty("operationId").GetString().ShouldBe("c2436abc");
+            retire.RootElement.TryGetProperty("dryRun", out _).ShouldBeFalse("an apply is not a preview");
+        }
 
         // status reads without the operator token.
         Run(http, Path.Combine(directory.Path, "missing"), "status").Exit.ShouldBe(0);
@@ -97,6 +101,44 @@ public sealed class RunnerDrainScriptTests
         empty.Exit.ShouldBe(1);
         empty.Output.Trim().ShouldBe("Operator token file at " + directory.File + " is empty.");
         http.Calls.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Retire_without_apply_prints_the_id_and_posts_no_apply_body()
+    {
+        using var directory = new TokenDirectory();
+        await directory.WriteAsync("operator-secret");
+        var operation = "c2436" + new string('b', 32);
+        var http = new RecordingOperatorHttp(_ => new(200, "{\"operationId\":\"" + operation + "\",\"admitted\":true,\"sessions\":[]}"));
+
+        var preview = Run(http, directory.Path, "retire", "--runner-id", "server2-temp", "--confirm", "server2-temp", "--reason", "leftovers", "--allow-younger");
+
+        preview.Exit.ShouldBe(0, preview.Output);
+        preview.Output.ShouldContain(operation);
+        preview.Output.ShouldContain("Preview only; nothing was killed.");
+        var call = http.Calls.ShouldHaveSingleItem("a preview posts once and never the apply body");
+        call.Path.ShouldBe("/api/session-runners/server2-temp/retire");
+        using var body = JsonDocument.Parse(call.Body!);
+        body.RootElement.GetProperty("dryRun").GetBoolean().ShouldBeTrue();
+        body.RootElement.GetProperty("allowYounger").GetBoolean().ShouldBeTrue();
+        body.RootElement.GetProperty("admission").GetString().ShouldBe("stale");
+        body.RootElement.TryGetProperty("operationId", out _).ShouldBeFalse("a preview carries no operation id");
+        Should.Throw<NightlyUsageException>(() => RunnerDrainOptions.Parse(
+            ["retire", "--runner-id", "server2-temp", "--confirm", "server2-temp", "--reason", "x", "--apply", operation, "--allow-younger"], null, null, "t"));
+    }
+
+    [Test]
+    public async Task Retire_without_runner_id_is_a_usage_error()
+    {
+        using var directory = new TokenDirectory();
+        await directory.WriteAsync("operator-secret");
+        var http = new RecordingOperatorHttp(_ => new(200, "{}"));
+
+        Should.Throw<NightlyUsageException>(() => Run(http, directory.Path, "retire", "--reason", "leftovers", "--confirm", "server2"))
+            .Message.ShouldBe("retire requires --runner-id (it has no default)");
+        http.Calls.ShouldBeEmpty("a retire without --runner-id posts nothing, to server2 or anywhere");
+        RunnerDrainOptions.Parse(["status"], null, null, "t").RunnerId.ShouldBe("server2", "status keeps its default");
+        RunnerDrainOptions.Parse(["drain", "--reason", "x"], null, null, "t").RunnerId.ShouldBe("server2", "drain keeps its default");
     }
 
     private static (int Exit, string Output) Run(RecordingOperatorHttp http, string tokenDirectory, params string[] args)

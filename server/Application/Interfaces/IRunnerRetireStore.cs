@@ -1,6 +1,14 @@
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Interfaces;
+
+/// <summary>One open (non-terminal) task bound to a census session.</summary>
+public sealed record RunnerResetTaskRow(Guid TaskId, AgentTaskStatus Status, bool LandInFlight);
+
+/// <summary>A non-terminal server session that the census joins, with its open tasks and its AlwaysOn owner.</summary>
+public sealed record RunnerResetSessionRow(
+    Guid SessionId, SessionStatus Status, DateTime StartedAt, IReadOnlyList<RunnerResetTaskRow> Tasks, bool AlwaysOn);
 
 /// <summary>
 /// CARD-1729 Phase 9, round (d): the persistence behind <c>RunnerRetireService</c>. Drain rows and the sessions a forced
@@ -24,4 +32,14 @@ public interface IRunnerRetireStore
     Task<List<AgentSession>> ListBoundSessionsAsync(string runnerId, CancellationToken ct);
 
     void AddIncident(AgentIncident incident);
+
+    /// <summary>
+    /// CARD-2436 D-2: the reset census join, untracked. Every session that is neither Stopped nor Failed and is bound to
+    /// the runner or listed by it (<paramref name="listedIds"/>), with its open tasks (Queued, Dispatched, Working,
+    /// Blocked) and whether an AlwaysOn agent owns it (<c>PersistentSessionId</c> or <c>StandingAgentId</c>).
+    /// </summary>
+    Task<List<RunnerResetSessionRow>> ListResetSessionsAsync(string runnerId, IReadOnlyCollection<Guid> listedIds, CancellationToken ct);
+
+    /// <summary>CARD-2436 D-3: Dispatched, Working and Blocked tasks bound to the sessions, tracked. Queued is not in the set.</summary>
+    Task<List<AgentTask>> ListOpenBoundTasksAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct);
 }
