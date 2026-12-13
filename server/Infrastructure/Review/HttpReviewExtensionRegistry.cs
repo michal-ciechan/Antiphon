@@ -61,17 +61,53 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
         return kind is not null && _backends.TryGetValue(kind, out var backend) ? backend.Kind : null;
     }
 
-    public async Task<ReviewExtensionResult> InvokeAsync(string name, ReviewExtensionRequest input, CancellationToken ct)
+    public Task<ReviewExtensionResult> InvokeAsync(string name, ReviewExtensionRequest input, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (!ValidName(name))
-            return new("invalid-configuration");
+            return Task.FromResult(new ReviewExtensionResult("invalid-configuration"));
+        // Repository admission only: an identity grant never admits a call without its repository (CARD-2225 S2).
+        if (string.IsNullOrWhiteSpace(input.Context.RepositoryKey)
+            || !Contains(configuration.GetSection($"Review:Extensions:{name}:Repositories"), input.Context.RepositoryKey))
+            return Task.FromResult(new ReviewExtensionResult("not-enabled"));
+        return InvokeAdmittedAsync(name, input, ct);
+    }
+
+    public string? IdentityAuthority(string name)
+    {
+        if (!IdentityGranted(name))
+            return null;
+        // Every configured value of the entry, so a changed URL, schema, backend or grant never serves an older answer.
+        var values = configuration.GetSection($"Review:Extensions:{name}").AsEnumerable(makePathsRelative: true)
+            .Where(pair => pair.Value is not null)
+            .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => $"{pair.Key.ToLowerInvariant()}={pair.Value}");
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", values.Prepend(name.ToLowerInvariant())))));
+    }
+
+    public Task<ReviewExtensionResult> InvokeIdentityAsync(string name, IReadOnlyDictionary<string, JsonElement> arguments,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!ValidName(name))
+            return Task.FromResult(new ReviewExtensionResult("invalid-configuration"));
+        // Instance-scoped identity admission only: the explicit grant, never repository enablement; the scope carries no
+        // repository, pull request or SHAs.
+        if (!IdentityGranted(name))
+            return Task.FromResult(new ReviewExtensionResult("not-enabled"));
+        return InvokeAdmittedAsync(name, new ReviewExtensionRequest(arguments, new(null, null, null, null, 0)), ct);
+    }
+
+    private bool IdentityGranted(string name) =>
+        ValidName(name) && !ReviewPathExtension.IsName(name) && ResolveKind(name) is not null
+        && bool.TryParse(configuration[$"Review:Extensions:{name}:AllowIdentityResolution"], out var granted) && granted;
+
+    /// <summary>The checks and dispatch shared by every admitted call: schemas, size, contract, backend, host and response cap.</summary>
+    private async Task<ReviewExtensionResult> InvokeAdmittedAsync(string name, ReviewExtensionRequest input, CancellationToken ct)
+    {
         var registry = configuration.GetSection("Review:Extensions");
         var entry = registry.GetSection(name);
         var builtIn = ReviewPathExtension.IsName(name);
-        if (string.IsNullOrWhiteSpace(input.Context.RepositoryKey)
-            || !Contains(entry.GetSection("Repositories"), input.Context.RepositoryKey))
-            return new("not-enabled");
 
         var output = builtIn ? "json" : entry["Output"] ?? "json";
         var schemaJson = builtIn ? null : entry["Schema"];
@@ -197,11 +233,6 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
             return new("invalid-output");
         }
     }
-
-    public string? IdentityAuthority(string name) => null;
-
-    public Task<ReviewExtensionResult> InvokeIdentityAsync(string name, IReadOnlyDictionary<string, JsonElement> arguments,
-        CancellationToken ct) => Task.FromResult(new ReviewExtensionResult("not-enabled"));
 
     private static ReviewExtensionResult Validate(ReviewExtensionResult result, JsonElement schema, string? contract)
     {

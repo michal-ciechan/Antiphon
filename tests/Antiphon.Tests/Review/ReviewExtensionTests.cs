@@ -449,7 +449,7 @@ public sealed class ReviewExtensionTests
     {
         // CARD-2225 S2 V-8, R-8 (PC-12..PC-15): the identity path keeps host admission, input and output schemas and the
         // response cap.
-        const string loginSchema = """{"type":"object","properties":{"login":{"type":["string","null"]}},"required":["login"]}""";
+        const string loginSchema = """{"type":"object","properties":{"login":{"type":"string"}},"required":["login"]}""";
 
         using (var valid = Registry("""{"login":"flast"}""", out var client, method: "POST", schema: loginSchema, allowIdentity: true))
         {

@@ -11,7 +11,8 @@ namespace Antiphon.Server.Api.Middleware;
 /// Resolves ICurrentUser for the request and extracts client IP from
 /// HttpContext.Connection.RemoteIpAddress. Logs the IP on every request (NFR11).
 /// UserId stays the seeded admin. UserName is that admin unless a trusted-proxy
-/// header maps to a login of at most <see cref="MaxRecordedProxyNameLength"/> characters.
+/// header maps to a login of at most <see cref="MaxRecordedProxyNameLength"/> characters. That mapping is made once per
+/// request (CARD-2225 S2) and stored as a <see cref="ReviewProxyIdentity"/> the scoped review viewer reuses.
 /// The header grants no rights.
 /// </summary>
 public class CurrentUserMiddleware
@@ -54,7 +55,13 @@ public class CurrentUserMiddleware
                 ? ReviewViewer.HeaderName
                 : settings.ViewerHeaderName.Trim();
             string? header = context.Request.Headers.TryGetValue(headerName, out var value) ? value.ToString() : null;
-            var login = ReviewViewer.HeaderViewerLogin(settings, header, services.GetService<ReviewIdentityMapper>());
+            // CARD-2225 S2: the one mapping of the admitted header for this request, awaited (a registered identity extension
+            // may answer) and kept for the scoped review viewer so the audit actor and the viewer never disagree.
+            var proxy = await ReviewViewer.MapHeaderAsync(settings, header, services.GetService<ReviewIdentityMapper>(),
+                context.RequestAborted);
+            if (proxy is not null)
+                context.Items[ReviewProxyIdentity.ItemKey] = proxy;
+            var login = proxy?.Mapped.Login;
             if (!string.IsNullOrEmpty(login) && login.Length <= MaxRecordedProxyNameLength)
                 userName = login;
         }

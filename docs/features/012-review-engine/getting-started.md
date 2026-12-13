@@ -1623,7 +1623,11 @@ name. The steps run in order, and the first answer wins:
    bearer token when it is set. It answers `{ "login": "first-last" }`, or 404 for an unknown identity.
    A 200 with no `login` counts as no answer, like a 404. A failure (a 5xx, an error, or a timeout after
    `ResolverTimeoutSeconds` (2), capped at 5 because the viewer is resolved on the request) is logged,
-   without the URL or the token, and the next step runs.
+   without the URL or the token, and the next step runs. When `ResolverExtension` names a registered
+   extension that sets `AllowIdentityResolution: true`, that extension replaces the URL for a trusted
+   proxy's header, and the URL is not called (CARD-2225). Its answer has source `extension`. A default
+   viewer and sign-in names skip this step. See
+   [Identity resolver](http-extensions.md#identity-resolver).
 4. `Rule`, a declarative transform. It applies `Lowercase`, then `Replace` (for example `{ ".": "-" }`),
    then a `Pattern`/`Replacement` regex, then `Prefix` and `Suffix`.
 5. Otherwise the identity is used unchanged.
@@ -1633,7 +1637,7 @@ settings change. An answer reached because the resolver failed is never cached (
 resolver answer for that identity is used instead when there is one, and otherwise the rule answers for
 that request only. After a failure the resolver is not asked again for 30 seconds, so a dead resolver
 does not slow every request. `GET /api/review-me` shows the `identity`, the mapped
-`login` and its `loginSource` (`user`, `override`, `resolver`, `rule`, `identity`, `code-host sign-in` when
+`login` and its `loginSource` (`user`, `override`, `resolver`, `extension`, `rule`, `identity`, `code-host sign-in` when
 GitHub sign-in already gives the login, or `byoa key` when a BYOA key supplies it), so a mismatch is visible.
 Not built yet: the reverse mapping, a C# script rule, and an admin view of the identities seen.
 

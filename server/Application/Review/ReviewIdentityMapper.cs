@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -36,6 +37,10 @@ public interface IReviewViewerIdentityCatalog
 /// stored in it), then <c>Review:Identity:Overrides</c>, the
 /// <c>ResolverUrl</c> (a failure falls through and is logged), the declarative <c>Rule</c>, then the identity unchanged.
 /// The later steps are cached per identity and host.
+/// CARD-2225 S2: with <c>ResolverExtension</c> set, the registered extension replaces the URL, but only on the awaited
+/// trusted-proxy path (<see cref="MapAsync"/>); the synchronous <see cref="Map"/> (default viewer, sign-in) never calls it, nor
+/// the URL. Its answers and back-off belong to one authority (settings generation, extension name, registry grant) and are
+/// never served under another.
 /// CARD-2195: an answer reached because the resolver failed is never cached; the last good resolver answer is kept
 /// instead when there is one, and a failed resolver is not asked again for <see cref="ResolverFailureBackoff"/>. The
 /// cache holds at most <see cref="MaxCacheEntries"/> identities and is cleared when the settings change.
@@ -50,6 +55,19 @@ public sealed class ReviewIdentityMapper
     private readonly IReviewExtensionRegistry? _extensions;
     private readonly ConcurrentDictionary<(string Identity, string Host), (ReviewMappedLogin Answer, DateTimeOffset Until)> _cache = new();
     private long _resolverDownUntilTicks;
+    private readonly ConcurrentDictionary<(string Identity, string Host), ExtensionEntry> _extensionCache = new();
+    private readonly object _extensionGate = new();
+    private (ExtensionAuthority? Authority, DateTimeOffset Until) _extensionDown;
+    private long _generation;
+
+    /// <summary>Who answers for an extension mapping: a changed setting, extension name or registry grant is a new authority.</summary>
+    private sealed record ExtensionAuthority(long Generation, string Name, string Grant);
+
+    /// <summary>An extension's answer (null: its miss) for one authority, kept as the last good answer after it expires.</summary>
+    private sealed record ExtensionEntry(ExtensionAuthority Authority, ReviewMappedLogin? Answer, DateTimeOffset Until);
+
+    /// <summary>The source of a login the registered identity extension supplied (CARD-2225 S2).</summary>
+    public const string ExtensionSource = "extension";
 
     public const string ResolverClient = "review-identity-resolver";
 
@@ -78,11 +96,156 @@ public sealed class ReviewIdentityMapper
         _time = time ?? TimeProvider.System;
         _catalog = catalog;
         // A changed rule, override or resolver must not keep answering from the old settings for CacheMinutes.
-        settings.OnChange((_, _) => _cache.Clear());
+        settings.OnChange((_, _) =>
+        {
+            Interlocked.Increment(ref _generation);
+            _cache.Clear();
+            _extensionCache.Clear();
+        });
     }
 
-    /// <summary>CARD-2225 S2: the trusted-proxy mapping, awaited on the request.</summary>
-    public Task<ReviewMappedLogin> MapAsync(string identity, string? host, CancellationToken ct) => Task.FromResult(Map(identity, host));
+    /// <summary>
+    /// CARD-2225 S2: the trusted-proxy mapping, awaited on the request. A saved login, then an override, then the registered
+    /// identity extension (at most one call per cache miss), then the rule or the identity. Without
+    /// <c>ResolverExtension</c> it is <see cref="Map"/>. A caller abort propagates and is neither cached nor backed off; a
+    /// resolver timeout or failure keeps the same authority's last good answer, else falls back uncached, and backs off
+    /// <see cref="ResolverFailureBackoff"/>. A withdrawn grant refuses at once, discarding any cached answer.
+    /// </summary>
+    public async Task<ReviewMappedLogin> MapAsync(string identity, string? host, CancellationToken ct)
+    {
+        var settings = _settings.CurrentValue.Identity;
+        var name = settings.ResolverExtension?.Trim();
+        if (string.IsNullOrEmpty(name))
+            return Map(identity, host);
+
+        ct.ThrowIfCancellationRequested();
+        identity = identity.Trim();
+        host = string.IsNullOrWhiteSpace(host) ? settings.DefaultHost : host.Trim();
+        if (identity.Length == 0)
+            return new(identity, "identity");
+        if (_catalog is not null && _catalog.TryGet(identity, host, out var userLogin))
+            return new ReviewMappedLogin(userLogin, "user");
+        if (Override(settings, identity, host) is { } overridden)
+            return overridden;
+
+        var key = (identity, host);
+        var authority = Authority(settings);
+        if (authority is null)
+        {
+            // A withdrawn grant (or no registry) is a definite refusal: drop the answer so a restored grant asks again.
+            _extensionCache.TryRemove(key, out _);
+            return Fallback(settings, identity);
+        }
+
+        var now = _time.GetUtcNow();
+        ReviewMappedLogin? lastGood = null;
+        if (_extensionCache.TryGetValue(key, out var cached) && cached.Authority == authority)
+        {
+            if (cached.Until > now)
+                return cached.Answer ?? Fallback(settings, identity);
+            lastGood = cached.Answer;
+        }
+
+        lock (_extensionGate)
+        {
+            if (_extensionDown.Authority == authority && now < _extensionDown.Until)
+                return lastGood ?? Fallback(settings, identity);
+        }
+
+        var (request, hash) = ReviewExtensionCallAudit.Prepare(new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+        {
+            ["host"] = JsonSerializer.SerializeToElement(host),
+            ["identity"] = JsonSerializer.SerializeToElement(identity),
+        }, new ReviewExtensionContext(null, null, null, null, 0));
+        var seconds = TimeSpan.FromSeconds(Math.Max(1, settings.ResolverTimeoutSeconds));
+        using var deadline = new CancellationTokenSource(seconds < MaxResolverTimeout ? seconds : MaxResolverTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        var start = Stopwatch.GetTimestamp();
+        ReviewExtensionResult result;
+        try
+        {
+            result = await _extensions!.InvokeIdentityAsync(name, request.Arguments, linked.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            result = new ReviewExtensionResult("timeout");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // A backend that throws is a resolver failure, never a failed request; its message is not logged.
+            result = new ReviewExtensionResult("backend-error");
+        }
+        // The caller's abort propagates from the await above (or here): it is neither an answer nor a resolver failure.
+        ct.ThrowIfCancellationRequested();
+        // The audit summary: name, argument hash, latency, status, cache and isolation; never the identity or the answer.
+        ReviewExtensionCallAudit.FromResult(name, hash, start, result).Log(_logger);
+
+        // A completion that outlived its authority (settings changed, grant withdrawn or reconfigured) neither returns nor
+        // repopulates.
+        var current = _settings.CurrentValue.Identity;
+        if (Authority(current) != authority)
+            return Fallback(current, identity);
+
+        if (result.Status == "not-enabled")
+        {
+            _extensionCache.TryRemove(key, out _);
+            return Fallback(settings, identity);
+        }
+
+        if (result.Status == "ok" && ReadLogin(result.Value, out var login))
+        {
+            var answer = login is null ? null : new ReviewMappedLogin(login, ExtensionSource);
+            StoreExtension(key, new ExtensionEntry(authority, answer, now + TimeSpan.FromMinutes(Math.Max(0, settings.CacheMinutes))), now);
+            return answer ?? Fallback(settings, identity);
+        }
+
+        lock (_extensionGate)
+            _extensionDown = (authority, now + ResolverFailureBackoff);
+        return lastGood ?? Fallback(settings, identity);
+    }
+
+    private ExtensionAuthority? Authority(ReviewIdentitySettings settings)
+    {
+        var name = settings.ResolverExtension?.Trim();
+        if (string.IsNullOrEmpty(name) || _extensions?.IdentityAuthority(name) is not { Length: > 0 } grant)
+            return null;
+        return new ExtensionAuthority(Interlocked.Read(ref _generation), name, grant);
+    }
+
+    private static ReviewMappedLogin Fallback(ReviewIdentitySettings settings, string identity) =>
+        Rule(settings.Rule, identity) ?? new ReviewMappedLogin(identity, "identity");
+
+    /// <summary>
+    /// A usable answer: <c>{ "login": "&lt;nonblank&gt;" }</c> or the miss (JSON null, or a null login). Anything else, a blank
+    /// login included, is not an answer.
+    /// </summary>
+    private static bool ReadLogin(JsonElement? value, out string? login)
+    {
+        login = null;
+        if (value is not { } element || element.ValueKind == JsonValueKind.Null)
+            return value is not null;
+        if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty("login", out var field))
+            return false;
+        if (field.ValueKind == JsonValueKind.Null)
+            return true;
+        if (field.ValueKind != JsonValueKind.String || field.GetString()?.Trim() is not { Length: > 0 } trimmed)
+            return false;
+        login = trimmed;
+        return true;
+    }
+
+    private void StoreExtension((string Identity, string Host) key, ExtensionEntry entry, DateTimeOffset now)
+    {
+        if (_extensionCache.Count >= MaxCacheEntries && !_extensionCache.ContainsKey(key))
+        {
+            foreach (var expired in _extensionCache.Where(item => item.Value.Until <= now).Select(item => item.Key).ToList())
+                _extensionCache.TryRemove(expired, out _);
+            if (_extensionCache.Count >= MaxCacheEntries)
+                _extensionCache.Clear();
+        }
+
+        _extensionCache[key] = entry;
+    }
 
     public ReviewMappedLogin Map(string identity, string? host = null)
     {
@@ -146,7 +309,8 @@ public sealed class ReviewIdentityMapper
     /// <summary>The resolver's answer (null: it has none, a 404 or a 200 without a login), or Failed when it could not answer.</summary>
     private (ReviewMappedLogin? Answer, bool Failed) Resolve(ReviewIdentitySettings settings, string identity, string host, DateTimeOffset now)
     {
-        if (string.IsNullOrWhiteSpace(settings.ResolverUrl) || _http is null)
+        // CARD-2225 S2: a configured extension is the only external resolver, and only the awaited proxy path calls it.
+        if (!string.IsNullOrWhiteSpace(settings.ResolverExtension) || string.IsNullOrWhiteSpace(settings.ResolverUrl) || _http is null)
             return (null, false);
         if (now.UtcTicks < Interlocked.Read(ref _resolverDownUntilTicks))
             return (null, true);

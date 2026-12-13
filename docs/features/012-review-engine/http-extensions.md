@@ -75,6 +75,52 @@ Intake records the owner source and extension call metadata. Trigger evaluation 
 fallback once for unmatched paths in a snapshot. Each new snapshot rechecks registry admission
 and honors the extension's configured result cache.
 
+## Identity resolver
+
+A registered extension can map a trusted proxy's admitted identity (such as `first.last`) to a code-host
+login, in place of `Review:Identity:ResolverUrl` (CARD-2225). It needs two settings:
+
+```json
+{
+  "Review": {
+    "Identity": { "ResolverExtension": "directory" },
+    "Extensions": {
+      "directory": {
+        "Kind": "http",
+        "Method": "POST",
+        "Url": "https://directory.example.com/review/login",
+        "AllowIdentityResolution": true
+      }
+    }
+  }
+}
+```
+
+`AllowIdentityResolution` is an instance-scoped grant on the extension. It is separate from
+`Repositories`: the grant admits only identity lookups, and a repository entry never admits one. An
+identity lookup sends the named arguments `identity` and `host` only, with a context that has no
+repository, pull request or SHAs and a round of zero. Use `POST`, because the call has arguments. The
+lookup keeps the registry's other checks: the allowed host, `InputSchema`, `Schema`, the 16 KiB
+request and response caps, and backend selection.
+
+Return `{"login":"first-last"}`, or JSON `null` (or `{"login":null}`) for an unknown identity. A
+`Schema` that requires an object rejects the JSON `null` miss, so return `{"login":null}` or leave
+`Schema` unset. A blank login or any other shape is a failure, not an answer.
+
+Only the trusted-proxy path calls the extension, once per request, before authentication. The audit
+actor and the review viewer use that one answer. A default viewer, GitHub or OIDC sign-in, a BYOA key
+and a background actor never call it. When `ResolverExtension` is set, the URL resolver is not called
+on any path. A saved login and `Overrides` still come first, and `Rule` and the identity unchanged
+still come last. The call shares `ResolverTimeoutSeconds` (2, capped at 5). A failure or a timeout
+keeps the last good answer from the same extension and grant, otherwise it falls back for that
+request only. The extension is then left alone for 30 seconds. An aborted request is neither a
+failure nor an answer. Changing `Review:Identity`, the extension's configuration or its grant starts
+a new authority. Answers and the back-off from the old authority are discarded, and so is a late
+reply to a call that started before the change. Withdrawing the grant refuses at once, even while an
+answer is still cached. Each call logs the extension name, argument hash, latency, status, cache hit
+and isolation, and never the identity, the login or an error message. A successful mapping has
+`loginSource` `extension`.
+
 ## MCP tool extensions
 
 Enable MCP at server startup with `Review:McpExtensionsEnabled`. It defaults to false. Register a named Streamable HTTP server and an extension bound to a single tool.
