@@ -113,8 +113,9 @@ on internal capability/probe DTOs and are absent from catalogue/status projectio
 There is no new server public probe endpoint. Create, retry, dispatch and warm reuse
 stay advisory and start no diagnostic version probes. A cold Codex launch is refused
 with HTTP 409 `codex_cli_model_unsupported` when the selected launcher's CLI
-observation is fresh and fingerprint-matched, older than the 0.169.1 floor, and the
-model is exactly `gpt-6.2-sol` or `gpt-6.2-astra`. Unknown, stale, skewed, unparsable
+observation is fresh and fingerprint-matched and older than the model's catalog floor:
+0.169.1 for exactly `gpt-6.2-sol` or `gpt-6.2-astra`, 0.177.3 for exactly
+`gpt-6.3-astra` (CARD-2437). Unknown, stale, skewed, unparsable
 or non-Codex observations fail open and never refuse. `FailureCode` stays null. The
 message names the model, the floor and the observed version.
 Existing auth/model/placement rules remain independent. Activate reporting runners
