@@ -36,3 +36,23 @@ with the chip removed and label that variant derived.
 no trimming). `v0177-idle.ansi` is the same snapshot's `RawOutput` from the first byte of
 the session, unedited, beginning with the PATH-alias warning Codex prints before the TUI.
 No redaction, trimming or ANSI stripping occurred.
+
+## Second capture: gpt-6.3-astra, after the ruled-composer reader fix
+
+Captured 2026-12-13T10:05:25Z by the same canary method at code commit
+`8ee8b662c1747988b3b6dbefa4b1b8d3f2ac07ef` (reader fix in), session
+`17372e0f-df68-4531-bd5e-0d7cfe0b851f`, same binary, argv as above with `--model gpt-6.3-astra`
+(`ANTIPHON_CODEX_CANARY_MODEL=gpt-6.3-astra`). The canary passed: ready (positive settle at
+1891 ms), the production queue typed the boot pointer, recognised whole consumption, sent the
+separate Enter, and the loopback Responses request named `gpt-6.3-astra` with the whole pointer.
+
+| Payload | Bytes | SHA-256 | Snapshot |
+|---|---:|---|---|
+| v0177-astra-idle.txt | 1419 | a2e21024e6472d31e6d8f958e78125ab2f438e5d3e97fee7d00a64da4c20f81b | idle (ready gate open) |
+| v0177-astra-typed.txt | 1598 | 17ab6902311cab1632674a2e1f9c1442834f01c9431b498d21d934d1d287ac66 | pointer partly typed |
+| v0177-astra-consumed.txt | 2076 | 1ecf657abf4ddf349644361c713ffc98b85b82f439cbe52adf00735f0f6ba2d4 | whole pointer in the composer, before Enter |
+| v0177-astra-done.txt | 2201 | 5febbe300c7361e83a252456f781133cf23a300f7357810c58f61a4e2b7c1389 | after the stub turn |
+
+Each grid is the snapshot's `RenderedScreen` (30 rows, untrimmed). With text typed, the row
+under the footer keeps only the warning chip, as in 0.170. After the turn the footer appends
+` · <thread title…>` to the model/effort/cwd footer.

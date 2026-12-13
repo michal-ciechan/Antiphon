@@ -127,6 +127,41 @@ public sealed class CodexV0177StartupTests
             .ShouldBeFalse("derived: a pointer above the ruled composer is history, not the composer");
     }
 
+    // The boot pointer the canary typed in session 17372e0f (measured; whitespace is not compared).
+    private const string MeasuredPointer = "[antiphon-task:ae78dd17] role=Code tier=High workspace=Worktree Codex boot canary "
+        + "[antiphon-task:ae78dd17] YOUR BRIEF IS NOT IN THIS MESSAGE. It is 59 characters — too long to type into a terminal "
+        + "without the transport dropping part of it, so it was written out instead. Read it in full before you do anything else: "
+        + "'.antiphon/inbox/ae78dd17-add2-4f0c-9b64-8af1fd41d17c.md' Everything you need is there. Do not start from this summary. "
+        + "--- how to report back --- The full reporting contract is in the brief above — read it there. Your final message is the "
+        + "entire report the caller receives. Close with the `--- next stage ---` block above the token. [antiphon-task:ae78dd17]";
+
+    [Test]
+    public void Codex_0177_measured_gpt_6_3_astra_boot_pointer_screens()
+    {
+        var idle = CodexStartupScreen.Classify(CodexStartupFixtures.V0177AstraIdle);
+        idle.Reason.ShouldBe(CodexStartupReason.Ready, "measured 0.177.4 gpt-6.3-astra idle");
+        idle.NormalizedRegion.ShouldStartWith("GPT-6.3-Astra high\n" + IdleComposer + "\nGPT-6.3-Astra high · ");
+
+        var consumed = CodexStartupFixtures.V0177AstraConsumed;
+        Row(consumed, "f2 to view").Trim().ShouldBe("⚠ 1 warning · f2 to view", "measured: chip-only row with text typed");
+        CodexPointerComposerEvidence.IsComplete(consumed, MeasuredPointer).ShouldBeTrue("measured whole pointer between the rules");
+        CodexPointerComposerEvidence.MatchingPrefixLength(consumed, MeasuredPointer).ShouldBe(Compact(MeasuredPointer));
+        CodexStartupScreen.Classify(consumed).IsReady.ShouldBeFalse("a composer holding the pointer is not idle");
+
+        var typed = CodexStartupFixtures.V0177AstraTyped;
+        CodexPointerComposerEvidence.IsComplete(typed, MeasuredPointer).ShouldBeFalse("measured partial pointer");
+        var typedPrefix = MeasuredPointer[..(MeasuredPointer.IndexOf("terminal withou", StringComparison.Ordinal) + "terminal withou".Length)];
+        CodexPointerComposerEvidence.MatchingPrefixLength(typed, MeasuredPointer).ShouldBe(Compact(typedPrefix));
+
+        var done = CodexStartupFixtures.V0177AstraDone;
+        done.ShouldContain("local stub response");
+        var doneObs = CodexStartupScreen.Classify(done);
+        doneObs.Reason.ShouldBe(CodexStartupReason.Ready, "measured: idle ruled composer after the turn");
+        doneObs.NormalizedRegion.ShouldContain(IdleComposer);
+        CodexPointerComposerEvidence.IsComplete(done, MeasuredPointer).ShouldBeFalse("the pointer is history above the composer now");
+        CodexPointerComposerEvidence.MatchingPrefixLength(done, MeasuredPointer).ShouldBe(0);
+    }
+
     private static void NotReady(string screen, string label)
     {
         var observation = CodexStartupScreen.Classify(screen);
