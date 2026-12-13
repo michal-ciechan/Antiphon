@@ -87,6 +87,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         factory.Reviewer.Reset();
         factory.Host.RefuseStatuses = false;
         factory.Host.ReviewPostAttempts.Clear();
+        factory.Host.ResetTeamList();
     }
 
     [Test]
