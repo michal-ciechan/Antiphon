@@ -1,9 +1,9 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Checks;
+using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using YamlDotNet.RepresentationModel;
 
 namespace Antiphon.Server.Application.Review.Layers;
 
@@ -11,77 +11,78 @@ namespace Antiphon.Server.Application.Review.Layers;
 /// GitHub #68 (layer overrides): what a re-merge of one layer onto a moved upstream works from. Every override is classed per item against
 /// the bundle lock (GitHub #177; for an override the lock does not record, against the parent at the commit the layer was written on), so
 /// only <c>drifted-touched</c> and <c>conflict</c> items need the agent; each comes with three versions per touched part (the upstream text
-/// at the locked hash, the new upstream text, the override). Whole copies of a parent file (<c>checks/*.md</c>, <c>prompts/*.md</c> or
-/// <c>.tpl</c> at the parent's path) and keyed files (<c>policy.yaml</c>, <c>models.yaml</c>: touched when a key the layer sets changed
-/// upstream) are items too. Also: the guards the layer is under, and the size of a proposal and the guarded parts it touches (the gate).
+/// at the locked hash, the new upstream text, the override). CARD-2338 S3: whole copies of a parent check (by check id) or template (by
+/// path) and keyed files (<c>policy.yaml</c>, <c>models.yaml</c>, per key) are lock items too, detected by <see cref="ReviewLayerDrift"/>;
+/// the text the lock records for a part wins over the parent at the historical commit, which only fills a part the lock does not record.
+/// Also: the guards the layer is under, and the size of a proposal and the guarded parts it touches (the gate).
 /// </summary>
 public static class ReviewLayerMergeInputs
 {
-    public const string CopyKind = "copy";
-    public const string KeyedKind = "keyed";
+    public const string CopyKind = ReviewLockItem.CopyKind;
+    public const string KeyedKind = ReviewLockItem.KeyedKind;
 
-    /// <summary>Every override of the layer (<paramref name="ours"/>) against the new upstream (<paramref name="theirs"/>), with its state and parts.</summary>
+    /// <summary>
+    /// Every override of the layer (<paramref name="ours"/>) against the new upstream (<paramref name="theirs"/>), with its state and parts.
+    /// CARD-2338 S3: a keyed file that does not read, and a keyed or copy part with neither a recorded nor a historical old value, is a
+    /// problem in <paramref name="problems"/>: the comparison is incomplete, so the re-merge stays with a person.
+    /// </summary>
     public static IReadOnlyList<ReviewLayerMergeItem> Items(string layer, IReadOnlyDictionary<string, string> ours, IReadOnlyDictionary<string, string> baseFiles,
-        IReadOnlyDictionary<string, string> theirs, string parent, ReviewLayerSystem system)
+        IReadOnlyDictionary<string, string> theirs, string parent, ReviewLayerSystem system, List<string>? problems = null)
     {
         var before = ReviewLayerUpstream.Of(parent, baseFiles, system);
         var after = ReviewLayerUpstream.Of(parent, theirs, system);
         var locks = EffectiveLock(ReviewLayerLock.Parse(ours.GetValueOrDefault(ReviewBundleLayout.LockFile)), ours, before);
+        var (_, now) = ReviewLayerDrift.Lock(ours, after);
         var items = new List<ReviewLayerMergeItem>();
-        foreach (var state in ReviewLayerDrift.Detect(layer, ours, after, locks))
+        foreach (var state in ReviewLayerDrift.Detect(layer, ours, after, locks, problems))
         {
+            var whole = state.Kind is KeyedKind or CopyKind;
+            foreach (var part in state.Parts.Where(p => whole && p.State == ReviewLayerItemPart.New))
+                problems?.Add($"{layer}: {state.File}: the lock records no old value for {part.Name} and the parent at the commit the layer was written on "
+                    + "gives none; the comparison is incomplete.");
             var parts = state.Parts.Select(p => new ReviewLayerMergePart(p.Name, p.State, p.Locked, p.Now,
-                locks.Text(p.Locked) ?? PartText(before, state, p.Name, ours), p.Now is null ? null : PartText(after, state, p.Name, ours))).ToList();
+                whole ? locks.Text(p.Locked) : locks.Text(p.Locked) ?? PartText(before, state, p.Name, ours),
+                whole ? now.GetValueOrDefault(p.Now ?? "") : p.Now is null ? null : PartText(after, state, p.Name, ours))).ToList();
             items.Add(new ReviewLayerMergeItem(state.File, state.Kind, state.State, state.Target, parts, ours.GetValueOrDefault(state.File)));
-        }
-
-        foreach (var (path, text) in ours.Where(f => IsCopy(f.Key)).OrderBy(f => f.Key, StringComparer.Ordinal))
-        {
-            // A file at a path the parent did not have is the layer's own (a new check or prompt), not an override of the parent's.
-            if (!baseFiles.TryGetValue(path, out var old))
-                continue;
-            var now = theirs.GetValueOrDefault(path);
-            var part = new ReviewLayerMergePart(path, now is null ? ReviewLayerItemPart.Gone : Same(old, now) ? ReviewLayerItemPart.Same : ReviewLayerItemPart.Changed,
-                ReviewLayerDrift.Sha(old), now is null ? null : ReviewLayerDrift.Sha(now), old, now);
-            items.Add(new ReviewLayerMergeItem(path, CopyKind, now is null ? ReviewDriftStates.Conflict
-                : part.State == ReviewLayerItemPart.Changed ? ReviewDriftStates.DriftedTouched : ReviewDriftStates.Current, null, [part], text));
-        }
-
-        foreach (var file in new[] { ReviewBundleLayout.PolicyFile, ReviewBundleLayout.ModelsFile })
-        {
-            if (ours.GetValueOrDefault(file) is not { Length: > 0 } mine || !baseFiles.TryGetValue(file, out var old))
-                continue;
-            var was = Leaves(old);
-            var now = Leaves(theirs.GetValueOrDefault(file));
-            var changed = was.Keys.Union(now.Keys).Where(k => was.GetValueOrDefault(k) != now.GetValueOrDefault(k)).ToList();
-            var keys = Leaves(mine).Keys.ToList();
-            var touched = changed.Where(k => keys.Any(m => Overlaps(m, k))).Order(StringComparer.Ordinal).ToList();
-            var parts = touched.Select(k => new ReviewLayerMergePart(k, ReviewLayerItemPart.Changed, Hash(was.GetValueOrDefault(k)), Hash(now.GetValueOrDefault(k)),
-                was.GetValueOrDefault(k), now.GetValueOrDefault(k))).ToList();
-            items.Add(new ReviewLayerMergeItem(file, KeyedKind, touched.Count > 0 ? ReviewDriftStates.DriftedTouched
-                : changed.Count > 0 ? ReviewDriftStates.DriftedClean : ReviewDriftStates.Current, null, parts, mine));
         }
 
         return items;
     }
 
-    /// <summary>The bundle lock, with every override it does not record locked against the parent the layer was written on (<paramref name="before"/>).</summary>
+    /// <summary>
+    /// The bundle lock, with every override it does not record locked against the parent the layer was written on (<paramref name="before"/>).
+    /// CARD-2338 S3: a recorded keyed item keeps every part it records (an explicit absence included) and only a part it does not record is
+    /// filled from <paramref name="before"/>; a recorded text wins over a reconstructed one.
+    /// </summary>
     public static ReviewLayerLock EffectiveLock(ReviewLayerLock recorded, IReadOnlyDictionary<string, string> ours, ReviewLayerUpstream before)
     {
         var (items, texts) = ReviewLayerDrift.Lock(ours, before);
         var merged = new Dictionary<string, ReviewLockItem>(items, StringComparer.Ordinal);
         foreach (var (path, item) in recorded.Items)
-            merged[path] = item;
+        {
+            if (item.Kind != KeyedKind || !items.TryGetValue(path, out var historical))
+            {
+                merged[path] = item;
+                continue;
+            }
+
+            var parts = new Dictionary<string, string>(historical.Parts, StringComparer.Ordinal);
+            foreach (var (name, hash) in item.Parts)
+                parts[name] = hash;
+            merged[path] = item with { Parts = parts };
+        }
+
         var allTexts = new Dictionary<string, string>(texts, StringComparer.Ordinal);
         foreach (var (hash, text) in recorded.Texts)
             allTexts[hash] = text;
         return recorded with { Items = merged, Texts = allTexts };
     }
 
-    /// <summary>A whole copy of a parent file: a check or a prompt that is not an anchored patch.</summary>
+    /// <summary>A whole copy of a parent file: a check or a prompt that is neither an anchored patch nor a whole deck prompt file.</summary>
     public static bool IsCopy(string path) =>
         (path.StartsWith(ReviewBundleLayout.ChecksFolder, StringComparison.Ordinal) && path.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
         || (path.StartsWith(ReviewBundleLayout.PromptsFolder, StringComparison.Ordinal) && !ReviewPromptPatchFile.IsPatch(path)
+            && !ReviewDeckPrompts.IsDeckPromptFile(path)
             && (path.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".tpl", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>The upstream text of one part an item touches: the anchor's section, the node's definition or the patched check's fields.</summary>
@@ -104,55 +105,6 @@ public static class ReviewLayerMergeInputs
                 return check is null || fields is null ? null : ReviewLayerDrift.FieldsText(check, fields);
             default:
                 return null;
-        }
-    }
-
-    private static bool Same(string a, string b) => string.Equals(a.ReplaceLineEndings("\n").TrimEnd(), b.ReplaceLineEndings("\n").TrimEnd(), StringComparison.Ordinal);
-
-    private static string? Hash(string? text) => text is null ? null : ReviewLayerDrift.Sha(text);
-
-    /// <summary>One key path is the other, or above or below it (<c>approval</c> and <c>approval.blockMinConfidence</c>).</summary>
-    private static bool Overlaps(string a, string b) =>
-        a == b || a.StartsWith(b + ".", StringComparison.Ordinal) || b.StartsWith(a + ".", StringComparison.Ordinal);
-
-    /// <summary>A YAML file's leaves by dotted key path (a list is one leaf, its items joined); empty for none or a file that does not read.</summary>
-    public static IReadOnlyDictionary<string, string> Leaves(string? yaml)
-    {
-        var leaves = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (string.IsNullOrWhiteSpace(yaml))
-            return leaves;
-        try
-        {
-            var stream = SafeYaml.Load(yaml);
-            if (stream.Documents.Count > 0)
-                Walk(stream.Documents[0].RootNode, "");
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            // A file that does not read has no keys; the run reports it.
-        }
-
-        return leaves;
-
-        void Walk(YamlNode node, string path)
-        {
-            switch (node)
-            {
-                case YamlMappingNode map:
-                    foreach (var (key, value) in map.Children)
-                    {
-                        if (key is YamlScalarNode { Value: { Length: > 0 } name })
-                            Walk(value, path.Length == 0 ? name.Trim() : $"{path}.{name.Trim()}");
-                    }
-
-                    break;
-                case YamlSequenceNode list:
-                    leaves[path] = string.Join("\n", list.Children.Select(c => c is YamlScalarNode s ? s.Value ?? "" : c.ToString()));
-                    break;
-                case YamlScalarNode scalar:
-                    leaves[path] = scalar.Value ?? "";
-                    break;
-            }
         }
     }
 

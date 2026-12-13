@@ -3118,6 +3118,15 @@ items:
     resolvedHash: <h>
   checks.patch.yaml:
     base: { layer: org, hash: <h>, checks: { SEED-0001: <h> } }
+  policy.yaml:
+    base: { layer: org, hash: <h>, keys: { approval.blockMinConfidence: <h>, "\"skip.paths\"": absent } }
+    resolvedHash: <h>
+  models.yaml:
+    base: { layer: org, hash: <h>, keys: { reviewerCounts.deep: <h>, tiers.audit: absent, "paths.\"src/**\"": <h> } }
+    resolvedHash: <h>
+  checks/sql.md:
+    base: { layer: org, hash: <h>, copies: { SEC-0001: <h> } }
+    resolvedHash: <h>
 merges:
   - { parent: org, from: <sha>, to: <sha>, method: agent, model: "...", confidence: 0.92, approvedBy: "auto" }
 texts:
@@ -3127,7 +3136,26 @@ texts:
 A prompt patch's `anchors` are its anchors' section hashes and `hash` the upstream document it patches; a workflow
 overlay's `nodes` are the nodes it removes, skips, replaces, overrides, `set`s a field of or inserts next to, and
 `graphHash` the graph below it; a checks patch has one hash per check over the fields it sets (`severity`, `status` for a
-disable, ...). `texts` keeps the touched sections and node definitions as last merged. The agent re-merge writes the
+disable, ...). `texts` keeps the touched sections and node definitions as last merged.
+
+CARD-2338: `policy.yaml` and `models.yaml` are locked per key and a whole copy of a parent check or template by its whole
+content. A keyed file has one part per key the layer sets: in `policy.yaml` each leaf (a scalar, a sequence or an empty
+mapping), in `models.yaml` each entry of `tiers`, `reviewerCounts`, `categories` and `paths`, and `chainFallback`. A part
+id joins the keys with dots and writes a key that is not a plain name as a JSON string, so a literal `"a.b"` key or a
+glob never shares an id with a nested key. Values compare as canonical JSON (key order, line endings, `1.0` for `1`, a
+route mapping's field order and the case of an alias, tier or category name do not matter; a sequence or a route is one
+value). `hash` is the parent file's digest, `keys` the parent's value for each part and `texts` that value as
+canonical JSON. A part the parent did not have is recorded `absent`, so a parent that adds it later is `drifted-touched`;
+a part the parent removes is a `conflict`. A whole copy (`checks/*.md`, `prompts/*.md` or `.tpl` that is not a patch or a
+deck prompt) is identified by what it replaces: a check by its id, wherever the parent keeps that check, and a template
+by its path; `copies` records that id or path with the counterpart's hash, and a copy whose locked counterpart is gone
+is a `conflict`. A file that replaces nothing upstream is the layer's own and is no item.
+
+The recorded lock is the authority for what an override was written against. The re-merge fills a part the lock does
+not record from the parent at the commit the layer was written on, never from the parent now, and a part neither
+supplies keeps the re-merge with a person. The layers report has no historical parent, so a missing, empty or short
+lock reads `unlocked`, never `current`. A `policy.yaml` or `models.yaml` that does not read, in the bundle or its
+parent, is a problem on the bundle: the report proposes no lock for it and the re-merge holds the proposal for a person. The agent re-merge writes the
 whole lock against the new parent, and `GET /api/review-layers` proposes one (`proposedLock`) for a bundle that has none
 or whose upstream only changed parts it does not touch: commit it to the bundle repo.
 
@@ -3180,8 +3208,9 @@ reject it with `POST /api/review-sources/{name}/accept` or `reject`, or ask agai
   parent at the commit the layer was written on). Only `drifted-touched` and `conflict` items go to the agent;
   `drifted-clean` and `current` items need no merge. When none needs one, only `sources.lock` moves to the new upstream
   commit (merge method `lock-refresh`, no model call) and the gate passes. Besides prompt patches, workflow overlays and
-  checks patches, a whole copy of a parent file (`checks/*.md`, `prompts/*.md` or `.tpl` at the parent's path) is touched
-  when that file changed upstream, and `policy.yaml` or `models.yaml` when a key the layer sets changed upstream.
+  checks patches, a whole copy of a parent check (by id) or template (by path) is touched when its counterpart changed
+  upstream, and `policy.yaml` or `models.yaml` when the parent's value for a key the layer sets differs from the one the
+  lock records (CARD-2338).
 - **Input.** Per item, three versions of each touched part (the upstream text at the locked hash, from the lock's
   `texts` when it kept one; the new upstream text; the override), the anchor map (each part's locked and new hash), the
   guards the layer is under (the built-in locked anchors, the instance's and the parent bundle's `guards`) and the
