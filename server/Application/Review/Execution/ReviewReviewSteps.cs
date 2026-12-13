@@ -1251,6 +1251,15 @@ public static class ReviewReviewSteps
         var bar = ReviewRoundsPolicy.BarFor(policy, run.Round);
         var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
         var findings = await walk.Store.TrackedFindingsAsync(run, ct);
+        // CARD-2184 (GitHub #93): proxy threads posted before this publish whose real line may since have entered the diff. A
+        // finding this publish posts is not noted in the same pass; a closed one (a person's Fixed included) is never noted.
+        var noteCandidates = findings.Where(f => f.Posted && f.ExternalCommentId is not null
+                && f.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix or ReviewFindingStatus.Disputed
+                && ReviewProxyAnchor.Read(f.HostAnchorJson) is { NotedHeadSha: null })
+            .ToList();
+        // One whole-PR diff read per publish, shared by the proxy pick and the note pass.
+        string? wholeDiff = null;
+        async Task<string> WholeDiffAsync() => wholeDiff ??= await walk.DiffAsync(walk.WholeRange, ct);
         var next = findings.Select(f => int.TryParse(f.Key.AsSpan(1), out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
         var created = new List<(ReviewFinding Finding, FindingCandidate Candidate)>();
@@ -1364,7 +1373,7 @@ public static class ReviewReviewSteps
         var proxyMode = policy.ForRepo(run.Subject.Repo).Policy.ProxyAnchor;
         if (canPost && summaryOnly.Count > 0 && !string.Equals(proxyMode?.Trim(), ReviewProxyAnchor.Off, StringComparison.OrdinalIgnoreCase))
         {
-            var diff = await walk.DiffAsync(walk.WholeRange, ct);
+            var diff = await WholeDiffAsync();
             // Never a line that already hosts one of this run's threads: this publish's inline lines, earlier rounds' inline
             // findings, and the proxy hosts earlier publishes recorded.
             var taken = inline.Select(i => (i.Finding.FilePath, i.Candidate.Line)).ToHashSet();
@@ -1471,6 +1480,9 @@ public static class ReviewReviewSteps
                         finding.ExternalCommentId = comment.CommentId;
                         finding.ExternalThreadId = comment.ThreadId;
                         finding.ExternalThreadUrl = comment.Url;
+                        // CARD-2184 (GitHub #93): the host is stored only for a proxy thread the code host gave a comment id.
+                        if (proxyHost is not null)
+                            finding.HostAnchorJson = ReviewProxyAnchor.Write(new ReviewHostAnchor(proxyHost.Path, proxyHost.Line, proxyHost.Rule));
                     }
 
                     finding.Posted = true;
@@ -1485,6 +1497,38 @@ public static class ReviewReviewSteps
                     finding.ExternalThreadUrl ??= posted.Url;
                     finding.UpdatedAt = walk.Now();
                 }
+            }
+        }
+
+        // CARD-2184 (GitHub #93): one reply on a proxy thread once its real line is in the PR's diff. The conversation stays on that
+        // thread (the code host cannot move a comment); a failed reply leaves the host unnoted so the next publish retries it.
+        var noted = new List<string>();
+        if (noteCandidates.Count > 0 && (!walk.Host.Capabilities.CanReplyToThreads || run.Subject.PrNumber is null))
+            walk.Warnings.Add($"The code host takes no thread replies here, so no proxy thread was told its real line is in the diff ({string.Join(", ", noteCandidates.Select(f => f.Key))}).");
+        else if (noteCandidates.Count > 0)
+        {
+            var noteDiff = await WholeDiffAsync();
+            var noteRoot = ReviewProxyAnchor.BlobRoot(run.Subject.Url);
+            var noteHead = walk.Iteration.HeadSha ?? walk.HeadSha;
+            foreach (var finding in noteCandidates)
+            {
+                var host = ReviewProxyAnchor.Read(finding.HostAnchorJson)!;
+                var realLine = ReviewProxyAnchor.RealLine(noteDiff, finding.FilePath, finding.Anchor);
+                if (ReviewProxyAnchor.Note(host, realLine, finding.FilePath, noteRoot, noteHead) is not { } noteBody)
+                    continue;
+                try
+                {
+                    await walk.Host.ReplyToThreadAsync(walk.Binding.Target, finding.ExternalCommentId!, noteBody, ct);
+                }
+                catch (CodeHostException e)
+                {
+                    walk.Warnings.Add($"The note that {finding.Key}'s real line is now in the diff was not posted on its proxy thread ({e.Message}); the next publish retries it.");
+                    continue;
+                }
+
+                finding.HostAnchorJson = ReviewProxyAnchor.Write(host with { NotedHeadSha = noteHead, NotedLine = realLine });
+                finding.UpdatedAt = walk.Now();
+                noted.Add(finding.Key);
             }
         }
 
@@ -1510,6 +1554,8 @@ public static class ReviewReviewSteps
         var proxied = proxyHosts.Select(p => $"{p.Key.Key} about {p.Key.FilePath}:{p.Key.LineStart} on {p.Value.Path}:{p.Value.Line} ({p.Value.Rule})").ToList();
         if (proxied.Count > 0)
             summary += "\nThreads on a proxy line (GitHub #93): " + string.Join("; ", proxied);
+        if (noted.Count > 0)
+            summary += "\nNoted the real line is now in the diff: " + string.Join(", ", noted);
         return NodeResult.Ok(null, summary, new PublishOutput(inline.Select(i => i.Finding.Key).ToList(), summaryOnly.Select(f => f.Key).ToList(),
             belowBar.Select(f => f.Key).ToList(), reviewId, reviewUrl)
             { Proxied = proxied, ProxyHosts = proxyHosts.Values.ToList(), VerificationByFinding = verificationByFinding });
