@@ -17,6 +17,7 @@ namespace Antiphon.Tests.TeamHome;
 /// GitHub #239: environment stages in flow files (the two kinds and two deployers, promote, health, rollback, validation), the strip's
 /// environment states, GitHub deployment JSON and status words, the report API's status words, and the webhook signature.
 /// </summary>
+[Category("Unit")]
 public sealed class AfterMergeUnitTests
 {
     public const string ThreeEnvironments = """

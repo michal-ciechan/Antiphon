@@ -54,7 +54,7 @@
       "measuredRunId": null
     },
     "Antiphon.E2E.ContractSnapshotTests": {
-      "seconds": 1800,
+      "seconds": 2100,
       "basis": "conservative-bound",
       "hostId": null,
       "os": null,

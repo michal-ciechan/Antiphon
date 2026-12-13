@@ -14,6 +14,7 @@ namespace Antiphon.Tests.TeamHome;
 /// note (every introduced overlap or clipped control named), comment text with pixel regions, the UI stage's screens detail (never a
 /// waiting or failed state), and the process runner (a real <c>git</c> process: success, a failing exit, a missing program).
 /// </summary>
+[Category("Unit")]
 public sealed class ScreensUnitTests
 {
     [Test]
