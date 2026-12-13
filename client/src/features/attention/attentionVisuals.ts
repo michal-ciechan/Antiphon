@@ -60,6 +60,10 @@ export const ATTENTION_VISUALS: Record<AttentionKind, AttentionVisual> = {
     label: 'Ceiling decision', color: 'warning', icon: TbClockPause,
     hint: 'The delegate continues and still consumes capacity. Open the task to inspect its ceiling decision.',
   },
+  OperatorRunnerReset: {
+    label: 'Runner reset', color: 'warning', icon: TbPlugConnectedX,
+    hint: 'An operator reset force-retired a runner and killed its live sessions in the last 24 hours. The evidence names each session, its age and whether the server knew it.',
+  },
   WorkspaceDiskLow: {
     label: 'Worktree disk low', color: 'warning', icon: TbAlertTriangle,
     hint: 'The worktree volume of an allow-listed Linux runner crossed the configured used percentage in a fresh host sample. Report only - nothing is deleted.',

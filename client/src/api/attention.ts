@@ -223,6 +223,11 @@ export type AttentionKind =
    * used percentage (85) in a fresh host-stats sample. Warning. Report only: nothing is deleted.
    */
   | 'WorkspaceDiskLow'
+  /**
+   * CARD-2436: an operator reset force-retired a runner in the last 24 hours. Warning. The evidence names the
+   * requester, the reason and each killed session with its age and server=known or server=absent.
+   */
+  | 'OperatorRunnerReset'
 
 /** Verbs the server already serves. The row names them so the client never infers them from kind. */
 export type AttentionAction =

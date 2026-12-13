@@ -38,7 +38,13 @@ namespace Antiphon.Scripts
                 return 1;
             }
             var host = NightlyHost.Production(Console.Out, Console.Error);
-            return RunnerRestart.Run(options, host, new RunnerRestartOs(root, host, new FileSystem(), clock));
+            var killGate = new RunnerKillSessionsGate
+            {
+                ServerApi = Environment.GetEnvironmentVariable("ANTIPHON_API"),
+                OperatorTokenFile = OperatorCommands.OperatorTokenFile(),
+                AllowYounger = options.AllowYounger,
+            };
+            return RunnerRestart.Run(options, host, new RunnerRestartOs(root, host, new FileSystem(), clock, killGate: killGate));
         }
 
         // Exit 0 once supervision ends (the desired state stopped it, or the named supervisor is gone); usage 2.
