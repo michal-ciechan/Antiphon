@@ -3159,6 +3159,55 @@ parent, is a problem on the bundle: the report proposes no lock for it and the r
 whole lock against the new parent, and `GET /api/review-layers` proposes one (`proposedLock`) for a bundle that has none
 or whose upstream only changed parts it does not touch: commit it to the bundle repo.
 
+**The repo root's lock (CARD-2338).** Antiphon writes the reviewed repo's own `.antiphon/review/sources.lock` too, from
+a run, as a download: `GET /api/review-runs/{id}/config/repo-lock`. It is read only. Nothing is registered with the
+watcher, no product repo is polled and nothing is written to the code host. The run fixes the repo, its exact base
+commit and the org, team and facet bundles it read, in order. The export reads those bundles again at their stamped
+commits and checks each against its stamped hash. It reads the repo root at the run's base. It composes the parent from
+the layers below the root, each kind by lower-layer precedence: the workflow graph with every lower overlay staged in
+order, the checks with each layer's checks and checks patch in order, a prompt, template or copied check from the nearest
+layer holding it, and `policy.yaml` and `models.yaml` overlaid key by key. The repo's path layers, the run's own
+overrides and candidate files never supply the parent. To use it:
+
+1. Pick a run of the repo at the base you mean to commit on, with the team and facets you want the lock for.
+2. Download the lock: `curl -o sources.lock https://<antiphon>/api/review-runs/<run-id>/config/repo-lock`.
+3. Save the bytes unchanged as `.antiphon/review/sources.lock` and commit them through the repo's usual review.
+
+The file names the base it was built at and its context (the response also carries both as `X-Antiphon-Repo-Lock-Base`
+and `X-Antiphon-Repo-Lock-Context`). The base is metadata, never an upstream pin. Each parent records its full commit, and
+`system` records the Antiphon version used:
+
+```yaml
+# Written by Antiphon (GitHub #174, #177); do not edit by hand.
+# Generated for acme/widgets at base <sha>: save it as .antiphon/review/sources.lock and commit it through the repo's usual review.
+generated: { repo: acme/widgets, base: <sha> }
+context: <h>
+parents:
+  facet/csharp: { repo: acme/review-config, path: "facets/csharp", ref: main, sha: <commit> }
+  facet/k8s:    { repo: acme/review-config, path: "facets/k8s", ref: main, sha: <commit> }
+  org:          { repo: acme/review-config, path: "company", ref: main, sha: <commit> }
+  system:       { version: <antiphon commit> }
+  team:         { repo: acme/payments-review, path: "", sha: <commit> }
+items:
+  policy.yaml:
+    base: { layer: facet, hash: <h>, keys: { approval.blockMinConfidence: <h> } }
+    resolvedHash: <h>
+```
+
+`context` is the identity of the ordered layers below the root (each one's kind, name, host, repo and folder), not their
+commits. A commit advance keeps it. Another team, another facet or a reordering changes it. A run whose context differs
+reads the committed lock as no lock: its items are `unlocked` and the lock supplies no history. Such a run can get its own
+export. A repo lock without `context` (written before CARD-2338) is still read.
+
+The export refuses with a 409 and a `code` naming why. A run with no layer stamp, no full base or a host that reads no
+files gets `review_repo_lock_unavailable`. An eval candidate (a candidate bundle or candidate files) gets
+`review_repo_lock_candidate`, or `review_repo_lock_inputs` when the stamp marks a layer as a candidate. A layer or the repo
+root that reads differently from the stamp, or a stamped pin that is not a full commit, gets `review_repo_lock_inputs`. A
+`policy.yaml` or `models.yaml` that does not read gets `review_repo_lock_incomplete`. An override that drifted under a part
+it touches, or is in conflict, gets `review_repo_lock_drifted`. A re-merge, not a new lock, settles that. A committed lock
+that is still current gets `review_repo_lock_current`. A repo root that overrides nothing upstream gets
+`review_repo_lock_nothing`. Both mean no eligible change.
+
 Each item is in one **drift state**, by hash comparison only:
 
 | State | Means | The run |

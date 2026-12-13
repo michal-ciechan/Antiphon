@@ -299,6 +299,114 @@ public class ReviewLayerSelectionTests
         none.Stamp!.Bundles.Select(b => (b.Kind, b.Path)).ShouldBe([(ReviewLayerKinds.Repo, ReviewBundleLayout.RepoRoot)]);
     }
 
+    /// <summary>
+    /// CARD-2338 S4: the repo root's lock context is the ordered org, team and facet identities the run reads below it: a commit advance keeps
+    /// it, a reordering changes it. A repo lock recording another context is no lock (it supplies no history); a lock recording this one, or a
+    /// legacy lock recording none, is read; a run's stamp reloads the repo root under the same context.
+    /// </summary>
+    [Test]
+    public async Task C2338_Repo_lock_context_follows_the_ordered_layers_not_their_commits()
+    {
+        const string movedPin = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+        var host = FacetHost();
+        host.FileContents[(movedPin, "prompts/reviewer.md")] = "Payments team rule.";
+        host.FileContents[(movedPin, "facets/csharp/prompts/reviewer.md")] = "Payments C# rule: decimal for money.";
+        host.FileContents[(BaseSha, ".antiphon/review/layer.yaml")] = "name: widgets\n";
+        var settings = FacetSettings();
+        using var services = Services(host);
+        await using var scope = services.CreateAsyncScope();
+        var router = scope.ServiceProvider.GetRequiredService<CodeHostRouter>();
+        var resolver = new ReviewLayerResolver(Options.Create(settings), router);
+        var context = new ReviewLayerResolver.Context(ReviewHost.GitHub, "acme/widgets", null, 7, null, null, BaseSha,
+            ["src/Pay.cs", "deploy/kustomization.yaml"], Team: "acme/payments");
+
+        var first = await resolver.ResolveAsync(context, CancellationToken.None);
+        var stamp = first.Stamp.ShouldNotBeNull();
+        stamp.Facets.Select(f => f.Name).ShouldBe(["csharp", "k8s"]);
+        var identity = ReviewLayerLock.ContextOf(stamp.Bundles);
+        first.Bundles.Single(b => b.Kind == ReviewLayerKinds.Repo).LockContext.ShouldBe(identity);
+
+        // The team's commit moves: the identities below the root do not, so the context stays.
+        settings.Layers!.Teams["acme/payments"].Sha = movedPin;
+        var moved = await resolver.ResolveAsync(context, CancellationToken.None);
+        moved.Stamp!.Bundles.Single(b => b.Kind == ReviewLayerKinds.Team).Sha.ShouldBe(movedPin);
+        ReviewLayerLock.ContextOf(moved.Stamp.Bundles).ShouldBe(identity);
+
+        // The team orders its facets the other way: another context.
+        host.FileContents[(movedPin, "layer.yaml")] = "name: payments\nfacetOrder: [k8s, csharp]\n";
+        var reordered = await resolver.ResolveAsync(context, CancellationToken.None);
+        reordered.Stamp!.Facets.Select(f => f.Name).ShouldBe(["k8s", "csharp"]);
+        var other = ReviewLayerLock.ContextOf(reordered.Stamp.Bundles);
+        other.ShouldNotBe(identity);
+
+        // A lock written for the first context is read there and is no lock in the reordered one; a legacy lock is read in both.
+        var locked = new ReviewLayerLock(new Dictionary<string, ReviewBundlePin>(), new Dictionary<string, ReviewLockItem>
+            {
+                ["policy.yaml"] = new(ReviewLockItem.KeyedKind) { BaseLayer = "facet", BaseHash = "abc", Parts = new Dictionary<string, string> { ["a"] = "def" } },
+            }, [], new Dictionary<string, string>(), new Dictionary<string, string>()) { Context = identity };
+        host.FileContents[(BaseSha, ".antiphon/review/sources.lock")] = locked.Write();
+        settings.Layers.Teams["acme/payments"].Sha = TeamPin;
+        var mine = await resolver.ResolveAsync(context, CancellationToken.None);
+        mine.Bundles.Single(b => b.Kind == ReviewLayerKinds.Repo).Lock.Item("policy.yaml").ShouldNotBeNull().Part("a").ShouldBe("def");
+        host.FileContents[(TeamPin, "layer.yaml")] = "name: payments\nfacetOrder: [k8s, csharp]\n";
+        var foreign = await resolver.ResolveAsync(context, CancellationToken.None);
+        foreign.Bundles.Single(b => b.Kind == ReviewLayerKinds.Repo).Lock.IsEmpty.ShouldBeTrue("a lock written for other layers supplies no history");
+        host.FileContents[(BaseSha, ".antiphon/review/sources.lock")] = (locked with { Context = null }).Write();
+        (await resolver.ResolveAsync(context, CancellationToken.None)).Bundles.Single(b => b.Kind == ReviewLayerKinds.Repo).Lock.IsEmpty
+            .ShouldBeFalse("a legacy lock without a context is still read");
+
+        // Stamp reuse: the run's later steps reload the repo root under the context its stamp records.
+        host.FileContents.TryRemove((TeamPin, "layer.yaml"), out _);
+        host.FileContents[(BaseSha, ".antiphon/review/sources.lock")] = locked.Write();
+        var problems = new List<string>();
+        var reloaded = await resolver.LoadAsync(mine.Stamp!, router.Resolve(ReviewHost.GitHub, "acme/widgets", 7, null, null), BaseSha, problems,
+            CancellationToken.None);
+        problems.ShouldBeEmpty();
+        var repo = reloaded.Single(b => b.Kind == ReviewLayerKinds.Repo);
+        (repo.LockContext, repo.Lock.IsEmpty).ShouldBe((identity, false));
+    }
+
+    /// <summary>
+    /// CARD-2338 S4: the export reloads a run's org, team and facet bundles exactly as stamped (at the stamped commits, with the stamped hashes,
+    /// resolving no ref) or not at all: a changed read, a candidate layer and a pin that is no full commit each refuse the whole result.
+    /// </summary>
+    [Test]
+    public async Task C2338_Stamped_upstream_reloads_exactly_or_not_at_all()
+    {
+        var host = FacetHost();
+        using var services = Services(host);
+        await using var scope = services.CreateAsyncScope();
+        var resolver = new ReviewLayerResolver(Options.Create(FacetSettings()), scope.ServiceProvider.GetRequiredService<CodeHostRouter>());
+        var context = new ReviewLayerResolver.Context(ReviewHost.GitHub, "acme/widgets", null, 7, null, null, BaseSha,
+            ["src/Pay.cs", "deploy/kustomization.yaml"], Team: "acme/payments");
+        var stamp = (await resolver.ResolveAsync(context, CancellationToken.None)).Stamp.ShouldNotBeNull();
+        var resolved = host.SourceReads.Count;
+
+        var problems = new List<string>();
+        var lower = (await resolver.LoadStampedUpstreamAsync(stamp, "acme/widgets", problems, CancellationToken.None)).ShouldNotBeNull();
+        problems.ShouldBeEmpty();
+        lower.Select(b => (b.Kind, b.Repo, b.Root, b.Sha, b.Hash)).ShouldBe(stamp.Bundles.Where(e => ReviewLayerKinds.AboveRepo(e.Kind))
+            .Select(e => (e.Kind, e.Repo, e.Path, e.Sha, e.Hash)));
+        host.SourceReads.Count.ShouldBe(resolved, "the stamped commits are read; no floating ref is resolved again");
+
+        // The shared csharp facet reads differently at its stamped commit: no partial result.
+        host.FileContents[(FacetsTip, "facets/csharp/prompts/reviewer.md")] = "C# rule, rewritten in place.";
+        problems.Clear();
+        (await resolver.LoadStampedUpstreamAsync(stamp, "acme/widgets", problems, CancellationToken.None)).ShouldBeNull();
+        problems.ShouldHaveSingleItem().ShouldContain("reads differently from the run's stamp");
+        host.FileContents[(FacetsTip, "facets/csharp/prompts/reviewer.md")] = "C# rule: no async void.";
+
+        var candidate = stamp with { Bundles = stamp.Bundles.Select(e => e.Kind == ReviewLayerKinds.Team ? e with { Candidate = true } : e).ToList() };
+        problems.Clear();
+        (await resolver.LoadStampedUpstreamAsync(candidate, "acme/widgets", problems, CancellationToken.None)).ShouldBeNull();
+        problems.ShouldHaveSingleItem().ShouldContain("eval candidate");
+
+        var shortPin = stamp with { Bundles = stamp.Bundles.Select(e => e.Kind == ReviewLayerKinds.Team ? e with { Sha = e.Sha[..12] } : e).ToList() };
+        problems.Clear();
+        (await resolver.LoadStampedUpstreamAsync(shortPin, "acme/widgets", problems, CancellationToken.None)).ShouldBeNull();
+        problems.ShouldHaveSingleItem().ShouldContain("no full commit");
+    }
+
     /// <summary>A facets source (floating <c>main</c>) with csharp, k8s and a selector-less facet, and a pinned payments team bundle with its own csharp facet.</summary>
     private static ScriptedCodeHost FacetHost()
     {

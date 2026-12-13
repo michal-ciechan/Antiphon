@@ -121,6 +121,7 @@ public sealed record ReviewLayerFileOverride
             list[index] = new ReviewBundle(b.Kind, b.Name, b.Host, b.Repo, b.Root, b.Sha, b.Pinned, b.Ref, written, b.FacetNames)
             {
                 Candidate = true, Selected = b.Selected, FacetLayers = b.FacetLayers, ScopeRepo = b.ScopeRepo, ScopeTeam = b.ScopeTeam,
+                LockContext = b.LockContext,
             };
         }
 
@@ -289,7 +290,11 @@ public sealed class ReviewLayerResolver(
                     var files = await ReviewBundleReader.ReadRepoAsync(binding.Host, binding.Target, baseSha, ct);
                     if (files.Count > 0)
                         bundles.Add(new ReviewBundle(ReviewLayerKinds.Repo, context.Repo, context.Host, context.Repo, ReviewBundleLayout.RepoRoot, baseSha,
-                            true, null, files, []) { Selected = "the repo's .antiphon/review at the base SHA" });
+                            true, null, files, [])
+                        {
+                            Selected = "the repo's .antiphon/review at the base SHA",
+                            LockContext = ReviewLayerLock.ContextOf(bundles.Select(b => b.Entry())),
+                        });
                     if (files.TryGetValue(ReviewBundleLayout.LayerFile, out var layerText)
                         && ChoosePath(ReviewBundleLayerFile.Parse(layerText, $"repo {ReviewBundleLayout.RepoRoot}@{ReviewBundle.Short(baseSha)}", problems).Paths,
                             context.ChangedPaths) is { } winner)
@@ -321,7 +326,11 @@ public sealed class ReviewLayerResolver(
         {
             var written = ReviewLayerFileOverride.Apply(bundles, candidateFiles, context.BaseSha is { Length: > 0 } repoBase
                 ? () => new ReviewBundle(ReviewLayerKinds.Repo, context.Repo, context.Host, context.Repo, ReviewBundleLayout.RepoRoot, repoBase, true, null,
-                    new Dictionary<string, string>(StringComparer.Ordinal), []) { Selected = "the repo's .antiphon/review at the base SHA" }
+                    new Dictionary<string, string>(StringComparer.Ordinal), [])
+                {
+                    Selected = "the repo's .antiphon/review at the base SHA",
+                    LockContext = ReviewLayerLock.ContextOf(bundles.Select(b => b.Entry())),
+                }
                 : null);
             foreach (var file in candidateFiles.Where(f => f.Problem() is { } || !written.Any(b => b.Kind == f.Kind)))
                 problems.Add($"candidate file {file.Layer}:{file.Path} was not applied ({file.Problem() ?? $"the run reads no {file.Kind} layer"}).");
@@ -484,7 +493,7 @@ public sealed class ReviewLayerResolver(
                         continue;
                     var repoFiles = await ReviewBundleReader.ReadRepoAsync(run.Host, run.Target, baseSha, ct);
                     bundles.AddRange(ReviewLayerFileOverride.Apply([new ReviewBundle(entry.Kind, entry.Name, entry.Host, entry.Repo, entry.Path, baseSha, true,
-                        null, repoFiles, []) { Selected = entry.Selected }], Candidates(entry.Kind)));
+                        null, repoFiles, []) { Selected = entry.Selected, LockContext = ReviewLayerLock.ContextOf(stamp.Bundles) }], Candidates(entry.Kind)));
                     continue;
                 }
 
@@ -503,11 +512,7 @@ public sealed class ReviewLayerResolver(
                     continue;
                 }
 
-                var binding = router.Resolve(entry.Host, entry.Repo, null, null, null);
-                var (read, facets) = await ReviewBundleReader.ReadAsync(binding.Host, binding.Target, entry.Sha, entry.Path, $"{entry.Kind} {entry.Name}",
-                    problems, ct);
-                var bundle = ReviewLayerFileOverride.Apply([new ReviewBundle(entry.Kind, entry.Name, entry.Host, entry.Repo, entry.Path, entry.Sha, entry.Pinned,
-                    entry.Ref, read, facets) { Candidate = entry.Candidate == true, Selected = entry.Selected }], Candidates(entry.Kind))[0];
+                var bundle = ReviewLayerFileOverride.Apply([await ReadStampedAsync(entry, problems, ct)], Candidates(entry.Kind))[0];
                 if (bundle.Hash != entry.Hash)
                     problems.Add($"{bundle.Label} reads differently from intake (hash {ReviewBundle.Short(entry.Hash)}, now {ReviewBundle.Short(bundle.Hash)}).");
                 bundles.Add(bundle);
@@ -520,6 +525,69 @@ public sealed class ReviewLayerResolver(
 
         // GitHub #204: read for the run's repo and team (a scoped file of a shared bundle applies only to its scope).
         return bundles.Select(b => b.For(run.Target.Repo, stamp.Team)).ToList();
+    }
+
+    /// <summary>
+    /// CARD-2338 S4: the org, team and facet bundles of a run's stamp, in stamp order, exactly as stamped: each read at its recorded full commit
+    /// and checked against its recorded hash and file count, with no candidate file written in. Null, with every reason in
+    /// <paramref name="problems"/>, when any is a candidate, names no full commit, cannot be read or reads differently: a partial or
+    /// mismatched result is never returned. The repo and path layers are not read.
+    /// </summary>
+    public async Task<IReadOnlyList<ReviewBundle>?> LoadStampedUpstreamAsync(ReviewConfigBundleStamp stamp, string? repo, List<string> problems,
+        CancellationToken ct)
+    {
+        var bundles = new List<ReviewBundle>();
+        var refused = false;
+        foreach (var entry in stamp.Bundles.Where(e => ReviewLayerKinds.AboveRepo(e.Kind)))
+        {
+            var label = ReviewConfigBundleStamp.Label(entry);
+            if (entry.Candidate == true)
+            {
+                problems.Add($"{label} is an eval candidate; a candidate layer never supplies a repo lock's parent.");
+                refused = true;
+                continue;
+            }
+
+            if (!IsFullCommit(entry.Sha))
+            {
+                problems.Add($"{label} records no full commit ('{entry.Sha}'); its pin is unavailable.");
+                refused = true;
+                continue;
+            }
+
+            try
+            {
+                var bundle = await ReadStampedAsync(entry, problems, ct);
+                if (bundle.Hash != entry.Hash || bundle.Files.Count != entry.Files)
+                {
+                    problems.Add($"{label} reads differently from the run's stamp (hash {ReviewBundle.Short(entry.Hash)}, now {ReviewBundle.Short(bundle.Hash)}).");
+                    refused = true;
+                    continue;
+                }
+
+                bundles.Add(bundle.For(repo, stamp.Team));
+            }
+            catch (CodeHostException ex)
+            {
+                problems.Add($"{label} could not be read at its stamped commit ({ex.Message}).");
+                refused = true;
+            }
+        }
+
+        return refused ? null : bundles;
+    }
+
+    /// <summary>A whole commit id: 40 (SHA-1) or 64 (SHA-256) hex digits.</summary>
+    internal static bool IsFullCommit(string? sha) => sha is { Length: 40 or 64 } && sha.All(Uri.IsHexDigit);
+
+    /// <summary>One org, team or facet bundle of a stamp, read again at its stamped commit and folder.</summary>
+    private async Task<ReviewBundle> ReadStampedAsync(ReviewConfigBundleEntry entry, List<string> problems, CancellationToken ct)
+    {
+        var binding = router.Resolve(entry.Host, entry.Repo, null, null, null);
+        var (read, facets) = await ReviewBundleReader.ReadAsync(binding.Host, binding.Target, entry.Sha, entry.Path, $"{entry.Kind} {entry.Name}",
+            problems, ct);
+        return new ReviewBundle(entry.Kind, entry.Name, entry.Host, entry.Repo, entry.Path, entry.Sha, entry.Pinned, entry.Ref, read, facets)
+            { Candidate = entry.Candidate == true, Selected = entry.Selected };
     }
 
     /// <summary>The team's own <c>Review:Layers:Teams</c> entry (by <c>org/team</c> or slug), else the <c>default</c> template entry.</summary>

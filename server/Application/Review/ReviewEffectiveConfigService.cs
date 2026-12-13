@@ -42,15 +42,23 @@ public sealed class ReviewEffectiveConfigService(
         WorkflowDefinition Graph, string GraphHash, Guid? RevisionId, string BaseLayer, ReviewEffectiveConfigPolicy Policy,
         IReadOnlyList<ReviewEffectiveModelGroup> Groups, List<string> Problems, IReadOnlyList<ReviewGuardDecision>? Decisions = null);
 
+    /// <summary>The run the viewer may read, or the same refusal for a run that is missing or out of the viewer's scope.</summary>
+    private async Task<Domain.Entities.ReviewRun> ScopedRunAsync(Guid runId, CancellationToken ct) =>
+        await runs.FindRunAsync(reads.ScopeFor(viewer), runId, ReviewRunGraph.Walk, tracked: false, ct) ?? throw reads.RunNotFound(runId);
+
+    /// <summary>The base the run's repo layer is read at: the stamped repo bundle's commit, else the first iteration's base, else the subject's.</summary>
+    private static string? StampedBase(Domain.Entities.ReviewRun run, ReviewConfigBundleStamp? stamp) =>
+        stamp?.Bundles.FirstOrDefault(b => b.Kind == ReviewLayerKinds.Repo)?.Sha
+        ?? run.Iterations.OrderBy(i => i.Iteration).FirstOrDefault()?.BaseSha ?? run.Subject.BaseSha;
+
     /// <summary><c>GET /api/review-runs/{id}/config</c>.</summary>
     public async Task<ReviewEffectiveConfigDto> GetRunAsync(Guid runId, CancellationToken ct)
     {
-        var run = await runs.FindRunAsync(reads.ScopeFor(viewer), runId, ReviewRunGraph.Walk, tracked: false, ct) ?? throw reads.RunNotFound(runId);
+        var run = await ScopedRunAsync(runId, ct);
         var stamp = ReviewConfigBundleStamp.Read(run.ConfigBundles);
         var problems = new List<string>(stamp?.Problems ?? []);
         var binding = router.Resolve(run.Subject);
-        var baseSha = stamp?.Bundles.FirstOrDefault(b => b.Kind == ReviewLayerKinds.Repo)?.Sha
-            ?? run.Iterations.OrderBy(i => i.Iteration).FirstOrDefault()?.BaseSha ?? run.Subject.BaseSha;
+        var baseSha = StampedBase(run, stamp);
         var bundles = stamp is { Bundles.Count: > 0 } && layerResolver is not null
             ? await layerResolver.LoadAsync(stamp, binding, baseSha, problems, ct, ReviewRunOverrides.Read(run.RunOverrides)?.Files)
             : [];
@@ -67,6 +75,84 @@ public sealed class ReviewEffectiveConfigService(
             new ReviewEffectiveConfigPolicy(policy.Hash, policy.Source, policy.Stamped, policy.Policy, policy.Values, policy.Layers, policy.Warnings)
                 { RiskTier = policy.RiskTier },
             groups, problems, stamp?.Guards), ct, record: false);
+    }
+
+    /// <summary>
+    /// CARD-2338 S4, <c>GET /api/review-runs/{id}/config/repo-lock</c>: the repo root's <c>sources.lock</c> as Antiphon writes it, for the run's
+    /// repo at the run's exact base and against the org, team and facet bundles the run stamped, in order, read again at their stamped commits
+    /// and checked against their stamped hashes. Nothing is written anywhere: the repository owner commits the bytes through the repo's review.
+    /// The same scoped lookup as the config view refuses a run the viewer cannot read before any bundle is read. A run with a candidate layer or
+    /// candidate files, an unavailable or changed pin, a repo layer that reads differently from the stamp, an incomplete comparison or a
+    /// touched or conflicted override gets a 409 naming why; so do a current lock and a repo root with nothing to lock (no eligible change).
+    /// </summary>
+    public async Task<ReviewRepoLockExport> GetRunRepoLockAsync(Guid runId, CancellationToken ct)
+    {
+        var run = await ScopedRunAsync(runId, ct);
+        var stamp = ReviewConfigBundleStamp.Read(run.ConfigBundles);
+        if (layerResolver is null || stamp is null)
+            throw new ConflictException("The run recorded no layer stamp; there is no repo lock to export from it.", "review_repo_lock_unavailable");
+        if (ReviewRunOverrides.Read(run.RunOverrides) is { } overrides
+            && (overrides.Bundles is { Count: > 0 } || overrides.Files is { Count: > 0 } || overrides.ActivationEval || overrides.ActivationSourcePin is not null))
+            throw new ConflictException("The run reads candidate layers (an eval variant's bundles or files); a candidate never publishes a repo lock.",
+                "review_repo_lock_candidate");
+        var baseSha = StampedBase(run, stamp) ?? "";
+        if (!ReviewLayerResolver.IsFullCommit(baseSha))
+            throw new ConflictException($"The run has no full base commit ('{baseSha}'); the repo lock is exported at an exact base.", "review_repo_lock_unavailable");
+        var binding = router.Resolve(run.Subject);
+        if (!binding.Host.Capabilities.CanReadFiles)
+            throw new ConflictException("The code host reads no files; the repo lock cannot be built.", "review_repo_lock_unavailable");
+
+        var problems = new List<string>();
+        var lower = await layerResolver.LoadStampedUpstreamAsync(stamp, run.Subject.Repo, problems, ct);
+        if (lower is null)
+            throw new ConflictException($"The run's layers cannot be read exactly as stamped: {string.Join(" ", problems)}", "review_repo_lock_inputs");
+
+        IReadOnlyDictionary<string, string> files;
+        try
+        {
+            (files, _) = await ReviewBundleReader.ReadAsync(binding.Host, binding.Target, baseSha, ReviewBundleLayout.RepoRoot,
+                $"repo@{ReviewBundle.Short(baseSha)}", problems, ct);
+        }
+        catch (CodeHostException ex)
+        {
+            throw new ConflictException($"The repo layer could not be read at {ReviewBundle.Short(baseSha)} ({ex.Message}).", "review_repo_lock_inputs");
+        }
+
+        if (problems.Count > 0)
+            throw new ConflictException($"The repo layer did not read whole at {ReviewBundle.Short(baseSha)}: {string.Join(" ", problems)}", "review_repo_lock_inputs");
+        // What layering read of the repo at intake (its named files and prompt patches) must read the same now.
+        var layering = files.Where(f => ReviewBundleLayout.RepoOnlyFiles.Contains(f.Key, StringComparer.Ordinal) || ReviewPromptPatchFile.IsPatch(f.Key)
+                || Deck.ReviewDeckPrompts.IsDeckPromptFile(f.Key)).ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
+        var stampedRepo = stamp.Bundles.FirstOrDefault(b => b.Kind == ReviewLayerKinds.Repo);
+        if (stampedRepo is null ? layering.Count > 0 : stampedRepo.Hash != ReviewBundle.HashOf(layering))
+            throw new ConflictException($"The repo layer at {ReviewBundle.Short(baseSha)} reads differently from the run's stamp.", "review_repo_lock_inputs");
+
+        var context = ReviewLayerLock.ContextOf(stamp.Bundles);
+        var repo = new ReviewBundle(ReviewLayerKinds.Repo, run.Subject.Repo, run.Subject.Host, run.Subject.Repo, ReviewBundleLayout.RepoRoot, baseSha, true,
+            null, files, []) { LockContext = context };
+        var parents = new Dictionary<string, ReviewBundlePin>(StringComparer.Ordinal);
+        foreach (var bundle in lower)
+        {
+            var key = bundle.Kind == ReviewLayerKinds.Facet ? $"{ReviewLayerKinds.Facet}/{bundle.Name}" : bundle.Kind;
+            for (var n = 2; parents.ContainsKey(key); n++)
+                key = $"{ReviewLayerKinds.Facet}/{bundle.Name}/{n}";
+            parents[key] = new ReviewBundlePin(bundle.Repo, bundle.Root, bundle.Ref, bundle.Sha);
+        }
+
+        var upstream = ReviewLayerUpstream.Of(lower, ReviewLayerSystem.Of(workflows, catalogue));
+        var proposal = ReviewLockProposals.Propose(repo.Label, files, upstream, repo.Lock, parents, context,
+            new ReviewLockGenerated(run.Subject.Repo, baseSha));
+        return proposal.Outcome switch
+        {
+            ReviewLockProposal.Proposed => new ReviewRepoLockExport(proposal.Text!, baseSha, context, proposal.Items),
+            ReviewLockProposal.Incomplete => throw new ConflictException($"The repo layer's comparison is incomplete: {string.Join(" ", proposal.Problems)}",
+                "review_repo_lock_incomplete"),
+            ReviewLockProposal.Drifted => throw new ConflictException("An override of the repo layer drifted under a part it touches or is in conflict ("
+                + string.Join("; ", proposal.Items.Where(i => ReviewDriftStates.Flags(i.State)).Select(i => $"{i.File}: {i.State}"))
+                + "); it needs a re-merge before a new lock.", "review_repo_lock_drifted"),
+            ReviewLockProposal.Current => throw new ConflictException("The repo's sources.lock is current: no eligible change.", "review_repo_lock_current"),
+            _ => throw new ConflictException("The repo layer overrides no upstream part: no eligible change, nothing to lock.", "review_repo_lock_nothing"),
+        };
     }
 
     /// <summary><c>POST /api/review-config/preview</c>: what a run would get now; nothing is created or stored.</summary>

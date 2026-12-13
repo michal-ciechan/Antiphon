@@ -1,8 +1,10 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Layers;
@@ -13,6 +15,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 using YamlDotNet.RepresentationModel;
@@ -211,6 +214,54 @@ public sealed class ReviewRepoLockTests(ReviewRepoLockTests.Factory factory)
         world.HostOrgWithoutModels(factory.Host);
         var gone = await SeedRunAsync(world.Stamp(orgSha: world.OrgNextSha, baseSha: committed), committed, ct);
         (await RefusedAsync(client, gone, "review_repo_lock_drifted", ct)).ShouldContain("models.yaml: conflict");
+    }
+
+    [Test]
+    public async Task C2338_Wrong_viewer_cannot_obtain_a_repo_lock(CancellationToken ct)
+    {
+        var world = World.Create("a7");
+        world.HostAll(factory.Host);
+        var runId = await SeedRunAsync(world.Stamp(), world.BaseSha, ct);
+        var reads = new ConcurrentQueue<string>();
+        factory.Host.BeforeRead = (path, _) =>
+        {
+            reads.Enqueue(path);
+            return Task.CompletedTask;
+        };
+        try
+        {
+            // Sign-in scoping as GitHub mode applies it: a viewer reads only runs of the repositories their grants name.
+            var gitHub = Options.Create(new ReviewSettings { Auth = { Mode = ReviewAuthModes.GitHub } });
+            async Task<T> AsAsync<T>(string grant, Func<ReviewEffectiveConfigService, Task<T>> call)
+            {
+                var viewer = new ReviewViewer("viewer", null, [], new HashSet<string>(StringComparer.Ordinal) { grant });
+                await using var scope = ReviewSystemViewer.CreateScope(factory.Services.GetRequiredService<IServiceScopeFactory>(), viewer);
+                var scoped = ActivatorUtilities.CreateInstance<ReviewReadScope>(scope.ServiceProvider, gitHub);
+                return await call(ActivatorUtilities.CreateInstance<ReviewEffectiveConfigService>(scope.ServiceProvider, scoped, viewer));
+            }
+
+            const string other = "https://github.example/api/v3/|9999";
+            var denied = await Should.ThrowAsync<MaskedNotFoundException>(() => AsAsync(other, s => s.GetRunRepoLockAsync(runId, ct)));
+            var configDenied = await Should.ThrowAsync<MaskedNotFoundException>(() => AsAsync(other, s => s.GetRunAsync(runId, ct)));
+            denied.Message.ShouldBe(configDenied.Message, "the same refusal as the config view");
+            reads.ShouldBeEmpty("refused before any bundle or repo file is read");
+
+            var granted = await AsAsync(Granted, s => s.GetRunRepoLockAsync(runId, ct));
+            granted.BaseSha.ShouldBe(world.BaseSha);
+            reads.ShouldNotBeEmpty();
+        }
+        finally
+        {
+            factory.Host.BeforeRead = null;
+        }
+
+        // Over HTTP a run that does not exist gets the config view's refusal.
+        using var client = factory.CreateClient();
+        var missing = Guid.NewGuid();
+        using var lockResponse = await client.GetAsync($"/api/review-runs/{missing}/config/repo-lock", ct);
+        using var configResponse = await client.GetAsync($"/api/review-runs/{missing}/config", ct);
+        (lockResponse.StatusCode, configResponse.StatusCode).ShouldBe((HttpStatusCode.NotFound, HttpStatusCode.NotFound));
+        lockResponse.Content.Headers.ContentDisposition.ShouldBeNull();
     }
 
     private async Task<string> DownloadAsync(HttpClient client, Guid runId, CancellationToken ct)
