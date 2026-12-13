@@ -130,4 +130,39 @@ describe('ModelAvailabilityPanel', () => {
     await userEvent.click(screen.getAllByRole('button', { name: 'Clear' })[0])
     await waitFor(() => expect(deletes).toEqual(['ClaudeCode/fable']))
   })
+
+  it('CARD-2437: Hold offers Codex gpt-6.3-astra and PUTs that alias', async () => {
+    const puts: string[] = []
+    server.use(
+      http.get('/api/model-availability', () =>
+        HttpResponse.json({ holds: [], available: ['gpt-6.3-astra'] } satisfies ModelAvailabilityDto),
+      ),
+      http.put('/api/model-availability/:kind/:alias', ({ params }) => {
+        puts.push(`${params.kind}/${params.alias}`)
+        return HttpResponse.json({
+          id: 'hold-astra',
+          kind: String(params.kind),
+          modelAlias: String(params.alias),
+          source: 'Manual',
+          disabledUntil: null,
+          hitAt: '2026-12-13T12:00:00Z',
+          reason: 'manual hold',
+          rawText: null,
+          sourceSessionId: null,
+          sourceTaskId: null,
+        })
+      }),
+    )
+
+    renderWithProviders(<ModelAvailabilityPanel />)
+    expect(await screen.findByText('All models available.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('textbox', { name: 'Kind' }))
+    await userEvent.click(await screen.findByRole('option', { hidden: true, name: 'Codex' }))
+    await userEvent.click(screen.getByRole('textbox', { name: 'Alias' }))
+    await userEvent.click(await screen.findByRole('option', { hidden: true, name: 'gpt-6.3-astra' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Hold' }))
+
+    await waitFor(() => expect(puts).toEqual(['Codex/gpt-6.3-astra']))
+  })
 })
