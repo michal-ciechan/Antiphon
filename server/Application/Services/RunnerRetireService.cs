@@ -19,8 +19,29 @@ public sealed class RunnerRetireService(
     PhoneHomeRunnerSettings settings,
     TimeProvider clock,
     ILogger logger,
-    IServiceProvider? services = null)
+    IServiceProvider? services = null,
+    RunnerResetPreviewStore? previews = null)
 {
+    // CARD-2436 S1 red scaffold: the reset API surface without its behaviour.
+    public const string PreviewRequired = "runner_reset_preview_required";
+    public const string OperationUnknown = "runner_reset_operation_unknown";
+    public const string OperationForeign = "runner_reset_operation_foreign";
+    public const string OperationExpired = "runner_reset_operation_expired";
+    public const string CensusChanged = "runner_reset_census_changed";
+    public const string NotAdmitted = "runner_reset_not_admitted";
+    public const string AllowYoungerNotPreviewed = "runner_reset_allow_younger_not_previewed";
+    public const string QueuedTask = "runner_reset_queued_task";
+    public const string LandInFlight = "runner_reset_land_in_flight";
+    public const string AlwaysOnRefused = "runner_reset_always_on";
+
+    public Task<RunnerResetPreview> PreviewAsync(string runnerId, RunnerResetAdmission admission, bool allowYounger,
+        string reason, string requester, CancellationToken ct) => throw new NotImplementedException(previews?.ToString());
+
+    public Task<RunnerResetApplyResult> ApplyAsync(string runnerId, string? operationId, bool allowYounger, CancellationToken ct) =>
+        throw new NotImplementedException();
+
+    public static IEnumerable<Dtos.AttentionItemDto> ResetAttention(IEnumerable<AgentIncident> incidents, DateTime since) => [];
+
     public async Task<int> RunAsync(CancellationToken ct)
     {
         var rows = await store.ListRetiringAsync(ct);
