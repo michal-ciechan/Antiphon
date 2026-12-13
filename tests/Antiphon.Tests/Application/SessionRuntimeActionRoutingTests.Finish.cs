@@ -828,6 +828,7 @@ public partial class SessionRuntimeActionRoutingTests
                 reviewActionId = (await db.SessionRuntimeActions.SingleAsync(a =>
                     a.TriggerKind == "review:" + sourceId.ToString("N"))).Id;
             }
+            var pointer = TypedBodySpill.ClaudeChannelReference(sourceId);
             if (cut == 2) await f.RestartAsync();
             if (busy)
             {
@@ -843,7 +844,7 @@ public partial class SessionRuntimeActionRoutingTests
             const string answer = "Recovered original review answer with the complete source.";
             f.H.Adapter.OnSubmitted = async sent =>
             {
-                sent.ShouldBe(body, label); accepted.Add(sent);
+                sent.ShouldBe(pointer, label); accepted.Add(sent);
                 await f.StreamAsync(f.Entry("UserPrompt", sent));
                 if (cut is 3 or 4)
                 {
@@ -863,7 +864,7 @@ public partial class SessionRuntimeActionRoutingTests
                         stop.IsCompleted.ShouldBeFalse(label + " must join the held submission");
                         release.TrySetResult(); await stop;
                         await using var db = f.H.CreateObserverContext();
-                        (await db.TranscriptEntries.CountAsync(t => t.Kind == "UserPrompt" && t.Text == body)).ShouldBe(1, label);
+                        (await db.TranscriptEntries.CountAsync(t => t.Kind == "UserPrompt" && t.Text == pointer)).ShouldBe(1, label);
                         (await db.SessionRuntimeActions.AnyAsync(a => a.Id == reviewActionId && a.Phase == 8))
                             .ShouldBeTrue(label + " the original review queue action ack is still owed");
                     }
@@ -905,15 +906,18 @@ public partial class SessionRuntimeActionRoutingTests
                 }
                 finally { await restarted.StopAsync(default); }
             }
-            accepted.ShouldBe([body], label + " original queue identity permits exactly one submitted body");
+            accepted.ShouldBe([pointer], label + " original queue identity permits exactly one submitted body");
             await using (var verify = f.H.CreateObserverContext())
             {
                 var row = await verify.SessionQueuedMessages.SingleAsync(m => m.ReviewThreadId == threadId);
                 row.Id.ShouldBe(sourceId, label); row.ReviewReplyConsumedAt.ShouldNotBeNull(label);
+                row.Body.ShouldBe(pointer, label);
                 row.ChannelReplySettledAt.ShouldBeNull(label);
                 (await verify.ReviewComments.Where(c => c.ThreadId == threadId && c.Author == ReviewCommentAuthor.Agent)
                     .Select(c => c.Body).ToListAsync()).ShouldBe([answer], label);
-                (await verify.TranscriptEntries.CountAsync(t => t.Kind == "UserPrompt" && t.Text == body)).ShouldBe(1, label);
+                (await verify.TranscriptEntries.CountAsync(t => t.Kind == "UserPrompt" && t.Text == pointer)).ShouldBe(1, label);
+                var cwd = await verify.AgentSessions.Where(s => s.Id == f.H.SessionId).Select(s => s.Cwd).SingleAsync();
+                File.ReadAllText(TypedBodySpill.InboxAbsolutePath(cwd!, sourceId.ToString("D"))).ShouldBe(body, label);
             }
             Console.WriteLine(label + ": same queue/target, one complete prompt, one comment");
 
@@ -1132,10 +1136,11 @@ public partial class SessionRuntimeActionRoutingTests
             var source = await db.SessionQueuedMessages.SingleAsync();
             body = source.Body; queueId = source.Id;
         }
+        var pointer = TypedBodySpill.ClaudeChannelReference(queueId);
         var submissions = new List<string>();
         f.H.Adapter.OnSubmitted = async sent =>
         {
-            sent.ShouldBe(body); submissions.Add(sent);
+            sent.ShouldBe(pointer); submissions.Add(sent);
             await f.StreamAsync(f.Entry("UserPrompt", sent), f.Entry("AssistantText", answer), f.Entry("TurnEnd"));
         };
         using (var worker = new SessionRuntimeActionHostedService(f.Actions))
@@ -1179,8 +1184,10 @@ public partial class SessionRuntimeActionRoutingTests
             .Select(c => c.Body).ToListAsync()).ShouldBe([answer], "restart must observe the atomic consume stamp");
         var queued = await verify.SessionQueuedMessages.SingleAsync(m => m.Id == queueId);
         queued.ReviewReplyConsumedAt.ShouldNotBeNull(); queued.ChannelReplySettledAt.ShouldBeNull();
-        (await verify.TranscriptEntries.CountAsync(t => t.Kind == "UserPrompt" && t.Text == body)).ShouldBe(1);
-        submissions.ShouldBe([body]); fault.Hits.ShouldBe(1);
+        (await verify.TranscriptEntries.CountAsync(t => t.Kind == "UserPrompt" && t.Text == pointer)).ShouldBe(1);
+        submissions.ShouldBe([pointer]); fault.Hits.ShouldBe(1);
+        var cwd = await verify.AgentSessions.Where(s => s.Id == f.H.SessionId).Select(s => s.Cwd).SingleAsync();
+        File.ReadAllText(TypedBodySpill.InboxAbsolutePath(cwd!, queueId.ToString("D"))).ShouldBe(body);
         Console.WriteLine("V-11 comment committed before action ack: one fault, same queue/comment after cold DI recovery");
     }
 

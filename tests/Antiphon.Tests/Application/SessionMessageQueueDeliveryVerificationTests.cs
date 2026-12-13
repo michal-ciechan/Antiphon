@@ -1019,8 +1019,9 @@ public partial class SessionMessageQueueDeliveryVerificationTests
             .Status.ShouldBe(QueuedMessageStatus.Sent);
     }
 
-    // A batched channel delivery runs well past the 200-char match window, so it can only confirm
-    // on its HEAD — which is stable framing ChannelPromptFormat produces and Claude records verbatim.
+    // A three-message Claude channel batch has more than two newlines, so the flush types one
+    // pointer. The composed batch in the inbox file is what outruns the match window; the pointer
+    // itself confirms once.
     [Test]
     public async Task A_batch_body_longer_than_the_match_window_confirms_on_its_head()
     {
@@ -1051,14 +1052,21 @@ public partial class SessionMessageQueueDeliveryVerificationTests
         await h.Queue.OnTurnEndAsync(h.SessionId, CancellationToken.None);
 
         var body = h.Adapter.SubmittedBodies.ShouldHaveSingleItem();
-        body.Length.ShouldBeGreaterThan(
-            PromptSubmissionMatch.MatchWindowChars,
-            "sanity: this only proves anything if the body outruns the window");
-        h.Adapter.Inputs.Count(i => i == "\r").ShouldBe(1, "confirmed on the head — no re-press");
+        h.Adapter.Inputs.Count(i => i == "\r").ShouldBe(1, "the pointer confirms once — no re-press");
 
         await using var db = CreateContext();
-        (await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId).ToListAsync())
-            .ShouldAllBe(m => m.Status == QueuedMessageStatus.Sent);
+        var rows = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId)
+            .OrderBy(m => m.Sequence).ToListAsync();
+        var pointer = TypedBodySpill.ClaudeChannelReference(rows[0].Id);
+        body.ShouldBe(pointer);
+        rows.ShouldAllBe(m => m.Status == QueuedMessageStatus.Sent && m.Body == pointer);
+        var cwd = await db.AgentSessions.Where(s => s.Id == h.SessionId).Select(s => s.Cwd).SingleAsync();
+        var held = File.ReadAllText(TypedBodySpill.InboxAbsolutePath(cwd!, rows[0].Id.ToString("D")));
+        held.Length.ShouldBeGreaterThan(
+            PromptSubmissionMatch.MatchWindowChars,
+            "sanity: the held batch is what outruns the window");
+        held.ShouldContain("message one:");
+        held.ShouldContain("message three:");
     }
 
     // ---- CARD-0055 slice 3: the failure path ---------------------------------------------------
