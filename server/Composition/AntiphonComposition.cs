@@ -1732,6 +1732,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewPromptChangeAgent, Antiphon.Server.Application.Review.Layers.CompletionReviewPromptChangeAgent>();
         // GitHub #191: the learn workflow: learn signals to check and prompt change proposals on the narrowest layer, one pull request per
         // layer; scheduled every Review:Learn:IntervalMinutes (GitHub #204: 60 by default; a missing prerequisite skips it, logged once).
+        builder.Services.AddScoped<IReviewLearnStore, ReviewLearnStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnService>();
         builder.Services.AddScoped<IReviewLearnAgent, Antiphon.Server.Application.Review.Learn.CompletionReviewLearnAgent>();
         builder.Services.AddHostedService<Antiphon.Server.Application.Review.Learn.ReviewLearnScheduler>();

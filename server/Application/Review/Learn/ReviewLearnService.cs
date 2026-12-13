@@ -6,8 +6,6 @@ using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Learn;
@@ -116,7 +114,8 @@ public sealed record ReviewLearnRunDto(Guid LearnRunId, string Trigger, int Sign
 /// as change by prompt (#181) opens its own, and wait there for the A/B eval gate (#192, status <c>awaiting-eval</c>).
 /// </summary>
 public sealed class ReviewLearnService(
-    AppDbContext db,
+    IReviewLearnStore store,
+    IUnitOfWork work,
     IReviewStore runs,
     ReviewReadScope reads,
     ReviewViewer viewer,
@@ -142,7 +141,7 @@ public sealed class ReviewLearnService(
         var repo = string.IsNullOrWhiteSpace(request.Repo) ? null : request.Repo.Trim();
         if (request.FindingId is { } findingId)
         {
-            var runId = await db.ReviewFindings.AsNoTracking().Where(f => f.Id == findingId).Select(f => (Guid?)f.RunId).FirstOrDefaultAsync(ct)
+            var runId = await store.FindingRunIdAsync(findingId, ct)
                 ?? throw reads.NotFound("Review finding", findingId);
             await reads.RequireRunAsync(runId, viewer, ct);
         }
@@ -168,14 +167,7 @@ public sealed class ReviewLearnService(
         if (name is null ? !reads.HasInstanceScope(viewer)
                 : !reads.HasInstanceScope(viewer) && await reads.GrantedRepositoryKeyAsync(viewer, ReviewHost.GitHub, name, ct) is null)
             throw new ForbiddenException("You need access to the repository to see its learn proposals.", "review_run_repo_scope");
-        var query = db.ReviewLearnProposals.AsNoTracking();
-        if (name is not null)
-            query = query.Where(p => p.Repo == name || p.Repos.Contains(name));
-        if (!string.IsNullOrWhiteSpace(status))
-            query = query.Where(p => p.Status == status.Trim());
-        if (learnRunId is { } runId)
-            query = query.Where(p => p.LearnRunId == runId);
-        return (await query.OrderByDescending(p => p.CreatedAt).Take(100).ToListAsync(ct)).Select(ReviewLearnProposalDto.From).ToList();
+        return (await store.ListProposalsAsync(name, status, learnRunId, ct)).Select(ReviewLearnProposalDto.From).ToList();
     }
 
     /// <summary>
@@ -184,7 +176,7 @@ public sealed class ReviewLearnService(
     /// </summary>
     public async Task<ReviewLearnProposalDto> GetAsync(Guid id, CancellationToken ct)
     {
-        var proposal = await db.ReviewLearnProposals.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, ct) ?? throw reads.NotFound("Review learn proposal", id);
+        var proposal = await store.FindProposalAsync(id, ct) ?? throw reads.NotFound("Review learn proposal", id);
         if (!reads.HasInstanceScope(viewer) && await reads.GrantedRepositoryKeyAsync(viewer, ReviewHost.GitHub, proposal.Repo, ct) is null)
             throw reads.NotFound("Review learn proposal", id);
         return ReviewLearnProposalDto.From(proposal);
@@ -198,13 +190,8 @@ public sealed class ReviewLearnService(
         var learnRunId = Guid.NewGuid();
         var problems = new List<string>();
         var since = now.AddDays(-Math.Max(1, learn.LookbackDays));
-        var query = db.ReviewLearnSignals.AsNoTracking().Where(s => s.CreatedAt >= since);
-        if (findingId is { } finding)
-            query = query.Where(s => s.FindingId == finding);
-        if (repo is not null)
-            query = query.Where(s => s.Repo == repo);
-        var signals = await query.ToListAsync(ct);
-        var consumed = (await db.ReviewLearnProposals.AsNoTracking().Select(p => p.SignalIds).ToListAsync(ct)).SelectMany(ids => ids).ToHashSet();
+        var signals = await store.RecentSignalsAsync(since, findingId, repo, ct);
+        var consumed = (await store.ProposalSignalIdsAsync(ct)).SelectMany(ids => ids).ToHashSet();
         var effective = ReviewLearnProposals.Effective(signals).Where(s => !consumed.Contains(s.Id)).ToList();
         var groups = ReviewLearnProposals.Group(effective, learn.MinDismissals).Take(Math.Max(1, learn.MaxGroups)).ToList();
 
@@ -224,9 +211,9 @@ public sealed class ReviewLearnService(
         }
 
         var findingIds = groups.SelectMany(g => g.Signals).Select(s => s.FindingId).Distinct().ToList();
-        var findings = await db.ReviewFindings.AsNoTracking().Where(f => findingIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, ct);
+        var findings = await store.FindingsByIdAsync(findingIds, ct);
         var eventIds = groups.SelectMany(g => g.Signals).Select(s => s.FindingEventId).OfType<Guid>().Distinct().ToList();
-        var replies = await db.ReviewFindingEvents.AsNoTracking().Where(e => eventIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, e => e.Text, ct);
+        var replies = await store.EventTextsAsync(eventIds, ct);
 
         var contexts = new Dictionary<Guid, LearnContext?>();
         var created = new List<ReviewLearnProposal>();
@@ -237,7 +224,7 @@ public sealed class ReviewLearnService(
             (proposal.CheckId, proposal.PathGlob, proposal.Host, proposal.Team) = (group.CheckId, group.PathGlob,
                 context?.Run.Subject.Host ?? ReviewHost.GitHub, context?.View.Team);
             created.Add(proposal);
-            db.ReviewLearnProposals.Add(proposal);
+            store.AddProposal(proposal);
             if (context is null)
             {
                 proposal.Problem = "The run of these signals could not be read, so the layers they apply to are unknown.";
@@ -270,7 +257,7 @@ public sealed class ReviewLearnService(
 
         // Promotion by repetition: repo proposals to the team layer, then team proposals to the org layer.
         var poolStates = ReviewLearnStatuses.Open.Append(ReviewLearnStatuses.Promoted).Append(ReviewLearnStatuses.Gated).ToList();
-        var pool = await db.ReviewLearnProposals.Where(p => poolStates.Contains(p.Status)).ToListAsync(ct);
+        var pool = await store.TrackedPoolAsync(poolStates, ct);
         pool.AddRange(created.Where(p => !pool.Contains(p)));
         foreach (var (from, threshold) in new[] { (ReviewLayerKinds.Repo, learn.PromoteRepos), (ReviewLayerKinds.Team, learn.PromoteTeams) })
         {
@@ -279,7 +266,7 @@ public sealed class ReviewLearnService(
                 var promoted = await PromoteAsync(promotion, learnRunId, trigger, contexts, problems, now, ct);
                 created.Add(promoted);
                 pool.Add(promoted);
-                db.ReviewLearnProposals.Add(promoted);
+                store.AddProposal(promoted);
             }
         }
 
@@ -292,7 +279,7 @@ public sealed class ReviewLearnService(
             ? await ReviewLearnPullRequests.OpenAsync(router, settings.Value, atOnce, $"antiphon/learn-{run8}", $"learn run {run8}", ReviewLearnStatuses.AwaitingEval,
                 time.GetUtcNow().UtcDateTime, ct)
             : [];
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
         return new ReviewLearnRunDto(learnRunId, trigger, effective.Count, groups.Count, created.Select(ReviewLearnProposalDto.From).ToList(), pullRequests,
             problems);
     }
@@ -469,7 +456,7 @@ public sealed class ReviewLearnService(
         // GitHub #204 (owner steer 2026-12-08): the quoted replies, for the pull request and merge commit only (not the file's provenance).
         var eventIds = signals.Select(s => s.FindingEventId).OfType<Guid>().Distinct().ToList();
         var texts = eventIds.Count == 0 ? new Dictionary<Guid, string?>()
-            : await db.ReviewFindingEvents.AsNoTracking().Where(e => eventIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, e => e.Text, ct);
+            : await store.EventTextsAsync(eventIds, ct);
         provenance[ReviewLearnJustification.RepliesKey] = ReviewLearnJustification.Replies(signals, texts);
         proposal.ProvenanceJson = ReviewLearnProposals.ProvenanceJson(provenance);
 
@@ -582,7 +569,7 @@ public sealed class ReviewLearnService(
             Iteration = context.Run.Iterations.Select(i => i.Iteration).DefaultIfEmpty(1).Max(), Status = ReviewQueueItemStatus.Unassigned,
             TeamKey = proposal.Team, OpenedAt = now, Reasons = reasons,
         };
-        db.ReviewGates.Add(gate);
+        store.AddGate(gate);
         proposal.GateId = gate.Id;
         return Task.CompletedTask;
     }
@@ -593,7 +580,7 @@ public sealed class ReviewLearnService(
     {
         var source = promotion.From[^1];
         var signalIds = promotion.From.SelectMany(p => p.SignalIds).Distinct().ToList();
-        var signals = await db.ReviewLearnSignals.AsNoTracking().Where(s => signalIds.Contains(s.Id)).OrderBy(s => s.CreatedAt).ToListAsync(ct);
+        var signals = await store.SignalsByIdAsync(signalIds, ct);
         var proposal = New(learnRunId, trigger, promotion.From[0].Repo, source.RunId, promotion.ToLayer, signals, now);
         proposal.Repos = promotion.From.SelectMany(p => p.Repos).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         proposal.SourceThreads = promotion.From.SelectMany(p => p.SourceThreads).Distinct(StringComparer.Ordinal).ToList();
