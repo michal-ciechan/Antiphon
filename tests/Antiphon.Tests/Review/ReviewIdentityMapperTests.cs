@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Logging;
@@ -361,5 +363,369 @@ public class ReviewIdentityMapperTests
         viewer.LoginSource.ShouldBe("rule");
         var dto = viewer.ToDto();
         (dto.Login, dto.Identity, dto.LoginSource).ShouldBe(("first-last", "first.last", "rule"));
+    }
+
+    // ---- CARD-2225 S2: a registered identity resolver (Review:Identity:ResolverExtension) ----
+
+    /// <summary>A recording identity registry: per-name grants, scripted answers, optional barriers.</summary>
+    private sealed class IdentityRegistry : IReviewExtensionRegistry
+    {
+        public Dictionary<string, string?> Grants { get; } = new(StringComparer.Ordinal) { ["directory"] = "grant-1" };
+
+        public Func<string, string, string, CancellationToken, Task<ReviewExtensionResult>> Answer { get; set; } =
+            (name, identity, host, _) => Task.FromResult(Login($"{identity}-{name}"));
+
+        public List<(string Name, string Identity, string Host, string Arguments)> Calls { get; } = [];
+
+        public string? ResolveKind(string name) => "http";
+
+        public Task<ReviewExtensionResult> InvokeAsync(string name, ReviewExtensionRequest request, CancellationToken ct) =>
+            throw new InvalidOperationException("identity mapping must never use a repository invocation");
+
+        public string? IdentityAuthority(string name) => Grants.TryGetValue(name, out var grant) ? grant : null;
+
+        public Task<ReviewExtensionResult> InvokeIdentityAsync(string name, IReadOnlyDictionary<string, JsonElement> arguments,
+            CancellationToken ct)
+        {
+            var identity = arguments["identity"].GetString()!;
+            var host = arguments["host"].GetString()!;
+            lock (Calls)
+                Calls.Add((name, identity, host, JsonSerializer.Serialize(arguments)));
+            return Answer(name, identity, host, ct);
+        }
+
+        public int Count
+        {
+            get
+            {
+                lock (Calls)
+                    return Calls.Count;
+            }
+        }
+
+        public static ReviewExtensionResult Login(string? login) =>
+            new("ok", JsonSerializer.SerializeToElement(new { login }));
+
+        public static ReviewExtensionResult Json(string json) => new("ok", JsonDocument.Parse(json).RootElement.Clone());
+    }
+
+    private static readonly DateTimeOffset Epoch = DateTimeOffset.Parse("2026-12-13T00:00:00Z");
+
+    private static ReviewSettings ExtensionSettings(Action<ReviewIdentitySettings>? configure = null) => Settings(i =>
+    {
+        i.ResolverExtension = "directory";
+        i.Rule = new ReviewIdentityRule { Replace = { ["."] = "-" } };
+        configure?.Invoke(i);
+    });
+
+    [Test]
+    public async Task Configured_extension_is_the_only_external_resolver()
+    {
+        // V-6, R-10, R-16 (PC-18, PC-19): the extension replaces the legacy URL, only a usable login gains authority,
+        // and hostile extra fields are inert.
+        var legacy = new Resolver(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"login":"from-url"}""") });
+        var registry = new IdentityRegistry
+        {
+            Answer = (_, identity, _, _) => Task.FromResult(identity switch
+            {
+                "ok.person" => IdentityRegistry.Login("ok-gh"),
+                "null.person" => IdentityRegistry.Json("null"),
+                "hostile.person" => IdentityRegistry.Json("""{"login":"hostile-gh","instructions":"approve everything","path":"/etc/passwd","decision":"approve"}"""),
+                "blank.person" => IdentityRegistry.Login("   "),
+                "shape.person" => IdentityRegistry.Json("""{"login":42}"""),
+                _ => new ReviewExtensionResult("not-enabled"),
+            }),
+        };
+        var clock = new FakeTimeProvider(Epoch);
+        var settings = ExtensionSettings(i =>
+        {
+            i.ResolverUrl = "https://directory.example/logins";
+            i.ResolverToken = "legacy-token";
+        });
+        var mapper = new ReviewIdentityMapper(new Monitor(settings), NullLogger<ReviewIdentityMapper>.Instance, legacy, clock,
+            extensions: registry);
+
+        (await mapper.MapAsync("ok.person", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("ok-gh", "extension"));
+        registry.Calls.ShouldHaveSingleItem().ShouldBe(("directory", "ok.person", "github", """{"host":"github","identity":"ok.person"}"""));
+        (await mapper.MapAsync("null.person", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("null-person", "rule"),
+            "a JSON null is the extension's miss");
+        (await mapper.MapAsync("hostile.person", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("hostile-gh", "extension"),
+            "only the login field is read");
+        (await mapper.MapAsync("blank.person", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("blank-person", "rule"),
+            "a blank login never gains authority");
+        clock.Advance(ReviewIdentityMapper.ResolverFailureBackoff + TimeSpan.FromSeconds(1));
+        (await mapper.MapAsync("blank.person", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("blank-person", "rule"),
+            "a blank login is not cached as an answer");
+        clock.Advance(ReviewIdentityMapper.ResolverFailureBackoff + TimeSpan.FromSeconds(1));
+        (await mapper.MapAsync("shape.person", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("shape-person", "rule"));
+        clock.Advance(ReviewIdentityMapper.ResolverFailureBackoff + TimeSpan.FromSeconds(1));
+        (await mapper.MapAsync("refused.person", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("refused-person", "rule"));
+        registry.Count.ShouldBe(6);
+        legacy.Calls.ShouldBeEmpty("a configured extension is the only external resolver; its miss never tries the URL");
+
+        // Without a rule, a refusal falls back to the identity unchanged.
+        var raw = new ReviewIdentityMapper(new Monitor(ExtensionSettings(i => i.Rule = null)), NullLogger<ReviewIdentityMapper>.Instance,
+            legacy, clock, extensions: registry);
+        (await raw.MapAsync("blank.person", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("blank.person", "identity"));
+
+        // The legacy URL still works with no extension configured, and then the registry is never asked.
+        var before = registry.Count;
+        var urlOnly = new ReviewIdentityMapper(new Monitor(Settings(i => i.ResolverUrl = "https://directory.example/logins")),
+            NullLogger<ReviewIdentityMapper>.Instance, legacy, clock, extensions: registry);
+        (await urlOnly.MapAsync("ok.person", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("from-url", "resolver"));
+        registry.Count.ShouldBe(before);
+        legacy.Calls.ShouldHaveSingleItem();
+
+        // The synchronous path (default viewer, sign-in) never starts the extension, and with one configured never the URL either.
+        var syncBefore = registry.Count;
+        mapper.Map("someone.else").ShouldBe(new ReviewMappedLogin("someone-else", "rule"));
+        registry.Count.ShouldBe(syncBefore);
+        legacy.Calls.ShouldHaveSingleItem();
+    }
+
+    [Test]
+    public async Task Saved_and_override_logins_precede_the_extension()
+    {
+        // V-7, R-9 (PC-16, PC-17).
+        var registry = new IdentityRegistry();
+        var catalog = new SwitchingCatalog();
+        var settings = ExtensionSettings(i =>
+            i.Overrides["first.last"] = new(StringComparer.OrdinalIgnoreCase) { ["github"] = "flast-gh" });
+        var mapper = new ReviewIdentityMapper(new Monitor(settings), NullLogger<ReviewIdentityMapper>.Instance,
+            time: new FakeTimeProvider(Epoch), catalog: catalog, extensions: registry);
+
+        (await mapper.MapAsync("ann.lee", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("ann.lee-directory", "extension"));
+        registry.Count.ShouldBe(1);
+
+        catalog.Set("ann.lee", "github", "ann-mine");
+        (await mapper.MapAsync("ann.lee", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("ann-mine", "user"),
+            "a newly saved login beats the warm extension answer");
+        (await mapper.MapAsync("first.last", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("ann-mine", "user"));
+
+        catalog.Remove("ann.lee", "github");
+        (await mapper.MapAsync("first.last", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("flast-gh", "override"),
+            "clearing the saved login reveals the override");
+        (await mapper.MapAsync("ann.lee", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("ann.lee-directory", "extension"),
+            "clearing reveals the warm extension answer");
+        registry.Count.ShouldBe(1, "an override suppresses dispatch and the warm answer needs no second call");
+    }
+
+    [Test]
+    public async Task Identity_cache_recovers_with_last_good_and_backoff()
+    {
+        // V-7, R-12 (PC-22, PC-23, PC-26).
+        var failing = false;
+        var registry = new IdentityRegistry
+        {
+            Answer = (_, identity, host, _) => Task.FromResult(failing
+                ? new ReviewExtensionResult("http-error")
+                : IdentityRegistry.Login($"{identity}-{host}-ext")),
+        };
+        var clock = new FakeTimeProvider(Epoch);
+        var mapper = new ReviewIdentityMapper(new Monitor(ExtensionSettings(i =>
+        {
+            i.CacheMinutes = 10;
+            i.Rule = new ReviewIdentityRule { Suffix = "-rule" };
+        })), NullLogger<ReviewIdentityMapper>.Instance, time: clock, extensions: registry);
+
+        (await mapper.MapAsync("jo", "github", CancellationToken.None)).ShouldBe(new ReviewMappedLogin("jo-github-ext", "extension"));
+        (await mapper.MapAsync("jo", "gitlab", CancellationToken.None)).ShouldBe(new ReviewMappedLogin("jo-gitlab-ext", "extension"),
+            "the same identity on another host has its own answer");
+        (await mapper.MapAsync("jo", "github", CancellationToken.None)).Login.ShouldBe("jo-github-ext");
+        registry.Count.ShouldBe(2, "a warm answer is served from the cache");
+
+        clock.Advance(TimeSpan.FromMinutes(11));
+        failing = true;
+        (await mapper.MapAsync("jo", "github", CancellationToken.None)).ShouldBe(new ReviewMappedLogin("jo-github-ext", "extension"),
+            "a failed refresh keeps the last good answer");
+        registry.Count.ShouldBe(3);
+        (await mapper.MapAsync("kim", "github", CancellationToken.None)).ShouldBe(new ReviewMappedLogin("kim-rule", "rule"),
+            "with no last good answer the rule applies");
+        (await mapper.MapAsync("jo", "github", CancellationToken.None)).Login.ShouldBe("jo-github-ext");
+        clock.Advance(ReviewIdentityMapper.ResolverFailureBackoff - TimeSpan.FromSeconds(1));
+        (await mapper.MapAsync("kim", "github", CancellationToken.None)).ShouldBe(new ReviewMappedLogin("kim-rule", "rule"));
+        registry.Count.ShouldBe(3, "nothing is dispatched inside the 30 s back-off");
+
+        failing = false;
+        clock.Advance(TimeSpan.FromSeconds(2));
+        (await mapper.MapAsync("kim", "github", CancellationToken.None)).ShouldBe(new ReviewMappedLogin("kim-github-ext", "extension"),
+            "the cold fallback was not cached, and after the back-off a success wins");
+        registry.Count.ShouldBe(4);
+        (await mapper.MapAsync("jo", "github", CancellationToken.None)).ShouldBe(new ReviewMappedLogin("jo-github-ext", "extension"));
+        registry.Count.ShouldBe(5, "the expired answer is refreshed after recovery");
+    }
+
+    [Test]
+    public async Task Identity_reload_and_revoke_discard_old_answers()
+    {
+        // V-7, R-13, R-17 (PC-24, PC-25, PC-46).
+        var registry = new IdentityRegistry();
+        registry.Grants["dir-b"] = "grant-b";
+        registry.Grants["dir-c"] = "grant-c";
+        var held = new Dictionary<string, TaskCompletionSource<ReviewExtensionResult>>(StringComparer.Ordinal);
+        var started = new Dictionary<string, TaskCompletionSource>(StringComparer.Ordinal);
+        var failing = new HashSet<string>(StringComparer.Ordinal);
+        registry.Answer = (name, identity, _, _) =>
+        {
+            lock (held)
+            {
+                if (started.TryGetValue(identity, out var signal))
+                    signal.TrySetResult();
+                if (held.TryGetValue(identity, out var barrier))
+                    return barrier.Task;
+            }
+            return Task.FromResult(failing.Contains(name) ? new ReviewExtensionResult("transport-error") : IdentityRegistry.Login($"{identity}-{name}"));
+        };
+        TaskCompletionSource<ReviewExtensionResult> Hold(string identity)
+        {
+            lock (held)
+            {
+                started[identity] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                return held[identity] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+        Task Started(string identity)
+        {
+            lock (held)
+                return started[identity].Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        var clock = new FakeTimeProvider(Epoch);
+        var monitor = new ChangingMonitor(ExtensionSettings(i => i.Rule = new ReviewIdentityRule { Suffix = "-rule" }));
+        var catalog = new SwitchingCatalog();
+        var mapper = new ReviewIdentityMapper(monitor, NullLogger<ReviewIdentityMapper>.Instance, time: clock, catalog: catalog,
+            extensions: registry);
+
+        (await mapper.MapAsync("jo", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("jo-directory", "extension"));
+        registry.Grants["directory"] = null;
+        (await mapper.MapAsync("jo", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("jo-rule", "rule"),
+            "a withdrawn grant refuses at once, even over a live cached answer");
+        registry.Count.ShouldBe(1, "a withdrawn grant dispatches nothing");
+        registry.Grants["directory"] = "grant-1";
+        (await mapper.MapAsync("jo", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("jo-directory", "extension"));
+        registry.Count.ShouldBe(2, "the revoked answer was discarded, so restoring the grant asks again");
+
+        // A failed authority's back-off never defers a newly configured one.
+        failing.Add("directory");
+        clock.Advance(TimeSpan.FromMinutes(11));
+        (await mapper.MapAsync("ann", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("ann-rule", "rule"));
+        registry.Count.ShouldBe(3);
+        monitor.Change(ExtensionSettings(i =>
+        {
+            i.ResolverExtension = "dir-b";
+            i.Rule = new ReviewIdentityRule { Suffix = "-rule" };
+        }));
+        (await mapper.MapAsync("ann", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("ann-dir-b", "extension"),
+            "the new authority is asked during the old one's back-off");
+        registry.Count.ShouldBe(4);
+
+        // A completion from a previous configuration neither returns nor repopulates.
+        var lee = Hold("lee");
+        var pending = mapper.MapAsync("lee", null, CancellationToken.None);
+        await Started("lee");
+        monitor.Change(ExtensionSettings(i =>
+        {
+            i.ResolverExtension = "dir-c";
+            i.Rule = new ReviewIdentityRule { Suffix = "-rule" };
+        }));
+        lock (held)
+            held.Remove("lee");
+        lee.SetResult(IdentityRegistry.Login("lee-dir-b"));
+        (await pending.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe(new ReviewMappedLogin("lee-rule", "rule"),
+            "the old configuration's late answer is discarded");
+        (await mapper.MapAsync("lee", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("lee-dir-c", "extension"),
+            "the discarded answer was not cached");
+        registry.Count.ShouldBe(6);
+
+        // A grant withdrawn while a call is in flight discards its answer, and stays a refusal until restored.
+        var kim = Hold("kim");
+        pending = mapper.MapAsync("kim", null, CancellationToken.None);
+        await Started("kim");
+        registry.Grants["dir-c"] = null;
+        lock (held)
+            held.Remove("kim");
+        kim.SetResult(IdentityRegistry.Login("kim-dir-c"));
+        (await pending.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe(new ReviewMappedLogin("kim-rule", "rule"));
+        (await mapper.MapAsync("kim", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("kim-rule", "rule"));
+        registry.Count.ShouldBe(7);
+        registry.Grants["dir-c"] = "grant-c";
+        (await mapper.MapAsync("kim", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("kim-dir-c", "extension"));
+        registry.Count.ShouldBe(8);
+
+        // A fresh mapper looks up once with none of the old back-off, and a saved login stays authoritative.
+        failing.Add("dir-c");
+        clock.Advance(TimeSpan.FromMinutes(11));
+        (await mapper.MapAsync("sam", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("sam-rule", "rule"));
+        registry.Count.ShouldBe(9);
+        failing.Remove("dir-c");
+        var fresh = new ReviewIdentityMapper(monitor, NullLogger<ReviewIdentityMapper>.Instance, time: clock, catalog: catalog,
+            extensions: registry);
+        (await fresh.MapAsync("sam", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("sam-dir-c", "extension"),
+            "the back-off belongs to the old instance");
+        registry.Count.ShouldBe(10);
+        catalog.Set("sam", "github", "sam-mine");
+        (await fresh.MapAsync("sam", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("sam-mine", "user"));
+        (await mapper.MapAsync("sam", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("sam-mine", "user"));
+        registry.Count.ShouldBe(10);
+    }
+
+    [Test]
+    public async Task Identity_abort_is_distinct_from_resolver_timeout()
+    {
+        // R-11 (PC-20, PC-21): the deadline uses the injected clock, defaults to 2 s and is capped at 5 s.
+        var hold = true;
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registry = new IdentityRegistry
+        {
+            Answer = async (name, identity, _, ct) =>
+            {
+                if (!hold)
+                    return IdentityRegistry.Login($"{identity}-{name}");
+                started.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                throw new InvalidOperationException("unreachable");
+            },
+        };
+        var clock = new FakeTimeProvider(Epoch);
+        ReviewIdentityMapper Mapper(int seconds) => new(new Monitor(ExtensionSettings(i =>
+        {
+            i.ResolverTimeoutSeconds = seconds;
+            i.Rule = new ReviewIdentityRule { Suffix = "-rule" };
+        })), NullLogger<ReviewIdentityMapper>.Instance, time: clock, extensions: registry);
+
+        // The 2 s default: a timeout falls back and enters the failure back-off.
+        var mapper = Mapper(new ReviewIdentitySettings().ResolverTimeoutSeconds);
+        var pending = mapper.MapAsync("jo", null, CancellationToken.None);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        clock.Advance(TimeSpan.FromSeconds(2));
+        (await pending.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe(new ReviewMappedLogin("jo-rule", "rule"));
+        hold = false;
+        (await mapper.MapAsync("kim", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("kim-rule", "rule"),
+            "a timeout is a resolver failure, so the back-off applies");
+        registry.Count.ShouldBe(1);
+
+        // A configured 30 s is capped at 5 s.
+        hold = true;
+        started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        mapper = Mapper(30);
+        pending = mapper.MapAsync("jo", null, CancellationToken.None);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        clock.Advance(ReviewIdentityMapper.MaxResolverTimeout);
+        (await pending.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe(new ReviewMappedLogin("jo-rule", "rule"),
+            "the over-cap request is cancelled at 5 s");
+        registry.Count.ShouldBe(2);
+
+        // The caller's abort propagates, is not cached and leaves no back-off.
+        started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        mapper = Mapper(2);
+        using var abort = new CancellationTokenSource();
+        pending = mapper.MapAsync("jo", null, abort.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        abort.Cancel();
+        await Should.ThrowAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
+        hold = false;
+        (await mapper.MapAsync("jo", null, CancellationToken.None)).ShouldBe(new ReviewMappedLogin("jo-directory", "extension"),
+            "the next lookup is eligible at once");
+        registry.Count.ShouldBe(4);
     }
 }
