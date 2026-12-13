@@ -30811,6 +30811,7 @@
       "path": "server/Application/Review/Layers/ReviewLayerReMerge.cs",
       "classes": [
         "ReviewLayerBundleTests",
+        "ReviewLayerDriftTests",
         "ReviewLayerReMergeTests",
         "ReviewSourceWatcherTests"
       ]
