@@ -271,7 +271,8 @@ public sealed class FlowApiTests(FlowApiTests.Factory factory)
         }
         finally
         {
-            ForceDelete(root);
+            if (Directory.Exists(root))
+                ReadOnlyDirectory.Delete(root);
         }
     }
 
@@ -376,15 +377,6 @@ public sealed class FlowApiTests(FlowApiTests.Factory factory)
         process.WaitForExit();
         process.ExitCode.ShouldBe(0, $"git {string.Join(' ', args)}: {error}");
         return output;
-    }
-
-    private static void ForceDelete(string root)
-    {
-        if (!Directory.Exists(root))
-            return;
-        foreach (var path in Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories))
-            File.SetAttributes(path, FileAttributes.Normal);
-        Directory.Delete(root, recursive: true);
     }
 
     public sealed class Factory : AntiphonWebAppFactory
