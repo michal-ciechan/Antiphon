@@ -1680,9 +1680,11 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewSignInStore, ReviewSignInStore>();
         builder.Services.AddScoped<ReviewSignInService>();
         builder.Services.AddScoped<ReviewService>();
+        builder.Services.AddScoped<IReviewWorkflowOverlayStore, ReviewWorkflowOverlayStore>();
         // CARD-2164: the route gate. ReviewService builds its own from the same process lock (no admission is passed).
         builder.Services.AddScoped(sp => new ReviewWorkflowOverlayReMerge(
-            new DbWorkflowOverlayLedger(sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<ReviewWorkflowService>()),
+            new DbWorkflowOverlayLedger(sp.GetRequiredService<IReviewWorkflowOverlayStore>(), sp.GetRequiredService<IUnitOfWork>(),
+                sp.GetRequiredService<ReviewWorkflowService>()),
             sp.GetService<IReviewLayerMergeAgent>(),
             sp.GetRequiredService<IOptions<ReviewSettings>>().Value.Layers,
             sp.GetRequiredService<ReviewViewer>(),

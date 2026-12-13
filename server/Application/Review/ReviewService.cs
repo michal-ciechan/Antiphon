@@ -77,7 +77,7 @@ public sealed class ReviewService(
     private readonly IReviewStore store = new ReviewStore(db);
 
     private readonly ReviewWorkflowOverlayReMerge _overlayRemerge = new(
-        new DbWorkflowOverlayLedger(db, workflows),
+        new DbWorkflowOverlayLedger(new ReviewWorkflowOverlayStore(db), new EfUnitOfWork(db), workflows),
         overlayMergeAgent,
         overlayLayers?.Value ?? settings.Value.Layers,
         viewer,
