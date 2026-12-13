@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -42,8 +43,10 @@ public sealed class OidcSignInClient : IOidcSignIn, IDisposable
         {
             AllowAutoRedirect = false,
             UseCookies = false,
+            UseProxy = false,
             MaxResponseDrainSize = 0,
-        }) { }
+            ConnectCallback = OidcEgressHandler.ConnectAllowedAsync,
+        }, new DnsOidcAddressResolver()) { }
 
     /// <summary>CARD-2188 S2: every request resolves its host again and dials only answers <see cref="OidcEgressPolicy"/> allows.</summary>
     internal OidcSignInClient(ReviewAuthSettings auth, string? secret, string? publicBaseUrl, ReviewIdentityMapper mapper,
@@ -499,6 +502,30 @@ internal sealed class OidcEgressHandler(IOidcAddressResolver resolver, HttpMessa
         request.Options.Set(AllowedAddresses, answers.ToArray());
         return await base.SendAsync(request, cancellationToken);
     }
+
+    /// <summary>The production connect: only the addresses this handler just allowed for the request, never a fresh lookup.</summary>
+    internal static async ValueTask<Stream> ConnectAllowedAsync(SocketsHttpConnectionContext context, CancellationToken ct)
+    {
+        if (!context.InitialRequestMessage.Options.TryGetValue(AllowedAddresses, out var allowed) || allowed is not { Length: > 0 })
+            throw new OidcEgressRefusedException();
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            await socket.ConnectAsync(allowed, context.DnsEndPoint.Port, ct);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+}
+
+/// <summary>The production name resolver for <see cref="OidcEgressHandler"/>: a fresh system lookup per request.</summary>
+public sealed class DnsOidcAddressResolver : IOidcAddressResolver
+{
+    public Task<IPAddress[]> ResolveAsync(string host, CancellationToken ct) => Dns.GetHostAddressesAsync(host, ct);
 }
 
 internal sealed class OidcEgressRefusedException() : HttpRequestException(OidcEgressPolicy.Refused);
