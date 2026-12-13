@@ -19,12 +19,12 @@ import { useMemo, useRef, useState, type CSSProperties, type PointerEvent as Rea
 import { TbAlertTriangle, TbExternalLink, TbMessagePlus, TbPhoto, TbRefresh, TbRobot, TbUser } from 'react-icons/tb'
 import { getApiErrorMessage } from '../../api/client'
 import {
+  describeScreenFinding,
   useAddScreenComment,
   useScreens,
   useSendScreenComments,
   useStartScreensRun,
   type ScreenCommentDto,
-  type ScreenFindingDto,
   type ScreenRectDto,
   type ScreenShotDto,
   type ScreenSide,
@@ -341,7 +341,7 @@ function StoryCard({ story, data }: { story: StoryGroup; data: ScreensViewDto })
                   {f.introduced ? `new ${f.kind}` : f.kind}
                 </Badge>
                 <Text size="xs">
-                  {describeFinding(f)}
+                  {describeScreenFinding(f)}
                 </Text>
               </Group>
             ))}
@@ -362,14 +362,6 @@ function StoryCard({ story, data }: { story: StoryGroup; data: ScreensViewDto })
       </Stack>
     </Paper>
   )
-}
-
-/** The layout check's finding in words (the server's ScreensService.Describe says the same). */
-function describeFinding(f: ScreenFindingDto): string {
-  if (f.kind === 'overlap') return `${f.element} overlaps ${f.other ?? 'another control'}`
-  if (f.kind === 'clipped') return `${f.element} is clipped${f.other ? ` by ${f.other}` : ''}`
-  if (f.kind === 'render-error') return `the story failed to render${f.other ? `: ${f.other}` : ''}`
-  return `${f.element}: ${f.kind}`
 }
 
 /** One screenshot with its comment rectangles; drag on it to draw a new one, then say what to change. */

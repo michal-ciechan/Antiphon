@@ -194,6 +194,8 @@ export function layoutFindings(controls, viewport, { minOverlap = 16, minShare =
     }
   }
   for (const c of visible) {
+    // GitHub #240: a control under a sticky or fixed bar (a click at its centre lands on the bar).
+    if (c.coveredBy && !c.onTop) findings.push({ kind: 'covered', element: controlLabel(c), other: c.coveredBy, rect: c.rect })
     if (c.textOverflow) findings.push({ kind: 'clipped', element: controlLabel(c), other: 'its own box (text cut off)', rect: c.rect })
     else if (c.rect.x + c.rect.width > viewport.width + 1 || c.rect.x < -1)
       findings.push({ kind: 'clipped', element: controlLabel(c), other: 'the viewport edge', rect: c.rect })
@@ -313,6 +315,18 @@ export function collectControls() {
     // Whether a click at the control's centre reaches it (or something inside it): false when another element covers it.
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
     const onTop = !!hit && (hit === node || node.contains(hit))
+    // GitHub #240: what covers it, when that is a sticky or fixed bar that is not one of its own ancestors.
+    let coveredBy = null
+    if (hit && !onTop) {
+      for (let p = hit; p && p !== document.body; p = p.parentElement) {
+        const position = getComputedStyle(p).position
+        if ((position === 'sticky' || position === 'fixed') && !p.contains(node)) {
+          const text = (p.getAttribute('aria-label') || p.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40)
+          coveredBy = `a ${position} ${p.tagName.toLowerCase()}${text ? ` "${text}"` : ''}`
+          break
+        }
+      }
+    }
     result.push({
       id: ids.get(node),
       role,
@@ -322,9 +336,148 @@ export function collectControls() {
       textOverflow,
       clippedBy,
       onTop,
+      coveredBy,
     })
   }
   return result
+}
+
+/** Short label for a piece of text: `text "CARD-0003"`. */
+export function textLabel(text) {
+  const shown = String(text.text ?? '').replace(/\s+/g, ' ').trim()
+  return `text "${shown.length > 40 ? `${shown.slice(0, 39)}…` : shown}"`
+}
+
+/**
+ * GitHub #240: the text checks, from the text measured in the page (`collectTexts`) and the page size (`pageOutline`'s `page`):
+ * - `overlap`: two unrelated pieces of text drawn over each other (a badge over an id) by more than `minOverlap` px² and a third
+ *   of the smaller;
+ * - `squeezed`: text of three or more words wrapped to about one word per line in a narrow box (a title in a column too thin for it);
+ * - `covered`: text a sticky or fixed bar hides (a click at its centre lands on the bar);
+ * - `overflow`: the page is wider than the viewport (it scrolls sideways).
+ */
+export function textFindings(texts, page, viewport, { minOverlap = 16, minShare = 0.33 } = {}) {
+  const findings = []
+  const visible = (texts ?? []).filter((t) => t.rect.width > 1 && t.rect.height > 1)
+  for (let i = 0; i < visible.length; i++) {
+    for (let j = i + 1; j < visible.length; j++) {
+      const a = visible[i]
+      const b = visible[j]
+      if (a.fixed || b.fixed) continue
+      if (a.ancestors?.includes(b.id) || b.ancestors?.includes(a.id)) continue
+      const overlap = intersection(a.rect, b.rect)
+      if (!overlap) continue
+      const share = area(overlap) / Math.max(1, Math.min(area(a.rect), area(b.rect)))
+      if (area(overlap) >= minOverlap && share >= minShare)
+        findings.push({ kind: 'overlap', element: textLabel(a), other: textLabel(b), rect: overlap })
+    }
+  }
+  for (const t of visible) {
+    if (t.words >= 3 && t.lines >= 3 && t.words / t.lines <= 1.3 && t.rect.width < 200)
+      findings.push({ kind: 'squeezed', element: textLabel(t), other: `${t.lines} lines in ${Math.round(t.rect.width)}px`, rect: t.rect })
+    if (t.coveredBy) findings.push({ kind: 'covered', element: textLabel(t), other: t.coveredBy, rect: t.rect })
+  }
+  if (page && viewport && page.scrollWidth > viewport.width + 1)
+    findings.push({ kind: 'overflow', element: 'page', other: `${page.scrollWidth}px wide at ${viewport.width}px`, rect: null })
+  const seen = new Set()
+  return findings.filter((f) => {
+    const key = findingKey(f)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+/**
+ * Runs inside the story page (GitHub #240): every visible element with text of its own (a direct text node), up to 400, with its
+ * box, its ancestors among them, how many lines and words it has, whether it sits in a sticky or fixed bar, and what covers it.
+ * Self-contained because Playwright serialises it.
+ */
+export function collectTexts() {
+  const nodes = []
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT)
+  for (let n = walker.nextNode(); n && nodes.length < 400; n = walker.nextNode()) {
+    if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'svg', 'SVG'].includes(n.tagName)) continue
+    const own = Array.from(n.childNodes).some((c) => c.nodeType === 3 && c.textContent.trim().length > 0)
+    if (own) nodes.push(n)
+  }
+  const ids = new Map(nodes.map((n, i) => [n, i]))
+  const stickyOf = (el) => {
+    for (let p = el; p && p !== document.body; p = p.parentElement) {
+      const position = getComputedStyle(p).position
+      if (position === 'sticky' || position === 'fixed') return p
+    }
+    return null
+  }
+  const result = []
+  for (const node of nodes) {
+    const style = getComputedStyle(node)
+    if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) continue
+    const r = node.getBoundingClientRect()
+    if (r.width <= 1 || r.height <= 1 || r.bottom < 0 || r.top > innerHeight) continue
+    const ancestors = []
+    for (let p = node.parentElement; p && p !== document.body; p = p.parentElement) if (ids.has(p)) ancestors.push(ids.get(p))
+    const text = Array.from(node.childNodes).filter((c) => c.nodeType === 3).map((c) => c.textContent).join(' ').replace(/\s+/g, ' ').trim()
+    const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2 || 16
+    const own = stickyOf(node)
+    let coveredBy = null
+    const hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 20), r.top + r.height / 2)
+    if (hit && hit !== node && !node.contains(hit) && !hit.contains(node)) {
+      const bar = stickyOf(hit)
+      if (bar && bar !== own && !bar.contains(node)) {
+        const label = (bar.getAttribute('aria-label') || bar.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40)
+        coveredBy = `a ${getComputedStyle(bar).position} ${bar.tagName.toLowerCase()}${label ? ` "${label}"` : ''}`
+      }
+    }
+    result.push({
+      id: ids.get(node),
+      text: text.slice(0, 120),
+      rect: { x: r.left, y: r.top, width: r.width, height: r.height },
+      ancestors,
+      lines: Math.max(1, Math.round(r.height / lineHeight)),
+      words: text.split(' ').filter(Boolean).length,
+      fixed: !!own,
+      coveredBy,
+    })
+  }
+  return result
+}
+
+/**
+ * Runs inside the story page (GitHub #240): what the page shows, for the scorer: its headings, the actions above the fold (up to 20),
+ * how many controls there are and how many are above the fold, how much text, the page size, and the story's scenario
+ * (`data-scenario` on the scenario decorator's wrapper). Self-contained.
+ */
+export function pageOutline() {
+  const visible = (el) => {
+    const s = getComputedStyle(el)
+    const r = el.getBoundingClientRect()
+    return s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) !== 0 && r.width > 1 && r.height > 1
+  }
+  const label = (el) => (el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || el.getAttribute('title') || '')
+    .replace(/\s+/g, ' ').trim().slice(0, 50)
+  const headings = Array.from(document.querySelectorAll('h1, h2, h3, [role=heading]')).filter(visible).map(label).filter(Boolean).slice(0, 8)
+  const controls = Array.from(document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=tab], [role=link]'))
+    .filter(visible)
+  const above = controls.filter((c) => c.getBoundingClientRect().top < innerHeight)
+  const actions = above.filter((c) => !['INPUT', 'SELECT', 'TEXTAREA'].includes(c.tagName)).map(label).filter(Boolean).slice(0, 20)
+  const chars = (document.body.innerText || '').replace(/\s+/g, ' ').trim().length
+  const doc = document.documentElement
+  const scenarioHost = document.querySelector('[data-scenario]')
+  let scenario = null
+  try {
+    scenario = scenarioHost ? JSON.parse(scenarioHost.getAttribute('data-scenario')) : null
+  } catch {
+    scenario = null
+  }
+  const outline = [
+    `headings: ${headings.length ? headings.join(' | ') : '(none)'}`,
+    `actions: ${actions.length ? actions.join(' | ') : '(none)'}`,
+    `controls: ${controls.length} (${above.length} above the fold)`,
+    `text: ${chars} characters`,
+    `page: ${doc.scrollWidth}x${doc.scrollHeight} at ${innerWidth}x${innerHeight}`,
+  ].join('\n')
+  return { outline, page: { scrollWidth: doc.scrollWidth, scrollHeight: doc.scrollHeight }, scenario }
 }
 
 /** Keeps the first `max` affected story entries; `truncated` says whether any were dropped. */

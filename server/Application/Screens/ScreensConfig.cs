@@ -18,6 +18,7 @@ public sealed record ScreensViewport(string Name, int Width, int Height);
 /// viewports: [{ name: desktop, width: 1440, height: 900 }, { name: phone, width: 390, height: 844 }]
 /// max-stories: 40
 /// timeout: 20m
+/// book: "src/scenarios/**/*.stories.tsx"   # GitHub #240: the scenario book's stories (true: this default); absent: no book
 /// </code>
 /// Every key is optional. A change with no file under <see cref="Workdir"/> has nothing to capture.
 /// </summary>
@@ -27,10 +28,14 @@ public sealed record ScreensConfig(
     string Stories,
     IReadOnlyList<ScreensViewport> Viewports,
     int MaxStories,
-    TimeSpan? Timeout)
+    TimeSpan? Timeout,
+    string? Book = null)
 {
     public const string FilePath = ".antiphon/screens.yaml";
     public const int MaxViewports = 4;
+
+    /// <summary>GitHub #240: the scenario book's story files when screens.yaml says <c>book: true</c>.</summary>
+    public const string DefaultBook = "src/scenarios/**/*.stories.{ts,tsx}";
 
     public static readonly IReadOnlyList<ScreensViewport> DefaultViewports =
     [
@@ -104,6 +109,17 @@ public sealed record ScreensConfig(
                 case "viewports":
                     if (ParseViewports(value, problems) is { Count: > 0 } viewports)
                         config = config with { Viewports = viewports };
+                    break;
+                case "book":
+                    var book = Scalar(value)?.Trim();
+                    if (book is "true")
+                        config = config with { Book = DefaultBook };
+                    else if (book is "false")
+                        config = config with { Book = null };
+                    else if (book is { Length: > 0 and <= 300 } && !book.Contains('\n'))
+                        config = config with { Book = book };
+                    else
+                        problems.Add($"{FilePath}: book must be true or a glob of the scenario story files.");
                     break;
                 default:
                     problems.Add($"{FilePath}: unknown key '{key}'.");

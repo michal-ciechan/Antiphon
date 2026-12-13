@@ -115,6 +115,9 @@ public static class ReviewModelCacheKey
                 ["body"] = i.Body,
             }).ToArray()),
         };
+        // GitHub #240: pictures change the answer, so they key it; a request without any keeps its old key.
+        if (request.Images.Count > 0)
+            material["request"]!["images"] = new JsonArray(request.Images.Select(i => (JsonNode)$"{i.MediaType}:{i.Sha256}").ToArray());
         return material;
     }
 

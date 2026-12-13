@@ -42,6 +42,8 @@ public sealed class ScreensApiTests(ScreensApiTests.Factory factory)
     private const string BaseSha = "screensbase238";
     private const string NoScreensBase = "plainbase238";
     private const string UiLogin = "th238.ui";
+    private const string BookHead1 = "bookhead2401";
+    private const string BookHead2 = "bookhead2402";
 
     private static readonly byte[] Png = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=");
@@ -269,6 +271,115 @@ public sealed class ScreensApiTests(ScreensApiTests.Factory factory)
         (stage.State, stage.Detail).ShouldBe((FlowStageStates.Done, "advisory: 1 of 2 stories changed on screen, 1 flagged control; looked at by th238.ui"));
     }
 
+    /// <summary>
+    /// GitHub #240: the scenario book. A repo whose screens.yaml at its default branch head has <c>book: true</c> gets a book (PR 0) from the
+    /// sweep: every scenario step at desktop and phone, scored by the rule (no score chain here), on the gallery grouped by job in step
+    /// order with the reason. A PR that squeezes a scenario step's title gets the layout finding and a score drop, both flagged. A person's
+    /// score override survives a regenerated book; a head that changed nothing under the workdir is skipped with why.
+    /// </summary>
+    [Test]
+    public async Task The_scenario_book_scores_every_step_flags_a_score_drop_and_keeps_overrides_across_books()
+    {
+        var repo = Repo();
+        await SeedProjectAsync(repo);
+        var head = BookHead1;
+        var originalBranch = factory.Host.RepositoryBranch;
+        var originalCompare = factory.Host.CompareRefs;
+        factory.Host.RepositoryBranch = (target, branch) => target.Repo == repo
+            ? new CodeHostBranchState(head, head, 0, 0)
+            : originalBranch!(target, branch);
+        try
+        {
+            await PrAsync(repo, 24001, "Rename the change list column", "th240.alice", ["client/src/scenarios/J2 Where are my changes.stories.tsx"]);
+            await CaptureAsync();
+            using var alice = As("th240.alice");
+
+            var book = await BookAsync(alice, repo);
+            var run = book.Run.ShouldNotBeNull();
+            (run.Status, run.PrNumber, run.HeadSha, run.Changed, run.NoteBy).ShouldBe(("done", 0, BookHead1, 0, "rules"));
+            run.Reason.ShouldBe($"2 scenario steps at {BookHead1}");
+            run.Note.ShouldNotBeNull().ShouldStartWith("2 steps, 4 screenshots:");
+            book.Repos.ShouldContain(repo);
+            book.Pending.ShouldBeNull();
+            var job = book.Jobs.ShouldHaveSingleItem();
+            (job.Job, job.Title).ShouldBe(("J1", "What needs me now?"));
+            job.Steps.Select(s => (s.Scenario.Step, s.Scenario.StepTitle, s.Scenario.Person)).ShouldBe(
+                [(1, "Open the home page", "Alice (author)"), (2, "Answer the top question", "Alice (author)")]);
+            var first = job.Steps[0];
+            first.Shots.Select(s => s.Viewport).ShouldBe(["desktop", "phone"], "desktop first");
+            var desktop = first.Shots[0];
+            (desktop.Score.Simple, desktop.Score.Obvious, desktop.Score.By).ShouldBe((5, 5, "rules"));
+            desktop.Score.Why.ShouldNotBeNull().ShouldStartWith("rules: ");
+            desktop.Url.ShouldNotBeNull();
+            (await alice.GetAsync(desktop.Url)).StatusCode.ShouldBe(HttpStatusCode.OK);
+            var squeezed = job.Steps[1].Shots.Single(s => s.Viewport == "phone");
+            squeezed.Findings.ShouldHaveSingleItem().Kind.ShouldBe("squeezed");
+            (squeezed.Score.Simple, squeezed.Score.Obvious).ShouldBe((4, 4), "a layout problem costs a point each");
+            var bookJob = factory.Runner.Jobs.Single(j => j.Repo == repo && j.PrNumber == 0);
+            (bookJob.Mode, bookJob.HeadSha, bookJob.BaseSha, bookJob.Config.Book).ShouldBe((ScreensModes.Book, BookHead1, "", ScreensConfig.DefaultBook));
+            bookJob.ChangedFiles.ShouldBeEmpty();
+
+            // The PR squeezed a scenario step's title: the layout finding and the score drop are both flagged on the change.
+            var view = await ScreensAsync(alice, repo, 24001);
+            view.Run!.Flagged.ShouldBe(2);
+            var step = view.Shots.Single(s => s is { StoryId: "scenarios-j2--1-find-my-change", Viewport: "desktop" });
+            step.Score.ShouldNotBeNull().ShouldSatisfyAllConditions(
+                score => (score.BaseSimple, score.BaseObvious, score.Simple, score.Obvious, score.By).ShouldBe((5, 5, 4, 4, "rules")));
+            step.Findings.Select(f => (f.Kind, f.Introduced)).ShouldBe([("squeezed", true), ("score-drop", true)]);
+            step.Findings[1].Other.ShouldBe("simple 5 -> 4, obvious 5 -> 4");
+            view.Run.Note.ShouldNotBeNull().ShouldContain("the scenario step scores lower (simple 5 -> 4, obvious 5 -> 4)");
+
+            // A person overrides a score; out-of-range scores are refused.
+            using (var bad = await alice.PostAsJsonAsync("/api/scenarios/overrides",
+                       new ScenarioOverrideRequest(repo, first.StoryId, "desktop", 6, null, null), Json))
+                bad.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            using (var save = await alice.PostAsJsonAsync("/api/scenarios/overrides",
+                       new ScenarioOverrideRequest(repo, first.StoryId, "desktop", 2, null, "Three panels compete for attention"), Json))
+                save.StatusCode.ShouldBe(HttpStatusCode.OK, await save.Content.ReadAsStringAsync());
+            var overridden = (await BookAsync(alice, repo)).Jobs[0].Steps[0].Shots[0].Override.ShouldNotBeNull();
+            (overridden.Simple, overridden.Obvious, overridden.Note, overridden.By).ShouldBe((2, null, "Three panels compete for attention", "th240.alice"));
+
+            // The same head is not booked twice; a head that changed nothing under client/ is skipped with why.
+            await SweepAsync();
+            factory.Runner.Jobs.Count(j => j.Repo == repo && j.PrNumber == 0).ShouldBe(1);
+            head = BookHead2;
+            factory.Host.CompareRefs = (r, from, to) => r == repo && from == BookHead1 && to == BookHead2
+                ? new CodeHostComparison(from, to, from, 1, 0, [new CodeHostChangedFile("docs/guide.md", CodeHostFileStatus.Modified, 1, 1)])
+                : originalCompare?.Invoke(r, from, to);
+            await SweepAsync();
+            using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var skipped = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<ScreensRun>().AsNoTracking()
+                    .SingleAsync(r => r.Repo == repo && r.PrNumber == 0 && r.HeadSha == BookHead2);
+                (skipped.Status, skipped.Reason).ShouldBe(("skipped", $"no change under client/ since the book at {BookHead1}"));
+            }
+
+            (await BookAsync(alice, repo)).Run!.HeadSha.ShouldBe(BookHead1, "the gallery keeps the last done book");
+
+            // Making it by hand regenerates the book at the new head; the override is kept.
+            using (var start = await alice.PostAsJsonAsync("/api/scenarios/run", new StartScenarioBookRequest(repo), Json))
+            {
+                start.StatusCode.ShouldBe(HttpStatusCode.OK, await start.Content.ReadAsStringAsync());
+                var queued = (await start.Content.ReadFromJsonAsync<ScreensRunDto>(Json))!;
+                (queued.Status, queued.Reason, queued.HeadSha).ShouldBe(("queued", "Started by th240.alice", BookHead2));
+            }
+
+            await WorkAsync();
+            var regenerated = await BookAsync(alice, repo);
+            regenerated.Run!.HeadSha.ShouldBe(BookHead2);
+            regenerated.Run.Id.ShouldNotBe(run.Id);
+            var kept = regenerated.Jobs[0].Steps[0].Shots[0];
+            (kept.Override!.Simple, kept.Score.Simple).ShouldBe((2, 5), "the person's score is kept beside the new agent score");
+            using (var again = await alice.PostAsJsonAsync("/api/scenarios/run", new StartScenarioBookRequest(repo), Json))
+                again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        }
+        finally
+        {
+            factory.Host.RepositoryBranch = originalBranch;
+            factory.Host.CompareRefs = originalCompare;
+        }
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static string Repo() => $"acme/th238-{Guid.NewGuid().ToString("N")[..8]}";
@@ -278,6 +389,21 @@ public sealed class ScreensApiTests(ScreensApiTests.Factory factory)
         using var response = await client.GetAsync($"/api/screens?repo={repo}&pr={pr}");
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<ScreensViewDto>(Json))!;
+    }
+
+    private static async Task<ScenarioBookDto> BookAsync(HttpClient client, string repo)
+    {
+        using var response = await client.GetAsync($"/api/scenarios?repo={repo}");
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<ScenarioBookDto>(Json))!;
+    }
+
+    private async Task SweepAsync()
+    {
+        var scopes = factory.Services.GetRequiredService<IServiceScopeFactory>();
+        await using (var scope = ReviewSystemViewer.CreateScope(scopes, ScreensHostedService.Actor))
+            await scope.ServiceProvider.GetRequiredService<ScreensService>().SweepAsync(CancellationToken.None);
+        await WorkAsync();
     }
 
     private static async Task<ChangeViewDto> ChangeAsync(HttpClient client, string repo, int pr)
@@ -409,6 +535,10 @@ public sealed class ScreensApiTests(ScreensApiTests.Factory factory)
             Directory.CreateDirectory(shots);
             Directory.CreateDirectory(Path.Combine(job.OutputDirectory, "storybook-head"));
             await File.WriteAllTextAsync(Path.Combine(job.OutputDirectory, "storybook-head", "index.html"), "<html>head storybook</html>", ct);
+            if (job.Mode == ScreensModes.Book)
+                return await BookAsync(job, shots, ct);
+            if (job.ChangedFiles.Any(f => f.StartsWith("client/src/scenarios/", StringComparison.Ordinal)))
+                return await ScenarioPrAsync(job, shots, ct);
             var stories = new[]
             {
                 new ScreensManifestStory("components-badge--default", "Components/Badge", "Default", "client/src/Badge.stories.tsx", "changed story file", true),
@@ -433,6 +563,66 @@ public sealed class ScreensApiTests(ScreensApiTests.Factory factory)
             await File.WriteAllTextAsync(Path.Combine(job.OutputDirectory, "manifest.json"), JsonSerializer.Serialize(manifest, ProcessScreensRunner.Json), ct);
             return new ScreensRunnerResult(null, "done");
         }
+
+        private const string GoodOutline = "headings: Needs me\nactions: Answer | Open\ncontrols: 6 (6 above the fold)\ntext: 400 characters\npage: 1440x900 at 1440x900";
+
+        /// <summary>GitHub #240: a book of two J1 steps (the second squeezed on a phone) at the head alone, with a non-scenario story beside them.</summary>
+        private static async Task<ScreensRunnerResult> BookAsync(ScreensJob job, string shots, CancellationToken ct)
+        {
+            ScreensManifestScenario Step(int n, string title) =>
+                new("J1", "What needs me now?", n, title, "Alice (author)", "See every approval and question waiting on me");
+            var stories = new[]
+            {
+                new ScreensManifestStory("scenarios-j1--2-answer", "Scenarios/J1 What needs me now?", "2 Answer the top question", "client/src/scenarios/J1.stories.tsx",
+                    "scenario book", false) { Scenario = Step(2, "Answer the top question") },
+                new ScreensManifestStory("scenarios-j1--1-open-home", "Scenarios/J1 What needs me now?", "1 Open the home page", "client/src/scenarios/J1.stories.tsx",
+                    "scenario book", false) { Scenario = Step(1, "Open the home page") },
+                new ScreensManifestStory("scenarios-helpers--plain", "Scenarios/Helpers", "Plain", "client/src/scenarios/Helpers.stories.tsx", "scenario book", false),
+            };
+            var list = new List<ScreensManifestShot>();
+            foreach (var story in stories.Where(s => s.Scenario is not null))
+            {
+                foreach (var viewport in job.Config.Viewports)
+                {
+                    var stem = $"{story.Id}--{viewport.Name}";
+                    await File.WriteAllBytesAsync(Path.Combine(shots, $"{stem}.png"), Png, ct);
+                    var squeezed = story.Scenario!.Step == 2 && viewport.Name == "phone";
+                    list.Add(new ScreensManifestShot(story.Id, viewport.Name, viewport.Width, viewport.Height, null, $"shots/{stem}.png", null, 0, false,
+                        squeezed ? [new ScreensManifestFinding("squeezed", "text \"Rename the settlement job?\"", "4 lines in 60px", false, new ScreensRect(0, 0, 60, 80))] : [])
+                    { Outline = GoodOutline });
+                }
+            }
+
+            var manifest = new ScreensManifest(1, stories, list, "storybook-head", false, null);
+            await File.WriteAllTextAsync(Path.Combine(job.OutputDirectory, "manifest.json"), JsonSerializer.Serialize(manifest, ProcessScreensRunner.Json), ct);
+            return new ScreensRunnerResult(null, "book done");
+        }
+
+        /// <summary>GitHub #240: a PR that squeezes a J2 step's title (the review run defect) at desktop: the head has the finding, the base not.</summary>
+        private static async Task<ScreensRunnerResult> ScenarioPrAsync(ScreensJob job, string shots, CancellationToken ct)
+        {
+            var story = new ScreensManifestStory("scenarios-j2--1-find-my-change", "Scenarios/J2 Where are my changes?", "1 Find my change",
+                "client/src/scenarios/J2 Where are my changes.stories.tsx", "changed story file", true)
+            {
+                Scenario = new ScreensManifestScenario("J2", "Where are my changes?", 1, "Find my change", "Alice (author)", "See where each change waits"),
+            };
+            var list = new List<ScreensManifestShot>();
+            foreach (var viewport in job.Config.Viewports)
+            {
+                var stem = $"{story.Id}--{viewport.Name}";
+                foreach (var side in new[] { "before", "after", "diff" })
+                    await File.WriteAllBytesAsync(Path.Combine(shots, $"{stem}.{side}.png"), Png, ct);
+                var changed = viewport.Name == "desktop";
+                list.Add(new ScreensManifestShot(story.Id, viewport.Name, viewport.Width, viewport.Height, $"shots/{stem}.before.png", $"shots/{stem}.after.png",
+                    $"shots/{stem}.diff.png", changed ? 0.08 : 0, changed,
+                    changed ? [new ScreensManifestFinding("squeezed", "text \"Settlement retries\"", "3 lines in 52px", true, new ScreensRect(10, 10, 52, 60))] : [])
+                { Outline = GoodOutline, BaseOutline = GoodOutline });
+            }
+
+            var manifest = new ScreensManifest(1, [story], list, "storybook-head", false, null);
+            await File.WriteAllTextAsync(Path.Combine(job.OutputDirectory, "manifest.json"), JsonSerializer.Serialize(manifest, ProcessScreensRunner.Json), ct);
+            return new ScreensRunnerResult(null, "done");
+        }
     }
 
     public sealed class Factory : AntiphonWebAppFactory
@@ -454,6 +644,17 @@ public sealed class ScreensApiTests(ScreensApiTests.Factory factory)
                   - { name: desktop, width: 1440, height: 900 }
                   - { name: phone, width: 390, height: 844 }
                 """;
+            foreach (var bookHead in new[] { BookHead1, BookHead2 })
+            {
+                host.FileContents[(bookHead, ".antiphon/screens.yaml")] = """
+                    workdir: client
+                    book: true
+                    viewports:
+                      - { name: desktop, width: 1440, height: 900 }
+                      - { name: phone, width: 390, height: 844 }
+                    """;
+            }
+
             host.TemplateEvidence = (_, kind, _) => kind == CodeHostTemplateEvidence.DefaultBranch ? new[] { "main" } : null;
             host.RepositoryBranch = (_, _) => new CodeHostBranchState(BaseSha, BaseSha, 0, 0);
             return host;
@@ -473,6 +674,7 @@ public sealed class ScreensApiTests(ScreensApiTests.Factory factory)
                 s.Flows.CacheMinutes = 0;
                 s.Screens.ArtifactsRoot = ArtifactsRoot;
                 s.Screens.NoteChain = "";
+                s.Screens.ScoreChain = "";
                 s.Screens.NeedsMeLogins = [UiLogin];
             });
             // PRs and repo files come from the scripted host, never GitHub; the capture is the fake runner, never node or a browser.

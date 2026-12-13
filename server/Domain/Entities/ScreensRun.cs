@@ -94,6 +94,48 @@ public sealed class ScreenShot
 
     /// <summary>The head's overlapping or clipped controls as JSON (<c>ScreenFindingDto</c>), each marked whether the head introduced it.</summary>
     public string? FindingsJson { get; set; }
+
+    /// <summary>
+    /// GitHub #240: the scenario step this story shows, as JSON (<c>ScenarioStepDto</c>: job, step, person, goal), read from the story's
+    /// <c>parameters.scenario</c>; null for a story that is not a scenario step.
+    /// </summary>
+    public string? ScenarioJson { get; set; }
+
+    /// <summary>GitHub #240: how simple the head screenshot is for the step's goal, 1 to 5 (null: not scored).</summary>
+    public int? Simple { get; set; }
+
+    /// <summary>GitHub #240: how obvious the next action is, 1 to 5.</summary>
+    public int? Obvious { get; set; }
+
+    /// <summary>GitHub #240: the one-line reason for the scores.</summary>
+    public string? ScoreWhy { get; set; }
+
+    /// <summary>GitHub #240: who scored: <c>agent</c> (the score chain) or <c>rules</c> (the measurements).</summary>
+    public string? ScoredBy { get; set; }
+
+    /// <summary>GitHub #240: on a pull request, the base screenshot's scores, to flag a drop.</summary>
+    public int? BaseSimple { get; set; }
+
+    public int? BaseObvious { get; set; }
+}
+
+/// <summary>
+/// GitHub #240: a person's own score for a scenario step at one viewport. It is kept across regenerated scenario books (keyed by the
+/// story and viewport, not the run) and shown in place of the agent's score.
+/// </summary>
+public sealed class ScenarioScoreOverride
+{
+    public Guid Id { get; set; }
+    public ReviewHost Host { get; set; } = ReviewHost.GitHub;
+    public string Repo { get; set; } = "";
+    public string StoryId { get; set; } = "";
+    public string Viewport { get; set; } = "";
+    public int? Simple { get; set; }
+    public int? Obvious { get; set; }
+    public string? Note { get; set; }
+    public string By { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
 }
 
 /// <summary>

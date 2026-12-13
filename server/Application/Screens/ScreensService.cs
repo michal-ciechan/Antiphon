@@ -69,8 +69,88 @@ public sealed class ScreensService(
                 queued++;
         }
 
+        foreach (var (host, repo) in await store.ScreensReposAsync(Now - TimeSpan.FromDays(Math.Max(1, Options.BookLookbackDays)), ct))
+        {
+            if (await PlanBookAsync(host, repo, manual: null, ct) is { } book && await store.AddRunAsync(book, ct) && book.Status == ScreensRun.Queued)
+                queued++;
+        }
+
         await CleanupAsync(ct);
         return queued;
+    }
+
+    /// <summary>
+    /// GitHub #240: the scenario book (PR 0) for the repo's default branch head: null when that head already has one (or the repo keeps no
+    /// book and nobody asked); skipped when no file under the workdir changed since the last done book; else queued.
+    /// </summary>
+    private async Task<ScreensRun?> PlanBookAsync(ReviewHost host, string repo, string? manual, CancellationToken ct)
+    {
+        CodeHostBinding binding;
+        string head;
+        try
+        {
+            binding = router.Resolve(host, repo, null, null, null);
+            if (!binding.Host.Capabilities.CanReadFiles)
+                return manual is null ? null : throw new ConflictException("The code host cannot read repository files.", "scenarios_unreadable");
+            var branches = await binding.Host.ReadTemplateEvidenceAsync(binding.Target, CodeHostTemplateEvidence.DefaultBranch, "", ct);
+            if (branches is not { Count: > 0 })
+                return manual is null ? null : throw new ConflictException($"{repo} has no default branch to read.", "scenarios_unreadable");
+            head = (await binding.Host.GetBranchStateAsync(binding.Target, branches[0], branches[0], ct)).BaseTipSha;
+        }
+        catch (Exception ex) when (ex is CodeHostException or HttpException or InvalidOperationException)
+        {
+            logger.LogDebug(ex, "The scenario book of {Repo} could not read its default branch", repo);
+            return manual is null ? null : throw new ConflictException($"The default branch of {repo} could not be read ({Cap(ex.Message, 300)}).", "scenarios_unreadable");
+        }
+
+        if (string.IsNullOrWhiteSpace(head))
+            return null;
+        if (await store.RunForHeadAsync(repo, 0, head, ct) is { } existing)
+        {
+            if (manual is null || existing.Status is ScreensRun.Queued or ScreensRun.Running or ScreensRun.Done)
+                return manual is null ? null : throw new ConflictException($"The scenario book for {Short(head)} is already {existing.Status}.", "scenarios_exists");
+            await store.DeleteRunAsync(existing.Id, ct);
+        }
+
+        var config = await ConfigAsync(binding, head, ct);
+        if (config?.Config.Book is null)
+            return manual is null ? null : throw new ConflictException($"{ScreensConfig.FilePath} at {Short(head)} has no book key.", "scenarios_off");
+        var run = new ScreensRun
+        {
+            Id = Guid.NewGuid(), Host = host, Repo = repo, PrNumber = 0, HeadSha = head, BaseSha = "", HeadRef = "", Status = ScreensRun.Queued,
+            CreatedAt = Now, Reason = manual is null ? null : $"Started by {manual}",
+        };
+        if (manual is null && await store.LatestDoneAsync(repo, 0, ct) is { } last && last.HeadSha != head)
+        {
+            try
+            {
+                var files = (await binding.Host.CompareAsync(binding.Target, last.HeadSha, head, ct)).Files;
+                if (!files.Any(f => config.Value.Config.Touches(f.Path) || (f.PreviousPath is { } old && config.Value.Config.Touches(old))))
+                {
+                    run.Status = ScreensRun.Skipped;
+                    run.Reason = $"no change under {(config.Value.Config.Workdir is "" ? "the repo" : config.Value.Config.Workdir + "/")} since the book at {Short(last.HeadSha)}";
+                    run.FinishedAt = Now;
+                }
+            }
+            catch (Exception ex) when (ex is CodeHostException or HttpException or InvalidOperationException)
+            {
+                logger.LogDebug(ex, "The scenario book of {Repo} could not compare {From}..{To}; making a new one", repo, last.HeadSha, head);
+            }
+        }
+
+        return run;
+    }
+
+    /// <summary>GitHub #240: makes the repo's scenario book now, at its default branch head (a failed or skipped one for that head again).</summary>
+    public async Task<ScreensRunDto> StartBookAsync(ReviewHost host, string repo, string by, CancellationToken ct)
+    {
+        if (!Options.Enabled)
+            throw new ConflictException("Screens are turned off (TeamHome:Screens:Enabled).", "screens_disabled");
+        var run = await PlanBookAsync(host, repo.Trim(), by, ct)
+            ?? throw new ConflictException($"{repo} has no scenario book to make.", "scenarios_off");
+        if (!await store.AddRunAsync(run, ct))
+            throw new ConflictException("A scenario book for this head was just queued.", "scenarios_exists");
+        return ToDto(run);
     }
 
     /// <summary>
@@ -199,16 +279,18 @@ public sealed class ScreensService(
         }
 
         await store.SaveRunAsync(run, ct);
-        await RestripAsync(run, ct);
+        if (run.PrNumber > 0)
+            await RestripAsync(run, ct);
         return run;
     }
 
     private async Task ExecuteAsync(ScreensRun run, CancellationToken ct)
     {
-        var binding = router.Resolve(run.Host, run.Repo, run.PrNumber, null, null);
-        if (await ConfigAsync(binding, run.BaseSha, ct) is not { } loaded)
+        var book = run.PrNumber == 0;
+        var binding = router.Resolve(run.Host, run.Repo, book ? null : run.PrNumber, null, null);
+        if (await ConfigAsync(binding, book ? run.HeadSha : run.BaseSha, ct) is not { } loaded || (book && loaded.Config.Book is null))
         {
-            Fail(run, $"{ScreensConfig.FilePath} is no longer at the base.", null);
+            Fail(run, book ? $"{ScreensConfig.FilePath} at the head has no book key." : $"{ScreensConfig.FilePath} is no longer at the base.", null);
             return;
         }
 
@@ -219,7 +301,7 @@ public sealed class ScreensService(
             return;
         }
 
-        var files = await binding.Host.ListChangedFilesAsync(binding.Target, new CodeHostRange(run.BaseSha, run.HeadSha), ct);
+        IReadOnlyList<CodeHostChangedFile> files = book ? [] : await binding.Host.ListChangedFilesAsync(binding.Target, new CodeHostRange(run.BaseSha, run.HeadSha), ct);
         var output = RunFolder(run);
         if (Directory.Exists(output))
             Directory.Delete(output, recursive: true);
@@ -230,7 +312,7 @@ public sealed class ScreensService(
             timeout = own;
         var job = new ScreensJob(run.Id, run.Repo, run.PrNumber, run.BaseSha, run.HeadSha, run.HeadRef, repositoryPath,
             files.SelectMany(f => f.PreviousPath is { } old && old != f.Path ? new[] { f.Path, old } : [f.Path]).Distinct().ToList(),
-            loaded.Config, output, timeout);
+            loaded.Config, output, timeout) { Mode = book ? ScreensModes.Book : ScreensModes.Pr };
         logger.LogInformation("Screens run {RunId}: {Repo}#{Pr} {Base}..{Head} in {Path}", run.Id, run.Repo, run.PrNumber, Short(run.BaseSha),
             Short(run.HeadSha), repositoryPath);
         var result = await runner.RunAsync(job, ct);
@@ -265,11 +347,22 @@ public sealed class ScreensService(
         }
 
         var shots = Ingest(run, manifest, output);
+        await ScoreAsync(run, manifest, shots, output, ct);
         await store.ReplaceShotsAsync(run.Id, shots, ct);
         run.Stories = manifest.Stories.Count;
         run.Changed = shots.Where(s => s.IsChanged).Select(s => s.StoryId).Distinct().Count();
         run.Flagged = shots.Sum(s => Findings(s).Count(f => f.Introduced));
         run.StorybookPath = SafeRelative(output, manifest.Storybook, directory: true);
+        if (book)
+        {
+            (run.Note, run.NoteBy) = (BookNote(shots), ScenarioScores.ByRules);
+            run.Status = ScreensRun.Done;
+            run.Reason = $"{shots.Where(s => s.ScenarioJson is not null).Select(s => s.StoryId).Distinct().Count()} scenario steps at {Short(run.HeadSha)}";
+            run.Log = Cap(result.LogTail, MaxLogChars);
+            run.FinishedAt = Now;
+            return;
+        }
+
         var rules = RulesNote(manifest, shots, loaded.Problems);
         (run.Note, run.NoteBy) = await NoteAsync(run, rules, shots, job.ChangedFiles, ct);
         run.Status = ScreensRun.Done;
@@ -308,8 +401,12 @@ public sealed class ScreensService(
                 File = Cap(story.File, 500), Why = Cap(story.Why, 500), Viewport = Cap(shot.Viewport, 40)!, Width = shot.Width, Height = shot.Height,
                 Before = SafeRelative(output, shot.Before), After = SafeRelative(output, shot.After), Diff = SafeRelative(output, shot.Diff),
                 DiffRatio = double.IsFinite(shot.DiffRatio) ? Math.Clamp(shot.DiffRatio, 0, 1) : 0,
-                IsChanged = shot.Changed || shot.Before is null || shot.After is null,
+                IsChanged = run.PrNumber > 0 && (shot.Changed || shot.Before is null || shot.After is null),
                 FindingsJson = findings.Count == 0 ? null : JsonSerializer.Serialize(findings, FlowService.Json),
+                ScenarioJson = story.Scenario is { Job.Length: > 0 } scenario
+                    ? Cap(JsonSerializer.Serialize(new ScenarioStepDto(Cap(scenario.Job, 20)!, Cap(scenario.JobTitle, 200), scenario.Step,
+                        Cap(scenario.StepTitle, 200), Cap(scenario.Person, 100), Cap(scenario.Goal, 500)), FlowService.Json), 2000)
+                    : null,
             });
         }
 
@@ -383,6 +480,10 @@ public sealed class ScreensService(
         "overlap" => $"{finding.Element} overlaps {finding.Other ?? "another control"}",
         "clipped" => $"{finding.Element} is clipped{(finding.Other is { } by ? $" by {by}" : "")}",
         "render-error" => $"the story failed to render{(finding.Other is { } message ? $": {message}" : "")}",
+        "squeezed" => $"{finding.Element} is squeezed to one word per line",
+        "covered" => $"{finding.Element} is covered by {finding.Other ?? "another element"}",
+        "overflow" => $"the page is wider than the screen{(finding.Other is { } wide ? $" ({wide})" : "")}",
+        ScenarioScores.ScoreDrop => $"the scenario step scores lower ({finding.Other})",
         _ => $"{finding.Element}: {finding.Kind}",
     };
 
@@ -523,7 +624,151 @@ public sealed class ScreensService(
         shot.After is { } after ? FileUrl(run.Id, after) : null,
         shot.Diff is { } diff ? FileUrl(run.Id, diff) : null,
         shot.DiffRatio, shot.IsChanged, Findings(shot),
-        run.StorybookPath is { } sb && shot.After is not null ? FileUrl(run.Id, sb + "/index.html") + "?path=/story/" + Uri.EscapeDataString(shot.StoryId) : null);
+        StoryUrl(run, shot), Score(shot));
+
+    private static string? StoryUrl(ScreensRun run, ScreenShot shot) =>
+        run.StorybookPath is { } sb && shot.After is not null ? FileUrl(run.Id, sb + "/index.html") + "?path=/story/" + Uri.EscapeDataString(shot.StoryId) : null;
+
+    private static ScreenScoreDto? Score(ScreenShot shot) => shot.Simple is null && shot.Obvious is null && shot.BaseSimple is null && shot.BaseObvious is null
+        ? null
+        : new ScreenScoreDto(shot.Simple, shot.Obvious, shot.ScoreWhy, shot.ScoredBy, shot.BaseSimple, shot.BaseObvious);
+
+    // ------------------------------------------------------------------ scenario book (GitHub #240)
+
+    /// <summary>At most this many screenshots are scored by the chain in one run; the rest get the rule's scores.</summary>
+    public const int MaxScoredByChain = 120;
+
+    private const int MaxImageBytes = 5 * 1024 * 1024;
+
+    /// <summary>
+    /// Scores the scenario steps: every scenario shot of a book, and on a pull request each changed one at the head and the base, adding
+    /// a <c>score-drop</c> finding when either score fell.
+    /// </summary>
+    private async Task ScoreAsync(ScreensRun run, ScreensManifest manifest, List<ScreenShot> shots, string output, CancellationToken ct)
+    {
+        var outlines = manifest.Shots.GroupBy(s => (s.StoryId, s.Viewport)).ToDictionary(g => g.Key, g => g.First());
+        var calls = 0;
+        foreach (var shot in shots)
+        {
+            if (shot.ScenarioJson is null || shot.After is null)
+                continue;
+            if (run.PrNumber > 0 && (!shot.IsChanged || shot.Before is null))
+                continue;
+            var step = JsonSerializer.Deserialize<ScenarioStepDto>(shot.ScenarioJson, FlowService.Json)!;
+            outlines.TryGetValue((shot.StoryId, shot.Viewport), out var measured);
+            var findings = Findings(shot);
+            (shot.Simple, shot.Obvious, shot.ScoreWhy, shot.ScoredBy) = await ScoreOneAsync(run, step, shot.After, measured?.Outline, findings, output,
+                calls++ < MaxScoredByChain, ct);
+            if (run.PrNumber == 0)
+                continue;
+            var baseFindings = findings.Where(f => !f.Introduced).ToList();
+            (shot.BaseSimple, shot.BaseObvious, _, _) = await ScoreOneAsync(run, step, shot.Before!, measured?.BaseOutline, baseFindings, output,
+                calls++ < MaxScoredByChain, ct);
+            if (ScenarioScores.Drop(shot.BaseSimple, shot.BaseObvious, shot.Simple, shot.Obvious) is { } drop)
+                shot.FindingsJson = JsonSerializer.Serialize(findings.Append(drop).ToList(), FlowService.Json);
+        }
+    }
+
+    private async Task<(int?, int?, string?, string?)> ScoreOneAsync(ScreensRun run, ScenarioStepDto step, string relative, string? outline,
+        IReadOnlyList<ScreenFindingDto> findings, string output, bool useChain, CancellationToken ct)
+    {
+        var chain = Options.ScoreChain;
+        if (useChain && !string.IsNullOrWhiteSpace(chain) && chains.IsConfigured(chain))
+        {
+            try
+            {
+                var file = Path.Combine(output, relative);
+                var png = File.Exists(file) && new FileInfo(file).Length <= MaxImageBytes ? await File.ReadAllBytesAsync(file, ct) : null;
+                var answer = await chains.CompleteAsync(chain, ScenarioScores.Request(step, outline, findings, png, $"scenario-score:{run.Id:N}"), ct);
+                if (ScenarioScores.Parse(answer.Text) is { } scored)
+                    return (scored.Simple, scored.Obvious, scored.Why, ScenarioScores.ByAgent);
+                logger.LogDebug("The score chain {Chain} answered without both scores for {Story}; using the rule's", chain, relative);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "The score chain {Chain} failed for {Repo} {Story}; using the rule's scores", chain, run.Repo, relative);
+            }
+        }
+
+        var rules = ScenarioScores.Rules(outline, findings);
+        return (rules.Simple, rules.Obvious, rules.Why, ScenarioScores.ByRules);
+    }
+
+    /// <summary>A book's note: how many steps, their average scores and how many layout problems.</summary>
+    internal static string BookNote(IReadOnlyList<ScreenShot> shots)
+    {
+        var scored = shots.Where(s => s.Simple is not null).ToList();
+        if (scored.Count == 0)
+            return "No scenario step was found (stories need parameters.scenario).";
+        var problems = scored.Sum(s => Findings(s).Count);
+        return string.Create(CultureInfo.InvariantCulture,
+            $"{scored.Select(s => s.StoryId).Distinct().Count()} steps, {scored.Count} screenshots: simple {scored.Average(s => s.Simple!.Value):0.0}, "
+            + $"obvious {scored.Average(s => s.Obvious ?? 0):0.0} on average; {problems} layout problem{(problems == 1 ? "" : "s")}.");
+    }
+
+    /// <summary>
+    /// The gallery: the repo's newest done book with every job's steps (in job and step order), each screenshot's scores and people's
+    /// overrides; the newer book being made, if any. Without a repo, the first repo that has a book.
+    /// </summary>
+    public async Task<ScenarioBookDto> BookAsync(string? repo, CancellationToken ct)
+    {
+        var repos = (await store.ScreensReposAsync(Now - TimeSpan.FromDays(Math.Max(1, Options.BookLookbackDays)), ct)).Select(r => r.Repo).ToList();
+        var books = new List<string>();
+        foreach (var name in repos)
+        {
+            if (await store.LatestAsync(name, 0, ct) is not null)
+                books.Add(name);
+        }
+
+        repo = string.IsNullOrWhiteSpace(repo) ? books.FirstOrDefault() : repo.Trim();
+        if (repo is null)
+            return new ScenarioBookDto(null, books, null, [], null);
+        var done = await store.LatestDoneAsync(repo, 0, ct);
+        var latest = await store.LatestAsync(repo, 0, ct);
+        var pending = latest is { Status: ScreensRun.Queued or ScreensRun.Running or ScreensRun.Failed } && latest.Id != done?.Id ? latest : null;
+        if (done is null)
+            return new ScenarioBookDto(repo, books, null, [], pending is null ? null : ToDto(pending));
+        var overrides = (await store.OverridesAsync(done.Host, repo, ct)).ToDictionary(o => (o.StoryId, o.Viewport));
+        var steps = new List<(ScenarioStepDto Step, ScenarioStepViewDto View)>();
+        foreach (var story in (await store.ShotsAsync(done.Id, ct)).Where(s => s.ScenarioJson is not null).GroupBy(s => s.StoryId))
+        {
+            var step = JsonSerializer.Deserialize<ScenarioStepDto>(story.First().ScenarioJson!, FlowService.Json)!;
+            var shots = story.OrderBy(s => s.Width >= 800 ? 0 : 1).ThenBy(s => s.Viewport).Select(s => new ScenarioShotDto(s.Id, s.Viewport, s.Width,
+                s.Height, s.After is { } after ? FileUrl(done.Id, after) : null, Score(s) ?? new ScreenScoreDto(null, null, null, null, null, null),
+                overrides.TryGetValue((s.StoryId, s.Viewport), out var o) ? new ScenarioOverrideDto(o.Simple, o.Obvious, o.Note, o.By, o.UpdatedAt) : null,
+                Findings(s), StoryUrl(done, s))).ToList();
+            steps.Add((step, new ScenarioStepViewDto(story.Key, story.First().Title, story.First().Name, step, shots)));
+        }
+
+        var jobs = steps.GroupBy(s => s.Step.Job, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => JobOrder(g.Key)).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new ScenarioJobDto(g.Key, g.Select(s => s.Step.JobTitle).FirstOrDefault(t => !string.IsNullOrWhiteSpace(t)) ?? g.Key,
+                g.OrderBy(s => s.Step.Step).ThenBy(s => s.View.Name, StringComparer.Ordinal).Select(s => s.View).ToList()))
+            .ToList();
+        return new ScenarioBookDto(repo, books, ToDto(done), jobs, pending is null ? null : ToDto(pending));
+    }
+
+    private static int JobOrder(string job) =>
+        job.Length > 1 && (job[0] is 'J' or 'j') && int.TryParse(job[1..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : int.MaxValue;
+
+    /// <summary>Records a person's scores for a step at one viewport (1 to 5; null clears that score); kept across regenerated books.</summary>
+    public async Task<ScenarioOverrideDto> SaveOverrideAsync(ScenarioOverrideRequest request, string by, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.Repo) || string.IsNullOrWhiteSpace(request.StoryId) || string.IsNullOrWhiteSpace(request.Viewport))
+            throw new ValidationException("storyId", "repo, storyId and viewport are required.");
+        if (request.Simple is { } s && s is < 1 or > 5 || request.Obvious is { } o && o is < 1 or > 5)
+            throw new ValidationException("simple", "scores are 1 to 5.");
+        if (request.Note is { Length: > 1000 })
+            throw new ValidationException("note", "note is at most 1000 characters.");
+        var entry = new ScenarioScoreOverride
+        {
+            Id = Guid.NewGuid(), Host = request.Host ?? ReviewHost.GitHub, Repo = request.Repo.Trim(), StoryId = request.StoryId.Trim(),
+            Viewport = request.Viewport.Trim(), Simple = request.Simple, Obvious = request.Obvious,
+            Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(), By = by, CreatedAt = Now, UpdatedAt = Now,
+        };
+        await store.SaveOverrideAsync(entry, ct);
+        return new ScenarioOverrideDto(entry.Simple, entry.Obvious, entry.Note, entry.By, entry.UpdatedAt);
+    }
 
     private static ScreenCommentDto ToDto(ScreenComment c) => new(c.Id, c.RunId, c.StoryId, c.Viewport, c.Side,
         new ScreenRectDto(c.X, c.Y, c.Width, c.Height), c.Body, c.Author, c.State, c.SentTo, c.FixId, c.CreatedAt);

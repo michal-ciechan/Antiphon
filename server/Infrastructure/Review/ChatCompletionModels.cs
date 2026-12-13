@@ -19,14 +19,26 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
 {
     public const string CostHeader = "x-litellm-response-cost";
 
+    /// <summary>GitHub #240: the user message, as content parts with each picture as a data URL when the request has pictures.</summary>
+    internal static JsonNode UserContent(string text, IReadOnlyList<CompletionImage>? images)
+    {
+        if (images is not { Count: > 0 })
+            return JsonValue.Create(text);
+        var parts = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text });
+        foreach (var image in images)
+            parts.Add(new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = $"data:{image.MediaType};base64,{image.Base64}" } });
+        return parts;
+    }
+
     public bool Serves(string dialect) => dialect.Equals(ReviewCompletionDialects.OpenAiChat, StringComparison.OrdinalIgnoreCase);
 
     public Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct) =>
         SendAsync(http, CompletionHttp.Provider(settings.Value, options.ProviderId), options,
-            request.Instructions, CompletionText.UserMessage(request), ct);
+            request.Instructions, CompletionText.UserMessage(request), ct, images: request.Images);
 
     internal static async Task<CompletionResult> SendAsync(HttpClient http, ReviewCompletionProvider provider,
-        CompletionOptions options, string instructions, string userMessage, CancellationToken ct, bool requestLogprobs = false)
+        CompletionOptions options, string instructions, string userMessage, CancellationToken ct, bool requestLogprobs = false,
+        IReadOnlyList<CompletionImage>? images = null)
     {
         // GitHub #157: the step's credential profile supplies the key, base URL and extra headers when it sets them.
         var credential = CompletionHttp.Credential(options.ProviderId, provider);
@@ -43,7 +55,7 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
             ["model"] = model,
             ["messages"] = new JsonArray(
                 new JsonObject { ["role"] = "system", ["content"] = instructions },
-                new JsonObject { ["role"] = "user", ["content"] = userMessage }),
+                new JsonObject { ["role"] = "user", ["content"] = UserContent(userMessage, images) }),
         };
         if (provider.MaxOutputTokens > 0)
             body["max_tokens"] = provider.MaxOutputTokens;
@@ -136,14 +148,30 @@ public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<R
     public const string DefaultApiVersion = "2026-10-21";
     public const int DefaultMaxTokens = 16_000;
 
+    /// <summary>GitHub #240: the user message, as content blocks with each picture as a base64 image block when the request has pictures.</summary>
+    internal static JsonNode UserContent(string text, IReadOnlyList<CompletionImage>? images)
+    {
+        if (images is not { Count: > 0 })
+            return JsonValue.Create(text);
+        var parts = new JsonArray();
+        foreach (var image in images)
+            parts.Add(new JsonObject
+            {
+                ["type"] = "image",
+                ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = image.MediaType, ["data"] = image.Base64 },
+            });
+        parts.Add(new JsonObject { ["type"] = "text", ["text"] = text });
+        return parts;
+    }
+
     public bool Serves(string dialect) => dialect.Equals(ReviewCompletionDialects.AnthropicMessages, StringComparison.OrdinalIgnoreCase);
 
     public Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct) =>
         SendAsync(http, CompletionHttp.Provider(settings.Value, options.ProviderId), options,
-            request.Instructions, CompletionText.UserMessage(request), ct);
+            request.Instructions, CompletionText.UserMessage(request), ct, request.Images);
 
     internal static async Task<CompletionResult> SendAsync(HttpClient http, ReviewCompletionProvider provider,
-        CompletionOptions options, string instructions, string userMessage, CancellationToken ct)
+        CompletionOptions options, string instructions, string userMessage, CancellationToken ct, IReadOnlyList<CompletionImage>? images = null)
     {
         // GitHub #157: the step's credential profile supplies the key, base URL and extra headers when it sets them.
         var credential = CompletionHttp.Credential(options.ProviderId, provider);
@@ -158,7 +186,7 @@ public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<R
             ["model"] = model,
             ["max_tokens"] = provider.MaxOutputTokens > 0 ? provider.MaxOutputTokens : DefaultMaxTokens,
             ["system"] = instructions,
-            ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = userMessage }),
+            ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = UserContent(userMessage, images) }),
         };
         if (!string.IsNullOrWhiteSpace(provider.Effort))
             body["output_config"] = new JsonObject { ["effort"] = provider.Effort.Trim().ToLowerInvariant() };

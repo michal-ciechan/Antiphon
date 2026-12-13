@@ -65,6 +65,9 @@ const ChangeViewerPage = lazy(() =>
 const ReleasePage = lazy(() =>
   import('./features/afterMerge/ReleasePage').then((m) => ({ default: m.ReleasePage })),
 )
+const ScenarioBookPage = lazy(() =>
+  import('./features/scenarios/ScenarioBookPage').then((m) => ({ default: m.ScenarioBookPage })),
+)
 const PlanReaderPage = lazy(() =>
   import('./features/plans/PlanReaderPage').then((m) => ({ default: m.PlanReaderPage })),
 )
@@ -295,6 +298,16 @@ export default function App() {
                   }
                 />
                 {/* GitHub #239: a release (a deployment) with its changes, checks, health and deck. */}
+                <Route
+                  path="scenarios"
+                  element={
+                    <ErrorBoundary fallbackTitle="Scenario book error">
+                      <SuspenseBoundary variant="page">
+                        <ScenarioBookPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
                 <Route
                   path="releases/:id"
                   element={

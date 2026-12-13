@@ -11,6 +11,11 @@
 //   { version: 1, stories: [{ id, title, name, file, why, atBase }], shots: [{ storyId, viewport, width, height, before, after,
 //     diff, diffRatio, changed, findings: [{ kind, element, other, introduced, rect }] }], storybook: "storybook-head", truncated }
 //
+// GitHub #240: each shot also gets the text checks (overlapping text, text squeezed to one word per line, content under a sticky
+// bar, a page wider than the screen), an `outline` (and `baseOutline`) of what it shows for the scorer, and each story its
+// `scenario` (the scenario decorator's data-scenario). With `mode: "book"` it captures every story matching the spec's `book` glob
+// at the head alone (the repo's scenario book): no base, no diff.
+//
 // The head Storybook build is kept (Antiphon serves it so a reviewer can open the head story live); the worktrees and the base
 // build are removed. Browser: SCREENS_CDP_URL (an already running Chromium), else SCREENS_BROWSER (an executable), else installed
 // Edge, then Chrome, launched headless by playwright-core. No browser download is needed.
@@ -27,12 +32,15 @@ import {
   affectedStories,
   capStories,
   collectControls,
+  collectTexts,
   diffPixels,
   globToRegExp,
   layoutFindings,
   renderErrorFinding,
   markIntroduced,
   normalise,
+  pageOutline,
+  textFindings,
 } from './screens-lib.mjs'
 
 const FREEZE_CSS = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}'
@@ -56,7 +64,9 @@ function hasCommit(cwd, sha) {
 }
 
 function fetchCommits(repo, spec) {
-  const missing = [spec.baseSha, spec.headSha].filter((sha) => !hasCommit(repo, sha))
+  // A scenario book (GitHub #240) has no base.
+  const wanted = [spec.baseSha, spec.headSha].filter(Boolean)
+  const missing = wanted.filter((sha) => !hasCommit(repo, sha))
   if (missing.length === 0) return
   log(`fetching ${missing.map((s) => s.slice(0, 12)).join(', ')}`)
   const attempts = [['fetch', '--no-tags', 'origin', ...missing]]
@@ -68,9 +78,9 @@ function fetchCommits(repo, spec) {
     } catch (error) {
       log(`git ${args.join(' ')} failed: ${String(error.stderr ?? error.message).trim().split('\n').pop()}`)
     }
-    if ([spec.baseSha, spec.headSha].every((sha) => hasCommit(repo, sha))) return
+    if (wanted.every((sha) => hasCommit(repo, sha))) return
   }
-  throw new Error(`could not fetch ${[spec.baseSha, spec.headSha].filter((s) => !hasCommit(repo, s)).join(', ')}`)
+  throw new Error(`could not fetch ${wanted.filter((s) => !hasCommit(repo, s)).join(', ')}`)
 }
 
 /**
@@ -282,9 +292,17 @@ async function shoot(page, baseUrl, storyId, viewport, file) {
       () => document.querySelector('#error-message')?.textContent || document.querySelector('.sb-errordisplay pre, #error-stack')?.textContent || '',
     )
     const finding = renderErrorFinding(message)
-    return { findings: [finding], error: finding.other ?? 'the story threw' }
+    return { findings: [finding], error: finding.other ?? 'the story threw', outline: null, scenario: null }
   }
-  return { findings: layoutFindings(await page.evaluate(collectControls), viewport), error: null }
+  const controls = await page.evaluate(collectControls)
+  const texts = await page.evaluate(collectTexts)
+  const measured = await page.evaluate(pageOutline)
+  return {
+    findings: [...layoutFindings(controls, viewport), ...textFindings(texts, measured.page, viewport)],
+    error: null,
+    outline: measured.outline,
+    scenario: measured.scenario,
+  }
 }
 
 /** Diffs two PNG files in the browser (canvas) and writes the diff PNG. Returns { ratio, changed }. */
@@ -345,6 +363,10 @@ async function main() {
   mkdirSync(work, { recursive: true })
 
   fetchCommits(repo, spec)
+  if (spec.mode === 'book') {
+    await captureBook({ spec, repo, workdir, out, work, viewports })
+    return
+  }
   const headTree = join(work, 'head')
   const baseTree = join(work, 'base')
   const trees = []
@@ -416,7 +438,8 @@ async function main() {
 
     for (const { entry, atBase, atHead } of stories) {
       const file = `${workdir ? `${workdir}/` : ''}${fileOf(entry)}`
-      manifest.stories.push({ id: entry.id, title: entry.title, name: entry.name, file, why: why.get(fileOf(entry)) ?? null, atBase })
+      const story = { id: entry.id, title: entry.title, name: entry.name, file, why: why.get(fileOf(entry)) ?? null, atBase, scenario: null }
+      manifest.stories.push(story)
       for (const viewport of viewports) {
         const stem = join(shots, `${safeName(entry.id)}--${safeName(viewport.name)}`)
         const shot = { storyId: entry.id, viewport: viewport.name, width: viewport.width, height: viewport.height, before: null, after: null, diff: null, diffRatio: 0, changed: true, findings: [] }
@@ -439,6 +462,9 @@ async function main() {
             shot.changed = diff.changed > 0 && !(base?.error && base.error === head.error)
           }
           shot.findings = markIntroduced(head.findings, shot.before ? base.findings : null)
+          shot.outline = head.outline ?? null
+          shot.baseOutline = base?.outline ?? null
+          story.scenario ??= head.scenario ?? base?.scenario ?? null
         } catch (error) {
           manifest.notes.push(`${entry.id} at ${viewport.name}: ${error.message.split('\n')[0]}`)
         }
@@ -455,6 +481,72 @@ async function main() {
       unlinkDependencies(join(tree, workdir))
       removeWorktree(repo, tree)
     }
+    rmSync(work, { recursive: true, force: true })
+  }
+}
+
+/**
+ * GitHub #240: the scenario book. Checks out the head alone, builds Storybook for every story file matching `spec.book`, and
+ * screenshots each story at each viewport with the layout and text checks, its outline and its scenario. Nothing is "introduced":
+ * there is no base.
+ */
+async function captureBook({ spec, repo, workdir, out, work, viewports }) {
+  const headTree = join(work, 'head')
+  const manifest = { version: 1, stories: [], shots: [], storybook: null, truncated: false, notes: [] }
+  let browserHandle = null
+  let server = null
+  try {
+    addWorktree(repo, headTree, spec.headSha, workdir)
+    const headWorkdir = join(headTree, workdir)
+    const files = listFiles(headWorkdir, globToRegExp(spec.book ?? 'src/scenarios/**/*.stories.{ts,tsx}'))
+    log(`${files.length} scenario story file(s)`)
+    if (files.length === 0) {
+      manifest.notes.push(`No story file matches ${spec.book}.`)
+      writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2))
+      return
+    }
+    linkDependencies(join(repo, workdir), headWorkdir)
+    const build = join(out, 'storybook-head')
+    log('building the scenario book Storybook')
+    await buildStorybook(headWorkdir, files, build)
+    manifest.storybook = 'storybook-head'
+    const fileOf = (entry) => normalise(String(entry.importPath ?? '').replace(/^\.\//, ''))
+    const wanted = new Set(files)
+    const entries = readIndex(build).filter((e) => wanted.has(fileOf(e)))
+    const { stories, truncated } = capStories(entries, Math.max(spec.maxStories ?? 40, 200))
+    manifest.truncated = truncated
+    server = await serve(build)
+    const url = `http://127.0.0.1:${server.address().port}`
+    browserHandle = await openBrowser()
+    const page = await browserHandle.context.newPage()
+    const shots = join(out, 'shots')
+    mkdirSync(shots, { recursive: true })
+    for (const entry of stories) {
+      const story = { id: entry.id, title: entry.title, name: entry.name, file: `${workdir ? `${workdir}/` : ''}${fileOf(entry)}`, why: 'scenario book', atBase: false, scenario: null }
+      manifest.stories.push(story)
+      for (const viewport of viewports) {
+        const stem = join(shots, `${safeName(entry.id)}--${safeName(viewport.name)}`)
+        const shot = { storyId: entry.id, viewport: viewport.name, width: viewport.width, height: viewport.height, before: null, after: null, diff: null, diffRatio: 0, changed: false, findings: [], outline: null, baseOutline: null }
+        try {
+          const head = await shoot(page, url, entry.id, viewport, `${stem}.png`)
+          shot.after = normalise(relative(out, `${stem}.png`))
+          shot.findings = head.findings.map((f) => ({ ...f, introduced: false }))
+          shot.outline = head.outline ?? null
+          story.scenario ??= head.scenario ?? null
+        } catch (error) {
+          manifest.notes.push(`${entry.id} at ${viewport.name}: ${error.message.split('\n')[0]}`)
+        }
+        manifest.shots.push(shot)
+      }
+      log(`captured ${entry.id}`)
+    }
+    writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2))
+    log(`done: ${manifest.stories.length} stories, ${manifest.stories.filter((s) => s.scenario).length} scenario steps`)
+  } finally {
+    if (browserHandle) await browserHandle.close().catch(() => {})
+    if (server) server.close()
+    unlinkDependencies(join(headTree, workdir))
+    removeWorktree(repo, headTree)
     rmSync(work, { recursive: true, force: true })
   }
 }

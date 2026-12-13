@@ -53,7 +53,7 @@ export function AsksPage() {
 }
 
 // GitHub #183 phase 2: link a Slack or Telegram account with a one-time code, then turn delivery on or off, or revoke the link.
-function ChatAccounts() {
+export function ChatAccounts() {
   const links = useChatLinks()
   const createCode = useCreateChatLinkCode()
   const setEnabled = useSetChatLinkEnabled()

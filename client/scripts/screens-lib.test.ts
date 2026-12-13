@@ -177,6 +177,56 @@ describe('screens-lib', () => {
     expect(lib.markIntroduced([broken], [lib.renderErrorFinding('useLocation() may be used only in the context of a <Router> component.')])[0].introduced).toBe(false)
   })
 
+  // GitHub #240: the four defects the scenario book must catch, as the text checks see them.
+  it('flags text drawn over unrelated text (the home tasks rail id under its badge), but not text inside its parent or in a sticky bar', () => {
+    const texts = [
+      { id: 0, text: 'CARD-0003', rect: { x: 80, y: 120, width: 70, height: 16 }, ancestors: [], lines: 1, words: 1 },
+      { id: 1, text: 'Needs review', rect: { x: 120, y: 118, width: 90, height: 18 }, ancestors: [], lines: 1, words: 2 },
+      { id: 2, text: 'Title', rect: { x: 80, y: 140, width: 200, height: 20 }, ancestors: [], lines: 1, words: 1 },
+      { id: 3, text: 'inner', rect: { x: 90, y: 142, width: 40, height: 16 }, ancestors: [2], lines: 1, words: 1 },
+      { id: 4, text: 'Sticky', rect: { x: 80, y: 140, width: 200, height: 20 }, ancestors: [], lines: 1, words: 1, fixed: true },
+    ]
+    expect(lib.textFindings(texts, { scrollWidth: 1440 }, { width: 1440, height: 900 })).toEqual([
+      { kind: 'overlap', element: 'text "CARD-0003"', other: 'text "Needs review"', rect: { x: 120, y: 120, width: 30, height: 16 } },
+    ])
+  })
+
+  it('flags a title squeezed to one word per line (the review run title), not a short wrapped label', () => {
+    const findings = lib.textFindings(
+      [
+        { id: 0, text: 'Add the scenario book', rect: { x: 0, y: 0, width: 60, height: 80 }, ancestors: [], lines: 4, words: 4 },
+        { id: 1, text: 'Save draft', rect: { x: 0, y: 100, width: 40, height: 40 }, ancestors: [], lines: 2, words: 2 },
+        { id: 2, text: 'A paragraph that wraps over three lines normally', rect: { x: 0, y: 200, width: 180, height: 60 }, ancestors: [], lines: 3, words: 8 },
+      ],
+      null,
+      { width: 1440, height: 900 },
+    )
+    expect(findings.map((f: { kind: string; element: string; other: string }) => `${f.kind}: ${f.element} / ${f.other}`)).toEqual([
+      'squeezed: text "Add the scenario book" / 4 lines in 60px',
+    ])
+  })
+
+  it('flags text and controls under a sticky bar (the review run draft bar over findings)', () => {
+    const texts = [{ id: 0, text: 'Null check missing', rect: { x: 0, y: 800, width: 300, height: 20 }, ancestors: [], lines: 1, words: 3, coveredBy: 'a sticky div "Draft review"' }]
+    expect(lib.textFindings(texts, null, { width: 1440, height: 900 })).toEqual([
+      { kind: 'covered', element: 'text "Null check missing"', other: 'a sticky div "Draft review"', rect: { x: 0, y: 800, width: 300, height: 20 } },
+    ])
+    const controls = [{ id: 0, role: 'button', text: 'Accept', rect: { x: 0, y: 820, width: 60, height: 24 }, ancestors: [], onTop: false, coveredBy: 'a sticky div "Draft review"' }]
+    expect(lib.layoutFindings(controls, { width: 1440, height: 900 })).toEqual([
+      { kind: 'covered', element: 'button "Accept"', other: 'a sticky div "Draft review"', rect: { x: 0, y: 820, width: 60, height: 24 } },
+    ])
+  })
+
+  it('flags a page wider than the screen and a clipped Actions column (the review queue on a phone)', () => {
+    const viewport = { width: 390, height: 844 }
+    expect(lib.textFindings([], { scrollWidth: 620 }, viewport)).toEqual([
+      { kind: 'overflow', element: 'page', other: '620px wide at 390px', rect: null },
+    ])
+    expect(lib.textFindings([], { scrollWidth: 390 }, viewport)).toEqual([])
+    const actions = [{ id: 0, role: 'button', text: 'Actions', rect: { x: 350, y: 200, width: 80, height: 24 }, ancestors: [], clippedBy: 'div.queue-table' }]
+    expect(lib.layoutFindings(actions, viewport).map((f: { kind: string }) => f.kind)).toContain('clipped')
+  })
+
   it('caps the stories and says when it dropped some', () => {
     expect(lib.capStories([1, 2, 3], 2)).toEqual({ stories: [1, 2], truncated: true })
     expect(lib.capStories([1], 2)).toEqual({ stories: [1], truncated: false })

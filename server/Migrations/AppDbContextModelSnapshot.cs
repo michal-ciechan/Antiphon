@@ -12541,6 +12541,60 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("RunnerSeatReleases");
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ScenarioScoreOverride", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("By")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Host")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int?>("Obvious")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Repo")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<int?>("Simple")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("StoryId")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Viewport")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Host", "Repo", "StoryId", "Viewport")
+                        .IsUnique();
+
+                    b.ToTable("ScenarioScoreOverrides", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.Schedule", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12864,6 +12918,12 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<int?>("BaseObvious")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("BaseSimple")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Before")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -12893,8 +12953,26 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
+                    b.Property<int?>("Obvious")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("RunId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("ScenarioJson")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("ScoreWhy")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("ScoredBy")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int?>("Simple")
+                        .HasColumnType("integer");
 
                     b.Property<string>("StoryId")
                         .IsRequired()

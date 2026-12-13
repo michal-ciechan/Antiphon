@@ -39,6 +39,20 @@ public sealed record CompletionRequest(string Instructions, IReadOnlyList<Comple
     /// <c>TimeoutSeconds</c> (a deck call's <c>deck.timeoutSeconds</c>). Null keeps the provider's. Metadata: never sent to the model.
     /// </summary>
     public int? TimeoutSeconds { get; init; }
+
+    /// <summary>
+    /// GitHub #240: pictures sent with the request (a scenario step's screenshot). The HTTP dialects (OpenAI chat, Anthropic messages)
+    /// attach them to the user message; the others answer from the text alone. Part of the cache key only when there are any.
+    /// </summary>
+    public IReadOnlyList<CompletionImage> Images { get; init; } = [];
+}
+
+/// <summary>GitHub #240: one picture of a request: its media type (<c>image/png</c>) and bytes.</summary>
+public sealed record CompletionImage(string MediaType, byte[] Data)
+{
+    public string Base64 => Convert.ToBase64String(Data);
+
+    public string Sha256 => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Data)).ToLowerInvariant();
 }
 
 public sealed record CompletionOptions(string ProviderId, string? Model = null, TimeSpan? Timeout = null);

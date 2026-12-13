@@ -79,6 +79,24 @@ the stories the PR affects, at the base and the head, and shows them on the chan
   `repositoryPath`, `baseSha`, `headSha`, `changedFiles`, `viewports` and `outputDirectory`. The
   output folder gets `manifest.json`, `shots/` and the head build in `storybook-head/`.
 
+## 5. The scenario book (`client/src/scenarios/`, GitHub #240)
+
+One story per step of each team job (J1 to J8), titled `Scenarios/<job>/<n> <step>`, each with
+`parameters.scenario` (job, step, person, goal) and the person set as the viewer (`scenario.tsx`).
+docs/features/017-team-home/design.md "Scenario book as built" has the full list.
+
+- `npm run screenshots` captures these at phone width too (`<id>--phone.png`).
+- With `book: true` in `.antiphon/screens.yaml`, Antiphon makes the book at the default branch head
+  (`screens-capture.mjs` with `mode: "book"`). It scores each step 1 to 5 for simple and obvious,
+  from the screenshot, and shows the book on `/scenarios`. A person can override a score there, and
+  the override is kept.
+- The layout checks also catch text overlapping text, text squeezed to one word per line, content
+  under a sticky bar, and a page wider than the screen (`textFindings` / `collectTexts` in
+  `screens-lib.mjs`).
+- On a PR, a scenario step whose score fell gets a flagged `score-drop` finding.
+- To add a step, add a story to the job's file with `...step(job, n, title, PEOPLE.x, goal)` and a
+  `render` seeded like the page stories (contract fixtures, or the shared `*Seed.ts` modules).
+
 ## Adding coverage for a new component
 
 1. Add/extend a scenario in `ContractSnapshotTests` for the endpoints it consumes; run to capture

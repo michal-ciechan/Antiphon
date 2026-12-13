@@ -82,6 +82,7 @@ const NAV_ITEMS = [
   { to: '/channels', label: 'Channels' },
   { to: '/reviews', label: 'Reviews' },
   { to: '/review-queue', label: 'Review queue' },
+  { to: '/scenarios', label: 'Scenarios' },
   { to: '/orchestrator', label: 'Orchestrator' },
   { to: '/settings', label: 'Settings' },
 ]

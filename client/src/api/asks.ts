@@ -201,3 +201,6 @@ export function useActOnAsk() {
     onError: () => void queryClient.invalidateQueries({ queryKey: keys.all }),
   })
 }
+
+/** The asks query keys, for a story to seed (GitHub #240's Inbox page story and scenario steps). */
+export const askKeys = { ...keys, links: linkKeys, preferences: preferenceKeys, inbox: ['inbox'] as const }

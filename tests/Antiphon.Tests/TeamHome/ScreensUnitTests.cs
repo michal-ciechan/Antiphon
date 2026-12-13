@@ -112,7 +112,7 @@ public sealed class ScreensUnitTests
     [Test]
     public void The_rule_note_says_what_changed_and_names_every_introduced_finding()
     {
-        var run = new ScreensRun { Id = Guid.NewGuid() };
+        var run = new ScreensRun { Id = Guid.NewGuid(), PrNumber = 5 };
         var manifest = new ScreensManifest(1,
             [
                 new ScreensManifestStory("home--desktop", "Pages/Home", "Desktop", "client/src/Home.stories.tsx", "imports client/src/Badge.tsx", true),

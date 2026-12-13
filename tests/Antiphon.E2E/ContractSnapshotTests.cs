@@ -58,6 +58,32 @@ public class ContractSnapshotTests
         Normalize(problems.ToJsonString()).ShouldBe(Normalize(expected), $"Backend contract drifted from {fixture}.");
     }
 
+    /// <summary>
+    /// GitHub #240: the page stories that had none seed from these: the Inbox (open asks, notifications, ask preferences), Attention
+    /// (a blocked and a failed agent task), a board with its columns and a card's thread, and a workflow at its review gate (see
+    /// <see cref="Contracts.PageStoriesContract"/>).
+    /// </summary>
+    [Test]
+    public async Task Page_story_contracts()
+    {
+        var app = await SharedApp.GetAsync();
+        var fixtures = await Contracts.PageStoriesContract.CaptureAsync(app.HttpClient, app.Services, "admin");
+        foreach (var (name, json) in fixtures)
+        {
+            var path = Path.Combine(FixturesDir(), name);
+            if (!File.Exists(path))
+            {
+                await File.WriteAllTextAsync(path, json);
+                Console.WriteLine($"CAPTURED contract fixture {name}");
+                continue;
+            }
+
+            Normalize(await File.ReadAllTextAsync(path)).ShouldBe(Normalize(json),
+                $"Backend contract drifted from {name}. If the change is intentional, verify the stories against the new shape, delete the fixture "
+                + "and re-run to re-capture.");
+        }
+    }
+
     [Test]
     public async Task Agent_files_review_threads_and_content_contracts()
     {

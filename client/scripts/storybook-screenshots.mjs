@@ -7,7 +7,8 @@
 //
 // Determinism: stories seed their data from the CONTRACT fixtures under
 // src/test/fixtures/contract/ (captured from the real backend by ContractSnapshotTests), CSS
-// animations/caret are disabled, and the story iframe is a fixed 1440×900 viewport.
+// animations/caret are disabled, and the story iframe is a fixed 1440×900 viewport. Scenario book steps (GitHub #240: stories
+// under Scenarios/, ids starting scenarios-) are also captured at phone width (390×844) as <id>--phone.png.
 //
 // Browser: connects over CDP to the already-running Edge (BU_CDP_URL / localhost:9222 — the same
 // instance browser-harness drives) via playwright-core, so no browser download is needed.
@@ -26,6 +27,35 @@ const outDir = join(clientDir, '..', 'docs', 'ui-screenshots')
 const storybookUrl = process.env.STORYBOOK_URL ?? 'http://localhost:17209'
 const cdpUrl = process.env.BU_CDP_URL ?? 'http://localhost:9222'
 const filters = process.argv.slice(2)
+
+const VIEWPORTS = [
+  { width: 1440, height: 900, suffix: '' },
+  { width: 390, height: 844, suffix: '--phone' },
+]
+
+/** Renders one story in the iframe at the page's current size and writes docs/ui-screenshots/<id><suffix>.png. */
+async function capture(page, story, suffix) {
+  const url = `${storybookUrl}/iframe.html?viewMode=story&id=${story.id}`
+  await page.goto(url, { waitUntil: 'networkidle' })
+  // Freeze motion so screenshots are stable run to run.
+  await page.addStyleTag({
+    content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}',
+  })
+  // Monaco (diff views) finishes layout after load — wait for its content when present.
+  await page
+    .waitForSelector('.monaco-editor .view-lines', { timeout: 5000 })
+    .catch(() => {})
+  await page.waitForTimeout(500)
+  const file = join(outDir, `${story.id}${suffix}.png`)
+  // NOTE: no animations:'disabled' — Playwright's animation freezing hangs on Monaco's rAF
+  // loop; the injected CSS above is what actually stabilizes the frame.
+  try {
+    await page.screenshot({ path: file, fullPage: true, timeout: 15000 })
+  } catch {
+    // Some stories keep repainting (spinners); a viewport-clipped shot still documents them.
+    await page.screenshot({ path: file, timeout: 15000 })
+  }
+}
 
 async function isUp(url) {
   try {
@@ -65,25 +95,9 @@ async function main() {
   mkdirSync(outDir, { recursive: true })
   const manifest = []
   for (const story of stories) {
-    const url = `${storybookUrl}/iframe.html?viewMode=story&id=${story.id}`
-    await page.goto(url, { waitUntil: 'networkidle' })
-    // Freeze motion so screenshots are stable run to run.
-    await page.addStyleTag({
-      content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}',
-    })
-    // Monaco (diff views) finishes layout after load — wait for its content when present.
-    await page
-      .waitForSelector('.monaco-editor .view-lines', { timeout: 5000 })
-      .catch(() => {})
-    await page.waitForTimeout(500)
-    const file = join(outDir, `${story.id}.png`)
-    // NOTE: no animations:'disabled' — Playwright's animation freezing hangs on Monaco's rAF
-    // loop; the injected CSS above is what actually stabilizes the frame.
-    try {
-      await page.screenshot({ path: file, fullPage: true, timeout: 15000 })
-    } catch {
-      // Some stories keep repainting (spinners); a viewport-clipped shot still documents them.
-      await page.screenshot({ path: file, timeout: 15000 })
+    for (const viewport of story.id.startsWith('scenarios-') ? VIEWPORTS : VIEWPORTS.slice(0, 1)) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height })
+      await capture(page, story, viewport.suffix)
     }
     manifest.push({ id: story.id, title: story.title, name: story.name, file: `${story.id}.png` })
     console.log(`  ✓ ${story.id}`)

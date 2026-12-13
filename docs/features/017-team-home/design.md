@@ -721,3 +721,84 @@ So the rc qualification result is a TestRun the UI reads from the API, not from 
 - Deploy commands run on the Antiphon host, in the project's checkout; a remote runner is not supported yet.
 - Containment needs the code host's compare (GitHub); a local-only repo records deployments but not which changes they carry.
 - Dev and beta failures reach the author as Needs me items; a chat message for them is not sent yet.
+
+## Scenario book as built (GitHub #240, decision D14)
+
+**What it is.** One Storybook story per step of each team job (J1 to J8), screenshotted at desktop and phone width, scored 1 to 5 for
+*simple* (where do I look?) and *obvious* (what do I do, in how many clicks?), on a gallery at `/scenarios` that is made again when the
+web client changes. It reports and flags; it never blocks.
+
+**The stories.**
+- `client/src/scenarios/J<n>-*.stories.tsx`, titled `Scenarios/<job>/<n> <step>`. `scenario.tsx` gives `scenarioMeta(job)` and
+  `step(job, n, title, person, goal)`.
+- Each step sets `parameters.scenario` = { job, jobTitle, step, stepTitle, person, goal } and makes its person the viewer. That is
+  the review fake's "Viewing as" (`useFakeViewerStore`) and the team home's signed-in person (the `MeDto` seeded into
+  `teamHomeSeed.ts`).
+- The people are the review fake's: Alice Smith (author), Hugo Martin (architecture reviewer), Dana Ruiz (UI reviewer) and Kenji
+  Sato (team lead).
+- `withScenario` puts the scenario on the page as `data-scenario`, which the capture reads. It adds nothing visible, so the score is
+  of the page alone.
+- The steps reuse the page and pane stories' seeds: `teamHomeSeed.ts`, `afterMergeSeed.ts`, `screensSeed.ts`, `planSeed.ts`, the
+  review fake, and the Inbox contract fixtures.
+
+| Job | Steps |
+| --- | --- |
+| J1 What needs me now? | Open the home page; act on the top item; answer the agent in the inbox |
+| J2 Where are my changes? | See my changes and who each waits on; see who built a change and what runs on it |
+| J3 Fix what came back | Read the findings on my change; send an agent to fix them; watch the fix |
+| J4 Approve a design early | Find the design waiting on me; read the plan before code exists; approve or ask for another round |
+| J5 See what users will see | Compare the screens with before; pin what to change and send it |
+| J6 What is my team doing? | See work in flight by stage; see what waits on my team; check the team's review queue |
+| J7 After merge | See dev, beta and production; look into the regressed release |
+| J8 Be told at the right time | Turn on pings for what needs me; set quiet hours and a digest |
+
+**Page stories.** The eight pages without a story now have one. Home, Mobile home, Inbox, Attention, Board and card modal, Thread
+and Workflow detail are seeded from contract fixtures captured by `ContractSnapshotTests.Page_story_contracts`
+(`Contracts/PageStoriesContract.cs`): `attention.json`, `asks-open.json`, `inbox.json`, `ask-preferences.json`, `boards-page.json`,
+`board-detail.json`, `board-columns.json`, `card-thread.json` and `workflow-detail.json`. The plan reader's catalog is a typed seed,
+because `/api/plans` reads the server's own checkout.
+
+**The book.**
+- `.antiphon/screens.yaml` gets `book: true` (the default glob `src/scenarios/**/*.stories.{ts,tsx}`) or a glob of its own.
+- A book is a screens run with PR number 0, at the default branch head.
+- The screens sweep makes one for each repo with recent PR screens runs:
+  - when that head has no book and files under the workdir changed since the last done book;
+  - when there is no book yet.
+  - Otherwise it records a skipped run with why.
+- `POST /api/scenarios/run` makes one by hand.
+- The capture (`screens-capture.mjs`, spec `mode: "book"`) checks out the head alone, builds Storybook for the book's story files and
+  screenshots every story at each viewport.
+- The gallery keeps the last done book until a newer one is done.
+
+**Layout checks** (`screens-lib.mjs`, per screenshot, beside #238's overlapping and clipped controls):
+- `overlap` of two unrelated pieces of text (the home tasks rail's id under its badges);
+- `squeezed`: three or more words wrapped about one per line in a box under 200 px (the review run title);
+- `covered`: text or a control under a sticky or fixed bar (the review run's draft bar over the findings);
+- `overflow`: the page is wider than the screen (with `clipped`, the review queue's Actions).
+
+The capture also writes an outline of each shot for the scorer: its headings, the actions above the fold, the number of controls,
+the amount of text and the page size.
+
+**Scoring.**
+- `TeamHome:Screens:ScoreChain` (default `completions-cheap`) gets the screenshot as an image, with the step's person and goal, the
+  outline and the layout problems. Pictures go to the OpenAI-chat and Anthropic-messages dialects through `CompletionRequest.Images`.
+- The chain answers `simple: N`, `obvious: N` and `why: ...`.
+- When no chain is configured, it fails, or it answers without both scores, the rule scores the shot (`ScoredBy` `rules`):
+  - simple loses a point past 20 controls above the fold (two past 35), one past 3000 characters, and one per layout problem (at
+    most two);
+  - obvious loses one with no heading, two with no action, one with more than 15 actions above the fold, and one with any layout
+    problem.
+- At most 120 shots per run go to the chain.
+- A person's score (`POST /api/scenarios/overrides`) is kept per repo, story and viewport in `ScenarioScoreOverrides`, so it
+  survives every new book. The gallery shows it beside the scorer's.
+
+**Report and flag (D14).** On a pull request's screens run, each changed scenario step is scored at the base and the head. A drop on
+either score adds an introduced `score-drop` finding ("simple 5 -> 4"). It counts in Flagged with the layout findings, so it reaches
+the UI stage's detail, the visual check's note and Needs me. Nothing waits on it.
+
+| Key (`TeamHome:Screens`) | Default | Meaning |
+| --- | --- | --- |
+| `ScoreChain` | completions-cheap | The completion chain that scores scenario steps from the screenshot; empty uses the rule |
+| `BookLookbackDays` | 30 | Repos with PR screens runs this recent get a book from the sweep |
+
+**Also.** `npm run screenshots` captures scenario steps at phone width as well (`<id>--phone.png`).

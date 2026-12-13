@@ -3370,19 +3370,20 @@
       "reason": "cap",
       "owed": 36,
       "first": [
+        "ReviewBaseMovedScopeTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewCodeOwnersTests",
         "ReviewLayerSelectionTests",
         "ReviewRegexCheckTests",
         "ReviewStateTemplateTests",
         "ReviewContextPlanTests",
-        "ReviewEvalPinnedHeadTests",
-        "ReviewLayerReMergeTests"
+        "ReviewEvalPinnedHeadTests"
       ],
       "owedClasses": [
         "AfterMergeUnitTests",
         "CardGrillUpstreamWatchTests",
         "FlowApiTests",
+        "ReviewBaseMovedScopeTests",
         "ReviewCheckLayersTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewCodeOwnersTests",
@@ -3414,8 +3415,7 @@
         "ReviewSignInServiceUnitTests",
         "ReviewSourceWatcherTests",
         "ReviewStateTemplateTests",
-        "ReviewWorkflowScopedSaveApiTests",
-        "ScreensApiTests"
+        "ReviewWorkflowScopedSaveApiTests"
       ]
     },
     {
@@ -23815,6 +23815,7 @@
     {
       "path": ".antiphon/screens.yaml",
       "classes": [
+        "ScenarioScoresUnitTests",
         "ScreensApiTests",
         "ScreensUnitTests"
       ]
@@ -27853,6 +27854,7 @@
     {
       "path": "server/Application/Dtos/ScreensDtos.cs",
       "classes": [
+        "ScenarioScoresUnitTests",
         "ScreensApiTests",
         "ScreensUnitTests"
       ]
@@ -28890,7 +28892,6 @@
         "ChangeUnitTests",
         "GitHubCodeHostTests",
         "GitHubThreadResolutionTests",
-        "ReviewBaseMovedScopeTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCodeHostAuditTests",
         "ReviewConversationReplySyncTests",
@@ -28910,7 +28911,8 @@
         "ReviewSizeTests",
         "ReviewSourceConversionTests",
         "ReviewThreadRulesTests",
-        "ReviewTriggerPolicyApiTests"
+        "ReviewTriggerPolicyApiTests",
+        "ScreensApiTests"
       ]
     },
     {
@@ -28936,7 +28938,8 @@
         "ReviewRoutedGroupingTests",
         "ReviewSourceConversionTests",
         "ReviewStoredCredentialTests",
-        "ReviewVerifyUnitsTests"
+        "ReviewVerifyUnitsTests",
+        "ScenarioScoresUnitTests"
       ]
     },
     {
@@ -32243,8 +32246,16 @@
       ]
     },
     {
+      "path": "server/Application/Screens/ScenarioScores.cs",
+      "classes": [
+        "ScenarioScoresUnitTests"
+      ]
+    },
+    {
       "path": "server/Application/Screens/ScreensConfig.cs",
       "classes": [
+        "ScenarioScoresUnitTests",
+        "ScreensApiTests",
         "ScreensUnitTests"
       ]
     },
@@ -32258,6 +32269,7 @@
     {
       "path": "server/Application/Screens/ScreensService.cs",
       "classes": [
+        "ScenarioScoresUnitTests",
         "ScreensApiTests",
         "ScreensUnitTests"
       ]
@@ -41911,6 +41923,8 @@
     {
       "path": "server/Domain/Entities/ScreensRun.cs",
       "classes": [
+        "ScenarioScoresUnitTests",
+        "ScreensApiTests",
         "ScreensSchemaTests",
         "ScreensUnitTests"
       ]
@@ -46922,7 +46936,8 @@
         "CompletionModelTests",
         "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests",
-        "ReviewStoredCredentialTests"
+        "ReviewStoredCredentialTests",
+        "ScenarioScoresUnitTests"
       ]
     },
     {

@@ -139,7 +139,9 @@ public sealed class ScreensStore(AppDbContext db) : IScreensStore
 
     public Task<List<ScreensRun>> ExpiredAsync(DateTime before, int take, CancellationToken ct) =>
         Runs.Where(r => r.CreatedAt < before && r.Status != ScreensRun.Running && r.Status != ScreensRun.Queued
-                && Runs.Any(newer => newer.Repo == r.Repo && newer.PrNumber == r.PrNumber && newer.CreatedAt > r.CreatedAt))
+                && Runs.Any(newer => newer.Repo == r.Repo && newer.PrNumber == r.PrNumber && newer.CreatedAt > r.CreatedAt
+                    // GitHub #240: a scenario book (PR 0) is kept until a newer book is done; a newer skipped head does not replace it.
+                    && (r.PrNumber != 0 || newer.Status == ScreensRun.Done)))
             .OrderBy(r => r.CreatedAt).Take(take).ToListAsync(ct);
 
     public async Task DeleteRunAsync(Guid id, CancellationToken ct)
@@ -150,8 +152,48 @@ public sealed class ScreensStore(AppDbContext db) : IScreensStore
 
     public async Task<List<ScreensRun>> RecentDoneAsync(DateTime since, int take, CancellationToken ct)
     {
-        var runs = await Runs.Where(r => r.Status == ScreensRun.Done && r.Changed > 0 && r.CreatedAt >= since)
+        var runs = await Runs.Where(r => r.Status == ScreensRun.Done && r.Changed > 0 && r.CreatedAt >= since && r.PrNumber > 0)
             .OrderByDescending(r => r.CreatedAt).Take(take * 3).ToListAsync(ct);
         return runs.GroupBy(r => (r.Repo, r.PrNumber)).Select(g => g.First()).Take(take).ToList();
+    }
+
+    public async Task<List<(ReviewHost Host, string Repo)>> ScreensReposAsync(DateTime since, CancellationToken ct)
+    {
+        var rows = await Runs.Where(r => r.PrNumber > 0 && r.CreatedAt >= since && r.Status != ScreensRun.Skipped)
+            .Select(r => new { r.Host, r.Repo }).Distinct().ToListAsync(ct);
+        return rows.Select(r => (r.Host, r.Repo)).DistinctBy(r => (r.Host, r.Repo.ToLowerInvariant())).OrderBy(r => r.Repo).ToList();
+    }
+
+    public Task<ScreensRun?> LatestDoneAsync(string repo, int prNumber, CancellationToken ct) =>
+        Runs.Where(r => r.Repo == repo && r.PrNumber == prNumber && r.Status == ScreensRun.Done).OrderByDescending(r => r.CreatedAt).FirstOrDefaultAsync(ct);
+
+    public Task<List<ScenarioScoreOverride>> OverridesAsync(ReviewHost host, string repo, CancellationToken ct) =>
+        db.Set<ScenarioScoreOverride>().AsNoTracking().Where(o => o.Host == host && o.Repo == repo).ToListAsync(ct);
+
+    public async Task SaveOverrideAsync(ScenarioScoreOverride entry, CancellationToken ct)
+    {
+        var existing = await db.Set<ScenarioScoreOverride>().FirstOrDefaultAsync(o => o.Host == entry.Host && o.Repo == entry.Repo
+            && o.StoryId == entry.StoryId && o.Viewport == entry.Viewport, ct);
+        if (existing is null)
+        {
+            db.Set<ScenarioScoreOverride>().Add(entry);
+        }
+        else
+        {
+            existing.Simple = entry.Simple;
+            existing.Obvious = entry.Obvious;
+            existing.Note = entry.Note;
+            existing.By = entry.By;
+            existing.UpdatedAt = entry.UpdatedAt;
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        finally
+        {
+            db.Entry(existing ?? entry).State = EntityState.Detached;
+        }
     }
 }

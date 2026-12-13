@@ -49,4 +49,16 @@ public interface IScreensStore
 
     /// <summary>The newest done run with changed screens per open PR flow, for Needs me (at most <paramref name="take"/>).</summary>
     Task<List<ScreensRun>> RecentDoneAsync(DateTime since, int take, CancellationToken ct);
+
+    /// <summary>GitHub #240: the repos with a pull request screens run since then (they have screens.yaml): where scenario books are kept.</summary>
+    Task<List<(ReviewHost Host, string Repo)>> ScreensReposAsync(DateTime since, CancellationToken ct);
+
+    /// <summary>GitHub #240: the newest done run of a PR (0: the repo's scenario book).</summary>
+    Task<ScreensRun?> LatestDoneAsync(string repo, int prNumber, CancellationToken ct);
+
+    /// <summary>GitHub #240: people's scenario scores for a repo.</summary>
+    Task<List<ScenarioScoreOverride>> OverridesAsync(ReviewHost host, string repo, CancellationToken ct);
+
+    /// <summary>GitHub #240: adds or replaces the score for its story and viewport.</summary>
+    Task SaveOverrideAsync(ScenarioScoreOverride entry, CancellationToken ct);
 }

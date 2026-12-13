@@ -21,7 +21,21 @@ public sealed record ScreensJob(
     IReadOnlyList<string> ChangedFiles,
     ScreensConfig Config,
     string OutputDirectory,
-    TimeSpan Timeout);
+    TimeSpan Timeout)
+{
+    /// <summary>GitHub #240: <c>book</c> captures every scenario story at <see cref="HeadSha"/> alone (no base, no diff); else <c>pr</c>.</summary>
+    public string Mode { get; init; } = ScreensModes.Pr;
+}
+
+/// <summary>GitHub #240: what a screens run captures.</summary>
+public static class ScreensModes
+{
+    /// <summary>A pull request's affected stories at its base and head.</summary>
+    public const string Pr = "pr";
+
+    /// <summary>The repo's scenario book: every story matching screens.yaml <c>book</c>, at the default branch head.</summary>
+    public const string Book = "book";
+}
 
 /// <summary>How the command ended. <see cref="Error"/> is null on success; <see cref="LogTail"/> is its last output lines.</summary>
 public sealed record ScreensRunnerResult(string? Error, string? LogTail)
@@ -46,7 +60,14 @@ public sealed record ScreensManifest(
     bool Truncated,
     IReadOnlyList<string>? Notes);
 
-public sealed record ScreensManifestStory(string Id, string Title, string Name, string? File, string? Why, bool AtBase);
+public sealed record ScreensManifestStory(string Id, string Title, string Name, string? File, string? Why, bool AtBase)
+{
+    /// <summary>GitHub #240: the story's <c>parameters.scenario</c> when it is a scenario step.</summary>
+    public ScreensManifestScenario? Scenario { get; init; }
+}
+
+/// <summary>GitHub #240: a scenario step: its job (J1 to J8) and title, its step number and title, who it is for and what they are trying to do.</summary>
+public sealed record ScreensManifestScenario(string Job, string? JobTitle, int Step, string? StepTitle, string? Person, string? Goal);
 
 public sealed record ScreensManifestShot(
     string StoryId,
@@ -58,7 +79,14 @@ public sealed record ScreensManifestShot(
     string? Diff,
     double DiffRatio,
     bool Changed,
-    IReadOnlyList<ScreensManifestFinding>? Findings);
+    IReadOnlyList<ScreensManifestFinding>? Findings)
+{
+    /// <summary>GitHub #240: what the head screenshot shows, as text (headings, actions, counts), for scoring.</summary>
+    public string? Outline { get; init; }
+
+    /// <summary>GitHub #240: the same for the base screenshot.</summary>
+    public string? BaseOutline { get; init; }
+}
 
 /// <summary>An overlapping (<c>overlap</c>) or clipped (<c>clipped</c>) control at the head; <see cref="Introduced"/> when the base had no such finding.</summary>
 public sealed record ScreensManifestFinding(string Kind, string Element, string? Other, bool Introduced, ScreensRect? Rect);
@@ -181,6 +209,8 @@ public sealed class ProcessScreensRunner(ILogger<ProcessScreensRunner> logger) :
         viewports = job.Config.Viewports.Select(v => new { name = v.Name, width = v.Width, height = v.Height }),
         changedFiles = job.ChangedFiles,
         outputDirectory = job.OutputDirectory,
+        mode = job.Mode,
+        book = job.Config.Book,
     };
 
     /// <summary>Splits a one-line command on spaces, keeping double- or single-quoted parts together.</summary>

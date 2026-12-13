@@ -93,6 +93,15 @@ public sealed class ScreensSettings
     /// get them too.
     /// </summary>
     public List<string> NeedsMeLogins { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #240: the completion chain that scores each scenario step's screenshot 1 to 5 for simple and obvious (with the picture when
+    /// the chain's dialect takes pictures). Empty: the rule's scores from the measurements.
+    /// </summary>
+    public string ScoreChain { get; set; } = "completions-cheap";
+
+    /// <summary>GitHub #240: keep a scenario book (screens.yaml <c>book</c>) for repos with a screens run in this many days.</summary>
+    public int BookLookbackDays { get; set; } = 30;
 }
 
 /// <summary>

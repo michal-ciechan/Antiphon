@@ -52,5 +52,26 @@ public static class ScreensEndpoints
             ByoaRequest.RequireScope(http, request.To?.Trim().ToLowerInvariant() == "agent" ? ByoaScopes.AgentsWrite : ByoaScopes.ReviewsWrite);
             return Results.Ok(await service.SendAsync(request, viewer.Login, ct));
         }).WithTags("Team home");
+
+        // GitHub #240: the scenario book: every job's steps at the default branch head, scored for simple and obvious.
+        app.MapGet("/api/scenarios", async (string? repo, HttpContext http, ScreensService service, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await service.BookAsync(repo, ct));
+        }).WithTags("Team home");
+
+        app.MapPost("/api/scenarios/run", async (StartScenarioBookRequest request, HttpContext http, ReviewViewer viewer, ScreensService service,
+            CancellationToken ct) =>
+        {
+            ByoaRequest.RequireScope(http, ByoaScopes.ReviewsWrite);
+            return Results.Ok(await service.StartBookAsync(request.Host ?? ReviewHost.GitHub, request.Repo, viewer.Login, ct));
+        }).WithTags("Team home");
+
+        app.MapPost("/api/scenarios/overrides", async (ScenarioOverrideRequest request, HttpContext http, ReviewViewer viewer, ScreensService service,
+            CancellationToken ct) =>
+        {
+            ByoaRequest.RequireScope(http, ByoaScopes.ReviewsWrite);
+            return Results.Ok(await service.SaveOverrideAsync(request, viewer.Login, ct));
+        }).WithTags("Team home");
     }
 }

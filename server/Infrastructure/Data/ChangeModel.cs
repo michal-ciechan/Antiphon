@@ -136,7 +136,25 @@ internal static class ChangeModel
             e.Property(s => s.Before).HasMaxLength(500);
             e.Property(s => s.After).HasMaxLength(500);
             e.Property(s => s.Diff).HasMaxLength(500);
+            e.Property(s => s.ScenarioJson).HasMaxLength(2000);
+            e.Property(s => s.ScoreWhy).HasMaxLength(1000);
+            e.Property(s => s.ScoredBy).HasMaxLength(16);
             e.HasIndex(s => s.RunId);
+        });
+
+        // GitHub #240: a person's score for a scenario step, kept across regenerated books.
+        model.Entity<ScenarioScoreOverride>(e =>
+        {
+            e.ToTable("ScenarioScoreOverrides");
+            e.HasKey(o => o.Id);
+            e.Property(o => o.Id).ValueGeneratedNever();
+            e.Property(o => o.Host).HasConversion<string>().HasMaxLength(32);
+            e.Property(o => o.Repo).IsRequired().HasMaxLength(300);
+            e.Property(o => o.StoryId).IsRequired().HasMaxLength(300);
+            e.Property(o => o.Viewport).IsRequired().HasMaxLength(40);
+            e.Property(o => o.Note).HasMaxLength(1000);
+            e.Property(o => o.By).IsRequired().HasMaxLength(100);
+            e.HasIndex(o => new { o.Host, o.Repo, o.StoryId, o.Viewport }).IsUnique();
         });
 
         model.Entity<ScreenComment>(e =>

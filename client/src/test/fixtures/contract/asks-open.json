@@ -1,0 +1,169 @@
+[
+  {
+    "id": "00000000-0000-0000-0240-000000000001",
+    "version": 1,
+    "kind": "agent-question",
+    "subject": {
+      "kind": "agent-session",
+      "id": "admin",
+      "link": "/thread/c1"
+    },
+    "title": "Rename the settlement job?",
+    "body": "The agent wants to rename SettleJob to LedgerSettlementJob across 14 files.",
+    "actions": [
+      {
+        "id": "accept",
+        "label": "Accept",
+        "command": "/accept",
+        "style": "default",
+        "needsReason": false,
+        "confirm": false,
+        "answers": true,
+        "uiOnly": false,
+        "description": null
+      },
+      {
+        "id": "reject",
+        "label": "Reject",
+        "command": "/reject",
+        "style": "default",
+        "needsReason": false,
+        "confirm": false,
+        "answers": true,
+        "uiOnly": false,
+        "description": null
+      },
+      {
+        "id": "explain",
+        "label": "Explain",
+        "command": "/explain",
+        "style": "default",
+        "needsReason": false,
+        "confirm": false,
+        "answers": false,
+        "uiOnly": false,
+        "description": "An agent with the subject\u0027s context explains, in this thread."
+      },
+      {
+        "id": "defer",
+        "label": "Defer",
+        "command": "/defer \u003Ctime\u003E",
+        "style": "default",
+        "needsReason": true,
+        "confirm": false,
+        "answers": false,
+        "uiOnly": false,
+        "description": "Snooze it: it comes back with a reminder (30m, 2h, 1d)."
+      },
+      {
+        "id": "help",
+        "label": "Help",
+        "command": "/help",
+        "style": "default",
+        "needsReason": false,
+        "confirm": false,
+        "answers": false,
+        "uiOnly": false,
+        "description": "List this ask\u0027s actions."
+      }
+    ],
+    "allowsPrompt": true,
+    "recipients": [
+      {
+        "login": "admin",
+        "reason": "asked by admin"
+      }
+    ],
+    "state": "Open",
+    "answeredBy": null,
+    "answeredAt": null,
+    "answerActionId": null,
+    "answerText": null,
+    "expiresAt": null,
+    "escalation": "expire",
+    "deferredUntil": null,
+    "closedReason": null,
+    "createdAt": "2026-02-03T09:00:00Z",
+    "updatedAt": "2026-02-03T09:00:00Z",
+    "canAct": true,
+    "thread": []
+  },
+  {
+    "id": "00000000-0000-0000-0240-000000000002",
+    "version": 1,
+    "kind": "agent-question",
+    "subject": {
+      "kind": "agent-session",
+      "id": "admin",
+      "link": null
+    },
+    "title": "Which retry policy for payouts?",
+    "body": "Exponential from 30 s, capped at 5 tries, or a fixed 2 minutes?",
+    "actions": [
+      {
+        "id": "answer",
+        "label": "Answer",
+        "command": "/answer \u003Ctext\u003E",
+        "style": "primary",
+        "needsReason": true,
+        "confirm": false,
+        "answers": true,
+        "uiOnly": false,
+        "description": null
+      },
+      {
+        "id": "explain",
+        "label": "Explain",
+        "command": "/explain",
+        "style": "default",
+        "needsReason": false,
+        "confirm": false,
+        "answers": false,
+        "uiOnly": false,
+        "description": "An agent with the subject\u0027s context explains, in this thread."
+      },
+      {
+        "id": "defer",
+        "label": "Defer",
+        "command": "/defer \u003Ctime\u003E",
+        "style": "default",
+        "needsReason": true,
+        "confirm": false,
+        "answers": false,
+        "uiOnly": false,
+        "description": "Snooze it: it comes back with a reminder (30m, 2h, 1d)."
+      },
+      {
+        "id": "help",
+        "label": "Help",
+        "command": "/help",
+        "style": "default",
+        "needsReason": false,
+        "confirm": false,
+        "answers": false,
+        "uiOnly": false,
+        "description": "List this ask\u0027s actions."
+      }
+    ],
+    "allowsPrompt": true,
+    "recipients": [
+      {
+        "login": "admin",
+        "reason": "asked by admin"
+      }
+    ],
+    "state": "Open",
+    "answeredBy": null,
+    "answeredAt": null,
+    "answerActionId": null,
+    "answerText": null,
+    "expiresAt": null,
+    "escalation": "expire",
+    "deferredUntil": null,
+    "closedReason": null,
+    "createdAt": "2026-02-03T09:00:00Z",
+    "updatedAt": "2026-02-03T09:00:00Z",
+    "canAct": true,
+    "thread": []
+  }
+]
