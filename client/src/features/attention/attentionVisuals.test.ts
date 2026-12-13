@@ -88,6 +88,7 @@ const ALL_KINDS: AttentionKind[] = [
   'FailedTaskSessionHeld',
   'CeilingHold',
   'WorkspaceDiskLow',
+  'OperatorRunnerReset',
 ]
 
 function item(overrides: Partial<AttentionItemDto> & { kind: AttentionKind }): AttentionItemDto {
