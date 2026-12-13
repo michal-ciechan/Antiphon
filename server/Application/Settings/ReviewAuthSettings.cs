@@ -88,6 +88,22 @@ public sealed class ReviewAuthSettings
     [JsonIgnore]
     public bool IsOidc => ReviewAuthModes.Oidc.Equals(Mode?.Trim(), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>CARD-2188 S3 (D-2): a session is required and the viewer header is not an authenticator.</summary>
+    [JsonIgnore]
+    public bool SignInRequired => IsGitHub;
+
+    /// <summary>CARD-2188 S3 (D-8): the issuer a session or BYOA key must carry in this mode, or null when none applies.</summary>
+    public string? SessionIssuer() => IsGitHub ? Issuer().AbsoluteUri : null;
+
+    /// <summary>
+    /// CARD-2188 S3 (D-4): fills <see cref="ClientSecret"/> from configuration when it is empty. The value is never logged.
+    /// </summary>
+    public void ResolveClientSecret(Func<string, string?> read)
+    {
+        if (string.IsNullOrEmpty(ClientSecret) && !string.IsNullOrWhiteSpace(ClientSecretConfigKey))
+            ClientSecret = read(ClientSecretConfigKey);
+    }
+
     [JsonIgnore]
     public bool ChecksRepoAccess => !RequiredRepoPermission.Trim().Equals("none", StringComparison.OrdinalIgnoreCase);
 

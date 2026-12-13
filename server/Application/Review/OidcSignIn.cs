@@ -77,6 +77,9 @@ public static class OidcRoutes
 
 public static class OidcConfigurationProblem
 {
+    /// <summary>CARD-2188 S3 (D-5): the provider rules startup can check without a request (no callback comparison).</summary>
+    public static string? CheckStartup(ReviewAuthSettings auth, string? secret) => null;
+
     public static string? Check(ReviewAuthSettings auth, string? secret, string? publicBaseUrl,
         string requestOrigin, string? redirectUri)
     {

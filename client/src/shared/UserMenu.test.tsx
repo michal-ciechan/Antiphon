@@ -54,6 +54,23 @@ describe('the header user menu identity', () => {
     expect(screen.queryByTestId('user-menu-identity-login')).toBeNull()
   })
 
+  test('an OIDC sign-in shows the signed-in menu', async () => {
+    server.use(
+      auth({ mode: 'Oidc', signedIn: true, login: 'octocat', displayName: 'Octo Cat', gatewayMode: 'sign-in' }),
+      http.get('/api/review-me', () =>
+        HttpResponse.json({ login: 'octocat', identity: 'octocat', loginSource: 'OIDC sign-in', displayName: 'Octo Cat', teams: [] }),
+      ),
+      http.get('/api/me/identities', () => HttpResponse.json({ identity: 'octocat', canEdit: false, items: [] })),
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<UserMenu fallback={<span>fallback</span>} />)
+    await screen.findByRole('button', { name: 'Signed in as octocat' })
+    await user.click(screen.getByTestId('user-menu'))
+    expect(await screen.findByText('Signed in with OIDC')).toBeInTheDocument()
+    expect(screen.queryByText('Signed in with GitHub')).toBeNull()
+    expect(screen.getByTestId('user-menu-sign-out')).toBeInTheDocument()
+  })
+
   test('save sends the typed login', async () => {
     const puts: unknown[] = []
     server.use(

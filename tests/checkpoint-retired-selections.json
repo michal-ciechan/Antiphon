@@ -200,6 +200,6 @@
     "docs/superpowers/plans/2026-12-03-card-0280-provide-safe-queue-test-clock-factory-and-guard-plan.md": {"CP-2": ["QueueTestClockConstructionTests*"]},
     "docs/superpowers/plans/2026-12-12-card-2338-remainder-plan.md": {"CP-7": ["ReviewRepoLockTests"], "CP-8": ["ReviewRepoLockTests*"]},
     "docs/superpowers/plans/2026-12-13-card-2154-review-thread-verdicts-plan.md": {"CP-1": ["ReviewThreadVerdictTests"], "CP-2": ["ReviewThreadVerdictTests"], "CP-4": ["ReviewThreadVerdictTests*"], "CP-6": ["ReviewThreadVerdictTests*"]},
-    "docs/superpowers/plans/2026-12-13-card-2188-generic-oidc-s3-plan.md": {"CP-1": ["OidcActivationModeTests"], "CP-3": ["OidcActivationModeTests*"], "CP-4": ["ReviewOidcSignInApiTests"]}
+    "docs/superpowers/plans/2026-12-13-card-2188-generic-oidc-s3-plan.md": {"CP-4": ["ReviewOidcSignInApiTests"]}
   }
 }
