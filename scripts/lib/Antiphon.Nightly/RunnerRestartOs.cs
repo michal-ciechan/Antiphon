@@ -223,7 +223,7 @@ namespace Antiphon.Nightly
                     }
                     break;
                 case RunnerRestartOperations.KillSessions:
-                    // CARD-2436 S1 red scaffold: the gate is not consulted yet.
+                    AdmitKillSessions();
                     if (!KillAll()) _host.Out.WriteLine("kill-all endpoint unavailable; checking detached pty-host stragglers.");
                     foreach (var pid in _processes.IdsByName("Antiphon.PtyHost")) Stop(_processes.Identity(pid));
                     break;

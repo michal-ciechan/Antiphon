@@ -24,7 +24,19 @@ namespace Antiphon.Server.Api.Endpoints;
 public sealed record RunnerDrainRequest(string? Reason, string? RedirectTo = null, bool RetireWhenIdle = false);
 
 public sealed record RunnerDrainClearRequest(string? Reason);
-public sealed record RunnerRetireOperatorRequest(string? Reason, string? ConfirmRunnerId);
+/// <summary>
+/// CARD-2436 D-3: an operator runner reset. <c>dryRun</c> previews the census and returns a one-time <c>operationId</c>;
+/// an apply presents that id. A body with neither is refused <c>runner_reset_preview_required</c>. <c>allowYounger</c> is a
+/// preview choice; <c>admission</c> is <c>stale</c> (default), <c>expendable</c> or <c>operator-expendable</c>.
+/// </summary>
+public sealed record RunnerRetireOperatorRequest(
+    string? Reason,
+    string? ConfirmRunnerId,
+    bool DryRun = false,
+    string? OperationId = null,
+    bool AllowYounger = false,
+    string? Admission = null,
+    string? Requester = null);
 public sealed record RunnerCapacityRequest(int Capacity, string? Reason);
 
 public static class SessionRunnerEndpoints
@@ -290,11 +302,24 @@ public static class SessionRunnerEndpoints
             var reason = body.Reason?.Trim() ?? "";
             if (body.ConfirmRunnerId != runnerId || reason.Length is < 1 or > RunnerStateService.MaxReasonLength)
                 throw new BadRequestException("Confirm the runner id and provide a reason of 1 to 200 characters.");
+            var requester = string.IsNullOrWhiteSpace(body.Requester) ? "operator" : body.Requester.Trim();
+            if (!WorkspaceSlotReleaseService.IsAcceptableRequester(requester, http.Request.Headers[OperatorTokenFile.Header].ToString()))
+                throw new BadRequestException(
+                    $"Give a requester of at most {WorkspaceSlotReleaseService.MaxRequesterLength} UTF-16 code units of printable characters that is not a credential.");
+            var admission = (body.Admission?.Trim().ToLowerInvariant() ?? "stale") switch
+            {
+                "" or "stale" => RunnerResetAdmission.Stale,
+                "expendable" => RunnerResetAdmission.Expendable,
+                "operator-expendable" => RunnerResetAdmission.OperatorExpendable,
+                _ => throw new BadRequestException("admission is stale, expendable or operator-expendable."),
+            };
             var db = http.RequestServices.GetRequiredService<AppDbContext>();
             var logger = http.RequestServices.GetRequiredService<ILogger<RunnerRetireService>>();
-            await new RunnerRetireService(new RunnerRetireStore(db), new EfUnitOfWork(db), directory, settings.Value, clock, logger)
-                .ForceAsync(runnerId, reason, ct);
-            return Results.Ok();
+            var service = new RunnerRetireService(new RunnerRetireStore(db), new EfUnitOfWork(db), directory, settings.Value, clock, logger,
+                previews: http.RequestServices.GetRequiredService<RunnerResetPreviewStore>());
+            if (body.DryRun)
+                return Results.Ok(await service.PreviewAsync(runnerId, admission, body.AllowYounger, reason, requester, ct));
+            return Results.Ok(await service.ApplyAsync(runnerId, body.OperationId, body.AllowYounger, ct));
         }).WithTags("SessionRunners");
 
         app.MapGet("/api/session-runners/{runnerId}/slots", async (

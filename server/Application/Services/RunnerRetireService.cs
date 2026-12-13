@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
@@ -22,7 +23,9 @@ public sealed class RunnerRetireService(
     IServiceProvider? services = null,
     RunnerResetPreviewStore? previews = null)
 {
-    // CARD-2436 S1 red scaffold: the reset API surface without its behaviour.
+    /// <summary>CARD-2436 D-2: the one age floor. There is no caller-supplied floor; only a previewed allowYounger goes under it.</summary>
+    public static readonly TimeSpan MinimumSessionAge = TimeSpan.FromHours(24);
+
     public const string PreviewRequired = "runner_reset_preview_required";
     public const string OperationUnknown = "runner_reset_operation_unknown";
     public const string OperationForeign = "runner_reset_operation_foreign";
@@ -33,14 +36,6 @@ public sealed class RunnerRetireService(
     public const string QueuedTask = "runner_reset_queued_task";
     public const string LandInFlight = "runner_reset_land_in_flight";
     public const string AlwaysOnRefused = "runner_reset_always_on";
-
-    public Task<RunnerResetPreview> PreviewAsync(string runnerId, RunnerResetAdmission admission, bool allowYounger,
-        string reason, string requester, CancellationToken ct) => throw new NotImplementedException(previews?.ToString());
-
-    public Task<RunnerResetApplyResult> ApplyAsync(string runnerId, string? operationId, bool allowYounger, CancellationToken ct) =>
-        throw new NotImplementedException();
-
-    public static IEnumerable<Dtos.AttentionItemDto> ResetAttention(IEnumerable<AgentIncident> incidents, DateTime since) => [];
 
     public async Task<int> RunAsync(CancellationToken ct)
     {
@@ -113,17 +108,97 @@ public sealed class RunnerRetireService(
         return true;
     }
 
-    public async Task ForceAsync(string runnerId, string reason, CancellationToken ct)
+    /// <summary>
+    /// CARD-2436 D-3: the census and a one-time operation id. Nothing is killed, no retire is sent, the drain row is not
+    /// stamped and no volume journal is written. An in-flight land, a queued unbound task (expendable admissions), or an
+    /// AlwaysOn seat on the orchestrator expendable admission refuses the preview, and no ticket is issued.
+    /// </summary>
+    public async Task<RunnerResetPreview> PreviewAsync(string runnerId, RunnerResetAdmission admission, bool allowYounger,
+        string reason, string requester, CancellationToken ct)
+    {
+        var tickets = Previews();
+        var census = await CensusAsync(runnerId, admission, allowYounger, ct);
+        var landing = census.Sessions.SelectMany(session => session.Tasks)
+            .Where(task => task.LandInFlight).Select(task => task.TaskId).ToList();
+        if (landing.Count > 0)
+            throw new ConflictException(
+                $"Runner {runnerId} has an in-flight land on task {string.Join(",", landing)}; reset refused.", LandInFlight);
+        if (admission != RunnerResetAdmission.Stale && census.QueuedTaskIds.Count > 0)
+            throw new ConflictException(
+                $"Runner {runnerId} has queued task {string.Join(",", census.QueuedTaskIds)} with no session; reset refused. "
+                + "Queued work is not canceled.", QueuedTask);
+        var alwaysOn = census.Sessions.Where(session => session.AlwaysOn).Select(session => session.SessionId).ToList();
+        if (admission == RunnerResetAdmission.Expendable && alwaysOn.Count > 0)
+            throw new ConflictException(
+                $"Runner {runnerId} hosts AlwaysOn session {string.Join(",", alwaysOn)}; the orchestrator expendable reset "
+                + "refuses it. The operator may preview it.", AlwaysOnRefused);
+        var ticket = tickets.Issue(runnerId, census.Digest, admission, allowYounger, clock.GetUtcNow(), reason, requester);
+        return census.ToPreview(ticket);
+    }
+
+    /// <summary>
+    /// CARD-2436 D-3: applies a preview. The id must be known, this runner's, unexpired and unconsumed; apply cannot add
+    /// allowYounger; the recomputed census must match the previewed digest and be admitted. Then the existing forced retire
+    /// runs and fails the open tasks of the census's server sessions in the same save.
+    /// </summary>
+    public async Task<RunnerResetApplyResult> ApplyAsync(string runnerId, string? operationId, bool allowYounger,
+        CancellationToken ct)
+    {
+        var tickets = Previews();
+        if (string.IsNullOrWhiteSpace(operationId))
+            throw new ConflictException(
+                "A runner reset needs a preview first: send dryRun, then apply its operationId.", PreviewRequired);
+        var ticket = tickets.Find(operationId.Trim())
+            ?? throw new ConflictException($"Reset operation {operationId} is not known; preview again.", OperationUnknown);
+        if (!string.Equals(ticket.RunnerId, runnerId, StringComparison.Ordinal))
+            throw new ConflictException($"Reset operation {operationId} belongs to another runner.", OperationForeign);
+        if (!tickets.Consume(ticket))
+            throw new ConflictException($"Reset operation {operationId} is not known; preview again.", OperationUnknown);
+        if (clock.GetUtcNow() >= ticket.ExpiresAtUtc)
+            throw new ConflictException($"Reset operation {operationId} expired; preview again.", OperationExpired);
+        if (allowYounger && !ticket.AllowYounger)
+            throw new ConflictException(
+                "allowYounger is a preview choice; this preview did not make it.", AllowYoungerNotPreviewed);
+
+        var census = await CensusAsync(runnerId, ticket.Admission, ticket.AllowYounger, ct);
+        if (!string.Equals(census.Digest, ticket.CensusDigest, StringComparison.Ordinal))
+            throw new ConflictException($"Runner {runnerId} census changed since the preview; preview again.", CensusChanged);
+        if (!census.Admitted)
+            throw new ConflictException(
+                $"Runner {runnerId} reset is not admitted: {string.Join("; ", census.Refusals)}", NotAdmitted);
+
+        var failed = await ForceAsync(runnerId, ticket.Reason, census, ticket.Requester, ct);
+        return new RunnerResetApplyResult(
+            ticket.OperationId, runnerId, census.Sessions.Select(session => session.SessionId).ToList(), failed);
+    }
+
+    public Task ForceAsync(string runnerId, string reason, CancellationToken ct) => ForceAsync(runnerId, reason, null, null, ct);
+
+    private async Task<IReadOnlyList<Guid>> ForceAsync(string runnerId, string reason, RunnerResetCensus? census,
+        string? requester, CancellationToken ct)
     {
         var row = await store.FindStateAsync(runnerId, ct);
         if (row is not { Draining: true })
             throw new ConflictException($"Runner '{runnerId}' is not draining.",
                 PhoneHomeProblemTypes.RunnerNotDraining);
         if (row.RetiredAt is not null)
-            return;
+            return [];
 
         var now = clock.GetUtcNow();
         var sessions = await store.ListBoundSessionsAsync(runnerId, ct);
+        var failedTasks = new List<Guid>();
+        if (census is not null)
+        {
+            // The leftover Blocked task would otherwise keep refusing the later RecycleBoundTasks census.
+            var known = census.Sessions.Where(session => session.ServerKnown).Select(session => session.SessionId).ToList();
+            foreach (var task in await store.ListOpenBoundTasksAsync(known, ct))
+            {
+                task.Status = AgentTaskStatus.Failed;
+                task.FailureReason = $"runner {runnerId} reset by operator: {reason}";
+                task.CompletedAt = now.UtcDateTime;
+                failedTasks.Add(task.Id);
+            }
+        }
         foreach (var session in sessions)
         {
             session.Status = SessionStatus.Failed;
@@ -137,7 +212,9 @@ public sealed class RunnerRetireService(
             SessionId = sessions.FirstOrDefault()?.Id,
             Kind = AgentIncidentKind.RunnerForceRetired,
             Severity = AlertSeverity.Warning,
-            Message = $"Runner {runnerId} retired by operator: {reason}",
+            Message = census is null
+                ? $"Runner {runnerId} retired by operator: {reason}"
+                : ResetAuditMessage(runnerId, reason, requester ?? "operator", census),
             CreatedAt = now.UtcDateTime,
         });
         await unitOfWork.SaveAsync(ct);
@@ -156,7 +233,90 @@ public sealed class RunnerRetireService(
             }
         }
         await StampAsync(row, clock.GetUtcNow(), $"forced:{reason}", ct);
+        return failedTasks;
     }
+
+    /// <summary>The durable audit of an applied reset: requester, reason, and each session with its age and server side.</summary>
+    internal static string ResetAuditMessage(string runnerId, string reason, string requester, RunnerResetCensus census) =>
+        $"Runner {runnerId} reset by operator {requester}: {reason}. Sessions: "
+        + (census.Sessions.Count == 0
+            ? "none"
+            : string.Join(", ", census.Sessions.Select(session => FormattableString.Invariant(
+                $"{session.SessionId:D} age={session.AgeHours:F1}h server={session.Server}"))))
+        + (census.AllowYounger ? ". allowYounger previewed." : ".");
+
+    /// <summary>
+    /// CARD-2436 D-3: one <see cref="AttentionKind.OperatorRunnerReset"/> row per
+    /// <see cref="AgentIncidentKind.RunnerForceRetired"/> incident since <paramref name="since"/>. The incident is Warning, so
+    /// the recent-incident projection (Error and above) never shows it.
+    /// </summary>
+    public static IEnumerable<AttentionItemDto> ResetAttention(IEnumerable<AgentIncident> incidents, DateTime since) =>
+        incidents
+            .Where(incident => incident.Kind == AgentIncidentKind.RunnerForceRetired && incident.CreatedAt >= since)
+            .OrderByDescending(incident => incident.CreatedAt)
+            .Select(incident => new AttentionItemDto(
+                AttentionKind.OperatorRunnerReset, incident.Severity, null, incident.SessionId, incident.AgentId, null,
+                "Operator runner reset",
+                "A runner was force-retired in the last 24h; its live sessions were killed.",
+                incident.Message ?? "",
+                incident.CreatedAt, null, [],
+                ConditionKey: $"operator-runner-reset:{incident.Id:N}"));
+
+    private RunnerResetPreviewStore Previews() =>
+        previews ?? throw new InvalidOperationException("The runner reset preview store is not registered.");
+
+    private async Task<RunnerResetCensus> CensusAsync(string runnerId, RunnerResetAdmission admission, bool allowYounger,
+        CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        var inventory = await directory.GetInventoryAsync(runnerId, ct);
+        var listed = inventory is RunnerInventory.Available available
+            ? available.Sessions.Where(session => session.Status != "Exited").ToList()
+            : [];
+        var rows = (await store.ListResetSessionsAsync(runnerId, listed.Select(session => session.SessionId).ToList(), ct))
+            .ToDictionary(row => row.SessionId);
+        var queued = await store.ListQueuedUnboundTaskIdsAsync(runnerId, ct);
+
+        var sessions = new List<RunnerResetSession>();
+        foreach (var live in listed)
+        {
+            rows.Remove(live.SessionId, out var row);
+            sessions.Add(Judge(live.SessionId, row, Utc(live.StartedAt), live.Status, live.AgentStatus, now, admission, allowYounger));
+        }
+        // A server row the runner does not list (or every row, when the inventory is unavailable) keeps the server's clock.
+        foreach (var row in rows.Values)
+            sessions.Add(Judge(row.SessionId, row, Utc(row.StartedAt), null, null, now, admission, allowYounger));
+        sessions.Sort((a, b) => a.SessionId.CompareTo(b.SessionId));
+        queued.Sort();
+        return new RunnerResetCensus(runnerId, admission, allowYounger, inventory is RunnerInventory.Available, sessions, queued);
+    }
+
+    private static RunnerResetSession Judge(Guid sessionId, RunnerResetSessionRow? row, DateTime startedAt, string? runnerStatus,
+        string? agentStatus, DateTime now, RunnerResetAdmission admission, bool allowYounger)
+    {
+        var age = now - startedAt;
+        var young = age < MinimumSessionAge;
+        var tasks = row?.Tasks ?? [];
+        var alwaysOn = row?.AlwaysOn ?? false;
+        string? refusal = null;
+        if (young && !allowYounger)
+            refusal = FormattableString.Invariant($"session {sessionId:D} is {age.TotalHours:F1}h old, under 24h");
+        else if (admission == RunnerResetAdmission.Stale)
+        {
+            var busy = tasks.FirstOrDefault(task => task.Status is AgentTaskStatus.Working or AgentTaskStatus.Blocked);
+            if (busy is not null)
+                refusal = $"session {sessionId:D} task {busy.TaskId:D} is {busy.Status}";
+            else if (alwaysOn)
+                refusal = $"session {sessionId:D} is an AlwaysOn seat";
+            else if (row is null && string.Equals(agentStatus, "blocked", StringComparison.OrdinalIgnoreCase))
+                refusal = $"session {sessionId:D} is blocked on the runner";
+        }
+        return new RunnerResetSession(sessionId, row is not null, startedAt, Math.Round(age.TotalHours, 2), runnerStatus,
+            agentStatus, row?.Status, tasks, alwaysOn, young, refusal);
+    }
+
+    private static DateTime Utc(DateTime value) =>
+        value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
     private async Task<bool> ClearIdleAsync(SessionRunnerState row, DateTimeOffset now, CancellationToken ct)
     {
