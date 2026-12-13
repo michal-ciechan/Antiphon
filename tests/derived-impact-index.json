@@ -26371,7 +26371,8 @@
         "ByoaKeyApiTests",
         "ByoaScopeTests",
         "ReviewSignInApiTests",
-        "ReviewViewerIdentityServiceTests"
+        "ReviewViewerIdentityServiceTests",
+        "TrustedProxyCurrentUserTests"
       ]
     },
     {
@@ -29446,7 +29447,9 @@
         "ReviewCodeOwnersTests",
         "ReviewEndToEndApiTests",
         "ReviewExtensionTests",
-        "ScriptReviewExtensionBackendTests"
+        "ReviewIdentityMapperTests",
+        "ScriptReviewExtensionBackendTests",
+        "TrustedProxyCurrentUserTests"
       ]
     },
     {
@@ -31783,7 +31786,8 @@
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewEndToEndApiTests",
         "ReviewEvalsTests",
-        "ScreensApiTests"
+        "ScreensApiTests",
+        "TrustedProxyCurrentUserTests"
       ]
     },
     {
@@ -40093,7 +40097,8 @@
       "classes": [
         "CodexBoundaryGuardTests",
         "HerdrBoundaryGuardTests",
-        "PostgresConnectionPolicyGuardTests"
+        "PostgresConnectionPolicyGuardTests",
+        "TrustedProxyCurrentUserTests"
       ]
     },
     {
