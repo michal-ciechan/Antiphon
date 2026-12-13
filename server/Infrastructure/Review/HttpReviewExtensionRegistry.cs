@@ -198,6 +198,11 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
         }
     }
 
+    public string? IdentityAuthority(string name) => null;
+
+    public Task<ReviewExtensionResult> InvokeIdentityAsync(string name, IReadOnlyDictionary<string, JsonElement> arguments,
+        CancellationToken ct) => Task.FromResult(new ReviewExtensionResult("not-enabled"));
+
     private static ReviewExtensionResult Validate(ReviewExtensionResult result, JsonElement schema, string? contract)
     {
         if (result.Status != "ok")
