@@ -27,6 +27,10 @@ public static class CodexStartupFixtures
     // (production TerminalScreen, Linux 120x30). Provenance: Fixtures/CodexStartup/v0177-provenance.md.
     public static string V0177Idle => File.ReadAllText(Path.Combine(DirectoryPath, "v0177-idle.txt"));
     public static string V0177IdleAnsi => File.ReadAllText(Path.Combine(DirectoryPath, "v0177-idle.ansi"));
+    public static string V0177AstraIdle => File.ReadAllText(Path.Combine(DirectoryPath, "v0177-astra-idle.txt"));
+    public static string V0177AstraTyped => File.ReadAllText(Path.Combine(DirectoryPath, "v0177-astra-typed.txt"));
+    public static string V0177AstraConsumed => File.ReadAllText(Path.Combine(DirectoryPath, "v0177-astra-consumed.txt"));
+    public static string V0177AstraDone => File.ReadAllText(Path.Combine(DirectoryPath, "v0177-astra-done.txt"));
 
     // CARD-0662: codex-cli 0.156.1 captures from CARD-0660 (docs/investigations/evidence/card-0660/,
     // ANSI-stripped `script` output, header/footer lines removed, body verbatim).

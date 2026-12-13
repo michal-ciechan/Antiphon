@@ -370,6 +370,7 @@ Only after step 6 passes on the new CLI everywhere:
 | `redeploy-old` refuses `RecycleLandInFlight` | census names a server2-bound pending land | land request of a stale owner | cancel the stale owner, rerun the phase |
 | `retire-temp` refuses on journal / `worktree-status status=127` | `C1609_RETIREMENT` / `RecycleGitAuditUnknown` | `scripts/c1008-retirement.sh`, `scripts/c590-remote.sh` | Close fix `328eafa3d` series; CARD-2043 |
 | New slug rejected by the CLI | CLI error naming model metadata | CLI is below the model catalog floor | roll the image before the AppHost |
+| 0.177.x: ready gate stays `Unknown`, then pointer evidence withholds Enter (CARD-2437, found by the real-CLI canary before any rollout) | canary `codex-startup not-ready reason=Unknown elapsedMs=60000`; the composer sits between two full-width `─` rules | `CodexStartupReadiness.cs` (`TryReadBottomComposer`), `CodexPointerComposerEvidence.cs` | `IsComposerRuleRow` / `HasComposerTopRule`: step over one rule under the composer, require one over it; measured `v0177-*` fixtures |
 
 ## Rollback
 
