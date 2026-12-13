@@ -367,12 +367,11 @@ public sealed class RunnerRestartOsTests
 
     private static string LiveList(params TimeSpan[] ages) => LiveSessions(ages).Body;
 
-    private static RecordingOperatorHttp Server(bool admitted, params string[] refusals) => new(_ => new(200, new JsonObject
-    {
-        ["operationId"] = "c2436" + new string('a', 32),
-        ["admitted"] = admitted,
-        ["refusals"] = new JsonArray(refusals.Select(text => (JsonNode)JsonValue.Create(text)!).ToArray()),
-    }.ToJsonString()));
+    private static RecordingOperatorHttp Server(bool admitted, params string[] refusals) =>
+        Server(admitted, admittedIds: null, refusals);
+
+    private static RecordingOperatorHttp Server(bool admitted, IReadOnlyList<string>? admittedIds, params string[] refusals) =>
+        CensusServer(admitted, true, admittedIds?.Select(id => (Id: id, Refusal: (string?)null)).ToArray(), refusals);
 
     // inventoryAvailable null omits the property. A session refusal of null omits that property (a null refusal).
     private static RecordingOperatorHttp CensusServer(bool admitted, bool? inventoryAvailable,
@@ -419,8 +418,9 @@ public sealed class RunnerRestartOsTests
     {
         using var fixture = NightlyFixture.Create("runner-restart-os");
         var trees = new QualificationTestHost();
-        var server = Server(admitted: true);
-        using (var stub = LoopbackHttpStub.Start(("/sessions", LiveList(TimeSpan.FromHours(30))), ("/sessions/kill-all", "{}")))
+        var live = LiveSessions(TimeSpan.FromHours(30));
+        var server = Server(admitted: true, admittedIds: live.Ids);
+        using (var stub = LoopbackHttpStub.Start(("/sessions", live.Body), ("/sessions/kill-all", "{}")))
         {
             KillPlatform(fixture, Host(fixture, trees), stub.Port, Gate(fixture, server)).Control(RunnerRestartOperations.KillSessions, null);
             stub.Stop().ShouldBe(["GET /sessions HTTP/1.1", "POST /sessions/kill-all HTTP/1.1"]);
@@ -437,9 +437,10 @@ public sealed class RunnerRestartOsTests
             body.RootElement.TryGetProperty("operationId", out _).ShouldBeFalse();
         }
 
-        using (var refusing = LoopbackHttpStub.Start(("/sessions", LiveList(TimeSpan.FromHours(30))), ("/sessions/kill-all", 500)))
+        var again = LiveSessions(TimeSpan.FromHours(30));
+        using (var refusing = LoopbackHttpStub.Start(("/sessions", again.Body), ("/sessions/kill-all", 500)))
         {
-            KillPlatform(fixture, Host(fixture, trees), refusing.Port, Gate(fixture, Server(admitted: true))).Control(RunnerRestartOperations.KillSessions, null);
+            KillPlatform(fixture, Host(fixture, trees), refusing.Port, Gate(fixture, Server(admitted: true, admittedIds: again.Ids))).Control(RunnerRestartOperations.KillSessions, null);
         }
         fixture.Out.ToString().ShouldContain("kill-all endpoint unavailable; checking detached pty-host stragglers.");
         trees.Stops.ShouldBe([5100, 5200, 5100, 5200]);
@@ -468,9 +469,10 @@ public sealed class RunnerRestartOsTests
         }
         trees.Stops.ShouldBeEmpty();
 
-        using (var stub = LoopbackHttpStub.Start(("/sessions", LiveList(TimeSpan.FromHours(2))), ("/sessions/kill-all", "{}")))
+        var admittedYoung = LiveSessions(TimeSpan.FromHours(2));
+        using (var stub = LoopbackHttpStub.Start(("/sessions", admittedYoung.Body), ("/sessions/kill-all", "{}")))
         {
-            var server = Server(admitted: true);
+            var server = Server(admitted: true, admittedIds: admittedYoung.Ids);
             KillPlatform(fixture, Host(fixture, trees), stub.Port, Gate(fixture, server, allowYounger: true)).Control(RunnerRestartOperations.KillSessions, null);
             stub.Stop().ShouldBe(["GET /sessions HTTP/1.1", "POST /sessions/kill-all HTTP/1.1"]);
             using var body = System.Text.Json.JsonDocument.Parse(server.Calls.ShouldHaveSingleItem().Body!);
