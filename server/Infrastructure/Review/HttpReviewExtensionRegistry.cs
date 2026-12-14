@@ -3,7 +3,6 @@ using System.Net.Mime;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Interfaces;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
@@ -16,11 +15,6 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
     internal const string ClientName = "ReviewExtensions";
     internal const int MaxResponseBytes = 16 * 1024;
     private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
-    private static readonly JsonSerializerOptions EvidenceJson = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-    };
     private readonly MemoryCache _cache = new(new MemoryCacheOptions { SizeLimit = 256 });
     private readonly Dictionary<string, IReviewExtensionBackend> _backends =
         (backends ?? []).ToDictionary(backend => backend.Kind, StringComparer.OrdinalIgnoreCase);
@@ -244,18 +238,8 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
             return result;
         try
         {
-            var evidence = value.Deserialize<ReviewExtensionEvidence>(EvidenceJson);
-            if (evidence is null || (evidence.Findings is null && evidence.Decision is null)
-                || evidence.Decision is not (null or "approve" or "block" or "needs-human")
-                || evidence.Findings is { Length: > 32 }
-                || evidence.Findings?.Any(finding => finding is null
-                    || finding.Severity is not ("blocker" or "major" or "minor" or "nit")
-                    || finding.Line < 1
-                    || string.IsNullOrWhiteSpace(finding.Message) || finding.Message.Length > 4000
-                    || string.IsNullOrWhiteSpace(finding.RuleId) || finding.RuleId.Length > 128
-                    || string.IsNullOrWhiteSpace(finding.File) || finding.File.Length > 1024
-                    || finding.File.Any(c => char.IsControl(c) || c is '\\' or ':')
-                    || finding.File.Split('/').Any(part => part is "" or "." or "..")) == true)
+            var evidence = value.Deserialize<ReviewExtensionEvidence>(ReviewExtensionEvidenceRules.Json);
+            if (!ReviewExtensionEvidenceRules.IsValid(evidence))
                 return result with { Status = "invalid-output", Value = null };
             return result with { Evidence = evidence };
         }

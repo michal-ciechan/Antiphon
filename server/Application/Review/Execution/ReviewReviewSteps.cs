@@ -656,6 +656,9 @@ public static class ReviewReviewSteps
                 outputs.Add((group, new ReviewerOutput(findings, [], null, [])));
         }
 
+        // CARD-2424: each succeeded command node joins as group command:<nodeId>; a failed node contributes nothing.
+        outputs.AddRange(ReviewCommandSteps.Evidence(walk));
+
         // GitHub #142: file-convention findings sit on an exact line, so they are located by line, like extension evidence.
         if (ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewFileConventions.Step)) is { Findings.Count: > 0 } conventions)
         {

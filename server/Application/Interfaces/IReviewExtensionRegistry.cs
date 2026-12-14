@@ -42,5 +42,38 @@ public sealed record ReviewExtensionEvidence(ReviewExtensionFinding[]? Findings,
 
 public sealed record ReviewExtensionFinding(string Severity, string File, int Line, string Message, string RuleId);
 
+/// <summary>
+/// The findings-record rules (at most 32 findings; severity blocker, major, minor or nit; a repo-relative file; a line from 1; a
+/// message and rule id within their bounds), shared by the extension registry and CARD-2424 command nodes (<c>findings</c> and
+/// <c>jsonl</c> output), so the two cannot drift.
+/// </summary>
+public static class ReviewExtensionEvidenceRules
+{
+    public const int MaxFindings = 32;
+
+    /// <summary>camelCase names; an unknown member is refused, not ignored.</summary>
+    public static JsonSerializerOptions Json { get; } = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+    };
+
+    public static bool IsValid(ReviewExtensionEvidence? evidence) =>
+        evidence is not null && (evidence.Findings is not null || evidence.Decision is not null)
+        && evidence.Decision is null or "approve" or "block" or "needs-human"
+        && evidence.Findings is not { Length: > MaxFindings }
+        && (evidence.Findings ?? []).All(IsValid);
+
+    public static bool IsValid(ReviewExtensionFinding? finding) =>
+        finding is not null
+        && finding.Severity is "blocker" or "major" or "minor" or "nit"
+        && finding.Line >= 1
+        && !string.IsNullOrWhiteSpace(finding.Message) && finding.Message.Length <= 4000
+        && !string.IsNullOrWhiteSpace(finding.RuleId) && finding.RuleId.Length <= 128
+        && !string.IsNullOrWhiteSpace(finding.File) && finding.File.Length <= 1024
+        && !finding.File.Any(c => char.IsControl(c) || c is '\\' or ':')
+        && !finding.File.Split('/').Any(part => part is "" or "." or "..");
+}
+
 public sealed record ReviewExtensionDescriptor(string Name, string? Kind, JsonElement? InputSchema,
     JsonElement? OutputSchema, bool Enabled, bool TestEnabled);
