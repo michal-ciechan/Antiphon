@@ -64,6 +64,9 @@ internal sealed class ReviewAuditedCodeHost(
     public Task<IReadOnlyList<CodeHostDeployment>?> ListDeploymentsAsync(CodeHostTarget target, string environment, int max, CancellationToken ct) =>
         inner.ListDeploymentsAsync(target, environment, max, ct);
 
+    public Task<string?> WorkflowHeadShaAsync(CodeHostTarget target, string workflow, string version, string refName, CancellationToken ct) =>
+        inner.WorkflowHeadShaAsync(target, workflow, version, refName, ct);
+
     public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
         inner.ListConversationCommentsAsync(target, since, ct);
 
