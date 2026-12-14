@@ -68,8 +68,9 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         output.ShouldContain("sourceMode=head");
     }
 
-    // One real head-mode build carries the deprecated no-op alias with an ordinary MSBuild construct and the
-    // requested output clean (the row output goes, the warm folders stay).
+    // One head-mode row carries the deprecated no-op alias with an ordinary MSBuild construct and the requested
+    // output clean (the row output goes, the warm folders stay). The build is scripted (group-110): the tool never
+    // reads the construct, which only the build would run; the real head-mode SDK row is the test above.
     [Test]
     public async Task C2274_deprecated_alias_runs_project_with_ordinary_msbuild_construct_and_cleans_when_requested()
     {
@@ -85,7 +86,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         foreach (var folder in WarmFolders)
             File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(repo, "App", folder)).FullName, "kept.txt"), "warm");
 
-        var result = await RealRow(repo, sha, WarmDriver(), "--clean-source", "--clean-outputs");
+        var result = await RealRow(repo, sha, PassingBuild(), "--clean-source", "--clean-outputs");
 
         result.Exit.ShouldBe(0, result.Output);
         result.Output.ShouldContain("--clean-source is deprecated");
@@ -106,7 +107,8 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var sha = Commit(repo);
         File.AppendAllText(Path.Combine(repo, "App/Fixture.cs"), "\n// local tracked edit\n");
 
-        var result = await RealRow(repo, null, WarmDriver());
+        // Scripted green build and run (group-110): the subject is the source evidence and the validator.
+        var result = await RealRow(repo, null, PassingBuild());
 
         result.Exit.ShouldBe(0, result.Output);
         result.Report.Source.Start.Commit.ShouldBe(sha);
@@ -283,9 +285,10 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         File.ReadAllText(outside).ShouldBe("external bytes");
     }
 
+    // A scripted green build and run (group-110), then the test plants the hard link in the active output.
     private sealed class LinkedBuildOutput(string outside) : IDriver
     {
-        private readonly ProcessDriver _driver = WarmDriver();
+        private readonly ProcessDriver _driver = PassingBuild();
 
         public async Task<DriverResult> RunAsync(DriverRequest request, CancellationToken cancellationToken)
         {
@@ -374,8 +377,10 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         }
     }
 
-    // Real fixture builds share the test session's warm compiler (group-110); production rows stay cold.
-    private static ProcessDriver WarmDriver() => new() { TestStartOverride = CheckpointWarmCompiler.ApplyAsync };
+    // A green row below ProcessDriver (head-mode Prepare and output custody still run): the standard library build
+    // into the rewritten App/bin-clean-source/ and a passing CustodyWitness.Passes TRX.
+    private static ProcessDriver PassingBuild() =>
+        new ScriptedBuildProcessFactory { Run = ScriptedBuildProcessFactory.Passing("CustodyWitness.Passes") }.Driver();
 
     private static FakeDriver FailingBuild()
     {
