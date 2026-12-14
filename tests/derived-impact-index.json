@@ -2780,9 +2780,9 @@
     },
     {
       "path": "server/Application/Dtos/SessionRunnerDtos.cs",
-      "classes": 144,
+      "classes": 145,
       "reason": "cap",
-      "owed": 119,
+      "owed": 120,
       "first": [
         "RunnerGrokAdapterReadyTests",
         "RunnerStartupStaleObservationTests",
@@ -2877,6 +2877,7 @@
         "RunnerContractMapperTranscriptEventTests",
         "RunnerGrokAdapterReadyTests",
         "RunnerGrokCredentialProbeDispatcherTests",
+        "RunnerRetireServiceUnitTests",
         "RunnerSeatOrphanSweepTests",
         "RunnerStartupStaleObservationTests",
         "RunnerWorktreeRetentionServiceUnitTests",
@@ -2985,14 +2986,14 @@
       "reason": "cap",
       "owed": 192,
       "first": [
+        "AgentTuiProfileServiceTests",
         "TaskCeilingControlTests",
         "WorktreeManagerGitIntegrationTests",
         "AgentAttachHerdrTests",
         "StandingSessionSelectionTests",
         "TaskWorktreeRetirementTests",
         "ApiKeyEnvResolverTests",
-        "BlockedTaskParkDeliveryTests",
-        "BlockedTaskParkReplyAdmissionTests"
+        "BlockedTaskParkDeliveryTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -3025,6 +3026,7 @@
         "AgentTaskRefineTests",
         "AgentTaskWorktreeBaseCreateTests",
         "AgentTuiProfileConcurrencyTests",
+        "AgentTuiProfileServiceTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyLaunchPathTests",
         "BlockedTaskParkDeliveryTests",
@@ -3146,7 +3148,6 @@
         "RunnerCodexCliEvidenceTests",
         "RunnerDefaultPlacementTests",
         "RunnerDefaultSettingsTests",
-        "RunnerRetireServiceUnitTests",
         "RunnerSlotEndpointTests",
         "RunnerSlotServiceUnitTests",
         "RunnerStateServiceUnitTests",
@@ -3233,10 +3234,11 @@
     },
     {
       "path": "server/Application/Exceptions/ServiceUnavailableException.cs",
-      "classes": 32,
+      "classes": 33,
       "reason": "cap",
-      "owed": 7,
+      "owed": 8,
       "first": [
+        "WorktreeRetirementRaceTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyWriteValidationUnitTests",
         "C1964RecoveryPumpStallTests",
@@ -3252,7 +3254,8 @@
         "PhoneHomeConnectionTests",
         "PhoneHomeDeferredKillTests",
         "PhoneHomePendingInventoryTests",
-        "StandingSessionSelectionTests"
+        "StandingSessionSelectionTests",
+        "WorktreeRetirementRaceTests"
       ]
     },
     {
@@ -3522,17 +3525,18 @@
       "reason": "cap",
       "owed": 37,
       "first": [
+        "AgentTaskPipelineStatusTests",
         "C1514HostLoadHistoryTests",
         "C1744G2PlacementTests",
         "TaskPlatformPlacementTests",
         "HostStatsPollCancellationTests",
         "CodexCliObservationTests",
         "DispatchConcurrencyPipelineTests",
-        "DispatchHoldVisibilityTests",
-        "DispatcherSiblingInspectionSchedulingTests"
+        "DispatchHoldVisibilityTests"
       ],
       "owedClasses": [
         "AgentSessionRuntimeBoundedReadTests",
+        "AgentTaskPipelineStatusTests",
         "AttentionServiceTests",
         "BlockedTaskParkReclaimTests",
         "BlockedTaskParkReleaseTests",
@@ -3558,7 +3562,6 @@
         "RemoteWorktreeMirrorTests",
         "RunnerCodexCliEvidenceTests",
         "RunnerRetireJobUnitTests",
-        "RunnerRetireServiceUnitTests",
         "RunnerSettlementSyncTests",
         "RunnerSlotReconcileJobUnitTests",
         "RunnerSlotServiceUnitTests",
@@ -9761,9 +9764,9 @@
     },
     {
       "path": "server/Domain/Entities/Agent.cs",
-      "classes": 298,
+      "classes": 299,
       "reason": "cap",
-      "owed": 273,
+      "owed": 274,
       "first": [
         "TaskPlatformDispatchTests",
         "AgentReviewCheckpointServiceUnitTests",
@@ -10009,6 +10012,7 @@
         "RoutingPinDispatcherTests",
         "RoutingPinServiceTests",
         "RunnerClaudeFinalLaunchArgvTests",
+        "RunnerRetireServiceUnitTests",
         "ScheduleCardActionTests",
         "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
@@ -10508,9 +10512,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 568,
+      "classes": 569,
       "reason": "cap",
-      "owed": 543,
+      "owed": 544,
       "first": [
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -10964,6 +10968,7 @@
         "RunnerCatalogueTests",
         "RunnerGrokCredentialProbeDispatcherTests",
         "RunnerRetireJobTests",
+        "RunnerRetireJobUnitTests",
         "RunnerRetireServiceUnitTests",
         "RunnerSeatOrphanSweepTests",
         "RunnerSlotEndpointTests",
@@ -21610,10 +21615,11 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/RecordingOperatorHttp.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "C1960WorkspaceSlotsScriptTests",
         "OrchestratorWorkspaceCommandTests",
         "ProjectScriptWorkspaceTests",
         "RoutingPinScriptTests",
@@ -21621,6 +21627,7 @@
         "DelegateScriptRunnerSwitchTests"
       ],
       "owedClasses": [
+        "C1960WorkspaceSlotsScriptTests",
         "DelegateScriptInterruptSwitchTests",
         "DelegateScriptRunnerSwitchTests",
         "OrchestratorWorkspaceCommandTests",
@@ -25901,6 +25908,7 @@
         "OrchestratorInvestigationSweepUnitTests",
         "PhoneHomeBackpressureTests",
         "PlanCatalogServiceTests",
+        "RunnerRetireServiceUnitTests",
         "StandingSpecialistRoutingUnitTests",
         "ZombieCensusServiceTests"
       ]
@@ -26593,6 +26601,7 @@
         "OrchestratorInvestigationSweepUnitTests",
         "PhoneHomeBackpressureTests",
         "PlanCatalogServiceTests",
+        "RunnerRetireServiceUnitTests",
         "StandingSpecialistRoutingUnitTests",
         "ZombieCensusServiceTests"
       ]
@@ -26727,6 +26736,7 @@
         "OrchestratorInvestigationSweepUnitTests",
         "PhoneHomeBackpressureTests",
         "PlanCatalogServiceTests",
+        "RunnerRetireServiceUnitTests",
         "StandingSpecialistRoutingUnitTests",
         "ZombieCensusServiceTests"
       ]
@@ -26910,6 +26920,7 @@
         "OrchestratorInvestigationSweepUnitTests",
         "PhoneHomeBackpressureTests",
         "PlanCatalogServiceTests",
+        "RunnerRetireServiceUnitTests",
         "StandingSpecialistRoutingUnitTests",
         "ZombieCensusServiceTests"
       ]
@@ -27752,6 +27763,7 @@
         "PhoneHomeStandingLaunchTests",
         "RunnerCatalogueTests",
         "RunnerCodexCliEvidenceTests",
+        "RunnerRetireServiceUnitTests",
         "RunnerStateAlarmExclusionTests",
         "RunnerStateServiceUnitTests",
         "SessionRunnerCatalogueUnitTests"
@@ -29111,7 +29123,6 @@
         "AgentTaskReplyOverlayTests",
         "AgentTaskServiceIntegrationTests",
         "AgentTuiLaunchResolverTests",
-        "AgentTuiProfileServiceTests",
         "C0824RefOnlyIdentityTests",
         "CardCorrectionIntegrationTests",
         "CodexPhoneHomeProjectionTests",
@@ -29123,6 +29134,7 @@
         "PipelineSpeedIntegrationTests",
         "PostLandMutationAdmissionTests",
         "PostLandMutationCustodyTests",
+        "RunnerRetireServiceUnitTests",
         "ScheduleCardActionTests",
         "ServerOutageRecoveryUnitTests",
         "SessionMessageQueueDeliveryVerificationTests",
@@ -29339,6 +29351,7 @@
         "PhoneHomeStrandedQueueTests",
         "RoutingBindingCacheTests",
         "RoutingExhaustedPlacementTests",
+        "RunnerRetireServiceUnitTests",
         "SessionMessageQueueDeliveredSpillRecoveryTests",
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueWedgedHeadTests",
@@ -29347,8 +29360,7 @@
         "StandingRestartEscalationTests",
         "StartRefAvailabilityTests",
         "TaskPlatformPlacementTests",
-        "WindowsGrokRoutingPolicyTests",
-        "WorktreeRetirementRaceTests"
+        "WindowsGrokRoutingPolicyTests"
       ]
     },
     {
@@ -30523,6 +30535,13 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IRunnerRetireStore.cs",
+      "classes": [
+        "RunnerRetireJobUnitTests",
+        "RunnerRetireServiceUnitTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IRunnerSlotStore.cs",
       "classes": [
         "Phase9RunnerSlotStoreTests",
@@ -30575,7 +30594,6 @@
       "classes": [
         "AgentServiceIntegrationTests",
         "AgentTaskDispatchBaseGuardTests",
-        "AgentTaskPipelineStatusTests",
         "C0824WindowsSlotAdmissionTests",
         "C0824WindowsSlotCheckoutTests",
         "CapacityAdmissionLifecycleTests",
@@ -30590,6 +30608,7 @@
         "RoutingExhaustedPlacementTests",
         "RunnerCatalogueTests",
         "RunnerGrokCredentialProbeDispatcherTests",
+        "RunnerRetireServiceUnitTests",
         "RunnerSeatOrphanSweepTests",
         "SessionRunnerCatalogueUnitTests",
         "SessionRuntimeActionTemporaryBlockTests",
@@ -38121,6 +38140,12 @@
       ]
     },
     {
+      "path": "server/Application/Services/RunnerResetPreviewStore.cs",
+      "classes": [
+        "RunnerRetireServiceUnitTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/RunnerRetireJob.cs",
       "classes": [
         "HangfirePostgreSqlStorageTests",
@@ -38133,6 +38158,7 @@
     {
       "path": "server/Application/Services/RunnerRetireService.cs",
       "classes": [
+        "PhoneHomeRollingRunnerTests",
         "PhoneHomeRunnerRetirementCycleTests",
         "RunnerRetireServiceUnitTests"
       ]
@@ -59121,6 +59147,7 @@
         "OrchestratorInvestigationSweepUnitTests",
         "PhoneHomeBackpressureTests",
         "PlanCatalogServiceTests",
+        "RunnerRetireServiceUnitTests",
         "StandingSpecialistRoutingUnitTests",
         "ZombieCensusServiceTests"
       ]
@@ -59842,7 +59869,6 @@
       "path": "tests/Antiphon.Tests/Scripts/RecordingOperatorHttp.cs",
       "classes": [
         "AntiphonLogsTests",
-        "C1960WorkspaceSlotsScriptTests",
         "CapabilityScriptTests",
         "CardCommandTests",
         "CheckpointTaskScriptTests",
@@ -59861,6 +59887,7 @@
         "RegisteredCallerScriptTests",
         "ReviewEngineScriptsTests",
         "RunnerDrainScriptTests",
+        "RunnerRestartOsTests",
         "RunnerSlotsCommandTests",
         "ScheduleCommandTests",
         "StageValueReportTests",

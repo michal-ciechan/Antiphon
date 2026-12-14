@@ -3,7 +3,7 @@
 // library scripts/session-runner-restart-health.ps1 (Invoke-RunnerRestart, New-RunnerMilestoneReader and
 // Read-RunnerMilestones; deleted 2026-11-24). The CLI runs it as
 //
-//   antiphon-scripts restart-session-runner [--hard] [--kill-sessions] [--wait-only] [--timeout-sec 180]
+//   antiphon-scripts restart-session-runner [--hard] [--kill-sessions [--allow-younger]] [--wait-only] [--timeout-sec 180]
 //
 // The supervisor delay, the incremental build, the launch and the complete adoption precede HTTP; detached sessions
 // survive. A restart writes the desired state, stops the recorded service wrapper and the runners at this checkout's Debug
@@ -96,7 +96,10 @@ namespace Antiphon.Nightly
         /// <summary>Desired state running (logs/session-runner.state).</summary>
         public const string WriteState = "write-state";
 
-        /// <summary>POST /sessions/kill-all, then stop every Antiphon.PtyHost (--kill-sessions).</summary>
+        /// <summary>
+        /// CARD-2436 D-6: GET /sessions and the server stale-admission preview; on admission POST /sessions/kill-all, then stop
+        /// every Antiphon.PtyHost (--kill-sessions). A session under 24 hours or an unreadable census refuses.
+        /// </summary>
         public const string KillSessions = "kill-sessions";
 
         /// <summary>Stop the recorded wrapper and every runner at this checkout's Debug executable path.</summary>
@@ -116,13 +119,19 @@ namespace Antiphon.Nightly
     public sealed class RunnerRestartOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "restart-session-runner [--hard] [--kill-sessions] [--wait-only] [--timeout-sec 180]";
+        public const string Usage = "restart-session-runner [--hard] [--kill-sessions [--allow-younger]] [--wait-only] [--timeout-sec 180]";
 
         /// <summary>Refresh the supervisor for a planned deployment (required for the first restart after SHA stamp activation).</summary>
         public bool Hard { get; init; }
 
-        /// <summary>Also kill detached sessions. Policy allows this only for a session older than 24 hours that is idle, with no unpublished work; the flag is not refused here.</summary>
+        /// <summary>
+        /// Also kill detached sessions. CARD-2436 D-6: only when every live session is at least 24 hours old and the server
+        /// stale admission (idle, not Blocked, not AlwaysOn) admits it; otherwise the restart refuses before any kill.
+        /// </summary>
         public bool KillSessions { get; init; }
+
+        /// <summary>--allow-younger (with --kill-sessions only): the server preview records the exception to the 24-hour floor.</summary>
+        public bool AllowYounger { get; init; }
 
         /// <summary>Observe only: no desired-state write, process stop, PID deletion or Scheduled Task call.</summary>
         public bool WaitOnly { get; init; }
@@ -136,11 +145,14 @@ namespace Antiphon.Nightly
         /// <summary>The flags after the command name; the checkout comes from the CLI. A non-integer --timeout-sec is a NightlyUsageException.</summary>
         public static RunnerRestartOptions Parse(IReadOnlyList<string> arguments, string repoRoot)
         {
-            var flags = NightlyArgs.Parse(arguments, new[] { "--timeout-sec" }, new[] { "--hard", "--kill-sessions", "--wait-only" });
+            var flags = NightlyArgs.Parse(arguments, new[] { "--timeout-sec" }, new[] { "--hard", "--kill-sessions", "--wait-only", "--allow-younger" });
+            if (flags.Switch("--allow-younger") && !flags.Switch("--kill-sessions"))
+                throw new NightlyUsageException("--allow-younger applies only with --kill-sessions");
             return new RunnerRestartOptions
             {
                 Hard = flags.Switch("--hard"),
                 KillSessions = flags.Switch("--kill-sessions"),
+                AllowYounger = flags.Switch("--allow-younger"),
                 WaitOnly = flags.Switch("--wait-only"),
                 TimeoutSec = flags.Int("--timeout-sec", 180),
                 RepoRoot = repoRoot ?? "",

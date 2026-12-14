@@ -1114,6 +1114,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<DesktopLegacyReleasePolicyJob>();
         builder.Services.AddScoped<RunnerSlotReconcileJob>();
         builder.Services.AddScoped<IRunnerRetireStore, RunnerRetireStore>();
+        builder.Services.AddSingleton<RunnerResetPreviewStore>();
         builder.Services.AddScoped<RunnerRetireJob>();
         builder.Services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
         builder.Services.AddScoped<IRetirementCommandJournal, RetirementCommandJournal>();

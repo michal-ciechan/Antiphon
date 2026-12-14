@@ -393,6 +393,7 @@ internal static class WindowsUnitSkipRoster
         new("Antiphon.Tests.Scripts.Nightly", "AntiphonCliLauncherTests", "The_powershell_entry_hands_every_argument_shape_to_the_cli_and_returns_its_exit_code", 1, "CARD-2282: the argument witness runs the Windows antiphon.exe entry through PowerShell 7."),
         new("Antiphon.Tests.Scripts.Nightly", "AntiphonCliLauncherTests", "Installing_over_a_running_entry_renames_it_away_and_removes_it_after_it_exits", 1, "CARD-2282: the entry installation witness uses the Windows antiphon.exe entry."),
         new("Antiphon.Tests.Scripts", "ReleaseGateRunTests", "C599_CloneOwnership", 1, "CARD-2063: clone ownership uses the Windows canonical checkout and worktree paths."),
+        new("Antiphon.Tests.Scripts", "RunnerRestartOsTests", "Hung_http_response_is_canceled_at_wait_deadline", 1, "CARD-1669: a 200 reaches Identity, and RunnerProcesses.ListeningOwner reads the iphlpapi.dll TCP owner table, which exists only on Windows."),
     ];
 
     internal static void SkipOnLinux(string className, string method)
