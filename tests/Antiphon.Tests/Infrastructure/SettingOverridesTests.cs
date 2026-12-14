@@ -65,6 +65,9 @@ public sealed class SettingOverridesTests
         SettingKeys.IsLive("Review:ContextSelection:Splitters:TreeSitterEnabled").ShouldBeFalse("registers the splitter at startup");
         SettingKeys.IsLive("Review:Executor:PollSeconds").ShouldBeFalse("hosted services still read their intervals once");
         SettingKeys.IsLive("Review:Files:Generated:0").ShouldBeFalse("the file classifier is built once");
+        SettingKeys.IsLive("Review:CommandIsolation").ShouldBeTrue("the command node reads it from the options monitor");
+        SettingKeys.IsLive("Review:CommandNodesEnabled").ShouldBeTrue();
+        SettingKeys.IsLive("Review:CommandTimeoutSeconds").ShouldBeTrue();
     }
 
     [Test]

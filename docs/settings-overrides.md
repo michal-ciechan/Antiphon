@@ -43,7 +43,9 @@ that is still read once is listed in `SettingKeys.RestartKeys`:
   `Review:ModelCache` and `Review:Intake`. Every reader takes `.Value` per call; none copies a value into a field.
   `Review:ContextSelection:Splitters:TreeSitterEnabled` needs a restart: it decides at startup whether the tree-sitter splitter
   is registered.
-- Restart-only, by design for now: the root `Review` keys (sign-in, cookie, key ring, layers and sources are read when the
+- The command node's keys in the root `Review` section: `Review:CommandNodesEnabled`, `Review:CommandIsolation` and
+  `Review:CommandTimeoutSeconds` (the step and the runner read them from the options monitor).
+- Restart-only, by design for now: the other root `Review` keys (sign-in, cookie, key ring, layers and sources are read when the
   server composes its services), `Review:Files` (the file classifier is built once), `Review:Artifacts` (the artifact store
   keeps its path and limits), `Review:Executor`, `Review:Polling`, `Review:Triggers` and the trace export (their hosted
   services read their intervals once), and every other section.
