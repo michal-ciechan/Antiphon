@@ -1,8 +1,12 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -135,20 +139,149 @@ internal static class ReviewCommandSteps
 
     /// <summary>
     /// The succeeded command nodes' findings for collate, each under group <c>command:&lt;nodeId&gt;</c>. A failed row, even one
-    /// holding an earlier body, contributes nothing (D-6). S2: no command node runs yet, so there is nothing to collate.
+    /// holding an earlier body, contributes nothing (D-6).
     /// </summary>
-    internal static IEnumerable<(string Group, ReviewerOutput Output)> Evidence(ReviewWalk walk) => [];
+    internal static IEnumerable<(string Group, ReviewerOutput Output)> Evidence(ReviewWalk walk) =>
+        walk.Workflow.Nodes.Where(node => node.Kind == ReviewNodeKind.Command)
+            .Select(node => (node.Id, Row: walk.Latest(node.Id)))
+            .Where(item => item.Row?.Status == ReviewNodeStatus.Succeeded)
+            .Select(item => (Group: "command:" + item.Id, Output: ReviewWalk.Output<ReviewerOutput>(item.Row)))
+            .Where(item => item.Output is { Findings.Count: > 0 })
+            .Select(item => (item.Group, item.Output!));
 
     /// <summary>
-    /// D-3: the command flag first (<c>command-nodes-disabled</c>, no checkout and no process), then the script backend
-    /// (<c>script-extensions-disabled</c>). S2 refuses every call: the runner is wired in S4.
+    /// D-3: the command flag first (<c>command-nodes-disabled</c>, no checkout and no process), then the runner, which needs the
+    /// script backend (<c>script-extensions-disabled</c>). <c>{headSha}</c> is the iteration's pinned head; <c>{checkout}</c> and
+    /// <c>{scratch}</c> are left for the launcher. On <c>ok</c> stdout becomes a <see cref="ReviewerOutput"/>; any failure has a
+    /// null output, so collate reads nothing from it, and the summary records status, isolation and exit code, never stdout.
     /// </summary>
-    public static Task<NodeResult> RunAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
+    public static async Task<NodeResult> RunAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var settings = walk.Services?.GetService<IOptionsMonitor<ReviewCommandSettings>>()?.CurrentValue ?? new ReviewCommandSettings();
-        return Task.FromResult(settings.CommandNodesEnabled
-            ? NodeResult.Fail("Command did not run (script-extensions-disabled): Review:ScriptExtensionsEnabled is off.")
-            : NodeResult.Fail("Command did not run (command-nodes-disabled): Review:CommandNodesEnabled is off."));
+        if (!settings.CommandNodesEnabled)
+            return NodeResult.Fail("Command did not run (command-nodes-disabled): Review:CommandNodesEnabled is off.");
+        if (walk.Services!.GetService<IReviewCommandRunner>() is not { } runner)
+            return NodeResult.Fail("Command did not run (script-extensions-disabled): Review:ScriptExtensionsEnabled is off.");
+
+        // The graph validator already refused these; a node that reaches here malformed is still refused, not repaired.
+        if (node.StringParam("executable") is not { } executable || !IsAbsolutePath(executable)
+            || !TryReadArguments(node, out var arguments) || !TryReadTimeout(node, out var timeout)
+            || !TryReadAcceptExit(node, out var acceptExit)
+            || node.StringParam("output") is not { } output || !Outputs.Contains(output, StringComparer.Ordinal))
+            return NodeResult.Fail("Command did not run (invalid-configuration): the node's parameters are not valid.");
+
+        // R-16: the pinned iteration head, never the run's live head.
+        if (walk.Iteration.HeadSha is not { Length: > 0 } head)
+            return NodeResult.Fail("Command did not run (checkout-unavailable): the iteration has no pinned head.");
+        var subject = walk.Run.Subject;
+        var request = new ReviewCommandRequest(node.Id, subject.Host, subject.Repo,
+            subject.Host == ReviewHost.Local ? walk.Binding.Target.LocalPath : null, subject.PrNumber, head, executable,
+            arguments.Select(argument => argument.Replace("{headSha}", head, StringComparison.Ordinal)).ToList(), acceptExit, timeout);
+        var result = await runner.RunAsync(request, ct);
+        var audit = $"Command {node.Id}: {result.Status}"
+            + (result.Isolation is { } isolation ? $", isolation {isolation}" : "")
+            + (result.ExitCode is { } exit ? $", exit {exit}" : "");
+        walk.Warnings.Add(audit);
+        if (result.Status != "ok" || result.Stdout is null)
+            return NodeResult.Fail($"Command failed ({result.Status}). {audit}.");
+
+        var diff = await walk.DiffAsync(walk.WholeRange, ct);
+        var parsed = output switch
+        {
+            "sarif" => FromSarif(result.Stdout, diff, walk.Policy.ForRepo(subject.Repo).Policy.Sarif ?? new ReviewSarifSettings()),
+            "findings" => FromFindings(ReadFindings(result.Stdout), diff),
+            _ => FromFindings(ReadLines(result.Stdout), diff),
+        };
+        if (parsed is not { } body)
+            return NodeResult.Fail($"Command failed (invalid-output): stdout is not {output}. {audit}.");
+
+        var summary = $"{body.Findings.Count} {output} findings on changed lines; {body.OffDiff} off the diff"
+            + (body.OverCap > 0 ? $", {body.OverCap} over the cap of {body.Cap}" : "") + $". {audit}.";
+        var checks = body.Findings.Select(finding => finding.Check).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(check => new AbfCheckStatus(check, "ran", null,
+                body.Findings.Where(finding => finding.Check == check).Select(finding => finding.Id).ToList(), 0)).ToList();
+        return NodeResult.Ok(null, summary, new ReviewerOutput(body.Findings, checks, summary, []));
+    }
+
+    private sealed record Parsed(IReadOnlyList<AbfFinding> Findings, int OffDiff, int OverCap, int Cap);
+
+    /// <summary>D-6: SARIF goes through <see cref="ReviewSarif.ToFindings"/>: off-diff results dropped, at most <c>MaxFindings</c>.</summary>
+    private static Parsed? FromSarif(string stdout, string? diff, ReviewSarifSettings sarif)
+    {
+        try
+        {
+            using (var document = JsonDocument.Parse(stdout))
+            {
+                if (document.RootElement.ValueKind != JsonValueKind.Object)
+                    return null;
+            }
+            var (findings, offDiff, overCap) = ReviewSarif.ToFindings(ReviewSarif.Parse(stdout), diff, sarif);
+            return new(findings, offDiff, overCap, sarif.MaxFindings);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>One findings object with the extension evidence rules (at most 32 findings).</summary>
+    private static IReadOnlyList<ReviewExtensionFinding>? ReadFindings(string stdout)
+    {
+        try
+        {
+            var evidence = JsonSerializer.Deserialize<ReviewExtensionEvidence>(stdout, ReviewExtensionEvidenceRules.Json);
+            return ReviewExtensionEvidenceRules.IsValid(evidence) ? evidence!.Findings ?? [] : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>One finding per non-empty line, at most 32; one bad line refuses the whole body (no partial ingest).</summary>
+    private static IReadOnlyList<ReviewExtensionFinding>? ReadLines(string stdout)
+    {
+        var findings = new List<ReviewExtensionFinding>();
+        foreach (var line in stdout.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Trim().Length > 0))
+        {
+            if (findings.Count == ReviewExtensionEvidenceRules.MaxFindings)
+                return null;
+            try
+            {
+                var finding = JsonSerializer.Deserialize<ReviewExtensionFinding>(line, ReviewExtensionEvidenceRules.Json);
+                if (!ReviewExtensionEvidenceRules.IsValid(finding))
+                    return null;
+                findings.Add(finding!);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+        return findings;
+    }
+
+    /// <summary>Findings on right-side diff lines, anchored like SARIF findings; the others are counted off the diff.</summary>
+    private static Parsed? FromFindings(IReadOnlyList<ReviewExtensionFinding>? findings, string? diff)
+    {
+        if (findings is null)
+            return null;
+        var right = ReviewProxyAnchor.RightSideLines(diff);
+        var kept = new List<AbfFinding>();
+        var offDiff = 0;
+        foreach (var finding in findings)
+        {
+            if (!right.TryGetValue(finding.File, out var lines) || lines.FirstOrDefault(row => row.Line == finding.Line) is not { Text: not null } line)
+            {
+                offDiff++;
+                continue;
+            }
+            var first = finding.Message.Split('\n')[0].Trim();
+            var title = $"{finding.RuleId}: {first}";
+            kept.Add(new AbfFinding($"C{kept.Count + 1}", finding.RuleId, finding.Severity, 1.0, finding.File, line.Text.Trim(), finding.Message,
+                title.Length <= 200 ? title : title[..200], [], new AbfLineRange(finding.Line, finding.Line), null, 0));
+        }
+        return new(kept, offDiff, 0, ReviewExtensionEvidenceRules.MaxFindings);
     }
 }

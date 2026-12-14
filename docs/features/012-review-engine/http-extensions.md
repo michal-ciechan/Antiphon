@@ -213,6 +213,9 @@ checkout, even though script extensions still allow it. A mode that cannot start
 `none`. On Linux, `sandbox` keeps `--unshare-all` (no network) and the private `/tmp`,
 binds the worktree read-only at `/work/checkout` and makes it the working directory.
 Nothing above the worktree, including the main git directory, is bound.
+Besides the worktree, only the executable itself is bound (read-only, at its own path); there
+is no read-only path list for command nodes yet, so under bubblewrap the executable must not
+need shared libraries or a runtime outside that bind.
 `{checkout}` is `/work/checkout` and `{scratch}` is `/tmp` there.
 
 The child environment is cleared and filled only from

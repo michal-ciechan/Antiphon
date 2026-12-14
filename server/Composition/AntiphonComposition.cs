@@ -1614,8 +1614,17 @@ internal static class AntiphonComposition
         {
             builder.Services.Configure<Antiphon.Review.Extensions.Scripts.ScriptReviewExtensionSettings>(
                 builder.Configuration.GetSection("Review"));
-            builder.Services.AddSingleton<IReviewExtensionBackend, Antiphon.Review.Extensions.Scripts.ScriptReviewExtensionBackend>();
+            // CARD-2424 (D-11): one launcher instance serves extensions and command nodes; without this flag no command starts.
+            builder.Services.AddSingleton<Antiphon.Review.Extensions.Scripts.ScriptReviewExtensionBackend>();
+            builder.Services.AddSingleton<IReviewExtensionBackend>(services =>
+                services.GetRequiredService<Antiphon.Review.Extensions.Scripts.ScriptReviewExtensionBackend>());
+            builder.Services.AddSingleton<IReviewCommandProcess>(services =>
+                services.GetRequiredService<Antiphon.Review.Extensions.Scripts.ScriptReviewExtensionBackend>());
         }
+        // CARD-2424: always registered; it refuses (script-extensions-disabled) when no IReviewCommandProcess is registered.
+        builder.Services.AddSingleton<IReviewCommandRunner>(services => new ReviewCommandRunner(
+            services.GetRequiredService<IReviewCheckout>(), services.GetRequiredService<IOptionsMonitor<ReviewCommandSettings>>(),
+            services.GetRequiredService<IOptions<ReviewAgentSettings>>(), services.GetService<IReviewCommandProcess>()));
         builder.Services.AddHttpClient(HttpReviewExtensionRegistry.ClientName)
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
             {
