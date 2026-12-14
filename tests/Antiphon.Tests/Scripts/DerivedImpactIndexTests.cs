@@ -637,6 +637,26 @@ public sealed class DerivedImpactIndexTests
     public async Task capped_real_paths_keep_the_specific_class()
     {
         var root = RepoRoot();
+        // LandingGit's owed count and first list are the committed index's capped row, which grows with every new reader
+        // (pinned 50, 51, 52, then 54 after CARD-2448/2472's LandConflictResolverSpawnTests), so this reads them from the
+        // index. The cap arithmetic on a known reader set is pinned by the fixture tests above. Here the real path must
+        // stay capped by the index's cap, own exactly its owed classes, lead them with LandNonCodeSkipTests (it subclasses
+        // LandingGit), and the selector must report that row unchanged in its JSON and text outputs.
+        using var index = JsonDocument.Parse(await File.ReadAllTextAsync(IndexPath(root)));
+        var cap = index.RootElement.GetProperty("cap").GetInt32();
+        var cappedRow = index.RootElement.GetProperty("cappedPaths").EnumerateArray()
+            .Single(row => row.GetProperty("path").GetString() == LandingGitPath);
+        cappedRow.GetProperty("reason").GetString().ShouldBe("cap");
+        var owed = cappedRow.GetProperty("owed").GetInt32();
+        owed.ShouldBeGreaterThan(0);
+        owed.ShouldBe(cappedRow.GetProperty("classes").GetInt32() - cap);
+        var owedClasses = Strings(cappedRow, "owedClasses");
+        owedClasses.Count.ShouldBe(owed);
+        var first = Strings(cappedRow, "first");
+        first.ShouldNotBeEmpty();
+        first[0].ShouldBe("LandNonCodeSkipTests");
+        first.ShouldBeSubsetOf(owedClasses);
+
         var lease = await SelectAsync(root, "--path", LandingGitPath, "--json");
         lease.Exit.ShouldBe(0, lease.Text);
         using (var json = JsonDocument.Parse(lease.Stdout))
@@ -647,19 +667,17 @@ public sealed class DerivedImpactIndexTests
             Strings(json.RootElement, "classes").ShouldNotContain("RepositoryLeaseWindowsBoundaryTests");
             WholeClasses(json.RootElement, "windowsFilters").ShouldNotContain("RepositoryMutationLeaseTests");
             WholeClasses(json.RootElement, "windowsFilters").ShouldContain("RepositoryLeaseWindowsBoundaryTests");
-            // LandNonCodeSkipTests subclasses LandingGit and leads the capped remainder.
-            // The messaging migration witness adds one indirect reader through TestTrace; CARD-1729 Phase 9's
-            // worktree ports add one more. The CARD-2338 S5 regen adds ReviewLayerReviewerCountTests.
-            OwedCount(json.RootElement, LandingGitPath).ShouldBe(52);
+            OwedCount(json.RootElement, LandingGitPath).ShouldBe(owed);
+            var selectedRow = json.RootElement.GetProperty("owed").EnumerateArray()
+                .Single(row => row.GetProperty("path").GetString() == LandingGitPath);
+            Strings(selectedRow, "first").ShouldBe(first);
         }
 
         var leaseText = await SelectAsync(root, "--path", LandingGitPath);
         leaseText.Exit.ShouldBe(0, leaseText.Text);
         leaseText.Stdout.Replace("\r\n", "\n").Split('\n').ShouldContain(
-            "owed/capped server/Infrastructure/Git/LandingGit.cs count=52 first=LandNonCodeSkipTests,"
-            + "LibGit2VsGitInspectionTests,RunnerSettlementSyncTests,AgentTaskLandVerifierTests,"
-            + "InProcessGitRepositoryContractTests,PhoneHomeTaskDispatchProjectionTests,"
-            + "RepairSourceDispatchTests,RepositoryMutationLeaseDescribeTests");
+            "owed/capped " + LandingGitPath + " count=" + owed.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " first=" + string.Join(",", first));
 
         var service = await SelectAsync(root, "--path", NotificationServicePath, "--json");
         service.Exit.ShouldBe(0, service.Text);
