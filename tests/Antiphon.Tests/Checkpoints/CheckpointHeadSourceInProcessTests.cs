@@ -363,9 +363,11 @@ public sealed class CheckpointHeadSourceInProcessTests
             Directory.CreateDirectory(Root);
             Git("init", "-q");
             // The three settings `git config` would write, appended as the same INI text (round 5: three fewer git
-            // children per repository; a later `git config core.autocrlf` edits this one key).
+            // children per repository; a later `git config core.autocrlf` edits this one key). Round 8a: no
+            // background `git maintenance run --auto` child after each fixture commit.
             File.AppendAllText(Path.Combine(Root, ".git", "config"),
-                "[user]\n\tname = Checkpoint Test\n\temail = checkpoint@example.invalid\n[core]\n\tautocrlf = false\n");
+                "[user]\n\tname = Checkpoint Test\n\temail = checkpoint@example.invalid\n[core]\n\tautocrlf = false\n"
+                + "[maintenance]\n\tauto = false\n");
             Write(".gitignore", "bin/\nobj/\nbin-*/\n");
             Write("seed.txt", "seed\n");
             Write("bin-x/tracked.txt", "tracked\n");

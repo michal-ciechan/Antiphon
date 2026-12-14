@@ -349,6 +349,8 @@ public sealed class CheckpointSourceStateTests
         {
             Directory.CreateDirectory(Root);
             Git("init", "-q");
+            // Round 8a: no background `git maintenance run --auto` child after each fixture commit.
+            File.AppendAllText(Path.Combine(Root, ".git", "config"), "[maintenance]\n\tauto = false\n");
             Git("config", "user.name", "Checkpoint Test");
             Git("config", "user.email", "checkpoint@example.invalid");
             Git("config", "core.autocrlf", "false");

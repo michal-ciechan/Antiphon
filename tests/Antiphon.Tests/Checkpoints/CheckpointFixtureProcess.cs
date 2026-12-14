@@ -105,6 +105,9 @@ internal static class CheckpointFixtureProcess
             foreach (var pair in environment)
                 start.Environment[pair.Key] = pair.Value;
         }
+        // Round 8a: a fixture commit starts no background `git maintenance run --auto` child.
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add("maintenance.auto=false");
         foreach (var arg in args)
             start.ArgumentList.Add(arg);
         return start;
