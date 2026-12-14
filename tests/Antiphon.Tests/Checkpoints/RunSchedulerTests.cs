@@ -952,6 +952,11 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             try
             {
                 await locked.Task.WaitAsync(watchdog.Token);
+                // Queue assigns Completion only when Task.Factory.StartNew returns, and the publisher's own thread can
+                // reach this lock (and release this test) first; until then Completion is still the initial
+                // Task.CompletedTask. Under CPU load that read raced (group-110 round 12 saw it in 2 of 3 runs).
+                while (ReferenceEquals(publication.Completion, Task.CompletedTask))
+                    await Task.Delay(1, watchdog.Token);
                 publication.Completion.IsCompleted.ShouldBeFalse("the publisher waits on the held journal lock until its budget");
                 clock.Advance(TimeSpan.FromSeconds(2));
                 (await arm.WaitAsync(watchdog.Token)).Exit.ShouldBe(ExitCodes.FailedTests);
