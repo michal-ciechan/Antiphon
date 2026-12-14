@@ -4307,8 +4307,11 @@ public sealed class AgentTaskService
     /// spawned — the server decides this, so it bypasses the caller checks — but the run's task
     /// cap still applies: a run at its limit gets the Blocked task and no fixer, stated in events.
     /// It is a CHILD of the conflicted task (the tree records that this work needed a merge hand)
-    /// and reports to the same parent session, working directly in the conflicted worktree.
-    /// CARD-0644 D-9: Workspace is explicit Shared. This child is not a fresh Worktree.
+    /// and reports to the same parent session.
+    /// CARD-0644 D-9: without a land goal (the reply-path merge-back) Workspace is explicit Shared and the
+    /// child works directly in the conflicted worktree.
+    /// CARD-2448 D-2/D-3: with a land goal the child is a fresh Worktree on the owner's stored runner,
+    /// started at <paramref name="startRef"/>, and its goal is the one the land service picked.
     /// </summary>
     internal async Task<AgentTask?> CreateMergeTaskAsync(
         AgentTask conflicted, IReadOnlyList<string> conflictFiles, CancellationToken ct,
@@ -4339,6 +4342,7 @@ public sealed class AgentTaskService
         var now = UtcNow();
         var (token, tokenHash) = NewToken();
         var files = string.Join("\n", conflictFiles.Select(f => $"- {f}"));
+        var landChild = landGoal is not null && landingTarget is not null;
 
         Task<ChildRouting> Legacy(PinRead _) => Task.FromResult(new ChildRouting(
             AgentKind.ClaudeCode, ResolveLevel(AgentTaskKind.Worker, AgentTaskRole.Merge, null)));
@@ -4354,7 +4358,9 @@ public sealed class AgentTaskService
             ParentSessionId = conflicted.ParentSessionId,
             Depth = conflicted.Depth + 1,
             Title = $"Resolve merge conflict: {Clamp(conflicted.Title, 250)}",
-            Goal = landingTarget is not null ? $"""
+            Goal = landChild ? LandResolverGoalText(landGoal!.Value, conflicted, branch, target, files,
+                    landingRemoteBeforeSha, startRef, reviewedSha, targetSha)
+                : landingTarget is not null ? $"""
                 Task {DelegationReportFormatter.Short(conflicted.Id)} needs its branch {branch} rebased onto
                 {target}. The server's land operation stopped at conflicts in:
                 {files}
@@ -4389,8 +4395,13 @@ public sealed class AgentTaskService
             AgentKind = routing.Kind,
             Complexity = routing.Complexity,
             RoutingPinId = routing.RoutingPinId,
-            Workspace = WorkspaceMode.Shared,
-            WorkingDirectory = worktree,
+            // CARD-2448 D-2: a land child is a fresh Worktree on the owner runner (null stays local),
+            // started at the goal start SHA; the merge-back child keeps the checkout holding the conflict.
+            Workspace = landChild ? WorkspaceMode.Worktree : WorkspaceMode.Shared,
+            WorkingDirectory = landChild ? null : worktree,
+            RunnerId = landChild ? conflicted.RunnerId : null,
+            RequestedWorktreeBaseMode = landChild ? RequestedWorktreeBaseMode.Target : RequestedWorktreeBaseMode.Auto,
+            WorktreeBaseRequestedRef = landChild ? startRef : null,
             RepoPath = conflicted.RepoPath,
             MergeTargetRef = target,
             Ephemeral = true,
@@ -4429,6 +4440,40 @@ public sealed class AgentTaskService
         }
         RawTokens[id] = token;
         return task;
+    }
+
+    /// <summary>CARD-2448 D-3: the land child goal. Neither text says the child is in the owner's checkout.</summary>
+    private static string LandResolverGoalText(LandResolverGoal goal, AgentTask conflicted, string branch, string target,
+        string files, string? landingRemoteBeforeSha, string? startRef, string? reviewedSha, string? targetSha)
+    {
+        var owner = DelegationReportFormatter.Short(conflicted.Id);
+        var targetAt = targetSha is null ? target : $"{target} {targetSha}";
+        return goal == LandResolverGoal.MergeReviewedTip ? $"""
+            Task {owner} carries merge commits on {branch}. The server's land rebases and flattens them, and that
+            rebase onto {targetAt} stopped at conflicts in:
+            {files}
+
+            This is the Merge role (docs/release-gates.md, Merging the rc line into master). You are on a new
+            branch started at the {target} tip {startRef ?? target}. Do not rebase, cherry-pick or amend.
+            1. git merge {reviewedSha} -- resolve each conflict in the merge commit as the owner intended. The
+               reviewed commit {reviewedSha} must stay a parent unchanged (a fast-forward when it already
+               contains {target}).
+            2. git push origin HEAD:refs/heads/{target} -- a plain fast-forward push of {target}, never forced.
+               If it is refused because {target} moved, start a new branch at the new tip and repeat step 1.
+            Report the full pushed SHA and every resolution. The server supersedes the land request only when
+            {target} contains {reviewedSha}.
+            """ : $"""
+            Task {owner} needs its reviewed commit rebased onto {targetAt}. The server's land operation stopped
+            at conflicts in:
+            {files}
+
+            You are on a new branch started at the reviewed commit {startRef ?? branch}. Rebase it onto
+            {targetAt}, resolve each conflict as the owner intended, and continue until clean. Push ONLY the
+            owner branch {branch} with
+            git push --force-with-lease=refs/heads/{branch}:{landingRemoteBeforeSha} origin HEAD:refs/heads/{branch}
+            Report the full pushed SHA and every resolution. Do not push or fast-forward {target}. The rebased
+            branch is a new SHA: the server lands it only after a new Review and an explicit land request.
+            """;
     }
 
     /// <summary>

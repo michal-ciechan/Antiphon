@@ -309,9 +309,11 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                         if (files.Length > 0 && await HasMergeCommitsAsync(op.RepositoryPath, op.TargetBeforeSha, InputSha(op), ct))
                         {
                             var contained = await IsAncestorAsync(op.RepositoryPath, op.TargetBeforeSha, InputSha(op), ct);
-                            op.LastReason = "merge_branch_needs_merge_role";
+                            op.LastReason = MergeRoleReason;
                             _state.Transition(op, LandPhase.Refused, Now());
-                            return new(op, op.LastReason, []) { Detail = MergeRoleDetail(op, contained, files) };
+                            // CARD-2448 D-1: return the unmerged paths so the land service blocks the owner,
+                            // leaves the request NeedsResolution and spawns the Merge-role child.
+                            return new(op, op.LastReason, files) { Detail = MergeRoleDetail(op, contained, files) };
                         }
                         op.LastReason = files.Length > 0 ? "rebase_conflict" : "rebase_failed";
                         _state.Transition(op, LandPhase.Refused, Now());
@@ -1322,6 +1324,9 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
         return ColumnText.Cut(text, Math.Max(0, maxLength));
     }
 
+    internal const string MergeRoleReason = "merge_branch_needs_merge_role";
+    internal const string MergeRoleSpawnTail = " A Merge-role child is spawned for these paths.";
+
     internal static string MergeRoleDetail(AgentTaskLanding op, bool containsTarget, IReadOnlyList<string> files)
     {
         var source = InputSha(op);
@@ -1334,11 +1339,11 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                 + $"and pushes HEAD:refs/heads/{target} (docs/release-gates.md, Merge role).";
         string Text(string list) =>
             $"{op.SourceFullRef} carries merge commits; a plain land rebases and flattens them, and that rebase conflicted in "
-            + $"{list}. {path} A rebased linear successor is a new SHA and needs a new Review before land. "
-            + "No rebase resolver was spawned.";
-        var budget = Math.Min(ConflictListMaxLength, MergeRoleDetailMaxLength - Text("").Length);
+            + $"{list}. {path} A rebased linear successor is a new SHA and needs a new Review before land.";
+        // CARD-2448 D-1: the spawn sentence is outside the cut, so it survives an over-budget ref or SHA.
+        var budget = Math.Min(ConflictListMaxLength, MergeRoleDetailMaxLength - MergeRoleSpawnTail.Length - Text("").Length);
         var detail = Text(ConflictFileSummary(files, Math.Max(budget, ConflictListSuffixReserve)));
-        return ColumnText.Cut(detail, MergeRoleDetailMaxLength);
+        return ColumnText.Cut(detail, MergeRoleDetailMaxLength - MergeRoleSpawnTail.Length) + MergeRoleSpawnTail;
     }
 
     private async Task TransitionAsync(AgentTaskLanding op, LandPhase next, CancellationToken ct)
