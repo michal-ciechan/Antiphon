@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Antiphon.Checkpoints;
 using Antiphon.HostCleanup.Checkpoints;
@@ -9,93 +10,19 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Checkpoints;
 
+/// <summary>
+/// The executor and starter obey the owner guard: each named check is consulted, and an
+/// owner loss cancels drivers, skips later rows, rejects a late slot grant and publishes terminal
+/// state only after drivers exit and leases are released. The decision rules themselves are
+/// TaskOwnerGuardTests and the HTTP shape is HttpTaskOwnerReaderTests; owner_token_is_used_only_in_the_http_header
+/// keeps one real starter-to-executor run over HTTP. The process-tree tests stay here.
+/// </summary>
 [Category("Unit")]
 public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
 {
-    [Test]
-    public async Task settlement_cancels_two_drivers_and_skips_later_rows()
-    {
-        foreach (var terminal in new[] { "Succeeded", "Failed", "Canceled" })
-        {
-            using var abort = new CancellationTokenSource();
-            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var poll = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var entries = 0;
-            var cancellations = 0;
-            var driver = new FakeDriver();
-            driver.When(_ => true, async (_, token) =>
-            {
-                if (Interlocked.Increment(ref entries) == 2)
-                    entered.TrySetResult();
-                var cancellation = Task.Delay(Timeout.InfiniteTimeSpan, token);
-                if (await Task.WhenAny(cancellation, release.Task) == cancellation)
-                {
-                    await Should.ThrowAsync<OperationCanceledException>(() => cancellation);
-                    if (Interlocked.Increment(ref cancellations) == 2)
-                        canceled.TrySetResult();
-                    await release.Task;
-                    throw new OperationCanceledException(token);
-                }
-                return new DriverResult(0, "", "");
-            });
-            var manifest = new CheckpointManifest();
-            for (var i = 1; i <= 3; i++)
-                manifest.Checkpoints.Add(new CheckpointSpec { Id = $"CP-{i}", After = ["S1"], Command = "true", EstimatedMinutes = 1 });
-            var repo = TempDir();
-            var run = CreateFixtureRun(manifest, new RunRequest
-            {
-                Slots = "off", KeepOutputs = true, Parallel = 2,
-                OwnerTaskId = TaskId.ToString(), OwnerSessionId = SessionId.ToString(),
-            }, repo);
-            var handler = new OwnerHandler();
-            var slots = new BoundarySlots();
-            var polls = 0;
-            var execute = CheckpointApp.ExecuteAsync(run, abort.Token,
-                Runtime(handler, driver, slots, (_, token) =>
-                    Interlocked.Increment(ref polls) == 1 ? poll.Task.WaitAsync(token) : HoldDelay(TimeSpan.Zero, token)));
-            try
-            {
-                await entered.Task.WaitAsync(HangGuard);
-                handler.TaskStatus = terminal;
-                poll.TrySetResult();
-                // Signals, not wall budgets: HangGuard only bounds a hang (round 5; a 5 s budget on
-                // the executor's completion timed out while all 44 tests of this class ran at once).
-                await canceled.Task.WaitAsync(HangGuard);
-                execute.IsCompleted.ShouldBeFalse();
-                release.TrySetResult();
-                (await execute.WaitAsync(HangGuard)).ShouldBe(ExitCodes.OwnerEnded);
-                driver.Count(_ => true).ShouldBe(2);
-                slots.Acquires.ShouldBe(2);
-                slots.Releases.ShouldBe(2);
-                var state = new RunStateStore().TryRead(Path.Combine(run, "state.json"))!;
-                state.Rows.Single(row => row.Id == "CP-3").State.ShouldBe("owner-ended");
-                state.Reason.ShouldBe("owner-ended");
-                File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("exit=7");
-                var dead = new ProcessIdentityProbe().Current() with { Pid = int.MaxValue, StartUtcTicks = 1 };
-                ExecutorOwnershipStore.Write(run, dead);
-                CheckpointFixtures.MarkRun(run, alive: false);
-                (await new WaitCommand(liveness: new DeadLiveness()).WaitAsync(run, TimeSpan.FromSeconds(1),
-                    TimeSpan.FromMinutes(1), TextWriter.Null, CancellationToken.None)).ShouldBe(ExitCodes.OwnerEnded);
-            }
-            finally
-            {
-                poll.TrySetResult();
-                release.TrySetResult();
-                try { await execute.WaitAsync(HangGuard); }
-                catch (TimeoutException)
-                {
-                    abort.Cancel();
-                    await execute.WaitAsync(HangGuard);
-                }
-            }
-        }
-    }
-
-    private static readonly Guid TaskId = Guid.Parse("11111111-1111-4111-8111-111111111111");
-    private static readonly Guid SessionId = Guid.Parse("22222222-2222-4222-8222-222222222222");
-    private static readonly Guid OtherTaskId = Guid.Parse("33333333-3333-4333-8333-333333333333");
+    private static readonly Guid TaskId = FakeOwnerReader.TaskId;
+    private static readonly Guid SessionId = FakeOwnerReader.SessionId;
+    private static readonly Guid OtherTaskId = FakeOwnerReader.OtherTaskId;
     private const string Token = "C759-SYNTHETIC-SECRET-SENTINEL";
 
     private static Func<string, string?> OwnerEnvironment(string? taskId = null) => name => name switch
@@ -107,18 +34,6 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         _ => null,
     };
 
-    // Launch returns this process, so the in-process executor stands in for the launched
-    // tool copy; like the real executor it must present the run's tool directory as its
-    // image, or the evidence pack check refuses that copy as a foreign file.
-    private sealed class LaunchedImageIo : ForwardingNativeIo, ICheckpointCleanupIo
-    {
-        public LaunchedImageIo() => Context = new CheckpointCleanupContext(this, new CheckpointNativeGitRunner());
-        public CheckpointCleanupContext Context { get; }
-        public string? RunDirectory { get; set; }
-        string ICheckpointCleanupIo.ImageDirectory =>
-            RunDirectory is null ? ImageDirectory : Path.Combine(RunDirectory, "tool") + Path.DirectorySeparatorChar;
-    }
-
     // Bounds a hang only. Every wait it guards completes on a signal; none asserts elapsed time.
     private static readonly TimeSpan HangGuard = TimeSpan.FromMinutes(2);
 
@@ -129,10 +44,13 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
 
     private static Task HoldDelay(TimeSpan _, CancellationToken token) => Task.Delay(Timeout.InfiniteTimeSpan, token);
 
-    private static CheckpointManifest CommandManifest() => new()
+    private static CheckpointManifest CommandManifest(int rows = 1)
     {
-        Checkpoints = [new CheckpointSpec { Id = "CP-1", After = ["S1"], Command = "true", EstimatedMinutes = 1 }],
-    };
+        var manifest = new CheckpointManifest();
+        for (var i = 1; i <= rows; i++)
+            manifest.Checkpoints.Add(new CheckpointSpec { Id = $"CP-{i}", After = ["S1"], Command = "true", EstimatedMinutes = 1 });
+        return manifest;
+    }
 
     private static string CreateFixtureRun(CheckpointManifest manifest, RunRequest request, string repo) {
         foreach (var build in manifest.Builds) Directory.CreateDirectory(ProjectWriteRoots.DirectoryOf(Path.GetFullPath(Path.Combine(repo, build.Project))));
@@ -140,270 +58,95 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             new CheckpointApp.Runtime { SourceCapture = _ => CheckpointFixtures.CleanSource(), SourceBranch = FixtureSnapshot });
     }
 
-    private string NewBoundRun(CheckpointManifest? manifest = null, int? attempt = null)
+    private string NewBoundRun(CheckpointManifest? manifest = null, int? attempt = 1, int? parallel = null, bool keepOutputs = true,
+        bool assignmentNotApplicable = false)
     {
         var repo = TempDir();
         return CreateFixtureRun(manifest ?? CommandManifest(), new RunRequest
         {
-            Slots = "off", KeepOutputs = true, OwnerTaskId = TaskId.ToString(), OwnerSessionId = SessionId.ToString(),
-            OwnerAttempt = attempt,
+            Slots = "off", KeepOutputs = keepOutputs, Parallel = parallel, OwnerTaskId = TaskId.ToString(), OwnerSessionId = SessionId.ToString(),
+            OwnerAttempt = attempt, OwnerAssignmentNotApplicable = assignmentNotApplicable,
         }, repo);
     }
 
-    private static CheckpointApp.Runtime Runtime(OwnerHandler handler, IDriver? driver = null, IBuildSlotClient? slots = null,
-        Func<TimeSpan, CancellationToken, Task>? delay = null) => new()
+    // The executor with a scripted owner guard in place of the HTTP guard.
+    private static CheckpointApp.Runtime Scripted(ScriptedOwnerGuard guard, IDriver? driver = null, IBuildSlotClient? slots = null) => new()
     {
         HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
-        EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler, Delay = delay ?? HoldDelay,
+        EnvironmentLookup = _ => null, OwnerGuard = guard.Create,
         Driver = driver ?? new FakeDriver(), Slots = slots ?? new FixedSlotClient("off"),
         SourceCapture = _ => CheckpointFixtures.CleanSource(),
     };
 
-    [Test]
-    public async Task terminal_owner_refuses_start_without_creating_a_run()
-    {
-        foreach (var status in new[] { "Succeeded", "Failed", "Canceled" })
-        {
-            var root = TempDir();
-            var handler = new OwnerHandler { TaskStatus = status };
-            var launches = 0;
-            var runtime = new CheckpointApp.Runtime
-            {
-                HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
-                SourceCapture = _ => CheckpointFixtures.CleanSource(),
-                EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler, Delay = HoldDelay,
-                Launch = _ => { launches++; return 123; },
-            };
-            var started = await CheckpointApp.StartAsync(CommandManifest(), new RunRequest(), root, TextWriter.Null, runtime);
-            started.ExitCode.ShouldBe(ExitCodes.OwnerEnded);
-            launches.ShouldBe(0);
-            Directory.Exists(Path.Combine(root, ".antiphon", "checkpoints")).ShouldBeFalse();
-        }
-    }
-
-    [Test]
-    [Arguments("stale", "Live", "Working", null, 1)]
-    [Arguments("stale", "TimeoutOnce", "Working", null, 2)]
-    [Arguments("stale", "ServerErrorOnce", "Working", null, 2)]
-    [Arguments("stale", "ResetOnce", "Working", null, 2)]
-    [Arguments("stale", "Timeout", "Working", "owner-unverified", 2)]
-    [Arguments("current", "Live", "Succeeded", "owner-ended", 1)]
-    [Arguments("forged", "Denied", "Working", "owner-unverified", 1)]
-    [Arguments("forged", "Live", "Working", null, 1)]
-    [Arguments("stale", "Unassigned", "Working", "owner-unverified", 1)]
-    public async Task starter_pins_only_the_authoritative_assignment(
-        string launchIdentity, string lookup, string taskStatus, string? failure, int attempts)
-    {
-        var envTask = launchIdentity == "current" ? TaskId : OtherTaskId;
-        var handler = new OwnerHandler
-        {
-            TaskStatus = taskStatus,
-            OtherTaskStatus = launchIdentity == "stale" ? "Succeeded" : "Working",
-            Assignment = call => lookup switch
-            {
-                "Timeout" => throw new TaskCanceledException("synthetic assignment timeout"),
-                "TimeoutOnce" when call == 1 => throw new TaskCanceledException("synthetic assignment timeout"),
-                "ServerErrorOnce" when call == 1 => new(HttpStatusCode.InternalServerError),
-                "ResetOnce" when call == 1 => throw new HttpRequestException("synthetic connection reset",
-                    new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset)),
-                "Denied" => new(HttpStatusCode.Forbidden),
-                "Unassigned" => OwnerHandler.AssignmentResponse("unassigned"),
-                _ => OwnerHandler.AssignmentResponse(taskStatus == "Succeeded" ? "ended" : taskStatus),
-            },
-        };
-        var environment = OwnerEnvironment(envTask.ToString("D"));
-        var clock = new FastUncertaintyClock();
-        var launches = 0;
-        var root = TempDir();
-        using var output = new StringWriter();
-        var started = await CheckpointApp.StartAsync(CommandManifest(), new RunRequest { Slots = "off" }, root, output,
-            new CheckpointApp.Runtime
-            {
-                HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
-                EnvironmentLookup = environment,
-                OwnerHandler = handler,
-                OwnerClock = clock.Now,
-                OwnerUncertaintyBudget = TimeSpan.FromSeconds(6),
-                Delay = clock.Delay,
-                SourceCapture = _ => CheckpointFixtures.CleanSource(),
-                ToolDirectory = TinyToolDirectory(),
-                Launch = _ => { launches++; return Environment.ProcessId; },
-            });
-
-        started.ExitCode.ShouldBe(failure switch
-        {
-            null => ExitCodes.Green,
-            "owner-ended" => ExitCodes.OwnerEnded,
-            _ => ExitCodes.OwnerUnverified,
-        }, output.ToString());
-        if (failure is null)
-        {
-            var pinned = System.Text.Json.JsonSerializer.Deserialize<RunRequest>(
-                File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointApp.Json)!;
-            pinned.OwnerTaskId.ShouldBe(TaskId.ToString("D"));
-            pinned.OwnerAttempt.ShouldBe(1);
-            pinned.OwnerSessionId.ShouldBe(SessionId.ToString("D"));
-            launches.ShouldBe(1);
-        }
-        else
-        {
-            output.ToString().ShouldContain("CHECKPOINT owner " + failure);
-            if (failure == "owner-unverified")
-                output.ToString().ShouldContain("current assignment");
-            started.RunDirectory.ShouldBeEmpty();
-            launches.ShouldBe(0);
-            Directory.Exists(Path.Combine(root, ".antiphon", "checkpoints")).ShouldBeFalse();
-        }
-        handler.AssignmentCalls.ShouldBe(attempts);
-        handler.OtherTaskCalls.ShouldBe(0);
-        handler.Calls.ShouldBe(0, "one assignment read supplies both identity and state");
-    }
-
-    [Test]
-    [Arguments("unassigned")]
-    [Arguments("not-applicable")]
-    [Arguments("forbidden")]
-    [Arguments("unauthorized")]
-    public async Task executor_reports_unverified_admission_without_running_a_row(string response)
-    {
-        var handler = new OwnerHandler
-        {
-            Assignment = _ => response switch
-            {
-                "forbidden" => new(HttpStatusCode.Forbidden),
-                "unauthorized" => new(HttpStatusCode.Unauthorized),
-                _ => OwnerHandler.AssignmentResponse(response),
-            },
-        };
-        var clock = new FastUncertaintyClock();
-        var driver = new FakeDriver();
-        var run = NewBoundRun(attempt: 1);
-        var exit = await CheckpointApp.ExecuteAsync(run, CancellationToken.None, new CheckpointApp.Runtime
-        {
-            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
-            EnvironmentLookup = OwnerEnvironment(),
-            OwnerHandler = handler,
-            Driver = driver,
-            SourceCapture = _ => CheckpointFixtures.CleanSource(),
-            Delay = clock.Delay,
-            OwnerClock = clock.Now,
-            OwnerUncertaintyBudget = TimeSpan.FromSeconds(6),
-        });
-
-        driver.Count(_ => true).ShouldBe(0);
-        var state = new RunStateStore().TryRead(Path.Combine(run, "state.json")).ShouldNotBeNull();
-        state.Reason.ShouldBe("owner-unverified");
-        exit.ShouldBe(ExitCodes.OwnerUnverified, "an executor that could not verify its credential must report unverified admission");
-        state.ExitCode.ShouldBe(ExitCodes.OwnerUnverified);
-        state.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(ExitCodes.OwnerUnverified);
-        handler.AssignmentCalls.ShouldBe(1);
-        var receipt = ReadExecutorReport(run);
-        receipt.ExitCode.ShouldBe(ExitCodes.OwnerUnverified);
-        receipt.Reason.ShouldBe("owner-unverified");
-    }
-
-    [Test]
-    [Arguments("successor")]
-    [Arguments("new-attempt")]
-    public async Task executor_stops_when_its_pinned_assignment_is_replaced(string transition)
-    {
-        var handler = new OwnerHandler
-        {
-            Assignment = _ => transition == "successor"
-                ? OwnerHandler.AssignmentResponse(ownerId: OtherTaskId)
-                : OwnerHandler.AssignmentResponse(attempt: 2),
-        };
-        var driver = new FakeDriver();
-        var run = NewBoundRun(attempt: 1);
-
-        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Runtime(handler, driver))).ShouldBe(ExitCodes.OwnerReplaced);
-
-        handler.AssignmentCalls.ShouldBe(1);
-        handler.Calls.ShouldBe(0);
-        driver.Count(_ => true).ShouldBe(0);
-        new RunStateStore().TryRead(Path.Combine(run, "state.json")).ShouldNotBeNull().Reason.ShouldBe("owner-replaced");
-    }
-
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task report_merge_preserves_revocation_after_the_last_green_row(bool includeGreenRun)
-    {
-        var repo = TempDir();
-        var manifest = CommandManifest();
-        var request = new RunRequest
-        {
-            Slots = "off", KeepOutputs = true, OwnerTaskId = TaskId.ToString(),
-            OwnerSessionId = SessionId.ToString(), OwnerAttempt = 1,
-        };
-        var run = CreateFixtureRun(manifest, request, repo);
-        var statePath = Path.Combine(run, "state.json");
-        var stateStore = new RunStateStore();
-        var driver = new FakeDriver();
-        var revoked = false;
-        var handler = new OwnerHandler
-        {
-            Assignment = _ =>
-            {
-                if (!revoked)
-                    return OwnerHandler.AssignmentResponse();
-                var finishing = stateStore.TryRead(statePath).ShouldNotBeNull();
-                finishing.Phase.ShouldBe("finishing");
-                finishing.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(ExitCodes.Green);
-                return OwnerHandler.AssignmentResponse("unassigned");
-            },
-        };
-        driver.When(_ => true, (_, _) =>
-        {
-            revoked = true;
-            return Task.FromResult(new DriverResult(0, "", ""));
-        });
-
-        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Runtime(handler, driver)))
-            .ShouldBe(ExitCodes.OwnerReplaced);
-        driver.Count(_ => true).ShouldBe(1);
-        var revokedReceipt = ReadExecutorReport(run);
-        revokedReceipt.ExitCode.ShouldBe(ExitCodes.OwnerReplaced);
-        revokedReceipt.Reason.ShouldBe("owner-replaced");
-        revokedReceipt.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(ExitCodes.Green);
-
-        if (includeGreenRun)
-        {
-            var greenRun = CreateFixtureRun(manifest, request, repo);
-            (await CheckpointApp.ExecuteAsync(greenRun, CancellationToken.None, Runtime(new OwnerHandler())))
-                .ShouldBe(ExitCodes.Green);
-        }
-
-        using var output = new StringWriter();
-        var reportExit = await Antiphon.Checkpoints.Program.RunAsync(
-            ["report", "--merge", "--json", "--repo-root", repo, "--results-root", Path.GetDirectoryName(run)!],
-            new CheckpointApp.Runtime { Output = output });
-        reportExit.ShouldBe(ExitCodes.Green, output.ToString());
-        var merged = JsonSerializer.Deserialize<ReportModel>(output.ToString(), ReportWriter.Json).ShouldNotBeNull();
-        merged.Attempts.Count.ShouldBe(includeGreenRun ? 2 : 1);
-        merged.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(ExitCodes.Green);
-        merged.ExitCode.ShouldBe(ExitCodes.OwnerReplaced);
-        merged.Reason.ShouldBe("owner-replaced");
-        merged.Verdict.ShouldBe("RED");
-    }
+    private static RunState ReadState(string run) => new RunStateStore().TryRead(Path.Combine(run, "state.json")).ShouldNotBeNull();
 
     private static ReportModel ReadExecutorReport(string run) =>
         JsonSerializer.Deserialize<ReportModel>(File.ReadAllText(Path.Combine(run, "report.json")), ReportWriter.Json)
             .ShouldNotBeNull();
 
+    // ---- every named check, in order ------------------------------------------------------
+
     [Test]
-    public async Task executor_rechecks_owner_after_start_admission()
+    public async Task the_executor_consults_the_guard_at_every_named_check_and_logs_through_executor_log()
     {
-        var handler = new OwnerHandler { TaskStatus = "Succeeded" };
+        var guard = new ScriptedOwnerGuard();
+        guard.OnCheck = (check, _) =>
+        {
+            if (check == OwnerCheck.Launch)
+                guard.Log("owner read failed: http 500");
+            return null;
+        };
+        var driver = new FakeDriver();
+        var run = NewBoundRun(keepOutputs: false, assignmentNotApplicable: true);
+
+        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Scripted(guard, driver))).ShouldBe(ExitCodes.Green);
+
+        driver.Count(_ => true).ShouldBe(1);
+        guard.Checks.ShouldBe([OwnerCheck.Entry, OwnerCheck.Admission, OwnerCheck.Launch, OwnerCheck.Finishing,
+            OwnerCheck.Cleanup, OwnerCheck.AfterCleanup, OwnerCheck.Publication]);
+        guard.Watches.ShouldBe(1, "admitted rows run under the owner watch");
+        guard.Disposed.ShouldBeTrue();
+        var options = guard.Options.ShouldNotBeNull();
+        options.ExpectedTaskId.ShouldBe(TaskId.ToString());
+        options.ExpectedSessionId.ShouldBe(SessionId.ToString());
+        options.ExpectedAttempt.ShouldBe(1);
+        options.AssignmentNotApplicable.ShouldBeTrue();
+        File.ReadAllText(Path.Combine(run, "executor.log")).ShouldContain("owner read failed: http 500");
+    }
+
+    [Test]
+    [Arguments("Entry", "owner-unverified", ExitCodes.OwnerUnverified)]
+    [Arguments("Admission", "owner-replaced", ExitCodes.OwnerReplaced)]
+    public async Task an_owner_lost_at_entry_or_admission_runs_no_row(string lostAt, string reason, int exit)
+    {
+        var at = Enum.Parse<OwnerCheck>(lostAt);
+        var guard = new ScriptedOwnerGuard { OnCheck = (check, _) => check == at ? reason : null };
         var driver = new FakeDriver();
         var run = NewBoundRun();
-        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Runtime(handler, driver))).ShouldBe(ExitCodes.OwnerEnded);
+
+        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Scripted(guard, driver))).ShouldBe(exit);
+
         driver.Count(_ => true).ShouldBe(0);
-        var state = new RunStateStore().TryRead(Path.Combine(run, "state.json"))!;
+        guard.Checks.First().ShouldBe(OwnerCheck.Entry);
+        guard.Checks.ShouldNotContain(OwnerCheck.Launch);
+        guard.Watches.ShouldBe(0);
+        File.Exists(Path.Combine(run, "host.txt")).ShouldBe(at != OwnerCheck.Entry, "the entry check precedes the host snapshot");
+        var state = ReadState(run);
         state.Phase.ShouldBe("done");
-        state.Reason.ShouldBe("owner-ended");
-        File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("reason=owner-ended");
+        state.Reason.ShouldBe(reason);
+        state.ExitCode.ShouldBe(exit);
+        var row = state.Rows.ShouldHaveSingleItem();
+        row.State.ShouldBe(reason);
+        row.ExitCode.ShouldBe(exit);
+        var receipt = ReadExecutorReport(run);
+        receipt.ExitCode.ShouldBe(exit);
+        receipt.Reason.ShouldBe(reason);
+        var report = File.ReadAllText(Path.Combine(run, "report.md"));
+        report.ShouldContain("exit=" + exit);
+        report.ShouldContain("reason=" + reason);
     }
+
+    // ---- launches ---------------------------------------------------------------------------
 
     [Test]
     public async Task each_build_rechecks_owner_immediately_before_launch()
@@ -411,35 +154,49 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var manifest = new CheckpointManifest();
         manifest.Builds.Add(new BuildSpec { Id = "bin-a", Project = "tests/Antiphon.Tests", OutputPath = "bin-a/" });
         manifest.Checkpoints.Add(CheckpointFixtures.Row("CP-1", "bin-a"));
-        var handler = new OwnerHandler();
-        var slots = new BoundarySlots { OnAcquire = _ => handler.TaskStatus = "Succeeded" };
+        var order = new ConcurrentQueue<string>();
+        var guard = new ScriptedOwnerGuard
+        {
+            OnCheck = (check, _) =>
+            {
+                order.Enqueue(check.ToString());
+                return check == OwnerCheck.Launch ? "owner-ended" : null;
+            },
+        };
+        var slots = new BoundarySlots { OnAcquire = _ => order.Enqueue("acquire") };
         var driver = new FakeDriver();
         var run = NewBoundRun(manifest);
-        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Runtime(handler, driver, slots))).ShouldBe(ExitCodes.OwnerEnded);
+
+        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Scripted(guard, driver, slots))).ShouldBe(ExitCodes.OwnerEnded);
+
         slots.Acquires.ShouldBeGreaterThan(0);
         driver.Count(_ => true).ShouldBe(0);
         slots.Releases.ShouldBe(slots.Acquires);
+        var sequence = order.ToList();
+        sequence.IndexOf("acquire").ShouldBeLessThan(sequence.IndexOf(nameof(OwnerCheck.Launch)));
+        ReadState(run).Reason.ShouldBe("owner-ended");
     }
 
     [Test]
     public async Task each_row_and_rerun_rechecks_owner_before_launch()
     {
-        var handler = new OwnerHandler();
-        var slots = new BoundarySlots { OnAcquire = _ => handler.TaskStatus = "Succeeded" };
+        var guard = new ScriptedOwnerGuard { OnCheck = (check, _) => check == OwnerCheck.Launch ? "owner-ended" : null };
         var driver = new FakeDriver();
         var run = NewBoundRun();
-        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Runtime(handler, driver, slots))).ShouldBe(ExitCodes.OwnerEnded);
+        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Scripted(guard, driver))).ShouldBe(ExitCodes.OwnerEnded);
         driver.Count(_ => true).ShouldBe(0);
-        new RunStateStore().TryRead(Path.Combine(run, "state.json"))!.Reason.ShouldBe("owner-ended");
+        ReadState(run).Reason.ShouldBe("owner-ended");
 
         const string flaky = "Antiphon.Tests.FlakyTests.flaky";
-        var retryHandler = new OwnerHandler();
         var retryDriver = new FakeDriver();
+        var retryGuard = new ScriptedOwnerGuard
+        {
+            OnCheck = (check, _) => check == OwnerCheck.Launch && retryDriver.Count(CheckpointFixtures.IsRun) > 0 ? "owner-ended" : null,
+        };
         retryDriver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(0, "", "")));
         retryDriver.When(CheckpointFixtures.IsRun, (request, _) =>
         {
             CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), (flaky, "Failed"));
-            retryHandler.TaskStatus = "Succeeded";
             return Task.FromResult(new DriverResult(1, "", ""));
         });
         var retryManifest = new CheckpointManifest();
@@ -449,15 +206,14 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             Id = "CP-1", After = ["S1"], Build = "bin-a", Filter = "/*/*/FlakyTests/*",
             Expect = ["FlakyTests"], MinExecuted = 1, EstimatedMinutes = 1,
         });
-        var repo = TempDir();
         var retryRun = CreateFixtureRun(retryManifest, new RunRequest
         {
             Slots = "off", KeepOutputs = true, KnownFlaky = [flaky],
             OwnerTaskId = TaskId.ToString(), OwnerSessionId = SessionId.ToString(),
-        }, repo);
-        (await CheckpointApp.ExecuteAsync(retryRun, CancellationToken.None, Runtime(retryHandler, retryDriver))).ShouldBe(ExitCodes.OwnerEnded);
-        retryDriver.Count(CheckpointFixtures.IsRun).ShouldBe(1);
-        new RunStateStore().TryRead(Path.Combine(retryRun, "state.json"))!.Reason.ShouldBe("owner-ended");
+        }, TempDir());
+        (await CheckpointApp.ExecuteAsync(retryRun, CancellationToken.None, Scripted(retryGuard, retryDriver))).ShouldBe(ExitCodes.OwnerEnded);
+        retryDriver.Count(CheckpointFixtures.IsRun).ShouldBe(1, "the rerun's launch check stopped it");
+        ReadState(retryRun).Reason.ShouldBe("owner-ended");
     }
 
     [Test]
@@ -467,8 +223,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         foreach (var late in new[] { false, true })
         {
             var releases = 0;
-            var handler = new OwnerHandler();
-            var poll = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var guard = new ScriptedOwnerGuard();
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var slots = new BoundarySlots
@@ -493,26 +248,430 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             var run = NewBoundRun();
             var driver = new FakeDriver();
             var owner = new CheckpointExecutionOwner(timing,
-                token => CheckpointApp.ExecuteAsync(run, token, Runtime(handler, driver, slots, (_, ct) => poll.Task.WaitAsync(ct))),
-                RegisterCheckpointWork, () => poll.TrySetResult());
+                token => CheckpointApp.ExecuteAsync(run, token, Scripted(guard, driver, slots)),
+                RegisterCheckpointWork, () => guard.End("owner-ended"));
             var execute = owner.Execution;
             await owner.VerifyAsync(async () =>
             {
                 await timing.PhaseAsync("slot-entered", entered.Task, execute);
-                handler.TaskStatus = "Succeeded";
-                poll.TrySetResult();
+                guard.End("owner-ended");
                 await timing.PhaseAsync("slot-canceled", canceled.Task, execute);
                 await timing.PhaseAsync("execution-finished", execute);
                 (await execute).ShouldBe(ExitCodes.OwnerEnded);
                 driver.Count(_ => true).ShouldBe(0, "late-grant-no-launch");
                 releases.ShouldBe(late ? 1 : 0, "late-grant-release-once");
-                var state = new RunStateStore().TryRead(Path.Combine(run, "state.json"))!;
+                var state = ReadState(run);
                 state.Phase.ShouldBe("done");
                 state.Reason.ShouldBe("owner-ended");
                 state.ExitCode.ShouldBe(ExitCodes.OwnerEnded);
                 File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("exit=7");
             });
         }
+    }
+
+    // ---- settlement and uncertainty during rows --------------------------------------------
+
+    [Test]
+    public async Task settlement_cancels_two_drivers_and_skips_later_rows()
+    {
+        using var abort = new CancellationTokenSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entries = 0;
+        var cancellations = 0;
+        var driver = new FakeDriver();
+        driver.When(_ => true, async (_, token) =>
+        {
+            if (Interlocked.Increment(ref entries) == 2)
+                entered.TrySetResult();
+            var cancellation = Task.Delay(Timeout.InfiniteTimeSpan, token);
+            if (await Task.WhenAny(cancellation, release.Task) == cancellation)
+            {
+                await Should.ThrowAsync<OperationCanceledException>(() => cancellation);
+                if (Interlocked.Increment(ref cancellations) == 2)
+                    canceled.TrySetResult();
+                await release.Task;
+                throw new OperationCanceledException(token);
+            }
+            return new DriverResult(0, "", "");
+        });
+        var run = NewBoundRun(CommandManifest(3), attempt: null, parallel: 2);
+        var guard = new ScriptedOwnerGuard();
+        var slots = new BoundarySlots();
+        var execute = CheckpointApp.ExecuteAsync(run, abort.Token, Scripted(guard, driver, slots));
+        try
+        {
+            await entered.Task.WaitAsync(HangGuard);
+            guard.WatchStarted.Task.IsCompleted.ShouldBeTrue("running rows are watched");
+            guard.End("owner-ended");
+            // Signals, not wall budgets: HangGuard only bounds a hang.
+            await canceled.Task.WaitAsync(HangGuard);
+            execute.IsCompleted.ShouldBeFalse();
+            release.TrySetResult();
+            (await execute.WaitAsync(HangGuard)).ShouldBe(ExitCodes.OwnerEnded);
+            driver.Count(_ => true).ShouldBe(2);
+            slots.Acquires.ShouldBe(2);
+            slots.Releases.ShouldBe(2);
+            var state = ReadState(run);
+            state.Rows.Single(row => row.Id == "CP-3").State.ShouldBe("owner-ended");
+            state.Reason.ShouldBe("owner-ended");
+            File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("exit=7");
+            // The terminal receipt carries the owner exit to a later wait.
+            var dead = new ProcessIdentityProbe().Current() with { Pid = int.MaxValue, StartUtcTicks = 1 };
+            ExecutorOwnershipStore.Write(run, dead);
+            CheckpointFixtures.MarkRun(run, alive: false);
+            (await new WaitCommand(liveness: new DeadLiveness()).WaitAsync(run, TimeSpan.FromSeconds(1),
+                TimeSpan.FromMinutes(1), TextWriter.Null, CancellationToken.None)).ShouldBe(ExitCodes.OwnerEnded);
+        }
+        finally
+        {
+            release.TrySetResult();
+            try { await execute.WaitAsync(HangGuard); }
+            catch (TimeoutException)
+            {
+                abort.Cancel();
+                await execute.WaitAsync(HangGuard);
+            }
+        }
+    }
+
+    [Test]
+    public async Task terminal_publication_waits_for_driver_exit_and_lease_disposal(CancellationToken cancellationToken)
+    {
+        using var timing = new CheckpointTimingHarness(nameof(terminal_publication_waits_for_driver_exit_and_lease_disposal), "CP-1", cancellationToken);
+        var guard = new ScriptedOwnerGuard();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var driverExit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var driver = new FakeDriver();
+        driver.When(_ => true, async (_, token) =>
+        {
+            entered.TrySetResult();
+            try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+            catch (OperationCanceledException) { observed.TrySetResult(); }
+            await driverExit.Task;
+            throw new OperationCanceledException(token);
+        });
+        var slots = new BoundarySlots { Release = _ => { releaseEntered.TrySetResult(); return release.Task; } };
+        var run = NewBoundRun();
+        var owner = new CheckpointExecutionOwner(timing,
+            token => CheckpointApp.ExecuteAsync(run, token, Scripted(guard, driver, slots)),
+            RegisterCheckpointWork, () => { guard.End("owner-ended"); driverExit.TrySetResult(); release.TrySetResult(); });
+        var execute = owner.Execution;
+        await owner.VerifyAsync(async () =>
+        {
+            await timing.PhaseAsync("driver-entered", entered.Task, execute);
+            guard.End("owner-ended");
+            await timing.PhaseAsync("driver-canceled", observed.Task, execute);
+            execute.IsCompleted.ShouldBeFalse();
+            ReadState(run).Phase.ShouldNotBe("done", "driver-exit-barrier");
+            driverExit.TrySetResult();
+            await timing.PhaseAsync("release-entered", releaseEntered.Task, execute);
+            execute.IsCompleted.ShouldBeFalse();
+            ReadState(run).Phase.ShouldNotBe("done", "lease-release-barrier");
+            release.TrySetResult();
+            await timing.PhaseAsync("execution-finished", execute);
+            (await execute).ShouldBe(ExitCodes.OwnerEnded);
+            slots.Releases.ShouldBe(1);
+            var state = ReadState(run);
+            state.Phase.ShouldBe("done");
+            state.ExitCode.ShouldBe(ExitCodes.OwnerEnded);
+            state.Reason.ShouldBe("owner-ended");
+            File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("exit=7");
+        });
+    }
+
+    [Test]
+    public async Task uncertainty_lets_the_running_row_finish_and_marks_pending_owner_unverified(CancellationToken cancellationToken)
+    {
+        using var timing = new CheckpointTimingHarness(nameof(uncertainty_lets_the_running_row_finish_and_marks_pending_owner_unverified), "CP-1/CP-2", cancellationToken);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var driver = new FakeDriver();
+        driver.When(_ => true, async (_, token) =>
+        {
+            Interlocked.Increment(ref calls);
+            using var registration = token.Register(() => cancelled.TrySetResult());
+            entered.TrySetResult();
+            var completed = await Task.WhenAny(release.Task, Task.Delay(Timeout.InfiniteTimeSpan, token));
+            if (completed != release.Task)
+                throw new OperationCanceledException(token);
+            return new DriverResult(0, "finished", "");
+        });
+        var run = NewBoundRun(CommandManifest(2), attempt: null, parallel: 1);
+        var guard = new ScriptedOwnerGuard();
+        var slots = new BoundarySlots();
+        var owner = new CheckpointExecutionOwner(timing, token => CheckpointApp.ExecuteAsync(run, token, Scripted(guard, driver, slots)),
+            RegisterCheckpointWork, () => release.TrySetResult());
+        var execute = owner.Execution;
+        await owner.VerifyAsync(async () =>
+        {
+            await timing.PhaseAsync("driver-entered", entered.Task, execute);
+            guard.WatchStarted.Task.IsCompleted.ShouldBeTrue("running rows are watched");
+            // The guard's budget ran out: Ended without Settled. Cancellation would be synchronous here.
+            guard.End("owner-unverified");
+            cancelled.Task.IsCompleted.ShouldBeFalse("uncertainty-keeps-running");
+            slots.Acquires.ShouldBe(1);
+            slots.Releases.ShouldBe(0);
+            driver.KillCount.ShouldBe(0);
+            release.TrySetResult();
+            await timing.PhaseAsync("execution-finished", execute);
+            (await execute).ShouldBe(ExitCodes.OwnerUnverified);
+            calls.ShouldBe(1);
+            slots.Releases.ShouldBe(1);
+            driver.KillCount.ShouldBe(0);
+            var state = ReadState(run);
+            state.ExitCode.ShouldBe(ExitCodes.OwnerUnverified);
+            state.Reason.ShouldBe("owner-unverified");
+            var running = state.Rows.Single(row => row.Id == "CP-1");
+            running.State.ShouldBe("green");
+            running.ExitCode.ShouldBe(0);
+            var pending = state.Rows.Single(row => row.Id == "CP-2");
+            pending.State.ShouldBe("owner-unverified", "pending-owner-unverified");
+            pending.ExitCode.ShouldBe(ExitCodes.OwnerUnverified, "pending-owner-unverified");
+            var report = File.ReadAllText(Path.Combine(run, "report.md"));
+            report.ShouldContain("exit=10");
+            report.ShouldContain("reason=owner-unverified");
+        });
+    }
+
+    [Test]
+    public async Task late_settlement_after_owner_unverified_cancels_the_running_row(CancellationToken cancellationToken)
+    {
+        using var timing = new CheckpointTimingHarness(nameof(late_settlement_after_owner_unverified_cancels_the_running_row), "CP-1/CP-2", cancellationToken);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var driver = new FakeDriver();
+        driver.When(_ => true, async (_, token) =>
+        {
+            Interlocked.Increment(ref calls);
+            using var registration = token.Register(() => cancelled.TrySetResult());
+            entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return new DriverResult(0, "finished", "");
+        });
+        var run = NewBoundRun(CommandManifest(2), attempt: null, parallel: 1);
+        var guard = new ScriptedOwnerGuard();
+        var slots = new BoundarySlots();
+        var owner = new CheckpointExecutionOwner(timing, token => CheckpointApp.ExecuteAsync(run, token, Scripted(guard, driver, slots)),
+            RegisterCheckpointWork, () => guard.End("owner-ended"));
+        var execute = owner.Execution;
+        await owner.VerifyAsync(async () =>
+        {
+            await timing.PhaseAsync("driver-entered", entered.Task, execute);
+            guard.End("owner-unverified");
+            cancelled.Task.IsCompleted.ShouldBeFalse("uncertainty-keeps-running");
+            slots.Acquires.ShouldBe(1);
+            slots.Releases.ShouldBe(0);
+            guard.End("owner-ended");
+            await timing.PhaseAsync("driver-canceled", cancelled.Task, execute);
+            await timing.PhaseAsync("execution-finished", execute);
+            (await execute).ShouldBe(ExitCodes.OwnerEnded);
+            calls.ShouldBe(1);
+            slots.Releases.ShouldBe(1);
+            var state = ReadState(run);
+            state.ExitCode.ShouldBe(ExitCodes.OwnerEnded);
+            state.Reason.ShouldBe("owner-ended");
+            state.Rows.Single(row => row.Id == "CP-1").State.ShouldBe("owner-ended");
+            driver.Count(_ => true).ShouldBe(1);
+            File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("reason=owner-ended");
+        });
+    }
+
+    // ---- after the rows ---------------------------------------------------------------------
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task report_merge_preserves_revocation_after_the_last_green_row(bool includeGreenRun)
+    {
+        var repo = TempDir();
+        var manifest = CommandManifest();
+        var request = new RunRequest
+        {
+            Slots = "off", KeepOutputs = true, OwnerTaskId = TaskId.ToString(),
+            OwnerSessionId = SessionId.ToString(), OwnerAttempt = 1,
+        };
+        var run = CreateFixtureRun(manifest, request, repo);
+        var statePath = Path.Combine(run, "state.json");
+        var stateStore = new RunStateStore();
+        RunState? finishing = null;
+        var guard = new ScriptedOwnerGuard
+        {
+            // The revocation arrives at the finishing check, after the last row went green.
+            OnCheck = (check, _) =>
+            {
+                if (check != OwnerCheck.Finishing)
+                    return null;
+                finishing = stateStore.TryRead(statePath);
+                return "owner-replaced";
+            },
+        };
+        var driver = new FakeDriver();
+
+        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Scripted(guard, driver)))
+            .ShouldBe(ExitCodes.OwnerReplaced);
+        driver.Count(_ => true).ShouldBe(1);
+        finishing.ShouldNotBeNull().Phase.ShouldBe("finishing");
+        finishing.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(ExitCodes.Green);
+        var revokedReceipt = ReadExecutorReport(run);
+        revokedReceipt.ExitCode.ShouldBe(ExitCodes.OwnerReplaced);
+        revokedReceipt.Reason.ShouldBe("owner-replaced");
+        revokedReceipt.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(ExitCodes.Green);
+
+        if (includeGreenRun)
+        {
+            var greenRun = CreateFixtureRun(manifest, request, repo);
+            (await CheckpointApp.ExecuteAsync(greenRun, CancellationToken.None, Scripted(new ScriptedOwnerGuard())))
+                .ShouldBe(ExitCodes.Green);
+        }
+
+        using var output = new StringWriter();
+        var reportExit = await Antiphon.Checkpoints.Program.RunAsync(
+            ["report", "--merge", "--json", "--repo-root", repo, "--results-root", Path.GetDirectoryName(run)!],
+            new CheckpointApp.Runtime { Output = output });
+        reportExit.ShouldBe(ExitCodes.Green, output.ToString());
+        var merged = JsonSerializer.Deserialize<ReportModel>(output.ToString(), ReportWriter.Json).ShouldNotBeNull();
+        merged.Attempts.Count.ShouldBe(includeGreenRun ? 2 : 1);
+        merged.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(ExitCodes.Green);
+        merged.ExitCode.ShouldBe(ExitCodes.OwnerReplaced);
+        merged.Reason.ShouldBe("owner-replaced");
+        merged.Verdict.ShouldBe("RED");
+    }
+
+    // ---- unbound runs and the starter --------------------------------------------------------
+
+    [Test]
+    public async Task unbound_runs_remain_allowed_and_an_unbound_crash_still_crashes()
+    {
+        var unbound = CreateFixtureRun(CommandManifest(), new RunRequest { Slots = "off", KeepOutputs = true }, TempDir());
+        var handler = new OwnerHandler();
+        var runtime = new CheckpointApp.Runtime
+        {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
+            SourceCapture = _ => CheckpointFixtures.CleanSource(),
+            EnvironmentLookup = _ => null, OwnerHandler = handler, Driver = new FakeDriver(), Slots = new FixedSlotClient("off"),
+        };
+        (await CheckpointApp.ExecuteAsync(unbound, CancellationToken.None, runtime)).ShouldBe(0);
+        handler.Calls.ShouldBe(0);
+        handler.AssignmentCalls.ShouldBe(0);
+
+        var crashing = new FakeDriver();
+        crashing.When(_ => true, (_, _) => throw new IOException("synthetic unbound crash"));
+        var crashRun = CreateFixtureRun(CommandManifest(), new RunRequest { Slots = "off", KeepOutputs = true }, TempDir());
+        (await CheckpointApp.ExecuteAsync(crashRun, CancellationToken.None, new CheckpointApp.Runtime
+        {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
+            SourceCapture = _ => CheckpointFixtures.CleanSource(),
+            EnvironmentLookup = _ => null, Driver = crashing, Slots = new FixedSlotClient("off"),
+        })).ShouldBe(ExitCodes.ExecutorCrashed);
+    }
+
+    [Test]
+    [Arguments("owner-ended", ExitCodes.OwnerEnded)]
+    [Arguments("owner-unverified", ExitCodes.OwnerUnverified)]
+    public async Task a_refused_start_reports_the_owner_reason_and_creates_no_run(string reason, int exit)
+    {
+        var failure = reason == "owner-unverified" ? "current assignment could not be verified (credential has no current assignment)" : null;
+        var guard = new ScriptedOwnerGuard { StarterRefusal = reason, AssignmentFailure = failure };
+        var root = TempDir();
+        var launches = 0;
+        using var output = new StringWriter();
+        var started = await CheckpointApp.StartAsync(CommandManifest(), new RunRequest { Slots = "off" }, root, output, new CheckpointApp.Runtime
+        {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
+            SourceCapture = _ => CheckpointFixtures.CleanSource(),
+            EnvironmentLookup = _ => null, OwnerGuard = guard.Create,
+            Launch = _ => { launches++; return 123; },
+        });
+
+        started.ExitCode.ShouldBe(exit);
+        started.RunDirectory.ShouldBeEmpty();
+        launches.ShouldBe(0);
+        Directory.Exists(Path.Combine(root, ".antiphon", "checkpoints")).ShouldBeFalse();
+        output.ToString().ShouldContain("CHECKPOINT owner " + reason + (failure is null ? "" : ": " + failure));
+        guard.Options.ShouldBe(new TaskOwnerGuardOptions(), "the starter knows only its launch environment");
+        guard.Disposed.ShouldBeTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task an_admitted_start_pins_the_guard_identity_in_the_request(bool assignmentNotApplicable)
+    {
+        var guard = new ScriptedOwnerGuard
+        {
+            TaskId = assignmentNotApplicable ? null : TaskId.ToString("D"),
+            Attempt = assignmentNotApplicable ? null : 2,
+            AssignmentNotApplicable = assignmentNotApplicable,
+        };
+        var launches = 0;
+        var started = await CheckpointApp.StartAsync(CommandManifest(), new RunRequest { Slots = "off" }, TempDir(), TextWriter.Null,
+            new CheckpointApp.Runtime
+            {
+                HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
+                SourceCapture = _ => CheckpointFixtures.CleanSource(),
+                EnvironmentLookup = _ => null, OwnerGuard = guard.Create,
+                ToolDirectory = TinyToolDirectory(),
+                Launch = _ => { launches++; return Environment.ProcessId; },
+            });
+
+        started.ExitCode.ShouldBe(ExitCodes.Green);
+        launches.ShouldBe(1);
+        var pinned = JsonSerializer.Deserialize<RunRequest>(
+            File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointApp.Json)!;
+        pinned.OwnerTaskId.ShouldBe(guard.TaskId);
+        pinned.OwnerAttempt.ShouldBe(guard.Attempt);
+        pinned.OwnerSessionId.ShouldBe(SessionId.ToString("D"));
+        pinned.OwnerAssignmentNotApplicable.ShouldBe(assignmentNotApplicable);
+    }
+
+    [Test]
+    public async Task owner_token_is_used_only_in_the_http_header()
+    {
+        var handler = new OwnerHandler();
+        var root = TempDir();
+        LaunchRequest? launch = null;
+        var image = new LaunchedImageIo();
+        var runtime = new CheckpointApp.Runtime
+        {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
+            CleanupContext = image.Context,
+            SourceCapture = _ => CheckpointFixtures.CleanSource(),
+            EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler,
+            ToolDirectory = TinyToolDirectory(),
+            Launch = request => { launch = request; return Environment.ProcessId; },
+        };
+        var started = await CheckpointApp.StartAsync(CommandManifest(), new RunRequest(), root, TextWriter.Null, runtime);
+        started.ExitCode.ShouldBe(0);
+        handler.SeenToken.ShouldBe(Token);
+        launch.ShouldNotBeNull();
+        foreach (var name in new[] { "request.json", "manifest.resolved.yaml", "state.json" })
+            File.ReadAllText(Path.Combine(started.RunDirectory, name)).ShouldNotContain(Token);
+        string.Join(' ', launch.Arguments).ShouldNotContain(Token);
+        var request = System.Text.Json.JsonSerializer.Deserialize<RunRequest>(File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointApp.Json)!;
+        request.OwnerTaskId.ShouldBe(TaskId.ToString());
+        request.OwnerAttempt.ShouldBe(1);
+        handler.AssignmentCalls.ShouldBe(1, "the starter pins from one authoritative assignment response");
+        image.RunDirectory = started.RunDirectory;
+        (await CheckpointApp.ExecuteAsync(started.RunDirectory, CancellationToken.None, new CheckpointApp.Runtime
+        {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
+            CleanupContext = image.Context,
+            SourceCapture = _ => CheckpointFixtures.CleanSource(),
+            EnvironmentLookup = OwnerEnvironment(OtherTaskId.ToString("D")), OwnerHandler = handler, Delay = HoldDelay,
+            Driver = new FakeDriver(), Slots = new FixedSlotClient("off"),
+        })).ShouldBe(0);
+        handler.AssignmentCalls.ShouldBeGreaterThan(1, "the executor checks that the pinned attempt stays current");
+        handler.Calls.ShouldBe(0, "the executor does not ask the legacy task-detail route to authorize work");
+        foreach (var name in new[] { "request.json", "manifest.resolved.yaml", "executor.log", "report.md", "report.json", "state.json" })
+            File.ReadAllText(Path.Combine(started.RunDirectory, name)).ShouldNotContain(Token);
     }
 
     [Test]
@@ -561,41 +720,6 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     }
 
     [Test]
-    public async Task owner_read_allows_slow_recovery_and_uses_twelve_second_deadline()
-    {
-        var handler = new OwnerHandler();
-        for (var i = 0; i < 4; i++) handler.Next.Enqueue("HTTP500");
-        handler.Next.Enqueue("Working");
-        using var owner = new TaskOwnerGuard(OwnerEnvironment(), handler, (_, _) => Task.CompletedTask,
-            expectedTaskId: TaskId.ToString("D"),
-            deadline: (span, token) =>
-            {
-                span.ShouldBe(TimeSpan.FromSeconds(12));
-                return CancellationTokenSource.CreateLinkedTokenSource(token);
-            });
-        (await owner.EnsureLiveAsync(CancellationToken.None)).ShouldBeTrue();
-        handler.Calls.ShouldBe(5);
-        owner.Reason.ShouldBeNull();
-    }
-
-    [Test]
-    public async Task executor_log_records_each_failed_owner_read_without_stopping_work()
-    {
-        var handler = new OwnerHandler();
-        handler.Next.Enqueue("Working");
-        handler.Next.Enqueue("HTTP500");
-        handler.Next.Enqueue("Working");
-        var driver = new FakeDriver();
-        var run = NewBoundRun();
-        var delays = 0;
-        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None,
-            Runtime(handler, driver, delay: (_, token) =>
-                Interlocked.Increment(ref delays) == 1 ? Task.CompletedTask : HoldDelay(TimeSpan.Zero, token)))).ShouldBe(0);
-        driver.Count(_ => true).ShouldBe(1);
-        File.ReadAllText(Path.Combine(run, "executor.log")).ShouldContain("owner read failed: http 500");
-    }
-
-    [Test]
     public async Task canceled_process_does_not_wait_forever_for_inherited_output_pipes()
     {
         // The 10 s drain bound runs on a controlled clock: once the post-kill wait is entered,
@@ -617,418 +741,6 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         factory.Handle.Kills.ShouldBe(1);
         factory.Handle.PostKillWaits.ShouldBe(1);
         File.ReadAllText(log).ShouldContain("process kill drain timed out after 10s");
-    }
-
-    [Test]
-    public async Task terminal_publication_waits_for_driver_exit_and_lease_disposal(CancellationToken cancellationToken)
-    {
-        using var timing = new CheckpointTimingHarness(nameof(terminal_publication_waits_for_driver_exit_and_lease_disposal), "CP-1", cancellationToken);
-        var handler = new OwnerHandler();
-        var poll = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var driverExit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var driver = new FakeDriver();
-        driver.When(_ => true, async (_, token) =>
-        {
-            entered.TrySetResult();
-            try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
-            catch (OperationCanceledException) { observed.TrySetResult(); }
-            await driverExit.Task;
-            throw new OperationCanceledException(token);
-        });
-        var slots = new BoundarySlots { Release = _ => { releaseEntered.TrySetResult(); return release.Task; } };
-        var run = NewBoundRun();
-        var owner = new CheckpointExecutionOwner(timing,
-            token => CheckpointApp.ExecuteAsync(run, token, Runtime(handler, driver, slots, (_, ct) => poll.Task.WaitAsync(ct))),
-            RegisterCheckpointWork, () => { poll.TrySetResult(); driverExit.TrySetResult(); release.TrySetResult(); });
-        var execute = owner.Execution;
-        await owner.VerifyAsync(async () =>
-        {
-            await timing.PhaseAsync("driver-entered", entered.Task, execute);
-            handler.TaskStatus = "Succeeded";
-            poll.TrySetResult();
-            await timing.PhaseAsync("driver-canceled", observed.Task, execute);
-            execute.IsCompleted.ShouldBeFalse();
-            new RunStateStore().TryRead(Path.Combine(run, "state.json"))!.Phase.ShouldNotBe("done", "driver-exit-barrier");
-            driverExit.TrySetResult();
-            await timing.PhaseAsync("release-entered", releaseEntered.Task, execute);
-            execute.IsCompleted.ShouldBeFalse();
-            new RunStateStore().TryRead(Path.Combine(run, "state.json"))!.Phase.ShouldNotBe("done", "lease-release-barrier");
-            release.TrySetResult();
-            await timing.PhaseAsync("execution-finished", execute);
-            (await execute).ShouldBe(ExitCodes.OwnerEnded);
-            slots.Releases.ShouldBe(1);
-            var state = new RunStateStore().TryRead(Path.Combine(run, "state.json"))!;
-            state.Phase.ShouldBe("done");
-            state.ExitCode.ShouldBe(ExitCodes.OwnerEnded);
-            state.Reason.ShouldBe("owner-ended");
-            File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("exit=7");
-        });
-    }
-
-    [Test]
-    public async Task stopped_bound_session_ends_an_unsettled_task()
-    {
-        foreach (var status in new[] { "Stopped", "Failed", "Stopping" })
-        {
-            var handler = new OwnerHandler { SessionStatus = status };
-            using var owner = new TaskOwnerGuard(OwnerEnvironment(), handler, (_, _) => Task.CompletedTask,
-                expectedTaskId: TaskId.ToString("D"));
-            (await owner.EnsureLiveAsync(CancellationToken.None)).ShouldBeFalse();
-            owner.Reason.ShouldBe("owner-ended");
-            handler.Calls.ShouldBe(1);
-        }
-        foreach (var status in new[] { "Dispatched", "Working", "Blocked" })
-        {
-            var handler = new OwnerHandler { TaskStatus = status };
-            using var owner = new TaskOwnerGuard(OwnerEnvironment(), handler, expectedTaskId: TaskId.ToString("D"));
-            (await owner.EnsureLiveAsync(CancellationToken.None)).ShouldBeTrue();
-        }
-    }
-
-    [Test]
-    public async Task mismatched_task_or_session_is_unverified()
-    {
-        foreach (var (wrongTask, wrongSession) in new[] { (true, false), (false, true) })
-        {
-            var handler = new OwnerHandler { WrongTask = wrongTask, WrongSession = wrongSession };
-            var clock = new FastUncertaintyClock();
-            using var owner = new TaskOwnerGuard(OwnerEnvironment(), handler, clock.Delay,
-                expectedTaskId: TaskId.ToString("D"),
-                now: clock.Now, uncertaintyBudget: TimeSpan.FromSeconds(6));
-            (await owner.EnsureLiveAsync(CancellationToken.None)).ShouldBeFalse();
-            owner.Reason.ShouldBe("owner-unverified");
-            handler.Calls.ShouldBe(3);
-        }
-    }
-
-    [Test]
-    public async Task unbound_runs_and_normal_starter_exit_remain_allowed()
-    {
-        var unbound = NewBoundRun();
-        var requestPath = Path.Combine(unbound, "request.json");
-        var request = System.Text.Json.JsonSerializer.Deserialize<RunRequest>(File.ReadAllText(requestPath), CheckpointApp.Json)!;
-        request.OwnerTaskId = null;
-        request.OwnerSessionId = null;
-        File.WriteAllText(requestPath, System.Text.Json.JsonSerializer.Serialize(request, CheckpointApp.Json));
-        var handler = new OwnerHandler();
-        var runtime = new CheckpointApp.Runtime
-        {
-            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
-            SourceCapture = _ => CheckpointFixtures.CleanSource(),
-            EnvironmentLookup = _ => null, OwnerHandler = handler, Driver = new FakeDriver(), Slots = new FixedSlotClient("off"),
-        };
-        (await CheckpointApp.ExecuteAsync(unbound, CancellationToken.None, runtime)).ShouldBe(0);
-        handler.Calls.ShouldBe(0);
-
-        var bound = NewBoundRun();
-        (await CheckpointApp.ExecuteAsync(bound, CancellationToken.None, Runtime(handler))).ShouldBe(0);
-        handler.Calls.ShouldBeGreaterThan(0);
-
-        var starterRoot = TempDir();
-        var starterHandler = new OwnerHandler();
-        var starterImage = new LaunchedImageIo();
-        var starterRuntime = new CheckpointApp.Runtime
-        {
-            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
-            CleanupContext = starterImage.Context,
-            SourceCapture = _ => CheckpointFixtures.CleanSource(),
-            EnvironmentLookup = OwnerEnvironment(), OwnerHandler = starterHandler,
-            Delay = HoldDelay, Driver = new FakeDriver(), Slots = new FixedSlotClient("off"),
-            ToolDirectory = TinyToolDirectory(),
-            Launch = _ => Environment.ProcessId,
-        };
-        var started = await CheckpointApp.StartAsync(CommandManifest(), new RunRequest { Slots = "off", KeepOutputs = true },
-            starterRoot, TextWriter.Null, starterRuntime);
-        started.ExitCode.ShouldBe(0);
-        starterImage.RunDirectory = started.RunDirectory;
-        (await CheckpointApp.ExecuteAsync(started.RunDirectory, CancellationToken.None, starterRuntime)).ShouldBe(0);
-
-        var crashing = new FakeDriver();
-        crashing.When(_ => true, (_, _) => throw new IOException("synthetic unbound crash"));
-        var crashRun = NewBoundRun();
-        var crashRequestPath = Path.Combine(crashRun, "request.json");
-        var crashRequest = System.Text.Json.JsonSerializer.Deserialize<RunRequest>(File.ReadAllText(crashRequestPath), CheckpointApp.Json)!;
-        crashRequest.OwnerTaskId = null;
-        crashRequest.OwnerSessionId = null;
-        File.WriteAllText(crashRequestPath, System.Text.Json.JsonSerializer.Serialize(crashRequest, CheckpointApp.Json));
-        (await CheckpointApp.ExecuteAsync(crashRun, CancellationToken.None, new CheckpointApp.Runtime
-        {
-            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
-            SourceCapture = _ => CheckpointFixtures.CleanSource(),
-            EnvironmentLookup = _ => null, Driver = crashing, Slots = new FixedSlotClient("off"),
-        })).ShouldBe(ExitCodes.ExecutorCrashed);
-    }
-
-    [Test]
-    public async Task transient_owner_errors_recover_and_persistent_errors_stop()
-    {
-        var handler = new OwnerHandler();
-        handler.Next.Enqueue("HTTP500");
-        handler.Next.Enqueue("Working");
-        var clock = new FastUncertaintyClock();
-        using var owner = new TaskOwnerGuard(OwnerEnvironment(), handler, clock.Delay,
-            expectedTaskId: TaskId.ToString("D"),
-            now: clock.Now, uncertaintyBudget: TimeSpan.FromSeconds(6));
-        (await owner.EnsureLiveAsync(CancellationToken.None)).ShouldBeTrue();
-        handler.Next.Enqueue("HTTP500");
-        handler.Next.Enqueue("HTTP500");
-        handler.Next.Enqueue("HTTP500");
-        (await owner.EnsureLiveAsync(CancellationToken.None)).ShouldBeFalse();
-        owner.Reason.ShouldBe("owner-unverified");
-        handler.Calls.ShouldBe(5);
-
-        using var incomplete = new TaskOwnerGuard(name => name == "ANTIPHON_TASK_ID" ? TaskId.ToString() : null,
-            new OwnerHandler(), (_, _) => Task.CompletedTask);
-        (await incomplete.EnsureLiveAsync(CancellationToken.None)).ShouldBeFalse();
-        incomplete.Reason.ShouldBe("owner-unverified");
-
-        var held = new OwnerHandler();
-        for (var i = 0; i < 3; i++) held.Next.Enqueue("HOLD");
-        var deadlines = Enumerable.Range(0, 3)
-            .Select(_ => new TaskCompletionSource<CancellationTokenSource>(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
-        var index = 0;
-        var timedClock = new FastUncertaintyClock();
-        using var timed = new TaskOwnerGuard(OwnerEnvironment(), held, timedClock.Delay,
-            expectedTaskId: TaskId.ToString("D"),
-            deadline: (span, token) =>
-            {
-                span.ShouldBe(TimeSpan.FromSeconds(12));
-                var source = CancellationTokenSource.CreateLinkedTokenSource(token);
-                deadlines[index++].TrySetResult(source);
-                return source;
-            }, now: timedClock.Now, uncertaintyBudget: TimeSpan.FromSeconds(6));
-        var observation = timed.EnsureLiveAsync(CancellationToken.None);
-        foreach (var gate in deadlines)
-            (await gate.Task.WaitAsync(HangGuard)).Cancel();
-        (await observation).ShouldBeFalse();
-        held.HeldCanceled.Count.ShouldBe(3);
-        held.HeldCanceled.All(receipt => receipt.Task.IsCompleted).ShouldBeTrue();
-
-        var brokenBody = new OwnerHandler();
-        for (var i = 0; i < 3; i++) brokenBody.Next.Enqueue("IO");
-        var brokenClock = new FastUncertaintyClock();
-        using var unreadable = new TaskOwnerGuard(OwnerEnvironment(), brokenBody, brokenClock.Delay,
-            expectedTaskId: TaskId.ToString("D"),
-            now: brokenClock.Now, uncertaintyBudget: TimeSpan.FromSeconds(6));
-        (await unreadable.EnsureLiveAsync(CancellationToken.None)).ShouldBeFalse();
-        unreadable.Reason.ShouldBe("owner-unverified");
-        brokenBody.Calls.ShouldBe(3);
-    }
-
-    [Test]
-    public async Task uncertainty_lets_the_running_row_finish_and_marks_pending_owner_unverified(CancellationToken cancellationToken)
-    {
-        using var timing = new CheckpointTimingHarness(nameof(uncertainty_lets_the_running_row_finish_and_marks_pending_owner_unverified), "CP-1/CP-2", cancellationToken);
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var calls = 0;
-        var driver = new FakeDriver();
-        driver.When(_ => true, async (_, token) =>
-        {
-            Interlocked.Increment(ref calls);
-            using var registration = token.Register(() => cancelled.TrySetResult());
-            entered.TrySetResult();
-            var completed = await Task.WhenAny(release.Task, Task.Delay(Timeout.InfiniteTimeSpan, token));
-            if (completed != release.Task)
-                throw new OperationCanceledException(token);
-            return new DriverResult(0, "finished", "");
-        });
-        var manifest = new CheckpointManifest();
-        manifest.Checkpoints.Add(new CheckpointSpec { Id = "CP-1", After = ["S1"], Command = "true", EstimatedMinutes = 1 });
-        manifest.Checkpoints.Add(new CheckpointSpec { Id = "CP-2", After = ["S1"], Command = "true", EstimatedMinutes = 1 });
-        var repo = TempDir();
-        var run = CreateFixtureRun(manifest, new RunRequest
-        {
-            Slots = "off", KeepOutputs = true, Parallel = 1,
-            OwnerTaskId = TaskId.ToString(), OwnerSessionId = SessionId.ToString(),
-        }, repo);
-        var handler = new OwnerHandler();
-        var slots = new BoundarySlots();
-        var clock = new CheckpointStepClock();
-        var sink = new OwnerLineSink();
-        var owner = new CheckpointExecutionOwner(timing, token => CheckpointApp.ExecuteAsync(run, token, new CheckpointApp.Runtime
-        {
-            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
-            SourceCapture = _ => CheckpointFixtures.CleanSource(),
-            EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler, Delay = clock.Delay, OwnerClock = clock.Now,
-            Driver = driver, Slots = slots, LogSinkFactory = _ => sink,
-        }), RegisterCheckpointWork, () => release.TrySetResult());
-        var execute = owner.Execution;
-        await owner.VerifyAsync(async () =>
-        {
-            await timing.PhaseAsync("driver-entered", entered.Task, execute);
-            handler.TaskStatus = "HTTP500";
-            await ReachUnverifiedAsync(timing, clock, sink, execute, TimeSpan.FromMinutes(3));
-            await NextOwnerDelayAsync(timing, clock, execute); // End has returned; future delay is closed.
-            cancelled.Task.IsCompleted.ShouldBeFalse("uncertainty-keeps-running");
-            slots.Acquires.ShouldBe(1);
-            slots.Releases.ShouldBe(0);
-            driver.KillCount.ShouldBe(0);
-            release.TrySetResult();
-            await timing.PhaseAsync("execution-finished", execute);
-            (await execute).ShouldBe(ExitCodes.OwnerUnverified);
-            calls.ShouldBe(1);
-            slots.Releases.ShouldBe(1);
-            driver.KillCount.ShouldBe(0);
-            var state = new RunStateStore().TryRead(Path.Combine(run, "state.json"))!;
-            state.ExitCode.ShouldBe(ExitCodes.OwnerUnverified);
-            state.Reason.ShouldBe("owner-unverified");
-            var running = state.Rows.Single(row => row.Id == "CP-1");
-            running.State.ShouldBe("green");
-            running.ExitCode.ShouldBe(0);
-            var pending = state.Rows.Single(row => row.Id == "CP-2");
-            pending.State.ShouldBe("owner-unverified", "pending-owner-unverified");
-            pending.ExitCode.ShouldBe(ExitCodes.OwnerUnverified, "pending-owner-unverified");
-            var report = File.ReadAllText(Path.Combine(run, "report.md"));
-            report.ShouldContain("exit=10");
-            report.ShouldContain("reason=owner-unverified");
-        });
-    }
-
-    [Test]
-    public async Task late_settlement_after_owner_unverified_cancels_the_running_row(CancellationToken cancellationToken)
-    {
-        using var timing = new CheckpointTimingHarness(nameof(late_settlement_after_owner_unverified_cancels_the_running_row), "CP-1/CP-2", cancellationToken);
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var calls = 0;
-        var driver = new FakeDriver();
-        driver.When(_ => true, async (_, token) =>
-        {
-            Interlocked.Increment(ref calls);
-            using var registration = token.Register(() => cancelled.TrySetResult());
-            entered.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, token);
-            return new DriverResult(0, "finished", "");
-        });
-        var manifest = new CheckpointManifest();
-        manifest.Checkpoints.Add(new CheckpointSpec { Id = "CP-1", After = ["S1"], Command = "true", EstimatedMinutes = 1 });
-        manifest.Checkpoints.Add(new CheckpointSpec { Id = "CP-2", After = ["S1"], Command = "true", EstimatedMinutes = 1 });
-        var repo = TempDir();
-        var run = CreateFixtureRun(manifest, new RunRequest
-        {
-            Slots = "off", KeepOutputs = true, Parallel = 1,
-            OwnerTaskId = TaskId.ToString(), OwnerSessionId = SessionId.ToString(),
-        }, repo);
-        var handler = new OwnerHandler();
-        var slots = new BoundarySlots();
-        var clock = new CheckpointStepClock();
-        var sink = new OwnerLineSink();
-        var owner = new CheckpointExecutionOwner(timing, token => CheckpointApp.ExecuteAsync(run, token, new CheckpointApp.Runtime
-        {
-            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
-            SourceCapture = _ => CheckpointFixtures.CleanSource(),
-            EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler, Delay = clock.Delay, OwnerClock = clock.Now,
-            OwnerUncertaintyBudget = TimeSpan.FromSeconds(6),
-            Driver = driver, Slots = slots, LogSinkFactory = _ => sink,
-        }), RegisterCheckpointWork, () => { });
-        var execute = owner.Execution;
-        await owner.VerifyAsync(async () =>
-        {
-            await timing.PhaseAsync("driver-entered", entered.Task, execute);
-            handler.TaskStatus = "HTTP500";
-            await ReachUnverifiedAsync(timing, clock, sink, execute, TimeSpan.FromSeconds(6));
-            var next = await NextOwnerDelayAsync(timing, clock, execute);
-            cancelled.Task.IsCompleted.ShouldBeFalse("uncertainty-keeps-running");
-            slots.Acquires.ShouldBe(1);
-            slots.Releases.ShouldBe(0);
-            handler.TaskStatus = "Canceled";
-            next.Advance();
-            await timing.PhaseAsync("driver-canceled", cancelled.Task, execute);
-            await timing.PhaseAsync("execution-finished", execute);
-            (await execute).ShouldBe(ExitCodes.OwnerEnded);
-            calls.ShouldBe(1);
-            slots.Releases.ShouldBe(1);
-            var state = new RunStateStore().TryRead(Path.Combine(run, "state.json"))!;
-            state.ExitCode.ShouldBe(ExitCodes.OwnerEnded);
-            state.Reason.ShouldBe("owner-ended");
-            state.Rows.Single(row => row.Id == "CP-1").State.ShouldBe("owner-ended");
-            driver.Count(_ => true).ShouldBe(1);
-            File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("reason=owner-ended");
-        });
-    }
-
-    [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task session_credential_preserves_the_launch_time_checkpoint_behavior(bool hasLaunchId)
-    {
-        var environment = OwnerEnvironment();
-        var handler = new OwnerHandler { Assignment = _ => OwnerHandler.AssignmentResponse("not-applicable") };
-        var image = new LaunchedImageIo();
-        var driver = new FakeDriver();
-        var runtime = new CheckpointApp.Runtime
-        {
-            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
-            CleanupContext = image.Context,
-            SourceCapture = _ => CheckpointFixtures.CleanSource(),
-            EnvironmentLookup = name => !hasLaunchId && name == "ANTIPHON_TASK_ID" ? null : environment(name),
-            OwnerHandler = handler,
-            ToolDirectory = TinyToolDirectory(),
-            Driver = driver,
-            Delay = HoldDelay,
-            Launch = _ => Environment.ProcessId,
-        };
-        var started = await CheckpointApp.StartAsync(CommandManifest(), new RunRequest { Slots = "off" },
-            TempDir(), TextWriter.Null, runtime);
-        started.ExitCode.ShouldBe(ExitCodes.Green);
-        var pinned = System.Text.Json.JsonSerializer.Deserialize<RunRequest>(
-            File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointApp.Json)!;
-        pinned.OwnerTaskId.ShouldBe(hasLaunchId ? TaskId.ToString("D") : null);
-        pinned.OwnerAttempt.ShouldBeNull();
-        pinned.OwnerAssignmentNotApplicable.ShouldBeTrue();
-        image.RunDirectory = started.RunDirectory;
-        (await CheckpointApp.ExecuteAsync(started.RunDirectory, CancellationToken.None, runtime)).ShouldBe(ExitCodes.Green);
-        driver.Count(_ => true).ShouldBe(1);
-        handler.AssignmentCalls.ShouldBe(1);
-        (handler.Calls > 0).ShouldBe(hasLaunchId);
-    }
-
-    [Test]
-    public async Task owner_token_is_used_only_in_the_http_header()
-    {
-        var handler = new OwnerHandler();
-        var root = TempDir();
-        LaunchRequest? launch = null;
-        var image = new LaunchedImageIo();
-        var runtime = new CheckpointApp.Runtime
-        {
-            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
-            CleanupContext = image.Context,
-            SourceCapture = _ => CheckpointFixtures.CleanSource(),
-            EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler,
-            ToolDirectory = TinyToolDirectory(),
-            Launch = request => { launch = request; return Environment.ProcessId; },
-        };
-        var started = await CheckpointApp.StartAsync(CommandManifest(), new RunRequest(), root, TextWriter.Null, runtime);
-        started.ExitCode.ShouldBe(0);
-        handler.SeenToken.ShouldBe(Token);
-        launch.ShouldNotBeNull();
-        foreach (var name in new[] { "request.json", "manifest.resolved.yaml", "state.json" })
-            File.ReadAllText(Path.Combine(started.RunDirectory, name)).ShouldNotContain(Token);
-        string.Join(' ', launch.Arguments).ShouldNotContain(Token);
-        var request = System.Text.Json.JsonSerializer.Deserialize<RunRequest>(File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointApp.Json)!;
-        request.OwnerTaskId.ShouldBe(TaskId.ToString());
-        request.OwnerAttempt.ShouldBe(1);
-        handler.AssignmentCalls.ShouldBe(1, "the starter pins from one authoritative assignment response");
-        image.RunDirectory = started.RunDirectory;
-        (await CheckpointApp.ExecuteAsync(started.RunDirectory, CancellationToken.None, new CheckpointApp.Runtime
-        {
-            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
-            CleanupContext = image.Context,
-            SourceCapture = _ => CheckpointFixtures.CleanSource(),
-            EnvironmentLookup = OwnerEnvironment(OtherTaskId.ToString("D")), OwnerHandler = handler, Delay = HoldDelay,
-            Driver = new FakeDriver(), Slots = new FixedSlotClient("off"),
-        })).ShouldBe(0);
-        handler.AssignmentCalls.ShouldBeGreaterThan(1, "the executor checks that the pinned attempt stays current");
-        handler.Calls.ShouldBe(0, "the executor does not ask the legacy task-detail route to authorize work");
-        foreach (var name in new[] { "request.json", "manifest.resolved.yaml", "executor.log", "report.md", "report.json", "state.json" })
-            File.ReadAllText(Path.Combine(started.RunDirectory, name)).ShouldNotContain(Token);
     }
 
     [Test]
@@ -1263,58 +975,15 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         }
     }
 
-    private static async Task<CheckpointStepClock.DelayRequest> NextOwnerDelayAsync(
-        CheckpointTimingHarness timing, CheckpointStepClock clock, Task execute)
-    {
-        var next = clock.NextAsync(timing.Token);
-        await timing.PhaseAsync("owner-delay", next, execute);
-        return await next;
-    }
-
-    private static async Task ReachUnverifiedAsync(CheckpointTimingHarness timing, CheckpointStepClock clock,
-        OwnerLineSink sink, Task execute, TimeSpan uncertaintyBudget)
-    {
-        // First watch step causes the first failed read, then exactly budget/3 failed-read steps.
-        for (var i = 0; i <= uncertaintyBudget.TotalSeconds / 3; i++)
-        {
-            var next = await NextOwnerDelayAsync(timing, clock, execute);
-            next.Span.ShouldBe(TimeSpan.FromSeconds(3));
-            next.Advance();
-            await timing.PhaseAsync("owner-delay", next.Completed.Task, execute);
-        }
-        await timing.PhaseAsync("owner-unverified", sink.Unverified.Task, execute);
-        sink.Lines.ShouldContain(line => line.Contains("owner-unverified", StringComparison.Ordinal));
-    }
-
+    // The owner endpoint for the real HTTP guard: the current-assignment route answers with an
+    // owned assignment; the legacy task-detail route only counts calls.
     private sealed class OwnerHandler : HttpMessageHandler
     {
-        private string _taskStatus = "Working";
-        private string _sessionStatus = "Running";
         private int _calls;
-        public string TaskStatus { get => Volatile.Read(ref _taskStatus); set => Volatile.Write(ref _taskStatus, value); }
-        public string SessionStatus { get => Volatile.Read(ref _sessionStatus); set => Volatile.Write(ref _sessionStatus, value); }
-        public bool WrongTask { get; set; }
-        public bool WrongSession { get; set; }
-        public string? OtherTaskStatus { get; init; }
-        public Func<int, HttpResponseMessage>? Assignment { get; init; }
-        public System.Collections.Concurrent.ConcurrentQueue<string> Next { get; } = new();
-        public List<TaskCompletionSource> HeldCanceled { get; } = [];
+        private int _assignmentCalls;
         public int Calls => Volatile.Read(ref _calls);
-        public int AssignmentCalls { get; private set; }
-        public int OtherTaskCalls { get; private set; }
+        public int AssignmentCalls => Volatile.Read(ref _assignmentCalls);
         public string? SeenToken { get; private set; }
-
-        public static HttpResponseMessage AssignmentResponse(string state = "Working", int attempt = 1, Guid? ownerId = null)
-        {
-            var assigned = state is not ("ended" or "unassigned" or "not-applicable");
-            var body = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                taskId = assigned ? ownerId ?? TaskId : (Guid?)null,
-                attempt = assigned ? attempt : (int?)null,
-                state,
-            });
-            return new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
-        }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -1323,50 +992,15 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             SeenToken.ShouldBe(Token);
             if (request.RequestUri!.AbsoluteUri == "http://owner.invalid/api/agent-tasks/current-assignment")
             {
-                AssignmentCalls++;
-                var state = TaskStatus is "Succeeded" or "Failed" or "Canceled" ? "ended" : TaskStatus;
-                return Task.FromResult(Assignment?.Invoke(AssignmentCalls) ?? AssignmentResponse(state));
+                Interlocked.Increment(ref _assignmentCalls);
+                var body = JsonSerializer.Serialize(new { taskId = TaskId, attempt = 1, state = "Working" });
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(body, Encoding.UTF8, "application/json"),
+                });
             }
-
-            var id = Guid.Parse(request.RequestUri.Segments[^1]);
-            request.RequestUri.AbsoluteUri.ShouldBe("http://owner.invalid/api/agent-tasks/" + id);
-            if (id == TaskId)
-                Interlocked.Increment(ref _calls);
-            else
-            {
-                id.ShouldBe(OtherTaskId);
-                OtherTaskStatus.ShouldNotBeNull();
-                OtherTaskCalls++;
-            }
-            var status = Next.TryDequeue(out var queued) ? queued : TaskStatus;
-            if (id == OtherTaskId)
-                status = OtherTaskStatus!;
-            if (status == "HTTP500")
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
-            if (status == "IO")
-                throw new IOException("synthetic owner response read failed");
-            if (status == "HOLD")
-            {
-                var receipt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                HeldCanceled.Add(receipt);
-                return WaitForCancellation(cancellationToken, receipt);
-            }
-            var body = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                summary = new { id = WrongTask ? Guid.Empty : id, agentSessionId = SessionId, status },
-                session = new { sessionId = WrongSession ? Guid.Empty : SessionId, status = SessionStatus },
-            });
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(body, Encoding.UTF8, "application/json"),
-            });
-        }
-
-        private static async Task<HttpResponseMessage> WaitForCancellation(CancellationToken token, TaskCompletionSource receipt)
-        {
-            try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
-            catch (OperationCanceledException) { receipt.TrySetResult(); throw; }
-            throw new InvalidOperationException("held request unexpectedly completed");
+            Interlocked.Increment(ref _calls);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         }
     }
 
@@ -1462,30 +1096,15 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         public bool IsAlive(int pid) => false;
     }
 
-    private sealed class FastUncertaintyClock
+    // Launch returns this process, so the in-process executor stands in for the launched
+    // tool copy; like the real executor it must present the run's tool directory as its
+    // image, or the evidence pack check refuses that copy as a foreign file.
+    private sealed class LaunchedImageIo : ForwardingNativeIo, ICheckpointCleanupIo
     {
-        private DateTimeOffset _now = DateTimeOffset.UtcNow;
-        public DateTimeOffset Now() => _now;
-        public Task Delay(TimeSpan span, CancellationToken token)
-        {
-            token.ThrowIfCancellationRequested();
-            _now += span;
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class OwnerLineSink : IExecutorLogSink
-    {
-        public System.Collections.Concurrent.ConcurrentQueue<string> Lines { get; } = new();
-        public TaskCompletionSource Unverified { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public Task AppendAsync(string line, CancellationToken cancellationToken)
-        {
-            Lines.Enqueue(line);
-            if (line.Contains("owner-unverified", StringComparison.Ordinal))
-                Unverified.TrySetResult();
-            return Task.CompletedTask;
-        }
-        public Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public LaunchedImageIo() => Context = new CheckpointCleanupContext(this, new CheckpointNativeGitRunner());
+        public CheckpointCleanupContext Context { get; }
+        public string? RunDirectory { get; set; }
+        string ICheckpointCleanupIo.ImageDirectory =>
+            RunDirectory is null ? ImageDirectory : Path.Combine(RunDirectory, "tool") + Path.DirectorySeparatorChar;
     }
 }

@@ -52,6 +52,8 @@ Unbound candidate: docs/superpowers/mutations/2026-11-05-card-1720-controls.md. 
 
 Unit 62 retired `CheckpointTypeCacheTests` and `EmbeddedCheckpointReaderTests` with the PowerShell reader and its type cache (`4e764eee4b9c4ce6b8f344e3eeafedfbd970089a`). CP-1 omits their 24 retired cases and binds the pool-saturation witness to its single surviving compiled reader case.
 
+Group-110 round 8b moved the owner decision rules out of `CheckpointTaskOwnershipTests` into `TaskOwnerGuardTests` (the guard with a scripted owner reader) and `HttpTaskOwnerReaderTests` (the HTTP shape). CP-1 omits the eight retired `CheckpointTaskOwnershipTests` cases (`executor_log_records_each_failed_owner_read_without_stopping_work`, `executor_rechecks_owner_after_start_admission`, `mismatched_task_or_session_is_unverified`, `owner_read_allows_slow_recovery_and_uses_twelve_second_deadline`, `stopped_bound_session_ends_an_unsettled_task`, `terminal_owner_refuses_start_without_creating_a_run`, `transient_owner_errors_recover_and_persistent_errors_stop`, `unbound_runs_and_normal_starter_exit_remain_allowed`); the commit that retires them maps each to its replacement.
+
 CARD-1729 split the compiled owners of the historical CP-1. CP-1 covers 918 recorded Checkpoints cases and CP-3 retains 16 recorded Antiphon.Tests invariant cases. CP-2 and CP-3 share the Antiphon.Tests build. Historical run results above predate this split.
 
 ### Checkpoints
