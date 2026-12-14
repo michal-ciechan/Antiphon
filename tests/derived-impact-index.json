@@ -9526,7 +9526,7 @@
         "ReviewRoutedGroupingTests",
         "ReviewSummaryDetailsTests",
         "ConfigCheckTests",
-        "ReviewGuardTests"
+        "ReviewFindingSyncUnitTests"
       ],
       "owedClasses": [
         "ConfigCheckTests",
@@ -12056,14 +12056,14 @@
       "reason": "cap",
       "owed": 145,
       "first": [
+        "ReviewWorkflowApiTests",
         "Phase9ReviewEvalScoreStoreTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewEvalBudgetTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewLayerReMergeTests",
         "Phase9ReviewWorkflowExecutorStoreTests",
-        "ReviewLayerReviewerCountTests",
-        "ReviewPromptNodeTests"
+        "ReviewLayerReviewerCountTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -12144,7 +12144,6 @@
         "ReviewFinalPromptServiceUnitTests",
         "ReviewFindingPlacementSchemaTests",
         "ReviewFindingPlacementViewTests",
-        "ReviewFindingSyncUnitTests",
         "ReviewGateAskIdentityDeliveryTests",
         "ReviewGateReasonEventTests",
         "ReviewLayerBundleTests",
@@ -12206,6 +12205,7 @@
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerStoreTests",
         "ReviewVerifyUnitsTests",
+        "ReviewWorkflowApiTests",
         "ReviewWorkflowExecutorUnitTests",
         "ReviewWorkflowOverlayReMergeTests",
         "ScreensApiTests",
@@ -21328,8 +21328,8 @@
         "ScreensApiTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersResolveTests",
-        "ReviewPolicyBundleEditTests",
-        "ReviewRegexCheckTests"
+        "ReviewFindingSyncUnitTests",
+        "ReviewPolicyBundleEditTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -22218,12 +22218,12 @@
       "first": [
         "DelegationWorktreeTests",
         "PtyHostAdoptionTests",
+        "ReviewFindingSyncUnitTests",
         "ReviewLayerBundleTests",
         "ReviewLayerSelectionTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
-        "StandingResumeReceiptReadinessTests",
-        "TaskPlatformDispatchTests"
+        "StandingResumeReceiptReadinessTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
@@ -42839,6 +42839,7 @@
         "ReviewEndToEndApiTests",
         "ReviewEvalServiceUnitTests",
         "ReviewExtensionTests",
+        "ReviewFindingSyncUnitTests",
         "ReviewFixVerifierTests",
         "ReviewLearnBackfillServiceUnitTests",
         "ReviewOutboxNodeEffectsTests",
@@ -42852,8 +42853,7 @@
         "ReviewThreadVerdictTests",
         "ReviewTraceExportTests",
         "ReviewTraceOtlpExporterTests",
-        "ReviewWalkUnitTests",
-        "ReviewWorkflowApiTests"
+        "ReviewWalkUnitTests"
       ]
     },
     {
