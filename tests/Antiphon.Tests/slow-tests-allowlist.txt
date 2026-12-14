@@ -457,3 +457,5 @@ Antiphon.Tests.Application.SessionTranscriptSummaryAppendCostTests
 Antiphon.Tests.Scripts.VolumeRetirementPublicationTests
 # CARD-2082 binding-clock source check retains the parent fixture's Slow category and timeout.
 Antiphon.Tests.Invariants.VolumeRetirementPublicationInvariantTests
+# CARD-2488: first BridgeQueue harness starts/migrates PostgreSQL; seven real-timer delivery passes, class 37.8s on server2 at 425e72bd9.
+Antiphon.Tests.Application.SessionMessageQueueUnreadableDialogTests
