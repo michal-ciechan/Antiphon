@@ -22,14 +22,14 @@ namespace Antiphon.Tests.Scripts;
 public sealed class RcProjectSelectionTests
 {
 
-    [Test, Timeout(8_000)]
+    [Test, BothEndpointsTimeout]
     [Arguments(ProofScenario.Composition)]
     [Arguments(ProofScenario.RosterAndIdentity)]
     [Arguments(ProofScenario.IndependentEndpoints)]
     public void BothEndpointProofsPreserveIndependentlyOwedChunks(ProofScenario scenario, CancellationToken cancellationToken) =>
         CheckEndpointProofs(cancellationToken, scenario);
 
-    [Test, Timeout(6_000)]
+    [Test, CapsTimeout]
     public void EndpointProofsPreserveOwnedAndUnownedCaps(CancellationToken cancellationToken) =>
         CheckEndpointProofs(cancellationToken, ProofScenario.Caps);
 
@@ -41,6 +41,16 @@ public sealed class RcProjectSelectionTests
     // Round twice that p95 up to 22 s and retain the server2-calibrated 7 s on Linux.
     internal sealed class ReadersTimeoutAttribute()
         : TimeoutAttribute(OperatingSystem.IsWindows() ? 22_000 : 7_000);
+
+    // Debug 3edc7fb0, five native Windows runs of this class, each in a fresh process: the
+    // IndependentEndpoints case peaked at 8.66 s and Caps at 6.24 s, both red on the first run after
+    // the build ("Release graph ... canceled after graph production"). Twice the observed peak,
+    // rounded up, on Windows; the server2-calibrated 8 s and 6 s stay on Linux.
+    internal sealed class BothEndpointsTimeoutAttribute()
+        : TimeoutAttribute(OperatingSystem.IsWindows() ? 18_000 : 8_000);
+
+    internal sealed class CapsTimeoutAttribute()
+        : TimeoutAttribute(OperatingSystem.IsWindows() ? 13_000 : 6_000);
 
     public enum ProofScenario { Composition, RosterAndIdentity, IndependentEndpoints, Caps, Readers }
 
