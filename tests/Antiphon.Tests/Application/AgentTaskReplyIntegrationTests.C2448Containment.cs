@@ -69,11 +69,12 @@ public partial class AgentTaskReplyIntegrationTests
         });
         await AssertUnconfirmedAsync(fetch, "fetch-fail");
 
-        var shortId = await SettleContainmentAsync("short-id", async (repo, reviewed) =>
+        // CK_AgentTaskLandRequests_OidShape admits only a full lowercase id or null, so the non-full R is null.
+        var noFullId = await SettleContainmentAsync("non-full-id", async (repo, reviewed) =>
         {
             await FastForwardTargetAsync(repo, reviewed);
-        }, expected: reviewed => reviewed[..12]);
-        await AssertUnconfirmedAsync(shortId, "short-id");
+        }, expected: _ => null);
+        await AssertUnconfirmedAsync(noFullId, "non-full-id");
     }
 
     [Test]
@@ -107,7 +108,7 @@ public partial class AgentTaskReplyIntegrationTests
     /// child settled Succeeded through OnTurnEndAsync. <paramref name="arrange"/> moves refs before settlement.
     /// </summary>
     private static async Task<ContainmentArrangement> SettleContainmentAsync(string name,
-        Func<ScratchGitRepo, string, Task> arrange, bool holdLease = false, Func<string, string>? expected = null)
+        Func<ScratchGitRepo, string, Task> arrange, bool holdLease = false, Func<string, string?>? expected = null)
     {
         using var repo = new ScratchGitRepo("antiphon-c2448-" + name);
         using var remote = new DelegationWorktreeTests.TemporaryDirectory("antiphon-c2448-" + name + "-remote");
