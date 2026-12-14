@@ -97,16 +97,18 @@ public class RunnerCapabilityProbeFailureCacheTests
         var client = Client(handler, clock);
         await client.StartAsync(sessionId, GenerationSpec(), CancellationToken.None);
 
-        // An old runner replaced the modern one: 404 is its answer, so the snapshot is replaced.
+        // An old runner replaced the modern one: 404 is its answer, so the snapshot is replaced. The
+        // read that finds the snapshot stale starts the refresh (its own result depends on how fast
+        // the refresh finishes, so it is not asserted).
         old = true;
         clock.Advance(TimeSpan.FromMinutes(6));
-        await client.StartAsync(sessionId, GenerationSpec(), CancellationToken.None);
+        await client.ReadLaunchCapabilitiesAsync(CancellationToken.None);
         await client.CapabilityProbeSettledAsync();
 
         var refused = await Should.ThrowAsync<RunnerCapabilityMismatchException>(() =>
             client.StartAsync(sessionId, GenerationSpec(), CancellationToken.None));
         refused.Message.ShouldContain("does not advertise");
-        handler.Count("/sessions").ShouldBe(2);
+        handler.Count("/sessions").ShouldBe(1);
     }
 
     private static HttpResponseMessage Fail(string failure) => failure switch
