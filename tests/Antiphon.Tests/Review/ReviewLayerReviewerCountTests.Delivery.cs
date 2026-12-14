@@ -333,7 +333,12 @@ public partial class ReviewLayerReviewerCountTests
                 settings.AllowedRoots = [_repo.Path];
                 // The native fake's composer only shows the viewport. Exercise the normal
                 // spill-pointer delivery path while keeping full-brief and pack assertions.
+                // Every backend this lane can confirm needs the low ceiling: a Windows runner with
+                // the bundled ConPTY confirms ModernConPty, whose own 43,200-byte ceiling would type
+                // the whole 147-line brief into a 30-row composer, where the guarded Enter is
+                // refused (observation-unknown: no composer on screen).
                 settings.BriefInlineMaxBytes = 900;
+                settings.ModernPtyBriefInlineMaxBytes = 900;
                 settings.UnixPtyBriefInlineMaxBytes = 900;
             });
             services.PostConfigure<AgentRegistrySettings>(settings =>
