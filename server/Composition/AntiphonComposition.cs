@@ -1600,6 +1600,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewReadScope>();
         builder.Services.AddHttpClient(ReviewIdentityMapper.ResolverClient);
         builder.Services.AddSingleton<IReviewExtensionRegistry, HttpReviewExtensionRegistry>();
+        // CARD-2424: command nodes (Review:CommandNodesEnabled, CommandIsolation, CommandTimeoutSeconds); off by default.
+        builder.Services.Configure<ReviewCommandSettings>(builder.Configuration.GetSection("Review"));
         if (builder.Configuration.GetValue<bool>("Review:McpExtensionsEnabled"))
         {
             builder.Services.Configure<Antiphon.Review.Extensions.Mcp.McpReviewExtensionSettings>(

@@ -18,10 +18,11 @@ namespace Antiphon.SessionRunner;
 public sealed class HerdrClient : IHerdrLabelReader
 {
     private readonly HerdrSettings _settings;
+    private readonly Func<HerdrSettings> _live;
     private readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string? _socketOverride;
     private readonly ILogger? _logger;
-    private string? _loggedUntested;
+    private readonly IHerdrProcessTable? _processTable;
     private volatile HerdrServerInfo? _validated;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _warnedProcessPanes = new(StringComparer.Ordinal);
 
@@ -30,11 +31,24 @@ public sealed class HerdrClient : IHerdrLabelReader
     {
     }
 
-    internal HerdrClient(HerdrSettings settings, string? socketOverride = null, ILogger? logger = null)
+    /// <summary>
+    /// GitHub #263: the runner's client. The protocol policy (<see cref="HerdrSettings.MinProtocol"/>,
+    /// <see cref="HerdrSettings.AllowUnverifiedProtocol"/>) is read from the monitor on every connect, so a configuration
+    /// change applies live; the endpoint and timeouts are fixed at start.
+    /// </summary>
+    public HerdrClient(IOptionsMonitor<HerdrSettings> settings, ILogger<HerdrClient>? logger = null)
+        : this(settings.CurrentValue, logger: logger, live: () => settings.CurrentValue)
+    {
+    }
+
+    internal HerdrClient(HerdrSettings settings, string? socketOverride = null, ILogger? logger = null,
+        Func<HerdrSettings>? live = null, IHerdrProcessTable? processTable = null)
     {
         _settings = settings;
+        _live = live ?? (() => _settings);
         _socketOverride = socketOverride;
         _logger = logger;
+        _processTable = processTable ?? (OperatingSystem.IsWindows() ? new WindowsHerdrProcessTable() : null);
     }
 
     internal HerdrSettings Settings => _settings;
@@ -47,11 +61,11 @@ public sealed class HerdrClient : IHerdrLabelReader
     /// <summary>
     /// Connects and proves that the operator-run backend answers a supported protocol. A missing,
     /// stopped, unreachable, or incompatible Herdr is always an explicit exception — never a
-    /// fallback to an existing PTY backend. GitHub #250: supported is at least
-    /// <see cref="HerdrSettings.MinProtocol"/> and in <see cref="HerdrProtocols.Tested"/>. Another protocol follows
-    /// <see cref="HerdrSettings.UntestedProtocol"/>: refused (the default), tried with a warning on every connect (Warn), or
-    /// used as if tested with one information line per version (Allow); <see cref="HerdrServerInfo.Untested"/> stays true
-    /// either way. herdr 0.9's <c>ping.capabilities</c> is kept on the result.
+    /// fallback to an existing PTY backend. GitHub #250, #263: supported is at least
+    /// <see cref="HerdrSettings.MinProtocol"/>, and verified is <see cref="HerdrProtocols.IsVerified"/> (20-22). Another
+    /// protocol is tried with a warning on every connect while <see cref="HerdrSettings.AllowUnverifiedProtocol"/> is true
+    /// (the default) and refused while it is false; both settings are read live. <see cref="HerdrServerInfo.Unverified"/>
+    /// marks it. herdr 0.9's <c>ping.capabilities</c> is kept on the result.
     /// </summary>
     public async Task<HerdrServerInfo> ConnectAndValidateAsync(CancellationToken cancellationToken)
     {
@@ -65,16 +79,24 @@ public sealed class HerdrClient : IHerdrLabelReader
             var protocol = result.GetProperty("protocol").GetInt32();
             if (!string.Equals(type, "pong", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(version))
                 throw new HerdrProtocolException("Herdr returned a malformed ping response.");
-            if (protocol < _settings.MinProtocol)
-                throw HerdrProtocolMismatchException.TooOld(_settings.MinProtocol, protocol, version);
-            var untested = !HerdrProtocols.Tested.Contains(protocol);
-            if (untested)
-                LogUntested(version, protocol);
+            var policy = _live();
+            if (protocol < policy.MinProtocol)
+                throw HerdrProtocolMismatchException.TooOld(policy.MinProtocol, protocol, version);
+            var unverified = !HerdrProtocols.IsVerified(protocol);
+            if (unverified)
+            {
+                if (!policy.AllowUnverifiedProtocol)
+                    throw HerdrProtocolMismatchException.Unverified(protocol, version);
+                _logger?.LogWarning(
+                    "Herdr {Version} reports protocol {Protocol}, outside the range the herdr contract suite has passed against "
+                    + "({Verified}); trying it anyway because SessionRunner:Herdr:AllowUnverifiedProtocol is true. Behaviour the JSON "
+                    + "schema does not show may differ; run the real Herdr contract rows against it.",
+                    version, protocol, HerdrProtocols.VerifiedRange);
+            }
 
             var info = new HerdrServerInfo(version, protocol, observed.InstanceId)
             {
-                Untested = untested,
-                UntestedMode = untested ? _settings.UntestedProtocol : null,
+                Unverified = unverified,
                 Capabilities = HerdrServerCapabilities.From(result),
             };
             _validated = info;
@@ -90,50 +112,22 @@ public sealed class HerdrClient : IHerdrLabelReader
         }
     }
 
-    /// <summary>GitHub #250: refuses an untested protocol, or logs that it is used, as <see cref="HerdrSettings.UntestedProtocol"/> says.</summary>
-    private void LogUntested(string version, int protocol)
-    {
-        var tested = string.Join(", ", HerdrProtocols.Tested);
-        switch (_settings.UntestedProtocol)
-        {
-            case HerdrUntestedProtocolMode.Warn:
-                _logger?.LogWarning(
-                    "Herdr {Version} reports protocol {Protocol}, which the herdr contract suite has not passed against (tested: {Tested}); "
-                    + "trying it anyway because SessionRunner:Herdr:UntestedProtocol is Warn. Behaviour the JSON schema does not show may "
-                    + "differ (herdr 0.9 lists fewer pane processes); run the real Herdr contract rows against it.",
-                    version, protocol, tested);
-                break;
-            case HerdrUntestedProtocolMode.Allow:
-                if (Interlocked.Exchange(ref _loggedUntested, $"{version}/{protocol}") != $"{version}/{protocol}")
-                {
-                    _logger?.LogInformation(
-                        "Herdr {Version} reports protocol {Protocol}, which the herdr contract suite has not passed against (tested: {Tested}); "
-                        + "used as if tested because SessionRunner:Herdr:UntestedProtocol is Allow.",
-                        version, protocol, tested);
-                }
-
-                break;
-            default:
-                throw HerdrProtocolMismatchException.Untested(protocol, version);
-        }
-    }
-
     /// <summary>
-    /// GitHub #250: under <see cref="HerdrUntestedProtocolMode.Warn"/>, a <c>pane.process_info</c> answer from an untested
-    /// protocol that lists at most one process is the shape that hid busy panes on herdr 0.9 (a nested shell or a build is not
-    /// listed), so the first one per pane is logged as a warning.
+    /// GitHub #250, #263: from an unverified protocol, a <c>pane.process_info</c> answer the census could not check that lists
+    /// at most one process is the shape that hides busy panes (a nested shell or a build is not listed), so the first one per
+    /// pane is logged as a warning.
     /// </summary>
     private void WarnIfProcessListMayBeShort(string paneId, HerdrPaneProcessInfo info)
     {
-        if (_validated is not { Untested: true, UntestedMode: HerdrUntestedProtocolMode.Warn } server)
+        if (_validated is not { Unverified: true } server)
             return;
         var listed = info.ForegroundProcesses?.Count ?? 0;
         if (listed > 1 || !_warnedProcessPanes.TryAdd(paneId, 0))
             return;
         _logger?.LogWarning(
-            "Herdr {Version} (untested protocol {Protocol}) lists {Listed} foreground process(es) for pane {PaneId}. On herdr 0.9 a "
-            + "nested shell, an editor or a build is not listed, so the runner may judge a busy pane idle; check the pane before "
-            + "trusting a placement or launch decision on it.",
+            "Herdr {Version} (unverified protocol {Protocol}) lists {Listed} foreground process(es) for pane {PaneId}, and the "
+            + "runner's own process census could not check it. A nested shell, an editor or a build may be missing, so the runner "
+            + "may judge a busy pane idle; check the pane before trusting a placement or launch decision on it.",
             server.Version, server.Protocol, listed, paneId);
     }
 
@@ -423,12 +417,18 @@ public sealed class HerdrClient : IHerdrLabelReader
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(paneId);
-        var result = await SendRequestAsync(
+        var observed = await SendCoreAsync(
             "pane.process_info",
             new HerdrPaneProcessInfoParams(paneId),
+            identifyServer: _processTable is not null,
             cancellationToken);
-        var info = DeserializeRequired<HerdrPaneProcessInfoEnvelope>(result, "pane.process_info").ProcessInfo;
-        WarnIfProcessListMayBeShort(paneId, info);
+        var info = DeserializeRequired<HerdrPaneProcessInfoEnvelope>(observed.Result, "pane.process_info").ProcessInfo;
+        var counted = false;
+        if (_processTable is not null
+            && HerdrPaneProcessCensus.TryParseInstance(observed.InstanceId, out var herdrPid, out var herdrStarted))
+            info = HerdrPaneProcessCensus.Augment(info, herdrPid, herdrStarted, _processTable, out counted);
+        if (!counted)
+            WarnIfProcessListMayBeShort(paneId, info);
         return info;
     }
 
@@ -650,11 +650,8 @@ public sealed class HerdrClient : IHerdrLabelReader
 
 public sealed record HerdrServerInfo(string Version, int Protocol, string? InstanceId = null)
 {
-    /// <summary>GitHub #250: the protocol is at or above the floor but not in <see cref="HerdrProtocols.Tested"/>.</summary>
-    public bool Untested { get; init; }
-
-    /// <summary>GitHub #250: why an untested protocol was accepted (Warn or Allow); null for a tested one.</summary>
-    public HerdrUntestedProtocolMode? UntestedMode { get; init; }
+    /// <summary>GitHub #263: the protocol is at or above the floor but outside <see cref="HerdrProtocols.IsVerified"/> (20-22).</summary>
+    public bool Unverified { get; init; }
 
     /// <summary>GitHub #250: herdr 0.9's <c>ping.capabilities</c>; null from herdr 0.8.x, which sends none.</summary>
     public HerdrServerCapabilities? Capabilities { get; init; }
@@ -725,13 +722,12 @@ public sealed class HerdrProtocolMismatchException : HerdrProtocolException
     /// <summary>GitHub #250: herdr is older than <see cref="HerdrSettings.MinProtocol"/>.</summary>
     public static HerdrProtocolMismatchException TooOld(int minimum, int actual, string version) =>
         new($"Herdr protocol mismatch: this runner requires protocol {minimum} or newer, but Herdr {version} reports {actual}. Upgrade herdr, "
-            + $"or lower SessionRunner:Herdr:MinProtocol to {actual} to try it under SessionRunner:Herdr:UntestedProtocol.");
+            + $"or lower SessionRunner:Herdr:MinProtocol to {actual} to try it (with warnings while SessionRunner:Herdr:AllowUnverifiedProtocol is true).");
 
-    /// <summary>GitHub #250: an untested protocol while <see cref="HerdrSettings.UntestedProtocol"/> is Refuse.</summary>
-    public static HerdrProtocolMismatchException Untested(int actual, string version) =>
-        new($"Herdr protocol mismatch: Herdr {version} reports protocol {actual}, which this runner has not been tested against "
-            + $"(tested: {string.Join(", ", HerdrProtocols.Tested)}). Use a tested herdr, or set SessionRunner:Herdr:UntestedProtocol to Warn "
-            + "(try it, with warnings) or Allow (override the check).");
+    /// <summary>GitHub #263: a protocol outside the verified range while <see cref="HerdrSettings.AllowUnverifiedProtocol"/> is false.</summary>
+    public static HerdrProtocolMismatchException Unverified(int actual, string version) =>
+        new($"Herdr protocol mismatch: Herdr {version} reports protocol {actual}, outside the range this runner is verified against "
+            + $"({HerdrProtocols.VerifiedRange}). Use a verified herdr, or set SessionRunner:Herdr:AllowUnverifiedProtocol to true to try it, with warnings.");
 }
 
 public sealed class HerdrApiException : Exception

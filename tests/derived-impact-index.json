@@ -778,7 +778,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 419,
+      "classes": 420,
       "reason": "allowlist"
     },
     {
@@ -3794,20 +3794,21 @@
     },
     {
       "path": "server/Application/Review/Workflows/ReviewWorkflowYaml.cs",
-      "classes": 37,
+      "classes": 38,
       "reason": "cap",
-      "owed": 12,
+      "owed": 13,
       "first": [
+        "ReviewPolicyLayeringTests",
         "ReviewPromptInputTests",
         "ReviewRegexCheckTests",
         "ReviewReviewerActivityTests",
         "ReviewShippedDeltaDetectionTests",
         "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests",
-        "ReviewStateTemplateTests",
-        "ReviewSummaryDetailsTests"
+        "ReviewStateTemplateTests"
       ],
       "owedClasses": [
+        "ReviewPolicyLayeringTests",
         "ReviewPromptInputTests",
         "ReviewRegexCheckTests",
         "ReviewReviewerActivityTests",
@@ -9552,9 +9553,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 63,
+      "classes": 64,
       "reason": "cap",
-      "owed": 38,
+      "owed": 39,
       "first": [
         "ReviewRepoPolicyTests",
         "ReviewReviewerActivityTests",
@@ -9573,6 +9574,7 @@
         "ReviewCallCapWorkflowTests",
         "ReviewCategoriseSamplingTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewCommandAdmissionTests",
         "ReviewContextPlanTests",
         "ReviewDeckTests",
         "ReviewDisputesTests",
@@ -32687,6 +32689,14 @@
     {
       "path": "server/Application/Review/ReviewProxyAnchor.cs",
       "classes": [
+        "ReviewEndToEndApiTests",
+        "ReviewProxyAnchorTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewProxyModelPicker.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
         "ReviewProxyAnchorTests"
       ]
     },
@@ -33408,6 +33418,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Workflows/ReviewWorkflowPolicy.cs",
+      "classes": [
+        "ReviewCommandAdmissionTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Workflows/ReviewWorkflowRouting.cs",
       "classes": [
         "ReviewWorkflowRoutingTests"
@@ -33429,6 +33445,7 @@
     {
       "path": "server/Application/Review/Workflows/ReviewWorkflowValidator.cs",
       "classes": [
+        "ReviewCommandAdmissionTests",
         "ReviewCostSummaryTests",
         "ReviewEndToEndApiTests",
         "ReviewExtensionTests",
@@ -33446,6 +33463,7 @@
         "DbWorkflowOverlayLedgerUnitTests",
         "ReviewBaseMovedScopeTests",
         "ReviewBotRoundLimitGateHoldTests",
+        "ReviewCommandAdmissionTests",
         "ReviewContextPlanTests",
         "ReviewConversationRepliesTests",
         "ReviewCostFooterTests",
@@ -33461,7 +33479,6 @@
         "ReviewLayerReviewerCountTests",
         "ReviewPackDiffTests",
         "ReviewParsedDataProducerTests",
-        "ReviewPolicyLayeringTests",
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
         "ReviewWorkflowApiTests",
@@ -52395,6 +52412,7 @@
       "classes": [
         "HerdrClientTests",
         "HerdrNamedTabResolverTests",
+        "HerdrPaneProcessCensusTests",
         "HerdrWireContractTests"
       ]
     },
@@ -52555,6 +52573,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner.Herdr/HerdrPaneProcessCensus.cs",
+      "classes": [
+        "HerdrPaneProcessCensusTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrPaneSidecar.cs",
       "classes": [
         "BlockedParkWireTests",
@@ -52600,6 +52624,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrProtocols.cs",
       "classes": [
+        "HerdrClientTests",
         "HerdrWireContractTests"
       ]
     },
@@ -54887,6 +54912,13 @@
       "path": "tests/Antiphon.Herdr.Tests/HerdrPaneDisposalStopRegressionTests.cs",
       "classes": [
         "HerdrProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrPaneProcessCensusTests.cs",
+      "classes": [
+        "PtyHostReaperTests",
+        "ReviewEngineRouteDocumentationTests"
       ]
     },
     {
@@ -58995,6 +59027,38 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Checkpoints/TaskOwnerFakes.cs",
+      "classes": [
+        "CheckpointTaskOwnershipTests",
+        "HttpTaskOwnerReaderTests",
+        "TaskOwnerGuardTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Checkpoints/TaskOwnerGuardTests.cs",
+      "classes": [
+        "BuildSlotScriptTests",
+        "C1817RunnerRepositoryMaintenanceTests",
+        "C1818GcOwnerRobustnessTests",
+        "C1893CollectorDiagnosticsTests",
+        "ChannelInputWithheldIncidentTests",
+        "CheckpointExecutorLogTests",
+        "DaemonSupervisorTests",
+        "LandGeneratedArtifactTests",
+        "LandVerificationBuildSlotTests",
+        "RepositoryMaintenanceTests",
+        "ReviewCredentialHotReloadTests",
+        "ReviewIdentityMapperTests",
+        "ReviewOnlyModeTests",
+        "ReviewViewerIdentityCatalogTests",
+        "RowVerbTests",
+        "SessionGenerationExitTests",
+        "SessionRunnerEventPumpTests",
+        "SessionRunnerHeldEventDeliveryTests",
+        "SessionRunnerHeldEventExitMatrixTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Checkpoints/TempRootSweepAnchoredDeleteTests.cs",
       "classes": [
         "RcCoverageAdmissionTests"
@@ -59247,6 +59311,12 @@
       "path": "tests/Antiphon.Tests/Review/ReviewArtifactPrunerTests.cs",
       "classes": [
         "ReviewArtifactPrunerLinkTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Review/ReviewCommandAdmissionTests.cs",
+      "classes": [
+        "ReviewWorkflowOverlayReMergeTests"
       ]
     },
     {

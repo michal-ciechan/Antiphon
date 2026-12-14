@@ -145,6 +145,8 @@ Use the read-only evidence census at `9c694e7c987b5f3843e4a061b2e7c2aab1b85fbd` 
 
 All rows share one committed S0 build and run on native Linux for the complete receipt roster. CP-1 runs alone at the committed red SHA for its pre-fix witness. Source census predicts 185 results in the green group. CP-5 has a 53-result minimum from the documented historical subset and a 57-result prediction from the current sources. Inspect every executed class and case identity in its own fresh TRX. Verify any difference from the source census by comparing exact method and argument rosters. Linux-only coverage must execute and zero skips qualify this manifest.
 
+Group-110 round 8b merged `C2103_broker_telemetry_gap_is_explicit` (8 cases) and `C2103_custody_telemetry_gap_is_explicit` into `RunSchedulerTests.C2103_broker_and_custody_telemetry_gaps_are_explicit`, which runs the broker and producer arm once and checks every scenario on that observation. CP-2 now selects 2 of its 4 named results; its Min of 4 describes the historical run.
+
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S0 | `tests/Antiphon.Tests -> bin-c2103-observe/` | request-availability | `/*/Antiphon.Tests.Checkpoints/RunSchedulerTests/C2103_availability_is_bound_to_inputs_and_request_time` | V-1, R-1 | 1 exact result, 0 failed/skipped on green | 1 | 15 |

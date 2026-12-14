@@ -20,6 +20,8 @@ public static class CheckpointApp
         public Func<TimeSpan, CancellationToken, CancellationTokenSource>? OwnerDeadline { get; init; }
         public Func<DateTimeOffset>? OwnerClock { get; init; }
         public TimeSpan? OwnerUncertaintyBudget { get; init; }
+        // Replaces the HTTP owner guard (tests: a scripted guard); null builds TaskOwnerGuard from the owner settings above.
+        internal Func<TaskOwnerGuardOptions, ITaskOwnerGuard>? OwnerGuard { get; init; }
         public IDriver? Driver { get; init; }
         public IBuildSlotClient? Slots { get; init; }
         public HttpMessageHandler? SlotHandler { get; init; }
@@ -133,11 +135,15 @@ public static class CheckpointApp
         var log = Path.Combine(runDirectory, "executor.log");
         await using var logWriter = new ExecutorLogWriter(runtime.LogSinkFactory?.Invoke(log) ?? new FileExecutorLogSink(log));
         void Note(string line) => logWriter.Note(line);
-        using var owner = new TaskOwnerGuard(runtime.EnvironmentLookup, runtime.OwnerHandler, runtime.Delay,
-            request.OwnerTaskId, request.OwnerSessionId, runtime.OwnerDeadline,
-            runtime.OwnerClock, runtime.OwnerUncertaintyBudget, Note, expectedAttempt: request.OwnerAttempt,
-            assignmentNotApplicable: request.OwnerAssignmentNotApplicable);
-        var entryAdmitted = await owner.EnsureLiveAsync(cancellationToken).ConfigureAwait(false);
+        using var owner = CreateOwnerGuard(runtime, new TaskOwnerGuardOptions
+        {
+            ExpectedTaskId = request.OwnerTaskId,
+            ExpectedSessionId = request.OwnerSessionId,
+            ExpectedAttempt = request.OwnerAttempt,
+            AssignmentNotApplicable = request.OwnerAssignmentNotApplicable,
+            Log = Note,
+        });
+        var entryAdmitted = await owner.EnsureLiveAsync(OwnerCheck.Entry, cancellationToken).ConfigureAwait(false);
         if (entryAdmitted)
         {
             WriteRunText(context, runDirectory, "host.txt", runtime.HostSnapshotText
@@ -214,7 +220,7 @@ public static class CheckpointApp
         using var workCancel = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, owner.Settled);
         async Task BeforeLaunch(CancellationToken token)
         {
-            if (!await owner.EnsureLiveAsync(token).ConfigureAwait(false))
+            if (!await owner.EnsureLiveAsync(OwnerCheck.Launch, token).ConfigureAwait(false))
                 throw new OperationCanceledException(owner.Reason, token);
             token.ThrowIfCancellationRequested();
         }
@@ -223,7 +229,7 @@ public static class CheckpointApp
         {
         try
         {
-            var admitted = entryAdmitted && await owner.EnsureLiveAsync(cancellationToken).ConfigureAwait(false)
+            var admitted = entryAdmitted && await owner.EnsureLiveAsync(OwnerCheck.Admission, cancellationToken).ConfigureAwait(false)
                 && sourceGuard.Observe();
             if (admitted)
             {
@@ -385,7 +391,7 @@ public static class CheckpointApp
         }
 
         if (owner.Bound && !owner.Ended.IsCancellationRequested)
-            await owner.EnsureLiveAsync(cancellationToken).ConfigureAwait(false);
+            await owner.EnsureLiveAsync(OwnerCheck.Finishing, cancellationToken).ConfigureAwait(false);
         if (owner.Ended.IsCancellationRequested)
         {
             state.Reason = owner.Reason;
@@ -461,7 +467,7 @@ public static class CheckpointApp
             if (!request.KeepOutputs)
             {
                 if (owner.Ended.IsCancellationRequested
-                    || owner.Bound && !await owner.EnsureLiveAsync(cancellationToken).ConfigureAwait(false))
+                    || owner.Bound && !await owner.EnsureLiveAsync(OwnerCheck.Cleanup, cancellationToken).ConfigureAwait(false))
                     throw new OperationCanceledException(owner.Reason);
                 var clean = outputCleanup.CleanOwnedOutputs(repo, manifest.Builds.Select(build => build.Id).ToList(), model.ExitCode,
                     request.CleanOnRed, dryRun: false, beforeDelete: owner.Bound ? () => owner.Ended.ThrowIfCancellationRequested() : null,
@@ -519,7 +525,7 @@ public static class CheckpointApp
             }
         }
         if (owner.Bound && !owner.Ended.IsCancellationRequested)
-            await owner.EnsureLiveAsync(cancellationToken).ConfigureAwait(false);
+            await owner.EnsureLiveAsync(OwnerCheck.AfterCleanup, cancellationToken).ConfigureAwait(false);
         if (!request.KeepOutputs)
         {
             bool Kept(string path) => keptBecauseRed.Any(kept => string.Equals(
@@ -582,7 +588,7 @@ public static class CheckpointApp
         watchCancel.Cancel();
         await watcher.ConfigureAwait(false);
         if (owner.Bound && !owner.Ended.IsCancellationRequested)
-            await owner.EnsureLiveAsync(cancellationToken).ConfigureAwait(false);
+            await owner.EnsureLiveAsync(OwnerCheck.Publication, cancellationToken).ConfigureAwait(false);
         if (owner.Ended.IsCancellationRequested && model.ExitCode != ExitCodes.ForOwnerReason(owner.Reason))
         {
             state.Reason = owner.Reason;
@@ -613,6 +619,11 @@ public static class CheckpointApp
     }
 
     public readonly record struct StartResult(int ExitCode, string RunDirectory);
+
+    private static ITaskOwnerGuard CreateOwnerGuard(Runtime runtime, TaskOwnerGuardOptions options) =>
+        runtime.OwnerGuard?.Invoke(options) ?? new TaskOwnerGuard(runtime.EnvironmentLookup, runtime.OwnerHandler, runtime.Delay,
+            options.ExpectedTaskId, options.ExpectedSessionId, runtime.OwnerDeadline, runtime.OwnerClock,
+            runtime.OwnerUncertaintyBudget, options.Log, options.ExpectedAttempt, options.AssignmentNotApplicable);
 
     public static string CreateRun(CheckpointManifest manifest, RunRequest request, string repo, Runtime? runtime = null)
     {
@@ -675,9 +686,7 @@ public static class CheckpointApp
         runtime ??= new Runtime();
         var context = runtime.CleanupContext;
         var write = new CheckpointWrite(context);
-        using var owner = new TaskOwnerGuard(runtime.EnvironmentLookup, runtime.OwnerHandler, runtime.Delay,
-            deadline: runtime.OwnerDeadline, now: runtime.OwnerClock,
-            uncertaintyBudget: runtime.OwnerUncertaintyBudget);
+        using var owner = CreateOwnerGuard(runtime, new TaskOwnerGuardOptions());
         if (!await owner.AdmitStarterAsync(runtime.CancellationToken).ConfigureAwait(false))
         {
             var detail = owner.AssignmentFailure is null ? "" : ": " + owner.AssignmentFailure;

@@ -307,9 +307,10 @@ herdr 0.9 also run on `("fake-0.9")`, the fake under `FakeHerdrProfile.V095` (Gi
 target's protocol. The fake models these behaviours from its own state rather than per-row scripting: under the
 default 0.8.2 profile `pane.close` appends the closed pane's `pane_closed` to the replay buffer every new subscriber
 receives; under the 0.9 profile subscriptions start live and a close reaches an open subscription as a live event;
-and an `events.subscribe` entry naming a pane it does not hold fails with `pane_not_found`. The 0.9 profile does not
-yet model 0.9's narrower Windows `pane.process_info` ([Herdr versions](#herdr-versions-github-250)), so the
-`pane.process_info` rows have no `fake-0.9` case. The one scripted step is a foreground child in a pane (the fake has no shell), so that half of the
+and an `events.subscribe` entry naming a pane it does not hold fails with `pane_not_found`. Neither profile models
+herdr's one-process Windows `pane.process_info` or the client's census of it ([Herdr versions](#herdr-versions-github-250-263)):
+the fake's shells are not real processes. So the `pane.process_info` rows have no `fake-0.9` case, and
+`HerdrPaneProcessCensusTests` covers the census against a modelled process table and one real shell this test starts. The one scripted step is a foreground child in a pane (the fake has no shell), so that half of the
 `pane.process_info` row checks only the response shape on the fake; the real row is the meaningful one.
 
 The fake rows need no herdr and run with the rest of the manual `herdr` suite. The real rows start their own
@@ -320,8 +321,8 @@ not exist. On dispose a real target kills only the pane children it observed who
 recorded, then its own server process tree.
 
 Run the real rows rarely: on every herdr upgrade, before the new version reaches a runner, and when a fake-only
-Herdr test starts to look wrong. A green run against a new protocol is what adds it to `HerdrProtocols.Tested`
-(see [Herdr versions](#herdr-versions-github-250)). A red real row means the fake models a herdr that no longer exists: fix the fake
+Herdr test starts to look wrong. A green run against a new protocol is what raises `HerdrProtocols.NewestVerified`
+(see [Herdr versions](#herdr-versions-github-250-263)). A red real row means the fake models a herdr that no longer exists: fix the fake
 first (and then whatever our code assumed), never the row.
 
 ```
@@ -402,8 +403,8 @@ this deployment's runner appsettings turns it on. Other settings:
 | `SocketPath` | null | instance-scoped native endpoint override; takes precedence over `Session` and environment discovery |
 | `ConnectTimeoutMs` | 5 000 | bound on opening the native local connection |
 | `PaneReadTimeoutMs` | 3 000 | bound on one snapshot `pane.read` (`GET /sessions/{id}/snapshot` and the phone-home `Snapshot` operation); floor 250; a deadline answers 503 `herdr_unreachable` (CARD-1365) |
-| `MinProtocol` | 20 | the oldest herdr `protocol` accepted (20 is herdr 0.8.2); an older herdr is refused with `HerdrProtocolMismatchException` (GitHub #250); lower it to try an older herdr under `UntestedProtocol` |
-| `UntestedProtocol` | `Refuse` | a herdr at or above `MinProtocol` whose protocol is not in `HerdrProtocols.Tested`: `Refuse` refuses it; `Warn` tries it anyway and logs warnings; `Allow` overrides the check and uses it as if tested (one information line per version) |
+| `MinProtocol` | 20 | the oldest herdr `protocol` accepted (20 is herdr 0.8.2); an older herdr is refused with `HerdrProtocolMismatchException` (GitHub #250); lower it to try an older herdr, which then counts as unverified. Read live |
+| `AllowUnverifiedProtocol` | true | a herdr at or above `MinProtocol` whose protocol is outside the verified range (20-22): true tries it with a warning on every connect; false refuses it with `HerdrProtocolMismatchException` (GitHub #263). Read live, so a change applies without a restart |
 | `EventsReconnectMinSeconds` / `MaxSeconds` | 1 / 30 | event-pump reconnect backoff, doubling |
 
 Endpoint resolution order: internal test override → `SessionRunner:Herdr:SocketPath` →
@@ -421,39 +422,53 @@ then refuses to close a pane. Enabling Herdr on Unix now reaches an already runn
 through its native socket. The pane launch path still requires a PowerShell shell; this transport
 change does not add a Unix shell launch policy.
 
-### Herdr versions (GitHub #250)
+### Herdr versions (GitHub #250, #263)
 
 herdr's `ping` answers `{type: "pong", version, protocol}`, and from 0.9 also `capabilities`.
 `protocol` versions herdr's private CLI/server wire format: 19 is 0.8.0, 20 is 0.8.2, 22 is every
 0.9.x release (21 never shipped). It moves while the JSON API Antiphon uses stays compatible: from
 0.8.2 to 0.9.5 the methods and events Antiphon calls only gained optional fields. So the client
-checks a range rather than one exact protocol: at least `MinProtocol`, and in
-`HerdrProtocols.Tested`, the protocols the real contract rows have passed against (today only 20).
-Behaviour can change without a schema change, so what happens to another protocol is
-`SessionRunner:Herdr:UntestedProtocol`:
+checks a range rather than one exact protocol:
 
-- `Refuse` (the default): refused like an older herdr; the error names both other modes.
-- `Warn`: tried anyway, with warnings. Every connect logs one (each launch, attach, inspect,
-  placement check, restart check and event subscription), so a log around a misbehaving launch
-  names the untested protocol. The first `pane.process_info` answer per pane that lists at most one
-  process is also logged, because that is the shape that hid busy panes on herdr 0.9.
-- `Allow`: overrides the check; the protocol is used as if tested, with one information line per
-  herdr version and no other warnings.
+- **At least `MinProtocol`** (20). An older herdr is refused, and the refusal names the setting to
+  lower.
+- **20 to 22 is verified** (`HerdrProtocols.OldestVerified` to `NewestVerified`): the protocols the
+  real contract rows have passed against. Nothing is logged for them.
+- **A newer protocol** follows `SessionRunner:Herdr:AllowUnverifiedProtocol`:
+  - `true` (the default): tried, with a warning on every connect (each launch, attach, inspect,
+    placement check, restart check and event subscription), so a log around a misbehaving launch
+    names the unverified protocol. A `pane.process_info` answer the census below could not check that
+    lists at most one process is also logged, once per pane.
+  - `false`: refused like an older herdr; the error names the flag.
 
-An older herdr is tried the same way after lowering `MinProtocol` to its protocol; the refusal
-says so. Neither mode extends leftover-pane disposal, which keeps its own verified list
-(`HerdrProtocols.DisposalVerified`) because it closes panes. `HerdrServerInfo` carries `Untested`,
-`UntestedMode` (Warn or Allow, null for a tested protocol) and herdr 0.9's `ping.capabilities`
-(null from 0.8.x). Upstream herdr changes are checked daily (GitHub #255).
+Both settings are read from the options monitor on every connect, so a configuration change applies
+without restarting the runner. Leftover-pane disposal keeps its own verified list
+(`HerdrProtocols.DisposalVerified`, 0.8.2 only) because it closes panes. `HerdrServerInfo` carries
+`Unverified` and herdr 0.9's `ping.capabilities` (null from 0.8.x). Upstream herdr changes are checked
+daily (GitHub #255).
 
-**herdr 0.9.5 is not in `Tested` yet.** Its real contract run (2026-12-14, release zip checked
-against the asset's SHA-256) passed 14 of 16 rows: the event, subscribe-error, visible-text and
-missing-target rows are green. The two `pane.process_info` rows fail because on Windows 0.9.5 lists
-one foreground process only, the topmost process herdr recognises as an agent or else the pane
-shell, never another child (a nested shell, an editor, a build); 0.8.2 listed them. Named-tab
-placement treats a pane with no non-shell foreground process as idle, and launch captures the child
-PID from that list, so on 0.9.5 Antiphon could type into a busy pane. Those reads need their own OS
-process census (as disposal's inspector already does) before 22 joins `Tested`.
+**The pane process census (GitHub #263).** On Windows, herdr's `pane.process_info` lists one
+foreground process per pane: the topmost process herdr recognises as an agent, else the pane shell.
+That is herdr's code in 0.8.2 and 0.9.x alike. A nested shell, an editor or a build is never listed,
+so named-tab placement could take a busy pane for an idle one. The real contract run against 0.9.5
+(2026-12-14) failed its two `pane.process_info` rows on exactly this.
+
+`HerdrClient.PaneProcessInfoAsync`, the one read every caller uses, now adds the pane shell's other
+children from the Windows process table:
+
+- **What is added.** Each direct child of the shell whose subtree holds nothing herdr listed, with its
+  name and its argv (read from the process command line, else the name). Entries are appended after
+  herdr's own.
+- **What is not added.** An agent herdr recognised stands for its whole branch: its wrapper, its MCP
+  servers, its git. So the close and restart checks, which treat extra entries as foreign, keep their
+  meaning.
+- **Only panes of the herdr it is talking to.** The shell must be a child of the herdr process at the
+  other end of the connection (its PID and start time come from the pipe) and start after it. A child
+  must start after the shell. A reused PID is never counted, and a fake herdr's made-up PIDs are left
+  alone.
+
+On Linux and macOS herdr reads the terminal's foreground process group, which already lists the
+job, so no census runs there.
 
 What changed in 0.9 that Antiphon handles:
 
@@ -491,7 +506,8 @@ stays quiet when nothing changed:
   - the protocol;
   - each removed or changed method, event kind, field or enum value;
   - which of those Antiphon's own client uses: the method and event strings in
-    `src/Antiphon.SessionRunner.Herdr`, its `JsonPropertyName` fields, and `HerdrProtocols.Tested`;
+    `src/Antiphon.SessionRunner.Herdr`, its `JsonPropertyName` fields, and the verified protocol range
+    (`HerdrProtocols.OldestVerified` to `NewestVerified`);
   - the release-note lines that suggest a break.
 
   On Windows it then runs the real contract rows against the release. The Windows zip is
@@ -523,7 +539,7 @@ release; `always` also runs them on the baseline run) and `--what-if` (report wi
 The real rows start a private `herdr server` with ConPTY. If they need an interactive desktop
 session, run the runner in it, not as a service or over SSH.
 
-First real run (2026-12-14): baseline at v0.9.5, protocol 22, which is not in `Tested`. The schema
+First real run (2026-12-14): baseline at v0.9.5, protocol 22, then outside the tested list (verified since #263). The schema
 is byte-identical in v0.9.4, v0.9.5, the 2026-12-05 preview and `master`.
 
 ## 3. Choosing it for an agent
@@ -911,7 +927,7 @@ inside the sweep that must finish before the runner's HTTP API starts listening.
 `HerdrEventPumpService` holds a long-lived `events.subscribe` stream (registered always, inert
 unless `Enabled`; reconnects with 1→30 s backoff; recycles when the live pane set changes). Each
 stream subscribes first and runs the baseline sweep once herdr acknowledges it; an `events_lost`
-end resubscribes and sweeps again at once (GitHub #250, [Herdr versions](#herdr-versions-github-250)).
+end resubscribes and sweeps again at once (GitHub #250, [Herdr versions](#herdr-versions-github-250-263)).
 The measured `pane.agent_status_changed` stream event is **dotted** (CARD-0163 R9, 2026-08-26);
 the pump also accepts the schema's legacy `pane_agent_status_changed` spelling.
 

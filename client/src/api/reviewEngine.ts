@@ -38,7 +38,7 @@ export type ReviewStage =
   | 'Approval'
   | 'BranchMaintenance'
   | 'Done'
-export type NodeKind = 'Code' | 'Decision' | 'Completion' | 'Agent' | 'FanOut' | 'Join' | 'Gate' | 'Wait' | 'Prompt'
+export type NodeKind = 'Code' | 'Decision' | 'Completion' | 'Agent' | 'FanOut' | 'Join' | 'Gate' | 'Wait' | 'Prompt' | 'Extension' | 'Command'
 /** `FailedContinued`: the step failed and its onFailure: continue policy let the run go on. */
 export type NodeStatus = 'Pending' | 'Running' | 'Succeeded' | 'Failed' | 'Skipped' | 'Waiting' | 'NotReached' | 'FailedContinued' | 'Superseded'
 export type Severity = 'Nit' | 'Minor' | 'Major' | 'Blocker'

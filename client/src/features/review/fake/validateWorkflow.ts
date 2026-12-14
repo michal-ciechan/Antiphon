@@ -36,7 +36,7 @@ export const FAKE_STEP_CATALOGUE: WorkflowStepCatalogueDto = {
   waitEvents: ['push', 'merge', 'close', 'base-moved', 'recheck', 'update-requested'],
 }
 const CONTROL_KINDS = new Set<NodeKind>(['Gate', 'Wait', 'FanOut'])
-const KINDS = new Set<NodeKind>([...Object.values(STEPS), ...CONTROL_KINDS, 'Agent', 'Prompt'])
+const KINDS = new Set<NodeKind>([...Object.values(STEPS), ...CONTROL_KINDS, 'Agent', 'Prompt', 'Extension', 'Command'])
 const NODE_ID = /^[A-Za-z][A-Za-z0-9_-]*$/
 /** Publish may name one field of a Prompt's output as `<prompt id>.<field>` (GH-63). */
 const PUBLISH_INPUT = /^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z][A-Za-z0-9_-]*)?$/

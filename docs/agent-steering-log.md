@@ -975,6 +975,29 @@ What changed:
 product code, while our jobs are data on our instance only. Reaching for an outside scheduler is a sign of a missing feature.
 
 ---
+## 2026-12-14 - Support herdr 20-22; a true/false flag for newer; every setting live from the database
+
+**Context:** GitHub #250 had just been reworked to a three-way `UntestedProtocol` (Refuse by default, Warn, Allow), with only
+protocol 20 tested. The agent's position was that protocol 22 (herdr 0.9.x) should stay untested until a census replaced
+`pane.process_info` and a real contract run passed.
+
+**What the owner preferred:** "So can we support api 20-22? And newer ones as warnings with a flag allowing unverified herdr
+integration which can be set to true/false. All our settings should have a way to override live via database storage, unless it
+requires restart."
+
+**What changed:**
+- GitHub #263: protocols 20 to 22 are verified (`HerdrProtocols.OldestVerified`..`NewestVerified`).
+  - A newer protocol follows `SessionRunner:Herdr:AllowUnverifiedProtocol` (true by default: tried with warnings; false: refused),
+    read live from the options monitor. The three-way setting is gone.
+  - The client's `pane.process_info` read adds the pane shell's other children from its own Windows process census. Reading
+    herdr's source showed 0.8.2 lists one process per pane on Windows as well, so the census covers every protocol, not only 22.
+- GitHub #264 asks for a database layer that overrides any setting live, with a catalog marking restart-only ones.
+
+**Principle (the agent's reading):** When the owner asks to support a version, make it supported and fix the gap that made it
+risky, rather than holding it back behind a gate. Operational settings belong where an operator can change them without a deploy
+or a restart.
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the

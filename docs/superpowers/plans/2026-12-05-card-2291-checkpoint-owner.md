@@ -24,6 +24,8 @@ deployed route. The earlier client-only receipts retain their original source.
 | R-2 | Check lane categorization, fixture cleanup, plan selections and process-spawn limiters. |
 | R-3 | Inspect the assignment and liveness wire contract, absence of launch-ID authority, source evidence policy and clean merge simulation. |
 
+Group-110 round 8b retired `starter_pins_only_the_authoritative_assignment`: its nine admission cases are now `TaskOwnerGuardTests` (`admission_*`, on the real guard with a scripted owner reader) and the starter wiring tests `a_refused_start_reports_the_owner_reason_and_creates_no_run` and `an_admitted_start_pins_the_guard_identity_in_the_request` in `CheckpointTaskOwnershipTests`. CP-1 now selects none of them; its Min of 10 describes the historical run.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |

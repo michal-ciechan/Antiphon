@@ -228,19 +228,20 @@ namespace Antiphon.Nightly
     /// <summary>
     /// GitHub #255: what Antiphon's herdr client uses, read from its source (<c>src/Antiphon.SessionRunner.Herdr</c>): the
     /// method names it sends (<c>"pane.process_info"</c>), the event kinds it names (<c>"pane_closed"</c>), the JSON field names of
-    /// its models (<c>[JsonPropertyName("foreground_processes")]</c>), and <c>HerdrProtocols.Tested</c>. Read each run, so it follows
+    /// its models (<c>[JsonPropertyName("foreground_processes")]</c>), and the verified protocol range (<c>HerdrProtocols.OldestVerified</c>
+    /// to <c>NewestVerified</c>). Read each run, so it follows
     /// the client without a list to keep.
     /// </summary>
     public sealed class HerdrUsedSurface
     {
         public const string ClientDirectory = "src/Antiphon.SessionRunner.Herdr";
 
-        private HerdrUsedSurface(HashSet<string> methods, HashSet<string> events, HashSet<string> fields, IReadOnlyList<int> tested)
+        private HerdrUsedSurface(HashSet<string> methods, HashSet<string> events, HashSet<string> fields, IReadOnlyList<int> verified)
         {
             Methods = methods;
             Events = events;
             Fields = fields;
-            Tested = tested;
+            Verified = verified;
         }
 
         public IReadOnlySet<string> Methods { get; }
@@ -249,8 +250,11 @@ namespace Antiphon.Nightly
 
         public IReadOnlySet<string> Fields { get; }
 
-        /// <summary>The protocols the herdr contract suite has passed against (<c>HerdrProtocols.Tested</c>).</summary>
-        public IReadOnlyList<int> Tested { get; }
+        /// <summary>The protocols the herdr contract suite has passed against: every protocol from <c>HerdrProtocols.OldestVerified</c> to <c>NewestVerified</c>.</summary>
+        public IReadOnlyList<int> Verified { get; }
+
+        /// <summary>The verified range for messages, <c>20-22</c>.</summary>
+        public string VerifiedRange => Verified.Count == 0 ? "none" : Verified.Min() + "-" + Verified.Max();
 
         /// <summary>Reads the client's source under <paramref name="repoRoot"/>; throws <see cref="HerdrUpstreamException"/> when it is not there.</summary>
         public static HerdrUsedSurface Scan(string repoRoot)
@@ -261,7 +265,7 @@ namespace Antiphon.Nightly
             var methods = new HashSet<string>(StringComparer.Ordinal);
             var events = new HashSet<string>(StringComparer.Ordinal);
             var fields = new HashSet<string>(StringComparer.Ordinal);
-            var tested = new List<int>();
+            var verified = new List<int>();
             foreach (var file in Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories)
                          .Where(f => !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar)
                                      && !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar)))
@@ -274,27 +278,34 @@ namespace Antiphon.Nightly
                 foreach (Match m in Regex.Matches(source, "JsonPropertyName\\(\"([^\"]+)\"\\)"))
                     fields.Add(m.Groups[1].Value);
                 if (Path.GetFileName(file) == "HerdrProtocols.cs")
-                    tested.AddRange(TestedProtocols(source));
+                    verified.AddRange(VerifiedProtocols(source));
             }
 
-            return new HerdrUsedSurface(methods, events, fields, tested);
+            return new HerdrUsedSurface(methods, events, fields, verified);
         }
 
         /// <summary>Builds one directly (tests).</summary>
-        public static HerdrUsedSurface Of(IEnumerable<string> methods, IEnumerable<string> events, IEnumerable<string> fields, IEnumerable<int> tested) =>
+        public static HerdrUsedSurface Of(IEnumerable<string> methods, IEnumerable<string> events, IEnumerable<string> fields, IEnumerable<int> verified) =>
             new HerdrUsedSurface(new HashSet<string>(methods, StringComparer.Ordinal), new HashSet<string>(events, StringComparer.Ordinal),
-                new HashSet<string>(fields, StringComparer.Ordinal), tested.ToList());
+                new HashSet<string>(fields, StringComparer.Ordinal), verified.ToList());
 
-        /// <summary><c>Tested = [V082]</c> with <c>public const int V082 = 20;</c> reads as 20.</summary>
-        internal static IReadOnlyList<int> TestedProtocols(string source)
+        /// <summary>
+        /// <c>public const int OldestVerified = V082;</c> and <c>public const int NewestVerified = V09;</c>, with <c>V082 = 20</c> and
+        /// <c>V09 = 22</c>, read as 20, 21, 22. Empty when either end is missing.
+        /// </summary>
+        internal static IReadOnlyList<int> VerifiedProtocols(string source)
         {
-            var constants = Regex.Matches(source, @"public\s+const\s+int\s+(\w+)\s*=\s*(\d+)\s*;").Cast<Match>()
-                .ToDictionary(m => m.Groups[1].Value, m => int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), StringComparer.Ordinal);
-            var list = Regex.Match(source, @"\bTested\s*=\s*\[([^\]]*)\]");
-            if (!list.Success)
+            var constants = Regex.Matches(source, @"public\s+const\s+int\s+(\w+)\s*=\s*(\w+)\s*;").Cast<Match>()
+                .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value, StringComparer.Ordinal);
+            int? Resolve(string name, int depth) =>
+                depth > 4 || !constants.TryGetValue(name, out var value) ? null
+                : int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n
+                : Resolve(value, depth + 1);
+            var oldest = Resolve("OldestVerified", 0);
+            var newest = Resolve("NewestVerified", 0);
+            if (oldest is not int low || newest is not int high || high < low)
                 return Array.Empty<int>();
-            return list.Groups[1].Value.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0)
-                .Select(s => constants.TryGetValue(s, out var v) ? v : int.TryParse(s, out var n) ? n : -1).Where(v => v >= 0).ToList();
+            return Enumerable.Range(low, high - low + 1).ToList();
         }
     }
 }

@@ -179,6 +179,66 @@ A requested mode that cannot start fails the call. The audit records the active
 mechanism as `none`, `windows-job`, `windows-job-low-integrity` or
 `linux-bubblewrap` when a process starts.
 
+### Command nodes
+
+A workflow `kind: command` node (CARD-2424) uses the script launcher for a different
+call: an analyzer run against a detached worktree of the iteration's pinned head.
+It is not an extension and has no `Review:Extensions` entry. It starts nothing
+unless `Review:CommandNodesEnabled` and `Review:ScriptExtensionsEnabled` are both
+true. Both default to false. The command flag is checked first, with no checkout
+and no process; turning the script flag on does not turn command nodes on. A node
+that is well formed still validates while the flags are off, so turning a flag off
+stops the next launch without editing the graph. An omitted `onFailure` continues.
+
+The node's `executable` must be an absolute path in `Review:ScriptAllowedExecutables`
+(checked when the node runs, since the allowlist can change without a graph edit).
+Its `arguments` are a list of at most 16 strings, each at most 512 characters and
+4 KiB of UTF-8 in all, passed as an argument list with no shell. `{headSha}` is the
+pinned head; `{checkout}` and `{scratch}` are the paths the child sees. Any other
+`{...}` is a validation error. A `command` or `shell` string, and a `runner` or
+`label` param, are validation errors (runner placement is CARD-2216).
+
+The checkout is cut by the same detached-worktree path the one-shot reviewers use,
+from the mirror under `Review:Agents:MirrorRoot`, fetching `refs/pull/<n>/head`
+when the commit is missing. The fetch credential stays in that git process's
+environment and is never part of the command call. The worktree is removed after
+the call. A missing repository path is `checkout-unavailable`; a failed checkout,
+including a PR that moved, is `checkout-failed`, and no process starts.
+
+Isolation is server configuration, `Review:CommandIsolation`, default `sandbox`. A
+node cannot choose a mode. `none` is refused (`isolation-unavailable`) before any
+checkout, even though script extensions still allow it. A mode that cannot start
+(`job-limits` on Linux, `sandbox` without an absolute, existing
+`Review:ScriptBubblewrapExecutable`) is `isolation-unavailable`, with no fallback to
+`none`. On Linux, `sandbox` keeps `--unshare-all` (no network) and the private `/tmp`,
+binds the worktree read-only at `/work/checkout` and makes it the working directory.
+Nothing above the worktree, including the main git directory, is bound.
+`{checkout}` is `/work/checkout` and `{scratch}` is `/tmp` there.
+
+The child environment is cleared and filled only from
+`Review:ScriptEnvironmentAllowlist`. For command nodes only, an allowlist that names a
+credential-shaped variable fails the call with `invalid-configuration` and starts
+nothing: `GH_TOKEN`, `GITHUB_TOKEN`, `GITHUB_PAT`, `GIT_ASKPASS`, `GIT_CONFIG_COUNT`,
+`GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*`, `GIT_CONFIG_PARAMETERS`, and any name
+containing `TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL` or `AUTHORIZATION`, ignoring
+case. Extension calls keep their current behaviour.
+
+Stdin is empty. Stdout and stderr are capped at 16 KiB, and stderr is discarded. Over
+the cap the call is `response-too-large` and nothing is parsed. The deadline is the
+node's `timeout` or `Review:CommandTimeoutSeconds` (default 10), whole seconds from 1
+to 30; a setting outside that range is `invalid-configuration`, never clamped. An exit
+outside `acceptExit` (default `[0]`) is `process-error` and stdout is discarded.
+`output` is `sarif` (read with the repository's SARIF settings, off-diff results
+dropped, at most `MaxFindings`), `findings` (one object with the extension findings
+rules, at most 32) or `jsonl` (one finding per line, at most 32; one bad line fails
+the node and nothing is stored). The node summary and audit record the status,
+isolation and exit code, never stdout, the environment or a credential.
+
+On Windows, `job-limits` and `sandbox` are the Job Object and low-integrity token
+described above. That token can still read what the service account can read,
+including the worktree's `.git` pointer file, and can use the network. There is no
+Windows filesystem or network filter for command nodes.
+
 ### Bundled path check
 
 `path_check` is a reserved name and appears in the registry by default with kind `builtin`. To admit a

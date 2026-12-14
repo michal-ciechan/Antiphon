@@ -1,8 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text;
+using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -12,6 +17,9 @@ namespace Antiphon.Tests.Review;
 
 public partial class ReviewEndToEndApiTests
 {
+    [GeneratedRegex(@"^(?<id>l\d+) (?<at>\S+) \|", RegexOptions.Multiline)]
+    private static partial Regex ProxyCandidateLine();
+
     /// <summary>GitHub #93: with ProxyAnchor same-file, a finding outside the diff is a thread on an innocent diff line of its file.</summary>
     [Test]
     public async Task A_finding_outside_the_diff_is_posted_as_a_thread_on_a_proxy_line_with_a_note()
@@ -40,7 +48,8 @@ public partial class ReviewEndToEndApiTests
             var comment = pr.Read(p => p.Reviews.ShouldHaveSingleItem().Comments.ShouldHaveSingleItem());
             comment.Path.ShouldBe("src/Lease.cs");
             comment.Line.ShouldBe(15, "line 5 is the finding's real line, outside the diff; 15 is the hunk's closing bracket");
-            comment.Body.ShouldStartWith("ℹ️ This thread is about `src/Lease.cs:5`");
+            comment.Body.ShouldStartWith("ℹ️ This finding is about `src/Lease.cs:5`");
+            comment.Body.ShouldContain("which is outside the diff; it is posted here because it is a closing bracket in the same file, unlikely to be read as the subject.");
             comment.Body.ShouldContain("The constructor never takes the lock");
             Node(run, 1, "publish").GetProperty("summary").GetString()!.ShouldContain("Threads on a proxy line (GitHub #93): F1 about src/Lease.cs:5 on src/Lease.cs:15 (same file, closing bracket)");
         }
@@ -76,7 +85,7 @@ public partial class ReviewEndToEndApiTests
 
             var review = pr.Read(p => p.Reviews.ShouldHaveSingleItem());
             review.Comments.Select(c => (c.Path, c.Line)).ShouldBe([("src/Lease.cs", 15), ("src/Lease.cs", 10)]);
-            review.Comments[1].Body.ShouldStartWith("ℹ️ This thread is about `src/Lease.cs:3`");
+            review.Comments[1].Body.ShouldStartWith("ℹ️ This finding is about `src/Lease.cs:3`");
             review.Comments.ShouldNotContain(c => c.Body.Contains("file-scoped"));
             review.Body.ShouldContain("Listed here only");
             review.Body.ShouldContain("Use a file-scoped namespace");
@@ -241,6 +250,78 @@ public partial class ReviewEndToEndApiTests
             findings["F1"].GetProperty("externalThreadUrl").GetString()!.ShouldEndWith("#discussion_r1", Case.Sensitive);
             Node(run, 2, "publish").GetProperty("summary").GetString()!.ShouldContain("Noted the real line is now in the diff: F1");
         });
+    }
+
+    /// <summary>
+    /// GitHub #93, ProxyAnchorPicker model: one cheap completion picks both proxied findings' lines. F1's pick (the release line, p
+    /// 0.8) is used, and the header gives the model's reason; F2's answer is below the floor, so the rules pick its line. The host
+    /// stored on F1 records the model and its probability.
+    /// </summary>
+    [Test]
+    public async Task The_model_picks_proxy_lines_in_one_call_and_a_low_probability_answer_falls_back_to_the_rules()
+    {
+        const int number = 2354;
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.FileContents[(HeadSha, "src/Lease.cs")] = LeaseFile;
+        factory.Decisions.Categorise(externalContract: 0.1);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
+        factory.Reviewer.Script(number, 1, "correctness",
+            new ScriptedFinding("SEED-0001", "major", 0.9, "src/Lease.cs", "public Lease(IDbContext db)", "The constructor never takes the lock", "Take it."),
+            new ScriptedFinding("SEED-0001", "major", 0.9, "src/Lease.cs", "public sealed class Lease", "The class is not disposable", "Implement IDisposable."));
+        var asked = new List<CompletionRequest>();
+        factory.Completions.Prompted = (request, options, _) =>
+        {
+            if (!request.Instructions.Contains(ReviewProxyModelPicker.Marker))
+                return Task.FromResult<CompletionResult?>(null);
+            asked.Add(request);
+            var ids = ProxyCandidateLine().Matches(request.Inputs.Single(i => i.Name == "findings").Body)
+                .GroupBy(m => m.Groups["at"].Value).ToDictionary(g => g.Key, g => g.First().Groups["id"].Value);
+            var release = ids["src/Lease.cs:13"];
+            var test = ids["tests/LeaseTests.cs:1"];
+            var text = new StringBuilder("@abf 1 decision-response/1.0\n=== response ").Append(ReviewProxyModelPicker.RequestId).Append('\n')
+                .Append("=== answer host_f1\nvalue: ").Append(release).Append("\nconfidence: 0.9\nreason: The lock is released here, so this is where the missing lock shows.\n")
+                .Append(release).Append(" 0.8\n").Append(test).Append(" 0.2\n")
+                .Append("=== answer host_f2\nvalue: ").Append(test).Append("\nconfidence: 0.9\nreason: Unsure.\n")
+                .Append(test).Append(" 0.3\n").Append(release).Append(" 0.7\n")
+                .Append("=== end\n");
+            return Task.FromResult<CompletionResult?>(new CompletionResult(text.ToString(), new DecisionUsage(40, 20), 0.001m, "actual",
+                new DecisionServedBy(options.ProviderId, "Http", ScriptedCompletions.Model)));
+        };
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        try
+        {
+            policy.ProxyAnchorPicker = "model";
+            await WithProxyAnchorAsync("any-file", async client =>
+            {
+                var id = await StartAsync(client, "acme/widgets", number);
+                var run = await WaitForAsync(client, id, "AwaitingFixes");
+
+                asked.ShouldHaveSingleItem("every proxied finding of a publish goes in one call");
+                var review = pr.Read(p => p.Reviews.ShouldHaveSingleItem());
+                review.Comments.Select(c => (c.Path, c.Line)).ShouldBe([("src/Lease.cs", 13), ("src/Lease.cs", 15)]);
+                review.Comments[0].Body.ShouldStartWith("ℹ️ This finding is about `src/Lease.cs:5`");
+                review.Comments[0].Body.ShouldContain(
+                    "which is outside the diff; it is posted here because the lock is released here, so this is where the missing lock shows.");
+                review.Comments[1].Body.ShouldContain("it is posted here because it is a closing bracket in the same file");
+                Node(run, 1, "publish").GetProperty("summary").GetString()!.ShouldContain(
+                    "F1 about src/Lease.cs:5 on src/Lease.cs:13 (model, probability 0.8); F2 about src/Lease.cs:3 on src/Lease.cs:15 (same file, closing bracket)");
+
+                await using var reader = factory.Services.CreateAsyncScope();
+                var db = reader.ServiceProvider.GetRequiredService<AppDbContext>();
+                var runId = Guid.Parse(id);
+                var hosts = await db.ReviewFindings.AsNoTracking().Where(f => f.RunId == runId).OrderBy(f => f.Key)
+                    .Select(f => f.HostAnchorJson).ToListAsync();
+                hosts.Select(ReviewProxyAnchor.Read).ShouldBe([
+                    new ReviewHostAnchor("src/Lease.cs", 13, "model, probability 0.8", Picker: "model", Probability: 0.8),
+                    new ReviewHostAnchor("src/Lease.cs", 15, "same file, closing bracket", Picker: "rules"),
+                ]);
+            });
+        }
+        finally
+        {
+            policy.ProxyAnchorPicker = "rules";
+            factory.Completions.Prompted = null;
+        }
     }
 
     private async Task WithProxyAnchorAsync(string mode, Func<HttpClient, Task> body)

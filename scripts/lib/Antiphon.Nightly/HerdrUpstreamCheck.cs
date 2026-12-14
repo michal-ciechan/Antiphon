@@ -256,7 +256,7 @@ namespace Antiphon.Nightly
                 ["url"] = url,
                 ["protocol"] = after,
                 ["previousProtocol"] = before,
-                ["protocolTested"] = after is int p && used.Tested.Contains(p),
+                ["protocolVerified"] = after is int p && used.Verified.Contains(p),
                 ["usedByAntiphon"] = List(changes.Where(c => c.Used)),
                 ["breaking"] = List(changes.Where(c => c.Breaking && !c.Used)),
                 ["additive"] = changes.Count(c => !c.Breaking && !c.Used),
@@ -288,7 +288,7 @@ namespace Antiphon.Nightly
 
         private static string Protocol(int? protocol, HerdrUsedSurface used) =>
             protocol is int p
-                ? "protocol " + p + (used.Tested.Contains(p) ? " (tested)" : " (not tested here; tested: " + string.Join(", ", used.Tested) + ")")
+                ? "protocol " + p + (used.Verified.Contains(p) ? " (verified)" : " (not verified here; verified: " + used.VerifiedRange + ")")
                 : "protocol unknown";
 
         private static string Count(IReadOnlyList<HerdrApiChange> changes)

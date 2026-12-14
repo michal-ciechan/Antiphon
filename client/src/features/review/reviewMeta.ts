@@ -169,6 +169,8 @@ export const NODE_KIND_META: Record<NodeKind, { label: string; color: string }> 
   Gate: { label: 'gate', color: 'pink' },
   Wait: { label: 'wait', color: 'orange' },
   Prompt: { label: 'prompt', color: 'violet' },
+  Extension: { label: 'extension', color: 'blue' },
+  Command: { label: 'command', color: 'gray' },
 }, plain)
 
 export const GATE_KIND_META: Record<GateKind, { label: string; color: string }> = tolerant({

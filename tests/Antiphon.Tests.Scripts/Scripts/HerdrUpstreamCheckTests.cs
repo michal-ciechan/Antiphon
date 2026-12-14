@@ -18,7 +18,7 @@ public sealed class HerdrUpstreamCheckTests
     private static readonly DateTimeOffset Now = new(2026, 12, 14, 6, 0, 0, TimeSpan.Zero);
 
     [Test]
-    public async Task The_first_run_records_a_baseline_and_names_an_untested_protocol()
+    public async Task The_first_run_records_a_baseline_and_says_whether_its_protocol_is_verified()
     {
         using var world = new World();
         world.Source.Release("v0.9.5", Now.AddDays(-60), Schema(22, ["ping", "pane.process_info", "pane.close"], ["pane_closed"]));
@@ -27,7 +27,7 @@ public sealed class HerdrUpstreamCheckTests
         var (result, json) = await world.RunAsync();
 
         result.Status.ShouldBe(HerdrUpstreamCheck.Ok);
-        result.Summary.ShouldContain("baseline recorded: herdr v0.9.5 protocol 22 (not tested here; tested: 20)");
+        result.Summary.ShouldContain("baseline recorded: herdr v0.9.5 protocol 22 (verified)");
         world.Contract.Calls.ShouldBeEmpty("auto runs the contract rows for a new release, not the baseline");
         var state = world.State();
         (state["stable"]!["tag"]!.GetValue<string>(), state["head"]!["sha"]!.GetValue<string>()).ShouldBe(("v0.9.5", "aaaa1111"));
@@ -68,12 +68,12 @@ public sealed class HerdrUpstreamCheckTests
         var (result, json) = await world.RunAsync();
 
         result.Status.ShouldBe(HerdrUpstreamCheck.Changed);
-        result.Summary.ShouldContain("herdr v0.10.0 released (was v0.9.5): protocol 23 (not tested here; tested: 20)");
+        result.Summary.ShouldContain("herdr v0.10.0 released (was v0.9.5): protocol 23 (not verified here; verified: 20-22)");
         result.Summary.ShouldContain("contract rows: 14 passed, 2 failed, 0 skipped (Pane_process_info_has_the_shape_production_reads(real)");
         world.Contract.Calls.ShouldBe(["v0.10.0"]);
         var finding = json["findings"]!.AsArray().Single()!.AsObject();
         (finding["kind"]!.GetValue<string>(), finding["protocol"]!.GetValue<int>(), finding["previousProtocol"]!.GetValue<int>(),
-            finding["protocolTested"]!.GetValue<bool>()).ShouldBe(("release", 23, 22, false));
+            finding["protocolVerified"]!.GetValue<bool>()).ShouldBe(("release", 23, 22, false));
         var used = finding["usedByAntiphon"]!.AsArray().Select(n => n!.GetValue<string>()).ToList();
         used.ShouldContain("protocol: 22 -> 23");
         used.ShouldContain("pane.process_info: method removed");
@@ -190,7 +190,8 @@ public sealed class HerdrUpstreamCheckTests
         used.Methods.ShouldContain("pane.process_info");
         used.Events.ShouldContain("pane_closed");
         used.Fields.ShouldContain("foreground_processes");
-        used.Tested.ShouldBe([20]);
+        used.Verified.ShouldBe([20, 21, 22]);
+        HerdrUsedSurface.VerifiedProtocols("public const int OldestVerified = 20;").ShouldBeEmpty("both ends are needed");
         Should.Throw<HerdrUpstreamException>(() => HerdrUsedSurface.Scan(Path.Combine(world.Root, "nowhere"))).Message.ShouldContain("--repo-root");
 
         var bytes = "herdr"u8.ToArray();
@@ -251,7 +252,7 @@ public sealed class HerdrUpstreamCheckTests
             File.WriteAllText(Path.Combine(client, "HerdrClient.cs"),
                 "var a = \"pane.process_info\"; var b = \"pane.close\"; var e = \"pane_closed\"; [JsonPropertyName(\"foreground_processes\")] int X;");
             File.WriteAllText(Path.Combine(client, "HerdrProtocols.cs"),
-                "public const int V082 = 20;\npublic const int V09 = 22;\npublic static readonly IReadOnlyList<int> Tested = [V082];");
+                "public const int V082 = 20;\npublic const int V09 = 22;\npublic const int OldestVerified = V082;\npublic const int NewestVerified = V09;");
             StatePath = Path.Combine(Root, "state", "herdr.json");
         }
 

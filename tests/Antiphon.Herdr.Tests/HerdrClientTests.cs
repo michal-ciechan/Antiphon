@@ -63,76 +63,88 @@ public class HerdrClientTests
     }
 
     [Test]
-    public async Task An_untested_newer_protocol_is_refused_by_default_tried_with_warnings_or_allowed_by_override()
+    public async Task Protocols_20_to_22_are_verified_and_a_newer_one_is_tried_with_warnings_unless_the_flag_is_false()
     {
-        // GitHub #250: a protocol bump can change behaviour the schema does not show, so an untested one is opt-in.
-        await using var refused = new FakeHerdrEndpoint();
-        var server = ServeOnceAsync(refused, (request, writer, ct) => WritePongAsync(writer, request, "9.9.9", 99, ct));
-        var message = (await Should.ThrowAsync<HerdrProtocolMismatchException>(() => ClientFor(refused).ConnectAndValidateAsync(CancellationToken.None)))
-            .Message;
-        message.ShouldContain("Herdr 9.9.9 reports protocol 99, which this runner has not been tested against (tested: 20)");
-        message.ShouldContain("SessionRunner:Herdr:UntestedProtocol to Warn (try it, with warnings) or Allow (override the check)");
-        await server;
-
-        await using var fake = new FakeHerdrServer { Profile = FakeHerdrProfile.V095 };
-        fake.Start();
-        await fake.WaitUntilListeningAsync();
-
-        // Warn: accepted, and every connect logs a warning, so each launch or attach on it names the untested protocol.
+        // GitHub #263: 20 (herdr 0.8.2) to 22 (every 0.9.x) is the verified range; nothing is logged for it.
         var logs = new List<string>();
-        var warn = ClientFor(fake.EndpointPath, HerdrUntestedProtocolMode.Warn, logs);
-        var info = await warn.ConnectAndValidateAsync(CancellationToken.None);
-        await warn.ConnectAndValidateAsync(CancellationToken.None);
-        (info.Version, info.Protocol, info.Untested, info.UntestedMode)
-            .ShouldBe(("0.9.5", 22, true, (HerdrUntestedProtocolMode?)HerdrUntestedProtocolMode.Warn));
+        foreach (var profile in new[] { FakeHerdrProfile.V082, FakeHerdrProfile.V095 })
+        {
+            await using var verified = new FakeHerdrServer { Profile = profile };
+            verified.Start();
+            await verified.WaitUntilListeningAsync();
+            var info = await ClientFor(verified.EndpointPath, logs: logs).ConnectAndValidateAsync(CancellationToken.None);
+            (info.Protocol, info.Unverified).ShouldBe((profile.Protocol, false));
+        }
+
+        logs.ShouldBeEmpty("a verified protocol logs nothing");
+        HerdrProtocols.IsVerified(21).ShouldBeTrue("21 never shipped, but it is inside the range");
+
+        // A newer protocol: tried with a warning on every connect while AllowUnverifiedProtocol is true (the default).
+        await using var newer = new FakeHerdrServer { Profile = Newer };
+        newer.Start();
+        await newer.WaitUntilListeningAsync();
+        var tried = ClientFor(newer.EndpointPath, logs: logs);
+        var newerInfo = await tried.ConnectAndValidateAsync(CancellationToken.None);
+        await tried.ConnectAndValidateAsync(CancellationToken.None);
+        (newerInfo.Version, newerInfo.Protocol, newerInfo.Unverified).ShouldBe(("0.10.0", 23, true));
         logs.Count.ShouldBe(2);
-        logs.ShouldAllBe(l => l.StartsWith("[Warning] Herdr 0.9.5 reports protocol 22") && l.Contains("UntestedProtocol is Warn"));
+        logs.ShouldAllBe(l => l.StartsWith("[Warning] Herdr 0.10.0 reports protocol 23, outside the range the herdr contract suite has passed against (20-22)")
+            && l.Contains("AllowUnverifiedProtocol is true"));
 
-        // Allow: the check is overridden; one information line per herdr version, however often it connects.
-        logs.Clear();
-        var allow = ClientFor(fake.EndpointPath, HerdrUntestedProtocolMode.Allow, logs);
-        (await allow.ConnectAndValidateAsync(CancellationToken.None)).UntestedMode.ShouldBe(HerdrUntestedProtocolMode.Allow);
-        await allow.ConnectAndValidateAsync(CancellationToken.None);
-        logs.ShouldHaveSingleItem().ShouldStartWith("[Information] Herdr 0.9.5 reports protocol 22");
-        logs[0].ShouldContain("used as if tested because SessionRunner:Herdr:UntestedProtocol is Allow");
-
-        // A tested protocol carries no mode.
-        await using var tested = new FakeHerdrServer();
-        tested.Start();
-        await tested.WaitUntilListeningAsync();
-        (await ClientFor(tested.EndpointPath).ConnectAndValidateAsync(CancellationToken.None)).UntestedMode.ShouldBeNull();
+        // False refuses it, and the refusal names the flag.
+        var message = (await Should.ThrowAsync<HerdrProtocolMismatchException>(
+            () => ClientFor(newer.EndpointPath, allowUnverified: false).ConnectAndValidateAsync(CancellationToken.None))).Message;
+        message.ShouldContain("Herdr 0.10.0 reports protocol 23, outside the range this runner is verified against (20-22)");
+        message.ShouldContain("set SessionRunner:Herdr:AllowUnverifiedProtocol to true to try it, with warnings");
     }
 
     [Test]
-    public async Task An_older_protocol_names_the_floor_to_lower_and_is_then_tried_under_the_untested_mode()
+    public async Task The_unverified_protocol_flag_is_read_live_on_every_connect()
+    {
+        await using var newer = new FakeHerdrServer { Profile = Newer };
+        newer.Start();
+        await newer.WaitUntilListeningAsync();
+        var monitor = new LiveSettings(Settings(newer.EndpointPath, allowUnverified: true));
+        var client = new HerdrClient(monitor);
+
+        (await client.ConnectAndValidateAsync(CancellationToken.None)).Unverified.ShouldBeTrue();
+        monitor.CurrentValue = Settings(newer.EndpointPath, allowUnverified: false);
+        await Should.ThrowAsync<HerdrProtocolMismatchException>(() => client.ConnectAndValidateAsync(CancellationToken.None));
+        monitor.CurrentValue = Settings(newer.EndpointPath, allowUnverified: true);
+        (await client.ConnectAndValidateAsync(CancellationToken.None)).Protocol.ShouldBe(23, "no restart: the next connect reads the new value");
+    }
+
+    [Test]
+    public async Task An_older_protocol_names_the_floor_to_lower_and_is_then_tried_with_warnings()
     {
         await using var old = new FakeHerdrEndpoint();
         var server = ServeOnceAsync(old, (request, writer, ct) => WritePongAsync(writer, request, "0.8.0", 19, ct));
         (await Should.ThrowAsync<HerdrProtocolMismatchException>(() => ClientFor(old).ConnectAndValidateAsync(CancellationToken.None)))
-            .Message.ShouldContain("lower SessionRunner:Herdr:MinProtocol to 19 to try it under SessionRunner:Herdr:UntestedProtocol");
+            .Message.ShouldContain("lower SessionRunner:Herdr:MinProtocol to 19 to try it (with warnings while SessionRunner:Herdr:AllowUnverifiedProtocol is true)");
         await server;
 
         await using var lowered = new FakeHerdrEndpoint();
         server = ServeOnceAsync(lowered, (request, writer, ct) => WritePongAsync(writer, request, "0.8.0", 19, ct));
-        var client = ClientFor(lowered.Path, HerdrUntestedProtocolMode.Warn);
+        var client = ClientFor(lowered.Path);
         client.Settings.MinProtocol = 19;
-        (await client.ConnectAndValidateAsync(CancellationToken.None)).UntestedMode.ShouldBe(HerdrUntestedProtocolMode.Warn);
+        (await client.ConnectAndValidateAsync(CancellationToken.None)).Unverified.ShouldBeTrue();
         await server;
     }
 
     [Test]
-    public async Task Under_warn_a_short_process_list_from_an_untested_herdr_is_logged_once_per_pane()
+    public async Task A_short_process_list_from_an_unverified_herdr_the_census_cannot_check_is_logged_once_per_pane()
     {
-        await using var fake = new FakeHerdrServer { Profile = FakeHerdrProfile.V095 };
+        await using var fake = new FakeHerdrServer { Profile = Newer };
         fake.Start();
         await fake.WaitUntilListeningAsync();
         var logs = new List<string>();
-        var client = ClientFor(fake.EndpointPath, HerdrUntestedProtocolMode.Warn, logs);
+        var client = ClientFor(fake.EndpointPath, logs: logs);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await client.ConnectAndValidateAsync(cts.Token);
-        var workspace = await client.WorkspaceCreateAsync(Path.GetTempPath(), env: null, "issue250-warn", cts.Token);
+        var workspace = await client.WorkspaceCreateAsync(Path.GetTempPath(), env: null, "issue263-warn", cts.Token);
         var shellOnly = await client.TabCreateAsync(workspace.WorkspaceId, Path.GetTempPath(), env: null, "shell-only", cts.Token);
         var listed = await client.TabCreateAsync(workspace.WorkspaceId, Path.GetTempPath(), env: null, "two-listed", cts.Token);
+        // The fake's shell pids are not children of the herdr process (this test), so the census cannot vouch for them.
         fake.SetPaneProcessInfo(shellOnly.InitialPaneId, 4242, (4242, "pwsh.exe"));
         fake.SetPaneProcessInfo(listed.InitialPaneId, 5252, (5252, "pwsh.exe"), (5253, "dotnet.exe"));
         logs.Clear();
@@ -142,28 +154,31 @@ public class HerdrClientTests
         await client.PaneProcessInfoAsync(listed.InitialPaneId, cts.Token);
 
         var warning = logs.ShouldHaveSingleItem("once per pane, and none for a list of two");
-        warning.ShouldStartWith("[Warning] Herdr 0.9.5 (untested protocol 22) lists 1 foreground process(es) for pane " + shellOnly.InitialPaneId);
+        warning.ShouldStartWith("[Warning] Herdr 0.10.0 (unverified protocol 23) lists 1 foreground process(es) for pane " + shellOnly.InitialPaneId);
         warning.ShouldContain("may judge a busy pane idle");
 
-        var allowLogs = new List<string>();
-        var allow = ClientFor(fake.EndpointPath, HerdrUntestedProtocolMode.Allow, allowLogs);
-        await allow.ConnectAndValidateAsync(cts.Token);
-        allowLogs.Clear();
-        await allow.PaneProcessInfoAsync(shellOnly.InitialPaneId, cts.Token);
-        allowLogs.ShouldBeEmpty("Allow overrides the check: no warnings");
+        await using var verified = new FakeHerdrServer { Profile = FakeHerdrProfile.V095 };
+        verified.Start();
+        await verified.WaitUntilListeningAsync();
+        var verifiedLogs = new List<string>();
+        var onVerified = ClientFor(verified.EndpointPath, logs: verifiedLogs);
+        await onVerified.ConnectAndValidateAsync(cts.Token);
+        var pane = (await onVerified.WorkspaceCreateAsync(Path.GetTempPath(), env: null, "issue263-verified", cts.Token)).RootPane.PaneId;
+        verified.SetPaneProcessInfo(pane, 4242, (4242, "pwsh.exe"));
+        await onVerified.PaneProcessInfoAsync(pane, cts.Token);
+        verifiedLogs.ShouldBeEmpty("a verified protocol is not warned about");
     }
 
     [Test]
-    public async Task Herdr_09_is_untested_until_its_real_contract_run_is_green_and_its_ping_capabilities_are_kept()
+    public async Task Herdr_09_is_verified_and_its_ping_capabilities_are_kept()
     {
         await using var fake = new FakeHerdrServer { Profile = FakeHerdrProfile.V095 };
         fake.Start();
         await fake.WaitUntilListeningAsync();
 
-        await Should.ThrowAsync<HerdrProtocolMismatchException>(() => ClientFor(fake.EndpointPath).ConnectAndValidateAsync(CancellationToken.None));
-        var info = await ClientFor(fake.EndpointPath, HerdrUntestedProtocolMode.Allow).ConnectAndValidateAsync(CancellationToken.None);
+        var info = await ClientFor(fake.EndpointPath, allowUnverified: false).ConnectAndValidateAsync(CancellationToken.None);
 
-        (info.Version, info.Protocol, info.Untested).ShouldBe(("0.9.5", 22, true));
+        (info.Version, info.Protocol, info.Unverified).ShouldBe(("0.9.5", 22, false));
         info.Capabilities.ShouldBe(new HerdrServerCapabilities(LiveHandoff: true, DetachedServerDaemon: true, EndpointProtocolGeneration: 1,
             SurfaceInterest: true, HealthCheck: true, SshAgentRegistration: true));
     }
@@ -174,7 +189,7 @@ public class HerdrClientTests
         await using var fake = new FakeHerdrServer { Profile = FakeHerdrProfile.V095 };
         fake.Start();
         await fake.WaitUntilListeningAsync();
-        var client = ClientFor(fake.EndpointPath, HerdrUntestedProtocolMode.Allow);
+        var client = ClientFor(fake.EndpointPath);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var workspace = await client.WorkspaceCreateAsync(Path.GetTempPath(), env: null, "issue250", cts.Token);
         var before = await client.TabCreateAsync(workspace.WorkspaceId, Path.GetTempPath(), env: null, "closed-before", cts.Token);
@@ -621,14 +636,29 @@ public class HerdrClientTests
 
     private static HerdrClient ClientFor(FakeHerdrEndpoint endpoint) => ClientFor(endpoint.Path);
 
-    private static HerdrClient ClientFor(string endpointPath, HerdrUntestedProtocolMode untested = HerdrUntestedProtocolMode.Refuse,
-        List<string>? logs = null) => new(Microsoft.Extensions.Options.Options.Create(new HerdrSettings
+    /// <summary>A herdr newer than the verified range (GitHub #263).</summary>
+    private static readonly FakeHerdrProfile Newer = FakeHerdrProfile.V095 with { Version = "0.10.0", Protocol = 23 };
+
+    private static HerdrSettings Settings(string endpointPath, bool allowUnverified = true) => new()
     {
         Enabled = true,
         ConnectTimeoutMs = 2_000,
         SocketPath = endpointPath,
-        UntestedProtocol = untested,
-    }), logs is null ? null : new Antiphon.SessionRunner.Tests.ListLogger<HerdrClient>(logs));
+        AllowUnverifiedProtocol = allowUnverified,
+    };
+
+    private static HerdrClient ClientFor(string endpointPath, bool allowUnverified = true, List<string>? logs = null) =>
+        new(Microsoft.Extensions.Options.Options.Create(Settings(endpointPath, allowUnverified)),
+            logs is null ? null : new Antiphon.SessionRunner.Tests.ListLogger<HerdrClient>(logs));
+
+    private sealed class LiveSettings(HerdrSettings value) : Microsoft.Extensions.Options.IOptionsMonitor<HerdrSettings>
+    {
+        public HerdrSettings CurrentValue { get; set; } = value;
+
+        public HerdrSettings Get(string? name) => CurrentValue;
+
+        public IDisposable? OnChange(Action<HerdrSettings, string?> listener) => null;
+    }
 
     private static async Task ServeOnceAsync(
         FakeHerdrEndpoint endpoint,

@@ -269,14 +269,27 @@ public static class ReviewConversationReplies
         }
     }
 
-    /// <summary>The publish-summary line that tells the author how to answer a finding that has no inline thread.</summary>
+    /// <summary>
+    /// The publish-summary line that tells the author how to answer a finding that has no inline thread. GitHub #261: the example
+    /// key is the first summary-only finding of this run, and with several the line names them (<c>(F2 or F4)</c>), never a key the
+    /// run does not have; no line when no finding is summary-only (every out-of-diff finding on a proxy thread included).
+    /// </summary>
     public static string? AnswerHint(IReadOnlyList<ReviewFinding> summaryOnly)
     {
-        if (summaryOnly.Count == 0)
+        var keys = summaryOnly.Select(f => f.Key).Where(k => !string.IsNullOrWhiteSpace(k)).Distinct(StringComparer.Ordinal).ToList();
+        if (keys.Count == 0)
             return null;
-        var key = summaryOnly.Count == 1 ? summaryOnly[0].Key : "F8";
-        return $"Answer a finding with no inline thread in a PR comment as `{key}: <answer>`.";
+        var which = keys.Count switch
+        {
+            1 => "",
+            <= MaxHintKeys => $" ({string.Join(", ", keys.Take(keys.Count - 1))} or {keys[^1]})",
+            _ => $" ({string.Join(", ", keys.Take(MaxHintKeys - 1))} and {keys.Count - (MaxHintKeys - 1)} more)",
+        };
+        return $"Answer a finding with no inline thread{which} in a PR comment as `{keys[0]}: <answer>`.";
     }
+
+    /// <summary>The most summary-only keys <see cref="AnswerHint"/> names.</summary>
+    private const int MaxHintKeys = 6;
 
     private static void Take(List<ReplySource> direct, List<ReplySource> ambiguous, List<ReviewFinding> own, string kind, string hostId,
         string author, string association, DateTime at, string body, string? postingLogin, string? pullRequestAuthor, bool pullRequestKnown)
