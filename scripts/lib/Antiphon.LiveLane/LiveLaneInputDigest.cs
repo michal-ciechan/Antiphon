@@ -173,8 +173,11 @@ namespace Antiphon.LiveLane
         /// RC 25 reseals the policy hash after excluding the six explicit CARD-2368 native companion methods from Full.
         /// RC 29 (run daa6eec6) moved it from fc387d53 to aff77e74: a Windows row names the seven evidence-carrying
         /// C2126CloneFamilySweepTests methods (RunnerTempSweep refuses an evidence policy off Linux), and the policy hash was resealed.
+        /// CARD-2436 S2 moved it from aff77e74 to 500408de: the VolumeRetirementApplyGateTests Windows row names the two new
+        /// native-Linux methods (Protected_targets_refuse_postgres_volumes, Accept_listed_loss_still_refuses_an_unknown_audit),
+        /// and the policy hash was resealed.
         /// </summary>
-        public const string Pinned = "aff77e74bdb97471dce9514338fa416bb6c74499187872f92690ac01985daee1";
+        public const string Pinned = "500408de96420c1790263be054e713e0a7716c90024391e4b95fbe648eb44664";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";
