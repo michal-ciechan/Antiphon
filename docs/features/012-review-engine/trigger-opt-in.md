@@ -62,6 +62,17 @@ org, team and repo scope and in the repo file, not on a user rule. Like `skipLab
 replaces a broader one (an empty list clears it), and both can be locked. They stop automatic starts only: a
 `/antiphon review` command still starts a review, and a PR that already has a run keeps getting its updates.
 
+GitHub #273 adds a size guard:
+
+- `maxChangedFiles` and `maxChangedLines` (additions plus deletions): a PR over either limit gets no automatic start.
+- `sizeAction`: what such a PR needs instead. `command` (the default) waits for `/antiphon review`; `label` starts it
+  when it carries the opt-in label (`optInLabel`, default `antiphon:review`).
+
+The decision reads, for example, "Not reviewed: PR is too large (812 changed files, over 300); a review command starts
+it (org acme)". The counts come from the changed-file list that path rules already read (cached per PR head); a rule
+with a limit makes the trigger read that list. Like the other filters, the guard applies to automatic starts only, at
+any scope and in the repo file, and the fields can be locked. A cheaper workflow variant for large PRs is not offered.
+
 ## Scopes and precedence
 
 Rules exist at six scopes. Resolution runs from the least specific to the most specific, and each field takes the

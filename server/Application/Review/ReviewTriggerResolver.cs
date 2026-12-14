@@ -55,7 +55,7 @@ public static class ReviewTriggerResolver
         var regular = ordered.Where(rule => !rule.OwnerOnly && rule.Origin.Scope != ReviewTriggerScope.User).ToArray();
         var author = ordered.Where(rule => !rule.OwnerOnly && rule.Origin.Scope == ReviewTriggerScope.User).ToArray();
         var candidates = ordered.Where(rule => rule.Settings.AppliesTo?.Contains("owners") == true).ToArray();
-        var needsFiles = ReviewTriggerPaths.RequiresFiles(ordered, enrolled, tracked);
+        var needsFiles = ReviewTriggerPaths.RequiresFilePolicy(ordered, enrolled, tracked);
         var needsOwners = ReviewTriggerPaths.NeedsOwners(ordered, enrolled, tracked);
         var needsFacts = needsFiles && (facts.ChangedPaths is null
             || facts.ChangedPaths.Count > 0 && needsOwners && facts.FileOwners is null);
@@ -178,6 +178,9 @@ public static class ReviewTriggerResolver
                 AllowSkipLabel = Pick(s.AllowSkipLabel, effective.AllowSkipLabel, "allowSkipLabel"),
                 CommandsOnUnenrolledRepos = Pick(rule.Origin.Scope == ReviewTriggerScope.Instance ? s.CommandsOnUnenrolledRepos : null,
                     effective.CommandsOnUnenrolledRepos, "commandsOnUnenrolledRepos"),
+                MaxChangedFiles = Pick(s.MaxChangedFiles, effective.MaxChangedFiles, "maxChangedFiles"),
+                MaxChangedLines = Pick(s.MaxChangedLines, effective.MaxChangedLines, "maxChangedLines"),
+                SizeAction = Pick(s.SizeAction, effective.SizeAction, "sizeAction"),
             };
 
             T Pick<T>(T candidate, T previous, string field)
@@ -294,6 +297,25 @@ public static class ReviewTriggerResolver
                 return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: changed paths do not match", "includePaths") with { PathFiltered = true };
             if (passesPaths is null && facts.ChangedPaths is null)
                 return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: changed paths are required to decide", "includePaths") with { NeedsChangedPaths = true };
+        }
+        // GitHub #273: the size guard, from the changed-file list the trigger reads. Automatic starts only.
+        if (effective.MaxChangedFiles is not null || effective.MaxChangedLines is not null)
+        {
+            var sizeField = effective.MaxChangedFiles is not null ? "maxChangedFiles" : "maxChangedLines";
+            if ((facts.ChangedFileCount ?? facts.ChangedPaths?.Count) is not { } fileCount)
+                return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: the PR's size is required to decide", sizeField) with { NeedsFilePolicyFacts = true };
+            var (field, size) = fileCount > effective.MaxChangedFiles
+                ? ("maxChangedFiles", $"{fileCount} changed files, over {effective.MaxChangedFiles}")
+                : facts.ChangedLineCount > effective.MaxChangedLines
+                    ? ("maxChangedLines", $"{facts.ChangedLineCount} changed lines, over {effective.MaxChangedLines}")
+                    : ((string?)null, (string?)null);
+            if (field is not null)
+            {
+                if (effective.SizeAction != ReviewSizeActions.Label)
+                    return Outcome(ReviewTriggerResult.Ignore, $"Not reviewed: PR is too large ({size}); a review command starts it", field);
+                if (!facts.Labels.Contains(effective.OptInLabel!, StringComparer.OrdinalIgnoreCase))
+                    return Outcome(ReviewTriggerResult.Ignore, $"Not reviewed: PR is too large ({size}) and has no {effective.OptInLabel} label", field);
+            }
         }
         return needsSkipReason
             ? Outcome(ReviewTriggerResult.StartRun, "PR qualifies for review; the skip label requires a reason", "allowSkipLabel")

@@ -28876,6 +28876,7 @@
         "ReviewTriggerOwnerPositionTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests",
+        "ReviewTriggerSizeGuardTests",
         "ReviewTriggerStoreTests"
       ]
     },
@@ -34247,7 +34248,8 @@
       "classes": [
         "LiveLaneEvidenceTests",
         "ReviewCodeOwnersTests",
-        "ReviewTriggerOwnerPositionTests"
+        "ReviewTriggerOwnerPositionTests",
+        "ReviewTriggerSizeGuardTests"
       ]
     },
     {
@@ -34261,7 +34263,8 @@
         "ReviewTriggerAuthorTests",
         "ReviewTriggerOwnerPositionTests",
         "ReviewTriggerPolicyApiTests",
-        "ReviewTriggerResolverTests"
+        "ReviewTriggerResolverTests",
+        "ReviewTriggerSizeGuardTests"
       ]
     },
     {
@@ -34269,7 +34272,8 @@
       "classes": [
         "ReviewTriggerAuthorTests",
         "ReviewTriggerOwnerPositionTests",
-        "ReviewTriggerResolverTests"
+        "ReviewTriggerResolverTests",
+        "ReviewTriggerSizeGuardTests"
       ]
     },
     {

@@ -97,6 +97,10 @@ internal static class ReviewTriggerRepoFile
                     "maxRunsPerDay" => settings with { MaxRunsPerDay = Nonnegative(value) },
                     "updateDebounceSeconds" => settings with { UpdateDebounceSeconds = Nonnegative(value) },
                     "baseBranches" => settings with { BaseBranches = List(value) },
+                    "maxChangedFiles" => settings with { MaxChangedFiles = Positive(value) },
+                    "maxChangedLines" => settings with { MaxChangedLines = Positive(value) },
+                    "sizeAction" => settings with { SizeAction = Scalar(value) is var action && ReviewSizeActions.IsKnown(action)
+                        ? action : throw new FormatException("Expected sizeAction to be command or label.") },
                     "skipLabels" => settings with { SkipLabels = List(value) },
                     "skipAuthors" => settings with { SkipAuthors = Authors(value, "skipAuthors") },
                     "onlyAuthors" => settings with { OnlyAuthors = Authors(value, "onlyAuthors") },
@@ -260,6 +264,9 @@ internal static class ReviewTriggerRepoFile
     private static T EnumValue<T>(YamlNode node) where T : struct, Enum =>
         Enum.GetNames<T>().FirstOrDefault(name => name.Equals(Scalar(node), StringComparison.OrdinalIgnoreCase)) is { } name
             ? Enum.Parse<T>(name) : throw new FormatException($"Expected one of {string.Join(", ", Enum.GetNames<T>())}.");
+
+    private static int Positive(YamlNode node) =>
+        Nonnegative(node) is > 0 and var value ? value : throw new FormatException("Expected a positive integer in triggers.");
 
     private static int Nonnegative(YamlNode node) =>
         int.TryParse(Scalar(node), NumberStyles.None, CultureInfo.InvariantCulture, out var value)

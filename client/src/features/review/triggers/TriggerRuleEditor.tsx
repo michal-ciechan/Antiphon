@@ -38,6 +38,9 @@ const fields: RuleField[] = [
   { key: 'excludePaths', label: 'Exclude paths', type: 'list' },
   { key: 'pathMatch', label: 'Path match', choices: ['any', 'all'] },
   { key: 'baseMoved', label: 'Base moved', choices: ['Auto', 'Off'] },
+  { key: 'maxChangedFiles', label: 'Maximum changed files for an automatic start', type: 'number' },
+  { key: 'maxChangedLines', label: 'Maximum changed lines for an automatic start', type: 'number' },
+  { key: 'sizeAction', label: 'Larger PRs start by', choices: ['command', 'label'] },
   { key: 'commandsOnUnenrolledRepos', label: 'Commands on unenrolled repos', type: 'boolean' },
 ]
 

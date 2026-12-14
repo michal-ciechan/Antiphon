@@ -74,6 +74,7 @@ public sealed partial class ReviewTriggerSnapshot
         return facts with
         {
             ChangedPaths = PathsOf(files).ToArray(), FilePolicyPaths = paths, FileOwners = owners, ChangedFileCount = fileCount,
+            ChangedLineCount = files.Sum(file => (long)file.Additions + file.Deletions) is var lines && lines < int.MaxValue ? (int)lines : int.MaxValue,
             FilesCutShort = fileCount > ReviewTriggerPaths.PathLimit,
         };
     }

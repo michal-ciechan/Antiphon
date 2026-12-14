@@ -471,6 +471,10 @@ To leave out PRs from service accounts, such as a dependency bot that adds no la
 the webhook payload, stop automatic starts only (a `/antiphon review` command still works), and the
 decision names the rule that excluded the author.
 
+To keep very large PRs from starting on their own, set `maxChangedFiles` and/or `maxChangedLines`
+(additions plus deletions). An oversized PR then waits for `/antiphon review`, or, with
+`sizeAction: label`, for the opt-in label.
+
 The file applies after the database repository rule and before the author's user rule. Enrollment
 and locks remain under Antiphon's control. Default-branch pushes that touch `.antiphon/` refresh
 the file, and reconciliation checks it hourly. The repository rule page and PR explanation show the

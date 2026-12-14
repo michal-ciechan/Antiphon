@@ -51,6 +51,27 @@ public sealed record ReviewTriggerRuleSettings
     public ReviewBaseMovedMode? BaseMoved { get; init; }
     public bool? AllowSkipLabel { get; init; }
     public bool? CommandsOnUnenrolledRepos { get; init; }
+
+    /// <summary>GitHub #273: a PR with more changed files than this gets no automatic start (see <see cref="SizeAction"/>).</summary>
+    public int? MaxChangedFiles { get; init; }
+
+    /// <summary>GitHub #273: a PR with more changed lines (additions plus deletions) than this gets no automatic start.</summary>
+    public int? MaxChangedLines { get; init; }
+
+    /// <summary>
+    /// GitHub #273: what an oversized PR needs to start: <c>command</c> (the default; a <c>/antiphon review</c> comment) or
+    /// <c>label</c> (the opt-in label).
+    /// </summary>
+    public string? SizeAction { get; init; }
+}
+
+/// <summary>GitHub #273: what an oversized PR needs before it starts.</summary>
+public static class ReviewSizeActions
+{
+    public const string Command = "command";
+    public const string Label = "label";
+
+    public static bool IsKnown(string? value) => value is null or Command or Label;
 }
 
 public sealed record ReviewTriggerPathRule
@@ -144,7 +165,7 @@ public sealed record ReviewTriggerRepository(ReviewHost Host, string RepositoryI
 public sealed record ReviewTriggerFacts(string AuthorLogin, bool IsDraft, string BaseRef, IReadOnlyList<string> Labels,
     string HeadSha, IReadOnlyList<string>? ChangedPaths = null, string? AuthorAssociation = null,
     IReadOnlyDictionary<string, ReviewTriggerFileOwners>? FileOwners = null, int? ChangedFileCount = null,
-    bool FilesCutShort = false, [property: JsonIgnore] IReadOnlyList<string>? FilePolicyPaths = null);
+    bool FilesCutShort = false, [property: JsonIgnore] IReadOnlyList<string>? FilePolicyPaths = null, int? ChangedLineCount = null);
 
 /// <summary>
 /// A file's code owners: teams (<c>@org/team</c>) and users (logins), where they came from, and (GitHub #271) the primary owner: the

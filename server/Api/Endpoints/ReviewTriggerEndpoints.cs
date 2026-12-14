@@ -297,6 +297,7 @@ public static class ReviewTriggerEndpoints
                 || locks.Any(field => !SetFields(scope, settings).Contains(field))))
             || ((settings.SkipAuthors is not null || settings.OnlyAuthors is not null) && scope == ReviewTriggerScope.User)
             || !ReviewTriggerAuthors.IsValid(settings.SkipAuthors) || !ReviewTriggerAuthors.IsValid(settings.OnlyAuthors)
+            || settings.MaxChangedFiles < 1 || settings.MaxChangedLines < 1 || !ReviewSizeActions.IsKnown(settings.SizeAction)
             || !ReviewOwnerPositions.IsKnown(settings.OwnerPosition)
             || (settings.OwnerPosition is not null && settings.AppliesTo?.Contains("owners") != true)
             || (settings.Reason is not null && scope != ReviewTriggerScope.User)

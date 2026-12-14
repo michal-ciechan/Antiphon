@@ -21,7 +21,13 @@ public static class ReviewTriggerPaths
                     || owners.Users.Intersect(Users!, StringComparer.OrdinalIgnoreCase).Any()));
     }
 
+    /// <summary>Whether the trigger reads the PR's changed files: for file policy, or (GitHub #273) for a size guard.</summary>
     public static bool RequiresFiles(IEnumerable<ReviewTriggerRule> rules, bool enrolled, ReviewTrackedState tracked) =>
+        rules.Any(rule => Active(rule, enrolled, tracked) && (rule.Settings.Paths is { Count: > 0 } || rule.Settings.AppliesTo?.Contains("owners") == true
+            || rule.Settings.MaxChangedFiles is not null || rule.Settings.MaxChangedLines is not null));
+
+    /// <summary>Whether settings are worked out per changed file: path rules or owner rules apply.</summary>
+    internal static bool RequiresFilePolicy(IEnumerable<ReviewTriggerRule> rules, bool enrolled, ReviewTrackedState tracked) =>
         rules.Any(rule => Active(rule, enrolled, tracked) &&
             (rule.Settings.Paths is { Count: > 0 } || rule.Settings.AppliesTo?.Contains("owners") == true));
 

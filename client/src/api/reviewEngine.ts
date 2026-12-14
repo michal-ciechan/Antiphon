@@ -1765,6 +1765,10 @@ export interface TriggerRuleSettings {
   commandsOnUnenrolledRepos?: boolean | null
   requireLabel?: string | null
   allowSkipLabel?: boolean | null
+  /** GitHub #273: size guard; an oversized PR needs a command (or the opt-in label, with sizeAction label) to start. */
+  maxChangedFiles?: number | null
+  maxChangedLines?: number | null
+  sizeAction?: 'command' | 'label' | null
 }
 
 export type TriggerPathBehavior = 'start' | 'updates' | 'updateDebounceSeconds' | 'baseMoved'
