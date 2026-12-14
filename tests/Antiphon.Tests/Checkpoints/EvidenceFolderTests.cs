@@ -224,6 +224,64 @@ public sealed class EvidenceFolderTests : CheckpointTestBase
         if (inProcess) GitSnapshot.CaptureInProcess(root).ShouldNotBeNull("a detached checkout is read in process too");
     }
 
+    // Round 8a: a folder with no repository anywhere above it gets the snapshot git's exit-128 answers would write,
+    // without starting git. The text is pinned against the git children themselves.
+    [Test]
+    public void git_snapshot_without_a_repository_writes_the_text_git_would()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(TempDir(), "plain")).FullName;
+        if (!GitSnapshot.NoRepository(dir))
+        {
+            Skip.Test("The temp folder sits inside a repository or under a git variable here; git answers it.");
+            return;
+        }
+
+        foreach (var trackedOnly in new[] { false, true })
+        {
+            var spawned = GitSnapshot.CaptureWithGit(dir, trackedOnly, args => GitSnapshot.Run(dir, args));
+            var nl = Environment.NewLine;
+            spawned.ShouldBe("HEAD=git-failed 128" + nl + "branch=git-failed 128" + nl + "status:" + nl + "git-failed 128" + nl
+                + "log:" + nl + "git-failed 128" + nl);
+            GitSnapshot.Capture(dir, trackedOnly).ShouldBe(spawned);
+        }
+
+        GitSnapshot.Run(dir, "rev-parse", "HEAD").ShouldBe(GitSnapshot.NotARepositoryResult);
+        GitSnapshot.Head(dir).ShouldBe(GitSnapshot.NotARepositoryResult);
+        GitSnapshot.Run(dir, "rev-parse", "--abbrev-ref", "HEAD").ShouldBe(GitSnapshot.NotARepositoryResult);
+        GitSnapshot.Branch(dir).ShouldBe(GitSnapshot.NotARepositoryResult);
+    }
+
+    [Test]
+    public void git_snapshot_no_repository_check_leaves_anything_uncertain_to_git()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(TempDir(), "outer", "inner")).FullName;
+        var path = Environment.GetEnvironmentVariable("PATH");
+        Func<string, string?> plain = name => name == "PATH" ? path : null;
+        if (!GitSnapshot.NoRepository(dir, plain))
+        {
+            Skip.Test("The temp folder sits inside a repository here; git answers it.");
+            return;
+        }
+
+        foreach (var name in GitSnapshot.RepositoryRedirectVariables)
+            GitSnapshot.NoRepository(dir, n => n == name ? "x" : plain(n)).ShouldBeFalse(name);
+        GitSnapshot.NoRepository(dir, _ => null).ShouldBeFalse("no git on PATH: Run reports the start failure");
+        GitSnapshot.NoRepository(Path.Combine(dir, "missing"), plain).ShouldBeFalse("a missing folder: Run reports it");
+        GitSnapshot.NoRepository(" ", plain).ShouldBeFalse();
+
+        var outer = Path.GetDirectoryName(dir)!;
+        File.WriteAllText(Path.Combine(outer, ".git"), "gitdir: elsewhere\n");
+        GitSnapshot.NoRepository(dir, plain).ShouldBeFalse("a .git file in a parent");
+        File.Delete(Path.Combine(outer, ".git"));
+        Directory.CreateDirectory(Path.Combine(dir, ".git"));
+        GitSnapshot.NoRepository(dir, plain).ShouldBeFalse("a .git folder in the folder itself");
+        Directory.Delete(Path.Combine(dir, ".git"));
+        File.WriteAllText(Path.Combine(outer, "HEAD"), "ref: refs/heads/main\n");
+        GitSnapshot.NoRepository(dir, plain).ShouldBeFalse("a parent that may be a bare repository");
+        File.Delete(Path.Combine(outer, "HEAD"));
+        GitSnapshot.NoRepository(dir, plain).ShouldBeTrue();
+    }
+
     private static ReportModel Model(string dir, int exit) => new()
     {
         RunId = "r",
