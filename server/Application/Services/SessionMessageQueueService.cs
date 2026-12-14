@@ -699,7 +699,7 @@ public sealed partial class SessionMessageQueueService
                         "Message delivery reached the transcript truncated "
                         + $"({Describe(outcome.Verdict)}). See the agent's incidents.");
                 }
-                if (outcome.UnavailabilityCode is not null) throw PhoneHomeInputUnavailable();
+                if (outcome.UnavailabilityCode is not null) throw PhoneHomeInputUnavailable(outcome.UnavailabilityCode);
                 if (outcome.Verdict == DeliveryVerdict.BackendUnreachable)
                 {
                     throw new ConflictException(
@@ -1253,7 +1253,7 @@ public sealed partial class SessionMessageQueueService
             {
                 store.Remove(row);
                 await store.SaveAsync(CancellationToken.None);
-                throw PhoneHomeInputUnavailable();
+                throw PhoneHomeInputUnavailable(outcome.UnavailabilityCode);
             }
             if (outcome.Verdict == DeliveryVerdict.BackendUnreachable)
             {
@@ -1798,7 +1798,7 @@ public sealed partial class SessionMessageQueueService
                 BootPromptDeliveryHistory.DiscardUnwrittenAttempt(store.BootHistory, message);
                 store.RestoreValues(message, beforeCall);
                 await store.SaveAsync(CancellationToken.None);
-                throw PhoneHomeInputUnavailable();
+                throw PhoneHomeInputUnavailable(outcome.UnavailabilityCode);
             }
             if (outcome.Verdict == DeliveryVerdict.SpillBodyMissing)
                 throw new ConflictException(RemoteSpillUndeliverableException.MissingBodyReason);
@@ -3092,8 +3092,8 @@ public sealed partial class SessionMessageQueueService
 
             await store.SaveAsync(ct);
             _logger.LogInformation(
-                "Deferring delivery to session {SessionId}: herdr unreachable (no attempt charged)",
-                sessionId);
+                "Deferring delivery to session {SessionId}: {Reason} (no attempt charged)",
+                sessionId, outcome.RecordText ?? "herdr unreachable");
             return TemporaryBlock();
         }
 
@@ -4029,9 +4029,22 @@ public sealed partial class SessionMessageQueueService
         public int Handled => Confirmed + Truncated;
     }
 
-    private static ServiceUnavailableException PhoneHomeInputUnavailable() => new(
-        "Phone-home runner is unavailable; no message body was sent. Retry when the runner reconnects.",
-        PhoneHomeProblemTypes.Unavailable);
+    private static ServiceUnavailableException PhoneHomeInputUnavailable(string? code) =>
+        code == DialogSnapshotUnavailableCode
+            ? new("The Claude dialog snapshot could not be read; no message body was sent. Retry shortly.", code)
+            : new("Phone-home runner is unavailable; no message body was sent. Retry when the runner reconnects.",
+                PhoneHomeProblemTypes.Unavailable);
+
+    /// <summary>
+    /// CARD-2488: a failed, slow or limiter-refused runner snapshot read before the body's first byte.
+    /// It is not evidence of a dialog: refund and retry like an unreachable backend, never ModalBlocked
+    /// and never a kill.
+    /// </summary>
+    internal const string DialogSnapshotUnavailableCode = "provider_dialog_snapshot_unavailable";
+
+    private static DeliveryOutcome DialogSnapshotUnavailable() =>
+        new(DeliveryVerdict.BackendUnreachable, RecordText: DialogDeliveryAdmission.SnapshotUnavailable,
+            UnavailabilityCode: DialogSnapshotUnavailableCode);
 
     private static bool IsPreBodyPhoneHomeUnavailable(Exception ex) =>
         ex is ServiceUnavailableException { Code: PhoneHomeProblemTypes.Unavailable }
@@ -4060,6 +4073,7 @@ public sealed partial class SessionMessageQueueService
         DeliveryVerdict.BackendUnreachable => "herdr is unreachable",
         DeliveryVerdict.LateConfirmed => "late-confirmed by a matching UserPrompt",
         DeliveryVerdict.SpillBodyMissing => RemoteSpillUndeliverableException.MissingBodyReason,
+        DeliveryVerdict.ModalBlocked => "a provider dialog withheld the input",
         _ => "delivered",
     };
 
@@ -4199,8 +4213,10 @@ public sealed partial class SessionMessageQueueService
         // PtyInputEncoding (SendLineAsync callers were the 2026-08-08 miss).
         var trimmed = Antiphon.Agents.Pty.PtyInputEncoding.NormalizeBody(body);
 
-        if (await IsModalBlockedAsync(sessionId, ct))
-            return DeliveryOutcome.Of(DeliveryVerdict.ModalBlocked, "provider-input-held");
+        if (await ReadDialogWithholdAsync(sessionId, ct) is { } withhold)
+            return withhold.Text == DialogDeliveryAdmission.SnapshotUnavailable
+                ? DialogSnapshotUnavailable()
+                : DeliveryOutcome.Of(DeliveryVerdict.ModalBlocked, "provider-input-held");
 
         // CARD-0137 S3 / L0: refuse Forbidden bodies before a byte is typed. Codex `/usage` is the
         // founding case — typing it opens a picker whose highlighted option redeems the account's
@@ -4384,6 +4400,11 @@ public sealed partial class SessionMessageQueueService
         {
             await _runtime.SendInputAsync(sessionId, payload, ct, taskLaunch: taskLaunch);
         }
+        catch (ProviderDialogInputRefusedException ex) when (ex.SnapshotUnavailable)
+        {
+            // CARD-2488: the guard's read failed before the body's first byte. Not a dialog.
+            return DialogSnapshotUnavailable();
+        }
         catch (ProviderDialogInputRefusedException ex)
         {
             return DeliveryOutcome.Of(DeliveryVerdict.ModalBlocked, ex.Reason);
@@ -4484,6 +4505,13 @@ public sealed partial class SessionMessageQueueService
             }
 
             return DeliveryOutcome.Delivered;
+        }
+        catch (ProviderDialogInputRefusedException ex) when (ex.SnapshotUnavailable)
+        {
+            // CARD-2488: the Enter's guard read failed, so the Enter wrote zero bytes and the body
+            // keeps custody in the composer. That is no evidence against the terminal: retain the
+            // Sent attempt for interrupted recovery (late confirm, then Enter-only). Never a kill.
+            throw new InputDeliveryUncertainException(sessionId);
         }
         catch (ProviderDialogInputRefusedException)
         {
@@ -5583,7 +5611,9 @@ public sealed partial class SessionMessageQueueService
             var kill = agent is { AlwaysOn: true } && !working && !allSupervision && !preFirstTurn && !persistBlind
                 && verdict is not (DeliveryVerdict.ForbiddenBody
                     or DeliveryVerdict.LocalCommandNotAccepted
-                    or DeliveryVerdict.BackendUnreachable);
+                    or DeliveryVerdict.BackendUnreachable
+                    // CARD-2488: a withheld write is not a wedged terminal (DeliveryVerdict.ModalBlocked).
+                    or DeliveryVerdict.ModalBlocked);
 
             if (allSupervision && canceledSupervision > 0)
             {
@@ -6001,6 +6031,13 @@ public sealed partial class SessionMessageQueueService
         await using var scope = _scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
         return await IsModalBlockedLockedAsync(store, sessionId, ct);
+    }
+
+    private async Task<DialogWithhold?> ReadDialogWithholdAsync(Guid sessionId, CancellationToken ct)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        return await ReadDialogWithholdAsync(store, sessionId, ct);
     }
 
     internal async Task<bool> IsModalBlockedLockedAsync(ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct) =>

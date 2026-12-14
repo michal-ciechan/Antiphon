@@ -36,10 +36,13 @@ public sealed class ProviderDialogObservationService(ISessionRunnerClient runner
     internal static RunnerConditionalInputRequest Request(ProviderDialogObservation? observation,
         Guid id, DateTime generation, string input, ClaudeDialogInputIntent intent = ClaudeDialogInputIntent.None)
     {
+        // CARD-2488: no observation at all is a failed or refused snapshot read, not a dialog.
+        if (observation is null)
+            throw new ProviderDialogInputRefusedException(ConditionalInputOutcomes.ObservationUnknown, snapshotUnavailable: true);
         var refusal = Refusal(observation, id, generation);
         if (intent == ClaudeDialogInputIntent.None && refusal is not null)
             throw new ProviderDialogInputRefusedException(refusal);
-        if (observation is null || observation.SessionId != id || observation.RuntimeEpoch == Guid.Empty
+        if (observation.SessionId != id || observation.RuntimeEpoch == Guid.Empty
             || !observation.InputHistoryKnown || !SessionGeneration.Equal(observation.AcceptedStartedAt, generation))
             throw new ProviderDialogInputRefusedException(ConditionalInputOutcomes.ObservationUnknown);
         return new(generation, observation.OutputSequence, input, true,
@@ -56,8 +59,14 @@ public sealed class ProviderDialogObservationService(ISessionRunnerClient runner
 }
 
 /// <summary>A definitive refusal before this write's first backend byte.</summary>
-public sealed class ProviderDialogInputRefusedException(string reason)
+public sealed class ProviderDialogInputRefusedException(string reason, bool snapshotUnavailable = false)
     : ConflictException("Automated Claude input withheld: " + reason, "provider_dialog_" + reason)
 {
     public string Reason { get; } = reason;
+
+    /// <summary>
+    /// CARD-2488: the dialog snapshot could not be read (a failed, slow or limiter-refused runner
+    /// read). It says nothing about a dialog: defer and retry, never ModalBlocked, never a kill.
+    /// </summary>
+    public bool SnapshotUnavailable { get; } = snapshotUnavailable;
 }
