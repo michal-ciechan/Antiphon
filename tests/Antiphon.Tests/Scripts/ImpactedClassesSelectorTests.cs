@@ -463,6 +463,8 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(AgentTaskReplyIntegrationTests*)"
         + "|(BlockedTaskParkDeliveryTests*)|(C0747LandReceiptReplayTests*)|(C0747QueueRowExpiryTests*)"
         + "|(C0824RefOnlyLandingTests*)|(C0824RefOnlyReceiptTests*)"
+        // CARD-2422: the layering-guard row selects the guard for every server source path.
+        + "|(C1729LayeringGuardTests*)"
         + "|(CheckNoteDeliveryHandoffTests*)"
         + "|(CompletionNoteDurableSweepTests*)|(DataRetentionServiceTests*)"
         + "|(DispatchBaseNotificationTests*)|(ExpectationDebtTests*)"
