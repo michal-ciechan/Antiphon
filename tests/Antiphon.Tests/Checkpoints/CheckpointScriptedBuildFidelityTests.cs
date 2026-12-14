@@ -17,8 +17,10 @@ public sealed class CheckpointScriptedBuildFidelityTests : CheckpointTestBase
     private const string OutputPath = "bin-probe/";
 
     // The standard App/App.csproj library fixture through the row verb (strict source): the files a real confined
-    // build leaves under the rewritten output folder (bin and artifacts/obj layout, and the tool's own files) are the
-    // files the scripted build leaves there, and both print MSBuild's success summary and bind the build source.
+    // build leaves anywhere in the fixture tree (the rewritten output folder's bin and artifacts/obj layout, the tool's
+    // own files, and any write to an allowed unledgered root such as the project-local App/obj) are the files the
+    // scripted build leaves there, and both print MSBuild's success summary and bind the build source. Only .git and
+    // .antiphon (the row's results) are left out.
     [Test]
     [Timeout(300_000)]
     public async Task scripted_build_writes_the_file_set_of_a_real_build(CancellationToken cancellationToken)
@@ -31,8 +33,9 @@ public sealed class CheckpointScriptedBuildFidelityTests : CheckpointTestBase
         var (realRoot, realGit) = StandardRepo();
         var real = await RunRowAsync(realRoot, CheckpointWarmCompiler.ToolRuntime(realGit, new StringWriter()), cancellationToken);
 
-        var realFiles = Files(Path.Combine(realRoot, "App", "bin-probe"));
-        var fakeFiles = Files(Path.Combine(fakeRoot, "App", "bin-probe"));
+        var realFiles = Files(realRoot);
+        var fakeFiles = Files(fakeRoot);
+        realFiles.ShouldContain("App/bin-probe/App.dll", string.Join("\n", realFiles));
         var detail = "real only:\n  " + string.Join("\n  ", realFiles.Except(fakeFiles))
             + "\nscripted only:\n  " + string.Join("\n  ", fakeFiles.Except(realFiles))
             + "\n--- real row ---\n" + real.Output + "\n--- scripted row ---\n" + fake.Output;
@@ -117,6 +120,40 @@ public sealed class CheckpointScriptedBuildFidelityTests : CheckpointTestBase
         output.ShouldBe(["running"]);
     }
 
+    // A kill wins over the script: killed before its wait, the child never runs its script and exits -1; killed while its
+    // script runs, it still exits -1.
+    [Test]
+    public async Task scripted_child_kill_wins_over_its_script()
+    {
+        var ran = 0;
+        IProcessHandle? self = null;
+        var factory = new ScriptedBuildProcessFactory
+        {
+            Other = child =>
+            {
+                ran++;
+                self?.Kill(entireProcessTree: true);
+                return 0;
+            },
+        };
+        using (var early = factory.Create(new System.Diagnostics.ProcessStartInfo("dotnet") { WorkingDirectory = TempDir() }))
+        {
+            early.Start().ShouldBeTrue();
+            early.Kill(entireProcessTree: true);
+            await early.WaitForExitAsync(CancellationToken.None);
+            ran.ShouldBe(0, "a child killed before its wait never runs its script");
+            early.ExitCode.ShouldBe(-1);
+        }
+
+        using var during = factory.Create(new System.Diagnostics.ProcessStartInfo("dotnet") { WorkingDirectory = TempDir() });
+        self = during;
+        during.Start().ShouldBeTrue();
+        await during.WaitForExitAsync(CancellationToken.None);
+        ran.ShouldBe(1);
+        during.ExitCode.ShouldBe(-1, "a kill during the script keeps -1, not the script's 0");
+        during.HasExited.ShouldBeTrue();
+    }
+
     private static void AssertSame(string root, ScriptedGraphEvaluator scripted, string project, CancellationToken cancellationToken)
     {
         var owned = Path.Combine(root, "App", "bin-probe").Replace('\\', '/') + "/";
@@ -136,6 +173,7 @@ public sealed class CheckpointScriptedBuildFidelityTests : CheckpointTestBase
     private static string[] Files(string root) =>
         Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .Where(relative => !relative.StartsWith(".git/", StringComparison.Ordinal) && !relative.StartsWith(".antiphon/", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal).ToArray();
 
     private static string Token(string output, string prefix)

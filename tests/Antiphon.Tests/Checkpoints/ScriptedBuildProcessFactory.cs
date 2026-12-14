@@ -99,6 +99,7 @@ internal sealed class ScriptedBuildProcessFactory : IProcessHandleFactory
         private Action<string?>? _stderr;
         private bool _ran;
         private volatile bool _exited;
+        private volatile bool _killedFlag;
         private int _exitCode;
 
         public bool Start()
@@ -115,10 +116,13 @@ internal sealed class ScriptedBuildProcessFactory : IProcessHandleFactory
 
         public async Task WaitForExitAsync(CancellationToken cancellationToken)
         {
-            if (!_ran)
+            // A kill wins: a child killed before its script ran never runs it, and a kill during the script keeps -1.
+            if (!_ran && !_killedFlag)
             {
                 _ran = true;
-                _exitCode = owner.ScriptFor(child)(child);
+                var exit = owner.ScriptFor(child)(child);
+                if (!_killedFlag)
+                    _exitCode = exit;
                 foreach (var (error, line) in child.Lines)
                     (error ? _stderr : _stdout)?.Invoke(line);
             }
@@ -140,7 +144,10 @@ internal sealed class ScriptedBuildProcessFactory : IProcessHandleFactory
             child.Killed = true;
             child.KilledEntireTree = entireProcessTree;
             if (!_exited)
+            {
+                _killedFlag = true;
                 _exitCode = -1;
+            }
             _killed.TrySetResult();
         }
 
@@ -266,8 +273,14 @@ internal sealed class ScriptedChild
     /// </summary>
     public int StandardBuild()
     {
+        // Bin files at the rewritten OutputPath; restore and obj files under the rewritten ArtifactsPath the tool passed.
         foreach (var (relative, content) in ScriptedBuildLayout.Library(ProjectName))
-            WriteOutput(relative, content);
+        {
+            if (relative.StartsWith(ScriptedBuildLayout.ArtifactsPrefix, StringComparison.Ordinal))
+                Write(Path.Combine(ArtifactsRoot, relative[ScriptedBuildLayout.ArtifactsPrefix.Length..].Replace('/', Path.DirectorySeparatorChar)), content);
+            else
+                WriteOutput(relative, content);
+        }
         Out("  " + ProjectName + " -> " + Path.Combine(OutputRoot, ProjectName + ".dll"));
         return Succeeded();
     }
@@ -322,6 +335,9 @@ internal sealed class ScriptedChild
 /// </summary>
 internal static class ScriptedBuildLayout
 {
+    /// <summary>Layout paths under the ArtifactsPath (the tool sets it to the output folder's artifacts/ child).</summary>
+    public const string ArtifactsPrefix = "artifacts/";
+
     public static IReadOnlyList<(string Relative, string Content)> Library(string project)
     {
         string Obj(string relative) => "artifacts/obj/" + project + "/" + relative;
