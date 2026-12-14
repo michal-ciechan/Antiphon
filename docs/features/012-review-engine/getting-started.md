@@ -4816,7 +4816,35 @@ override:                          # the keys given replace the node's; the rest
   `node.params.name[.key...]`: each dot after the param goes into a mapping (missing ones are created), so a layer changes
   a model, a reviewer count or a budget without restating the node. A path through a param that is not a mapping is a
   conflict. A skipped node is recorded on the run with the layer that skipped it (`configBundles.skippedNodes`).
-- A node still runs a registered step. A custom command node is not built yet (GitHub #80, #81). Static analysis is one such step: insert `{ kind: code, run: AnalyseSarif, onFailure: continue }` on `"group -> packs"` (GitHub #80, see `Sarif` in section 8).
+- A node runs a registered step, or it is a command node (CARD-2424, GitHub #81). Static analysis that CI already ran is one such step: insert `{ kind: code, run: AnalyseSarif, onFailure: continue }` on `"group -> packs"` (GitHub #80, see `Sarif` in section 8).
+
+  A `kind: command` node runs an analyzer itself, on a detached worktree of the iteration's pinned head:
+
+  ```yaml
+  insert:
+    - node: analyse
+      between: "group -> packs"
+      section: intake
+      definition:
+        kind: command
+        description: Run the allowlisted analyzer on the pinned head.
+        executable: /usr/bin/analyzer
+        arguments: ["--format", "sarif", "{checkout}"]
+        output: sarif
+        acceptExit: [0, 1]
+        timeout: 30
+  ```
+
+  It starts nothing unless both `Review:CommandNodesEnabled` and `Review:ScriptExtensionsEnabled` are true; both default to
+  false, and the node then ends `FailedContinued` with `command-nodes-disabled` or `script-extensions-disabled`.
+  `executable` is an absolute path that must also be in `Review:ScriptAllowedExecutables` when the node runs. `arguments` is a
+  list of at most 16 quoted strings with no shell; the placeholders are `{checkout}`, `{scratch}` and `{headSha}`. Stdin is
+  empty, stdout and stderr are capped at 16 KiB, and `output` (`sarif`, `findings` or `jsonl`) says how stdout becomes
+  findings for collate (group `command:<node>`). `timeout` is 1 to 30 seconds (default `Review:CommandTimeoutSeconds`, 10), and
+  an exit outside `acceptExit` (default `[0]`) discards stdout. An omitted `onFailure` is `continue` for this kind, so a refused,
+  failed or timed-out command never stops the review. A shell string (`command`, `shell`) and a runner label (`runner`,
+  `label`) are validation errors: choosing the runner and its toolchain is CARD-2216. The isolation boundary is in
+  [Command nodes](http-extensions.md#command-nodes).
 
   Keep `onFailure: continue` on the `AnalyseSarif` node. The step does not tolerate malformed SARIF: bad JSON, a non-numeric `region.startLine` or a non-string `ruleId` throws while the file is parsed, and the node fails at once (it does not hang). With `onFailure: continue` the node ends `FailedContinued`, the packs carry no static-analysis section, and the model review goes on and posts as usual. Without it, one broken SARIF file from CI fails the whole run. A missing file, an empty code scanning listing, or a code scanning answer of 404 or 403 is not a failure: the step notes "Not run".
 
@@ -5114,7 +5142,7 @@ These are in [design.md](design.md) but not in the code:
 - Gate queues by team.
 - A repository `.antiphon/review/` bundle is read when `Review:Layers` is on (`workflow.yaml` as that layer's overlay; `checks/`, `prompts/reviewer.md`, and `policy.yaml` stay with the readers that already own them).
 - Saving workflow edits from the UI.
-- When `Review:WorkflowOverlayPath` extends an older default, a clean three-way result activates and a conflict or a low-confidence agent merge opens a gate (approve, edit, or reject) while runs keep the last good graph; the audit is a `ReviewSourcePinEvent` (method, confidence, approver) and there is no pull request. A custom command node is still not built.
+- When `Review:WorkflowOverlayPath` extends an older default, a clean three-way result activates and a conflict or a low-confidence agent merge opens a gate (approve, edit, or reject) while runs keep the last good graph; the audit is a `ReviewSourcePinEvent` (method, confidence, approver) and there is no pull request. A `kind: command` node runs an allowlisted executable against the pinned head; it starts nothing unless `Review:CommandNodesEnabled` and `Review:ScriptExtensionsEnabled` are both true (both default off), and an omitted `onFailure` continues.
 - Learn proposals and escalated disputes as gates.
 - Seat decision providers.
 - AI conflict resolution when updating a branch.

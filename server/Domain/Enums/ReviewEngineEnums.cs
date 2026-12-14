@@ -56,6 +56,9 @@ public enum ReviewNodeKind
     /// <summary>An authored prompt over named input blocks, answered by a completion chain as a flat string object (GH-63).</summary>
     Prompt,
     Extension,
+
+    /// <summary>CARD-2424: an allowlisted executable run on the pinned head; off unless Review:CommandNodesEnabled and Review:ScriptExtensionsEnabled.</summary>
+    Command,
 }
 
 public enum ReviewNodeStatus

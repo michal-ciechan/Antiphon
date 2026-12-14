@@ -120,6 +120,12 @@ public static class ReviewWorkflowValidator
                         diagnostics.Add(Error(Codes.KindMismatch, $"Node '{node.Id}' is handled by its kind and cannot name a step.", [node.Id]));
                     ValidatePromptNode(workflow, node, diagnostics);
                     break;
+                case ReviewNodeKind.Command:
+                    if (node.Run is not null)
+                        diagnostics.Add(Error(Codes.KindMismatch, $"Node '{node.Id}' is handled by its kind and cannot name a step.", [node.Id]));
+                    foreach (var problem in ReviewCommandSteps.Problems(node))
+                        diagnostics.Add(Error(Codes.InvalidParameter, problem.Message, [node.Id]) with { Field = problem.Field });
+                    break;
                 default:
                     if (contract is null)
                         diagnostics.Add(Error(Codes.UnknownStep, $"Node '{node.Id}' has no registered step '{node.Run}'.", [node.Id]));
@@ -376,8 +382,9 @@ public static class ReviewWorkflowValidator
         }
     }
 
+    // CARD-2424 D-2: with no policy callback, an omitted onFailure on a command node continues, as ReviewWorkflowPolicy says.
     private static bool ContinuesOnFailure(WorkflowNode node, Func<WorkflowNode, bool>? resolve) =>
-        resolve?.Invoke(node) ?? node.StringParam("onFailure") == "continue";
+        resolve?.Invoke(node) ?? (node.StringParam("onFailure") ?? (node.Kind == ReviewNodeKind.Command ? "continue" : null)) == "continue";
 
     private static bool ProducerAvailable(
         ValidationGraph graph, WorkflowNode producer, WorkflowNode consumer, Func<WorkflowNode, bool>? continuesOnFailure)
