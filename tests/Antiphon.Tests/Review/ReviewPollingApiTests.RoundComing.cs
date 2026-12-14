@@ -59,12 +59,13 @@ public partial class ReviewPollingApiTests
 
             factory.Decisions.Yes("still_present_f1", 0.9);
             pr.Push(FixedHeadSha, FixFiles, FixDiff);
-            (await dispatcher.HandleAsync(Synchronize(Repo, DefaultIdentity.Id, number, FixedHeadSha, "card-2479-sync-2"), default)).ShouldBeTrue();
+            // As the Kafka consumer sends it: the action with its webhook event, so the hint names the pushed head.
+            await SendAsync("pull_request", "synchronize", "card-2479-sync-2");
             clock.Advance(TimeSpan.FromSeconds(10));
             // The author's thread reply: an update-only refresh while the push round is debounced.
-            await SendReviewCommentAsync("card-2479-reply-1");
+            await SendAsync("pull_request_review_comment", "created", "card-2479-reply-1");
             clock.Advance(TimeSpan.FromSeconds(30));
-            await SendReviewCommentAsync("card-2479-reply-2");
+            await SendAsync("pull_request_review_comment", "created", "card-2479-reply-2");
 
             BehindNotices().ShouldBe(0);
             var status = pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull();
@@ -78,7 +79,7 @@ public partial class ReviewPollingApiTests
             var second = Iteration(run, 2);
             (second.GetProperty("trigger").GetString(), second.GetProperty("round").GetInt32(), second.GetProperty("headSha").GetString())
                 .ShouldBe(("push", 2, FixedHeadSha));
-            await SendReviewCommentAsync("card-2479-reply-3");
+            await SendAsync("pull_request_review_comment", "created", "card-2479-reply-3");
             BehindNotices().ShouldBe(0);
         }
         finally
@@ -96,16 +97,16 @@ public partial class ReviewPollingApiTests
         int BehindNotices() => pr.Read(x => x.ConversationReplies.Count(body => body.Contains("review is behind", StringComparison.Ordinal)
             || body.Contains("/antiphon recheck", StringComparison.Ordinal)));
 
-        async Task SendReviewCommentAsync(string delivery)
+        async Task SendAsync(string type, string action, string delivery)
         {
             var payload = new
             {
-                action = "created",
+                action,
                 repository = new { id = DefaultIdentity.Id, full_name = Repo },
                 number,
                 pull_request = new { number, state = "open", head = new { sha = FixedHeadSha } },
             };
-            var evt = new ReviewWebhookEvent("pull_request_review_comment", "created", JsonSerializer.SerializeToElement(payload), delivery, false);
+            var evt = new ReviewWebhookEvent(type, action, JsonSerializer.SerializeToElement(payload), delivery, false);
             (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt)).ShouldBeTrue();
         }
     }
