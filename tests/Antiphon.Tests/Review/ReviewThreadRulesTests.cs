@@ -306,6 +306,140 @@ public class ReviewThreadRulesTests
         static bool Pending(ReviewFindingEvent e) => e.ActorLogin == ReviewWalk.BotLogin && e.SyncState == ReviewSyncState.Pending;
     }
 
+    /// <summary>
+    /// CARD-2452 (D-1, D-3, D-5, D-6): with <c>ResolveOthersThreads</c> on, a verdict pass resolves another reviewer's outdated
+    /// thread, a bot's and a person's, with one pending bot <c>Fixed</c> each, no citation needed and no model call; an empty path
+    /// is never resolved, the detail says <c>, resolved</c>, and a second pass adds nothing.
+    /// </summary>
+    [Test]
+    public async Task Outdated_threads_resolve_for_a_bot_and_a_person_when_resolve_others_is_on()
+    {
+        var run = Run();
+        var bot = External(run, "F1", "coderabbit[bot]", "971");
+        var person = External(run, "F2", "erin", "972");
+        var events = new List<ReviewFindingEvent>();
+        ReviewThreadSync.Apply(run, [bot, person], [OutdatedThread("971", "coderabbit[bot]"), OutdatedThread("972", "erin")], Now, _ => { }, events.Add);
+        events.ShouldBeEmpty("the sync path posts nothing for an outdated thread");
+        (bot.Status, person.Status).ShouldBe((ReviewFindingStatus.Outdated, ReviewFindingStatus.Outdated));
+
+        var (chain, model) = Chain();
+        var policy = new ReviewPolicySettings { ResolveOthersThreads = true };
+
+        var empty = External(run, "F3", "dana", "973");
+        empty.FilePath = "";
+        empty.Status = ReviewFindingStatus.Outdated;
+        await ReviewThreadVerdicts.ApplyAsync([empty], Head, policy, chain, FourLines, Now, events.Add, CancellationToken.None);
+        empty.Events.ShouldBeEmpty("an outdated thread with no file is not a verdict candidate");
+        empty.Status.ShouldBe(ReviewFindingStatus.Outdated);
+
+        await ReviewThreadVerdicts.ApplyAsync([bot, person], Head, policy, chain, FourLines, Now, events.Add, CancellationToken.None);
+        foreach (var finding in new[] { bot, person })
+        {
+            finding.Status.ShouldBe(ReviewFindingStatus.Fixed, $"{finding.Key}: ResolveOthersThreads resolves another reviewer's outdated thread");
+            var resolved = finding.Events.Where(PendingBot).ShouldHaveSingleItem($"{finding.Key}: one pending bot event");
+            resolved.Text!.ShouldStartWith($"Outdated at {ReviewIntake.Short(Head)}");
+            resolved.Action.ShouldBe(ReviewFindingAction.Fixed);
+        }
+
+        model.Requests.ShouldBeEmpty("an outdated thread is not put to the model");
+
+        var gone = External(run, "F4", "coderabbit[bot]", "974");
+        ReviewThreadSync.Apply(run, [gone], [OutdatedThread("974", "coderabbit[bot]")], Now, _ => { }, events.Add);
+        gone.Status.ShouldBe(ReviewFindingStatus.Outdated);
+        var verdicts = await ReviewThreadVerdicts.ApplyAsync([gone], Head, policy, chain, _ => Task.FromResult<string?>(null), Now, events.Add,
+            CancellationToken.None);
+        gone.Status.ShouldBe(ReviewFindingStatus.Fixed, "a missing file still resolves an outdated thread (no citation needed)");
+        var note = gone.Events.Where(PendingBot).ShouldHaveSingleItem();
+        note.Text!.ShouldStartWith(ReviewThreadVerdicts.OutdatedPrefix);
+        note.Text!.ShouldNotContain(" at src/Lease.cs:", customMessage: "with the file missing the sentence has no file:line");
+
+        var verdict = verdicts.ShouldHaveSingleItem();
+        verdict.Verdict.ShouldBe("outdated");
+        verdict.Detail.ShouldEndWith(", resolved");
+
+        gone.Status = ReviewFindingStatus.Outdated;
+        var before = events.Count;
+        await ReviewThreadVerdicts.ApplyAsync([gone], Head, policy, chain, FourLines, Now.AddMinutes(1), events.Add, CancellationToken.None);
+        events.Count.ShouldBe(before, "an outdated thread is given its note once");
+    }
+
+    /// <summary>
+    /// CARD-2452 (D-1): with <c>ResolveOthersOnAuthorApproval</c> on, an outdated thread resolves when its author approved strictly
+    /// after it, read once per pass; the flag off, an approval at or before the thread, another login's approval, or a thrown list
+    /// does not resolve; no citation is needed; <c>ResolveOthersThreads</c> does not also read approvals; no model call.
+    /// </summary>
+    [Test]
+    public async Task Outdated_thread_resolves_on_the_authors_later_approval()
+    {
+        var run = Run();
+        var thread = Now.AddMinutes(-5);
+        var (chain, model) = Chain();
+        var events = new List<ReviewFindingEvent>();
+        var calls = 0;
+        var keys = 10;
+        var approvalOn = new ReviewPolicySettings { ResolveOthersOnAuthorApproval = true };
+
+        var off = await Pass(new ReviewPolicySettings(), [new CodeHostApproval("coderabbit", thread.AddMinutes(1))]);
+        off.Status.ShouldNotBe(ReviewFindingStatus.Fixed, "the approval rule is off by default");
+        calls.ShouldBe(0, "with the rule off the approvals are not read");
+
+        var later = await Pass(approvalOn, [new CodeHostApproval("coderabbit", thread.AddMinutes(1))]);
+        later.Status.ShouldBe(ReviewFindingStatus.Fixed, "the author approved after the outdated thread");
+        calls.ShouldBe(1, "the approvals are read once per pass");
+
+        (await Pass(approvalOn, [new CodeHostApproval("coderabbit", thread)])).Status
+            .ShouldNotBe(ReviewFindingStatus.Fixed, "an approval at the thread's own time does not count");
+        (await Pass(approvalOn, [new CodeHostApproval("coderabbit", thread.AddMinutes(-1))])).Status
+            .ShouldNotBe(ReviewFindingStatus.Fixed, "an approval before the thread does not count");
+        (await Pass(approvalOn, [new CodeHostApproval("dana", thread.AddMinutes(1))])).Status
+            .ShouldNotBe(ReviewFindingStatus.Fixed, "another reviewer's approval does not count");
+        (await Pass(approvalOn, null, throws: true)).Status
+            .ShouldNotBe(ReviewFindingStatus.Fixed, "a failed approval read skips the approval rule");
+        (await Pass(approvalOn, [new CodeHostApproval("coderabbit", thread.AddMinutes(1))], noLine: true)).Status
+            .ShouldBe(ReviewFindingStatus.Fixed, "no citation is needed to resolve an outdated thread");
+
+        var before = calls;
+        var both = new ReviewPolicySettings { ResolveOthersThreads = true, ResolveOthersOnAuthorApproval = true };
+        (await Pass(both, [new CodeHostApproval("coderabbit", thread.AddMinutes(1))])).Status.ShouldBe(ReviewFindingStatus.Fixed);
+        calls.ShouldBe(before, "ResolveOthersThreads resolves without reading approvals");
+
+        model.Requests.ShouldBeEmpty("an outdated thread is not put to the model");
+
+        async Task<ReviewFinding> Pass(ReviewPolicySettings policy, IReadOnlyList<CodeHostApproval>? approvals, bool throws = false, bool noLine = false)
+        {
+            var finding = External(run, $"F{keys++}", "coderabbit[bot]", "981");
+            ReviewThreadSync.Apply(run, [finding], [OutdatedThread("981", "coderabbit[bot]")], Now, _ => { }, events.Add);
+            finding.Status.ShouldBe(ReviewFindingStatus.Outdated);
+            if (noLine)
+                finding.LineStart = null;
+            await ReviewThreadVerdicts.ApplyAsync([finding], Head, policy, chain, FourLines, Now, events.Add, CancellationToken.None, _ =>
+            {
+                calls++;
+                return throws
+                    ? throw new CodeHostException(CodeHostFailureKind.Unavailable, "approvals unavailable")
+                    : Task.FromResult<IReadOnlyList<CodeHostApproval>>(approvals ?? []);
+            });
+            return finding;
+        }
+    }
+
+    private static readonly Func<string, Task<string?>> FourLines =
+        _ => Task.FromResult<string?>("namespace Leasing;\n\nawait _db.SaveChangesAsync(ct);\nfinally { _lock.Release(); }\n");
+
+    private static bool PendingBot(ReviewFindingEvent e) => e.ActorLogin == ReviewWalk.BotLogin && e.SyncState == ReviewSyncState.Pending;
+
+    private static CodeHostReviewThread OutdatedThread(string commentId, string login) =>
+        new("T" + commentId[1..], IsResolved: false, IsOutdated: true, "src/Lease.cs", 4, [Comment(commentId, login, "Release after the save.")]);
+
+    private static (DecisionChain Chain, ScriptedDecisions Model) Chain()
+    {
+        var model = new ScriptedDecisions();
+        var settings = new ReviewDecisionSettings();
+        settings.Providers["cheap"] = new ReviewDecisionProvider { Dialect = "test", Model = "cheap-model" };
+        settings.Chains["decisions-default"] = [new ReviewDecisionChainEntry { Provider = "cheap" }];
+        return (new DecisionChain([model], Options.Create(settings), TimeProvider.System, NullLogger<DecisionChain>.Instance), model);
+    }
+
     /// <summary>An open thread imported from another reviewer (GitHub #64), with its comment and thread ids.</summary>
     private static ReviewFinding External(ReviewRun run, string key, string login, string commentId) => new()
     {
