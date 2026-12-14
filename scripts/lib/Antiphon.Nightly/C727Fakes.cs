@@ -125,6 +125,7 @@ namespace Antiphon.Nightly
             if (text == null) throw new HttpRequestException("RunnerApiUnavailable fixture");
             if (text == "__404__") return new Server2RollingHttpAnswer(404, "");
             if (text == "__503__") return new Server2RollingHttpAnswer(503, "");
+            if (text == "__409__") return new Server2RollingHttpAnswer(409, "");
             return new Server2RollingHttpAnswer(200, text);
         }
 
@@ -181,6 +182,7 @@ namespace Antiphon.Nightly
             }
             if (method == "POST")
             {
+                if (runnerId == "server2-temp" && suffix == "/retire") return Reset(state, body);
                 if (!(suffix is "/drain" or "/drain/clear") || !(runnerId is "server2" or "server2-temp")) return null;
                 if (runnerId == "server2" && suffix == "/drain") state["oldDraining"] = true;
                 if (runnerId == "server2" && suffix == "/drain/clear") state["oldDraining"] = false;
@@ -191,7 +193,8 @@ namespace Antiphon.Nightly
                     state["tempDraining"] = true;
                     state["tempRedirectTo"] = Get(body, "redirectTo")?.DeepClone();
                     state["tempRetireWhenIdle"] = RollingPs.True(Ps(Get(body, "retireWhenIdle")));
-                    if (Text(Get(body, "reason")) == "CARD-0727 rolling upgrade complete")
+                    // CARD-2436: a live leftover session keeps the idle retire from stamping; only the forced reset retires it.
+                    if (Text(Get(body, "reason")) == "CARD-0727 rolling upgrade complete" && Leftovers(state).Length == 0)
                     {
                         state["tempRetiredAt"] = "2026-09-27T10:00:00Z";
                         state["tempOffline"] = true;
@@ -220,7 +223,7 @@ namespace Antiphon.Nightly
                     ("available", !offline), ("acceptingNewWork", accepting), ("dispatchEligible", Text(state["scenario"]) != "ineligible" && !offline),
                     ("buildVersion", Truthy(state["tempDeployed"]) ? Ps(state["sha"]) : "old"), ("draining", Truthy(state["tempDraining"])),
                     ("redirectTo", Truthy(state["tempDraining"]) ? Ps(state["tempRedirectTo"]) : null), ("retireWhenIdle", Truthy(state["tempRetireWhenIdle"])),
-                    ("retiredAt", Ps(state["tempRetiredAt"])), ("sessions", 0), ("runnerSessions", offline ? null : 0), ("queuedTasks", 0));
+                    ("retiredAt", Ps(state["tempRetiredAt"])), ("sessions", 0), ("runnerSessions", offline ? null : (object)Leftovers(state).Length), ("queuedTasks", 0));
                 Fault(state, runnerId, status);
                 if (recovering) { status["dispatchEligible"] = false; status["acceptingNewWork"] = false; status["runnerSessions"] = null; }
                 return RollingPs.Json(status);
@@ -237,6 +240,40 @@ namespace Antiphon.Nightly
                 return RollingPs.Json(status);
             }
             return null;
+        }
+
+        /// <summary>The CARD-2436 reset preview's fixed operation id.</summary>
+        public const string ResetOperationId = "c2436" + "0123456789abcdef0123456789abcdef";
+
+        // CARD-2436: tempLeftovers holds each live temp session's age in hours (absent: none).
+        private static double[] Leftovers(JsonObject state) =>
+            state["tempLeftovers"] is JsonArray ages ? ages.Select(Num).ToArray() : Array.Empty<double>();
+
+        // CARD-2436 D-3: the operator retire route on the temp runner. dryRun previews (admitted when every leftover is at least 24
+        // hours old, or allowYounger), resetPreviewFault "409" refuses the preview; an apply of the admitted preview's id kills the
+        // leftovers and stamps the retirement (the forced retire), anything else is 409.
+        private string? Reset(JsonObject state, JsonNode? body)
+        {
+            var ages = Leftovers(state);
+            if (RollingPs.True(Ps(Get(body, "dryRun"))))
+            {
+                if (Text(state["resetPreviewFault"]) == "409") return "__409__";
+                var allowYounger = RollingPs.True(Ps(Get(body, "allowYounger")));
+                var refusals = ages.Where(age => age < 24 && !allowYounger)
+                    .Select(age => "young age=" + age.ToString(System.Globalization.CultureInfo.InvariantCulture)).Cast<object>().ToArray();
+                state["resetPreview"] = new JsonObject { ["operationId"] = ResetOperationId, ["admitted"] = refusals.Length == 0 };
+                Save(2);
+                return RollingPs.Json(new PlainObject(("operationId", ResetOperationId), ("runnerId", "server2-temp"), ("admission", "Expendable"),
+                    ("allowYounger", allowYounger), ("admitted", refusals.Length == 0), ("inventoryAvailable", true), ("refusals", refusals)));
+            }
+            var preview = Get(state, "resetPreview");
+            if (preview == null || Text(Get(body, "operationId")) != ResetOperationId || !Truthy(Get(preview, "admitted"))) return "__409__";
+            state["resetPreview"] = null;
+            state["tempLeftovers"] = new JsonArray();
+            state["tempRetiredAt"] = "2026-09-27T10:00:00Z";
+            state["tempOffline"] = true;
+            Save(2);
+            return RollingPs.Json(new PlainObject(("operationId", ResetOperationId), ("runnerId", "server2-temp"), ("killed", ages.Length)));
         }
 
         private static void Fault(JsonObject state, string runnerId, PlainObject status)
