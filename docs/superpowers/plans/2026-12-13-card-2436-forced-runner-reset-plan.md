@@ -209,6 +209,8 @@ Witnesses:
 - The phase parser rejects the flag as implying `--allow-younger`. The flag is its own switch.
 - The new autonomy sentence is present, and the old stale sentence is unchanged.
 
+S3 amendment (Code `ff76ff58`, 2026-12-14). S2's Review left one gap no slice owned: `C590Bridge` forwarded only `ANTIPHON_VOLUME_RETIREMENT_APPLY`, so D-4's accept token reached the host only when set there. S3 owns it as its own commit. `deploy-server2 --phase retire-temp --accept-listed-loss` (retire-temp only) adds `acceptListedLoss: true` to that operation's temp recycle context, `AssertRecycleContext` and `AssertC1008BridgeContext` admit the key only on the temp context and only as `true`, and the bridge exports `ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS='enabled-<that operation id>'` in that one `retire-temp-runner` remote command. A desktop variable of that name is never forwarded. Extra files: `scripts/lib/Antiphon.Nightly/C590Bridge.cs`, and `scripts/lib/Antiphon.Nightly/C727Fakes.cs` (the fake answers the temp retire route from a `tempLeftovers` age list). Witness: `Server2RollingDriverTests.Accept_listed_loss_is_forwarded_only_for_that_temp_operation`, inside CP-3's class filter, so CP-3 executes 44 (Min 43 unchanged). No PC is added: the plumbing is not one of the 23 guards, and Mutation may add one under its missing-control discovery.
+
 ## Performance budget
 
 Selection is the checkpoint rows in ### Checkpoints, plus Review's two deferred impacted rows. No full `Antiphon.Tests` assembly, no Unit lane, and no nightly golden class in Code.
