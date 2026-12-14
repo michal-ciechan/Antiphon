@@ -747,7 +747,7 @@ public static class ReviewSelectionSteps
         {
             var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, walk.WholeRange, ct);
             return await ReviewPackageSources.ResolveAsync(walk.Host, walk.Binding.Target, walk.WholeRange.HeadSha, walk.WholeRange.BaseSha,
-                files, sources, ct);
+                files, sources, ct, walk.Warnings);
         }
         catch (OperationCanceledException)
         {
