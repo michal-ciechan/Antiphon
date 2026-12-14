@@ -81,7 +81,22 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
     public bool FileExists(string path) => File.Exists(path);
     public bool DirectoryExists(string path) => Directory.Exists(path);
     public FileAttributes Attributes(string path) => File.GetAttributes(path);
-    public string? LinkTarget(string path) => new DirectoryInfo(path).LinkTarget ?? new FileInfo(path).LinkTarget;
+    public string? LinkTarget(string path)
+    {
+        // Only a reparse point has a link target. On Windows one attribute read (GetFileAttributesEx, which does not
+        // follow the entry) answers every other entry without the two reparse-point opens below; a failed read, or a
+        // trailing separator that could resolve through a junction, takes the full path as before.
+        if (OperatingSystem.IsWindows() && !Path.EndsInDirectorySeparator(path))
+        {
+            try
+            {
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+                    return null;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { }
+        }
+        return new DirectoryInfo(path).LinkTarget ?? new FileInfo(path).LinkTarget;
+    }
     public long Length(string path) => new FileInfo(path).Length;
     public IEnumerable<string> Enumerate(string path) => Directory.EnumerateFileSystemEntries(path);
     public void CreateDirectory(string path) => Directory.CreateDirectory(path);
