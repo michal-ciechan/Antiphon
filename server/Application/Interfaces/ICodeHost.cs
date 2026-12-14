@@ -535,7 +535,10 @@ public sealed record CodeHostCommit(string Sha, IReadOnlyList<string> Parents, s
 }
 
 /// <summary>One comment in a PR review thread (GitHub #64).</summary>
-public sealed record CodeHostThreadComment(string CommentId, string AuthorLogin, string Body, DateTime CreatedAt, string? Url);
+/// <param name="AuthorAssociation">GitHub #254: the author's association with the repository (<c>OWNER</c>, <c>MEMBER</c>,
+/// <c>COLLABORATOR</c>, ...), when the host reports it; null when it does not.</param>
+public sealed record CodeHostThreadComment(string CommentId, string AuthorLogin, string Body, DateTime CreatedAt, string? Url,
+    string? AuthorAssociation = null);
 
 /// <summary>A PR review thread (GitHub #64): its node id, state, place and comments, the first one opening it.</summary>
 public sealed record CodeHostReviewThread(string ThreadId, bool IsResolved, bool IsOutdated, string? Path, int? Line,

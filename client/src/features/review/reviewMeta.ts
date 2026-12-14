@@ -124,6 +124,7 @@ export const SCOPE_META: Record<DismissScope, { label: string; hint: string }> =
 export const INTENT_META: Record<ReplyIntentOutcome, { label: string; color: string }> = tolerant({
   FixedOrWillFix: { label: 'Fixed or will fix', color: 'success' },
   Accepted: { label: 'Accepted', color: 'success' },
+  Deferred: { label: 'Deferred to a follow-up', color: 'blue' },
   FalsePositive: { label: 'False positive', color: 'danger' },
   ByDesign: { label: 'By design / accepted risk', color: 'orange' },
   WrongDirection: { label: 'Wrong direction', color: 'warning' },
@@ -133,7 +134,7 @@ export const INTENT_META: Record<ReplyIntentOutcome, { label: string; color: str
 }, plain)
 
 export const INTENT_OUTCOMES: ReplyIntentOutcome[] = [
-  'FixedOrWillFix', 'Accepted', 'FalsePositive', 'ByDesign', 'WrongDirection', 'StandingInstruction', 'Question', 'Other',
+  'FixedOrWillFix', 'Accepted', 'Deferred', 'FalsePositive', 'ByDesign', 'WrongDirection', 'StandingInstruction', 'Question', 'Other',
 ]
 
 /** GitHub #190: where an instruction from a reply applies. */

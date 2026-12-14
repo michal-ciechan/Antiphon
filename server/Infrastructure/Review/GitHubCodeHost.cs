@@ -586,7 +586,7 @@ public sealed class GitHubCodeHost(
     private const string ThreadDetail = """
         nodes {
           id isResolved isOutdated path line originalLine
-          comments(first: 50) { nodes { databaseId body createdAt url author { login } } }
+          comments(first: 50) { nodes { databaseId body createdAt url authorAssociation author { login } } }
         }
         """;
 
@@ -700,7 +700,8 @@ public sealed class GitHubCodeHost(
                             continue;
                         var author = comment.TryGetProperty("author", out var a) && a.ValueKind == JsonValueKind.Object ? Text(a, "login") ?? "ghost" : "ghost";
                         var created = comment.TryGetProperty("createdAt", out var at) && at.ValueKind == JsonValueKind.String ? at.GetDateTime().ToUniversalTime() : DateTime.MinValue;
-                        comments.Add(new CodeHostThreadComment(id.GetRawText(), author, Text(comment, "body") ?? "", created, Text(comment, "url")));
+                        comments.Add(new CodeHostThreadComment(id.GetRawText(), author, Text(comment, "body") ?? "", created, Text(comment, "url"),
+                            Text(comment, "authorAssociation")));
                     }
                 }
 
