@@ -1415,7 +1415,7 @@ public sealed class GitHubCodeHost(
             if (line.Length == 0 || line.StartsWith("@@", StringComparison.Ordinal) || line[0] == '\\')
                 continue;
             var text = line.AsSpan(1);
-            if (!text.StartsWith(SubprojectCommit, StringComparison.Ordinal) || !ReviewShippedChanges.IsCommitSha(text[SubprojectCommit.Length..]))
+            if (!text.StartsWith(SubprojectCommit, StringComparison.Ordinal) || !GitCommitSha.IsCommitSha(text[SubprojectCommit.Length..]))
                 return (null, null);
             var sha = text[SubprojectCommit.Length..].ToString();
             if (line[0] == '-' && from is null)

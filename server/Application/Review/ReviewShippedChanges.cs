@@ -1,4 +1,5 @@
 using System.Text;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -218,21 +219,7 @@ public static class ReviewShippedChanges
     /// <summary>CARD-2418 (D-4): the <see cref="ShippedBump.Key"/> of a submodule gitlink bump.</summary>
     public const string GitLinkKey = "gitlink";
 
-    /// <summary>CARD-2418 (D-4): a full commit SHA as a gitlink names it: exactly 40 lowercase hex characters.</summary>
-    public static bool IsCommitSha(ReadOnlySpan<char> text)
-    {
-        if (text.Length != 40)
-            return false;
-        foreach (var c in text)
-        {
-            if (c is not (>= '0' and <= '9' or >= 'a' and <= 'f'))
-                return false;
-        }
-
-        return true;
-    }
-
-    private static bool IsCommitSha(string? text) => text is not null && IsCommitSha(text.AsSpan());
+    private static bool IsCommitSha(string? text) => text is not null && GitCommitSha.IsCommitSha(text.AsSpan());
 
     /// <summary>
     /// Bumps resolved per PR. Each costs a compare and a diff call and adds up to 100 file lines and at least 2,000 characters
