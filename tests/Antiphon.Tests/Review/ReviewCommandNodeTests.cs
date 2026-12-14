@@ -250,7 +250,9 @@ public sealed class ReviewCommandNodeTests
     private static string Sarif(params (string File, int Line)[] results) =>
         """{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"analyzer"}},"results":["""
         + string.Join(",", results.Select((result, index) =>
-            $$"""{"ruleId":"R{{index}}","level":"warning","message":{"text":"Finding {{index}}."},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"{{result.File}}"},"region":{"startLine":{{result.Line}}}}}]}"""))
+            "{\"ruleId\":\"R" + index + "\",\"level\":\"warning\",\"message\":{\"text\":\"Finding " + index
+            + ".\"},\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":\"" + result.File
+            + "\"},\"region\":{\"startLine\":" + result.Line + "}}}]}"))
         + "]}]}";
 
     private static ReviewSubject Subject() =>
