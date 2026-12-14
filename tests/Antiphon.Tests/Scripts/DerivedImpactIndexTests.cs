@@ -637,28 +637,18 @@ public sealed class DerivedImpactIndexTests
     public async Task capped_real_paths_keep_the_specific_class()
     {
         var root = RepoRoot();
-        // LandingGit's owed count and first list are the committed index's capped row, which grows with every new reader
-        // (pinned 50, 51, 52, then 54 after CARD-2448/2472's LandConflictResolverSpawnTests), so this reads them from the
-        // index. The cap arithmetic on a known reader set is pinned by the fixture tests above. Here the real path must
-        // stay capped by the index's cap, own exactly its owed classes, lead them with LandNonCodeSkipTests (it subclasses
-        // LandingGit), and the selector must report that row unchanged in its JSON and text outputs.
+        // The owed counts and first lists are the committed index's capped rows, which grow with every new reader of a
+        // hub path: LandingGit was re-pinned 50, 51 and 52 and then drifted to 54 with CARD-2448/2472's
+        // LandConflictResolverSpawnTests; PtyHostLeakSweep went from 11 to 12 with CARD-2465's
+        // RunnerPlatformContractTests. The cap arithmetic on a known reader set is pinned by the fixture tests above.
+        // Here each real path must stay capped by the index's own cap, and the selector must report that row unchanged.
         using var index = JsonDocument.Parse(await File.ReadAllTextAsync(IndexPath(root)));
-        var cap = index.RootElement.GetProperty("cap").GetInt32();
-        var cappedRow = index.RootElement.GetProperty("cappedPaths").EnumerateArray()
-            .Single(row => row.GetProperty("path").GetString() == LandingGitPath);
-        cappedRow.GetProperty("reason").GetString().ShouldBe("cap");
-        var owed = cappedRow.GetProperty("owed").GetInt32();
-        owed.ShouldBeGreaterThan(0);
-        owed.ShouldBe(cappedRow.GetProperty("classes").GetInt32() - cap);
-        var owedClasses = Strings(cappedRow, "owedClasses");
-        owedClasses.Count.ShouldBe(owed);
-        var first = Strings(cappedRow, "first");
-        first.ShouldNotBeEmpty();
-        first[0].ShouldBe("LandNonCodeSkipTests");
-        first.ShouldBeSubsetOf(owedClasses);
 
         var lease = await SelectAsync(root, "--path", LandingGitPath, "--json");
         lease.Exit.ShouldBe(0, lease.Text);
+        var landingGit = CommittedCappedRow(index.RootElement, LandingGitPath);
+        // LandNonCodeSkipTests subclasses LandingGit and leads the capped remainder.
+        landingGit.First[0].ShouldBe("LandNonCodeSkipTests");
         using (var json = JsonDocument.Parse(lease.Stdout))
         {
             // RepositoryMutationLeaseTests is undeclared, so it stays on Linux. The boundary
@@ -667,25 +657,22 @@ public sealed class DerivedImpactIndexTests
             Strings(json.RootElement, "classes").ShouldNotContain("RepositoryLeaseWindowsBoundaryTests");
             WholeClasses(json.RootElement, "windowsFilters").ShouldNotContain("RepositoryMutationLeaseTests");
             WholeClasses(json.RootElement, "windowsFilters").ShouldContain("RepositoryLeaseWindowsBoundaryTests");
-            OwedCount(json.RootElement, LandingGitPath).ShouldBe(owed);
-            var selectedRow = json.RootElement.GetProperty("owed").EnumerateArray()
-                .Single(row => row.GetProperty("path").GetString() == LandingGitPath);
-            Strings(selectedRow, "first").ShouldBe(first);
+            SelectedOwedRowShouldBe(json.RootElement, LandingGitPath, landingGit);
         }
 
         var leaseText = await SelectAsync(root, "--path", LandingGitPath);
         leaseText.Exit.ShouldBe(0, leaseText.Text);
         leaseText.Stdout.Replace("\r\n", "\n").Split('\n').ShouldContain(
-            "owed/capped " + LandingGitPath + " count=" + owed.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            + " first=" + string.Join(",", first));
+            "owed/capped " + LandingGitPath + " count=" + landingGit.Owed.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " first=" + string.Join(",", landingGit.First));
 
         var service = await SelectAsync(root, "--path", NotificationServicePath, "--json");
         service.Exit.ShouldBe(0, service.Text);
         using (var json = JsonDocument.Parse(service.Stdout))
         {
-            Strings(json.RootElement, "classes").ShouldContain("PreDispatchFailureDeliveryTests");
             // The database-free destination class takes a direct-reader slot.
-            OwedCount(json.RootElement, NotificationServicePath).ShouldBe(18);
+            Strings(json.RootElement, "classes").ShouldContain("PreDispatchFailureDeliveryTests");
+            SelectedOwedRowShouldBe(json.RootElement, NotificationServicePath, CommittedCappedRow(index.RootElement, NotificationServicePath));
         }
 
         var sweep = await SelectAsync(root, "--path", LeakSweepPath, "--json");
@@ -693,12 +680,33 @@ public sealed class DerivedImpactIndexTests
         using var sweepJson = JsonDocument.Parse(sweep.Stdout);
         Strings(sweepJson.RootElement, "classes").ShouldContain("C1677TempFamilyRegistryTests");
         WholeClasses(sweepJson.RootElement, "windowsFilters").ShouldNotContain("C1677TempFamilyRegistryTests");
-        // The merged index has 36 readers, with eleven beyond the 25-reader cap. The automatic retention
-        // slice (merge d7492a47b1, task ac678e37) added three low-rank readers to the owed remainder:
-        // C0824WorkspaceSlotNativeRehomeTests, C1677TempSweepServerTests and C2126EvidenceRetentionTests.
-        // The 25 kept classes did not change. A later master change dropped one reader, leaving ten owed;
-        // C2126CloneFamilySweepTests (the clone-family sweep, regenerated with GitHub #227) makes it eleven.
-        OwedCount(sweepJson.RootElement, LeakSweepPath).ShouldBe(11);
+        SelectedOwedRowShouldBe(sweepJson.RootElement, LeakSweepPath, CommittedCappedRow(index.RootElement, LeakSweepPath));
+    }
+
+    // A real path's capped row in the committed index, checked against the cap itself: the path is capped, it owes every
+    // reader beyond the index's cap (at least one), owedClasses names exactly those, and first is drawn from them.
+    private static (int Owed, List<string> First) CommittedCappedRow(JsonElement index, string path)
+    {
+        var cap = index.GetProperty("cap").GetInt32();
+        var row = index.GetProperty("cappedPaths").EnumerateArray().Single(item => item.GetProperty("path").GetString() == path);
+        row.GetProperty("reason").GetString().ShouldBe("cap", path);
+        var owed = row.GetProperty("owed").GetInt32();
+        owed.ShouldBeGreaterThan(0, path);
+        owed.ShouldBe(row.GetProperty("classes").GetInt32() - cap, path);
+        var owedClasses = Strings(row, "owedClasses");
+        owedClasses.Count.ShouldBe(owed, path);
+        var first = Strings(row, "first");
+        first.ShouldNotBeEmpty(path);
+        first.ShouldBeSubsetOf(owedClasses, path);
+        return (owed, first);
+    }
+
+    // The selector's owed row for a path reports the committed index's count and first list unchanged.
+    private static void SelectedOwedRowShouldBe(JsonElement selected, string path, (int Owed, List<string> First) committed)
+    {
+        OwedCount(selected, path).ShouldBe(committed.Owed, path);
+        var row = selected.GetProperty("owed").EnumerateArray().Single(item => item.GetProperty("path").GetString() == path);
+        Strings(row, "first").ShouldBe(committed.First, path);
     }
 
     // CARD-1843. Every merge-subset entry runs in exactly the projects whose directories declare its class, a
