@@ -2532,6 +2532,10 @@ public sealed partial class AgentTaskReplyService
     {
         if (task.Role == AgentTaskRole.Mutation || task.SourceLandingOperationId is not null)
             return "verification snapshot retained";
+        // CARD-2448 Review r1 D-1: both settlement callers (ordinary and bind-refusal recovery) come through here.
+        // A land child's branch is unreviewed: it never rebases onto or advances the local target.
+        if (AgentTaskService.IsLandResolverChild(task))
+            cleanupOnly = true;
 
         // CARD-0657 D-7 (was CARD-0604 D-15's late sync). A runner task's checkout is prepared
         // BEFORE attribution; merge-back only ever reads a checkout confirmed at the pushed commit,

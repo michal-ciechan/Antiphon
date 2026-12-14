@@ -47,7 +47,11 @@ public partial class AgentTaskReplyIntegrationTests
         await AssertLandChildLeftTargetAloneAsync(repo, child.Task, target, "rebase");
         var arranged = new ContainmentArrangement(ownerId, requestId, child.Task.Id, reviewed);
         await AssertStillOpenAsync(arranged, "rebase");
-        (await ConflictedAsync(arranged)).ShouldContain(pushed, customMessage: "the gate names the rebased successor");
+        var conflicted = await ConflictedAsync(arranged);
+        conflicted.ShouldContain(pushed, customMessage: "the gate names the rebased successor");
+        conflicted.ShouldContain($"--expected-source-sha {pushed} fails with land_request_identity_conflict",
+            customMessage: "a plain land of the successor is refused while the request expects R");
+        conflicted.ShouldContain("--from-task", customMessage: "only a recovery land gets through");
     }
 
     [Test]
@@ -182,6 +186,9 @@ public partial class AgentTaskReplyIntegrationTests
         {
             var settled = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == child.Id);
             settled.Status.ShouldBe(AgentTaskStatus.Succeeded, name + ": " + settled.FailureReason);
+            AgentTaskService.IsLandResolverChild(settled).ShouldBeTrue(name + ": the fixture row has the land child shape");
+            (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == child.Id && e.Type == AgentTaskEventType.Completed
+                && e.Detail.Contains("a land resolver child never merges back"))).ShouldBe(1, name + ": the branch is kept");
             (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == child.Id && e.Type == AgentTaskEventType.Conflicted))
                 .ShouldBe(0, name + ": the land child never rebases onto the local target");
         }

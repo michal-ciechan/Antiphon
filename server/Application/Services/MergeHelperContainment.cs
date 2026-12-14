@@ -96,6 +96,12 @@ internal static class MergeHelperContainment
         if (result.Reason is { } reason)
             text += $" {reason}.";
         var branch = owner.WorktreeBranch ?? "the owner branch";
+        // Review r1 advisory: the open request pins R, so a plain land of a successor is refused.
+        var ownerId = DelegationReportFormatter.Short(owner.Id);
+        var successor = result.Pushed ?? "<new-sha>";
+        var recovery = $" While this request is open, a plain land {ownerId} --expected-source-sha {successor} fails with "
+            + $"land_request_identity_conflict; only a recovery land (land {ownerId} --expected-source-sha {successor} "
+            + "--from-task <task>, Code owners only) gets through.";
         return result.Class switch
         {
             PushedClass.IndexOnly => text + $" The helper pushed {result.Pushed} to {branch}, which differs from "
@@ -105,7 +111,7 @@ internal static class MergeHelperContainment
                 + $"{AgentTaskLandingProtocol.ConflictFileSummary(result.Changed ?? [], 1200)}; the next land needs a "
                 + $"Review whose ReviewedSourceSha is {result.Pushed}.",
             _ => text + $" Publish it with a Merge-role task that merges {reviewed} into {result.Target}, or retry the helper.",
-        };
+        } + recovery;
     }
 
     private static async Task<string?> FetchAsync(ILandingGit git, string repo, string branch, CancellationToken ct)

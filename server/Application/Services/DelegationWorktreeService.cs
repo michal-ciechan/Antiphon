@@ -922,7 +922,9 @@ public sealed class DelegationWorktreeService
 
         if (cleanupOnly)
             return new MergeOutcome(MergeResult.LeftForHuman, [], WithReceipt(
-                $"Branch {branch} kept — progress assessment permits no-change cleanup only."));
+                AgentTaskService.IsLandResolverChild(task)
+                    ? $"Branch {branch} kept — a land resolver child never merges back into {target}; only a reviewed land publishes."
+                    : $"Branch {branch} kept — progress assessment permits no-change cleanup only."));
 
         // Rebase, never merge commits (repo convention). A conflict aborts cleanly: the worktree is
         // left exactly as the delegate finished it, which is what the Merge task needs to see.

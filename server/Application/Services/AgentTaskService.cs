@@ -4313,6 +4313,7 @@ public sealed class AgentTaskService
     /// CARD-2448 D-2/D-3: with a land goal the child is a fresh Worktree on the owner's stored runner,
     /// started at <paramref name="startRef"/>, and its goal is the one the land service picked.
     /// </summary>
+    /// <remarks>See <see cref="IsLandResolverChild"/>: such a child never takes the merge-back path.</remarks>
     internal async Task<AgentTask?> CreateMergeTaskAsync(
         AgentTask conflicted, IReadOnlyList<string> conflictFiles, CancellationToken ct,
         string? landingTarget = null, string? landingRemoteBeforeSha = null,
@@ -4443,6 +4444,18 @@ public sealed class AgentTaskService
         RawTokens[id] = token;
         return task;
     }
+
+    /// <summary>
+    /// CARD-2448 Review r1 D-1: the row shape <see cref="CreateMergeTaskAsync"/> writes for a land child, a Merge-role
+    /// Worktree child started at a requested target base. Its MergeTargetRef names the land target, yet its branch is
+    /// the resolver's unreviewed work (a rebased successor, or a merge commit already pushed to the target), so
+    /// settlement never merges it back into the local target: no-change cleanup only, otherwise the branch is kept.
+    /// Only the containment gate and a later reviewed land publish anything. The reply-path merge-back child is Shared
+    /// and never matches.
+    /// </summary>
+    internal static bool IsLandResolverChild(AgentTask task) =>
+        task.Role == AgentTaskRole.Merge && task.Workspace == WorkspaceMode.Worktree && task.ParentTaskId is not null
+        && task.RequestedWorktreeBaseMode == RequestedWorktreeBaseMode.Target;
 
     /// <summary>CARD-2448 D-3: the land child goal. Neither text says the child is in the owner's checkout.</summary>
     private static string LandResolverGoalText(LandResolverGoal goal, AgentTask conflicted, string branch, string target,

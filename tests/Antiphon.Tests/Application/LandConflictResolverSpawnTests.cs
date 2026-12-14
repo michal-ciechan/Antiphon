@@ -61,6 +61,7 @@ public sealed class LandConflictResolverSpawnTests
             stored.WorktreeBasePreviewJson.ShouldBeNull();
             stored.MergeTargetRef.ShouldBe("master");
             stored.RepoPath.ShouldBe(repository);
+            AgentTaskService.IsLandResolverChild(stored).ShouldBeTrue("settlement keeps merge-back away from this row");
         }
         finally
         {
@@ -187,6 +188,7 @@ public sealed class LandConflictResolverSpawnTests
             Path.GetFullPath(stored.WorkingDirectory!).ShouldBe(Path.GetFullPath(owned));
             stored.WorktreeBaseRequestedRef.ShouldBeNull();
             stored.RequestedWorktreeBaseMode.ShouldBe(RequestedWorktreeBaseMode.Auto);
+            AgentTaskService.IsLandResolverChild(stored).ShouldBeFalse("the reply-path child keeps today's settlement");
         }
         finally
         {
