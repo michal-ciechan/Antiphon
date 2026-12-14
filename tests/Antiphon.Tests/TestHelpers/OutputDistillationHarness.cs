@@ -76,6 +76,8 @@ internal sealed class OutputDistillationHarness : IDisposable
             claudeConfigJsonPath: Path.Combine(_scratch, "claude-test.json")));
         services.AddSingleton(Options.Create(new AgentSessionSettings()));
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddScoped<IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>();
         services.AddScoped<IModelAvailability, ModelAvailability>();

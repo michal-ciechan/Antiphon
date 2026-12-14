@@ -222,12 +222,16 @@ public class EfCompiledQueryCacheTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
         services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Path.GetTempPath() });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider();
     }

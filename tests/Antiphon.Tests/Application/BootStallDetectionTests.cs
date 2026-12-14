@@ -718,11 +718,27 @@ public class BootStallDetectionTests
     }
 
     /// <summary>Refuses the delivery watchdog's Failed write with a concurrency fault, once.</summary>
-    private sealed class FailedWriteRefusal(bool armed) : SaveChangesInterceptor
+    // CARD-2145 writes the never-started failure as a conditional ExecuteUpdate, which no SaveChanges sees;
+    // the refusal covers that command as well as a tracked Failed save.
+    private sealed class FailedWriteRefusal(bool armed) : SaveChangesInterceptor, IDbCommandInterceptor
     {
         public bool Armed { get; } = armed;
 
         public bool Fired { get; private set; }
+
+        public ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Armed && !Fired
+                && command.CommandText.Contains("UPDATE \"AgentTasks\"", StringComparison.Ordinal)
+                && command.CommandText.Contains("\"FailureReason\"", StringComparison.Ordinal))
+            {
+                Fired = true;
+                throw new DbUpdateConcurrencyException("C1151 injected refusal of the Failed write");
+            }
+
+            return ValueTask.FromResult(result);
+        }
 
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)

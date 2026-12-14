@@ -664,9 +664,11 @@ public class ReviewLoopTests
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IOptions<AgentSessionSettings>>(Options.Create(new AgentSessionSettings()));
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<SessionRuntimeActionCoordinator>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddGitWorkspaceService();
         services.AddScoped<AgentReviewCheckpointService>();

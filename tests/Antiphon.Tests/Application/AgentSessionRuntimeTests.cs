@@ -226,6 +226,7 @@ public partial class AgentSessionRuntimeTests
         services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<SessionRuntimeActionCoordinator>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         await using var provider = services.BuildServiceProvider();
         var runtime = new AgentSessionRuntime(
             new MockEventBus(),
@@ -647,6 +648,7 @@ public partial class AgentSessionRuntimeTests
                 npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                 npgsql.SetPostgresVersion(16, 0);
             }));
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
             await using var provider = services.BuildServiceProvider();
             var recover = new AgentSessionRuntime(
                 bus,
@@ -716,6 +718,7 @@ public partial class AgentSessionRuntimeTests
             if (interceptor is not null)
                 o.AddInterceptors(interceptor);
         });
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         var provider = services.BuildServiceProvider();
         var runtime = new AgentSessionRuntime(
             eventBus ?? new MockEventBus(),
@@ -828,6 +831,7 @@ public partial class AgentSessionRuntimeTests
         var services = new ServiceCollection();
         if (connectionString is not null)
             services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connectionString));
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         return services.BuildServiceProvider();
     }
 

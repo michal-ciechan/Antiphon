@@ -11,6 +11,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Antiphon.Server.Application.Interfaces;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -346,7 +348,7 @@ public sealed class AgentTaskInternalDecisionLifecycleTests
 
     private static AgentTaskService CreateService(AppDbContext db) =>
         new(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { AllowedRoots = [] }),
             new MockEventBus(),
@@ -396,10 +398,14 @@ public sealed class AgentTaskInternalDecisionLifecycleTests
             services.AddSingleton(Options.Create(new DelegationSettings()));
             services.AddSingleton(TimeProvider.System);
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
+            services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<Antiphon.Server.Application.Interfaces.IDelegateSessionStopper>(
                 new RecordingSessionStopper());
             services.AddSingleton<DelegationWorkspaceResolver>();
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
             _provider = services.BuildServiceProvider();
         }

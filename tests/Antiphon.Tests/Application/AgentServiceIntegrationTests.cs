@@ -977,7 +977,7 @@ public class AgentServiceIntegrationTests
 
     // ── Feature 004: Working on the agent DTOs means mid-turn RIGHT NOW ──────────────────────
     // AgentService projects the transcript-derived working signal
-    // (SessionMessageQueueService.IsWorkingAsync) onto the agent list/detail, gated on a RUNNING
+    // (SessionMessageQueueStore.IsWorkingAsync) onto the agent list/detail, gated on a RUNNING
     // live session. The rule's exclusion matrix (interrupt markers, local slash-commands, compact
     // boundaries) is pinned at the queue tier by SessionMessageQueueServiceTests — these tests pin
     // the agent-tier PROJECTION only, plus one shared-rule canary (interrupt marker).

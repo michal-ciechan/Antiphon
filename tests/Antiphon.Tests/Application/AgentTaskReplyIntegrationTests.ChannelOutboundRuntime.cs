@@ -158,7 +158,7 @@ public partial class AgentTaskReplyIntegrationTests
         async Task RunHeldConverterAsync(Guid deliveryId)
         {
             await using var pumpDb = CreateContext(isolated.ConnectionString);
-            var tasks = new AgentTaskService(pumpDb,
+            var tasks = new AgentTaskService(new AgentTaskStore(pumpDb),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [h!.TempRoot] }),
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,

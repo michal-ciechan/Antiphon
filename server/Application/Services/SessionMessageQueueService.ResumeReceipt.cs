@@ -1,10 +1,9 @@
 using System.Collections.Concurrent;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -19,26 +18,19 @@ public sealed partial class SessionMessageQueueService
     // Callers own the queue semaphore, never a state-store lease. ObserveReceiptReadinessAsync
     // owns its bounded pull/persist cycle and verifies the actual standing owner/current pointer.
     private Task<ResumeReceiptFence> ObserveResumeReceiptFenceAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct) =>
-        ObserveResumeReceiptFenceAsync(db, sessionId, reconcile: true, ct);
+        ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct) =>
+        ObserveResumeReceiptFenceAsync(store, sessionId, reconcile: true, ct);
 
     private async Task<ResumeReceiptFence> ObserveResumeReceiptFenceAsync(
-        AppDbContext db, Guid sessionId, bool reconcile, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, bool reconcile, CancellationToken ct)
     {
         try
         {
-            var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+            var session = await store.FindSessionUntrackedAsync(sessionId, ct);
             if (session is not { AgentKind: AgentKind.ClaudeCode, StandingAgentId: { } owner })
                 return new(null, true);
             var key = StandingResumeNote.Key(session.StartedAt);
-            var obligation = await StandingResumeNote.Unresolved(db)
-                .Where(m => m.AgentSessionId == sessionId && m.RuntimeActionKey == key)
-                .Select(m => new
-                {
-                    Note = m,
-                    Refused = db.AgentIncidents.Any(i => i.SessionId == sessionId
-                        && i.FailureReason == StandingResumeNote.RefusalReason && i.Id == m.Id)
-                }).FirstOrDefaultAsync(ct);
+            var obligation = await store.FindUnresolvedResumeAsync(sessionId, key, ct);
             if (obligation is null)
             {
                 _unrecordedResumeHolds.TryRemove(sessionId, out _);
@@ -66,7 +58,7 @@ public sealed partial class SessionMessageQueueService
             // Positive evidence can arrive even in a Behind snapshot. Reconcile it before Working,
             // selecting another row, or recovering an interrupted claim, with the original floor.
             if (note.DeliveryAttempts > 0)
-                await LateConfirmAttemptedMessagesAsync(db, sessionId, [note], session.AgentKind, ct);
+                await LateConfirmAttemptedMessagesAsync(store, sessionId, [note], session.AgentKind, ct);
             if (note.DeliveryVerdict is DeliveryVerdict.Delivered or DeliveryVerdict.LateConfirmed)
                 return new(note, true, true);
             // Keep the durable hold after the runner resumes serving history. A
@@ -84,7 +76,7 @@ public sealed partial class SessionMessageQueueService
         SessionQueuedMessage note, Guid owner, string reason, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
         var sessionId = note.AgentSessionId;
         await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().RecordResumeReceiptRefusalAsync(
             owner, sessionId, note.Id,
@@ -92,7 +84,7 @@ public sealed partial class SessionMessageQueueService
             + $"The queue is held for a complete UserPrompt or an explicit decision on message {note.Id}. "
             + $"Cancel the Pending message or abandon an unconfirmed Sent attempt using "
             + $"POST /api/sessions/{sessionId}/messages/{note.Id}/abandon.", ct);
-        await db.SaveChangesAsync(ct);
+        await store.SaveAsync(ct);
         await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(owner), ct);
     }
 
@@ -106,13 +98,13 @@ public sealed partial class SessionMessageQueueService
 
         await using var scope = _scopeFactory.CreateAsyncScope();
         // The confirmation and grace callers adjudicate the rows against their original floors.
-        await ObserveResumeReceiptFenceAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+        await ObserveResumeReceiptFenceAsync(scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>(),
             sessionId, reconcile: false, ct);
     }
 
-    private async Task<bool> CanWriteResumeInputAsync(AppDbContext db, Guid sessionId, CancellationToken ct)
+    private async Task<bool> CanWriteResumeInputAsync(ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct)
     {
-        var fence = await ObserveResumeReceiptFenceAsync(db, sessionId, ct);
+        var fence = await ObserveResumeReceiptFenceAsync(store, sessionId, ct);
         if (!fence.Ready) return false;
         if (fence.Confirmed) return true;
         // An uncertain submit is still the original attempt. Once evidence catches up, decide
@@ -122,7 +114,7 @@ public sealed partial class SessionMessageQueueService
         {
             await HandleDeliveryFailureAsync(sessionId, [note.Id],
                 note.DeliveryVerdict ?? DeliveryVerdict.NoTranscriptRecord, ct, note.LastDeliveryGeneration);
-            await db.Entry(note).ReloadAsync(ct);
+            await store.ReloadAsync(note, ct);
             return false;
         }
         return true;
@@ -131,28 +123,25 @@ public sealed partial class SessionMessageQueueService
     private async Task<bool> CanWriteResumeInputAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        return await CanWriteResumeInputAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), sessionId, ct);
+        return await CanWriteResumeInputAsync(scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>(), sessionId, ct);
     }
 
     private async Task<bool> HasResumeReceiptObligationAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        var session = await store.FindSessionUntrackedAsync(sessionId, ct);
         if (session is not { AgentKind: AgentKind.ClaudeCode, StandingAgentId: not null }) return false;
         var key = StandingResumeNote.Key(session.StartedAt);
-        return await StandingResumeNote.Unresolved(db)
-            .AnyAsync(m => m.AgentSessionId == sessionId && m.RuntimeActionKey == key, ct);
+        return await store.HasUnresolvedResumeAsync(sessionId, key, ct);
     }
 
     private async Task<(bool Deferred, bool Confirmed)> ReadReceiptAttemptDispositionAsync(
         Guid sessionId, IReadOnlyList<Guid> ids, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var rows = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId && ids.Contains(m.Id))
-            .Select(m => new { m.Status, m.DeliveryVerdict, m.DeliveryVerdictAt }).ToListAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        var rows = await store.ListReceiptDispositionsAsync(sessionId, ids, ct);
         return (rows.Any(m => m.Status == QueuedMessageStatus.Pending && m.DeliveryVerdictAt == null
                 && m.DeliveryVerdict is DeliveryVerdict.NoTranscriptRecord or DeliveryVerdict.NoSubmitOutput),
             rows.Count == ids.Count && rows.All(m => m.Status == QueuedMessageStatus.Sent
@@ -165,15 +154,14 @@ public sealed partial class SessionMessageQueueService
         DeliveryVerdict verdict, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var fence = await ObserveResumeReceiptFenceAsync(db, sessionId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        var fence = await ObserveResumeReceiptFenceAsync(store, sessionId, ct);
         if (fence.Note is null) return !fence.Ready;
         if (fence.Confirmed && ids is { Count: > 0 } && ids.All(id => id == fence.Note.Id)) return true;
         if (fence.Ready) return false;
         if (ids is { Count: > 0 })
         {
-            var rows = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId && ids.Contains(m.Id))
-                .ToListAsync(ct);
+            var rows = await store.ListTrackedMessagesAsync(sessionId, ids, ct);
             foreach (var row in rows.Where(m => m.DeliveryAttempts > 0
                          && m.DeliveryVerdict is not (DeliveryVerdict.Delivered or DeliveryVerdict.LateConfirmed)))
             {
@@ -182,7 +170,7 @@ public sealed partial class SessionMessageQueueService
                 row.DeliveryVerdict = verdict;
                 row.DeliveryVerdictAt = null;
             }
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
         }
         return true;
     }

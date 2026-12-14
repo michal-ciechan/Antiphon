@@ -11,6 +11,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Antiphon.Server.Application.Interfaces;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -75,6 +77,7 @@ public class RunAttemptStallDetectorTests
                 npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                 npgsql.SetPostgresVersion(16, 0);
             }));
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         return services.BuildServiceProvider();
     }
 

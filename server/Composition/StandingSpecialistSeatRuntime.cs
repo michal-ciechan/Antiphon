@@ -16,7 +16,7 @@ internal sealed class StandingSpecialistSeatRuntime(AppDbContext db, AgentSessio
     public async Task<bool> CatchUpAndIsWorkingAsync(Guid sessionId, CancellationToken ct)
     {
         await runtime.CatchUpTranscriptAsync(sessionId, ct);
-        return await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct);
+        return await SessionMessageQueueStore.IsWorkingAsync(db, sessionId, ct);
     }
 
     public Task KillAsync(Guid sessionId, CancellationToken ct) =>

@@ -34,8 +34,11 @@ internal sealed record TranscriptIngestPrefix(int Count, byte[] Digest, Guid Fir
     /// all three, a middle delete the count, a top-row delete and refill the row at S. Any mismatch,
     /// or a missing fact, is false and the caller probes the prefix as before (fail closed).
     /// </summary>
+    internal bool StillStored(Guid? firstRowId, Guid? prefixRowId, long? prefixCount) =>
+        firstRowId == FirstRowId && prefixRowId == TopRowId && prefixCount == PrefixStoredCount;
+
     internal bool StillStored(TranscriptIngestPrelude.Result prelude) =>
-        prelude.FirstRowId == FirstRowId && prelude.PrefixRowId == TopRowId && prelude.PrefixCount == PrefixStoredCount;
+        StillStored(prelude.FirstRowId, prelude.PrefixRowId, prelude.PrefixCount);
 
     /// <param name="Prefix">The digest of the first <c>prefixCount</c> entries, or null when the batch is shorter.</param>
     /// <param name="Full">The digest of every entry.</param>

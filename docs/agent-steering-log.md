@@ -915,6 +915,16 @@ turn that was already in flight was allowed to finish, because the owner had ask
 **Principle (the agent's reading):** Production code goes through the agent the owner is watching; the background agent works where
 a mistake costs a test run, not a release.
 
+### 2026-12-14 - Restart work the memory reaper killed
+
+While landing Phase 9, Claude Code's low-memory reaper killed the background build of the test projects. Following the standing rule
+(do not restart a reaped command unless asked), the agent stopped and asked. The owner set the session goal "keep restarting until
+you finish". For this landing, the agent restarts builds and test runs the reaper kills. It also keeps the session active (foreground
+commands under the 10-minute cap) where it can, so the reaper does not take an idle session's background shell.
+
+**Principle (the agent's reading):** When a task has been authorized end to end, an environmental interruption is something to
+recover from, not a decision point to hand back.
+
 ---
 ## Where the agent's recommendation matched (for contrast)
 

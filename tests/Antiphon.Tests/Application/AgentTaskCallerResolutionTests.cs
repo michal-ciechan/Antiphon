@@ -234,7 +234,7 @@ public class AgentTaskCallerResolutionTests
 
         var sessionId = withSession ? SeedSessionAsync().GetAwaiter().GetResult() : Guid.Empty;
         var service = new AgentTaskService(
-            CreateContext(),
+            new AgentTaskStore(CreateContext()),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(settings),
             new MockEventBus(),

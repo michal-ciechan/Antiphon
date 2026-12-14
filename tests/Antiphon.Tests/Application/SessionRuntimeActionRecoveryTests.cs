@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -144,6 +145,7 @@ public class SessionRuntimeActionRecoveryTests
             ConnectionString = schema.ConnectionString,
             ConfigureServices = s =>
             {
+                s.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
                 s.AddSingleton<AgentTaskReplyService>();
                 s.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Path.GetTempPath() });
             }

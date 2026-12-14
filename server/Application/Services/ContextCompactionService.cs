@@ -27,8 +27,15 @@ namespace Antiphon.Server.Application.Services;
 /// <para>This sweep is idle-time maintenance by design (CARD-0153). A working session is out of
 /// scope even at &gt;100% fullness: compacting a mid-turn session types into a working composer
 /// (the CARD-0041 auto-boundary rule exists because ending a turn mid-turn is wrong). A wedged
-/// working session is <c>TaskProgressStalled</c>'s business. The <c>IdleMinutes</c> and
+/// working session is <c>TaskProgressStalled</c>'s business. Below
+/// <see cref="ContextCompactionSettings.HardContextPercent"/> the <c>IdleMinutes</c> and
 /// <c>working=false</c> gates do not move.</para>
+///
+/// <para>Over-ceiling backstop (2026-12-14): an always-busy session (the orchestrator) never
+/// passes the idle gate, so at or above <c>HardContextPercent</c> the idle and working gates are
+/// skipped and the cooldown shortens to <c>HardCooldownMinutes</c>. That does not type into a
+/// working composer: the body is queued <c>WhenIdle</c> like every other enqueue here, so it is
+/// delivered when the current turn ends.</para>
 ///
 /// <para>CARD-1729 Phase 9: each step resolves <see cref="IContextCompactionStore"/> (and, for an owner's incident,
 /// <see cref="IUnitOfWork"/>) from the same scope it opened for the context before.</para>
@@ -192,8 +199,8 @@ public sealed class ContextCompactionService
             origin: QueuedMessageOrigin.Supervision);
 
         _logger.LogInformation(
-            "Auto-compact enqueued for session {SessionId} (owner={Owner}, idleMinutes={IdleMinutes}, contextPercent={ContextPercent})",
-            sessionId, owner?.Name ?? "<unclaimed>", resolved.IdleMinutes, resolved.ContextPercent);
+            "Auto-compact enqueued for session {SessionId} (owner={Owner}, idleMinutes={IdleMinutes}, contextPercent={ContextPercent}, hardContextPercent={HardContextPercent})",
+            sessionId, owner?.Name ?? "<unclaimed>", resolved.IdleMinutes, resolved.ContextPercent, _settings.HardContextPercent);
         return true;
     }
 
@@ -221,9 +228,11 @@ public sealed class ContextCompactionService
         if (await HasOpenSupervisionCompactAsync(store, sessionId, now, ct))
             return false;
 
-        // A working session is ineligible. Read that before the facts so a live session does not
-        // pay for the activity, cooldown, or fullness read.
-        if (await store.IsWorkingAsync(sessionId, WorkingReadCaller(), ct))
+        // A working session is ineligible below the hard threshold. With the backstop disabled,
+        // read that before the facts so a live session does not pay for the facts read.
+        var hardPercent = _settings.HardContextPercent;
+        var working = await store.IsWorkingAsync(sessionId, WorkingReadCaller(), ct);
+        if (working && hardPercent <= 0)
             return false;
 
         // Facts are maintained as rows are stored. A session that has never been ingested through
@@ -238,11 +247,8 @@ public sealed class ContextCompactionService
         if (facts.NewestActivityAt is not DateTime newest)
             return false;
 
-        if (now - newest < TimeSpan.FromMinutes(resolved.IdleMinutes))
-            return false;
-
-        var cooldownFrom = now - TimeSpan.FromHours(_settings.CooldownHours);
-        if (facts.CooldownSignalAt is DateTime signal && signal >= cooldownFrom)
+        var idle = now - newest >= TimeSpan.FromMinutes(resolved.IdleMinutes);
+        if (!idle && hardPercent <= 0)
             return false;
 
         var usage = SessionContextUsage.Compute(
@@ -251,6 +257,19 @@ public sealed class ContextCompactionService
         if (usage.Fullness is not double fullness)
             return false;
         if (fullness * 100.0 < resolved.ContextPercent)
+            return false;
+
+        // Over the hard threshold: no idle or working gate, and the short cooldown floor.
+        // Under it: exactly the idle-time rules (not working, idle for IdleMinutes, 24 h cooldown).
+        var overHard = hardPercent > 0 && fullness * 100.0 >= hardPercent;
+        if (!overHard && (working || !idle))
+            return false;
+
+        var cooldown = overHard
+            ? TimeSpan.FromMinutes(_settings.HardCooldownMinutes)
+            : TimeSpan.FromHours(_settings.CooldownHours);
+        var cooldownFrom = now - cooldown;
+        if (facts.CooldownSignalAt is DateTime signal && signal >= cooldownFrom)
             return false;
 
         // Detection (fullness, incidents, attention) stays kind-open. Only the typing

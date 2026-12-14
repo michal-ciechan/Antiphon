@@ -223,10 +223,10 @@ internal sealed class TwoOwnerLandingWorld : IAsyncDisposable
 
     private AgentTaskLandService CreateLand(AppDbContext db, IServiceProvider services)
     {
-        var tasks = new AgentTaskService(db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+        var tasks = new AgentTaskService(new AgentTaskStore(db), new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { MaxTasksPerRoot = 40, MaxDepth = 5 }), new MockEventBus(),
             new RecordingSessionStopper(), TimeProvider.System, NullLogger<AgentTaskService>.Instance);
-        return new AgentTaskLandService(db, services.GetRequiredService<DelegationWorktreeService>(),
+        return new AgentTaskLandService(new AgentTaskLandStore(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfSetBasedWriter(db), services.GetRequiredService<DelegationWorktreeService>(),
             tasks, Queue, null!, new MockEventBus(), TimeProvider.System,
             Options.Create(new DelegationSettings()), NullLogger<AgentTaskLandService>.Instance,
             services.GetRequiredService<AgentTaskLandingProtocol>(),

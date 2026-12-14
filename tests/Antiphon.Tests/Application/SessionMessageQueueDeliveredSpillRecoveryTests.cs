@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
+using Antiphon.Server.Infrastructure.Data;
 
 namespace Antiphon.Tests.Application;
 
@@ -74,7 +75,7 @@ public sealed class SessionMessageQueueDeliveredSpillRecoveryTests
                     .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, c.Status));
                 (await db.SessionQueuedMessages.CountAsync(m => m.AgentSessionId == f.H.SessionId))
                     .ShouldBe(1, "lone-obligation-no-companion");
-                (await SessionMessageQueueService.IsWorkingAsync(db, f.H.SessionId, CancellationToken.None))
+                (await SessionMessageQueueStore.IsWorkingAsync(db, f.H.SessionId, CancellationToken.None))
                     .ShouldBeFalse("sweep-idle-control");
             }
             if (c.Absent)
@@ -137,7 +138,7 @@ public sealed class SessionMessageQueueDeliveredSpillRecoveryTests
                     && e.Uuid == extra.Uuid)).Text.ShouldBe(extra.Text, "sync-user-prompt-committed");
             await f.RetainedAsync("sync-without-turn-end-retains");
             await using (var db = f.Db())
-                (await SessionMessageQueueService.IsWorkingAsync(db, f.H.SessionId, CancellationToken.None))
+                (await SessionMessageQueueStore.IsWorkingAsync(db, f.H.SessionId, CancellationToken.None))
                     .ShouldBeTrue("receipt-recipient-is-working");
             await f.H.Queue.EnqueueAsync(f.H.SessionId, "unrelated pending body", MessageSendMode.WhenIdle,
                 CancellationToken.None);

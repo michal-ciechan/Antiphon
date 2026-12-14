@@ -127,6 +127,8 @@ public class ModelAvailabilityDispatcherTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -134,8 +136,10 @@ public class ModelAvailabilityDispatcherTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-model-hold-wt"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
 
         var provider = services.BuildServiceProvider();

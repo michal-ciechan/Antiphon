@@ -476,7 +476,7 @@ public sealed class BlockedTaskSyncRecoveryTests
         {
             using var scope = services.CreateScope();
             var service = scope.ServiceProvider.GetService<AgentTaskService>() ?? new AgentTaskService(
-                scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+                new AgentTaskStore(scope.ServiceProvider.GetRequiredService<AppDbContext>()),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings()), scope.ServiceProvider.GetRequiredService<IEventBus>(),
                 new RecordingSessionStopper(), TimeProvider.System, NullLogger<AgentTaskService>.Instance);

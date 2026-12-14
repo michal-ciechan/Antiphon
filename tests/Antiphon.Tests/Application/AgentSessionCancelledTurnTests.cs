@@ -615,6 +615,8 @@ public sealed class AgentSessionCancelledTurnTests
 
             var services = new ServiceCollection();
             services.AddDbContext<AppDbContext>(builder => builder.UseNpgsql(schema.ConnectionString));
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             await using var provider = services.BuildServiceProvider();
             var scopes = provider.GetRequiredService<IServiceScopeFactory>();
             var events = new MockEventBus();
@@ -636,7 +638,7 @@ public sealed class AgentSessionCancelledTurnTests
             };
             var hooks = new RecordingHooks();
             var service = new AgentSessionService(
-                db,
+                new AgentSessionStore(db),
                 new FakeWorktrees(Path.Combine(scratch.FullName, "worktree")),
                 new WorkspaceHookService(hooks, NullLogger<WorkspaceHookService>.Instance),
                 new AdapterFactory(adapter),
@@ -822,6 +824,8 @@ public sealed class AgentSessionCancelledTurnTests
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<SessionRuntimeActionCoordinator>();
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddDbContext<AppDbContext>(builder => builder.UseNpgsql(schema.ConnectionString));
             var provider = services.BuildServiceProvider();
             return new EchoWorld
@@ -861,7 +865,7 @@ public sealed class AgentSessionCancelledTurnTests
             Db.Add(card.Board.Project);
             await Db.SaveChangesAsync();
             var service = new AgentSessionService(
-                Db,
+                new AgentSessionStore(Db),
                 new FakeWorktrees(Path.Combine(Scratch, Guid.NewGuid().ToString("N"))),
                 new WorkspaceHookService(new RecordingHooks(), NullLogger<WorkspaceHookService>.Instance),
                 new AdapterFactory(adapter),

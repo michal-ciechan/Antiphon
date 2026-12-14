@@ -15,5 +15,5 @@ internal sealed class SpecialistRequestPersistence(AppDbContext db)
 
     public Task<bool> IsWorkingAsync(Guid sessionId, CancellationToken ct,
         [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>
-        SessionMessageQueueService.IsWorkingAsync(Context, sessionId, ct, callerFile, callerMember);
+        SessionMessageQueueStore.IsWorkingAsync(Context, sessionId, ct, callerFile, callerMember);
 }

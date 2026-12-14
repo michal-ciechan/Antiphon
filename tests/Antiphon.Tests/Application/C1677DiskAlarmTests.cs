@@ -481,8 +481,7 @@ public sealed class C1677DiskAlarmTests
         public async Task<List<AttentionItemDto>> ReadAsync(IsolatedTestSchema schema)
         {
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-            var dto = await new AttentionService(
-                db, new AttentionStore(db), new AttentionServiceTests.FakeRunnerClient(),
+            var dto = await new AttentionService(new AttentionStore(db), new AttentionServiceTests.FakeRunnerClient(),
                 Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
                 Clock, NullLogger<AttentionService>.Instance,
                 hostStats: Cache, workspaceDiskAlarm: Options.Create(Settings),

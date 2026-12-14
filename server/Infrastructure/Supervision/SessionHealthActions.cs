@@ -83,7 +83,7 @@ public sealed class SessionHealthActions : ISessionHealthActions
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            if (await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct))
+            if (await SessionMessageQueueStore.IsWorkingAsync(db, sessionId, ct))
                 return false;
         }
 

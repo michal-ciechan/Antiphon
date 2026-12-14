@@ -43,6 +43,11 @@ public sealed class SessionRuntimeActionCoordinator(
 
     internal static SessionRuntimeAction Admit(ISessionRuntimeActionStore store, TranscriptEntry row,
         SessionRunnerTranscriptEvent source, DateTime generation, bool boundary, DateTime now,
+        Guid? taskId = null, int? taskAttempt = null) =>
+        Admit(store.Add, row, source, generation, boundary, now, taskId, taskAttempt);
+
+    internal static SessionRuntimeAction Admit(Action<SessionRuntimeAction> add, TranscriptEntry row,
+        SessionRunnerTranscriptEvent source, DateTime generation, bool boundary, DateTime now,
         Guid? taskId = null, int? taskAttempt = null)
     {
         var action = new SessionRuntimeAction { Id = Guid.NewGuid(), AgentSessionId = row.AgentSessionId,
@@ -51,7 +56,7 @@ public sealed class SessionRuntimeActionCoordinator(
             ProducerSequence = source.Sequence, TurnBoundary = boundary, CreatedAt = now, DueAt = now,
             ManualCompactBoundary = TranscriptKinds.IsManualCompactBoundary(source.Kind, source.Text),
             UiProjectionDelta = TranscriptUiProjection.Capture(source, row) };
-        store.Add(action);
+        add(action);
         return action;
     }
 

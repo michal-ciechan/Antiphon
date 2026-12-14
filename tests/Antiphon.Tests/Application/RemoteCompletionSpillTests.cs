@@ -45,7 +45,7 @@ public sealed class RemoteCompletionSpillTests
         var logical = "the whole completion report\n" + new string('r', 4096);
         var (run, completions, wire) = await SeedFrozenRenderingAsync(db, h.SessionId, [logical]);
 
-        await h.Queue.RestageCommittedSpillAsync(db, h.SessionId, run, completions, wire, CancellationToken.None);
+        await h.Queue.RestageCommittedSpillAsync(new SessionMessageQueueStore(db), h.SessionId, run, completions, wire, CancellationToken.None);
 
         courier.TryPeek(h.SessionId, out var staged)
             .ShouldBeTrue("a replayed remote completion must carry its body to the runner again");
@@ -122,7 +122,7 @@ public sealed class RemoteCompletionSpillTests
         var second = "later completion\n" + new string('t', 2048);
         var (run, completions, wire) = await SeedFrozenRenderingAsync(db, h.SessionId, [first, second]);
 
-        await h.Queue.RestageCommittedSpillAsync(db, h.SessionId, run, completions, wire, CancellationToken.None);
+        await h.Queue.RestageCommittedSpillAsync(new SessionMessageQueueStore(db), h.SessionId, run, completions, wire, CancellationToken.None);
 
         courier.TryPeek(h.SessionId, out var staged).ShouldBeTrue();
         // The batch is recomposed from the members' own frozen logical notes, in run order, which
@@ -147,7 +147,7 @@ public sealed class RemoteCompletionSpillTests
         var (run, completions, wire) = await SeedFrozenRenderingAsync(
             db, h.SessionId, ["the whole completion report\n" + new string('u', 4096)]);
 
-        await h.Queue.RestageCommittedSpillAsync(db, h.SessionId, run, completions, wire, CancellationToken.None);
+        await h.Queue.RestageCommittedSpillAsync(new SessionMessageQueueStore(db), h.SessionId, run, completions, wire, CancellationToken.None);
 
         courier.IsStaged(h.SessionId).ShouldBeFalse("a local session's body must never travel in an Input frame");
     }
@@ -170,7 +170,7 @@ public sealed class RemoteCompletionSpillTests
         var logical = "a short completion note";
         var (run, completions, _) = await SeedFrozenRenderingAsync(db, h.SessionId, [logical], wire: logical);
 
-        await h.Queue.RestageCommittedSpillAsync(db, h.SessionId, run, completions, logical, CancellationToken.None);
+        await h.Queue.RestageCommittedSpillAsync(new SessionMessageQueueStore(db), h.SessionId, run, completions, logical, CancellationToken.None);
 
         courier.IsStaged(h.SessionId).ShouldBeFalse("nothing was spilled, so nothing has to travel");
     }
@@ -191,7 +191,7 @@ public sealed class RemoteCompletionSpillTests
         var (run, completions, wire) = await SeedFrozenRenderingAsync(db, h.SessionId, [composed], freeze: false);
 
         await SessionMessageQueueService.FreezeCompletionRenderingAsync(
-            db, h.SessionId, run, completions,
+            new SessionMessageQueueStore(db), h.SessionId, run, completions,
             new Dictionary<Guid, string> { [run[0].Id] = composed },
             composed, wire, spilled: true, DateTime.UtcNow, CancellationToken.None);
 
@@ -222,7 +222,7 @@ public sealed class RemoteCompletionSpillTests
         var (run, completions, wire) = await SeedFrozenRenderingAsync(db, h.SessionId, [composed], freeze: false);
 
         await SessionMessageQueueService.FreezeCompletionRenderingAsync(
-            db, h.SessionId, run, completions,
+            new SessionMessageQueueStore(db), h.SessionId, run, completions,
             new Dictionary<Guid, string> { [run[0].Id] = composed },
             composed, wire, spilled: true, DateTime.UtcNow, CancellationToken.None);
 

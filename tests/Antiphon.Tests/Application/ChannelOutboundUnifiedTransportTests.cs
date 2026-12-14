@@ -25,6 +25,7 @@ using DotNet.Testcontainers.Containers;
 using Shouldly;
 using Testcontainers.Redpanda;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -338,7 +339,7 @@ public sealed class ChannelOutboundUnifiedTransportTests
         {
             await h.Dispatcher.OnTurnEndAsync(h.SessionId, ct);
             await using (var idleDb = w.Db())
-                (await SessionMessageQueueService.IsWorkingAsync(idleDb, h.SessionId, ct)).ShouldBeFalse();
+                (await SessionMessageQueueStore.IsWorkingAsync(idleDb, h.SessionId, ct)).ShouldBeFalse();
             h.Adapter.OnSubmitted = recordComplete;
             var submissions = h.Adapter.SubmittedBodies.Count;
             await h.Queue.EnqueueAsync(h.SessionId, "[Check] machine complete HEAD\nMIDDLE\nTAIL", MessageSendMode.WhenIdle,
@@ -530,7 +531,9 @@ public sealed class ChannelOutboundUnifiedTransportTests
                 services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
                 services.AddSingleton<DelegationWorkspaceResolver>();
                 services.AddDelegationWorktreeGraph();
+                services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                 services.AddScoped<AgentTaskService>();
+                services.AddPhase9DispatcherStore();
                 services.AddScoped<AgentTaskDispatcher>();
                 services.AddSingleton<IOptionsMonitor<AgentRegistrySettings>>(
                     new BridgeQueueHarness.OptionsMonitorStub<AgentRegistrySettings>(new AgentRegistrySettings

@@ -2,9 +2,7 @@ using System.Globalization;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -66,7 +64,7 @@ public sealed partial class AgentTaskDispatcher
             var clippedReason = ColumnText.Clip(reason, AgentIncident.FailureReasonMaxLength);
             if (existing is null)
             {
-                _db.AgentIncidents.Add(new AgentIncident
+                _store.Tasks.AddIncident(new AgentIncident
                 {
                     Id = Guid.NewGuid(),
                     AgentId = agent.Id,
@@ -98,19 +96,7 @@ public sealed partial class AgentTaskDispatcher
     private async Task<AgentIncident?> FindPooledWorkingIncidentAsync(
         Guid sessionId, string prefix, CancellationToken ct)
     {
-        var marker = prefix + "|";
-        var local = _db.AgentIncidents.Local.FirstOrDefault(incident =>
-            incident.Kind == AgentIncidentKind.PooledSessionWorkingPastTtl
-            && incident.SessionId == sessionId
-            && incident.FailureReason != null
-            && incident.FailureReason.StartsWith(marker, StringComparison.Ordinal));
-        if (local is not null)
-            return local;
-        return await _db.AgentIncidents.FirstOrDefaultAsync(incident =>
-            incident.Kind == AgentIncidentKind.PooledSessionWorkingPastTtl
-            && incident.SessionId == sessionId
-            && incident.FailureReason != null
-            && incident.FailureReason.StartsWith(marker), ct);
+        return await _store.FindPooledWorkingIncidentAsync(sessionId, prefix + "|", ct);
     }
 
     private async Task<Dictionary<Guid, DateTime?>> ReadCurrentTurnStartsAsync(
@@ -119,10 +105,7 @@ public sealed partial class AgentTaskDispatcher
         var result = new Dictionary<Guid, DateTime?>();
         if (sessionIds.Count == 0)
             return result;
-        var rows = await _db.TranscriptEntries.AsNoTracking()
-            .Where(entry => sessionIds.Contains(entry.AgentSessionId))
-            .Select(entry => new { entry.AgentSessionId, entry.Sequence, entry.Kind, entry.CreatedAt, entry.Text })
-            .ToListAsync(ct);
+        var rows = await _store.ListTranscriptRowsAsync(sessionIds, ct);
         foreach (var group in rows.GroupBy(row => row.AgentSessionId))
         {
             long endSequence = 0;
@@ -230,9 +213,7 @@ public sealed partial class AgentTaskDispatcher
             return 0;
 
         var ownerIds = failedOwners.Values.Select(owner => owner.Id).ToList();
-        var tasks = await _db.AgentTasks.AsNoTracking()
-            .Where(task => ownerIds.Contains(task.Id))
-            .ToDictionaryAsync(task => task.Id, ct);
+        var tasks = await _store.ListTasksByIdsAsync(ownerIds, ct);
         var released = 0;
         var attempts = 0;
         foreach (var row in parsed)
@@ -267,49 +248,37 @@ public sealed partial class AgentTaskDispatcher
             // then re-read custody and activity before the final settlement-record read.
             if (_runtime is not null)
                 await _runtime.CatchUpTranscriptAsync(sessionId, ct);
-            var session = await _db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+            var session = await _store.Tasks.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct);
             if (session is null || session.Status != SessionStatus.Running
                 || !SessionGeneration.Equal(session.StartedAt, sessionStartedAt.GetValueOrDefault(sessionId))
                 || session.RunnerId != sessionRunnerIds.GetValueOrDefault(sessionId)
                 || _runtime?.RemoteInventoryPending(session.RunnerId) == true)
                 continue;
-            var agent = await _db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == row.Agent.Id, ct);
+            var agent = await _store.SingleAgentUntrackedAsync(row.Agent.Id, ct);
             if (agent is null || !PoolDelegateRelease.CanRelease(agent)
                 || agent.Status != AgentStatus.Idle || agent.PoolIdleSince is null
                 || !Guid.TryParse(agent.PersistentSessionId, out var boundSession) || boundSession != sessionId
-                || await PoolDelegateReleaseQueries.Reservations(_db).AnyAsync(p => p.AgentId == agent.Id, ct))
+                || await _store.Tasks.HasPoolReservationAsync(agent.Id, ct))
                 continue;
-            if (await _db.AgentTasks.AsNoTracking().AnyAsync(t =>
-                (t.AgentId == agent.Id || t.AgentSessionId == sessionId)
-                && (t.SourceLandingOperationId != null || t.Status == AgentTaskStatus.Queued
-                    || t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working
-                    || t.Status == AgentTaskStatus.Blocked), ct))
+            if (await _store.GhostSeatHasOpenWorkAsync(agent.Id, sessionId, ct))
                 continue;
-            var currentOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(new FailedTaskSessionOwnershipStore(_db),
+            var currentOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(_store.Tasks.FailedOwnership,
                 new Dictionary<Guid, (SessionStatus Status, DateTime StartedAt)>
                 {
                     [sessionId] = (session.Status, session.StartedAt),
                 }, ct);
             if (!currentOwners.TryGetValue(sessionId, out var currentOwner) || currentOwner.Id != task.Id)
                 continue;
-            var working = await SessionMessageQueueService.IsWorkingBatchAsync(_db, [sessionId], ct);
+            var working = await _store.IsWorkingBatchAsync([sessionId], ct);
             if (working.GetValueOrDefault(sessionId)
                 || (await SessionsWithoutTurnBoundaryAsync([sessionId], ct)).Contains(sessionId))
                 continue;
-            var activity = await _db.AgentSessions.AsNoTracking()
-                .Where(s => s.Id == sessionId && s.Status == SessionStatus.Running
-                    && s.StartedAt == session.StartedAt && s.RunnerId == session.RunnerId
-                    && s.RunnerStoreId == session.RunnerStoreId)
-                .Select(s => new
-                {
-                    s.LastSeenAt, s.CodexTokenCountAt,
-                    LastTranscript = _db.TranscriptEntries.Where(t => t.AgentSessionId == s.Id)
-                        .Max(t => (DateTime?)t.CreatedAt),
-                }).SingleOrDefaultAsync(ct);
+            var activity = await _store.ReadGhostSeatActivityAsync(
+                sessionId, session.StartedAt, session.RunnerId, session.RunnerStoreId, ct);
             if (activity?.LastTranscript is null)
                 continue;
 
-            var current = await _db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == task.Id, ct);
+            var current = await _store.Tasks.FindTaskUntrackedSingleOrDefaultAsync(task.Id, ct);
             if (current is null || current.Status != AgentTaskStatus.Failed || current.Attempt != task.Attempt
                 || current.AgentId != agent.Id || current.AgentSessionId != sessionId
                 || current.SourceLandingOperationId is not null
@@ -335,7 +304,7 @@ public sealed partial class AgentTaskDispatcher
             attempts++; // Failed runner calls also consume the per-sweep API budget.
             try
             {
-                await RunnerSlotService.ReleaseForGhostSweepAsync(_runners, new Infrastructure.Data.RunnerSlotStore(_db), new Infrastructure.Data.EfUnitOfWork(_db), runnerId, sessionId, reason, ct);
+                await RunnerSlotService.ReleaseForGhostSweepAsync(_runners, _store.Sessions.RunnerSlots, _store.UnitOfWork, runnerId, sessionId, reason, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -348,7 +317,7 @@ public sealed partial class AgentTaskDispatcher
             // Release already wrote the incident and proved the seat stopped. Retain its
             // audited agent, but never offer it to the warm-pool cap or a later raw stopper.
             FinishPoolRetire(row.Agent, hasIncident: true, UtcNow());
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
             released++;
         }
 

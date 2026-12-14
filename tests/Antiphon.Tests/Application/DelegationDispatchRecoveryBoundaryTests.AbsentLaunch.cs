@@ -48,7 +48,9 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
                 services.AddSingleton<DelegationWorkspaceResolver>();
                 services.AddDelegationWorktreeGraph();
+                services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                 services.AddScoped<AgentTaskService>();
+                services.AddPhase9DispatcherStore();
                 services.AddScoped<AgentTaskDispatcher>();
                 services.AddSingleton<IOptionsMonitor<AgentRegistrySettings>>(
                     new BridgeQueueHarness.OptionsMonitorStub<AgentRegistrySettings>(new AgentRegistrySettings
@@ -592,6 +594,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         if (transcriptState)
         {
             services.AddSingleton(Options.Create(new SessionStateSettings()));
@@ -601,6 +604,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<SessionRuntimeActionCoordinator>();
         }
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(stopper);
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -608,6 +612,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c1149-wt"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         services.AddSingleton<ISessionRunnerClient>(runner);
         services.AddSingleton(firstSeen);
@@ -618,6 +623,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             services.AddSingleton(directory);
         if (!string.IsNullOrWhiteSpace(projectsRoot))
         {
+            services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             services.AddSingleton<AgentTaskReplyService>();
             services.AddSingleton(Options.Create(new DelegateBindRefusalRecoverySettings
             {
@@ -632,6 +638,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             Task.FromResult(FixtureCertificate(id, generation, store));
         if (admission is not null)
             services.AddSingleton(admission);
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         return new SweepHost(services.BuildServiceProvider(), runner, stopper, clock);
     }

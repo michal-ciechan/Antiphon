@@ -347,7 +347,7 @@ public class ChannelPromptCorrelationTests
             .SetProperty(s => s.RunnerStoreId, Guid.NewGuid()).SetProperty(s => s.RunnerCwd, runnerCwd));
         var source = Envelope + "remote\n" + new string('r', 2000);
         var stagedPointer = await remote.Queue.SpillQueueBodyAsync(remote.SessionId, source,
-            "producer-stage", Envelope.TrimEnd(), remoteDb, Ct);
+            "producer-stage", Envelope.TrimEnd(), new SessionMessageQueueStore(remoteDb), Ct);
         courier.IsStaged(remote.SessionId).ShouldBeTrue();
         Guid remoteId = default;
         await remote.Queue.EnqueueAsync(remote.SessionId, stagedPointer, MessageSendMode.WhenIdle, Ct,
@@ -360,7 +360,7 @@ public class ChannelPromptCorrelationTests
         courier.IsStaged(remote.SessionId).ShouldBeFalse("binding acknowledged the exact staged bytes");
         await Should.ThrowAsync<Antiphon.Server.Application.Exceptions.ValidationException>(() =>
             remote.Queue.SpillQueueBodyAsync(remote.SessionId, owned.Body + new string('x', 1024),
-                remoteId.ToString("D"), Envelope.TrimEnd(), remoteDb, Ct));
+                remoteId.ToString("D"), Envelope.TrimEnd(), new SessionMessageQueueStore(remoteDb), Ct));
         (await RowAsync(remote, remoteId)).RemoteSpillBody.ShouldBe(source);
         var receivedBytes = "";
         remote.Adapter.OnSubmitted = async submitted =>

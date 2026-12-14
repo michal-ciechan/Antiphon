@@ -287,7 +287,7 @@ public sealed class CardTaskSettlementTests
         new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
 
     private static AgentTaskService TaskService(AppDbContext db, IDelegateSessionStopper stopper) => new(
-        db,
+        new AgentTaskStore(db),
         new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
         Options.Create(new DelegationSettings()),
         new MockEventBus(),

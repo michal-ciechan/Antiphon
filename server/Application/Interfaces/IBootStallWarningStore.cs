@@ -3,7 +3,7 @@ using Antiphon.Server.Domain.Entities;
 namespace Antiphon.Server.Application.Interfaces;
 
 /// <summary>A fresh, owned context for one boot warning read or write.</summary>
-internal interface IBootStallWarningStore : IAsyncDisposable
+public interface IBootStallWarningStore : IAsyncDisposable
 {
     IUnitOfWork UnitOfWork { get; }
     Task<AgentTask?> LockTaskAsync(Guid taskId, CancellationToken ct);
@@ -13,4 +13,4 @@ internal interface IBootStallWarningStore : IAsyncDisposable
     void AddWarning(AgentTaskEvent warning);
 }
 
-internal sealed record BootStallSessionClock(DateTime StartedAt, DateTime? LaunchResumedAt);
+public sealed record BootStallSessionClock(DateTime StartedAt, DateTime? LaunchResumedAt);

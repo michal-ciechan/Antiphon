@@ -353,7 +353,7 @@ public sealed class CodexPhoneHomeCreateTests
         public AppDbContext Context() => new(TestDbFixture.CreateDbContextOptions(ConnectionString));
 
         public AgentTaskService Service(AppDbContext db) => new(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(Settings),
             new MockEventBus(),

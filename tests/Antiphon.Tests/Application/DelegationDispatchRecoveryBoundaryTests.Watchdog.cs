@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -528,7 +529,9 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 services.AddSingleton<IDelegateSessionStopper>(stopper);
                 services.AddSingleton<DelegationWorkspaceResolver>();
                 services.AddDelegationWorktreeGraph();
+                services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                 services.AddScoped<AgentTaskService>();
+                services.AddPhase9DispatcherStore();
                 services.AddScoped<AgentTaskDispatcher>();
             },
         });

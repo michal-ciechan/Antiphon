@@ -910,7 +910,7 @@ public class CodexDelegateDispatchTests
     }
 
     private static AgentTaskService CreateService(AppDbContext db) => new(
-        db,
+        new AgentTaskStore(db),
         new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
         Options.Create(new DelegationSettings { AllowedRoots = [] }),
         new MockEventBus(),
@@ -919,7 +919,7 @@ public class CodexDelegateDispatchTests
         NullLogger<AgentTaskService>.Instance);
 
     private static AgentTaskService CreateServiceWithHolds(AppDbContext db) => new(
-        db,
+        new AgentTaskStore(db),
         new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
         Options.Create(new DelegationSettings { AllowedRoots = [] }),
         new MockEventBus(),
@@ -989,6 +989,8 @@ public class CodexDelegateDispatchTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper());
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -996,7 +998,9 @@ public class CodexDelegateDispatchTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-codex-wt"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
 
         var provider = services.BuildServiceProvider();

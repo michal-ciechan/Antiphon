@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -117,6 +118,7 @@ public class SessionTerminationSourcePersistenceTests
             npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
             npgsql.SetPostgresVersion(16, 0);
         }));
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         var provider = services.BuildServiceProvider();
         var eventBus = new MockEventBus();
         var sessionSettings = Options.Create(new AgentSessionSettings
@@ -151,7 +153,7 @@ public class SessionTerminationSourcePersistenceTests
             NullLogger<SessionMessageQueueService>.Instance);
 
         return new AgentSessionService(
-            db,
+            new AgentSessionStore(db),
             worktreeManager,
             hookService,
             new UnusedAdapterFactory(),

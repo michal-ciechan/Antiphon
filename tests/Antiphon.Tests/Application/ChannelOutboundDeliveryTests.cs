@@ -841,7 +841,7 @@ public sealed partial class ChannelOutboundDeliveryTests
             intent.LeaseUntil = DateTime.UtcNow.AddMinutes(5);
             intent.Version++;
             await verify.SaveChangesAsync();
-            var tasks = new AgentTaskService(verify,
+            var tasks = new AgentTaskService(new AgentTaskStore(verify),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [root] }),
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,

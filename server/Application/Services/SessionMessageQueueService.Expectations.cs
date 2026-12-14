@@ -4,9 +4,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -53,18 +51,15 @@ public sealed partial class SessionMessageQueueService
             DateTime generation;
             await using (var scope = _scopeFactory.CreateAsyncScope())
             {
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                if (!await CanWriteResumeInputAsync(db, sessionId, ct))
+                var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+                if (!await CanWriteResumeInputAsync(store, sessionId, ct))
                     return ExpectationSendResult.Refuse("receipt_readiness_pending");
-                var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+                var session = await store.FindSessionUntrackedAsync(sessionId, ct);
                 if (session is null || session.Status != SessionStatus.Running)
                     return ExpectationSendResult.Refuse("destination_not_running");
                 if (session.StandingAgentId != ownerAgentId)
                     return ExpectationSendResult.Refuse("destination_not_owned");
-                var pointer = await db.Agents.AsNoTracking()
-                    .Where(a => a.Id == ownerAgentId)
-                    .Select(a => a.PersistentSessionId)
-                    .FirstOrDefaultAsync(ct);
+                var pointer = await store.FindAgentPersistentSessionIdAsync(ownerAgentId, ct);
                 if (!Guid.TryParse(pointer, out var currentSession) || currentSession != sessionId)
                     return ExpectationSendResult.Refuse("destination_changed");
                 generation = SessionGeneration.Normalize(session.StartedAt);
@@ -75,7 +70,7 @@ public sealed partial class SessionMessageQueueService
                 if (TryGetForbiddenReason(session.AgentKind, trimmed, out _))
                     return ExpectationSendResult.Refuse("forbidden_body");
 
-                ceilings = await CeilingsForSessionAsync(db, sessionId, ct);
+                ceilings = await CeilingsForSessionAsync(store, sessionId, ct);
                 if (await _runtime.TryGetLiveMetadataAsync(sessionId, ct) is { } meta)
                 {
                     if (ceilings.Backend == DeliveryBackend.HerdrPane
@@ -84,32 +79,26 @@ public sealed partial class SessionMessageQueueService
                     if (Herdr.IsPendingUnreachable(meta.Pending))
                         return ExpectationSendResult.Refuse("backend_unreachable");
                 }
-                if (await ModalBlockReasonAsync(db, sessionId, ct) is { } dialogReason)
+                if (await ModalBlockReasonAsync(store, sessionId, ct) is { } dialogReason)
                     return ExpectationSendResult.Refuse(dialogReason);
 
                 // A Sent row still awaiting reconciliation may own the composer, whatever its age.
                 var windowFloor = UtcNow() - InterruptedAttemptWindow;
-                if (await db.SessionQueuedMessages.AsNoTracking().AnyAsync(m => m.AgentSessionId == sessionId
-                        && m.Status == QueuedMessageStatus.Sent
-                        && m.DeliveryVerdict == null
-                        && m.LastDeliveryStartedAt != null
-                        && m.LastDeliveryStartedAt >= windowFloor, ct))
+                if (await store.UnreconciledSentWithinAsync(sessionId, windowFloor, ct))
                     return ExpectationSendResult.Refuse("unreconciled_sent_row");
 
                 // Every Pending row counts as held back: the watchdog delivers none of them.
-                var pending = await db.SessionQueuedMessages.AsNoTracking()
-                    .Where(m => m.AgentSessionId == sessionId && m.Status == QueuedMessageStatus.Pending)
-                    .ToListAsync(ct);
+                var pending = await store.ListPendingUntrackedAsync(sessionId, ct);
                 if (await HeldBackTypingBlocksTheComposerAsync(sessionId, session.AgentKind, pending, [], generation, ct))
                     return ExpectationSendResult.Refuse("held_back_body_in_composer");
-                if (await CanceledTypingBlocksTheComposerAsync(db, sessionId, session.AgentKind, generation, ct))
+                if (await CanceledTypingBlocksTheComposerAsync(store, sessionId, session.AgentKind, generation, ct))
                     return ExpectationSendResult.Refuse("composer_orphan");
-                if (await ExpectationBodyBlocksComposerAsync(db, sessionId, generation, ct))
+                if (await ExpectationBodyBlocksComposerAsync(store, sessionId, generation, ct))
                     return ExpectationSendResult.Refuse("unconfirmed_expectation_body");
 
                 if (System.Text.Encoding.UTF8.GetByteCount(PtyInputEncoding.EncodeBody(trimmed)) > ceilings.SingleWriteMaxBytes)
                     return ExpectationSendResult.Refuse("body_over_ceiling");
-                baseline = await CaptureTranscriptBaselineAsync(db, sessionId, ct);
+                baseline = await CaptureTranscriptBaselineAsync(store, sessionId, ct);
             }
 
             var attempt = new ExpectationSendAttempt(
@@ -155,13 +144,9 @@ public sealed partial class SessionMessageQueueService
             && outcome.ConfirmedBy == DeliveryConfirmedBy.Transcript && baseline.Observable)
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             var typed = PtyInputEncoding.NormalizeBody(body.Trim());
-            var prompts = await db.TranscriptEntries.AsNoTracking()
-                .Where(t => t.AgentSessionId == sessionId && t.Sequence > baseline.MaxSequence
-                    && t.Kind == TranscriptKinds.UserPrompt)
-                .Select(t => new { t.Text, t.Sequence, t.Timestamp, t.CreatedAt })
-                .ToListAsync(ct);
+            var prompts = await store.ListUserPromptsAfterAsync(sessionId, baseline.MaxSequence, ct);
             var match = prompts.FirstOrDefault(row => PromptSubmissionMatch.IsConfirmedBy(typed, row.Text)
                 && PromptSubmissionMatch.IsCompleteIn(typed, row.Text));
             if (match is not null)
@@ -216,12 +201,9 @@ public sealed partial class SessionMessageQueueService
     /// PostEvidenceSettleMs later reads empty too (<see cref="ComposerStaysEmptyAsync"/>).</para>
     /// </summary>
     private async Task<bool> ExpectationBodyBlocksComposerAsync(
-        AppDbContext db, Guid sessionId, DateTime generation, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, DateTime generation, CancellationToken ct)
     {
-        var attempts = await db.ExpectationNudges.AsNoTracking()
-            .Where(ExpectationHoldAudit.HoldingAttempt)
-            .Where(n => n.DestinationSessionId == sessionId)
-            .ToListAsync(ct);
+        var attempts = await store.ListHoldingNudgesAsync(sessionId, ct);
         var current = ExpectationHoldAudit.HoldingInCurrentGenerations(
             attempts, new Dictionary<Guid, DateTime> { [sessionId] = generation });
         if (current.Count == 0)
@@ -231,17 +213,14 @@ public sealed partial class SessionMessageQueueService
         foreach (var attempt in current)
         {
             var record = await TryFindConfirmingRecordAsync(
-                db, sessionId, attempt.Body.Trim(), attempt.BaselineSequence ?? long.MinValue, ct);
+                store, sessionId, attempt.Body.Trim(), attempt.BaselineSequence ?? long.MinValue, ct);
             if (!record.Identity)
                 unrecorded.Add((attempt.Id, attempt.Body));
         }
         if (unrecorded.Count == 0)
             return false;
 
-        var kind = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => s.AgentKind)
-            .FirstOrDefaultAsync(ct);
+        var kind = await store.FindSessionKindAsync(sessionId, ct);
         return await TypedBodiesBlockComposerAsync(sessionId, kind, unrecorded, "expectation nudge", ct);
     }
 
@@ -403,40 +382,31 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var startedAt = await db.AgentSessions.AsNoTracking()
-                .Where(s => s.Id == sessionId)
-                .Select(s => (DateTime?)s.StartedAt)
-                .FirstOrDefaultAsync(ct)
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var startedAt = await store.FindSessionStartedAtAsync(sessionId, ct)
                 ?? throw new NotFoundException("Session", sessionId);
             var generation = SessionGeneration.Normalize(startedAt);
 
-            var attempts = await db.ExpectationNudges.AsNoTracking()
-                    .Where(ExpectationHoldAudit.HoldingAttempt)
-                    .Where(n => n.DestinationSessionId == sessionId)
-                    .ToListAsync(ct);
+            var attempts = await store.ListHoldingNudgesAsync(sessionId, ct);
             var holding = ExpectationHoldAudit.HoldingInCurrentGenerations(
                 attempts, new Dictionary<Guid, DateTime> { [sessionId] = generation });
 
             var released = new List<Guid>();
             var now = UtcNow();
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await using var tx = await store.BeginAsync(ct);
             foreach (var nudge in holding)
             {
-                var rows = await db.ExpectationNudges
-                    .Where(n => n.Id == nudge.Id && n.AttemptState == nudge.AttemptState)
-                    .ExecuteUpdateAsync(u => u
-                        .SetProperty(n => n.AttemptState, ExpectationAttemptState.Released)
-                        .SetProperty(n => n.ConcurrencyToken, Guid.NewGuid()), ct);
+                var token = Guid.NewGuid();
+                var rows = await store.ReleaseExpectationAttemptAsync(nudge.Id, nudge.AttemptState, token, ct);
                 if (rows != 1)
                     continue;
-                await ExpectationAuditWriter.AddAsync(
-                    db, nudge.AuditCommentId, nudge.CheckEventIdsJson,
+                await store.AddExpectationAuditAsync(
+                    nudge.AuditCommentId, nudge.CheckEventIdsJson,
                     ExpectationHoldAudit.ReleasedNote(nudge.Id, sessionId, generation, nudge.AttemptState, releasedBy, why),
                     ExpectationHoldAudit.ReleaseAuthor(releasedBy), now, ct);
                 released.Add(nudge.Id);
             }
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
             await tx.CommitAsync(ct);
 
             if (released.Count > 0)
@@ -458,21 +428,18 @@ public sealed partial class SessionMessageQueueService
     private async Task EnsureNoUnconfirmedExpectationBodyAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        if (await ExpectationBodyBlocksCurrentGenerationAsync(db, sessionId, ct))
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        if (await ExpectationBodyBlocksCurrentGenerationAsync(store, sessionId, ct))
             throw new ConflictException(UnconfirmedExpectationBodyReason(sessionId), "expectation_prompt_unconfirmed");
     }
 
     /// <summary><see cref="ExpectationBodyBlocksComposerAsync"/> at the session's current generation.</summary>
     private async Task<bool> ExpectationBodyBlocksCurrentGenerationAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct)
     {
-        var startedAt = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => (DateTime?)s.StartedAt)
-            .FirstOrDefaultAsync(ct);
+        var startedAt = await store.FindSessionStartedAtAsync(sessionId, ct);
         return startedAt is { } started
-            && await ExpectationBodyBlocksComposerAsync(db, sessionId, SessionGeneration.Normalize(started), ct);
+            && await ExpectationBodyBlocksComposerAsync(store, sessionId, SessionGeneration.Normalize(started), ct);
     }
 
     /// <summary>

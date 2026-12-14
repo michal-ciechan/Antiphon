@@ -789,6 +789,7 @@ public partial class AgentSessionRuntimeTests
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<SessionRuntimeActionCoordinator>();
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
             services.AddSingleton<ILogger<AgentSessionRuntime>>(new ListLogger<AgentSessionRuntime>(logs));
             services.AddDbContext<AppDbContext>(o =>
             {

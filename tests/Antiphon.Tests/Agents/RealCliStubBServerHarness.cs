@@ -17,6 +17,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Agents;
 
@@ -40,6 +41,7 @@ internal static class RealCliStubBServerHarness
                 npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                 npgsql.SetPostgresVersion(16, 0);
             }));
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         return services.BuildServiceProvider();
     }
 
@@ -124,7 +126,7 @@ internal static class RealCliStubBServerHarness
 
         var queue = BuildMessageQueue(provider, runtime, eventBus);
         var service = new AgentSessionService(
-            db,
+            new AgentSessionStore(db),
             worktreeManager,
             hookService,
             adapterFactory,
@@ -323,7 +325,7 @@ internal static class RealCliStubBServerHarness
                 {
                     await built.Runtime.CatchUpTranscriptAsync(sessionId, CancellationToken.None);
                     await using var verify = CreateContext();
-                    return !await SessionMessageQueueService.IsWorkingAsync(
+                    return !await SessionMessageQueueStore.IsWorkingAsync(
                         verify, sessionId, CancellationToken.None);
                 },
                 timeout,
@@ -351,7 +353,7 @@ internal static class RealCliStubBServerHarness
             var ts = t.Timestamp.HasValue ? t.Timestamp.Value.ToString("HH:mm:ss.fff") : "null";
             return $"{t.Sequence}:{t.Kind}@{ts}:{text}";
         });
-        var working = await SessionMessageQueueService.IsWorkingAsync(
+        var working = await SessionMessageQueueStore.IsWorkingAsync(
             verify, sessionId, CancellationToken.None);
         return $"working={working} live={built.Runtime.ListLiveSessions().Contains(sessionId)} "
             + $"transcript=[{string.Join(" | ", kinds)}]";

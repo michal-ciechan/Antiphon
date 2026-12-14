@@ -160,30 +160,33 @@ public sealed class C0747QueueRowExpiryTests
         await using var h = await CreateHarnessAsync(schema.ConnectionString, scans);
         var caller = await AddStoppedCallerAsync(h, ct);
         var row = await SeedRowAsync(h, caller, QueuedMessageOrigin.Delegation, AgentTaskStatus.Succeeded, TimeSpan.FromDays(8), ct);
-        h.Queue.BeforeAgedExpiryRecheck = async (db, token) =>
+        h.Queue.BeforeAgedExpiryRecheck = async (_, token) =>
         {
-            var task = await db.AgentTasks.SingleAsync(t => t.Id == row.SourceTaskId, token);
+            // The seam now hands the lock's store. The witness commits on its own context before
+            // that store re-reads eligibility, which is the same gap the selection query already passed.
+            await using var race = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString));
+            var task = await race.AgentTasks.SingleAsync(t => t.Id == row.SourceTaskId, token);
             if (arm == "retried-source")
             {
                 task.Status = AgentTaskStatus.Queued;
-                await db.SaveChangesAsync(token);
+                await race.SaveChangesAsync(token);
                 return;
             }
 
             var eventId = Guid.NewGuid();
-            db.AgentTaskEvents.Add(new AgentTaskEvent
+            race.AgentTaskEvents.Add(new AgentTaskEvent
             {
                 Id = eventId, AgentTaskId = task.Id, AgentTask = task, Type = AgentTaskEventType.LandRefused,
                 Detail = "C0747 race open note", At = DateTime.UtcNow,
             });
-            db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification
+            race.AgentTaskLandNotifications.Add(new AgentTaskLandNotification
             {
                 Id = Guid.NewGuid(), TaskId = task.Id, SourceEventId = eventId, Kind = LandNotificationKind.Outcome,
                 ReplyTo = AgentTaskReplyTo.Session, ParentSessionId = caller, Body = "open land note published while expiry waited",
                 ContentDigest = "c0747-race", CreatedAt = DateTime.UtcNow, NextAttemptAt = DateTime.UtcNow.AddHours(1),
                 State = LandNotificationState.AwaitingReceipt, QueueMessageId = row.Id,
             });
-            await db.SaveChangesAsync(token);
+            await race.SaveChangesAsync(token);
         };
 
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString));

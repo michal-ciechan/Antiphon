@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -741,6 +742,7 @@ public class WatchdogServiceTests
         {
             SessionLogPath = Path.Combine(tempRoot, "session-logs")
         }));
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         return services.BuildServiceProvider();
     }
 
@@ -766,6 +768,7 @@ public class WatchdogServiceTests
             CooldownMs = 60_000
         }));
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         services.AddSingleton<WatchdogMatcher>();
         services.AddSingleton<WatchdogCooldownStore>();
         services.AddScoped<IWatchdogStore, WatchdogStore>();

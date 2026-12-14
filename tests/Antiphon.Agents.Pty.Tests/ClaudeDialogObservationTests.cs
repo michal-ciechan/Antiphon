@@ -232,6 +232,14 @@ public class ClaudeDialogObservationTests
             > Continue
             Enter to select · Esc to continue
             """);
+        yield return ("remote control menu 2.1.346", """
+            Remote Control
+            This session is available in the Claude mobile app and at https://claude.ai/code/session_SYNTHETIC_FIXTURE.
+              Disconnect this session
+              Show QR code  Scan with your phone to open this session
+            > Continue
+            ↑/↓ to navigate · enter to select · esc to close
+            """);
         yield return ("rate limit", "You've hit your session limit · resets 6:10pm (Europe/London)");
         yield return ("login", "Login expired · Please run /login");
         yield return ("model picker", """

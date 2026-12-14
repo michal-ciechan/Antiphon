@@ -1,0 +1,685 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace Antiphon.Server.Infrastructure.Data;
+
+/// <summary>
+/// CARD-1729 Phase 9: the queries <c>AttentionService.cs</c> ran on its context, moved unchanged. Locals the feed
+/// captured keep their names, and a per-row read stays a per-row read.
+/// </summary>
+public sealed partial class AttentionStore
+{
+    public ICommitRecoveryObligationsStore CommitRecovery { get; } = new CommitRecoveryObligationsStore(db);
+
+    public ITaskDeadlineStore TaskDeadlines { get; } = new TaskDeadlineStore(db);
+
+    public ICeilingHoldFactsStore CeilingHolds { get; } = new CeilingHoldFactsStore(db);
+
+    public ITaskProgressStore TaskProgress { get; } = new TaskProgressStore(db);
+
+    public IProviderSignInIncidentStore ProviderSignIn { get; } = new ProviderSignInIncidentStore(db);
+
+    public IQueuedInputWatchdogStore QueuedInput { get; } = new QueuedInputWatchdogStore(db);
+
+    public IStandingBootAttentionStore StandingBoot { get; } = new StandingBootAttentionStore(db);
+
+    public IBootReplyStore BootReplies { get; } = new BootReplyStore(db);
+
+    public Task<List<AgentTask>> ListOpenAttentionTasksAsync(CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking()
+            .Where(t => t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
+            .ToListAsync(ct);
+
+    public Task<List<AgentTask>> ListBlockedNonSpecialistTasksAsync(CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking()
+            .Where(t => t.Status == AgentTaskStatus.Blocked)
+            .Where(AgentTaskRoles.NotSpecialist)
+            .ToListAsync(ct);
+
+    public Task<List<AgentTask>> ListUnacknowledgedFailuresAsync(CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking()
+            .Where(t => t.Status == AgentTaskStatus.Failed
+                && t.DispatchedAt == null
+                && t.NextCheckAt != null)
+            .ToListAsync(ct);
+
+    public Task<List<AgentTask>> ListRecentFailuresAsync(DateTime since, int cap, CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking()
+            .Where(t => t.Status == AgentTaskStatus.Failed
+                && t.CompletedAt != null
+                && t.CompletedAt >= since
+                && !(t.DispatchedAt == null && t.NextCheckAt != null))
+            .OrderByDescending(t => t.CompletedAt)
+            .Take(cap)
+            .ToListAsync(ct);
+
+    public Task<List<AttentionBlockEventRow>> ListBlockEventsAsync(List<Guid> ids, CancellationToken ct) =>
+        db.AgentTaskEvents.AsNoTracking()
+            .Where(e => ids.Contains(e.AgentTaskId)
+                && (e.Type == AgentTaskEventType.Blocked || e.Type == AgentTaskEventType.Conflicted))
+            .Select(e => new AttentionBlockEventRow(e.AgentTaskId, e.At, e.Type, e.Detail))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionMergeChildRow>> ListOpenMergeChildrenAsync(List<Guid> ids, CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking()
+            .Where(t => t.ParentTaskId != null && ids.Contains(t.ParentTaskId.Value)
+                && t.Role == AgentTaskRole.Merge
+                && (t.Status == AgentTaskStatus.Queued || t.Status == AgentTaskStatus.Dispatched
+                    || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked))
+            .Select(t => new AttentionMergeChildRow(t.ParentTaskId, t.Id, t.CreatedAt))
+            .ToListAsync(ct);
+
+    public Task<string?> FindLatestQuotaAliasAsync(Guid taskId, CancellationToken ct) =>
+        db.ModelAvailabilityHolds.AsNoTracking()
+            .Where(h => h.SourceTaskId == taskId)
+            .OrderByDescending(h => h.HitAt)
+            .Select(h => h.ModelAlias)
+            .FirstOrDefaultAsync(ct);
+
+    public Task<Dictionary<Guid, Card>> LoadCardsByIdAsync(List<Guid> cardIds, CancellationToken ct) =>
+        db.Cards.AsNoTracking().Where(c => cardIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+
+    public Task<List<RoutingPin>> ListLiveRoutingPinsAsync(DateTime now, CancellationToken ct) =>
+        db.RoutingPins.AsNoTracking()
+            .Where(p => p.ClearedAt == null && (p.NotAfter == null || p.NotAfter > now))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionComplexityCellRow>> ListLiveComplexityCellsAsync(
+        List<TaskComplexity> complexities, DateTime now, CancellationToken ct) =>
+        db.ComplexityChains.AsNoTracking()
+            .Where(c => c.ClearedAt == null
+                && c.Role != null
+                && complexities.Contains(c.Complexity)
+                && (c.NotAfter == null || c.NotAfter > now))
+            .Select(c => new AttentionComplexityCellRow(c.Role, c.Complexity))
+            .ToListAsync(ct);
+
+    public Task<List<CardRevision>> ListNeedsDecisionMovesAsync(CancellationToken ct) =>
+        db.CardRevisions.AsNoTracking()
+            .Where(r => (r.Kind == CardRevisionKind.Move || r.Kind == CardRevisionKind.Reopen)
+                && r.ToStatus == CardStatus.NeedsDecision)
+            .Include(r => r.Card)
+            .Where(r => r.Card.Status == CardStatus.NeedsDecision && r.Card.ArchivedAt == null)
+            .ToListAsync(ct);
+
+    public Task<List<ExternalIssueRef>> ListImportedIssueReviewsAsync(CancellationToken ct) =>
+        db.ExternalIssueRefs.AsNoTracking()
+            .Include(r => r.Card)
+            .Where(r => r.Origin == ExternalIssueOrigin.ExternalImport
+                && r.AuthorIsOperator == false
+                && r.Card.ImportanceProvenance == CardImportanceProvenance.Auto
+                && r.Card.Status == CardStatus.Backlog
+                && r.Card.ArchivedAt == null)
+            .ToListAsync(ct);
+
+    public Task<List<AttentionStalledCardRow>> ListStalledCardCandidatesAsync(CancellationToken ct) =>
+        db.Cards.AsNoTracking()
+            .Where(c => c.Status == CardStatus.InProgress
+                && c.ArchivedAt == null
+                && c.OwnerSessionId == null
+                && !db.AgentTasks.Where(AgentTaskRoles.NotSpecialist).Any(t => t.CardId == c.Id
+                    && (t.Status == AgentTaskStatus.Dispatched
+                        || t.Status == AgentTaskStatus.Working
+                        || t.Status == AgentTaskStatus.Blocked))
+                && !db.AgentSessions.Any(s => s.CardId == c.Id
+                    && (s.Status == SessionStatus.Created
+                        || s.Status == SessionStatus.Starting
+                        || s.Status == SessionStatus.Running
+                        || s.Status == SessionStatus.Stopping)))
+            .Select(c => new AttentionStalledCardRow(c.Id, c.BoardId, c.Identifier, c.Title, c.StartedAt, c.UpdatedAt))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionCardEnteredRow>> ListInProgressEntriesAsync(List<Guid> cardIds, CancellationToken ct) =>
+        db.CardRevisions.AsNoTracking()
+            .Where(r => cardIds.Contains(r.CardId)
+                && (r.Kind == CardRevisionKind.Move || r.Kind == CardRevisionKind.Reopen)
+                && r.ToStatus == CardStatus.InProgress)
+            .Select(r => new AttentionCardEnteredRow(r.CardId, r.CreatedAt))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionCardLastTaskRow>> ListCardStallTasksAsync(List<Guid> cardIds, CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking()
+            .Where(t => t.CardId != null && cardIds.Contains(t.CardId!.Value))
+            .Where(AgentTaskRoles.NotSpecialist)
+            .Select(t => new AttentionCardLastTaskRow(
+                t.Id, t.CardId!.Value, t.Status, t.CompletedAt, t.DispatchedAt, t.CreatedAt, t.FailureReason))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionOpenSessionRow>> ListOpenTaskSessionsAsync(List<Guid> sessionIds, CancellationToken ct) =>
+        db.AgentSessions.AsNoTracking()
+            .Where(s => sessionIds.Contains(s.Id))
+            .Select(s => new AttentionOpenSessionRow(
+                s.Id, s.Status, s.EndedAt, s.FailureReason, s.TerminationSource, s.ExitCode, s.LaunchBlock, s.ExitSignal,
+                s.ExitStopIntentJson))
+            .ToListAsync(ct);
+
+    public Task<List<Guid>> ListSessionsWithAnyTranscriptAsync(List<Guid> sessionIds, CancellationToken ct) =>
+        db.TranscriptEntries.AsNoTracking()
+            .Where(e => sessionIds.Contains(e.AgentSessionId))
+            .Select(e => e.AgentSessionId)
+            .Distinct()
+            .ToListAsync(ct);
+
+    public Task<List<AttentionUncorrelatedReportRow>> ListUncorrelatedReportsAsync(
+        List<Guid> sessionIds, CancellationToken ct) =>
+        db.AgentIncidents.AsNoTracking()
+            .Where(i => i.Kind == AgentIncidentKind.DelegateReportUncorrelated
+                && i.SessionId != null
+                && sessionIds.Contains(i.SessionId!.Value))
+            .Select(i => new AttentionUncorrelatedReportRow(i.Id, i.SessionId, i.Message, i.CreatedAt))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionDelegationBriefRow>> ListDelegationBriefsAsync(List<Guid> sessionIds, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.Origin == QueuedMessageOrigin.Delegation && sessionIds.Contains(m.AgentSessionId))
+            .Select(m => new AttentionDelegationBriefRow(m.AgentSessionId, m.Body, m.Status, m.CreatedAt))
+            .ToListAsync(ct);
+
+    public Task<Dictionary<Guid, AttentionClosedCardRow>> LoadClosedCardsAsync(List<Guid> openCardIds, CancellationToken ct) =>
+        db.Cards.AsNoTracking()
+            .Where(c => openCardIds.Contains(c.Id)
+                && (c.Status == CardStatus.Done || c.Status == CardStatus.Canceled || c.ArchivedAt != null))
+            .Select(c => new AttentionClosedCardRow(
+                c.Id, c.Identifier, c.BoardId, c.Status, c.CompletedAt, c.TerminalReason, c.ArchivedAt, c.ArchivedReason))
+            .ToDictionaryAsync(c => c.Id, ct);
+
+    public Task<List<AttentionTurnEndRow>> ListTurnEndsAsync(List<Guid> sessionIds, CancellationToken ct) =>
+        db.TranscriptEntries.AsNoTracking()
+            .Where(e => sessionIds.Contains(e.AgentSessionId) && e.Kind == TranscriptKinds.TurnEnd)
+            .Select(e => new AttentionTurnEndRow(e.AgentSessionId, e.Sequence, e.CreatedAt, e.Kind, e.StopReason))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionReportTextRow>> ListReportTextsAsync(List<Guid> sessionIds, CancellationToken ct) =>
+        db.TranscriptEntries.AsNoTracking()
+            .Where(e => sessionIds.Contains(e.AgentSessionId)
+                && e.Kind == TranscriptKinds.AssistantText
+                && e.Text != null
+                && e.Text.Contains("[antiphon-report:"))
+            .Select(e => new AttentionReportTextRow(e.AgentSessionId, e.Text))
+            .ToListAsync(ct);
+
+    public Task<List<AgentTask>> ListQueuedTasksAsync(CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking().Where(t => t.Status == AgentTaskStatus.Queued).ToListAsync(ct);
+
+    public Task<List<AgentTaskAdmissionRetry>> ListAdmissionFaultsAsync(List<Guid> ids, CancellationToken ct) =>
+        db.AgentTaskAdmissionRetries.AsNoTracking()
+            .Where(r => ids.Contains(r.TaskId) && r.TerminalReason != null)
+            .ToListAsync(ct);
+
+    public Task<List<AttentionHoldEventRow>> ListHoldEventsAsync(List<Guid> holdIds, CancellationToken ct) =>
+        db.AgentTaskEvents.AsNoTracking()
+            .Where(e => holdIds.Contains(e.AgentTaskId)
+                && (e.Type == AgentTaskEventType.Held
+                    || e.Type == AgentTaskEventType.HeldAged
+                    || e.Type == AgentTaskEventType.Dispatched))
+            .Select(e => new AttentionHoldEventRow(e.AgentTaskId, e.At, e.Id, e.Type, e.Detail))
+            .ToListAsync(ct);
+
+    public Task<List<AgentTaskLandRequest>> ListPendingLandRequestsAsync(CancellationToken ct) =>
+        db.AgentTaskLandRequests.AsNoTracking().Where(r => r.IsPending).ToListAsync(ct);
+
+    public Task<AgentTask> FindTaskAsync(Guid id, CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == id, ct);
+
+    public Task<AgentTask?> FindTaskOrDefaultAsync(Guid id, CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct);
+
+    public Task<List<AgentTaskDispatchWarningIntent>> ListPendingDispatchWarningIntentsAsync(CancellationToken ct) =>
+        db.AgentTaskDispatchWarningIntents.AsNoTracking()
+            .Where(i => i.MaterializedAt == null && i.ReplyTo != AgentTaskReplyTo.None)
+            .ToListAsync(ct);
+
+    public Task<List<AgentTaskLandNotification>> ListUnconfirmedLandNotesAsync(CancellationToken ct) =>
+        db.AgentTaskLandNotifications.AsNoTracking().Where(n => !n.IsLegacy && n.ConfirmedAt == null
+            && n.State != LandNotificationState.NotRequired
+            && n.State != LandNotificationState.LegacyUnverified).ToListAsync(ct);
+
+    public Task<SessionQueuedMessage?> FindQueuedMessageAsync(Guid id, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking().SingleOrDefaultAsync(m => m.Id == id, ct);
+
+    public async Task<List<AttentionHistoricalLandGroup>> ListHistoricalLandGroupsAsync(
+        AgentTaskEventType[] types, CancellationToken ct)
+    {
+        var typeList = types.ToArray();
+        var rows = await db.AgentTaskEvents.AsNoTracking()
+            .Where(e => e.LandRequestId == null && typeList.Contains(e.Type))
+            .GroupBy(e => e.AgentTaskId)
+            .Select(g => new { Count = g.Count(), Newest = g.OrderByDescending(e => e.At).First() })
+            .ToListAsync(ct);
+        return rows.Select(g => new AttentionHistoricalLandGroup(g.Count, g.Newest)).ToList();
+    }
+
+    public Task<List<AgentTaskEvent>> ListFoldedHistoricalEventsAsync(
+        Guid taskId, AgentTaskEventType[] typeList, CancellationToken ct) =>
+        db.AgentTaskEvents.AsNoTracking()
+            .Where(e => e.AgentTaskId == taskId && e.LandRequestId == null && typeList.Contains(e.Type))
+            .ToListAsync(ct);
+
+    public Task<bool> LegacyReceiptConfirmedAsync(Guid sourceId, CancellationToken ct) =>
+        db.AgentTaskLandNotifications.AnyAsync(n => n.SourceEventId == sourceId && n.ConfirmedAt != null, ct);
+
+    public Task<bool> LaterLandPublicationAsync(Guid agentTaskId, DateTime at, CancellationToken ct) =>
+        db.AgentTaskEvents.AnyAsync(e =>
+            e.AgentTaskId == agentTaskId
+            && e.At > at
+            && (e.LandingPublication == LandPublicationOutcome.Landed
+                || e.LandingPublication == LandPublicationOutcome.AlreadyPresent), ct);
+
+    public Task<bool> LaterOutcomeReceiptConfirmedAsync(
+        Guid agentTaskId, Guid sourceId, DateTime at, CancellationToken ct) =>
+        db.AgentTaskLandNotifications.AnyAsync(n =>
+            n.TaskId == agentTaskId
+            && n.ConfirmedAt != null
+            && n.Kind == LandNotificationKind.Outcome
+            && n.SourceEventId != sourceId
+            && db.AgentTaskEvents.Any(e => e.Id == n.SourceEventId && e.At > at), ct);
+
+    public async Task<AttentionParkedPage> ListParkedMessagesAsync(int maxAttempts, int skip, int limit, CancellationToken ct)
+    {
+        var eligible = from m in db.SessionQueuedMessages.AsNoTracking()
+            join session in db.AgentSessions.AsNoTracking() on m.AgentSessionId equals session.Id
+            where (m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts >= maxAttempts && m.SourceLandNotificationId == null)
+                || (m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null && m.DeliveryAttempts > 0)
+                || (m.Status == QueuedMessageStatus.Canceled && m.RulesRefreshKey != null
+                    && m.RulesAcknowledgedAt == null && m.RulesCoveredByMessageId == null
+                    && session.AgentKind == AgentKind.Grok && session.GrokRulesGeneration != null
+                    && (session.GrokRulesState == GrokRulesState.Pending || session.GrokRulesState == GrokRulesState.Failed)
+                    && m.RulesReceiptJson != null
+                    && EF.Functions.JsonContains(m.RulesReceiptJson,
+                        "{\"Generation\":\"" + session.GrokRulesGeneration.Value.ToString() + "\"}"))
+            select new { Message = m, Generation = session.GrokRulesGeneration };
+        var total = await eligible.CountAsync(ct);
+        var parked = await eligible
+            .OrderBy(m => m.Message.AgentSessionId).ThenBy(m => m.Message.Sequence).ThenBy(m => m.Message.Id)
+            .Skip(skip).Take(limit)
+            .Select(row => new AttentionParkedMessageRow(
+                row.Message.Id, row.Message.AgentSessionId, row.Message.Body, row.Message.Origin, row.Message.CreatedAt,
+                row.Message.DeliveryAttempts, row.Message.LastDeliveryStartedAt, row.Generation,
+                row.Message.Status == QueuedMessageStatus.Canceled,
+                row.Message.Status == QueuedMessageStatus.Sent))
+            .ToListAsync(ct);
+        return new AttentionParkedPage(total, parked);
+    }
+
+    public Task<List<Guid>> ListChannelBoundAgentIdsAsync(CancellationToken ct) =>
+        db.ChatChannels.AsNoTracking()
+            .Where(c => c.AgentId != null)
+            .Select(c => c.AgentId!.Value)
+            .Distinct()
+            .ToListAsync(ct);
+
+    public Task<List<AttentionAgedPendingNoteRow>> ListAgedPendingNotesAsync(DateTime cutoff, CancellationToken ct) =>
+        (from message in db.SessionQueuedMessages.AsNoTracking()
+            join session in db.AgentSessions.AsNoTracking() on message.AgentSessionId equals session.Id
+            where message.Status == QueuedMessageStatus.Pending
+                && message.WithholdCount > 0
+                && message.DeliveryAttempts == 0
+                && message.FirstWithheldAt != null
+                && message.FirstWithheldAt < cutoff
+                && session.Status != SessionStatus.Stopped
+                && session.Status != SessionStatus.Failed
+            select new AttentionAgedPendingNoteRow(message.Id, message.AgentSessionId, message.FirstWithheldAt!.Value))
+        .ToListAsync(ct);
+
+    public Task<List<AttentionOwedReportGroup>> ListOwedReportGroupsAsync(DateTime cutoff, CancellationToken ct) =>
+        CallerWakeStore.OwedReports(db, cutoff)
+            .GroupBy(t => t.ParentSessionId!.Value)
+            .Select(g => new AttentionOwedReportGroup(g.Key, g.Count(), g.Min(t => t.CompletedAt)))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionCallerNoteRow>> ListPendingCallerNotesAsync(DateTime cutoff, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.Status == QueuedMessageStatus.Pending
+                && m.SourceLandNotificationId == null
+                && (m.Origin == QueuedMessageOrigin.Delegation || m.Origin == QueuedMessageOrigin.Check)
+                && m.CreatedAt < cutoff)
+            .Select(m => new AttentionCallerNoteRow(
+                m.Id, m.AgentSessionId, m.Origin, m.SourceTaskId, m.ConversationKey, m.CreatedAt))
+            .ToListAsync(ct);
+
+    public Task<Dictionary<Guid, AttentionCallerNoteTaskRow>> LoadCallerNoteTasksAsync(
+        List<Guid> taskIds, CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking()
+            .Where(t => taskIds.Contains(t.Id))
+            .Select(t => new AttentionCallerNoteTaskRow(t.Id, t.Title, t.ReplyTo, t.ParentSessionId, t.AgentId))
+            .ToDictionaryAsync(t => t.Id, ct);
+
+    public Task<List<AttentionCardlessSessionRow>> ListCardlessRunningSessionsAsync(DateTime cutoff, CancellationToken ct) =>
+        db.AgentSessions.AsNoTracking()
+            .Where(s => s.Status == SessionStatus.Running
+                && s.CardId == null
+                && s.StartedAt < cutoff
+                && s.CreatedAt == s.StartedAt
+                && s.ComposedBundleStamp != null)
+            .Select(s => new AttentionCardlessSessionRow(s.Id, s.StartedAt))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionStandingDetailsRow>> ListStandingAgentsBySessionKeysAsync(
+        List<string> keys, CancellationToken ct) =>
+        db.Agents.AsNoTracking()
+            .Where(a => a.PersistentSessionId != null && keys.Contains(a.PersistentSessionId))
+            .Select(a => new AttentionStandingDetailsRow(a.Id, a.Name, a.PersistentSessionId, a.Details))
+            .ToListAsync(ct);
+
+    public Task<List<Guid>> ListSessionsWithUiQueueAsync(List<Guid> ownedIds, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => ownedIds.Contains(m.AgentSessionId) && m.Origin == QueuedMessageOrigin.Ui)
+            .Select(m => m.AgentSessionId)
+            .Distinct()
+            .ToListAsync(ct);
+
+    public Task<List<AgentSupervisionState>> ListContinuityHoldsAsync(CancellationToken ct) =>
+        db.AgentSupervisionStates.AsNoTracking().Include(s => s.Agent)
+            .Where(s => s.ContinuityHeldAt != null).ToListAsync(ct);
+
+    public Task<List<AgentSupervisionState>> ListHerdrFailureHoldsAsync(CancellationToken ct) =>
+        db.AgentSupervisionStates.AsNoTracking().Include(s => s.Agent)
+            .Where(s => s.HerdrFailureHeldAt != null).ToListAsync(ct);
+
+    public Task<string?> FindHerdrHoldEvidenceAsync(Guid agentId, DateTime heldAt, CancellationToken ct) =>
+        db.AgentIncidents.AsNoTracking()
+            .Where(i => i.AgentId == agentId && i.Kind == AgentIncidentKind.HerdrSupervisionHeld
+                && i.CreatedAt >= heldAt)
+            .OrderByDescending(i => i.CreatedAt).Select(i => i.Message).FirstOrDefaultAsync(ct);
+
+    public Task<List<AttentionRecentIncidentRow>> ListRecentCriticalIncidentsAsync(DateTime since, CancellationToken ct)
+    {
+        var resumeNotes = StandingResumeNote.CurrentUnresolved(db);
+        return db.AgentIncidents.AsNoTracking()
+            .Where(i => i.Severity >= AlertSeverity.Error
+                && (i.CreatedAt >= since || i.FailureReason == StandingResumeNote.RefusalReason)
+                && i.Kind != AgentIncidentKind.HerdrSupervisionHeld
+                && i.Kind != AgentIncidentKind.StandingSpecialistHealth
+                && i.Kind != AgentIncidentKind.StandingContinuityHeld)
+            .Where(i => i.Kind != AgentIncidentKind.DeliveryTransportFailed
+                || i.FailureReason != "input-delivery-unknown"
+                || db.SessionQueuedMessages.Any(m => m.AgentSessionId == i.SessionId
+                    && m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null
+                    && m.DeliveryAttempts > 0 && m.MaintenanceKind == RemoteControlMaintenanceKind.None
+                    && (m.LastDeliveryStartedAt ?? m.SentAt ?? m.CreatedAt) <= i.CreatedAt))
+            .Where(i => i.FailureReason != StandingResumeNote.RefusalReason
+                || resumeNotes.Any(m => m.AgentSessionId == i.SessionId && m.Id == i.Id))
+            .Select(i => new AttentionRecentIncidentRow(
+                i.Id, i.AgentId, i.SessionId, i.Kind, i.Severity, i.Message, i.CreatedAt, i.FailureReason,
+                i.FailureReason == StandingResumeNote.RefusalReason ? null
+                    : db.AgentTasks.Where(t => i.SessionId != null && t.AgentSessionId == i.SessionId
+                        && t.CreatedAt <= i.CreatedAt)
+                    .OrderByDescending(t => t.CreatedAt).Select(t => (Guid?)t.Id).FirstOrDefault()))
+            .ToListAsync(ct);
+    }
+
+    public Task<Dictionary<Guid, string>> LoadAgentNamesAsync(List<Guid> agentIds, CancellationToken ct) =>
+        db.Agents.AsNoTracking()
+            .Where(a => agentIds.Contains(a.Id))
+            .Select(a => new { a.Id, a.Name })
+            .ToDictionaryAsync(a => a.Id, a => a.Name, ct);
+
+    public Task<List<ChannelIngressIncident>> ListIngressIncidentsSinceAsync(DateTimeOffset since, CancellationToken ct) =>
+        db.ChannelIngressIncidents.AsNoTracking().Where(i => i.DetectedAt >= since).ToListAsync(ct);
+
+    public Task<List<AttentionChannelBindingRow>> ListEnabledChannelBindingsAsync(CancellationToken ct) =>
+        db.ChatChannels.AsNoTracking()
+            .Where(c => c.Enabled)
+            .Select(c => new AttentionChannelBindingRow(c.Provider, c.ExternalId, c.AgentId, c.Title))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionOrchestratorIncidentRow>> ListOrchestratorInvestigationsAsync(
+        DateTime since, CancellationToken ct) =>
+        db.AgentIncidents.AsNoTracking()
+            .Where(i => i.Kind == AgentIncidentKind.OrchestratorInvestigation
+                && i.CreatedAt >= since
+                && i.SessionId != null)
+            .Select(i => new AttentionOrchestratorIncidentRow(i.AgentId, i.SessionId, i.Message, i.CreatedAt, i.FailureReason))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionOrchestratorWorkspaceRow>> ListOrchestratorWorkspaceIncidentsAsync(
+        DateTime since, CancellationToken ct) =>
+        db.AgentIncidents.AsNoTracking()
+            .Where(i => i.Kind == AgentIncidentKind.OrchestratorWorkspaceUnconfigured
+                && i.CreatedAt >= since
+                && i.AgentId != null)
+            .Select(i => new AttentionOrchestratorWorkspaceRow(i.AgentId, i.SessionId, i.Message, i.CreatedAt))
+            .ToListAsync(ct);
+
+    public Task<List<RemoteControlModalEpisode>> ListOpenRemoteControlModalsAsync(CancellationToken ct) =>
+        db.RemoteControlModalEpisodes.AsNoTracking().Where(e => e.ResolvedAt == null).ToListAsync(ct);
+
+    public Task<List<AttentionSessionStatusRow>> ListSessionStatusesAsync(List<Guid> sessionIds, CancellationToken ct) =>
+        db.AgentSessions.AsNoTracking()
+            .Where(s => sessionIds.Contains(s.Id))
+            .Select(s => new AttentionSessionStatusRow(s.Id, s.Status))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionPersistentAgentRow>> ListPersistentSessionAgentsAsync(CancellationToken ct) =>
+        db.Agents.AsNoTracking()
+            .Where(a => a.PersistentSessionId != null)
+            .Select(a => new AttentionPersistentAgentRow(a.Id, a.Name, a.PersistentSessionId))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionQueuedInputIncidentRow>> ListQueuedInputIncidentsAsync(DateTime since, CancellationToken ct) =>
+        db.AgentIncidents.AsNoTracking()
+            .Where(i => i.Kind == AgentIncidentKind.QueuedInputNeverConverted
+                && i.CreatedAt >= since
+                && i.SessionId != null)
+            .Select(i => new AttentionQueuedInputIncidentRow(
+                i.AgentId, i.SessionId, i.Severity, i.Message, i.CreatedAt, i.FailureReason))
+            .ToListAsync(ct);
+
+    public Task<List<Guid>> ListLiveSessionIdsAsync(List<Guid> sessionIds, CancellationToken ct) =>
+        db.AgentSessions.AsNoTracking()
+            .Where(s => sessionIds.Contains(s.Id)
+                && (s.Status == SessionStatus.Starting
+                    || s.Status == SessionStatus.Running
+                    || s.Status == SessionStatus.Stopping))
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+
+    public Task<bool> HasOpenRemoteControlModalAsync(Guid sessionId, CancellationToken ct) =>
+        db.RemoteControlModalEpisodes.AsNoTracking().AnyAsync(
+            e => e.SessionId == sessionId && e.ResolvedAt == null, ct);
+
+    public Task<List<AttentionBootProbeRow>> ListBootProbeIncidentsAsync(DateTime since, CancellationToken ct) =>
+        db.AgentIncidents.AsNoTracking()
+            .Where(i => i.Kind == AgentIncidentKind.LivenessProbeFailed
+                && i.CreatedAt >= since
+                && i.SessionId != null
+                && i.FailureReason != null
+                && i.FailureReason.StartsWith("bootSeq="))
+            .Select(i => new AttentionBootProbeRow(
+                i.Id, i.AgentId, i.SessionId, i.Severity, i.Message, i.CreatedAt, i.FailureReason))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionLiveBootSessionRow>> ListLiveBootSessionsAsync(List<Guid> sessionIds, CancellationToken ct) =>
+        db.AgentSessions.AsNoTracking()
+            .Where(s => sessionIds.Contains(s.Id)
+                && (s.Status == SessionStatus.Starting
+                    || s.Status == SessionStatus.Running
+                    || s.Status == SessionStatus.Stopping))
+            .Select(s => new AttentionLiveBootSessionRow(
+                s.Id,
+                db.AgentTasks.Any(t => t.AgentSessionId == s.Id
+                    && (t.Status == AgentTaskStatus.Queued
+                        || t.Status == AgentTaskStatus.Dispatched
+                        || t.Status == AgentTaskStatus.Working
+                        || t.Status == AgentTaskStatus.Blocked))))
+            .ToListAsync(ct);
+
+    public Task<List<string>> ListTranscriptKindsAfterAsync(Guid sessionId, long bootSequence, CancellationToken ct) =>
+        db.TranscriptEntries.AsNoTracking()
+            .Where(t => t.AgentSessionId == sessionId && t.Sequence > bootSequence)
+            .Select(t => t.Kind)
+            .ToListAsync(ct);
+
+    public Task<List<ModelAvailabilityHold>> ListActiveModelHoldsAsync(DateTime now, CancellationToken ct) =>
+        db.ModelAvailabilityHolds.AsNoTracking()
+            .Where(h => h.ClearedAt == null && (h.DisabledUntil == null || h.DisabledUntil > now))
+            .OrderBy(h => h.HitAt)
+            .ToListAsync(ct);
+
+    public Task<List<SubscriptionUsageSample>> ListFreshUsageSamplesAsync(DateTime freshCutoff, CancellationToken ct) =>
+        db.SubscriptionUsageSamples.AsNoTracking()
+            .Where(s => s.ParseStatus == SubscriptionUsageParseStatus.Parsed
+                && s.RemainingPercent != null
+                && s.ObservedAt >= freshCutoff)
+            .ToListAsync(ct);
+
+    public Task<List<StandingSpecialistHealth>> ListUnhealthySpecialistsAsync(CancellationToken ct) =>
+        db.StandingSpecialistHealths.AsNoTracking()
+            .Where(h => h.Status != StandingSpecialistHealthStatus.Healthy
+                && h.Status != StandingSpecialistHealthStatus.Disabled)
+            .ToListAsync(ct);
+
+    public Task<bool> AgentIsAlwaysOnAsync(Guid agentId, CancellationToken ct) =>
+        db.Agents.AnyAsync(a => a.Id == agentId && a.AlwaysOn, ct);
+
+    public Task<bool> SpecialistRoutingDisabledAsync(Guid agentId, CancellationToken ct) =>
+        db.StandingSpecialistRoutings.AnyAsync(r => r.AgentId == agentId && !r.Enabled, ct);
+
+    public Task<bool> SpecialistSupervisionBlockedAsync(Guid agentId, CancellationToken ct) =>
+        db.AgentSupervisionStates.AnyAsync(s => s.AgentId == agentId
+            && (s.Suspended || s.LivenessLatchedAt != null || s.HerdrFailureHeldAt != null), ct);
+
+    public Task<List<CheckCompactionRecovery>> ListUnresolvedCompactionRecoveriesAsync(CancellationToken ct) =>
+        db.CheckCompactionRecoveries.AsNoTracking()
+            .Where(r => CheckCompactionRecoveryStates.Unresolved.Contains(r.State))
+            .ToListAsync(ct);
+
+    public Task<List<CapacityRecoveryWait>> ListExhaustedCapacityWaitsAsync(CancellationToken ct) =>
+        db.CapacityRecoveryWaits.AsNoTracking()
+            .Where(w => w.State == CapacityRecoveryWaitState.Exhausted)
+            .ToListAsync(ct);
+
+    public Task<List<Schedule>> ListMisfiredSchedulesAsync(
+        DateTime stuckBefore, ScheduleFireOutcome[] misfireOutcomes, CancellationToken ct) =>
+        db.Schedules.AsNoTracking()
+            .Include(s => s.Agent)
+            .Include(s => s.Card)
+            .Where(s => s.Enabled
+                && ((s.LastOutcome != null && misfireOutcomes.Contains(s.LastOutcome.Value))
+                    || db.ScheduleFires.Any(f =>
+                        f.ScheduleId == s.Id
+                        && f.Outcome == ScheduleFireOutcome.Claimed
+                        && f.CompletedAt == null
+                        && f.ClaimedAt <= stuckBefore)))
+            .ToListAsync(ct);
+
+    public Task<ScheduleFire?> FindStuckScheduleFireAsync(Guid scheduleId, DateTime stuckBefore, CancellationToken ct) =>
+        db.ScheduleFires.AsNoTracking()
+            .Where(f => f.ScheduleId == scheduleId
+                && f.Outcome == ScheduleFireOutcome.Claimed
+                && f.CompletedAt == null
+                && f.ClaimedAt <= stuckBefore)
+            .OrderByDescending(f => f.FireNumber)
+            .FirstOrDefaultAsync(ct);
+
+    public Task<List<DelegationCapabilityEvent>> ListCapabilityEventsSinceAsync(DateTime since, CancellationToken ct) =>
+        db.DelegationCapabilityEvents.AsNoTracking()
+            .Where(e => e.At >= since)
+            .OrderByDescending(e => e.At)
+            .ToListAsync(ct);
+
+    public Task<Dictionary<Guid, string>> LoadCapabilityNamesAsync(List<Guid> capabilityIds, CancellationToken ct) =>
+        db.DelegationCapabilities.AsNoTracking()
+            .Where(c => capabilityIds.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, c => c.Name, ct);
+
+    public Task<List<AttentionOutlivedAgentRow>> ListOutlivedAgentCandidatesAsync(CancellationToken ct) =>
+        db.Agents.AsNoTracking()
+            .Where(a => !a.AlwaysOn
+                && !a.IsPoolDelegate
+                && (a.Status == AgentStatus.Running
+                    || a.Status == AgentStatus.Idle
+                    || a.Status == AgentStatus.Stopped
+                    || a.Status == AgentStatus.Failed
+                    || a.Status == AgentStatus.Disconnected)
+                && !db.AgentTasks.Any(t => t.AgentId == a.Id
+                    && (t.Status == AgentTaskStatus.Queued
+                        || t.Status == AgentTaskStatus.Dispatched
+                        || t.Status == AgentTaskStatus.Working
+                        || t.Status == AgentTaskStatus.Blocked))
+                && !db.ChatChannels.Any(ch => ch.AgentId == a.Id))
+            .Select(a => new AttentionOutlivedAgentRow(
+                a.Id, a.Name, a.Status, a.WorkingDirectory, a.BoardId, a.PersistentSessionId, a.CreatedAt, a.UpdatedAt))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionProjectPathRow>> ListProjectPathsAsync(CancellationToken ct) =>
+        db.Projects.AsNoTracking()
+            .Select(p => new AttentionProjectPathRow(p.Id, p.LocalRepositoryPath))
+            .ToListAsync(ct);
+
+    public Task<List<Guid>> ListLiveCardProjectIdsAsync(CancellationToken ct) =>
+        db.Cards.AsNoTracking()
+            .Where(c => c.ArchivedAt == null)
+            .Select(c => c.Board.ProjectId)
+            .Distinct()
+            .ToListAsync(ct);
+
+    public Task<List<Guid>> ListRunningSessionIdsAsync(List<Guid> sessionIds, CancellationToken ct) =>
+        db.AgentSessions.AsNoTracking()
+            .Where(s => sessionIds.Contains(s.Id) && s.Status == SessionStatus.Running)
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+
+    public Task<List<AttentionNewestTranscriptRow>> ListNewestTranscriptAtAsync(List<Guid> idleIds, CancellationToken ct) =>
+        db.TranscriptEntries.AsNoTracking()
+            .Where(e => idleIds.Contains(e.AgentSessionId))
+            .GroupBy(e => e.AgentSessionId)
+            .Select(g => new AttentionNewestTranscriptRow(g.Key, g.Max(e => e.Timestamp ?? e.CreatedAt)))
+            .ToListAsync(ct);
+
+    public Task<Dictionary<Guid, string>> LoadBoardNamesAsync(List<Guid> boardIds, CancellationToken ct) =>
+        db.Boards.AsNoTracking()
+            .Where(b => boardIds.Contains(b.Id))
+            .ToDictionaryAsync(b => b.Id, b => b.Name, ct);
+
+    public Task<List<Guid>> ListBoardsWithLiveCardsAsync(List<Guid> boardIds, CancellationToken ct) =>
+        db.Cards.AsNoTracking()
+            .Where(c => boardIds.Contains(c.BoardId) && c.ArchivedAt == null)
+            .Select(c => c.BoardId)
+            .Distinct()
+            .ToListAsync(ct);
+
+    public Task<List<AttentionBoardAgentCountRow>> CountAgentsPerBoardAsync(List<Guid> boardIds, CancellationToken ct) =>
+        db.Agents.AsNoTracking()
+            .Where(a => a.BoardId != null && boardIds.Contains(a.BoardId.Value))
+            .GroupBy(a => a.BoardId!.Value)
+            .Select(g => new AttentionBoardAgentCountRow(g.Key, g.Count()))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionDisagreementSessionRow>> ListDisagreementSessionsAsync(List<Guid> ids, CancellationToken ct) =>
+        db.AgentSessions.AsNoTracking()
+            .Where(s => ids.Contains(s.Id))
+            .Select(s => new AttentionDisagreementSessionRow(
+                s.Id, s.Status, s.Cwd, s.DefinitionName, s.EndedAt, s.FailureReason))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionStandingOwnerRow>> ListStandingSessionOwnersAsync(List<string> keys, CancellationToken ct) =>
+        db.Agents.AsNoTracking()
+            .Where(a => a.PersistentSessionId != null && keys.Contains(a.PersistentSessionId))
+            .Select(a => new AttentionStandingOwnerRow(a.Id, a.Name, a.PersistentSessionId))
+            .ToListAsync(ct);
+
+    public Task<List<AttentionDelegateOwnerRow>> ListDelegateSessionOwnersAsync(List<Guid> ids, CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking()
+            .Where(t => t.AgentSessionId != null && ids.Contains(t.AgentSessionId!.Value) && t.AgentId != null)
+            .Select(t => new AttentionDelegateOwnerRow(t.AgentSessionId!.Value, t.AgentId!.Value, t.AgentName))
+            .ToListAsync(ct);
+
+    public Task<List<AgentTask>> ListFamilyTasksAsync(List<Guid> rootIds, CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking().Where(t => rootIds.Contains(t.RootTaskId)).ToListAsync(ct);
+
+    public Task<List<AttentionCheckEventRow>> ListCheckEventsAsync(List<Guid> ids, CancellationToken ct) =>
+        db.AgentTaskEvents.AsNoTracking()
+            .Where(e => ids.Contains(e.AgentTaskId) && e.Type == AgentTaskEventType.Check)
+            .Select(e => new AttentionCheckEventRow(e.AgentTaskId, e.Detail, e.At))
+            .ToListAsync(ct);
+
+    public Task<List<AgentTaskSyncDebt>> ListOpenSyncDebtsAsync(CancellationToken ct) =>
+        db.AgentTaskSyncDebts.AsNoTracking()
+            .Where(d => d.State == AgentTaskSyncDebtState.Held || d.State == AgentTaskSyncDebtState.Pending)
+            .ToListAsync(ct);
+}

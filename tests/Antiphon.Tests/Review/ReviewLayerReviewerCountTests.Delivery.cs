@@ -166,7 +166,7 @@ public partial class ReviewLayerReviewerCountTests
                     await WaitUntilAsync(async () =>
                     {
                         await using var state = host.CreateDb();
-                        return await SessionMessageQueueService.IsWorkingAsync(state, launch.SessionId, token);
+                        return await SessionMessageQueueStore.IsWorkingAsync(state, launch.SessionId, token);
                     }, token);
                 };
             }
@@ -189,7 +189,7 @@ public partial class ReviewLayerReviewerCountTests
                 await WaitUntilAsync(async () =>
                 {
                     await using var state = host.CreateDb();
-                    return !await SessionMessageQueueService.IsWorkingAsync(state, launch.SessionId, ct);
+                    return !await SessionMessageQueueStore.IsWorkingAsync(state, launch.SessionId, ct);
                 }, ct);
                 await queue.OnTurnEndAsync(launch.SessionId, ct);
                 await queue.FlushIfIdleAsync(launch.SessionId, ct);

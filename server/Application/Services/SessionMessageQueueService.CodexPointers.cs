@@ -4,9 +4,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -45,18 +43,13 @@ public sealed partial class SessionMessageQueueService
             || await CaptureSessionGenerationAsync(sessionId, ct) is not { } currentGeneration
             || !SessionGeneration.Equal(acceptedGeneration, currentGeneration)) return TranscriptConfirm.None;
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
         var from = attempt.Started - TimeSpan.FromSeconds(Math.Max(0, _verification.UnobservableBaselineConfirmClockToleranceSeconds));
         if (attempt.Generation is { } generation && generation > from) from = generation;
-        var prompts = db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId
-            && t.Kind == TranscriptKinds.UserPrompt);
-        prompts = attempt.Baseline.Observable
-            ? prompts.Where(t => t.Sequence > attempt.Baseline.MaxSequence)
-            : prompts.Where(t => t.Timestamp != null && t.Timestamp >= from);
-        if (attempt.Generation is { } accepted)
-            prompts = prompts.Where(t => t.Timestamp == null || t.Timestamp >= accepted);
+        var texts = await store.ListPointerPromptTextsAsync(
+            sessionId, attempt.Baseline.Observable, attempt.Baseline.MaxSequence, from, attempt.Generation, ct);
         var incomplete = TranscriptConfirm.None;
-        foreach (var text in await prompts.OrderBy(t => t.Sequence).Select(t => t.Text).ToListAsync(ct))
+        foreach (var text in texts)
         {
             var match = TranscriptConfirm.Classify(body, text, TranscriptKinds.UserPrompt);
             if (match.Complete) return match;
@@ -75,7 +68,8 @@ public sealed partial class SessionMessageQueueService
         var receipt = await ReadPointerReceiptAsync(sessionId, body, attempt, ct);
         if (receipt.Identity) return new(false, 0, receipt);
         await using var scope = _scopeFactory.CreateAsyncScope();
-        if (await ReadWorkingAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), sessionId, ct)) return default;
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        if (await ReadWorkingAsync(store, sessionId, ct)) return default;
         if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } snapshot) return default;
         return new(attempt.Evidence.PointerComposerIsComplete(snapshot.RenderedScreen, body),
             attempt.Evidence.PointerComposerPrefixLength(snapshot.RenderedScreen, body), receipt);
@@ -132,11 +126,11 @@ public sealed partial class SessionMessageQueueService
         }
     }
 
-    private Task<FlushResult?> RecoverPointerAsync(AppDbContext db, Guid sessionId,
+    private Task<FlushResult?> RecoverPointerAsync(ISessionMessageQueueStore store, Guid sessionId,
         IReadOnlyList<SessionQueuedMessage> run, PtyDeliveryCeilings ceilings, CancellationToken ct)
-        => RecoverPointerAsync(db, sessionId, run, ceilings, null, ct);
+        => RecoverPointerAsync(store, sessionId, run, ceilings, null, ct);
 
-    private async Task<FlushResult?> RecoverPointerAsync(AppDbContext db, Guid sessionId,
+    private async Task<FlushResult?> RecoverPointerAsync(ISessionMessageQueueStore store, Guid sessionId,
         IReadOnlyList<SessionQueuedMessage> run, PtyDeliveryCeilings ceilings,
         AgentKind? knownKind, CancellationToken ct)
     {
@@ -149,16 +143,16 @@ public sealed partial class SessionMessageQueueService
         if (run.Count == 1 && PointerFor(kind, run[0], current) is { } attempt)
         {
             await _runtime.CatchUpTranscriptAsync(sessionId, ct);
-            var late = await LateConfirmAttemptedMessagesAsync(db, sessionId, run, ct);
+            var late = await LateConfirmAttemptedMessagesAsync(store, sessionId, run, ct);
             if (late.Handled > 0) return late.Confirmed > 0 ? FlushResult.LateConfirmed : FlushResult.Failed;
             if ((await ObservePointerAsync(sessionId, run[0].Body, attempt, ct)).CompleteComposer)
-                return await EnterOnlyConfirmLockedAsync(db, sessionId, run, run[0].Body, ct, ceilings);
+                return await EnterOnlyConfirmLockedAsync(store, sessionId, run, run[0].Body, ct, ceilings);
         }
-        await DeferPointersAsync(db, sessionId, pointers, ct);
+        await DeferPointersAsync(store, sessionId, pointers, ct);
         return FlushResult.Nothing;
     }
 
-    private async Task DeferPointersAsync(AppDbContext db, Guid sessionId, IReadOnlyList<SessionQueuedMessage> rows, CancellationToken ct)
+    private async Task DeferPointersAsync(ISessionMessageQueueStore store, Guid sessionId, IReadOnlyList<SessionQueuedMessage> rows, CancellationToken ct)
     {
         foreach (var row in rows)
         {
@@ -167,15 +161,14 @@ public sealed partial class SessionMessageQueueService
             row.DeliveryVerdict = DeliveryVerdict.NoComposerEvidence;
             row.DeliveryVerdictAt = UtcNow();
         }
-        await db.SaveChangesAsync(ct);
-        var agent = await db.Agents.FirstOrDefaultAsync(a => a.PersistentSessionId == sessionId.ToString("D"), ct);
+        await store.SaveAsync(ct);
+        var agent = await store.FindAgentByPersistentSessionAsync(sessionId.ToString("D"), ct);
         if (agent is not null)
         {
             foreach (var row in rows)
             {
                 var key = $"pointer-consumption-unconfirmed queue={row.Id:D} generation={row.LastDeliveryGeneration:o}";
-                if (await db.AgentIncidents.AnyAsync(i => i.SessionId == sessionId
-                    && i.Kind == AgentIncidentKind.DeliveryVerificationFailed && i.Message.Contains(key), ct)) continue;
+                if (await store.PointerIncidentExistsAsync(sessionId, key, ct)) continue;
                 await using var scope = _scopeFactory.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().RecordIncidentAsync(
                     agent.Id, sessionId, AgentIncidentKind.DeliveryVerificationFailed, AlertSeverity.Warning,

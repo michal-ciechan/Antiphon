@@ -1039,7 +1039,9 @@ public sealed class RemoteWorkspacePreparerTests
         services.TryAddScoped<RemoteWorkspaceReadiness>();
         services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
     }
 

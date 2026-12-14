@@ -489,7 +489,7 @@ public sealed class AgentTaskInputFallbackTests
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton(Options.Create(new DelegationSettings()));
             builder.Services.AddScoped(sp => new AgentTaskService(
-                sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<DelegationWorkspaceResolver>(),
+                new AgentTaskStore(sp.GetRequiredService<AppDbContext>()), sp.GetRequiredService<DelegationWorkspaceResolver>(),
                 sp.GetRequiredService<IOptions<DelegationSettings>>(), sp.GetRequiredService<IEventBus>(),
                 sp.GetRequiredService<IDelegateSessionStopper>(), sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<ILogger<AgentTaskService>>()));

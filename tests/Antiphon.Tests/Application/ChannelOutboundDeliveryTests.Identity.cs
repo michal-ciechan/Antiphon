@@ -105,7 +105,7 @@ public sealed partial class ChannelOutboundDeliveryTests
             var pumpDb = new AppDbContext(options);
             await using (pumpDb)
             {
-                var tasks = new AgentTaskService(pumpDb,
+                var tasks = new AgentTaskService(new AgentTaskStore(pumpDb),
                     new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                     Options.Create(new DelegationSettings { AllowedRoots = [root] }),
                     new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
@@ -257,7 +257,7 @@ public sealed partial class ChannelOutboundDeliveryTests
             await using var secondDb = new AppDbContext(options);
             OutboundConversionTaskRunner Runner(AppDbContext db)
             {
-                var tasks = new AgentTaskService(db,
+                var tasks = new AgentTaskService(new AgentTaskStore(db),
                     new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                     Options.Create(new DelegationSettings { AllowedRoots = [root] }),
                     new MockEventBus(), new RecordingSessionStopper(), clock,

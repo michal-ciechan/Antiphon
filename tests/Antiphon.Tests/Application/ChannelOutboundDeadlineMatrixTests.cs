@@ -99,13 +99,17 @@ public sealed partial class ChannelOutboundDeadlineTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<Antiphon.Server.Application.Interfaces.IDelegateSessionStopper,
             RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
         services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Path.GetTempPath() });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider();
     }
@@ -449,7 +453,7 @@ public sealed partial class ChannelOutboundDeadlineTests
                     ["GROK_HOME"] = Path.Combine(Root, "empty-grok-home"),
                 },
             };
-            var tasks = new AgentTaskService(db,
+            var tasks = new AgentTaskService(new AgentTaskStore(db),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [Root] }),
                 new MockEventBus(), new RecordingSessionStopper(), Clock,

@@ -244,7 +244,7 @@ public sealed class CommitOnSettlePolicyTests
     {
         var settings = new DelegationSettings { MaxDepth = 5, MaxTasksPerRoot = 40, MaxCostUsdPerRoot = 5.00m };
         return new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(settings),
             new MockEventBus(),

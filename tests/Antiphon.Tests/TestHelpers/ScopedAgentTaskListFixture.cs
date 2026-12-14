@@ -53,7 +53,7 @@ public static class ScopedAgentTaskListFixture
     public static readonly Guid[] FleetOrder = [X1, X2, X3, X4, Y1, Y2, Y3, N1, N2];
 
     public static AgentTaskService CreateService(AppDbContext db) => new(
-        db,
+        new AgentTaskStore(db),
         new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
         Options.Create(new DelegationSettings { AllowedRoots = [] }),
         new MockEventBus(),

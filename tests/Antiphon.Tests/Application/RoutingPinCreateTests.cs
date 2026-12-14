@@ -487,7 +487,7 @@ public class RoutingPinCreateTests
 
     private static AgentTaskService Service(
         AppDbContext db, TempWorkspace workspace, bool availability = false) => new(
-        db,
+        new AgentTaskStore(db),
         new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
         Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] }),
         new MockEventBus(),

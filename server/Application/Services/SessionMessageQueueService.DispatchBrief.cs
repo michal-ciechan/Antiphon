@@ -1,10 +1,10 @@
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -48,21 +48,20 @@ public sealed partial class SessionMessageQueueService
         DispatchBriefEnsureRequest request, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
         AgentTask? task = null;
         var committed = false;
         AgentSession? probe = null;
         RemoteSpillCourier.StagedSpill? staged = null;
         DispatchBriefEnsureResult result;
-        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        await using (var tx = await store.BeginAsync(ct))
         try
         {
             if (BeforeDispatchBriefRowLock is { } beforeLock)
                 await beforeLock(ct);
 
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"""SELECT 1 FROM "AgentTasks" WHERE "Id" = {request.TaskId} FOR UPDATE""", ct);
-            task = await db.AgentTasks.FirstOrDefaultAsync(t => t.Id == request.TaskId, ct);
+            await store.LockAgentTaskAsync(request.TaskId, ct);
+            task = await store.FindTaskTrackedAsync(request.TaskId, ct);
             if (task is null)
             {
                 await tx.CommitAsync(ct);
@@ -70,24 +69,14 @@ public sealed partial class SessionMessageQueueService
                 return new DispatchBriefEnsureResult(DispatchBriefKind.Uncertain, null, false);
             }
 
-            var session = await db.AgentSessions.AsNoTracking()
-                .FirstOrDefaultAsync(s => s.Id == request.SessionId, ct);
+            var session = await store.FindSessionUntrackedAsync(request.SessionId, ct);
             var marker = DelegationReportFormatter.TaskMarker(task.Id);
             var correlation = "task-input:" + task.Id.ToString("D") + ":";
-            var related = await db.SessionQueuedMessages.AsNoTracking()
-                .Where(m => m.ExecutionTaskId == task.Id
-                    || m.SourceTaskId == task.Id
-                    || (m.ConversationKey != null && m.ConversationKey.StartsWith(correlation))
-                    || m.Body.Contains(marker)
-                    || (m.RemoteSpillBody != null && m.RemoteSpillBody.Contains(marker)))
-                .ToListAsync(ct);
+            var related = await store.ListBriefRelatedAsync(task.Id, correlation, marker, ct);
             var relatedIds = related.Select(m => m.Id).ToArray();
             if (relatedIds.Length > 0)
             {
-                var custody = await db.SessionQueuedMessages.AsNoTracking()
-                    .Where(m => m.RulesCoveredByMessageId != null
-                        && relatedIds.Contains(m.RulesCoveredByMessageId.Value))
-                    .ToListAsync(ct);
+                var custody = await store.ListBriefCustodyAsync(relatedIds, ct);
                 foreach (var row in custody)
                 {
                     if (related.All(existing => existing.Id != row.Id))
@@ -95,12 +84,9 @@ public sealed partial class SessionMessageQueueService
                 }
             }
 
-            var prompts = await db.TranscriptEntries.AsNoTracking()
-                .Where(t => t.Text != null
-                    && t.Text.Contains(marker)
-                    && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.QueuedUserPrompt))
+            var prompts = (await store.ListBriefPromptsAsync(marker, ct))
                 .Select(t => new DispatchBriefPromptEvidence(t.AgentSessionId, t.Kind, t.Text, t.Timestamp, t.Sequence))
-                .ToListAsync(ct);
+                .ToList();
 
             var decision = DispatchBriefEvidence.Classify(
                 request,
@@ -122,7 +108,7 @@ public sealed partial class SessionMessageQueueService
                     result = new DispatchBriefEnsureResult(DispatchBriefKind.Uncertain, null, false);
                 else
                 {
-                    var (inserted, spill) = await InsertAbsentBriefAsync(db, task, session, request, ct);
+                    var (inserted, spill) = await InsertAbsentBriefAsync(store, task, session, request, ct);
                     staged = spill;
                     probe = session;
                     result = new DispatchBriefEnsureResult(DispatchBriefKind.Absent, inserted.Id, true);
@@ -131,9 +117,9 @@ public sealed partial class SessionMessageQueueService
             else
             {
                 if (decision.Hold && task.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
-                    StageBriefHold(db, task, decision.Reason ?? DispatchBriefEvidence.EvidenceUncertainReason);
-                if (db.ChangeTracker.HasChanges())
-                    await db.SaveChangesAsync(ct);
+                    StageBriefHold(store, task, decision.Reason ?? DispatchBriefEvidence.EvidenceUncertainReason);
+                if (store.HasChanges)
+                    await store.SaveAsync(ct);
                 var messageId = decision.Kind is DispatchBriefKind.Reuse or DispatchBriefKind.Received
                     or DispatchBriefKind.AttemptOwned
                     ? related.FirstOrDefault(m => DispatchBriefEvidence.IsCurrentBrief(ToBriefEvidence(m), request))?.Id
@@ -157,7 +143,7 @@ public sealed partial class SessionMessageQueueService
                     _logger.LogDebug(rollbackEx, "Dispatch brief ensure rollback did not complete");
                 }
 
-                await DiscardUncommittedBriefAsync(db, task);
+                await store.DiscardUncommittedBriefAsync(task);
                 if (staged is not null)
                     _remoteSpills?.Ack(request.SessionId, staged);
             }
@@ -169,18 +155,19 @@ public sealed partial class SessionMessageQueueService
         // as in EnqueueAsync, so a failed probe cannot roll back the only brief (CARD-1150 F1).
         if (staged is not null)
             _remoteSpills?.Ack(request.SessionId, staged);
-        if (probe is not null && await _runtime.IsLiveOrUnknownAsync(probe, ct) && !await ReadWorkingAsync(db, probe.Id, ct))
+        if (probe is not null && await _runtime.IsLiveOrUnknownAsync(probe, ct)
+            && !await ReadWorkingAsync(store, probe.Id, ct))
         {
             using var deadline = new CancellationTokenSource(DispatchBriefHandoffDeadline, _timeProvider);
             using var send = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
-            var delivery = await DeliverNextLockedAsync(db, request.SessionId, send.Token);
+            var delivery = await DeliverNextLockedAsync(store, request.SessionId, send.Token);
             result = result with { InputDelivered = CompletedInput(delivery) };
         }
         return result;
     }
 
     private async Task<(SessionQueuedMessage Row, RemoteSpillCourier.StagedSpill? Staged)> InsertAbsentBriefAsync(
-        AppDbContext db,
+        ISessionMessageQueueStore store,
         AgentTask task,
         AgentSession session,
         DispatchBriefEnsureRequest request,
@@ -203,7 +190,7 @@ public sealed partial class SessionMessageQueueService
         if (SpecialistInputPolicy.Read(task.SpecialistInputPolicyJson) is not null)
         {
             fitted = await SpillQueueBodyAsync(
-                session.Id, fitted, "", null, db, ct,
+                session.Id, fitted, "", null, store, ct,
                 specialistInputPolicyJson: task.SpecialistInputPolicyJson);
         }
 
@@ -218,9 +205,7 @@ public sealed partial class SessionMessageQueueService
             ? request.DispatchedAt
             : DateTime.SpecifyKind(request.DispatchedAt, DateTimeKind.Utc);
         var created = now >= dispatched ? now : dispatched;
-        var nextSequence = (await db.SessionQueuedMessages
-            .Where(m => m.AgentSessionId == session.Id)
-            .MaxAsync(m => (long?)m.Sequence, ct) ?? 0) + 1;
+        var nextSequence = await store.NextQueueSequenceAsync(session.Id, ct);
         var row = new SessionQueuedMessage
         {
             Id = Guid.NewGuid(),
@@ -235,12 +220,12 @@ public sealed partial class SessionMessageQueueService
             SpecialistInputPolicyJson = task.SpecialistInputPolicyJson,
         };
         var staged = BindStagedSpill(session.Id, row);
-        db.SessionQueuedMessages.Add(row);
-        await db.SaveChangesAsync(ct);
+        store.Add(row);
+        await store.SaveAsync(ct);
         return (row, staged);
     }
 
-    private void StageBriefHold(AppDbContext db, AgentTask task, string reason)
+    private void StageBriefHold(ISessionMessageQueueStore store, AgentTask task, string reason)
     {
         if (task.Status == AgentTaskStatus.Blocked
             && string.Equals(task.FailureReason, reason, StringComparison.Ordinal))
@@ -248,7 +233,7 @@ public sealed partial class SessionMessageQueueService
         task.Status = AgentTaskStatus.Blocked;
         task.FailureReason = reason;
         task.ConcurrencyToken = Guid.NewGuid();
-        db.AgentTaskEvents.Add(new AgentTaskEvent
+        store.Add(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
@@ -256,29 +241,6 @@ public sealed partial class SessionMessageQueueService
             Detail = reason,
             At = UtcNow(),
         });
-    }
-
-    private static async Task DiscardUncommittedBriefAsync(AppDbContext db, AgentTask? task)
-    {
-        foreach (var entry in db.ChangeTracker.Entries().ToList())
-        {
-            if (entry.State == EntityState.Added)
-                entry.State = EntityState.Detached;
-        }
-
-        if (task is null)
-            return;
-        var tracked = db.Entry(task);
-        if (tracked.State == EntityState.Detached)
-            return;
-        try
-        {
-            await tracked.ReloadAsync(CancellationToken.None);
-        }
-        catch (Exception)
-        {
-            tracked.State = EntityState.Detached;
-        }
     }
 
     private static string? ReadAbsoluteSpill(string path)

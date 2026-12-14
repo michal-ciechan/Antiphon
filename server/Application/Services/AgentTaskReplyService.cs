@@ -9,10 +9,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -113,16 +110,14 @@ public sealed partial class AgentTaskReplyService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
             var boundary = action.TriggerKind == "catchup"
-                ? await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId && t.Sequence <= action.Sequence
-                    && t.Kind == TranscriptKinds.TurnEnd).MaxAsync(t => (long?)t.Sequence, ct)
-                : await TranscriptTurnWindow.FindActionBoundaryAsync(db, sessionId, action.Sequence, ct);
+                ? await db.MaxTurnEndSequenceAtMostAsync(sessionId, action.Sequence, ct)
+                : await db.FindActionBoundaryAsync(sessionId, action.Sequence, ct);
             if (boundary is null) return;
-            var task = await db.AgentTasks.FirstOrDefaultAsync(t => t.Id == taskId && t.Attempt == attempt && t.AgentSessionId == sessionId
-                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working), ct);
-            if (task is null || !await db.AgentSessions.AnyAsync(s => s.Id == sessionId && s.StartedAt == generation, ct)) return;
-            db.RuntimeActionTaskFence = new(taskId, attempt, sessionId, generation);
+            var task = await db.FindOpenTaskByAttemptTrackedAsync(taskId, attempt, sessionId, ct);
+            if (task is null || !await db.SessionMatchesGenerationAsync(sessionId, generation, ct)) return;
+            db.SetRuntimeActionFence(taskId, attempt, sessionId, generation);
             if (DelayAfterOpenTaskLoadedAsync is not null) await DelayAfterOpenTaskLoadedAsync(sessionId, ct);
             // Unlike the sweep entry point, failure must reach the durable phase owner.
             await JudgeOpenTaskAsync(scope.ServiceProvider, db, task, sessionId, null, ct, boundary);
@@ -135,11 +130,9 @@ public sealed partial class AgentTaskReplyService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
 
-            var task = await db.AgentTasks
-                .FirstOrDefaultAsync(t => t.AgentSessionId == sessionId
-                    && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working), ct);
+            var task = await db.FindOpenTaskForSessionTrackedAsync(sessionId, ct);
             if (task is null)
                 return false;
 
@@ -175,9 +168,8 @@ public sealed partial class AgentTaskReplyService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var task = await db.AgentTasks.FirstOrDefaultAsync(
-                t => t.Id == taskId && t.AgentSessionId == sessionId, ct);
+            var db = scope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
+            var task = await db.FindTaskForSessionTrackedAsync(taskId, sessionId, ct);
             if (task is null || task.Status != AgentTaskStatus.Dispatched)
                 return DeliveryWatchdogAttribution.NoLongerOpen;
 
@@ -195,7 +187,7 @@ public sealed partial class AgentTaskReplyService
 
             if (turn.UncorrelatedReport)
                 return DeliveryWatchdogAttribution.StillUncorrelated;
-            await db.Entry(task).ReloadAsync(ct);
+            await db.ReloadAsync(task, ct);
             return task.Status == AgentTaskStatus.Dispatched
                 ? DeliveryWatchdogAttribution.DeferredOrNoReport
                 : DeliveryWatchdogAttribution.Settled;
@@ -213,7 +205,7 @@ public sealed partial class AgentTaskReplyService
     /// </summary>
     private async Task<TurnOutcome> JudgeOpenTaskAsync(
         IServiceProvider services,
-        AppDbContext db,
+        IAgentTaskReplyStore db,
         AgentTask task,
         Guid sessionId,
         Func<CancellationToken, Task>? onStillUncorrelated,
@@ -222,9 +214,9 @@ public sealed partial class AgentTaskReplyService
         if (task.CeilingHeldAt is not null && task.AgentSessionId is { } heldSession
             && task.CeilingHoldSessionStartedAt is { } heldGeneration)
         {
-            if (!await db.AgentSessions.AsNoTracking().AnyAsync(s => s.Id == heldSession && s.StartedAt == heldGeneration, ct))
+            if (!await db.SessionMatchesGenerationAsync(heldSession, heldGeneration, ct))
                 return TurnOutcome.Nothing;
-            db.RuntimeActionTaskFence ??= new(task.Id, task.Attempt, heldSession, heldGeneration);
+            db.EnsureRuntimeActionFence(task.Id, task.Attempt, heldSession, heldGeneration);
         }
         var turn = await ExtractMarkedTurnAsync(db, sessionId, task, ct, boundaryCeiling);
 
@@ -328,18 +320,14 @@ public sealed partial class AgentTaskReplyService
     /// own row (CARD-0117 — the once-per-session dedup poisoned every later task on 2026-08-21).
     /// </summary>
     private async Task RecordUncorrelatedReportAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, Guid sessionId, CancellationToken ct)
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, Guid sessionId, CancellationToken ct)
     {
         if (task.AgentId is not Guid agentId)
             return;
 
         try
         {
-            var existing = await db.AgentIncidents
-                .Where(i => i.SessionId == sessionId
-                    && i.Kind == AgentIncidentKind.DelegateReportUncorrelated)
-                .Select(i => new { i.SessionId, i.CreatedAt })
-                .ToListAsync(ct);
+            var existing = await db.ListUncorrelatedStampsAsync(sessionId, ct);
             if (existing.Any(i => UncorrelatedReportEvidence.IsEvidenceFor(task, i.SessionId, i.CreatedAt)))
                 return;
 
@@ -349,7 +337,7 @@ public sealed partial class AgentTaskReplyService
                 + "If the delegate has in fact reported, its brief was mangled in delivery and the "
                 + "task will sit Dispatched until the delivery watchdog fails it.";
 
-            db.AgentIncidents.Add(new AgentIncident
+            db.AddIncident(new AgentIncident
             {
                 Id = Guid.NewGuid(),
                 AgentId = agentId,
@@ -359,7 +347,7 @@ public sealed partial class AgentTaskReplyService
                 Message = message,
                 CreatedAt = UtcNow(),
             });
-            await db.SaveChangesAsync(ct);
+            await db.SaveAsync(ct);
 
             // The timeline row is the record; the alert is what actually reaches someone. Optional
             // so the reply path keeps working in hosts that wire no alerting.
@@ -403,10 +391,10 @@ public sealed partial class AgentTaskReplyService
             throw new ValidationException(nameof(message), "A reply message is required.");
 
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
         var queue = scope.ServiceProvider.GetRequiredService<SessionMessageQueueService>();
 
-        var task = await db.AgentTasks.FirstOrDefaultAsync(t => t.Id == taskId, ct)
+        var task = await db.FindTaskTrackedAsync(taskId, ct)
             ?? throw new NotFoundException(nameof(AgentTask), taskId);
         SemaphoreSlim? answerGate = null;
         WorkspaceReservationSnapshot? admitted = null;
@@ -420,7 +408,7 @@ public sealed partial class AgentTaskReplyService
                 var gate = queue.GetLock(answerSession);
                 await gate.WaitAsync(ct);
                 answerGate = gate;
-                await db.Entry(task).ReloadAsync(ct);
+                await db.ReloadAsync(task, ct);
                 if (task.AgentSessionId != answerSession)
                     throw new ConflictException("The task moved to another attempt while the answer waited.");
             }
@@ -433,7 +421,7 @@ public sealed partial class AgentTaskReplyService
                 && await tasks.TryAcceptReleasedSeatAnswerAsync(task, message, origin, round, ct))
             {
                 saved = true;
-                var releasedFamily = await db.AgentTasks.AsNoTracking().Where(t => t.RootTaskId == task.RootTaskId).ToListAsync(ct);
+                var releasedFamily = await db.ListFamilyUntrackedAsync(task.RootTaskId, ct);
                 return await tasks.GetSummaryAsync(task, releasedFamily);
             }
             admitted = await AdmitWorkspaceAsync(scope.ServiceProvider, task, ct, admissionWait);
@@ -441,15 +429,10 @@ public sealed partial class AgentTaskReplyService
             {
                 if (task.FailureCode == AgentTaskFailureCode.SubscriptionQuotaExceeded)
                 {
-                    var latestQuota = await db.ApiErrorRecoveries.AsNoTracking()
-                        .Where(r => r.AgentSessionId == task.AgentSessionId
-                            && r.ResolvedReason == ApiErrorRecoveryReasons.QuotaBlocked)
-                        .OrderByDescending(r => r.StubSequence)
-                        .FirstOrDefaultAsync(ct);
+                    var latestQuota = await db.LatestQuotaBlockedRecoveryAsync(task.AgentSessionId, ct);
                     if (latestQuota?.AppliedHoldId is Guid quotaHoldId)
                     {
-                        var hold = await db.ModelAvailabilityHolds.AsNoTracking()
-                            .FirstOrDefaultAsync(h => h.Id == quotaHoldId, ct);
+                        var hold = await db.FindHoldUntrackedAsync(quotaHoldId, ct);
                         if (hold is { ClearedAt: null }
                             && (hold.DisabledUntil is null || hold.DisabledUntil > UtcNow()))
                             throw new ConflictException(task.FailureReason ?? "Provider quota hold is active.",
@@ -459,11 +442,7 @@ public sealed partial class AgentTaskReplyService
                 if (task.AgentSessionId is not Guid blockedSessionId)
                     throw new ConflictException("The delegate's session is no longer available.");
 
-                var blockCount = await db.AgentTaskEvents.AsNoTracking()
-                    .CountAsync(
-                        e => e.AgentTaskId == taskId
-                            && (e.Type == AgentTaskEventType.Blocked || e.Type == AgentTaskEventType.Conflicted),
-                        ct);
+                var blockCount = await db.CountBlockRoundsAsync(taskId, ct);
                 var currentRound = blockCount == 0 ? 1 : blockCount;
                 if (round is int requested && requested != currentRound)
                 {
@@ -472,9 +451,7 @@ public sealed partial class AgentTaskReplyService
                 }
 
                 var now = UtcNow();
-                var watermark = await db.TranscriptEntries.AsNoTracking()
-                    .Where(t => t.AgentSessionId == blockedSessionId)
-                    .MaxAsync(t => (long?)t.Sequence, ct) ?? 0;
+                var watermark = await db.MaxTranscriptSequenceAsync(blockedSessionId, ct) ?? 0;
                 await HoldUnreservedParkAsync(scope.ServiceProvider, db, task, ct);
                 await RearmNeverTypedClosingNudgeAsync(db, task, ct);
                 task.Status = AgentTaskStatus.Working;
@@ -495,28 +472,27 @@ public sealed partial class AgentTaskReplyService
                     now);
                 replyEvent.AgentSessionId = blockedSessionId;
                 replyEvent.InputBody = blockedBody;
-                db.AgentTaskEvents.Add(replyEvent);
+                db.AddEvent(replyEvent);
 
                 // The marker rides the answer so the delegate's NEXT turn correlates back to this task.
-                var blockedSession = await db.AgentSessions.AsNoTracking()
-                    .SingleAsync(s => s.Id == blockedSessionId, ct);
+                var blockedSession = await db.FindSessionUntrackedSingleAsync(blockedSessionId, ct);
                 var reported = await RunnerBoundDelivery.ReportedBackendAsync(
                     scope.ServiceProvider.GetService<ISessionRunnerDirectory>(), blockedSession.RunnerId, ct);
                 var replyWire = FitBlockedReplyForTyping(task, replyEvent.Id, blockedBody,
                     blockedSession, queue, out var replyApiOnly, reported);
                 if (replyApiOnly)
                 {
-                    db.AgentTaskEvents.Add(NewEvent(taskId, AgentTaskEventType.Warning,
+                    db.AddEvent(NewEvent(taskId, AgentTaskEventType.Warning,
                         $"task_input_file_unavailable: {AgentTaskInputService.Route(taskId, replyEvent.Id)}", now));
                 }
                 // Persist the accepted answer and the recipient's queue row together while
                 // holding the recipient gate. An insert failure leaves the question answerable.
-                await queue.EnqueueBlockedReplyLockedAsync(db, blockedSessionId, replyWire,
+                await queue.EnqueueBlockedReplyLockedAsync(db.QueueOnSameContext(), blockedSessionId, replyWire,
                     AgentTaskInputService.ConversationKey(taskId, replyEvent.Id), () => saved = true, ct);
                 answerGate?.Release(); answerGate = null;
 
                 await PublishAsync(task, ct);
-                var blockedFamily = await db.AgentTasks.AsNoTracking().Where(t => t.RootTaskId == task.RootTaskId).ToListAsync(ct);
+                var blockedFamily = await db.ListFamilyUntrackedAsync(task.RootTaskId, ct);
                 return await scope.ServiceProvider.GetRequiredService<AgentTaskService>().GetSummaryAsync(task, blockedFamily);
             }
 
@@ -531,13 +507,12 @@ public sealed partial class AgentTaskReplyService
                 var liveAtEnqueue = await FindLiveQuestionToolAsync(db, sessionId, ct);
                 if (liveAtDecision is { } decided && !SameLiveQuestion(decided, liveAtEnqueue))
                 {
-                    await db.Entry(task).ReloadAsync(ct);
+                    await db.ReloadAsync(task, ct);
                     if (await tasks.TryAcceptReleasedSeatAnswerAsync(task, message, origin, round, ct))
                     {
                         await ReleaseAdmittedAsync(scope.ServiceProvider, admitted);
                         saved = true;
-                        var racedFamily = await db.AgentTasks.AsNoTracking()
-                            .Where(t => t.RootTaskId == task.RootTaskId).ToListAsync(ct);
+                        var racedFamily = await db.ListFamilyUntrackedAsync(task.RootTaskId, ct);
                         return await tasks.GetSummaryAsync(task, racedFamily);
                     }
 
@@ -553,8 +528,8 @@ public sealed partial class AgentTaskReplyService
                 var replyEvent = NewEvent(
                     taskId, AgentTaskEventType.Replied,
                     "Caller answered an in-turn question-tool popup.", now);
-                db.AgentTaskEvents.Add(replyEvent);
-                await db.SaveChangesAsync(ct);
+                db.AddEvent(replyEvent);
+                await db.SaveAsync(ct);
                 saved = true;
 
                 // Same turn as the brief: type the answer only. Prefixing the task marker would fail
@@ -574,16 +549,15 @@ public sealed partial class AgentTaskReplyService
                 catch (OverlayQuestionClosedException)
                 {
                     task.RepliedAt = previousRepliedAt;
-                    db.AgentTaskEvents.Remove(replyEvent);
-                    await db.SaveChangesAsync(ct);
+                    db.RemoveEvent(replyEvent);
+                    await db.SaveAsync(ct);
                     saved = false;
-                    await db.Entry(task).ReloadAsync(ct);
+                    await db.ReloadAsync(task, ct);
                     if (await tasks.TryAcceptReleasedSeatAnswerAsync(task, message, origin, round, ct))
                     {
                         await ReleaseAdmittedAsync(scope.ServiceProvider, admitted);
                         saved = true;
-                        var closedFamily = await db.AgentTasks.AsNoTracking()
-                            .Where(t => t.RootTaskId == task.RootTaskId).ToListAsync(ct);
+                        var closedFamily = await db.ListFamilyUntrackedAsync(task.RootTaskId, ct);
                         return await tasks.GetSummaryAsync(task, closedFamily);
                     }
 
@@ -591,7 +565,7 @@ public sealed partial class AgentTaskReplyService
                 }
 
                 await PublishAsync(task, ct);
-                var family = await db.AgentTasks.AsNoTracking().Where(t => t.RootTaskId == task.RootTaskId).ToListAsync(ct);
+                var family = await db.ListFamilyUntrackedAsync(task.RootTaskId, ct);
                 return await scope.ServiceProvider.GetRequiredService<AgentTaskService>().GetSummaryAsync(task, family);
             }
 
@@ -616,8 +590,8 @@ public sealed partial class AgentTaskReplyService
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var task = await db.AgentTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == taskId, ct)
+        var db = scope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
+        var task = await db.FindTaskUntrackedAsync(taskId, ct)
             ?? throw new NotFoundException(nameof(AgentTask), taskId);
 
         if (task.Status != AgentTaskStatus.Blocked)
@@ -627,12 +601,7 @@ public sealed partial class AgentTaskReplyService
                 "not_blocked");
         }
 
-        var events = await db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.AgentTaskId == taskId)
-            .OrderBy(e => e.At)
-            .Select(e => new AgentTaskEventDto(e.Type, e.ModelLevel, e.Detail, e.At,
-                e.LandingOperationId, e.LandingPublication, e.LandingCleanup, e.LandingMode))
-            .ToListAsync(ct);
+        var events = await db.ListEventDtosAsync(taskId, ct);
         var kind = BlockedContextBuilder.Classify(task, events);
         if (kind != BlockedKind.Question)
         {
@@ -663,7 +632,7 @@ public sealed partial class AgentTaskReplyService
     /// question in the current turn is answered by the overlay instead of the accepted-answer guard.
     /// </summary>
     private static async Task<LiveQuestionTool?> LiveQuestionInReleasedSeatWindowAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, CancellationToken ct)
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, CancellationToken ct)
     {
         if (task.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working))
             return null;
@@ -693,7 +662,7 @@ public sealed partial class AgentTaskReplyService
     /// Called from the queue insert, under that session's gate.
     /// </summary>
     internal static async Task<bool> StillExpectedOpenQuestionAsync(
-        AppDbContext db, Guid sessionId, ExpectedOpenQuestion expected, CancellationToken ct)
+        IAgentTaskReplyStore db, Guid sessionId, ExpectedOpenQuestion expected, CancellationToken ct)
     {
         if (expected.SessionId != sessionId)
             return false;
@@ -711,39 +680,14 @@ public sealed partial class AgentTaskReplyService
     /// Transcript-grounded. Screen guesses are not evidence.
     /// </summary>
     internal static async Task<bool> HasOpenQuestionToolAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct) =>
+        IAgentTaskReplyStore db, Guid sessionId, CancellationToken ct) =>
         await FindLiveQuestionToolAsync(db, sessionId, ct) is not null;
 
     private static async Task<LiveQuestionTool?> FindLiveQuestionToolAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
+        IAgentTaskReplyStore db, Guid sessionId, CancellationToken ct)
     {
-        var entries = db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId);
-        var lastBoundary = await entries
-            .Where(t => t.Kind == TranscriptKinds.TurnEnd
-                || t.Kind == TranscriptKinds.SessionRestartBoundary
-                || (t.Kind == TranscriptKinds.CompactBoundary
-                    && t.Text != null
-                    && t.Text.Contains(TranscriptKinds.ManualCompactMarker))
-                || (t.Kind == TranscriptKinds.UserPrompt
-                    && t.Text != null
-                    && t.Text.StartsWith(TranscriptKinds.InterruptedPromptPrefix)))
-            .MaxAsync(t => (long?)t.Sequence, ct) ?? 0;
-
-        var calls = await entries
-            .Where(t => t.Kind == TranscriptKinds.ToolCall && t.Sequence > lastBoundary)
-            .OrderByDescending(t => t.Sequence)
-            .Select(t => new { t.Sequence, t.ToolName, t.ToolUseId })
-            .ToListAsync(ct);
-        var question = calls.FirstOrDefault(c => GrokQuestionTool.IsQuestionToolName(c.ToolName));
-        if (question is null)
-            return null;
-        if (string.IsNullOrEmpty(question.ToolUseId))
-            return new LiveQuestionTool(question.Sequence, "");
-
-        var closed = await entries.AnyAsync(t => t.Kind == TranscriptKinds.ToolResult
-            && t.ToolUseId == question.ToolUseId
-            && t.Sequence > question.Sequence, ct);
-        return closed ? null : new LiveQuestionTool(question.Sequence, question.ToolUseId);
+        var live = await db.FindLiveQuestionAsync(sessionId, ct);
+        return live is null ? null : new LiveQuestionTool(live.Sequence, live.ToolUseId);
     }
 
     /// <summary>
@@ -771,9 +715,9 @@ public sealed partial class AgentTaskReplyService
             throw new ValidationException(nameof(message), "A refinement message is required.");
 
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
 
-        var task = await db.AgentTasks.FirstOrDefaultAsync(t => t.Id == taskId, ct)
+        var task = await db.FindTaskTrackedAsync(taskId, ct)
             ?? throw new NotFoundException(nameof(AgentTask), taskId);
 
         // A repeated interrupt request returns the recorded outcome. No second row, event, or key.
@@ -805,14 +749,14 @@ public sealed partial class AgentTaskReplyService
                     var queuedEvent = NewEvent(
                         taskId, AgentTaskEventType.Refined,
                         $"Caller refined the brief before dispatch: {trimmed}", now);
-                    db.AgentTaskEvents.Add(queuedEvent);
-                    await db.SaveChangesAsync(ct);
+                    db.AddEvent(queuedEvent);
+                    await db.SaveAsync(ct);
                     saved = true;
                     if (interruptRequestId is Guid queuedId)
                     {
                         interruptWritten = "refused:task-status";
                         StampInterrupt(queuedEvent, interruptWritten, null, queuedId);
-                        await db.SaveChangesAsync(ct);
+                        await db.SaveAsync(ct);
                     }
                     break;
 
@@ -828,24 +772,23 @@ public sealed partial class AgentTaskReplyService
                         $"Caller refined the running task: {trimmed}", now);
                     inputEvent.AgentSessionId = sessionId;
                     inputEvent.InputBody = DelegationReportFormatter.BuildRefinement(task, trimmed);
-                    db.AgentTaskEvents.Add(inputEvent);
-                    await db.SaveChangesAsync(ct);
+                    db.AddEvent(inputEvent);
+                    await db.SaveAsync(ct);
                     saved = true;
 
                     var queue = scope.ServiceProvider.GetRequiredService<SessionMessageQueueService>();
                     // Whose composer this is typed into decides whether it may be typed at all
                     // (CARD-0084 S1) — a Grok session joins every line, so its refinement spills.
-                    var boundSession = await db.AgentSessions.AsNoTracking()
-                        .SingleAsync(s => s.Id == sessionId, ct);
+                    var boundSession = await db.FindSessionUntrackedSingleAsync(sessionId, ct);
                     var reported = await RunnerBoundDelivery.ReportedBackendAsync(
                         scope.ServiceProvider.GetService<ISessionRunnerDirectory>(), boundSession.RunnerId, ct);
                     var body = FitRefinementForTyping(task, inputEvent, now, boundSession,
                         queue, out var refineApiOnly, reported);
                     if (refineApiOnly)
                     {
-                        db.AgentTaskEvents.Add(NewEvent(taskId, AgentTaskEventType.Warning,
+                        db.AddEvent(NewEvent(taskId, AgentTaskEventType.Warning,
                             $"task_input_file_unavailable: {AgentTaskInputService.Route(taskId, inputEvent.Id)}", now));
-                        await db.SaveChangesAsync(ct);
+                        await db.SaveAsync(ct);
                     }
                     var conversationKey = interruptRequestId is Guid keyedId
                         ? MidTurnInterruptPolicy.ConversationKey(taskId, keyedId)
@@ -859,7 +802,7 @@ public sealed partial class AgentTaskReplyService
                         (interruptWritten, refinementDelivered) = await EvaluateInterruptAsync(
                             scope.ServiceProvider, db, queue, taskId, sessionId, activeId, ct);
                         StampInterrupt(inputEvent, interruptWritten, refinementDelivered, activeId);
-                        await db.SaveChangesAsync(ct);
+                        await db.SaveAsync(ct);
                     }
                     break;
 
@@ -882,7 +825,7 @@ public sealed partial class AgentTaskReplyService
         }
 
         await PublishAsync(task, ct);
-        var family = await db.AgentTasks.AsNoTracking().Where(t => t.RootTaskId == task.RootTaskId).ToListAsync(ct);
+        var family = await db.ListFamilyUntrackedAsync(task.RootTaskId, ct);
         var summary = await scope.ServiceProvider.GetRequiredService<AgentTaskService>().GetSummaryAsync(task, family);
         if (!interruptCurrentTurn)
             return summary;
@@ -894,18 +837,14 @@ public sealed partial class AgentTaskReplyService
     }
 
     private async Task<AgentTaskSummaryDto?> TryReplayInterruptAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, Guid requestId, CancellationToken ct)
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, Guid requestId, CancellationToken ct)
     {
         var key = MidTurnInterruptPolicy.ConversationKey(task.Id, requestId);
-        var row = await db.SessionQueuedMessages.AsNoTracking()
-            .FirstOrDefaultAsync(m => m.ConversationKey == key, ct);
+        var row = await db.FindQueuedByConversationKeyAsync(key, ct);
         if (row is null)
             return null;
 
-        var details = await db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Refined)
-            .Select(e => e.Detail)
-            .ToListAsync(ct);
+        var details = await db.ListRefinedDetailsAsync(task.Id, ct);
         var interruptWritten = "not-confirmed:unknown";
         string? refinementDelivered = null;
         foreach (var detail in details)
@@ -919,7 +858,7 @@ public sealed partial class AgentTaskReplyService
             }
         }
 
-        var family = await db.AgentTasks.AsNoTracking().Where(t => t.RootTaskId == task.RootTaskId).ToListAsync(ct);
+        var family = await db.ListFamilyUntrackedAsync(task.RootTaskId, ct);
         var summary = await services.GetRequiredService<AgentTaskService>().GetSummaryAsync(task, family);
         return summary with
         {
@@ -929,7 +868,7 @@ public sealed partial class AgentTaskReplyService
     }
 
     private async Task<(string InterruptWritten, string? RefinementDelivered)> EvaluateInterruptAsync(
-        IServiceProvider services, AppDbContext db, SessionMessageQueueService queue,
+        IServiceProvider services, IAgentTaskReplyStore db, SessionMessageQueueService queue,
         Guid taskId, Guid sessionId, Guid requestId, CancellationToken ct)
     {
         var runtime = services.GetRequiredService<AgentSessionRuntime>();
@@ -942,7 +881,7 @@ public sealed partial class AgentTaskReplyService
             // and it can settle the task. Flush the pending row here when the new entries
             // show the turn has ended.
             var stored = await runtime.CatchUpTranscriptAsync(sessionId, ct);
-            var working = await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct);
+            var working = await db.IsWorkingAsync(sessionId, ct);
             if (stored && !working)
                 await queue.FlushPendingUnderHeldLockAsync(sessionId, ct);
 
@@ -958,10 +897,7 @@ public sealed partial class AgentTaskReplyService
             }
             else
             {
-                var startedAt = await db.AgentSessions.AsNoTracking()
-                    .Where(s => s.Id == sessionId)
-                    .Select(s => s.StartedAt)
-                    .SingleAsync(ct);
+                var startedAt = await db.ReadSessionStartedAtAsync(sessionId, ct);
                 try
                 {
                     var result = await runtime.SendConditionalInputAsync(
@@ -980,8 +916,7 @@ public sealed partial class AgentTaskReplyService
                 }
             }
 
-            var row = await db.SessionQueuedMessages.AsNoTracking()
-                .FirstOrDefaultAsync(m => m.ConversationKey == key, ct);
+            var row = await db.FindQueuedByConversationKeyAsync(key, ct);
             var delivered = MidTurnInterruptPolicy.ReadRefinementDelivered(row?.DeliveryVerdict);
             return (interruptWritten, delivered);
         }
@@ -992,13 +927,12 @@ public sealed partial class AgentTaskReplyService
     }
 
     private async Task<(MidTurnInterruptFacts Facts, long LastSequence)> ReadInterruptFactsAsync(
-        IServiceProvider services, AppDbContext db, SessionMessageQueueService queue,
+        IServiceProvider services, IAgentTaskReplyStore db, SessionMessageQueueService queue,
         Guid taskId, Guid sessionId, string conversationKey, bool working, CancellationToken ct)
     {
-        var fresh = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId, ct);
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
-        var row = await db.SessionQueuedMessages.AsNoTracking()
-            .FirstOrDefaultAsync(m => m.ConversationKey == conversationKey, ct);
+        var fresh = await db.FindTaskUntrackedSingleAsync(taskId, ct);
+        var session = await db.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct);
+        var row = await db.FindQueuedByConversationKeyAsync(conversationKey, ct);
         var client = services.GetRequiredService<ISessionRunnerClient>();
 
         var runnerFound = false;
@@ -1199,30 +1133,26 @@ public sealed partial class AgentTaskReplyService
     /// line. Task status is untouched — the task stays Working.
     /// </summary>
     private async Task RecordInterruptedTurnAsync(
-        AppDbContext db, AgentTask task, InterruptedFacts interrupted, CancellationToken ct)
+        IAgentTaskReplyStore db, AgentTask task, InterruptedFacts interrupted, CancellationToken ct)
     {
         var reason = interrupted.StopReason ?? "interrupted";
         var needle = $"at #{interrupted.Sequence}";
-        var already = await db.AgentTaskEvents.AnyAsync(
-            e => e.AgentTaskId == task.Id
-                && e.Type == AgentTaskEventType.Warning
-                && e.Detail.Contains(needle),
-            ct);
+        var already = await db.HasWarningContainingAsync(task.Id, needle, ct);
         if (already)
             return;
 
-        db.AgentTaskEvents.Add(NewEvent(
+        db.AddEvent(NewEvent(
             task.Id, AgentTaskEventType.Warning,
             $"Turn interrupted ({reason}) at #{interrupted.Sequence} — not a report; the task stays Working.",
             UtcNow()));
-        await db.SaveChangesAsync(ct);
+        await db.SaveAsync(ct);
         _logger.LogInformation(
             "Task {ShortId}: cancelled turn at #{Seq} is not a report; staying {Status}",
             DelegationReportFormatter.Short(task.Id), interrupted.Sequence, task.Status);
     }
 
     private async Task<bool> SettleAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, string report, TurnOutcome turn,
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, string report, TurnOutcome turn,
         CancellationToken ct)
     {
         using var observation = new RuntimePhase(_logger, _timeProvider, task.AgentSessionId ?? Guid.Empty,
@@ -1278,7 +1208,7 @@ public sealed partial class AgentTaskReplyService
             // task, and charging its tokens to the next one would double-count them against the
             // per-root ceiling.
             var spend = await DelegationUsageRollup.ForSessionAsync(
-                new TranscriptUsageReader(db), sessionId, task.AgentKind, task.DispatchedAt, now, ct);
+                db.Usage, sessionId, task.AgentKind, task.DispatchedAt, now, ct);
             task.TokensIn = spend.InputTokens;
             task.CacheReadTokens = spend.CacheReadTokens;
             task.CacheCreationTokens = spend.CacheCreationTokens;
@@ -1301,7 +1231,7 @@ public sealed partial class AgentTaskReplyService
             handoff = InterimVerificationPolicy.CapHandoff(task, handoff);
             task.NextStage = handoff.Kind;
             task.NextHandoff = handoff.Handoff;
-            await TaskSuccessorFence.ApplyAsync(db, task, now, ct);
+            await db.ApplySuccessorFenceAsync(task, now, ct);
             if (remoteBlock is not null)
             {
                 // Nobody dispatches Review against an unknown SHA.
@@ -1349,18 +1279,18 @@ public sealed partial class AgentTaskReplyService
         // CARD-0544 D-9: retain this exact event object; a later merge-back may append another
         // Completed event, and the completion obligation is keyed to this settlement's event only.
         var settlementEvent = NewEvent(task.Id, eventType, eventDetail, now);
-        db.AgentTaskEvents.Add(settlementEvent);
+        db.AddEvent(settlementEvent);
         // CARD-1503: the Block records the question; the record also says the retained report stands.
         // The caller note names the question and carries this settlement's own identity (review D-1/D-2).
         RetainedQuestionBlock? questionBlock = null;
         if (retainedQuestion)
         {
-            db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, reported, now));
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, reported, now));
             if (BlockedNote.RetainedQuestion(task, settlementEvent.Detail) is { } asked)
                 questionBlock = new RetainedQuestionBlock(settlementEvent.Id, asked);
         }
         if (task.Status == AgentTaskStatus.Failed)
-            await TaskSupervisionNoticeWriter.RecordFailureAsync(new TaskSupervisionNoticeWriterStore(db), task, settlementEvent, now, ct);
+            await TaskSupervisionNoticeWriter.RecordFailureAsync(db.SupervisionNotices, task, settlementEvent, now, ct);
         string? remoteBlockWarning = null;
         if (remoteBlock is not null)
         {
@@ -1380,7 +1310,7 @@ public sealed partial class AgentTaskReplyService
                               + "for a fresh completion report."
                             : "The report is retained and the desktop checkout was left as found; repair it, then reply "
                               + "to this task for a fresh completion report.");
-            db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, remoteBlockWarning, now));
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, remoteBlockWarning, now));
         }
 
         // A settlement that could not get the final message is LOUD (CARD-0046 slice 3). Succeeded
@@ -1398,7 +1328,7 @@ public sealed partial class AgentTaskReplyService
         {
             var pendingWarning = SettlementSyncDebtPolicy.PendingWarning(task, pendingSync);
             callerWarning = pendingWarning;
-            db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, pendingWarning, now));
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, pendingWarning, now));
         }
 
         if (task.CompletionProgressEvidenceJson is not null
@@ -1411,13 +1341,13 @@ public sealed partial class AgentTaskReplyService
                     : null)) is { } progressWarning)
         {
             callerWarning = callerWarning is null ? progressWarning : $"{callerWarning}\n\n{progressWarning}";
-            db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, progressWarning, now));
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, progressWarning, now));
         }
 
         if (turn.FinalMessageMissing)
         {
             callerWarning = FinalMessageMissingWarning(settledBody.Length, _settings.FinalMessageGraceSeconds);
-            db.AgentTaskEvents.Add(NewEvent(
+            db.AddEvent(NewEvent(
                 task.Id, AgentTaskEventType.Warning,
                 FinalMessageMissingDetail(settledBody.Length, _settings.FinalMessageGraceSeconds), now));
         }
@@ -1430,7 +1360,7 @@ public sealed partial class AgentTaskReplyService
         {
             var detail = SubagentsNeverReportedDetail(turn.AbandonedSubagents, _settings.SubagentGraceMinutes);
             callerWarning = callerWarning is null ? detail : $"{callerWarning}\n\n{detail}";
-            db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, detail, now));
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, detail, now));
         }
 
         // The work landed; now the BRANCH has to. Only a genuinely finished Worktree task merges —
@@ -1447,7 +1377,7 @@ public sealed partial class AgentTaskReplyService
                 && !cleanupOnly)
             {
                 workspaceNote = $"branch {task.WorktreeBranch} left for review";
-                db.AgentTaskEvents.Add(NewEvent(
+                db.AddEvent(NewEvent(
                     task.Id, AgentTaskEventType.Completed,
                     $"Alternate or unavailable progress does not authorize merge-back; {workspaceNote}.", now));
             }
@@ -1459,7 +1389,7 @@ public sealed partial class AgentTaskReplyService
         if (task.Status == AgentTaskStatus.Succeeded
             && remote.Result is { State: RemoteSettlementSyncState.Synchronized, DesktopAfterSha: { } syncedSha })
         {
-            db.AgentTaskEvents.Add(NewEvent(
+            db.AddEvent(NewEvent(
                 task.Id, AgentTaskEventType.Merged,
                 $"Desktop worktree confirmed at the runner's pushed commit {syncedSha}.", now));
             workspaceNote = workspaceNote is null ? $"source {syncedSha}" : $"{workspaceNote}; source {syncedSha}";
@@ -1517,7 +1447,7 @@ public sealed partial class AgentTaskReplyService
         if (task.Status == AgentTaskStatus.Succeeded && task.Role == AgentTaskRole.Merge)
             await ResolveConflictedParentAsync(services, db, task, now, ct);
         else if (task.Role == AgentTaskRole.Merge)
-            await MergeHelperOutcome.RecordUnresolvedAsync(new MergeHelperOutcomeStore(db), task, now, ct);
+            await MergeHelperOutcome.RecordUnresolvedAsync(db.MergeHelpers, task, now, ct);
 
         // What the delegate ACTUALLY touched, against what it said it would (CARD-0063 S4).
         // Before ReleaseDelegateAsync, which retires the ephemeral agent whose working directory
@@ -1555,7 +1485,7 @@ public sealed partial class AgentTaskReplyService
                 : TaskCompletionNotification.Applies(task);
         // Snapshot the final successor observation before composing the caller's header.
         // Child reservation rechecks under the existing card/handoff admission locks.
-        await TaskSuccessorFence.ApplyAsync(db, task, now, ct);
+        await db.ApplySuccessorFenceAsync(task, now, ct);
         if ((!retainedTokenOnly && !retainedUnmarked)
             || TaskProgressJson.TryReadReportSettlement(previousCompletionEvidence)?.Attempt == task.Attempt)
         {
@@ -1594,9 +1524,9 @@ public sealed partial class AgentTaskReplyService
         if (remoteBlock is null
             && remote.Result is { State: RemoteSettlementSyncState.Pending } owed
             && task.Status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed
-            && !db.AgentTaskSyncDebts.Local.Any(d => d.TaskId == task.Id && d.Attempt == task.Attempt))
+            && !db.HasLocalSyncDebt(task.Id, task.Attempt))
         {
-            db.AgentTaskSyncDebts.Add(new AgentTaskSyncDebt
+            db.AddSyncDebt(new AgentTaskSyncDebt
             {
                 Id = Guid.NewGuid(),
                 TaskId = task.Id,
@@ -1611,7 +1541,7 @@ public sealed partial class AgentTaskReplyService
                 SourceSha = owed.RemoteSha,
                 DesktopBeforeSha = owed.DesktopBeforeSha,
                 EndpointFingerprint = owed.EndpointFingerprint,
-                WorkspaceSnapshotJson = await SettlementSyncWorkspaceSnapshot.CaptureAsync(new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)), task, ct),
+                WorkspaceSnapshotJson = await SettlementSyncWorkspaceSnapshot.CaptureAsync(new TaskWorkspaceContextResolver(db.WorkspaceContexts, db.UnitOfWork, db.RowLocks), task, ct),
                 State = AgentTaskSyncDebtState.Pending,
                 ReasonCode = RemoteSettlementSyncReasons.LeaseBusy,
                 Attempts = 0,
@@ -1684,7 +1614,7 @@ public sealed partial class AgentTaskReplyService
     /// must not be able to break settlement.</para>
     /// </summary>
     private async Task<string?> RecordScopeDriftAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, DateTime now, CancellationToken ct)
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, DateTime now, CancellationToken ct)
     {
         if (task.AgentId is not Guid agentId)
             return null;
@@ -1705,7 +1635,7 @@ public sealed partial class AgentTaskReplyService
             if (ScopeDriftPolicy.DescribeDrift(task.Scope, result.Drifted) is not { } detail)
                 return null;
 
-            db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.ScopeDrift, detail, now));
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.ScopeDrift, detail, now));
             _logger.LogInformation(
                 "Task {ShortId} drifted: {Detail}", DelegationReportFormatter.Short(task.Id), detail);
             return ScopeDriftPolicy.DescribeHeader(result.Drifted);
@@ -1733,18 +1663,15 @@ public sealed partial class AgentTaskReplyService
         Guid taskId, DelegateBindRefusalEvidence evidence, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var task = await db.AgentTasks.FirstOrDefaultAsync(
-            t => t.Id == taskId
-                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working),
-            ct);
+        var db = scope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
+        var task = await db.FindOpenTaskTrackedAsync(taskId, ct);
         if (task is null)
             return;
 
         var now = UtcNow();
         var where = evidence.Describe();
         var ingested = task.AgentSessionId is Guid sid
-            ? await db.TranscriptEntries.CountAsync(t => t.AgentSessionId == sid, ct)
+            ? await db.CountTranscriptEntriesAsync(sid, ct)
             : 0;
         var (note, warning, incidentSummary, incidentDetail) = BindRefusalRecoveryText(
             DelegationReportFormatter.Short(task.Id), where, ingested);
@@ -1811,8 +1738,8 @@ public sealed partial class AgentTaskReplyService
         // CARD-0544 D-9: retain this exact event; the completion obligation is keyed to it.
         var settlementEvent = NewEvent(
             task.Id, runnerUnconfirmed ? AgentTaskEventType.Blocked : AgentTaskEventType.Completed, note, now);
-        db.AgentTaskEvents.Add(settlementEvent);
-        db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
+        db.AddEvent(settlementEvent);
+        db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
 
         string? workspaceNote = null;
         if (runnerUnconfirmed)
@@ -1824,7 +1751,7 @@ public sealed partial class AgentTaskReplyService
                 && !TaskCompletionProgressService.AllowsAutomaticWorkspaceMutation(progressEvidence))
             {
                 workspaceNote = $"branch {task.WorktreeBranch} left for review";
-                db.AgentTaskEvents.Add(NewEvent(
+                db.AddEvent(NewEvent(
                     task.Id, AgentTaskEventType.Completed,
                     $"Alternate or unavailable progress does not authorize merge-back; {workspaceNote}.", now));
             }
@@ -1835,7 +1762,7 @@ public sealed partial class AgentTaskReplyService
         // CARD-0657 D-6/D-7: the caller reads the full source SHA it reviews and lands against.
         if (confirmedSha is not null && prepared!.State == RemoteSettlementSyncState.Synchronized)
         {
-            db.AgentTaskEvents.Add(NewEvent(
+            db.AddEvent(NewEvent(
                 task.Id, AgentTaskEventType.Merged,
                 $"Desktop worktree confirmed at the runner's pushed commit {confirmedSha}.", now));
             workspaceNote = workspaceNote is null ? $"source {confirmedSha}" : $"{workspaceNote}; source {confirmedSha}";
@@ -1926,7 +1853,7 @@ public sealed partial class AgentTaskReplyService
     /// Skipping the release would leak the agent Busy forever, since only settlement frees it.</para>
     /// </summary>
     private async Task FailUnreportedTurnAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, Guid sessionId, CancellationToken ct)
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, Guid sessionId, CancellationToken ct)
     {
         var now = UtcNow();
         var reason =
@@ -1940,8 +1867,8 @@ public sealed partial class AgentTaskReplyService
         task.CompletedAt = now;
         task.ConcurrencyToken = Guid.NewGuid();
         var failed = NewEvent(task.Id, AgentTaskEventType.Failed, reason, now);
-        db.AgentTaskEvents.Add(failed);
-        await TaskSupervisionNoticeWriter.RecordFailureAsync(new TaskSupervisionNoticeWriterStore(db), task, failed, now, ct);
+        db.AddEvent(failed);
+        await TaskSupervisionNoticeWriter.RecordFailureAsync(db.SupervisionNotices, task, failed, now, ct);
 
         await PersistDeliverThenReleaseAsync(
             services, db, task, now, reason, ct,
@@ -1975,7 +1902,7 @@ public sealed partial class AgentTaskReplyService
     /// would write an event and re-enter forever. The event is written exactly once per stub.</para>
     /// </summary>
     private async Task HandleApiErrorTurnAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, Guid sessionId,
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, Guid sessionId,
         ApiErrorStubFacts stub, CancellationToken ct)
     {
         var now = UtcNow();
@@ -2013,16 +1940,16 @@ public sealed partial class AgentTaskReplyService
 
         // The newest TurnEnd can still be the dead turn while its successor is working.
         // Adoption comes first; every classification then follows the transcript's verdict.
-        if (await TranscriptPromptSpan.HasTurnPromptAfterAsync(new TranscriptPromptSpanStore(db), new EfUnitOfWork(db), sessionId, stub.Sequence, ct))
+        if (await TranscriptPromptSpan.HasTurnPromptAfterAsync(db.PromptSpans, db.UnitOfWork, sessionId, stub.Sequence, ct))
         {
             var promoted = task.Status == AgentTaskStatus.Dispatched;
             if (promoted)
                 task.Status = AgentTaskStatus.Working;
-            var prompts = await TranscriptPromptSpan.LoadAsync(new TranscriptPromptSpanStore(db), new EfUnitOfWork(db), sessionId, dispatchedAt: null, ct);
+            var prompts = await TranscriptPromptSpan.LoadAsync(db.PromptSpans, db.UnitOfWork, sessionId, dispatchedAt: null, ct);
             var resumed = prompts.TurnPrompts.First(p => p.Sequence > stub.Sequence);
             var recorded = await RecordApiErrorDeferredAsync(
                 db, task, stub, classification, $"session resumed at seq {resumed.Sequence}", now, ct);
-            await db.SaveChangesAsync(ct);
+            await db.SaveAsync(ct);
             if (recorded || promoted)
                 await PublishAsync(task, ct);
             _logger.LogDebug("Task {ShortId}: ignoring stale API-error seq {Sequence}; session resumed at seq {Resumed}",
@@ -2035,13 +1962,11 @@ public sealed partial class AgentTaskReplyService
                 || UsageLimitWallParser.IsQuotaRefusal(stub.ErrorText)))
         {
             var hold = recovery?.AppliedHoldId is Guid holdId
-                ? await db.ModelAvailabilityHolds.AsNoTracking()
-                    .FirstOrDefaultAsync(h => h.Id == holdId, ct)
+                ? await db.FindHoldUntrackedAsync(holdId, ct)
                 : null;
             var reset = recovery?.ResetAtUtc;
             var until = hold?.DisabledUntil;
-            var session = await db.AgentSessions.AsNoTracking()
-                .FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+            var session = await db.FindSessionUntrackedFirstAsync(sessionId, ct);
             var alias = hold?.ModelAlias ?? "model alias unresolved; hold not written";
             var resetText = reset is { } resetAt
                 ? $"reset {resetAt:yyyy-MM-ddTHH:mm:ss}Z"
@@ -2064,7 +1989,7 @@ public sealed partial class AgentTaskReplyService
             task.ConcurrencyToken = Guid.NewGuid();
             if (recovery is not null)
             {
-                var tracked = await db.ApiErrorRecoveries.FirstOrDefaultAsync(r => r.Id == recovery.Id, ct);
+                var tracked = await db.FindRecoveryTrackedAsync(recovery.Id, ct);
                 if (tracked is not null)
                 {
                     tracked.ResolvedAt = now;
@@ -2073,9 +1998,9 @@ public sealed partial class AgentTaskReplyService
                 }
             }
             if (services.GetService<CapacityRecoveryService>() is { } capacity)
-                await capacity.SupersedeTaskWaitsOnAsync(new CapacityRecoveryStore(db), task.Id, "subscription-quota-blocked", ct);
-            db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Blocked, quotaReason, now));
-            await db.SaveChangesAsync(ct);
+                await capacity.SupersedeTaskWaitsOnAsync(db.CapacityRecovery, task.Id, "subscription-quota-blocked", ct);
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Blocked, quotaReason, now));
+            await db.SaveAsync(ct);
             await DeliverToParentAsync(task, quotaReason, ct);
             await PublishAsync(task, ct);
             return;
@@ -2114,20 +2039,19 @@ public sealed partial class AgentTaskReplyService
                 or ApiErrorRecoveryReasons.WallParked
             && recovery.CapacityWaitId is { } waitId)
         {
-            var wait = await db.CapacityRecoveryWaits.AsNoTracking()
-                .FirstOrDefaultAsync(w => w.Id == waitId, ct);
+            var wait = await db.FindCapacityWaitUntrackedAsync(waitId, ct);
             if (wait is not { State: CapacityRecoveryWaitState.Exhausted })
             {
                 task.Status = AgentTaskStatus.Working;
                 task.CapacityWaitId = waitId;
                 task.CapacityWaitRetained = true;
                 task.CapacityWaitReason = recovery.ResolvedReason;
-                db.AgentTaskEvents.Add(NewEvent(
+                db.AddEvent(NewEvent(
                     task.Id,
                     AgentTaskEventType.CapacityRecovery,
                     $"Waiting for capacity ({recovery.ResolvedReason}); next due {wait?.DueAt:u}.",
                     now));
-                await db.SaveChangesAsync(ct);
+                await db.SaveAsync(ct);
                 return;
             }
         }
@@ -2148,23 +2072,17 @@ public sealed partial class AgentTaskReplyService
     /// survive resumes and are never reset by an intermediate turn.
     /// </summary>
     private static Task<int> CountPriorCyberPolicyKillsAsync(
-        AppDbContext db, Guid taskId, long stubSequence, CancellationToken ct)
-    {
-        var seqNeedle = $"(seq {stubSequence})";
-        return db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == taskId
-            && e.Type == AgentTaskEventType.ApiErrorDeferred
-            && e.Detail.Contains(CyberPolicyEventTag)
-            && !e.Detail.Contains(seqNeedle), ct);
-    }
+        IAgentTaskReplyStore db, Guid taskId, long stubSequence, CancellationToken ct) =>
+        db.CountPriorCyberPolicyKillsAsync(taskId, stubSequence, CyberPolicyEventTag, ct);
 
     private const string CyberPolicyEventTag = "[cyber_policy]";
 
     private async Task ResolveRecoveryAsync(
-        AppDbContext db, ApiErrorRecovery? recovery, string reason, CancellationToken ct)
+        IAgentTaskReplyStore db, ApiErrorRecovery? recovery, string reason, CancellationToken ct)
     {
         if (recovery is null)
             return;
-        var live = await db.ApiErrorRecoveries.FirstOrDefaultAsync(r => r.Id == recovery.Id, ct);
+        var live = await db.FindRecoveryTrackedAsync(recovery.Id, ct);
         if (live is not { ResolvedAt: null })
             return;
         live.ResolvedAt = UtcNow();
@@ -2176,7 +2094,7 @@ public sealed partial class AgentTaskReplyService
     }
 
     private async Task FailApiErrorTurnAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, Guid sessionId,
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, Guid sessionId,
         ApiErrorStubFacts stub, ApiErrorClassification classification, ApiErrorRecovery? recovery,
         string errorText, DateTime now, CancellationToken ct, string? loop = null)
     {
@@ -2211,8 +2129,8 @@ public sealed partial class AgentTaskReplyService
         task.CompletedAt = now;
         task.ConcurrencyToken = Guid.NewGuid();
         var failed = NewEvent(task.Id, AgentTaskEventType.Failed, reason, now);
-        db.AgentTaskEvents.Add(failed);
-        await TaskSupervisionNoticeWriter.RecordFailureAsync(new TaskSupervisionNoticeWriterStore(db), task, failed, now, ct);
+        db.AddEvent(failed);
+        await TaskSupervisionNoticeWriter.RecordFailureAsync(db.SupervisionNotices, task, failed, now, ct);
 
         await PersistDeliverThenReleaseAsync(
             services, db, task, now, reason, ct,
@@ -2222,7 +2140,7 @@ public sealed partial class AgentTaskReplyService
                 // waiting on a line this death just went silent on) — and for NeedsHuman, where no retry
                 // will ever exist and a human is the ONLY recovery.
                 var channelBound = task.AgentId is Guid boundAgentId
-                    && await db.ChatChannels.AsNoTracking().AnyAsync(c => c.AgentId == boundAgentId, token);
+                    && await db.AgentHasChannelAsync(boundAgentId, token);
                 var severity = channelBound || classification == ApiErrorClassification.NeedsHuman
                     ? AlertSeverity.Critical
                     : AlertSeverity.Warning;
@@ -2260,19 +2178,19 @@ public sealed partial class AgentTaskReplyService
     /// resume so CARD-0022 does not type into a corpse.
     /// </summary>
     private async Task ResolveRecoveryAfterChainRerouteAsync(
-        AppDbContext db, ApiErrorRecovery? recovery, CancellationToken ct)
+        IAgentTaskReplyStore db, ApiErrorRecovery? recovery, CancellationToken ct)
     {
         if (recovery is not { ResolvedAt: null })
             return;
 
-        var live = await db.ApiErrorRecoveries.FirstOrDefaultAsync(r => r.Id == recovery.Id, ct);
+        var live = await db.FindRecoveryTrackedAsync(recovery.Id, ct);
         if (live is not { ResolvedAt: null })
             return;
 
         live.ResolvedAt = UtcNow();
         live.ResolvedReason = ApiErrorRecoveryReasons.Rerouted;
         live.NextAttemptAt = null;
-        await db.SaveChangesAsync(ct);
+        await db.SaveAsync(ct);
     }
 
     /// <summary>
@@ -2281,7 +2199,7 @@ public sealed partial class AgentTaskReplyService
     /// parent. A second pass on the same stub is a no-op besides the already-recorded incident.
     /// </summary>
     private async Task DeferApiErrorTurnAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, Guid sessionId,
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, Guid sessionId,
         ApiErrorStubFacts stub, ApiErrorClassification classification, ApiErrorRecovery recovery,
         string errorText, DateTime now, CancellationToken ct)
     {
@@ -2294,12 +2212,12 @@ public sealed partial class AgentTaskReplyService
         var alreadyDeferred = !await RecordApiErrorDeferredAsync(
             db, task, stub, classification, when, now, ct);
 
-        await db.SaveChangesAsync(ct);
+        await db.SaveAsync(ct);
         if (!alreadyDeferred)
             await PublishAsync(task, ct);
 
         var channelBound = task.AgentId is Guid boundAgentId
-            && await db.ChatChannels.AsNoTracking().AnyAsync(c => c.AgentId == boundAgentId, ct);
+            && await db.AgentHasChannelAsync(boundAgentId, ct);
         var severity = channelBound || classification == ApiErrorClassification.NeedsHuman
             ? AlertSeverity.Critical
             : AlertSeverity.Warning;
@@ -2334,15 +2252,14 @@ public sealed partial class AgentTaskReplyService
     }
 
     private static async Task<bool> RecordApiErrorDeferredAsync(
-        AppDbContext db, AgentTask task, ApiErrorStubFacts stub, ApiErrorClassification classification,
+        IAgentTaskReplyStore db, AgentTask task, ApiErrorStubFacts stub, ApiErrorClassification classification,
         string detail, DateTime now, CancellationToken ct)
     {
         // Include the parentheses: seq 3 must not match seq 30 or the resumed prompt's seq.
         var seqNeedle = $"(seq {stub.Sequence})";
-        if (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == task.Id
-                && e.Type == AgentTaskEventType.ApiErrorDeferred && e.Detail.Contains(seqNeedle), ct))
+        if (await db.HasApiErrorDeferredSequenceAsync(task.Id, seqNeedle, ct))
             return false;
-        db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.ApiErrorDeferred,
+        db.AddEvent(NewEvent(task.Id, AgentTaskEventType.ApiErrorDeferred,
             $"turn killed by {classification}"
             + (IsCyberPolicyKill(stub.ErrorClass) ? $" {CyberPolicyEventTag}" : string.Empty)
             + $" — {detail} {seqNeedle}", now));
@@ -2422,7 +2339,7 @@ public sealed partial class AgentTaskReplyService
     /// and the same finding on every one of them buries the first.
     /// </summary>
     private Task RecordFinalMessageMissingAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, Guid sessionId, string message,
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, Guid sessionId, string message,
         CancellationToken ct) =>
         RecordIncidentOnceAsync(
             services, db, task, sessionId, AgentIncidentKind.DelegateFinalMessageMissing,
@@ -2436,7 +2353,7 @@ public sealed partial class AgentTaskReplyService
     /// what keeps a delegate that keeps ending turns from burying its own first finding.
     /// </summary>
     private async Task RecordIncidentOnceAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, Guid sessionId,
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, Guid sessionId,
         AgentIncidentKind kind, string title, string message, CancellationToken ct,
         AlertSeverity severity = AlertSeverity.Warning)
     {
@@ -2445,12 +2362,11 @@ public sealed partial class AgentTaskReplyService
 
         try
         {
-            var already = await db.AgentIncidents.AnyAsync(
-                i => i.SessionId == sessionId && i.Kind == kind, ct);
+            var already = await db.IncidentKindExistsAsync(sessionId, kind, ct);
             if (already)
                 return;
 
-            db.AgentIncidents.Add(new AgentIncident
+            db.AddIncident(new AgentIncident
             {
                 Id = Guid.NewGuid(),
                 AgentId = agentId,
@@ -2460,7 +2376,7 @@ public sealed partial class AgentTaskReplyService
                 Message = message,
                 CreatedAt = UtcNow(),
             });
-            await db.SaveChangesAsync(ct);
+            await db.SaveAsync(ct);
 
             if (services.GetService<IAlertService>() is { } alerts)
             {
@@ -2611,7 +2527,7 @@ public sealed partial class AgentTaskReplyService
     /// resolution. Returns the one-phrase outcome for the completion note's header.
     /// </summary>
     private async Task<string?> MergeBackAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, DateTime now, CancellationToken ct,
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, DateTime now, CancellationToken ct,
         RemoteSettlementSyncResult? prepared = null, bool cleanupOnly = false)
     {
         if (task.Role == AgentTaskRole.Mutation || task.SourceLandingOperationId is not null)
@@ -2640,20 +2556,20 @@ public sealed partial class AgentTaskReplyService
         switch (outcome.Result)
         {
             case DelegationWorktreeService.MergeResult.Merged:
-                db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Merged, $"Merged: {outcome.Detail}", now));
+                db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Merged, $"Merged: {outcome.Detail}", now));
                 return $"merged → {task.MergeTargetRef}";
 
             case DelegationWorktreeService.MergeResult.NothingToMerge:
-                db.AgentTaskEvents.Add(NewEvent(
+                db.AddEvent(NewEvent(
                     task.Id, AgentTaskEventType.Merged, outcome.Detail ?? "No changes beyond the target; cleanup state unknown.", now));
                 return "no changes";
 
             case DelegationWorktreeService.MergeResult.LeftForHuman:
-                db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Completed, outcome.Detail!, now));
+                db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Completed, outcome.Detail!, now));
                 return $"branch {task.WorktreeBranch} left for review";
 
             case DelegationWorktreeService.MergeResult.AlreadyCleanedUp:
-                db.AgentTaskEvents.Add(NewEvent(
+                db.AddEvent(NewEvent(
                     task.Id, AgentTaskEventType.Merged,
                     outcome.Detail ?? "worktree already cleaned up by the task", now));
                 return "worktree already cleaned up by the task";
@@ -2666,7 +2582,7 @@ public sealed partial class AgentTaskReplyService
                     $"Rebase onto {task.MergeTargetRef} conflicted in {outcome.ConflictFiles.Count} file(s).";
                 // CARD-1706: the CARD-1637 D-1 summary, not every name; the Merge task's goal keeps the full list.
                 var conflictSummary = AgentTaskLandingProtocol.ConflictFileSummary(outcome.ConflictFiles);
-                db.AgentTaskEvents.Add(NewEvent(
+                db.AddEvent(NewEvent(
                     task.Id, AgentTaskEventType.Conflicted, $"Conflicts: {conflictSummary}", now));
 
                 var merge = await services.GetRequiredService<AgentTaskService>()
@@ -2676,7 +2592,7 @@ public sealed partial class AgentTaskReplyService
                     : $"merge conflict → task {DelegationReportFormatter.Short(merge.Id)} is resolving it";
 
             default:
-                db.AgentTaskEvents.Add(NewEvent(
+                db.AddEvent(NewEvent(
                     task.Id, AgentTaskEventType.Failed, $"Merge-back failed: {outcome.Detail}", now));
                 return $"NOT merged ({outcome.Detail}) — branch {task.WorktreeBranch} kept";
         }
@@ -2688,23 +2604,19 @@ public sealed partial class AgentTaskReplyService
     /// dangle forever on a conflict that no longer exists.
     /// </summary>
     private async Task ResolveConflictedParentAsync(
-        IServiceProvider services, AppDbContext db, AgentTask merge, DateTime now, CancellationToken ct)
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask merge, DateTime now, CancellationToken ct)
     {
         if (merge.ParentTaskId is not Guid parentId)
             return;
 
-        var conflicted = await db.AgentTasks.FirstOrDefaultAsync(
-            t => t.Id == parentId
-                && t.Status == AgentTaskStatus.Blocked
-                && t.Workspace == WorkspaceMode.Worktree, ct);
+        var conflicted = await db.FindBlockedWorktreeTaskTrackedAsync(parentId, ct);
         if (conflicted is null)
             return;
 
         // A merge helper cannot turn an explicitly reviewed recovery into an ordinary
         // Succeeded landing. Its reviewed source and approval must be requested again.
         if (conflicted.CurrentLandRequestId is Guid currentId
-            && await db.AgentTaskLandRequests.AnyAsync(r => r.Id == currentId
-                && r.RecoveryMode != LandRecoveryMode.None, ct))
+            && await db.LandRequestRecoversAsync(currentId, ct))
             return;
 
         conflicted.Status = AgentTaskStatus.Succeeded;
@@ -2718,7 +2630,7 @@ public sealed partial class AgentTaskReplyService
             $"Conflict resolved by merge task {DelegationReportFormatter.Short(merge.Id)}.", now);
         if (conflicted.CurrentLandRequestId is Guid requestId)
         {
-            var request = await db.AgentTaskLandRequests.SingleOrDefaultAsync(r => r.Id == requestId, ct);
+            var request = await db.FindLandRequestTrackedAsync(requestId, ct);
             if (request is { IsPending: true, State: LandRequestState.NeedsResolution })
             {
                 request.State = LandRequestState.Superseded;
@@ -2729,8 +2641,8 @@ public sealed partial class AgentTaskReplyService
                 mergedEvent.IsLandTerminal = true;
             }
         }
-        db.AgentTaskEvents.Add(mergedEvent);
-        await StageOutcomeService.AttachMergeResolutionAsync(new StageOutcomeStore(db), merge, ct);
+        db.AddEvent(mergedEvent);
+        await StageOutcomeService.AttachMergeResolutionAsync(db.StageOutcomes, merge, ct);
         await ReleaseDelegateAsync(services, db, conflicted, now, ct);
         await PublishAsync(conflicted, ct);
     }
@@ -2743,7 +2655,7 @@ public sealed partial class AgentTaskReplyService
     /// </summary>
     private async Task PersistDeliverThenReleaseAsync(
         IServiceProvider services,
-        AppDbContext db,
+        IAgentTaskReplyStore db,
         AgentTask task,
         DateTime now,
         string report,
@@ -2779,12 +2691,9 @@ public sealed partial class AgentTaskReplyService
         {
             var note = await BuildParentNoteAsync(task, report, ct, workspaceNote, warning, drift, git,
                 questionBlock: questionBlock);
-            var source = db.ChangeTracker.Entries<AgentTaskEvent>()
-                .Where(e => e.State == EntityState.Added && e.Entity.AgentTaskId == task.Id)
-                .Select(e => e.Entity)
-                .First(e => e.Type is AgentTaskEventType.Completed or AgentTaskEventType.Failed or AgentTaskEventType.Blocked);
+            var source = db.AddedTerminalEvent(task.Id);
             completionNotificationId = Guid.NewGuid();
-            db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification
+            db.AddNotification(new AgentTaskLandNotification
             {
                 Id = completionNotificationId.Value, TaskId = task.Id, SourceEventId = source.Id,
                 Kind = LandNotificationKind.TaskCompletion, ReplyTo = task.ReplyTo,
@@ -2793,16 +2702,17 @@ public sealed partial class AgentTaskReplyService
                 State = LandNotificationState.Queued,
             });
         }
-        try
+        Exception? conflict = null;
+        using (var observation = new RuntimePhase(_logger, _timeProvider, task.AgentSessionId ?? Guid.Empty,
+            "settlement.save", task.Id))
         {
-            using var observation = new RuntimePhase(_logger, _timeProvider, task.AgentSessionId ?? Guid.Empty,
-                "settlement.save", task.Id);
             var boundary = services.GetService<LandDeliveryBoundary>();
             if (task.Role == AgentTaskRole.Review)
             {
                 // Keep the Review verdict, evidence and completion obligation in one transaction.
                 // The second boundary observes saved but still uncommitted rows on this connection.
-                await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                // A concurrency conflict leaves the transaction uncommitted so dispose rolls it back.
+                await using var transaction = await db.BeginAsync(ct);
                 if (reviewRepair is not null && !await ReviewRepairStillCurrentAsync(db, task.Id, reviewRepair, ct))
                 {
                     // Another settlement/override owns the current history. Do not flush this
@@ -2812,25 +2722,29 @@ public sealed partial class AgentTaskReplyService
                 }
                 if (boundary is not null)
                     await boundary.ReachedAsync("settlement-before-save", task.Id, task.Id, ct);
-                await db.SaveChangesAsync(ct);
-                if (boundary is not null)
-                    await boundary.ReachedAsync("settlement-before-commit", task.Id, task.Id, ct);
-                await transaction.CommitAsync(ct);
+                conflict = await db.SaveCatchingConcurrencyAsync(ct);
+                if (conflict is null)
+                {
+                    if (boundary is not null)
+                        await boundary.ReachedAsync("settlement-before-commit", task.Id, task.Id, ct);
+                    await transaction.CommitAsync(ct);
+                }
             }
             else
             {
                 if (boundary is not null)
                     await boundary.ReachedAsync("settlement-before-save", task.Id, task.Id, ct);
-                await db.SaveChangesAsync(ct);
+                conflict = await db.SaveCatchingConcurrencyAsync(ct);
             }
-            observation.Completed();
+            if (conflict is null)
+                observation.Completed();
         }
-        catch (DbUpdateConcurrencyException ex)
+        if (conflict is not null)
         {
             if (!await TaskAlreadyPersistedAsync(task, ct, completion))
-                throw;
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(conflict).Throw();
             _logger.LogWarning(
-                ex,
+                conflict,
                 "Settlement of task {ShortId} raced on a later row; the task is already {Status} (CARD-0319)",
                 DelegationReportFormatter.Short(task.Id), task.Status);
         }
@@ -2855,15 +2769,9 @@ public sealed partial class AgentTaskReplyService
             else if (durableCompletion)
             {
                 await using var deliveryScope = _scopeFactory.CreateAsyncScope();
-                var store = deliveryScope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var notificationId = await store.AgentTaskLandNotifications.AsNoTracking()
-                    .Where(n => n.TaskId == task.Id && n.Kind == LandNotificationKind.TaskCompletion
-                        && n.ContentDigest == DelegationNoteDigest.Compute(report))
-                    // A reopened task can report identical text. Prefer this transaction's
-                    // exact obligation; after a concurrency loss use the newest persisted one.
-                    .OrderByDescending(n => n.Id == completionNotificationId)
-                    .ThenByDescending(n => n.CreatedAt)
-                    .Select(n => n.Id).FirstAsync(ct);
+                var store = deliveryScope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
+                var notificationId = await store.LatestCompletionNotificationIdAsync(
+                    task.Id, DelegationNoteDigest.Compute(report), completionNotificationId, ct);
                 await deliveryScope.ServiceProvider.GetRequiredService<AgentTaskLandNotificationService>()
                     .ReconcileAsync(notificationId, ct);
             }
@@ -2882,7 +2790,7 @@ public sealed partial class AgentTaskReplyService
         try
         {
             await ReleaseDelegateAsync(services, db, task, now, ct, killSession);
-            await db.SaveChangesAsync(ct);
+            await db.SaveAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -2904,19 +2812,15 @@ public sealed partial class AgentTaskReplyService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var store = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var stored = await store.AgentTasks.AsNoTracking()
-                .Where(t => t.Id == task.Id)
-                .Select(t => new { t.Status, t.CompletedAt, t.Attempt, t.AgentSessionId })
-                .FirstOrDefaultAsync(ct);
+            var store = scope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
+            var stored = await store.ReadPersistedTaskAsync(task.Id, ct);
             if (stored is null || stored.Status != task.Status || stored.CompletedAt is null
                 || stored.Attempt != task.Attempt || stored.AgentSessionId != task.AgentSessionId)
                 return false;
             // CARD-0544 D-9: status alone is not this settlement. Continue delivery only when the
             // exact committed settlement event owns the exact committed obligation.
-            return completion is null || await store.AgentTaskLandNotifications.AsNoTracking().AnyAsync(
-                n => n.Id == completion.Id && n.SourceEventId == completion.SourceEventId
-                    && n.Kind == LandNotificationKind.TaskCompletion, ct);
+            return completion is null || await store.CompletionNotificationExistsAsync(
+                completion.Id, completion.SourceEventId, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -2952,7 +2856,7 @@ public sealed partial class AgentTaskReplyService
     /// terminal writer that never calls it.</para>
     /// </summary>
     private async Task ReleaseDelegateAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, DateTime now, CancellationToken ct,
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, DateTime now, CancellationToken ct,
         bool killSession = true)
     {
         if (task.Status == AgentTaskStatus.Blocked)
@@ -2965,14 +2869,12 @@ public sealed partial class AgentTaskReplyService
         if (task.AgentId is not Guid agentId)
             return;
 
-        var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        var agent = await db.FindAgentTrackedAsync(agentId, ct);
         if (agent is null || !PoolDelegateRelease.CanRelease(agent))
             return;
 
         var sessionAlive = task.AgentSessionId is Guid sid
-            && await db.AgentSessions.AsNoTracking().AnyAsync(
-                s => s.Id == sid
-                    && (s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running), ct);
+            && await db.SessionIsStartingOrRunningAsync(sid, ct);
 
         if (task.SourceLandingOperationId is not null && !killSession)
         {
@@ -2990,7 +2892,7 @@ public sealed partial class AgentTaskReplyService
         if (_settings.PoolEnabled && task.SourceLandingOperationId is null && task.Workspace == WorkspaceMode.Shared
             && sessionAlive && PoolDelegateRelease.MayWarmPool(task.RequestedModelAlias))
         {
-            if (await SessionMessageQueueService.IsWorkingAsync(db, task.AgentSessionId!.Value, ct))
+            if (await db.IsWorkingAsync(task.AgentSessionId!.Value, ct))
                 _logger.LogWarning(
                     "Delegate '{Name}' pooled warm while session {Id} is mid-turn (task {ShortId} {Status}) — the janitor defers retirement while the turn remains active",
                     agent.Name, task.AgentSessionId, DelegationReportFormatter.Short(task.Id), task.Status);
@@ -3030,7 +2932,7 @@ public sealed partial class AgentTaskReplyService
             return;
         }
 
-        var outcome = await PoolDelegateRelease.KillAndVerifyAsync(new PoolDelegateReleaseStore(db), agent, task.AgentSessionId,
+        var outcome = await PoolDelegateRelease.KillAndVerifyAsync(db.PoolRelease, agent, task.AgentSessionId,
             async (sessionId, token) =>
             {
                 try
@@ -3054,7 +2956,7 @@ public sealed partial class AgentTaskReplyService
             _logger, services.GetService<AgentSessionRuntime>(), ct);
         if (outcome == PoolDelegateRelease.KillOutcome.SessionTerminal)
         {
-            db.Agents.Remove(agent);
+            db.RemoveAgent(agent);
             return;
         }
 
@@ -3107,7 +3009,7 @@ public sealed partial class AgentTaskReplyService
     /// </summary>
     private async Task<DelegationReportFormatter.Note> BuildParentNoteAsync(
         AgentTask task, string report, CancellationToken ct, string? workspaceNote = null,
-        string? warning = null, string? drift = null, string? git = null, AppDbContext? settlementDb = null,
+        string? warning = null, string? drift = null, string? git = null, IAgentTaskReplyStore? settlementDb = null,
         RetainedQuestionBlock? questionBlock = null)
     {
         if (BlockedNote.IsQuestionBlock(task))
@@ -3117,27 +3019,25 @@ public sealed partial class AgentTaskReplyService
         }
 
         await using var factsScope = _scopeFactory.CreateAsyncScope();
-        var factsDb = factsScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var factsDb = factsScope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
         var sessionLiveness = task.Status is AgentTaskStatus.Failed or AgentTaskStatus.Blocked
             && task.AgentSessionId is Guid sessionId
             ? await SessionLivenessAsync(factsDb, sessionId, ct)
             : null;
         var localOutcome = settlementDb is null ? null : SettlementOutcome(settlementDb, task);
         var review = settlementDb is null
-            ? await LandCompletionFacts.LoadReviewAsync(new LandCompletionFactsStore(factsDb), task, ct)
+            ? await LandCompletionFacts.LoadReviewAsync(factsDb.LandCompletion, task, ct)
             : localOutcome is { Outcome: StageOutcomeKind.Clean, SubjectTaskId: { } subject, ReviewedSourceSha: { } sha }
                 ? new ReviewEvidenceFacts(localOutcome.Id, subject, sha) : null;
         var scopeOutcome = localOutcome ?? (task.VerificationProfileVersion is null ? null
-            : await factsDb.StageOutcomes.AsNoTracking()
-                .Where(o => o.StageTaskId == task.Id && o.Stage == OrchestrationStage.Review)
-                .OrderByDescending(o => o.RecordedAt).FirstOrDefaultAsync(ct));
+            : await factsDb.LatestReviewOutcomeUntrackedAsync(task.Id, ct));
         return DelegationReportFormatter.BuildCompletionNote(
             task, _settings, report, workspaceNote, ReplyInlineMaxChars, warning,
             await DescribeOverlappingRunningAsync(task, ct), drift,
             ReportEvidenceHeader(task.ReportEvidence), git,
             DescribeDeliverable(task),
             PipelineHandoff.HeaderBit(task.Role, SettledHandoff(task, report)),
-            await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(factsDb), task, ct),
+            await LandCompletionFacts.LoadAsync(factsDb.LandCompletion, task, ct),
             review, sessionLiveness,
             TaskCompletionNotification.HeaderBit(task, scopeOutcome?.OrdinaryScopeCompleted));
     }
@@ -3154,7 +3054,7 @@ public sealed partial class AgentTaskReplyService
             && task.NextHandoff?.StartsWith(ReviewRepairRefusalPrefix, StringComparison.Ordinal) == true;
         return task.NextStage == PipelineHandoffKind.Decide
             && parsed.Kind != PipelineHandoffKind.Decide
-            && (TaskSuccessorFence.Forced(task) || repairRefusal
+            && (Antiphon.Server.Infrastructure.Data.TaskSuccessorFence.Forced(task) || repairRefusal
                 || task.Status == AgentTaskStatus.Blocked && RemoteWorkspaceService.IsEligible(task))
                 ? parsed with { Found = true, Kind = PipelineHandoffKind.Decide, Handoff = task.NextHandoff ?? parsed.Handoff }
                 : parsed;
@@ -3196,9 +3096,8 @@ public sealed partial class AgentTaskReplyService
                     else
                     {
                         using var cleanup = new ExecutionBudget(_timeProvider.GetUtcNow().AddSeconds(2), _timeProvider, ct);
-                        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                        await db.SessionQueuedMessages.Where(m => m.Id == queuedId)
-                            .ExecuteUpdateAsync(s => s.SetProperty(m => m.HoldUntil, (DateTime?)null), cleanup.Token);
+                        var db = scope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
+                        await db.ClearQueueHoldAsync(queuedId.Value, cleanup.Token);
                     }
                 }
             }
@@ -3214,8 +3113,8 @@ public sealed partial class AgentTaskReplyService
         }
     }
 
-    private static StageOutcome? SettlementOutcome(AppDbContext db, AgentTask task) =>
-        StageOutcomeService.ActiveReview(db.StageOutcomes.Local.ToList(), task.Id);
+    private static StageOutcome? SettlementOutcome(IAgentTaskReplyStore db, AgentTask task) =>
+        StageOutcomeService.ActiveReview(db.LocalStageOutcomes(), task.Id);
 
     /// <summary>
     /// CARD-0544 D-9. Compose the immutable snapshot and add the Completion obligation to the
@@ -3224,7 +3123,7 @@ public sealed partial class AgentTaskReplyService
     /// together with the terminal task, result, retained event and stage outcome.
     /// </summary>
     private async Task<AgentTaskLandNotification> AddCompletionObligationAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, AgentTaskEvent settlementEvent, string report,
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, AgentTaskEvent settlementEvent, string report,
         DateTime now, string? workspaceNote, string? warning, string? drift, string? git, CancellationToken ct,
         RetainedQuestionBlock? questionBlock = null)
     {
@@ -3247,7 +3146,7 @@ public sealed partial class AgentTaskReplyService
             distill, _settings.OutputDistillerMode,
             distill ? requestedAt.UtcDateTime : null, distill ? deadlineAt.UtcDateTime : null);
         var notification = TaskCompletionNotification.Create(task, settlementEvent, snapshot, now);
-        db.AgentTaskLandNotifications.Add(notification);
+        db.AddNotification(notification);
         return notification;
     }
 
@@ -3270,9 +3169,8 @@ public sealed partial class AgentTaskReplyService
             var snapshot = TaskCompletionNotification.TryReadSnapshot(completion.CompletionSnapshotJson);
             if (snapshot is not { DistillRequested: true, DistillRequestedAt: { } requested, DistillDeadlineAt: { } deadline })
                 return;
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var queued = await db.AgentTaskLandNotifications.AsNoTracking()
-                .Where(n => n.Id == completion.Id).Select(n => n.QueueMessageId).SingleOrDefaultAsync(ct);
+            var db = scope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
+            var queued = await db.ReadNotificationQueueMessageIdAsync(completion.Id, ct);
             if (queued is not Guid queueId || _timeProvider.GetUtcNow().UtcDateTime >= deadline)
                 return;
             var request = new DistillRequest(snapshot.TaskId, queueId,
@@ -3285,8 +3183,7 @@ public sealed partial class AgentTaskReplyService
                     await distiller.RejectAdmissionAsync(request,
                         distillQueue is null || distillQueue.IsClosed ? "worker-unavailable" : "queue-full", ct);
                 else
-                    await db.SessionQueuedMessages.Where(m => m.Id == queueId)
-                        .ExecuteUpdateAsync(s => s.SetProperty(m => m.HoldUntil, (DateTime?)null), ct);
+                    await db.ClearQueueHoldAsync(queueId, ct);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -3328,20 +3225,13 @@ public sealed partial class AgentTaskReplyService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
             var map = scope.ServiceProvider.GetService<AreaMapLoader>()?.Load(task.RepoPath)
                 ?? AreaMap.Empty;
             var mine = ScopeResolver.Resolve(task.Scope, map);
             var key = ScopeResolver.KeyFor(task.RepoPath, task.WorkingDirectory);
 
-            var running = await db.AgentTasks.AsNoTracking()
-                .Where(t => t.Id != task.Id
-                    && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-                    && t.Scope != null
-                    && t.Workspace != WorkspaceMode.ReadOnly)
-                .Where(AgentTaskRoles.NotSpecialist)
-                .Select(t => new { t.Id, t.WorkingDirectory, t.RepoPath, t.Scope })
-                .ToListAsync(ct);
+            var running = await db.ListRunningScopeCandidatesAsync(task.Id, ct);
 
             var ids = running
                 .Where(t => string.Equals(
@@ -3450,10 +3340,10 @@ public sealed partial class AgentTaskReplyService
     /// carry this task's marker AND the response that ended the turn must have written its own text.
     /// </summary>
     private async Task<TurnOutcome> ExtractMarkedTurnAsync(
-        AppDbContext db, Guid sessionId, AgentTask task, CancellationToken ct, long? boundaryCeiling = null)
+        IAgentTaskReplyStore db, Guid sessionId, AgentTask task, CancellationToken ct, long? boundaryCeiling = null)
     {
         var taskId = task.Id;
-        var selection = await TaskReportTurnSelector.SelectAsync(new TaskReportTurnStore(db), sessionId, task, ct, boundaryCeiling);
+        var selection = await TaskReportTurnSelector.SelectAsync(db.ReportTurns, sessionId, task, ct, boundaryCeiling);
         if (selection.Skipped.Count > 0 || selection.Kind != TaskReportSelectionKind.None)
         {
             _logger.LogDebug(
@@ -3473,10 +3363,7 @@ public sealed partial class AgentTaskReplyService
                 return new TurnOutcome(null, false, PreReplyBoundary: true);
             case TaskReportSelectionKind.Interrupted:
             {
-                var interrupted = await db.TranscriptEntries.AsNoTracking()
-                    .Where(t => t.AgentSessionId == sessionId && t.Sequence == selection.BoundarySequence)
-                    .Select(t => new { t.Sequence, t.Uuid, t.StopReason })
-                    .FirstAsync(ct);
+                var interrupted = await db.FindInterruptBoundaryAsync(sessionId, selection.BoundarySequence, ct);
                 return new TurnOutcome(
                     null, false, Interrupted: new InterruptedFacts(interrupted.Sequence, interrupted.Uuid, interrupted.StopReason));
             }
@@ -3498,10 +3385,7 @@ public sealed partial class AgentTaskReplyService
 
         // The ROW, not just its sequence: settling correctly needs the turn-ending response's
         // identity (ApiCallId) and when we actually stored it (CreatedAt).
-        var end = await db.TranscriptEntries.FirstAsync(
-            t => t.AgentSessionId == sessionId
-                && t.Sequence == boundarySequence
-                && t.Kind == TranscriptKinds.TurnEnd, ct);
+        var end = await db.FindTurnEndTrackedAsync(sessionId, boundarySequence, ct);
 
         // A selected task boundary that is cancelled is not permission to fall back.
         if (!TranscriptKinds.IsReportBoundary(end.Kind, end.StopReason))
@@ -3658,26 +3542,12 @@ public sealed partial class AgentTaskReplyService
     /// announcement turn) rather than hanging. Same exposure as the local-command shapes.</para>
     /// </summary>
     private static async Task<SubagentWait> ResolveSubagentWaitAsync(
-        AppDbContext db, Guid sessionId, long promptSequence, long? cap, TranscriptPromptSpan.Result span,
+        IAgentTaskReplyStore db, Guid sessionId, long promptSequence, long? cap, TranscriptPromptSpan.Result span,
         CancellationToken ct)
     {
         // The ToolResult text is joined in SQL and never transferred — a tool result can be a whole
         // file, and there can be hundreds of them in one span.
-        var launched = await (
-            from call in db.TranscriptEntries
-            where call.AgentSessionId == sessionId
-                && call.Sequence > promptSequence
-                && (cap == null || call.Sequence < cap)
-                && call.Kind == TranscriptKinds.ToolCall
-                && call.ToolName == TranscriptKinds.AgentToolName
-                && call.ToolUseId != null
-            join result in db.TranscriptEntries
-                    .Where(r => r.AgentSessionId == sessionId && r.Kind == TranscriptKinds.ToolResult)
-                on call.ToolUseId equals result.ToolUseId
-            where result.Text != null && result.Text.Contains(TranscriptKinds.AsyncAgentLaunchMarker)
-            select call.ToolUseId!)
-            .Distinct()
-            .ToListAsync(ct);
+        var launched = await db.ListAsyncAgentLaunchIdsAsync(sessionId, promptSequence, cap, ct);
         if (launched.Count == 0)
             return new SubagentWait(0, null);
 
@@ -3697,9 +3567,7 @@ public sealed partial class AgentTaskReplyService
         // The grace runs from the last thing that happened on this session, not from the turn end:
         // a notification arriving resets it, which is the whole point — three of four reporting is
         // evidence the fourth is still coming.
-        var lastEntryAt = await db.TranscriptEntries
-            .Where(t => t.AgentSessionId == sessionId && t.Sequence > promptSequence)
-            .MaxAsync(t => (DateTime?)t.CreatedAt, ct);
+        var lastEntryAt = await db.MaxTranscriptCreatedAfterAsync(sessionId, promptSequence, ct);
         return new SubagentWait(unanswered, lastEntryAt);
     }
 
@@ -3720,20 +3588,14 @@ public sealed partial class AgentTaskReplyService
     /// <c>queued_command</c> counts (CARD-0135).
     /// </summary>
     private static Task<TranscriptPromptSpan.Result> LoadPromptsInSpanAsync(
-        AppDbContext db, Guid sessionId, DateTime? dispatchedAt, CancellationToken ct) =>
-        TranscriptPromptSpan.LoadAsync(new TranscriptPromptSpanStore(db), new EfUnitOfWork(db), sessionId, dispatchedAt, ct);
+        IAgentTaskReplyStore db, Guid sessionId, DateTime? dispatchedAt, CancellationToken ct) =>
+        TranscriptPromptSpan.LoadAsync(db.PromptSpans, db.UnitOfWork, sessionId, dispatchedAt, ct);
 
     private static async Task<List<TurnText>> LoadTurnTextsAsync(
-        AppDbContext db, Guid sessionId, long afterSequence, long? beforeSequence, CancellationToken ct)
+        IAgentTaskReplyStore db, Guid sessionId, long afterSequence, long? beforeSequence, CancellationToken ct)
     {
-        var query = db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId
-            && t.Kind == TranscriptKinds.AssistantText
-            && t.Sequence > afterSequence);
-        if (beforeSequence is long cap)
-            query = query.Where(t => t.Sequence < cap);
-        return await query.OrderBy(t => t.Sequence)
-            .Select(t => new TurnText(t.Text, t.ApiCallId, t.IsApiError))
-            .ToListAsync(ct);
+        var rows = await db.LoadAssistantTextsAsync(sessionId, afterSequence, beforeSequence, ct);
+        return rows.Select(t => new TurnText(t.Text, t.ApiCallId, t.IsApiError)).ToList();
     }
 
     private static string Join(IEnumerable<string?> texts) =>
@@ -3937,9 +3799,9 @@ public sealed partial class AgentTaskReplyService
             var git = services.GetRequiredService<IGitWorkspace>();
             if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
             {
-                var workspaceDb = services.GetRequiredService<AppDbContext>();
+                var workspaceDb = services.GetRequiredService<IAgentTaskReplyStore>();
                 var resolver = new TaskWorkspaceContextResolver(
-                    new TaskWorkspaceContextStore(workspaceDb), new EfUnitOfWork(workspaceDb), new EfRowLocks(workspaceDb));
+                    workspaceDb.WorkspaceContexts, workspaceDb.UnitOfWork, workspaceDb.RowLocks);
                 var source = await RefOnlyCommittedSource.ResolveAsync(resolver, git, task, ct);
                 if (source is null) return (null, null);
                 sourceSha = source.Sha;
@@ -4011,14 +3873,14 @@ public sealed partial class AgentTaskReplyService
     /// A missing <see cref="DeliverableBundleService"/> (test harness) is a no-op.
     /// </summary>
     private async Task TryBuildDeliverableBundleAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, string report, CancellationToken ct)
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, string report, CancellationToken ct)
     {
         try
         {
             var bundles = services.GetService<DeliverableBundleService>();
             if (bundles is null)
                 return;
-            await bundles.TryBuildAsync(task, report, new DeliverableBundleStore(db), ct);
+            await bundles.TryBuildAsync(task, report, db.DeliverableBundles, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -4146,7 +4008,7 @@ public sealed partial class AgentTaskReplyService
     /// </summary>
     private async Task<(AgentTaskStatus Status, AgentTaskReportEvidence Evidence, string Body, string? FailureReason)?>
         ClassifyReportAsync(
-            IServiceProvider services, AppDbContext db, AgentTask task, string body, string verdict,
+            IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, string body, string verdict,
             TurnOutcome turn, DateTime now, RemotePreparation remote, CancellationToken ct)
     {
         // CARD-0302: a Check reading is the deliverable. Classify the role before the generic
@@ -4194,9 +4056,7 @@ public sealed partial class AgentTaskReplyService
             // before the commit matcher and every file reader below it.
             var repair = task.Role == AgentTaskRole.Review && task.Stage == OrchestrationStage.Review
                 && ReviewEvidence.TryParse(body).Found
-                ? await StageOutcomeStore.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
-                    .Where(o => o.StageTaskId == task.Id && o.Stage == OrchestrationStage.Review)
-                    .OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id).FirstOrDefaultAsync(ct)
+                ? await db.LatestActiveReviewAsync(task.Id, ct)
                 : null;
             remote.Result = await PrepareRemoteAsync(services, task, ct, reviewEvidenceRepair:
                 repair is { Source: StageOutcomeSource.Delegate, ReviewedSourceSha: null });
@@ -4337,17 +4197,14 @@ public sealed partial class AgentTaskReplyService
     private readonly record struct NudgeFacts(DateTime CreatedAt, DateTime? SentAt);
 
     private static async Task<NudgeFacts?> LoadNudgeFactsAsync(
-        AppDbContext db, AgentTask task, CancellationToken ct)
+        IAgentTaskReplyStore db, AgentTask task, CancellationToken ct)
     {
         if (task.ReportNudgeMessageId is not Guid messageId)
             return null;
-        var row = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.Id == messageId)
-            .Select(m => new { m.CreatedAt, m.SentAt })
-            .FirstOrDefaultAsync(ct);
+        var row = await db.ReadNudgeTimesAsync(messageId, ct);
         if (row is null)
             return null;
-        return new NudgeFacts(row.CreatedAt, row.SentAt);
+        return new NudgeFacts(row.Value.CreatedAt, row.Value.SentAt);
     }
 
     /// <summary>
@@ -4357,18 +4214,15 @@ public sealed partial class AgentTaskReplyService
     /// boundary as outstanding. Clearing it re-arms the one ask for the reopened turn. An ask that
     /// was typed, or a row not Canceled that can still be typed, keeps the one-ask bound.
     /// </summary>
-    private async Task RearmNeverTypedClosingNudgeAsync(AppDbContext db, AgentTask task, CancellationToken ct)
+    private async Task RearmNeverTypedClosingNudgeAsync(IAgentTaskReplyStore db, AgentTask task, CancellationToken ct)
     {
         // Nothing recorded, or a legacy ask (both CARD-0248 columns null) that already settles anyway.
         if (task.ReportNudgedAt is null || (task.ReportNudgedSequence is null && task.ReportNudgeMessageId is null))
             return;
         if (task.ReportNudgeMessageId is Guid messageId)
         {
-            var row = await db.SessionQueuedMessages.AsNoTracking()
-                .Where(m => m.Id == messageId)
-                .Select(m => new { m.Status, m.SentAt })
-                .FirstOrDefaultAsync(ct);
-            if (row is not null && (row.SentAt is not null || row.Status != QueuedMessageStatus.Canceled))
+            var row = await db.ReadQueueStatusAsync(messageId, ct);
+            if (row is not null && (row.Value.SentAt is not null || row.Value.Status != QueuedMessageStatus.Canceled))
                 return;
         }
 
@@ -4391,23 +4245,15 @@ public sealed partial class AgentTaskReplyService
         return string.Empty;
     }
 
-    private async Task<string> SessionLivenessAsync(AppDbContext db, Guid sessionId, CancellationToken ct)
+    private async Task<string> SessionLivenessAsync(IAgentTaskReplyStore db, Guid sessionId, CancellationToken ct)
     {
         if (!await IsSessionLiveAsync(db, sessionId, ct))
             return "ended";
-        return await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct) ? "live-working" : "live-idle";
+        return await db.IsWorkingAsync(sessionId, ct) ? "live-working" : "live-idle";
     }
 
-    private async Task<bool> IsSessionLiveAsync(AppDbContext db, Guid sessionId, CancellationToken ct)
-    {
-        var session = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => new { s.Status, s.EndedAt })
-            .FirstOrDefaultAsync(ct);
-        if (session is null || session.EndedAt is not null)
-            return false;
-        return session.Status is SessionStatus.Created or SessionStatus.Starting or SessionStatus.Running;
-    }
+    private Task<bool> IsSessionLiveAsync(IAgentTaskReplyStore db, Guid sessionId, CancellationToken ct) =>
+        db.SessionIsLiveAsync(sessionId, ct);
 
     /// <summary>
     /// CARD-1472/1486. True for a valid closing line whose body is empty or only this task's
@@ -4477,7 +4323,7 @@ public sealed partial class AgentTaskReplyService
     /// in-flight nudges at deploy cannot strand. Decays to dead code later.
     /// </summary>
     private async Task<bool> NudgeStillOutstandingAsync(
-        AppDbContext db, AgentTask task, TurnOutcome turn, DateTime now, CancellationToken ct)
+        IAgentTaskReplyStore db, AgentTask task, TurnOutcome turn, DateTime now, CancellationToken ct)
     {
         var isLegacyNudge = task.ReportNudgedSequence is null && task.ReportNudgeMessageId is null;
         if (isLegacyNudge)
@@ -4505,7 +4351,7 @@ public sealed partial class AgentTaskReplyService
     /// task with a retained report; the ask then names the retained report and demands the complete
     /// one, under the same one-ask bound.</param>
     private async Task NudgeForClosingLineAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, TurnOutcome turn, DateTime now,
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, TurnOutcome turn, DateTime now,
         CancellationToken ct, int? retainedChars = null)
     {
         if (task.AgentSessionId is not Guid sessionId)
@@ -4529,7 +4375,7 @@ public sealed partial class AgentTaskReplyService
         if (turn.Boundary is { } boundary)
             task.ReportNudgedSequence = boundary.Sequence;
         task.ConcurrencyToken = Guid.NewGuid();
-        db.AgentTaskEvents.Add(NewEvent(
+        db.AddEvent(NewEvent(
             task.Id, AgentTaskEventType.Warning,
             retainedChars is int retained
                 ? $"Turn ended with only the closing report line; the retained report ({retained:N0} characters) stands — "
@@ -4538,7 +4384,7 @@ public sealed partial class AgentTaskReplyService
                 : "Turn ended without the closing report line — asked once for `[antiphon-report:"
                   + $"{shortId} done|blocked|failed]`. The task stays Working.",
             now));
-        await db.SaveChangesAsync(ct);
+        await db.SaveAsync(ct);
 
         var queue = services.GetRequiredService<SessionMessageQueueService>();
         Guid? createdId = null;
@@ -4574,39 +4420,10 @@ public sealed partial class AgentTaskReplyService
         await EnqueueParentWaitingNoteAsync(services, task, shortId, ct, tokenOnly: retainedChars is not null);
     }
 
-    private async Task StampNudgeRowAsync(
-        AppDbContext callerDb, AgentTask task, Guid? createdId, DateTime now, long? boundarySequence,
-        CancellationToken ct)
-    {
-        var options = callerDb.GetService<IDbContextOptions>() as DbContextOptions<AppDbContext>
-            ?? throw new InvalidOperationException(
-                "AppDbContext is not configured with DbContextOptions<AppDbContext>.");
-        await using var isolated = new AppDbContext(options);
-        var row = await isolated.AgentTasks.SingleAsync(t => t.Id == task.Id, ct);
-        row.ReportNudgedAt ??= now;
-        if (boundarySequence is long seq)
-            row.ReportNudgedSequence ??= seq;
-        if (createdId is null)
-        {
-            createdId = await isolated.SessionQueuedMessages.AsNoTracking()
-                .Where(m => m.AgentSessionId == task.AgentSessionId
-                    && m.Origin == QueuedMessageOrigin.Delegation)
-                .OrderByDescending(m => m.CreatedAt)
-                .Select(m => (Guid?)m.Id)
-                .FirstOrDefaultAsync(ct);
-        }
-
-        if (createdId is Guid messageId)
-        {
-            row.ReportNudgeMessageId = messageId;
-            task.ReportNudgeMessageId = messageId;
-        }
-
-        row.ConcurrencyToken = Guid.NewGuid();
-        task.ReportNudgedAt = row.ReportNudgedAt;
-        task.ReportNudgedSequence = row.ReportNudgedSequence;
-        await isolated.SaveChangesAsync(ct);
-    }
+    private Task StampNudgeRowAsync(
+        IAgentTaskReplyStore callerDb, AgentTask task, Guid? createdId, DateTime now, long? boundarySequence,
+        CancellationToken ct) =>
+        callerDb.StampNudgeIsolatedAsync(task, createdId, now, boundarySequence, ct);
 
     /// <summary>
     /// CARD-0294 S3: the parent hears the wait at the first child-nudge (T+0), not only when
@@ -4652,7 +4469,7 @@ public sealed partial class AgentTaskReplyService
     /// stay on the record. Best-effort: a failure here never undoes the settlement.
     /// </summary>
     private async Task RetireObsoleteClosingNudgeAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, CancellationToken ct)
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, CancellationToken ct)
     {
         if (services.GetService<SessionMessageQueueService>() is not { } queue)
             return;
@@ -4670,14 +4487,7 @@ public sealed partial class AgentTaskReplyService
             if (task.ReplyTo != AgentTaskReplyTo.Session || task.ParentSessionId is not Guid parentSession)
                 return;
             var waitKey = $"task-wait:{task.Id:N}";
-            var waitNotes = await db.SessionQueuedMessages.AsNoTracking()
-                .Where(m => m.AgentSessionId == parentSession
-                    && m.ConversationKey == waitKey
-                    && m.SourceTaskId == task.Id
-                    && m.Status == QueuedMessageStatus.Pending
-                    && m.DeliveryAttempts == 0)
-                .Select(m => m.Id)
-                .ToListAsync(ct);
+            var waitNotes = await db.ListPendingWaitNotesAsync(parentSession, waitKey, task.Id, ct);
             foreach (var noteId in waitNotes)
             {
                 if (await queue.CancelPendingIfUntypedAsync(parentSession, noteId, ct))
@@ -4707,12 +4517,9 @@ public sealed partial class AgentTaskReplyService
 
         await using var scope = _scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
-        var db = services.GetRequiredService<AppDbContext>();
+        var db = services.GetRequiredService<IAgentTaskReplyStore>();
 
-        var task = await db.AgentTasks.FirstOrDefaultAsync(
-            t => t.AgentSessionId == sessionId
-                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working),
-            ct);
+        var task = await db.FindOpenTaskForSessionTrackedAsync(sessionId, ct);
         if (task is null || AgentTaskRoles.IsSpecialist(task.Role))
             return;
         if (task.ReportNudgedAt is not DateTime nudgedAt)
@@ -4721,20 +4528,13 @@ public sealed partial class AgentTaskReplyService
         var now = UtcNow();
         if (now - nudgedAt < TimeSpan.FromMinutes(_settings.UnmarkedWaitingMinutes))
             return;
-        if (await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct))
+        if (await db.IsWorkingAsync(sessionId, ct))
             return;
 
         // CARD-1486 S3 (D-4): only this attempt's answers stop the deadline. The report a Reply
         // reopened predates RepliedAtSequence, and a turn that adds nothing to a retained report
         // (the CARD-1472 token-only predicate) is not an answer to the ask either.
-        var tokenQuery = db.TranscriptEntries.AsNoTracking()
-            .Where(e => e.AgentSessionId == sessionId
-                && e.Kind == TranscriptKinds.AssistantText
-                && e.Text != null
-                && e.Text.Contains("[antiphon-report:"));
-        if (task.RepliedAtSequence is long replyWatermark)
-            tokenQuery = tokenQuery.Where(e => e.Sequence > replyWatermark);
-        var tokenTexts = await tokenQuery.Select(e => e.Text!).ToListAsync(ct);
+        var tokenTexts = await db.ListReportTokenTextsAsync(sessionId, task.RepliedAtSequence, ct);
         if (tokenTexts.Any(text => DelegationReportFormatter.TryFindReportToken(task.Id, text, out _)
                 && !AddsNothingToRetainedReport(task, text)))
             return;
@@ -4775,11 +4575,11 @@ public sealed partial class AgentTaskReplyService
                   + $"the retained report ({body.Length:N0} characters) stands and was not replaced. Waiting on a human."
                 : "Turn ended without `[antiphon-report:…]`; asked once and the session stayed idle. Waiting on a human.",
             now);
-        db.AgentTaskEvents.Add(settlementEvent);
+        db.AddEvent(settlementEvent);
         if (!keepRetained)
             task.CompletionProgressEvidenceJson = TaskProgressJson.RecordReportSettlement(task.CompletionProgressEvidenceJson,
                 new(task.Attempt, settlementEvent.Id, null, null, AgentTaskReportEvidence.UnmarkedWaiting));
-        await db.SaveChangesAsync(ct);
+        await db.SaveAsync(ct);
 
         if (task.ReportNudgeMessageId is Guid nudgeId)
         {
@@ -4797,7 +4597,7 @@ public sealed partial class AgentTaskReplyService
         }
 
         var (gitHeader, _) = await TryDescribeGitAsync(services, db, task, body, now, ct);
-        await db.SaveChangesAsync(ct);
+        await db.SaveAsync(ct);
 
         _logger.LogInformation(
             "Task {ShortId} blocked after {Minutes}m idle past the closing-line nudge (retained report kept: {KeptRetained})",
@@ -4842,7 +4642,7 @@ public sealed partial class AgentTaskReplyService
     private sealed record CommitOnSettleNote(string Header, string? Warning, bool Durable = false);
 
     private async Task<CommitOnSettleNote?> TryCommitOnSettleAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, string report, DateTime now,
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, string report, DateTime now,
         CancellationToken ct)
     {
         if (!CommitOnSettleEligibility.IsEligible(task))
@@ -4858,11 +4658,7 @@ public sealed partial class AgentTaskReplyService
         // after a failed settlement save cannot turn a completed commit into "landed"/refused.
         var settlement = DelegationNoteDigest.Compute(
             $"{task.Id:D}|{task.AgentSessionId:D}|{task.DispatchedAt:O}|{report}");
-        var recoveryEvents = await db.AgentTaskEvents.AsNoTracking().Where(e =>
-            e.AgentTaskId == task.Id && (e.Type == AgentTaskEventType.Committed
-                || e.Type == AgentTaskEventType.CommitRecoveryStarted
-                || e.Type == AgentTaskEventType.CommitRecoveryNotNeeded
-                || e.Type == AgentTaskEventType.CommitRecoveryAbandoned)).ToListAsync(ct);
+        var recoveryEvents = await db.ListCommitRecoveryEventsAsync(task.Id, ct);
         // CARD-0547 D-1: one rule decides; an abandoned obligation is invisible to a later settle.
         var recoveryStarted = CommitRecoveryObligations.Unresolved(recoveryEvents, task.Id)
             .Any(p => p.Settlement == settlement);
@@ -4934,10 +4730,7 @@ public sealed partial class AgentTaskReplyService
         bool? projectValue = null;
         if (task.ProjectId is Guid pid)
         {
-            projectValue = await db.Projects.AsNoTracking()
-                .Where(p => p.Id == pid)
-                .Select(p => p.CommitOnSettle)
-                .FirstOrDefaultAsync(ct);
+            projectValue = await db.ReadProjectCommitOnSettleAsync(pid, ct);
         }
 
         var effective = CommitOnSettlePolicyResolver.Resolve(
@@ -4957,7 +4750,7 @@ public sealed partial class AgentTaskReplyService
             var offWarning =
                 $"The report names {dirtyPaths.Length} file(s) that are still uncommitted in the shared checkout "
                 + "— the work has not landed. Commit before building on it.";
-            db.AgentTaskEvents.Add(NewEvent(
+            db.AddEvent(NewEvent(
                 task.Id, AgentTaskEventType.Warning,
                 $"Report names {dirtyPaths.Length} file(s) still uncommitted in the shared checkout: "
                 + string.Join(", ", dirtyPaths.Take(20)) + ".",
@@ -5001,10 +4794,7 @@ public sealed partial class AgentTaskReplyService
         var message = subject + "\n\n" + firstLine;
         if (task.CardId is Guid cardId)
         {
-            var identifier = await db.Cards.AsNoTracking()
-                .Where(c => c.Id == cardId)
-                .Select(c => c.Identifier)
-                .FirstOrDefaultAsync(ct);
+            var identifier = await db.ReadCardIdentifierAsync(cardId, ct);
             if (!string.IsNullOrWhiteSpace(identifier))
                 message += $"\n\nCard: {identifier}";
         }
@@ -5023,9 +4813,9 @@ public sealed partial class AgentTaskReplyService
             // An independent context saves ONLY the recovery obligation. The outer context
             // already tracks settlement; saving it here would publish completion before Git.
             await using var recoveryScope = services.CreateAsyncScope();
-            var recoveryDb = recoveryScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            recoveryDb.AgentTaskEvents.Add(recoveryAttempt);
-            await recoveryDb.SaveChangesAsync(ct);
+            var recoveryDb = recoveryScope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
+            recoveryDb.AddEvent(recoveryAttempt);
+            await recoveryDb.SaveAsync(ct);
         }
 
         var result = await gated.CommitAsync(repo, footprint, message, trailers, ct);
@@ -5035,10 +4825,10 @@ public sealed partial class AgentTaskReplyService
             // Persist this evidence independently too: a failed terminal save must not
             // leave a known no-op looking like an interrupted mutation on the next sweep.
             await using var recoveryScope = services.CreateAsyncScope();
-            var recoveryDb = recoveryScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            recoveryDb.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.CommitRecoveryNotNeeded,
+            var recoveryDb = recoveryScope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
+            recoveryDb.AddEvent(NewEvent(task.Id, AgentTaskEventType.CommitRecoveryNotNeeded,
                 $"{recoveryAttempt.Id:D} {result.Outcome}", now));
-            await recoveryDb.SaveChangesAsync(ct);
+            await recoveryDb.SaveAsync(ct);
         }
         else if (result.Outcome == GatedCommitOutcome.CommitFailed)
         {
@@ -5049,10 +4839,10 @@ public sealed partial class AgentTaskReplyService
             if (absent.Succeeded && absent.Items.Count == 0)
             {
                 await using var recoveryScope = services.CreateAsyncScope();
-                var recoveryDb = recoveryScope.ServiceProvider.GetRequiredService<AppDbContext>();
-                recoveryDb.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.CommitRecoveryNotNeeded,
+                var recoveryDb = recoveryScope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
+                recoveryDb.AddEvent(NewEvent(task.Id, AgentTaskEventType.CommitRecoveryNotNeeded,
                     $"{recoveryAttempt.Id:D} {result.Outcome}", now));
-                await recoveryDb.SaveChangesAsync(ct);
+                await recoveryDb.SaveAsync(ct);
             }
         }
         if (result.Outcome == GatedCommitOutcome.NothingToCommit)
@@ -5090,7 +4880,7 @@ public sealed partial class AgentTaskReplyService
             GatedCommitOutcome.CommitFailed => "commit-failed",
             _ => "unattributable",
         };
-        db.AgentTaskEvents.Add(NewEvent(
+        db.AddEvent(NewEvent(
             task.Id, AgentTaskEventType.Warning,
             $"{result.Outcome}: {string.Join(", ", result.Refusals.Select(r => r.Path))}"
             + (string.IsNullOrWhiteSpace(result.Stderr) ? "" : " " + result.Stderr),
@@ -5116,7 +4906,7 @@ public sealed partial class AgentTaskReplyService
     /// this checkout and the child would run the same git under the same load.
     /// </summary>
     private async Task<CommitOnSettleNote?> CommitSkippedNoteAsync(
-        AppDbContext db, IGitWorkspace git, AgentTask task, string repo,
+        IAgentTaskReplyStore db, IGitWorkspace git, AgentTask task, string repo,
         string what, string? error, DateTime now, CancellationToken ct)
     {
         var dirty = await git.TryGetChangesAsync(repo, ct);
@@ -5128,7 +4918,7 @@ public sealed partial class AgentTaskReplyService
 
         var because = string.IsNullOrWhiteSpace(error) ? $"{what} unavailable" : $"{what} unavailable ({error!.Trim()})";
         // Same prefix as the commit-on-settle Off arm so the per-day log metric keeps counting.
-        db.AgentTaskEvents.Add(NewEvent(
+        db.AddEvent(NewEvent(
             task.Id, AgentTaskEventType.Warning,
             $"Report names {dirtyPaths.Length} file(s) still uncommitted in the shared checkout: "
             + string.Join(", ", dirtyPaths.Take(20)) + $". Commit-on-settle skipped: {because}.",
@@ -5156,12 +4946,11 @@ public sealed partial class AgentTaskReplyService
         .Distinct(StringComparer.Ordinal).ToArray();
 
     private static void RecordCommitted(
-        AppDbContext db, AgentTask task, string sha7, IReadOnlyList<string> files, DateTime now)
+        IAgentTaskReplyStore db, AgentTask task, string sha7, IReadOnlyList<string> files, DateTime now)
     {
-        if (db.ChangeTracker.Entries<AgentTaskEvent>().Any(e =>
-            e.Entity.AgentTaskId == task.Id && e.Entity.Type == AgentTaskEventType.Committed))
+        if (db.HasTrackedCommittedEvent(task.Id))
             return;
-        db.AgentTaskEvents.Add(NewEvent(
+        db.AddEvent(NewEvent(
             task.Id, AgentTaskEventType.Committed, CommittedDetail(sha7, files), now));
     }
 
@@ -5170,7 +4959,7 @@ public sealed partial class AgentTaskReplyService
         $"{sha7} {AgentTaskLandingProtocol.ConflictFileSummary(files)}";
 
     private async Task<CommitOnSettleNote?> SpawnCommitChildAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, IReadOnlyList<string> dirtyPaths,
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, IReadOnlyList<string> dirtyPaths,
         string reason, DateTime now, CancellationToken ct, string? stderr = null)
     {
         var tasks = services.GetService<AgentTaskService>();
@@ -5197,7 +4986,7 @@ public sealed partial class AgentTaskReplyService
         value.Length <= 72 ? value : value[..71] + "…";
 
     private async Task<string?> AuditCommitChildAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, DateTime now, CancellationToken ct)
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, DateTime now, CancellationToken ct)
     {
         if (task.CommitBaselineSha is null || string.IsNullOrWhiteSpace(task.RepoPath))
             return null;
@@ -5210,7 +4999,7 @@ public sealed partial class AgentTaskReplyService
         if (!history.Succeeded)
         {
             var unavailable = "commit audit unavailable: " + history.Error;
-            db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, unavailable, now));
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, unavailable, now));
             lines.Add(unavailable);
         }
         foreach (var sha in history.Items)
@@ -5223,15 +5012,15 @@ public sealed partial class AgentTaskReplyService
             if (!ignored.Succeeded)
             {
                 var unavailable = $"commit {sha7} audit unavailable: {ignored.Error}";
-                db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, unavailable, now));
+                db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, unavailable, now));
                 lines.Add(unavailable);
             }
             if (ignored.Items.Count > 0)
             {
                 var names = string.Join(", ", ignored.Items.Select(m => m.Path));
                 var revert = $"REVERT commit {sha7}: it contains ignored path(s) {names}";
-                db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, revert, now));
-                db.AgentIncidents.Add(new AgentIncident
+                db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, revert, now));
+                db.AddIncident(new AgentIncident
                 {
                     Id = Guid.NewGuid(),
                     AgentId = task.AgentId,
@@ -5250,13 +5039,13 @@ public sealed partial class AgentTaskReplyService
             if (!trailers.Succeeded)
             {
                 var unavailable = $"commit {sha7} audit unavailable: {trailers.Error?.Trim()}";
-                db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, unavailable, now));
+                db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, unavailable, now));
                 lines.Add(unavailable);
             }
             else if (!GitTrailers.HasExactTrailer(trailers.Items, "antiphon-commit", "gated"))
             {
                 var outside = $"commit {sha7} was made outside the gate";
-                db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, outside, now));
+                db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, outside, now));
                 lines.Add(outside);
             }
         }
@@ -5274,7 +5063,7 @@ public sealed partial class AgentTaskReplyService
                     : null;
         if (upstreamWarning is not null)
         {
-            db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, upstreamWarning, now));
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, upstreamWarning, now));
             lines.Add(upstreamWarning);
         }
 
@@ -5282,7 +5071,7 @@ public sealed partial class AgentTaskReplyService
     }
 
     private async Task<(string? Header, string? Warning)> TryDescribeGitAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, string report, DateTime now,
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, string report, DateTime now,
         CancellationToken ct, RemoteSettlementSyncResult? prepared = null)
     {
         try
@@ -5313,7 +5102,7 @@ public sealed partial class AgentTaskReplyService
                 var sharedWarning =
                     $"The report names {dirtyPaths.Count} file(s) that are still uncommitted in the shared checkout "
                     + "— the work has not landed. Commit before building on it.";
-                db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, detail, now));
+                db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, detail, now));
                 return ($"uncommitted:{dirtyPaths.Count}", sharedWarning);
             }
 
@@ -5333,7 +5122,7 @@ public sealed partial class AgentTaskReplyService
             var rangeEnd = "HEAD";
             if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
             {
-                var source = await RefOnlyCommittedSource.ResolveAsync(new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)), git, task, ct);
+                var source = await RefOnlyCommittedSource.ResolveAsync(new TaskWorkspaceContextResolver(db.WorkspaceContexts, db.UnitOfWork, db.RowLocks), git, task, ct);
                 if (source is null) return ("base unknown", null);
                 gitBase = source.BaselineSha;
                 rangeEnd = source.Sha;
@@ -5363,7 +5152,7 @@ public sealed partial class AgentTaskReplyService
                 var branch = task.WorktreeBranch ?? "the task branch";
                 warning =
                     $"This Worktree task in a code role produced no commits on `{branch}`. Verify before merging.";
-                db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
+                db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
             }
 
             return (header, warning);
@@ -5504,21 +5293,19 @@ public sealed partial class AgentTaskReplyService
     private sealed record StageRecording(string? Warning, ReviewSettlementRepair? Repair);
 
     private static async Task<bool> ReviewRepairStillCurrentAsync(
-        AppDbContext db, Guid taskId, ReviewSettlementRepair repair, CancellationToken ct)
+        IAgentTaskReplyStore db, Guid taskId, ReviewSettlementRepair repair, CancellationToken ct)
     {
         // All external preparation is finished. This lock is shared with S3's recovery/override
         // writers; re-read persisted facts rather than EF's already-mutated tracked task.
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE", ct);
-        var current = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId, ct);
+        await db.LockTaskForUpdateAsync(taskId, ct);
+        var current = await db.FindTaskUntrackedSingleAsync(taskId, ct);
         if (ReviewSettlementIdentity.Capture(current) != repair.Identity) return false;
-        var rows = await StageOutcomeStore.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
-            .Where(o => o.StageTaskId == taskId).ToListAsync(ct);
+        var rows = await db.ListActiveOutcomesForTaskAsync(taskId, ct);
         var predecessor = StageOutcomeService.ActiveReview(rows, taskId);
         if (predecessor?.Id != repair.PredecessorId || predecessor.Source != repair.Source
             || predecessor.ReviewedSourceSha != repair.SourceSha) return false;
         if (repair.SubjectId is not { } subjectId) return true;
-        var subject = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == subjectId, ct);
+        var subject = await db.FindTaskUntrackedSingleOrDefaultAsync(subjectId, ct);
         return subject is not null && subject.Workspace == WorkspaceMode.Worktree
             && subject.RepoPath == repair.SubjectRepository && subject.WorktreeBranch == repair.SubjectBranch
             && subject.ProgressBaselineJson == repair.SubjectBaseline
@@ -5527,7 +5314,7 @@ public sealed partial class AgentTaskReplyService
     }
 
     private async Task<StageRecording?> RecordDelegateStageOutcomeAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, string report,
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, string report,
         ReviewEvidence.Result reviewEvidence, DateTime now,
         RemoteSettlementSyncResult? sync, AgentTaskEvent settlementEvent, ReviewSettlementIdentity identity,
         CancellationToken ct)
@@ -5535,10 +5322,9 @@ public sealed partial class AgentTaskReplyService
         if (task.Stage is not { } stage)
             return null;
 
-        var rows = await db.StageOutcomes.Where(o => o.StageTaskId == task.Id && o.Stage == stage).ToListAsync(ct);
+        var rows = await db.ListStageOutcomesTrackedAsync(task.Id, stage, ct);
         var activeRows = rows.Count == 0 ? rows
-            : await StageOutcomeStore.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
-                .Where(o => o.StageTaskId == task.Id && o.Stage == stage).ToListAsync(ct);
+            : await db.ListActiveStageOutcomesAsync(task.Id, stage, ct);
         var previous = activeRows.OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id).FirstOrDefault();
         var repairing = rows.Count != 0 && task.Role == AgentTaskRole.Review
             && stage == OrchestrationStage.Review && task.Status == AgentTaskStatus.Succeeded
@@ -5578,13 +5364,13 @@ public sealed partial class AgentTaskReplyService
             duration = (int)Math.Clamp(Math.Round((completed - dispatched).TotalSeconds), 0, int.MaxValue);
 
         var binder = services.GetService<ReviewEvidenceBindingService>()
-            ?? new ReviewEvidenceBindingService(new AgentTaskSnapshotReader(db), services.GetService<ITaskProgressGit>());
+            ?? new ReviewEvidenceBindingService(db.Snapshots, services.GetService<ITaskProgressGit>());
         var binding = repairing
             ? await binder.PrepareRepairAsync(task, outcome, report, false, sync, null, ct)
             : await binder.PrepareFirstSettlementAsync(task, outcome, reviewEvidence, ct);
         var profiled = task.VerificationProfileVersion is not null && task.VerificationRound is not null;
         foreach (var warning in binding.Warnings)
-            db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
         consistencyWarnings.AddRange(binding.ConsistencyWarnings);
 
         ReviewSettlementRepair? repair = null;
@@ -5633,15 +5419,15 @@ public sealed partial class AgentTaskReplyService
                     binding.ObservedAt!.Value, binding.ConfirmedReviewSha, binding.ObservedSubjectSha!, null).Serialize()
                 : null,
         };
-        db.StageOutcomes.Add(row);
+        db.AddStageOutcome(row);
         if (repairing)
-            db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.FindingRecorded,
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.FindingRecorded,
                 $"Review continuation superseded {previous!.Id:D} with {row.Id:D}; "
                 + $"reportSha256={ReviewEvidenceBindingService.ReportDigest(report)}; "
                 + $"sourceEventId={settlementEvent.Id:D}; confirmedReviewSha={binding.ConfirmedReviewSha}; "
                 + $"observedSubjectSha={binding.ObservedSubjectSha}", now));
         foreach (var warning in consistencyWarnings)
-            db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
         return new(consistencyWarnings.Count == 0 ? null : string.Join("\n\n", consistencyWarnings), repair);
     }
 
@@ -5654,8 +5440,8 @@ public sealed partial class AgentTaskReplyService
 
         if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
         {
-            var db = services.GetRequiredService<AppDbContext>();
-            var source = await RefOnlyCommittedSource.ResolveAsync(new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)), git, task, ct);
+            var db = services.GetRequiredService<IAgentTaskReplyStore>();
+            var source = await RefOnlyCommittedSource.ResolveAsync(new TaskWorkspaceContextResolver(db.WorkspaceContexts, db.UnitOfWork, db.RowLocks), git, task, ct);
             if (source is null) return null;
             // Commits only: the changed-file count would cost a git diff nobody reads.
             return await git.CountCommitsAsync(source.Workspace.GitWorkingDirectory, source.BaselineSha, source.Sha, ct);
@@ -5717,11 +5503,9 @@ public sealed partial class AgentTaskReplyService
         services.GetService<WorkspaceUseAdmission>()?.ReleaseAsync(admitted, CancellationToken.None) ?? Task.CompletedTask;
 
     private static async Task HoldUnreservedParkAsync(
-        IServiceProvider services, AppDbContext db, AgentTask task, CancellationToken ct)
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, CancellationToken ct)
     {
-        var parks = await db.AgentTaskParks.AsNoTracking().Where(p => p.TaskId == task.Id
-            && p.Attempt == task.Attempt && p.RunnerSeatReleaseId == null
-            && (p.State == AgentTaskParkState.Requested || p.State == AgentTaskParkState.Published)).ToListAsync(ct);
+        var parks = await db.ListUnreservedParksAsync(task.Id, task.Attempt, ct);
         if (parks.Count == 0) return;
         // PersistState refuses a context that already tracks the reply. The hold commits on its own.
         await using var hold = services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();

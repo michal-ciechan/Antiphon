@@ -425,16 +425,19 @@ public class ReadyGateFailureNoticeDeliveryTests
             services.AddSingleton<IDelegateSessionStopper>(stopper);
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = worktreeRoot });
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
             services.AddSingleton<ISessionRunnerClient>(runner);
             services.AddSingleton(new DeadSessionFirstSeenState());
             services.AddSingleton(new BootWedgeRelaunchState());
+            services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             services.AddSingleton<AgentTaskReplyService>();
             services.AddSingleton(Options.Create(new DelegateBindRefusalRecoverySettings
             {
                 ClaudeProjectsRoot = projectsRoot,
             }));
             services.AddSingleton<DelegateBindRefusalRecovery>();
+            services.AddPhase9DispatcherStore();
             services.AddScoped<AgentTaskDispatcher>();
             return new Graph(services.BuildServiceProvider(), clock, projectsRoot, worktreeRoot);
         }

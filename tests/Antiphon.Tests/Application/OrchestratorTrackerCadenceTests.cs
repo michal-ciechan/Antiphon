@@ -184,9 +184,12 @@ public class OrchestratorTrackerCadenceTests
         services.AddSingleton<IWorkspaceHookRunner>(new WorkspaceHookRunner(NullLogger<WorkspaceHookRunner>.Instance));
         services.AddScoped<WorkspaceHookService>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         // No adapters queued — this board has no dispatchable cards; sync is the only path exercised.
         services.AddSingleton<IAgentProtocolAdapterFactory>(new EmptyAdapterFactory());
+        services.TryAddScoped<IAgentSessionStore, AgentSessionStore>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
         services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();

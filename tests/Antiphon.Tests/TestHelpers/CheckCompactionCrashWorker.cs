@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.TestHelpers;
 
@@ -151,6 +152,8 @@ internal static class CheckCompactionCrashWorker
         services.AddSingleton<TimeProvider>(TimeProvider.System);
         services.AddSingleton<IEventBus, MockEventBus>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<SpecialistFailureQueue>();
         services.AddSingleton<CompletionNoteFlushQueue>();

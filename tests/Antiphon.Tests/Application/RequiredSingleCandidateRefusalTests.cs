@@ -170,7 +170,7 @@ public sealed class RequiredSingleCandidateRefusalTests
                 TimeProvider.System,
                 NullLogger<SubscriptionQuotaGate>.Instance);
             var service = new AgentTaskService(
-                Db,
+                new AgentTaskStore(Db),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 settings,
                 new MockEventBus(),

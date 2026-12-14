@@ -109,7 +109,7 @@ public partial class AgentTaskReplyIntegrationTests
         });
         await BindAgentSessionAsync(h.AgentId, sessionId);
         runner.SessionId = sessionId;
-        using var sessionScope = h.Provider.CreateScope();
+        await using var sessionScope = h.Provider.CreateAsyncScope();
         using var factory = new TestScopeFactory(configureServices: services =>
         {
             services.AddSingleton(h.Runtime);

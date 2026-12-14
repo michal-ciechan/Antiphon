@@ -100,7 +100,7 @@ public sealed class TaskPlatformDispatchTests
         var producer = new FakeAntiphonMessagingClient();
         await using (var db = new AppDbContext(options))
         {
-            var tasks = new AgentTaskService(db,
+            var tasks = new AgentTaskService(new AgentTaskStore(db),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] }),
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
@@ -712,6 +712,8 @@ public sealed class TaskPlatformDispatchTests
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -734,7 +736,9 @@ public sealed class TaskPlatformDispatchTests
         services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         var provider = services.BuildServiceProvider();
         return new DispatchWorld(provider.CreateScope().ServiceProvider.GetRequiredService<AgentTaskDispatcher>(),

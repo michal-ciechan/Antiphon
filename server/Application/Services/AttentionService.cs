@@ -3,11 +3,9 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -142,9 +140,7 @@ public sealed partial class AttentionService
     private static bool IsSettled(SessionStatus status) =>
         status is SessionStatus.Stopped or SessionStatus.Failed;
 
-    private readonly AppDbContext _db;
-    // CARD-1729 Phase 9: the partials' reads. DI supplies the scoped store (same context); a harness that predates it
-    // gets one over the context it passed.
+    // CARD-1729 Phase 9: every read, including the feed, goes through the scoped store.
     private readonly IAttentionStore _store;
     private readonly ISessionRunnerClient _runnerClient;
     private readonly SupervisionSettings _supervision;
@@ -173,7 +169,6 @@ public sealed partial class AttentionService
     private readonly IHerdrLane _herdr;
 
     public AttentionService(
-        AppDbContext db,
         IAttentionStore store,
         ISessionRunnerClient runnerClient,
         IOptions<SupervisionSettings> supervision,
@@ -205,7 +200,6 @@ public sealed partial class AttentionService
         _hostIoWaitAttention = hostIoWaitAttention;
         _configuration = configuration;
         _providerWait = providerWait;
-        _db = db;
         _store = store;
         _runnerClient = runnerClient;
         _supervision = supervision.Value;
@@ -235,28 +229,12 @@ public sealed partial class AttentionService
         // the same fact is never reported twice under two names.
         var attachedIncidents = new HashSet<Guid>();
 
-        var open = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-            .ToListAsync(ct);
-        var blocked = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.Status == AgentTaskStatus.Blocked)
-            .Where(AgentTaskRoles.NotSpecialist)
-            .ToListAsync(ct);
+        var open = await _store.ListOpenAttentionTasksAsync(ct);
+        var blocked = await _store.ListBlockedNonSpecialistTasksAsync(ct);
         // CARD-0231: an unacknowledged pre-dispatch failure is counted until the reminder
         // disarms, and is NOT subject to RecentFailure's 24h window or its cap of 20.
-        var unacknowledged = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.Status == AgentTaskStatus.Failed
-                && t.DispatchedAt == null
-                && t.NextCheckAt != null)
-            .ToListAsync(ct);
-        var failed = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.Status == AgentTaskStatus.Failed
-                && t.CompletedAt != null
-                && t.CompletedAt >= since
-                && !(t.DispatchedAt == null && t.NextCheckAt != null))
-            .OrderByDescending(t => t.CompletedAt)
-            .Take(RecentFailureCap)
-            .ToListAsync(ct);
+        var unacknowledged = await _store.ListUnacknowledgedFailuresAsync(ct);
+        var failed = await _store.ListRecentFailuresAsync(since, RecentFailureCap, ct);
 
         var subjects = open.Concat(blocked).Concat(failed).Concat(unacknowledged).ToList();
         var costs = await LoadSubtreeCostsAsync(subjects, ct);
@@ -280,7 +258,7 @@ public sealed partial class AttentionService
         var parkedPage = await BuildParkedMessageItemsAsync(parkedSkip, parkedLimit, ct);
         items.AddRange(parkedPage.Items);
         items.AddRange(await BuildCallerNoteUndeliveredItemsAsync(now, ct));
-        items.AddRange(await BuildUnreadReportItemsAsync(_db, now, ct));
+        items.AddRange(await BuildUnreadReportItemsAsync(_store, now, ct));
         items.AddRange(await BuildSupervisionNoticeItemsAsync(ct));
         items.AddRange(await BuildPendingNotesAgedItemsAsync(now, ct));
         items.AddRange(await BuildLandItemsAsync(now, ct));
@@ -420,11 +398,7 @@ public sealed partial class AttentionService
         // writing a CONFLICTED event (AgentTaskReplyService). Reading only Blocked events would
         // silently date every conflicted task to its dispatch instead.
         var ids = blocked.Select(t => t.Id).ToList();
-        var events = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => ids.Contains(e.AgentTaskId)
-                && (e.Type == AgentTaskEventType.Blocked || e.Type == AgentTaskEventType.Conflicted))
-            .Select(e => new { e.AgentTaskId, e.At, e.Type, e.Detail })
-            .ToListAsync(ct);
+        var events = await _store.ListBlockEventsAsync(ids, ct);
         var blockedAt = events
             .GroupBy(e => e.AgentTaskId)
             .ToDictionary(g => g.Key, g => g.Max(e => e.At));
@@ -432,13 +406,7 @@ public sealed partial class AttentionService
             .GroupBy(e => e.AgentTaskId)
             .ToDictionary(g => g.Key, g => g.OrderBy(e => e.At).Last());
         var latestType = latestBlock.ToDictionary(p => p.Key, p => p.Value.Type);
-        var mergeChildren = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.ParentTaskId != null && ids.Contains(t.ParentTaskId.Value)
-                && t.Role == AgentTaskRole.Merge
-                && (t.Status == AgentTaskStatus.Queued || t.Status == AgentTaskStatus.Dispatched
-                    || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked))
-            .Select(t => new { t.ParentTaskId, t.Id, t.CreatedAt })
-            .ToListAsync(ct);
+        var mergeChildren = await _store.ListOpenMergeChildrenAsync(ids, ct);
         var mergeByParent = mergeChildren
             .GroupBy(t => t.ParentTaskId!.Value)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(t => t.CreatedAt).First().Id);
@@ -448,11 +416,7 @@ public sealed partial class AttentionService
             var at = blockedAt.TryGetValue(task.Id, out var stamp) ? stamp : task.DispatchedAt;
             var kind = ClassifyBlocked(task, latestType.GetValueOrDefault(task.Id));
             var quotaAlias = kind == BlockedKind.SubscriptionQuota
-                ? await _db.ModelAvailabilityHolds.AsNoTracking()
-                    .Where(h => h.SourceTaskId == task.Id)
-                    .OrderByDescending(h => h.HitAt)
-                    .Select(h => h.ModelAlias)
-                    .FirstOrDefaultAsync(ct)
+                ? await _store.FindLatestQuotaAliasAsync(task.Id, ct)
                 : null;
 
             // FailureReason is what the dispatcher and the conflict path write; the question path
@@ -546,13 +510,9 @@ public sealed partial class AttentionService
         var cardIds = blocked.Where(t => t.CardId is not null).Select(t => t.CardId!.Value).Distinct().ToList();
         var cards = cardIds.Count == 0
             ? new Dictionary<Guid, Card>()
-            : await _db.Cards.AsNoTracking()
-                .Where(c => cardIds.Contains(c.Id))
-                .ToDictionaryAsync(c => c.Id, ct);
+            : await _store.LoadCardsByIdAsync(cardIds, ct);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var pins = await _db.RoutingPins.AsNoTracking()
-            .Where(p => p.ClearedAt == null && (p.NotAfter == null || p.NotAfter > now))
-            .ToListAsync(ct);
+        var pins = await _store.ListLiveRoutingPinsAsync(now, ct);
 
         string PinKey(AgentTask t)
         {
@@ -680,13 +640,7 @@ public sealed partial class AttentionService
         var roles = pairs.Select(p => p.Role).Distinct().ToList();
         var complexities = pairs.Select(p => p.Complexity).Distinct().ToList();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var live = await _db.ComplexityChains.AsNoTracking()
-            .Where(c => c.ClearedAt == null
-                && c.Role != null
-                && complexities.Contains(c.Complexity)
-                && (c.NotAfter == null || c.NotAfter > now))
-            .Select(c => new { c.Role, c.Complexity })
-            .ToListAsync(ct);
+        var live = await _store.ListLiveComplexityCellsAsync(complexities, now, ct);
 
         var wanted = pairs.ToHashSet();
         var cells = new HashSet<(AgentTaskRole Role, TaskComplexity Complexity)>();
@@ -708,12 +662,7 @@ public sealed partial class AttentionService
 
     private async Task<List<AttentionItemDto>> BuildCardNeedsDecisionAsync(CancellationToken ct)
     {
-        var moves = await _db.CardRevisions.AsNoTracking()
-            .Where(r => (r.Kind == CardRevisionKind.Move || r.Kind == CardRevisionKind.Reopen)
-                && r.ToStatus == CardStatus.NeedsDecision)
-            .Include(r => r.Card)
-            .Where(r => r.Card.Status == CardStatus.NeedsDecision && r.Card.ArchivedAt == null)
-            .ToListAsync(ct);
+        var moves = await _store.ListNeedsDecisionMovesAsync(ct);
 
         return moves
             .GroupBy(r => r.CardId)
@@ -746,14 +695,7 @@ public sealed partial class AttentionService
     /// </summary>
     private async Task<List<AttentionItemDto>> BuildImportedIssueNeedsReviewAsync(CancellationToken ct)
     {
-        var refs = await _db.ExternalIssueRefs.AsNoTracking()
-            .Include(r => r.Card)
-            .Where(r => r.Origin == ExternalIssueOrigin.ExternalImport
-                && r.AuthorIsOperator == false
-                && r.Card.ImportanceProvenance == CardImportanceProvenance.Auto
-                && r.Card.Status == CardStatus.Backlog
-                && r.Card.ArchivedAt == null)
-            .ToListAsync(ct);
+        var refs = await _store.ListImportedIssueReviewsAsync(ct);
 
         return refs
             .Select(r =>
@@ -824,22 +766,8 @@ public sealed partial class AttentionService
     {
         var threshold = now.AddDays(-Math.Max(1, _cardTransitions.StaleAfterDays));
 
-        var candidates = await _db.Cards.AsNoTracking()
-            .Where(c => c.Status == CardStatus.InProgress
-                && c.ArchivedAt == null
-                // The RunAttempt / card-spawn path owns this one; its own liveness rules apply.
-                && c.OwnerSessionId == null
-                && !_db.AgentTasks.Where(AgentTaskRoles.NotSpecialist).Any(t => t.CardId == c.Id
-                    && (t.Status == AgentTaskStatus.Dispatched
-                        || t.Status == AgentTaskStatus.Working
-                        || t.Status == AgentTaskStatus.Blocked))
-                && !_db.AgentSessions.Any(s => s.CardId == c.Id
-                    && (s.Status == SessionStatus.Created
-                        || s.Status == SessionStatus.Starting
-                        || s.Status == SessionStatus.Running
-                        || s.Status == SessionStatus.Stopping)))
-            .Select(c => new { c.Id, c.BoardId, c.Identifier, c.Title, c.StartedAt, c.UpdatedAt })
-            .ToListAsync(ct);
+        // The RunAttempt / card-spawn path owns a card with an owner session; its own liveness rules apply.
+        var candidates = await _store.ListStalledCardCandidatesAsync(ct);
         if (candidates.Count == 0)
             return [];
 
@@ -848,29 +776,11 @@ public sealed partial class AttentionService
         // "Entered In Progress at": the latest Move/Reopen INTO In Progress. Without history the
         // card's StartedAt is the first active landing, which is the honest answer for a card
         // nobody has moved since the revision log began; UpdatedAt is the last resort.
-        var enteredAt = (await _db.CardRevisions.AsNoTracking()
-                .Where(r => cardIds.Contains(r.CardId)
-                    && (r.Kind == CardRevisionKind.Move || r.Kind == CardRevisionKind.Reopen)
-                    && r.ToStatus == CardStatus.InProgress)
-                .Select(r => new { r.CardId, r.CreatedAt })
-                .ToListAsync(ct))
+        var enteredAt = (await _store.ListInProgressEntriesAsync(cardIds, ct))
             .GroupBy(r => r.CardId)
             .ToDictionary(g => g.Key, g => g.Max(r => r.CreatedAt));
 
-        var lastTasks = (await _db.AgentTasks.AsNoTracking()
-                .Where(t => t.CardId != null && cardIds.Contains(t.CardId!.Value))
-                .Where(AgentTaskRoles.NotSpecialist)
-                .Select(t => new
-                {
-                    t.Id,
-                    CardId = t.CardId!.Value,
-                    t.Status,
-                    t.CompletedAt,
-                    t.DispatchedAt,
-                    t.CreatedAt,
-                    t.FailureReason,
-                })
-                .ToListAsync(ct))
+        var lastTasks = (await _store.ListCardStallTasksAsync(cardIds, ct))
             .GroupBy(t => t.CardId)
             .ToDictionary(
                 g => g.Key,
@@ -941,10 +851,7 @@ public sealed partial class AttentionService
             .Distinct()
             .ToList();
 
-        var sessions = await _db.AgentSessions.AsNoTracking()
-            .Where(s => sessionIds.Contains(s.Id))
-            .Select(s => new { s.Id, s.Status, s.EndedAt, s.FailureReason, s.TerminationSource, s.ExitCode, s.LaunchBlock, s.ExitSignal, s.ExitStopIntentJson })
-            .ToListAsync(ct);
+        var sessions = await _store.ListOpenTaskSessionsAsync(sessionIds, ct);
         var sessionById = sessions.ToDictionary(
             s => s.Id,
             s => new AgentTaskLiveness.SessionSnapshot(
@@ -953,25 +860,11 @@ public sealed partial class AttentionService
 
         // "Has the session written anything at all" — the FailNeverStartedAsync predicate, asked in
         // one query for the whole candidate set rather than once per task.
-        var withTranscript = (await _db.TranscriptEntries.AsNoTracking()
-                .Where(e => sessionIds.Contains(e.AgentSessionId))
-                .Select(e => e.AgentSessionId)
-                .Distinct()
-                .ToListAsync(ct))
-            .ToHashSet();
+        var withTranscript = (await _store.ListSessionsWithAnyTranscriptAsync(sessionIds, ct)).ToHashSet();
 
-        var uncorrelated = await _db.AgentIncidents.AsNoTracking()
-            .Where(i => i.Kind == AgentIncidentKind.DelegateReportUncorrelated
-                && i.SessionId != null
-                && sessionIds.Contains(i.SessionId!.Value))
-            .Select(i => new { i.Id, i.SessionId, i.Message, i.CreatedAt })
-            .ToListAsync(ct);
+        var uncorrelated = await _store.ListUncorrelatedReportsAsync(sessionIds, ct);
 
-        var briefs = await _db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.Origin == QueuedMessageOrigin.Delegation
-                && sessionIds.Contains(m.AgentSessionId))
-            .Select(m => new { m.AgentSessionId, m.Body, m.Status, m.CreatedAt })
-            .ToListAsync(ct);
+        var briefs = await _store.ListDelegationBriefsAsync(sessionIds, ct);
         var pendingDelegationCounts = briefs
             .Where(m => m.Status == QueuedMessageStatus.Pending)
             .GroupBy(m => m.AgentSessionId)
@@ -980,43 +873,20 @@ public sealed partial class AttentionService
         // CARD-0738. Closed or archived cards among this open set. One query, then a first-match
         // arm: the close is the cause, and a task created after it is legitimate later work.
         var openCardIds = open.Where(t => t.CardId is not null).Select(t => t.CardId!.Value).Distinct().ToList();
-        var closedCards = await _db.Cards.AsNoTracking()
-            .Where(c => openCardIds.Contains(c.Id)
-                && (c.Status == CardStatus.Done || c.Status == CardStatus.Canceled || c.ArchivedAt != null))
-            .Select(c => new
-            {
-                c.Id,
-                c.Identifier,
-                c.BoardId,
-                c.Status,
-                c.CompletedAt,
-                c.TerminalReason,
-                c.ArchivedAt,
-                c.ArchivedReason,
-            })
-            .ToDictionaryAsync(c => c.Id, ct);
+        var closedCards = await _store.LoadClosedCardsAsync(openCardIds, ct);
 
         // CARD-0288: newest TurnEnd + assistant rows that carry a report token, scoped to this
         // open-task session set. Do not table-scan TranscriptEntries.
-        var newestTurnEnds = (await _db.TranscriptEntries.AsNoTracking()
-                .Where(e => sessionIds.Contains(e.AgentSessionId) && e.Kind == TranscriptKinds.TurnEnd)
-                .Select(e => new { e.AgentSessionId, e.Sequence, e.CreatedAt, e.Kind, e.StopReason })
-                .ToListAsync(ct))
+        var newestTurnEnds = (await _store.ListTurnEndsAsync(sessionIds, ct))
             .GroupBy(e => e.AgentSessionId)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(e => e.Sequence).First());
-        var reportTextsBySession = (await _db.TranscriptEntries.AsNoTracking()
-                .Where(e => sessionIds.Contains(e.AgentSessionId)
-                    && e.Kind == TranscriptKinds.AssistantText
-                    && e.Text != null
-                    && e.Text.Contains("[antiphon-report:"))
-                .Select(e => new { e.AgentSessionId, e.Text })
-                .ToListAsync(ct))
+        var reportTextsBySession = (await _store.ListReportTextsAsync(sessionIds, ct))
             .GroupBy(e => e.AgentSessionId)
             .ToDictionary(g => g.Key, g => g.Select(x => x.Text!).ToList());
 
         // CARD-0547 D-5: one events query for the whole open set.
         var obligations = await CommitRecoveryObligations.LoadUnresolvedAsync(
-            new CommitRecoveryObligationsStore(_db), open.Select(t => t.Id).ToArray(), ct);
+            _store.CommitRecovery, open.Select(t => t.Id).ToArray(), ct);
         var commitRecoveryHold = TimeSpan.FromMinutes(_delegation.CommitRecoveryHoldMinutes);
 
         foreach (var task in open)
@@ -1150,7 +1020,7 @@ public sealed partial class AttentionService
                     && (task.DispatchedAt is null || m.CreatedAt >= task.DispatchedAt)
                     && m.Status == QueuedMessageStatus.Pending
                     && m.Body.Contains(DelegationReportFormatter.TaskMarker(task.Id)))
-                && await SessionMessageQueueService.IsWorkingAsync(_db, briefSession, ct))
+                && (await _store.IsWorkingBatchAsync([briefSession], WorkingReadCaller(), ct))[briefSession])
             {
                 items.Add(new AttentionItemDto(
                     AttentionKind.BriefUndelivered,
@@ -1233,7 +1103,7 @@ public sealed partial class AttentionService
                 }
 
                 if (!hasToken
-                    && !await SessionMessageQueueService.IsWorkingAsync(_db, waitingSession, ct))
+                    && !(await _store.IsWorkingBatchAsync([waitingSession], WorkingReadCaller(), ct))[waitingSession])
                 {
                     var waitAge = now - waitingSince;
                     var blockAfter = Math.Max(0, _delegation.UnmarkedWaitingMinutes);
@@ -1291,7 +1161,7 @@ public sealed partial class AttentionService
             // resolves it however many historical warnings remain. The generic Overdue arm below
             // reuses this verdict, so the policy is still evaluated at most once per task.
             var providerWait = _providerWait is null ? null : await _providerWait.CachedAsync(task.Id, ct);
-            var deadline = await TaskDeadlinePolicy.EvaluateAsync(new TaskDeadlineStore(_db), task, now, _delegation, ct, providerWait);
+            var deadline = await TaskDeadlinePolicy.EvaluateAsync(_store.TaskDeadlines, task, now, _delegation, ct, providerWait);
             if (_providerWait is not null && task.AgentKind == AgentKind.ClaudeCode && providerWait is null && deadline is not null)
                 deadline = deadline with { Summary = deadline.Summary + " " + TaskProviderWaitFacts.Unavailable };
             if (deadline?.Boot is { } boot)
@@ -1300,7 +1170,7 @@ public sealed partial class AttentionService
                 continue;
             }
 
-            if (await CeilingHoldFacts.DescribeAsync(new CeilingHoldFactsStore(_db), task, now, _delegation, ct) is { } ceilingHold)
+            if (await CeilingHoldFacts.DescribeAsync(_store.CeilingHolds, task, now, _delegation, ct) is { } ceilingHold)
             {
                 items.Add(new AttentionItemDto(AttentionKind.CeilingHold, AlertSeverity.Warning,
                     task.Id, task.AgentSessionId, task.AgentId, null, task.Title,
@@ -1313,7 +1183,7 @@ public sealed partial class AttentionService
 
             if (providerWait is { IsWait: true })
             {
-                var last = await TaskDeadlinePolicy.LoadLastEntryAsync(new TaskDeadlineStore(_db), task.AgentSessionId!.Value, ct);
+                var last = await TaskDeadlinePolicy.LoadLastEntryAsync(_store.TaskDeadlines, task.AgentSessionId!.Value, ct);
                 var phase = last?.Kind == TranscriptKinds.ToolCall ? _delegation.LocalExecutionDeadlineMinutes : _delegation.ModelWaitDeadlineMinutes;
                 var ceiling = TaskDeadlinePolicy.CeilingMinutes(_delegation, task.Role);
                 var limit = ceiling > 0 && (phase <= 0 || ceiling < phase) ? ceiling : phase;
@@ -1334,8 +1204,8 @@ public sealed partial class AttentionService
             var threshold = PastExpectedThreshold(task.ExpectedDurationMinutes);
             if (elapsed is { } ran && ran > threshold)
             {
-                var working = await SessionMessageQueueService.IsWorkingAsync(
-                    _db, task.AgentSessionId!.Value, ct);
+                var working = (await _store.IsWorkingBatchAsync(
+                    [task.AgentSessionId!.Value], WorkingReadCaller(), ct))[task.AgentSessionId!.Value];
                 if (!working)
                 {
                     items.Add(new AttentionItemDto(
@@ -1383,7 +1253,7 @@ public sealed partial class AttentionService
             }
 
             var stall = await TaskProgressPolicy.EvaluateAsync(
-                new TaskProgressStore(_db), task, now, _delegation, ct, workspace,
+                _store.TaskProgress, task, now, _delegation, ct, workspace,
                 pendingDelegationCount: task.AgentSessionId is Guid progressSession
                     ? pendingDelegationCounts.GetValueOrDefault(progressSession)
                     : 0);
@@ -1496,23 +1366,14 @@ public sealed partial class AttentionService
     private async Task<List<AttentionItemDto>> BuildDispatchHeldItemsAsync(DateTime now, CancellationToken ct)
     {
         var items = new List<AttentionItemDto>();
-        var queued = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.Status == AgentTaskStatus.Queued)
-            .ToListAsync(ct);
+        var queued = await _store.ListQueuedTasksAsync(ct);
         if (queued.Count == 0)
             return items;
         var ids = queued.Select(t => t.Id).ToList();
-        var admissionFaults = (await _db.AgentTaskAdmissionRetries.AsNoTracking()
-            .Where(r => ids.Contains(r.TaskId) && r.TerminalReason != null)
-            .ToListAsync(ct)).ToDictionary(r => (r.TaskId, r.Revision));
+        var admissionFaults = (await _store.ListAdmissionFaultsAsync(ids, ct))
+            .ToDictionary(r => (r.TaskId, r.Revision));
         var holdIds = queued.Where(task => !AgentTaskRoles.IsSpecialist(task.Role)).Select(task => task.Id).ToList();
-        var events = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => holdIds.Contains(e.AgentTaskId)
-                && (e.Type == AgentTaskEventType.Held
-                    || e.Type == AgentTaskEventType.HeldAged
-                    || e.Type == AgentTaskEventType.Dispatched))
-            .Select(e => new { e.AgentTaskId, e.At, e.Id, e.Type, e.Detail })
-            .ToListAsync(ct);
+        var events = await _store.ListHoldEventsAsync(holdIds, ct);
         var byTask = events.GroupBy(e => e.AgentTaskId).ToDictionary(g => g.Key, g => g.ToList());
         foreach (var task in queued)
         {
@@ -1586,7 +1447,7 @@ public sealed partial class AttentionService
     private async Task<List<AttentionItemDto>> BuildLandItemsAsync(DateTime now, CancellationToken ct)
     {
         var items = new List<AttentionItemDto>();
-        var requests = await _db.AgentTaskLandRequests.AsNoTracking().Where(r => r.IsPending).ToListAsync(ct);
+        var requests = await _store.ListPendingLandRequestsAsync(ct);
         foreach (var request in requests)
         {
             var age = (now - request.LastProgressAt).TotalSeconds;
@@ -1597,7 +1458,7 @@ public sealed partial class AttentionService
                 && request.HoldReasonCode == AgentTaskLandService.LeaseYieldedToDispatchCode
                 && (now - (request.HeldSince ?? request.LastProgressAt)).TotalSeconds < _delegation.LandWarningSeconds)
                 continue;
-            var task = await _db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == request.TaskId, ct);
+            var task = await _store.FindTaskAsync(request.TaskId, ct);
             var progress = _landWaits?.Find(request.Id)?.Describe()
                 ?? $"no progress for {(int)age}s";
             var item = new AttentionItemDto(request.State == LandRequestState.Held ? AttentionKind.LandHeld : AttentionKind.LandNoProgress,
@@ -1616,22 +1477,19 @@ public sealed partial class AttentionService
         // between the two queries is invisible to both — the note query ran too early and the
         // intent query then filters the row out as materialized — and the dispatch condition
         // disappears for that read. Snapshot first, suppress by the note ids this same pass saw.
-        var pendingIntents = await _db.AgentTaskDispatchWarningIntents.AsNoTracking()
-            .Where(i => i.MaterializedAt == null && i.ReplyTo != AgentTaskReplyTo.None)
-            .ToListAsync(ct);
-        var notes = await _db.AgentTaskLandNotifications.AsNoTracking().Where(n => !n.IsLegacy && n.ConfirmedAt == null
-            && n.State != LandNotificationState.NotRequired
-            // CARD-0747: an aged note settled LegacyUnverified is closed, not an unconfirmed receipt.
-            && n.State != LandNotificationState.LegacyUnverified).ToListAsync(ct);
+        var pendingIntents = await _store.ListPendingDispatchWarningIntentsAsync(ct);
+        // CARD-0747: an aged note settled LegacyUnverified is closed, not an unconfirmed receipt.
+        var notes = await _store.ListUnconfirmedLandNotesAsync(ct);
         var noteIds = notes.Select(n => n.Id).ToHashSet();
         foreach (var note in notes)
         {
             var age = (now - note.CreatedAt).TotalSeconds;
-            var row = note.QueueMessageId is Guid id ? await _db.SessionQueuedMessages.AsNoTracking().SingleOrDefaultAsync(m => m.Id == id, ct) : null;
+            var row = note.QueueMessageId is Guid id ? await _store.FindQueuedMessageAsync(id, ct) : null;
             var parked = row?.DeliveryAttempts >= Math.Max(1, _supervision.DeliveryVerification.MaxDeliveryAttempts);
             if (age < _delegation.LandWarningSeconds && note.LastErrorCode is null && !parked) continue;
-            var task = await _db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == note.TaskId, ct);
-            var busy = note.ParentSessionId is Guid destination && await SessionMessageQueueService.IsWorkingAsync(_db, destination, ct);
+            var task = await _store.FindTaskAsync(note.TaskId, ct);
+            var busy = note.ParentSessionId is Guid destination
+                && (await _store.IsWorkingBatchAsync([destination], WorkingReadCaller(), ct))[destination];
             // A note waiting to be enqueued (e.g. behind the caller's in-flight delivery) has no row
             // yet; only a linked row that is gone is missing.
             var state = note.QueueMessageId is null ? "not yet enqueued" : row is null ? "missing queue row" : row.DeliveryAttempts == 0 ? (busy ? "queued; caller busy" : "queued; caller idle") : "attempted; receipt unconfirmed";
@@ -1663,7 +1521,7 @@ public sealed partial class AttentionService
                 continue;
             var age = (now - intent.CreatedAt).TotalSeconds;
             if (age < _delegation.LandWarningSeconds && intent.LastErrorCode is null) continue;
-            var task = await _db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == intent.TaskId, ct);
+            var task = await _store.FindTaskAsync(intent.TaskId, ct);
             items.Add(new AttentionItemDto(
                 AttentionKind.DispatchWarningUnconfirmed,
                 age >= _delegation.LandErrorSeconds || intent.LastErrorCode is not null
@@ -1734,8 +1592,7 @@ public sealed partial class AttentionService
         {
             var source = group.Newest;
             if (await LegacyReceiptConfirmedAsync(source, ct)) continue;
-            var task = await _db.AgentTasks.AsNoTracking()
-                .SingleOrDefaultAsync(t => t.Id == source.AgentTaskId, ct);
+            var task = await _store.FindTaskOrDefaultAsync(source.AgentTaskId, ct);
             if (task is null) continue;
             if (task.ReplyTo == AgentTaskReplyTo.None) continue;
             // No new delivery obligation. source is the newest receipt event in this group
@@ -1764,8 +1621,7 @@ public sealed partial class AttentionService
         {
             var source = group.Newest;
             if (await LandRefusalResolvedAsync(source, ct)) continue;
-            var task = await _db.AgentTasks.AsNoTracking()
-                .SingleOrDefaultAsync(t => t.Id == source.AgentTaskId, ct);
+            var task = await _store.FindTaskOrDefaultAsync(source.AgentTaskId, ct);
             if (task is null) continue;
             if (task.ReplyTo == AgentTaskReplyTo.None) continue;
             result[task.Id] = new EligibleHistoricalGroup(task, group.Count, source);
@@ -1778,9 +1634,7 @@ public sealed partial class AttentionService
         Guid taskId, Guid representativeId, CancellationToken ct)
     {
         var typeList = HistoricalReceiptEventTypes.Append(AgentTaskEventType.LandRefused).ToArray();
-        var events = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.AgentTaskId == taskId && e.LandRequestId == null && typeList.Contains(e.Type))
-            .ToListAsync(ct);
+        var events = await _store.ListFoldedHistoricalEventsAsync(taskId, typeList, ct);
         return events
             .Where(e => e.Id != representativeId)
             .OrderByDescending(e => e.At)
@@ -1808,18 +1662,13 @@ public sealed partial class AttentionService
     private async Task<List<HistoricalLandGroup>> LoadHistoricalLandGroupsAsync(
         CancellationToken ct, params AgentTaskEventType[] types)
     {
-        var typeList = types.ToArray();
-        var rows = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.LandRequestId == null && typeList.Contains(e.Type))
-            .GroupBy(e => e.AgentTaskId)
-            .Select(g => new { Count = g.Count(), Newest = g.OrderByDescending(e => e.At).First() })
-            .ToListAsync(ct);
+        var rows = await _store.ListHistoricalLandGroupsAsync(types, ct);
         return rows.Select(g => new HistoricalLandGroup(g.Count, g.Newest)).ToList();
     }
 
     /// <summary>The acknowledgment this projection already used: a notification sourced from the event was confirmed.</summary>
     private Task<bool> LegacyReceiptConfirmedAsync(AgentTaskEvent source, CancellationToken ct) =>
-        _db.AgentTaskLandNotifications.AnyAsync(n => n.SourceEventId == source.Id && n.ConfirmedAt != null, ct);
+        _store.LegacyReceiptConfirmedAsync(source.Id, ct);
 
     /// <summary>
     /// Resolved when that acknowledgment covers the refusal, a later outcome receipt for the task
@@ -1829,18 +1678,9 @@ public sealed partial class AttentionService
     {
         if (await LegacyReceiptConfirmedAsync(source, ct))
             return true;
-        if (await _db.AgentTaskEvents.AnyAsync(e =>
-                e.AgentTaskId == source.AgentTaskId
-                && e.At > source.At
-                && (e.LandingPublication == LandPublicationOutcome.Landed
-                    || e.LandingPublication == LandPublicationOutcome.AlreadyPresent), ct))
+        if (await _store.LaterLandPublicationAsync(source.AgentTaskId, source.At, ct))
             return true;
-        return await _db.AgentTaskLandNotifications.AnyAsync(n =>
-            n.TaskId == source.AgentTaskId
-            && n.ConfirmedAt != null
-            && n.Kind == LandNotificationKind.Outcome
-            && n.SourceEventId != source.Id
-            && _db.AgentTaskEvents.Any(e => e.Id == n.SourceEventId && e.At > source.At), ct);
+        return await _store.LaterOutcomeReceiptConfirmedAsync(source.AgentTaskId, source.Id, source.At, ct);
     }
 
     private static void AddHistoricalLandRow(
@@ -1893,44 +1733,18 @@ public sealed partial class AttentionService
         // spent its attempts. The cap is READ from supervision settings — this feature adds nothing
         // to that file — so the view and the queue can never disagree about what parked means.
         var maxAttempts = Math.Max(1, _supervision.DeliveryVerification.MaxDeliveryAttempts);
-        var eligible = from m in _db.SessionQueuedMessages.AsNoTracking()
-            join session in _db.AgentSessions.AsNoTracking() on m.AgentSessionId equals session.Id
-            where (m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts >= maxAttempts && m.SourceLandNotificationId == null)
-                || (m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null && m.DeliveryAttempts > 0)
-                // A canceled rules read closes its key permanently. Keep an actionable notice
-                // for its current generation rather than silently leaving ordinary input held.
-                || (m.Status == QueuedMessageStatus.Canceled && m.RulesRefreshKey != null
-                    && m.RulesAcknowledgedAt == null && m.RulesCoveredByMessageId == null
-                    && session.AgentKind == AgentKind.Grok && session.GrokRulesGeneration != null
-                    && (session.GrokRulesState == GrokRulesState.Pending || session.GrokRulesState == GrokRulesState.Failed)
-                    && m.RulesReceiptJson != null
-                    && EF.Functions.JsonContains(m.RulesReceiptJson,
-                        "{\"Generation\":\"" + session.GrokRulesGeneration.Value.ToString() + "\"}"))
-            select new { Message = m, Generation = session.GrokRulesGeneration };
-        var total = await eligible.CountAsync(ct);
-        var parked = await eligible
-            .OrderBy(m => m.Message.AgentSessionId).ThenBy(m => m.Message.Sequence).ThenBy(m => m.Message.Id)
-            .Skip(skip).Take(limit)
-            .Select(row => new
-            {
-                row.Message.Id, row.Message.AgentSessionId, row.Message.Body, row.Message.Origin, row.Message.CreatedAt,
-                row.Message.DeliveryAttempts, row.Message.LastDeliveryStartedAt, row.Generation,
-                AbandonedRules = row.Message.Status == QueuedMessageStatus.Canceled,
-                Unconfirmed = row.Message.Status == QueuedMessageStatus.Sent,
-            })
-            .ToListAsync(ct);
+        // A canceled rules read closes its key permanently. The store keeps an actionable notice
+        // for its current generation rather than silently leaving ordinary input held.
+        var page = await _store.ListParkedMessagesAsync(maxAttempts, skip, limit, ct);
+        var total = page.Total;
+        var parked = page.Rows;
         if (parked.Count == 0)
             return (items, total, false, skip);
 
         var sessionIds = parked.Select(m => m.AgentSessionId).Distinct().ToList();
         var owners = await ResolveSessionOwnersAsync(sessionIds, ct);
 
-        var channelBound = (await _db.ChatChannels.AsNoTracking()
-                .Where(c => c.AgentId != null)
-                .Select(c => c.AgentId!.Value)
-                .Distinct()
-                .ToListAsync(ct))
-            .ToHashSet();
+        var channelBound = (await _store.ListChannelBoundAgentIdsAsync(ct)).ToHashSet();
 
         foreach (var message in parked)
         {
@@ -1984,18 +1798,7 @@ public sealed partial class AttentionService
         var minimum = _supervision.DeliveryVerification.PendingNoteAlertMinimumCount;
         if (ageSeconds <= 0 || minimum <= 0) return items;
         var cutoff = now - TimeSpan.FromSeconds(ageSeconds);
-        var pending = await (
-            from message in _db.SessionQueuedMessages.AsNoTracking()
-            join session in _db.AgentSessions.AsNoTracking() on message.AgentSessionId equals session.Id
-            where message.Status == QueuedMessageStatus.Pending
-                && message.WithholdCount > 0
-                && message.DeliveryAttempts == 0
-                && message.FirstWithheldAt != null
-                && message.FirstWithheldAt < cutoff
-                && session.Status != SessionStatus.Stopped
-                && session.Status != SessionStatus.Failed
-            select new { message.Id, message.AgentSessionId, FirstWithheldAt = message.FirstWithheldAt!.Value })
-            .ToListAsync(ct);
+        var pending = await _store.ListAgedPendingNotesAsync(cutoff, ct);
         if (pending.Count == 0) return items;
 
         var owners = await ResolveSessionOwnersAsync(pending.Select(m => m.AgentSessionId).Distinct().ToList(), ct);
@@ -2026,12 +1829,9 @@ public sealed partial class AttentionService
     // ---- CARD-0267: aging undelivered caller-session notes --------------------------------------
 
     internal static async Task<List<AttentionItemDto>> BuildUnreadReportItemsAsync(
-        AppDbContext db, DateTime now, CancellationToken ct)
+        IAttentionStore store, DateTime now, CancellationToken ct)
     {
-        var groups = await CallerWakeStore.OwedReports(db, now - CallerWakeService.ReportInterval)
-            .GroupBy(t => t.ParentSessionId!.Value)
-            .Select(g => new { SessionId = g.Key, Count = g.Count(), Oldest = g.Min(t => t.CompletedAt) })
-            .ToListAsync(ct);
+        var groups = await store.ListOwedReportGroupsAsync(now - CallerWakeService.ReportInterval, ct);
         return groups.Select(g => new AttentionItemDto(
             AttentionKind.CallerNoteUndelivered, AlertSeverity.Warning, null, g.SessionId, null, null,
             "Unread delegate reports", $"Overdue delegate reports for this caller: {g.Count}.",
@@ -2049,17 +1849,7 @@ public sealed partial class AttentionService
         // with Origin, Status. Do not call IsWorkingAsync — the signal is that the note has not
         // arrived, not a claim about why. Parked notes stay eligible; ParkedMessage is the more
         // specific delivery-failure diagnosis for the same row.
-        var candidates = await _db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.Status == QueuedMessageStatus.Pending
-                && m.SourceLandNotificationId == null
-                && (m.Origin == QueuedMessageOrigin.Delegation
-                    || m.Origin == QueuedMessageOrigin.Check)
-                && m.CreatedAt < cutoff)
-            .Select(m => new
-            {
-                m.Id, m.AgentSessionId, m.Origin, m.SourceTaskId, m.ConversationKey, m.CreatedAt,
-            })
-            .ToListAsync(ct);
+        var candidates = await _store.ListPendingCallerNotesAsync(cutoff, ct);
         if (candidates.Count == 0)
             return items;
 
@@ -2084,10 +1874,7 @@ public sealed partial class AttentionService
         if (taskIds.Count == 0)
             return items;
 
-        var tasks = await _db.AgentTasks.AsNoTracking()
-            .Where(t => taskIds.Contains(t.Id))
-            .Select(t => new { t.Id, t.Title, t.ReplyTo, t.ParentSessionId, t.AgentId })
-            .ToDictionaryAsync(t => t.Id, ct);
+        var tasks = await _store.LoadCallerNoteTasksAsync(taskIds, ct);
 
         foreach (var message in candidates)
         {
@@ -2140,24 +1927,14 @@ public sealed partial class AttentionService
         // Fresh interactive launch shape only: StartInteractiveSessionAsync stamps CreatedAt and
         // StartedAt from one now and always records a composition (empty string is meaningful).
         // Resume restamps only StartedAt; Herdr attach leaves the composed stamp null.
-        var candidates = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.Status == SessionStatus.Running
-                && s.CardId == null
-                && s.StartedAt < cutoff
-                && s.CreatedAt == s.StartedAt
-                && s.ComposedBundleStamp != null)
-            .Select(s => new { s.Id, s.StartedAt })
-            .ToListAsync(ct);
+        var candidates = await _store.ListCardlessRunningSessionsAsync(cutoff, ct);
         if (candidates.Count == 0)
             return items;
 
         var sessionIds = candidates.Select(s => s.Id).ToList();
         var keys = sessionIds.Select(id => id.ToString("D")).ToList();
 
-        var standing = await _db.Agents.AsNoTracking()
-            .Where(a => a.PersistentSessionId != null && keys.Contains(a.PersistentSessionId))
-            .Select(a => new { a.Id, a.Name, a.PersistentSessionId, a.Details })
-            .ToListAsync(ct);
+        var standing = await _store.ListStandingAgentsBySessionKeysAsync(keys, ct);
 
         var owners = new Dictionary<Guid, (Guid AgentId, string AgentName, string Details)>();
         foreach (var agent in standing)
@@ -2175,20 +1952,9 @@ public sealed partial class AttentionService
 
         var ownedIds = owners.Keys.ToList();
 
-        var withTranscript = (await _db.TranscriptEntries.AsNoTracking()
-                .Where(e => ownedIds.Contains(e.AgentSessionId))
-                .Select(e => e.AgentSessionId)
-                .Distinct()
-                .ToListAsync(ct))
-            .ToHashSet();
+        var withTranscript = (await _store.ListSessionsWithAnyTranscriptAsync(ownedIds, ct)).ToHashSet();
 
-        var withUiQueue = (await _db.SessionQueuedMessages.AsNoTracking()
-                .Where(m => ownedIds.Contains(m.AgentSessionId)
-                    && m.Origin == QueuedMessageOrigin.Ui)
-                .Select(m => m.AgentSessionId)
-                .Distinct()
-                .ToListAsync(ct))
-            .ToHashSet();
+        var withUiQueue = (await _store.ListSessionsWithUiQueueAsync(ownedIds, ct)).ToHashSet();
 
         foreach (var session in candidates)
         {
@@ -2226,8 +1992,7 @@ public sealed partial class AttentionService
 
     private async Task<List<AttentionItemDto>> BuildStandingContinuityItemsAsync(CancellationToken ct)
     {
-        var holds = await _db.AgentSupervisionStates.AsNoTracking().Include(s => s.Agent)
-            .Where(s => s.ContinuityHeldAt != null).ToListAsync(ct);
+        var holds = await _store.ListContinuityHoldsAsync(ct);
         return holds.Select(s => new AttentionItemDto(AttentionKind.StandingContinuityDecision, AlertSeverity.Error,
             null, s.ContinuitySessionId, s.AgentId, null, s.Agent?.Name ?? s.AgentId.ToString("D"),
             Antiphon.Server.Application.Core.StandingContinuityText.Headline(s.ContinuityReason), s.ContinuityEvidence ?? "Inspect the selected conversation.",
@@ -2237,17 +2002,13 @@ public sealed partial class AttentionService
 
     private async Task<List<AttentionItemDto>> BuildHerdrSupervisionHeldItemsAsync(CancellationToken ct)
     {
-        var holds = await _db.AgentSupervisionStates.AsNoTracking().Include(s => s.Agent)
-            .Where(s => s.HerdrFailureHeldAt != null).ToListAsync(ct);
+        var holds = await _store.ListHerdrFailureHoldsAsync(ct);
         var items = new List<AttentionItemDto>();
         foreach (var state in holds)
         {
             var name = state.Agent?.Name ?? state.AgentId.ToString("D");
             var headline = _herdr.HeldHeadline(name, state, _supervision.HerdrFailureLimit);
-            var evidence = await _db.AgentIncidents.AsNoTracking()
-                .Where(i => i.AgentId == state.AgentId && i.Kind == AgentIncidentKind.HerdrSupervisionHeld
-                    && i.CreatedAt >= state.HerdrFailureHeldAt)
-                .OrderByDescending(i => i.CreatedAt).Select(i => i.Message).FirstOrDefaultAsync(ct);
+            var evidence = await _store.FindHerdrHoldEvidenceAsync(state.AgentId, state.HerdrFailureHeldAt!.Value, ct);
             items.Add(new AttentionItemDto(AttentionKind.HerdrSupervisionHeld, AlertSeverity.Error,
                 null, state.LastHerdrObservedSessionId, state.AgentId, null, name, headline,
                 evidence ?? headline, state.HerdrFailureHeldAt!.Value, null,
@@ -2261,33 +2022,9 @@ public sealed partial class AttentionService
         DateTime since, HashSet<Guid> attachedIncidents, CancellationToken ct)
     {
         var items = new List<AttentionItemDto>();
-        var resumeNotes = StandingResumeNote.CurrentUnresolved(_db);
-
-        var recent = await _db.AgentIncidents.AsNoTracking()
-            .Where(i => i.Severity >= AlertSeverity.Error
-                && (i.CreatedAt >= since || i.FailureReason == StandingResumeNote.RefusalReason)
-                && i.Kind != AgentIncidentKind.HerdrSupervisionHeld
-                && i.Kind != AgentIncidentKind.StandingSpecialistHealth
-                && i.Kind != AgentIncidentKind.StandingContinuityHeld)
-            // Keep the append-only incident, but stop saying an attempt is held once
-            // its episode is resolved. A different remaining attempt still needs attention.
-            .Where(i => i.Kind != AgentIncidentKind.DeliveryTransportFailed
-                || i.FailureReason != "input-delivery-unknown"
-                || _db.SessionQueuedMessages.Any(m => m.AgentSessionId == i.SessionId
-                    && m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null
-                    && m.DeliveryAttempts > 0 && m.MaintenanceKind == RemoteControlMaintenanceKind.None
-                    && (m.LastDeliveryStartedAt ?? m.SentAt ?? m.CreatedAt) <= i.CreatedAt))
-            .Where(i => i.FailureReason != StandingResumeNote.RefusalReason
-                || resumeNotes.Any(m => m.AgentSessionId == i.SessionId && m.Id == i.Id))
-            .Select(i => new
-            {
-                i.Id, i.AgentId, i.SessionId, i.Kind, i.Severity, i.Message, i.CreatedAt, i.FailureReason,
-                TaskId = i.FailureReason == StandingResumeNote.RefusalReason ? null
-                    : _db.AgentTasks.Where(t => i.SessionId != null && t.AgentSessionId == i.SessionId
-                        && t.CreatedAt <= i.CreatedAt)
-                    .OrderByDescending(t => t.CreatedAt).Select(t => (Guid?)t.Id).FirstOrDefault()
-            })
-            .ToListAsync(ct);
+        // Keep the append-only incident, but stop saying an attempt is held once
+        // its episode is resolved. A different remaining attempt still needs attention.
+        var recent = await _store.ListRecentCriticalIncidentsAsync(since, ct);
 
         var fresh = recent.Where(i => !attachedIncidents.Contains(i.Id)).ToList();
         if (fresh.Count == 0)
@@ -2302,7 +2039,7 @@ public sealed partial class AttentionService
             var closed = new HashSet<Guid>();
             foreach (var row in signIn)
             {
-                if (await GrokSignInIncident.IsClosedAsync(new ProviderSignInIncidentStore(_db), row.CreatedAt, ct))
+                if (await GrokSignInIncident.IsClosedAsync(_store.ProviderSignIn, row.CreatedAt, ct))
                     closed.Add(row.Id);
             }
 
@@ -2317,10 +2054,7 @@ public sealed partial class AttentionService
         var agentIds = fresh.Where(i => i.AgentId != null).Select(i => i.AgentId!.Value).Distinct().ToList();
         var agentNames = agentIds.Count == 0
             ? new Dictionary<Guid, string>()
-            : await _db.Agents.AsNoTracking()
-                .Where(a => agentIds.Contains(a.Id))
-                .Select(a => new { a.Id, a.Name })
-                .ToDictionaryAsync(a => a.Id, a => a.Name, ct);
+            : await _store.LoadAgentNamesAsync(agentIds, ct);
 
         // Grouped per agent AND per kind. Per agent alone was the plan's word, but it would fold
         // DeliveryVerificationFailed into DeliveryTransportFailed on the same agent and lose the
@@ -2372,17 +2106,12 @@ public sealed partial class AttentionService
         DateTime since, CancellationToken ct)
     {
         var sinceOffset = new DateTimeOffset(DateTime.SpecifyKind(since, DateTimeKind.Utc));
-        var rows = await _db.ChannelIngressIncidents.AsNoTracking()
-            .Where(i => i.DetectedAt >= sinceOffset)
-            .ToListAsync(ct);
+        var rows = await _store.ListIngressIncidentsSinceAsync(sinceOffset, ct);
         if (rows.Count == 0)
             return [];
 
         var keys = rows.Select(r => (r.Provider, r.ConversationId)).Distinct().ToList();
-        var channels = await _db.ChatChannels.AsNoTracking()
-            .Where(c => c.Enabled)
-            .Select(c => new { c.Provider, c.ExternalId, c.AgentId, c.Title })
-            .ToListAsync(ct);
+        var channels = await _store.ListEnabledChannelBindingsAsync(ct);
         var bound = channels
             .Where(c => keys.Any(k => k.Provider == c.Provider && k.ConversationId == c.ExternalId))
             .GroupBy(c => (c.Provider, c.ExternalId))
@@ -2446,22 +2175,14 @@ public sealed partial class AttentionService
     private async Task<List<AttentionItemDto>> BuildOrchestratorInvestigationItemsAsync(
         DateTime since, CancellationToken ct)
     {
-        var rows = await _db.AgentIncidents.AsNoTracking()
-            .Where(i => i.Kind == AgentIncidentKind.OrchestratorInvestigation
-                && i.CreatedAt >= since
-                && i.SessionId != null)
-            .Select(i => new { i.AgentId, i.SessionId, i.Message, i.CreatedAt, i.FailureReason })
-            .ToListAsync(ct);
+        var rows = await _store.ListOrchestratorInvestigationsAsync(since, ct);
         if (rows.Count == 0)
             return [];
 
         var agentIds = rows.Where(r => r.AgentId is not null).Select(r => r.AgentId!.Value).Distinct().ToList();
         var agentNames = agentIds.Count == 0
             ? new Dictionary<Guid, string>()
-            : await _db.Agents.AsNoTracking()
-                .Where(a => agentIds.Contains(a.Id))
-                .Select(a => new { a.Id, a.Name })
-                .ToDictionaryAsync(a => a.Id, a => a.Name, ct);
+            : await _store.LoadAgentNamesAsync(agentIds, ct);
 
         return rows.Select(r =>
         {
@@ -2496,20 +2217,12 @@ public sealed partial class AttentionService
     private async Task<List<AttentionItemDto>> BuildOrchestratorWorkspaceItemsAsync(
         DateTime since, CancellationToken ct)
     {
-        var rows = await _db.AgentIncidents.AsNoTracking()
-            .Where(i => i.Kind == AgentIncidentKind.OrchestratorWorkspaceUnconfigured
-                && i.CreatedAt >= since
-                && i.AgentId != null)
-            .Select(i => new { i.AgentId, i.SessionId, i.Message, i.CreatedAt })
-            .ToListAsync(ct);
+        var rows = await _store.ListOrchestratorWorkspaceIncidentsAsync(since, ct);
         if (rows.Count == 0)
             return [];
 
         var agentIds = rows.Select(r => r.AgentId!.Value).Distinct().ToList();
-        var agentNames = await _db.Agents.AsNoTracking()
-            .Where(a => agentIds.Contains(a.Id))
-            .Select(a => new { a.Id, a.Name })
-            .ToDictionaryAsync(a => a.Id, a => a.Name, ct);
+        var agentNames = await _store.LoadAgentNamesAsync(agentIds, ct);
 
         return rows.Select(r =>
         {
@@ -2540,26 +2253,18 @@ public sealed partial class AttentionService
     /// <summary>
     private async Task<List<AttentionItemDto>> BuildRemoteControlModalItemsAsync(CancellationToken ct)
     {
-        var open = await _db.RemoteControlModalEpisodes.AsNoTracking()
-            .Where(e => e.ResolvedAt == null)
-            .ToListAsync(ct);
+        var open = await _store.ListOpenRemoteControlModalsAsync(ct);
         if (open.Count == 0)
             return [];
 
         var sessionIds = open.Select(e => e.SessionId).Distinct().ToList();
-        var sessions = await _db.AgentSessions.AsNoTracking()
-            .Where(s => sessionIds.Contains(s.Id))
-            .Select(s => new { s.Id, s.Status })
-            .ToListAsync(ct);
+        var sessions = await _store.ListSessionStatusesAsync(sessionIds, ct);
         var live = sessions
             .Where(s => s.Status is SessionStatus.Starting or SessionStatus.Running or SessionStatus.Stopping)
             .Select(s => s.Id)
             .ToHashSet();
 
-        var agentRows = await _db.Agents.AsNoTracking()
-            .Where(a => a.PersistentSessionId != null)
-            .Select(a => new { a.Id, a.Name, a.PersistentSessionId })
-            .ToListAsync(ct);
+        var agentRows = await _store.ListPersistentSessionAgentsAsync(ct);
         var agentsBySession = agentRows
             .Where(a => Guid.TryParse(a.PersistentSessionId, out _))
             .ToDictionary(a => Guid.Parse(a.PersistentSessionId!), a => (a.Id, a.Name));
@@ -2616,12 +2321,7 @@ public sealed partial class AttentionService
     private async Task<List<AttentionItemDto>> BuildQueuedInputStuckItemsAsync(
         DateTime since, CancellationToken ct)
     {
-        var rows = await _db.AgentIncidents.AsNoTracking()
-            .Where(i => i.Kind == AgentIncidentKind.QueuedInputNeverConverted
-                && i.CreatedAt >= since
-                && i.SessionId != null)
-            .Select(i => new { i.AgentId, i.SessionId, i.Severity, i.Message, i.CreatedAt, i.FailureReason })
-            .ToListAsync(ct);
+        var rows = await _store.ListQueuedInputIncidentsAsync(since, ct);
         if (rows.Count == 0)
             return [];
 
@@ -2633,22 +2333,12 @@ public sealed partial class AttentionService
             .ToList();
 
         var sessionIds = episodes.Select(e => e.SessionId!.Value).Distinct().ToList();
-        var liveSessions = (await _db.AgentSessions.AsNoTracking()
-                .Where(s => sessionIds.Contains(s.Id)
-                    && (s.Status == SessionStatus.Starting
-                        || s.Status == SessionStatus.Running
-                        || s.Status == SessionStatus.Stopping))
-                .Select(s => s.Id)
-                .ToListAsync(ct))
-            .ToHashSet();
+        var liveSessions = (await _store.ListLiveSessionIdsAsync(sessionIds, ct)).ToHashSet();
 
         var agentIds = episodes.Where(r => r.AgentId is not null).Select(r => r.AgentId!.Value).Distinct().ToList();
         var agentNames = agentIds.Count == 0
             ? new Dictionary<Guid, string>()
-            : await _db.Agents.AsNoTracking()
-                .Where(a => agentIds.Contains(a.Id))
-                .Select(a => new { a.Id, a.Name })
-                .ToDictionaryAsync(a => a.Id, a => a.Name, ct);
+            : await _store.LoadAgentNamesAsync(agentIds, ct);
 
         var items = new List<AttentionItemDto>();
         foreach (var episode in episodes)
@@ -2656,12 +2346,11 @@ public sealed partial class AttentionService
             var sessionId = episode.SessionId!.Value;
             if (!liveSessions.Contains(sessionId))
                 continue;
-            if (await _db.RemoteControlModalEpisodes.AsNoTracking().AnyAsync(
-                    e => e.SessionId == sessionId && e.ResolvedAt == null, ct))
+            if (await _store.HasOpenRemoteControlModalAsync(sessionId, ct))
                 continue;
             if (!QueuedInputWatchdogService.TryParseEpisodeKey(episode.FailureReason, out var enqueueSeq))
                 continue;
-            if (await new QueuedInputWatchdogStore(_db).IsEpisodeClosedAsync(sessionId, enqueueSeq, ct))
+            if (await _store.QueuedInput.IsEpisodeClosedAsync(sessionId, enqueueSeq, ct))
                 continue;
 
             var shortSession = DelegationReportFormatter.Short(sessionId);
@@ -2721,18 +2410,11 @@ public sealed partial class AttentionService
         DateTime now, DateTime since, HashSet<Guid> attachedIncidents, CancellationToken ct)
     {
         var standing = await StandingBootAttentionProjection.ProjectAsync(
-            new StandingBootAttentionStore(_db), new BootReplyStore(_db), _delegation, now, _logger, ct);
+            _store.StandingBoot, _store.BootReplies, _delegation, now, _logger, ct);
         attachedIncidents.UnionWith(standing.AttachedReceipts);
         var items = new List<AttentionItemDto>(standing.Items);
 
-        var rows = await _db.AgentIncidents.AsNoTracking()
-            .Where(i => i.Kind == AgentIncidentKind.LivenessProbeFailed
-                && i.CreatedAt >= since
-                && i.SessionId != null
-                && i.FailureReason != null
-                && i.FailureReason.StartsWith("bootSeq="))
-            .Select(i => new { i.Id, i.AgentId, i.SessionId, i.Severity, i.Message, i.CreatedAt, i.FailureReason })
-            .ToListAsync(ct);
+        var rows = await _store.ListBootProbeIncidentsAsync(since, ct);
         // A suppressed legacy row is struck off the recent-incident sweep too, at any severity, so
         // its Error twin cannot reappear there with the retired restart wording.
         var covered = rows
@@ -2752,21 +2434,7 @@ public sealed partial class AttentionService
         var sessionIds = episodes.Select(e => e.SessionId!.Value).Distinct().ToList();
         // Live, and owned by no open task: an open task's boot silence is CARD-1151's task row, and
         // its legacy rows are struck off the recent-incident sweep like a covered session's.
-        var live = await _db.AgentSessions.AsNoTracking()
-            .Where(s => sessionIds.Contains(s.Id)
-                && (s.Status == SessionStatus.Starting
-                    || s.Status == SessionStatus.Running
-                    || s.Status == SessionStatus.Stopping))
-            .Select(s => new
-            {
-                s.Id,
-                TaskOwned = _db.AgentTasks.Any(t => t.AgentSessionId == s.Id
-                    && (t.Status == AgentTaskStatus.Queued
-                        || t.Status == AgentTaskStatus.Dispatched
-                        || t.Status == AgentTaskStatus.Working
-                        || t.Status == AgentTaskStatus.Blocked)),
-            })
-            .ToListAsync(ct);
+        var live = await _store.ListLiveBootSessionsAsync(sessionIds, ct);
         var taskOwned = live.Where(s => s.TaskOwned).Select(s => s.Id).ToHashSet();
         attachedIncidents.UnionWith(rows.Where(r => taskOwned.Contains(r.SessionId!.Value)).Select(r => r.Id));
         var liveSessions = live.Where(s => !s.TaskOwned).Select(s => s.Id).ToHashSet();
@@ -2774,10 +2442,7 @@ public sealed partial class AttentionService
         var agentIds = episodes.Where(r => r.AgentId is not null).Select(r => r.AgentId!.Value).Distinct().ToList();
         var agentNames = agentIds.Count == 0
             ? new Dictionary<Guid, string>()
-            : await _db.Agents.AsNoTracking()
-                .Where(a => agentIds.Contains(a.Id))
-                .Select(a => new { a.Id, a.Name })
-                .ToDictionaryAsync(a => a.Id, a => a.Name, ct);
+            : await _store.LoadAgentNamesAsync(agentIds, ct);
 
         foreach (var episode in episodes)
         {
@@ -2789,10 +2454,7 @@ public sealed partial class AttentionService
 
             // Read-time re-verification: any qualifying model row past the boot prompt closes the
             // episode, whoever produced it — the retry, a late first token, or a human.
-            var answered = await _db.TranscriptEntries.AsNoTracking()
-                .Where(t => t.AgentSessionId == sessionId && t.Sequence > bootSequence)
-                .Select(t => t.Kind)
-                .ToListAsync(ct);
+            var answered = await _store.ListTranscriptKindsAfterAsync(sessionId, bootSequence, ct);
             if (answered.Any(BootReplyWatch.IsModelReply))
                 continue;
 
@@ -2833,10 +2495,7 @@ public sealed partial class AttentionService
     private async Task<List<AttentionItemDto>> BuildModelAvailabilityHoldItemsAsync(
         DateTime now, CancellationToken ct)
     {
-        var holds = await _db.ModelAvailabilityHolds.AsNoTracking()
-            .Where(h => h.ClearedAt == null && (h.DisabledUntil == null || h.DisabledUntil > now))
-            .OrderBy(h => h.HitAt)
-            .ToListAsync(ct);
+        var holds = await _store.ListActiveModelHoldsAsync(now, ct);
         if (holds.Count == 0)
             return [];
 
@@ -2854,11 +2513,7 @@ public sealed partial class AttentionService
         var availableSentence = available.Count == 0 ? "(none)" : string.Join(", ", available);
 
         var freshCutoff = now - TimeSpan.FromMinutes(180);
-        var samples = await _db.SubscriptionUsageSamples.AsNoTracking()
-            .Where(s => s.ParseStatus == SubscriptionUsageParseStatus.Parsed
-                && s.RemainingPercent != null
-                && s.ObservedAt >= freshCutoff)
-            .ToListAsync(ct);
+        var samples = await _store.ListFreshUsageSamplesAsync(freshCutoff, ct);
         var latestByKind = samples
             .GroupBy(s => s.Provider)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(s => s.ObservedAt).First());
@@ -2955,16 +2610,13 @@ public sealed partial class AttentionService
     private async Task<List<AttentionItemDto>> BuildStandingSpecialistHealthItemsAsync(CancellationToken ct)
     {
         if (!_delegation.Enabled || !_delegation.CheckEnabled || !_delegation.CheckInterpreterEnabled) return [];
-        var rows = await _db.StandingSpecialistHealths.AsNoTracking()
-            .Where(h => h.Status != StandingSpecialistHealthStatus.Healthy && h.Status != StandingSpecialistHealthStatus.Disabled)
-            .ToListAsync(ct);
+        var rows = await _store.ListUnhealthySpecialistsAsync(ct);
         var items = new List<AttentionItemDto>();
         foreach (var row in rows)
         {
-            if (!await _db.Agents.AnyAsync(a => a.Id == row.AgentId && a.AlwaysOn, ct)
-                || await _db.StandingSpecialistRoutings.AnyAsync(r => r.AgentId == row.AgentId && !r.Enabled, ct)
-                || await _db.AgentSupervisionStates.AnyAsync(s => s.AgentId == row.AgentId
-                    && (s.Suspended || s.LivenessLatchedAt != null || s.HerdrFailureHeldAt != null), ct)) continue;
+            if (!await _store.AgentIsAlwaysOnAsync(row.AgentId, ct)
+                || await _store.SpecialistRoutingDisabledAsync(row.AgentId, ct)
+                || await _store.SpecialistSupervisionBlockedAsync(row.AgentId, ct)) continue;
             items.Add(new(AttentionKind.StandingSpecialistHealth,
                 row.Status == StandingSpecialistHealthStatus.Unavailable ? AlertSeverity.Error : AlertSeverity.Warning,
                 row.LastAttemptTaskId, null, row.AgentId, null,
@@ -2979,9 +2631,7 @@ public sealed partial class AttentionService
 
     private async Task<List<AttentionItemDto>> BuildCompactionContinuationItemsAsync(CancellationToken ct)
     {
-        var rows = await _db.CheckCompactionRecoveries.AsNoTracking()
-            .Where(r => CheckCompactionRecoveryStates.Unresolved.Contains(r.State))
-            .ToListAsync(ct);
+        var rows = await _store.ListUnresolvedCompactionRecoveriesAsync(ct);
         var items = new List<AttentionItemDto>();
         foreach (var row in rows)
         {
@@ -3012,9 +2662,7 @@ public sealed partial class AttentionService
     private async Task<List<AttentionItemDto>> BuildCapacityRecoveryExhaustedItemsAsync(
         DateTime now, CancellationToken ct)
     {
-        var waits = await _db.CapacityRecoveryWaits.AsNoTracking()
-            .Where(w => w.State == CapacityRecoveryWaitState.Exhausted)
-            .ToListAsync(ct);
+        var waits = await _store.ListExhaustedCapacityWaitsAsync(ct);
         var items = new List<AttentionItemDto>();
         foreach (var wait in waits)
         {
@@ -3055,28 +2703,12 @@ public sealed partial class AttentionService
             ScheduleFireOutcome.Failed,
         };
 
-        var rows = await _db.Schedules.AsNoTracking()
-            .Include(s => s.Agent)
-            .Include(s => s.Card)
-            .Where(s => s.Enabled
-                && ((s.LastOutcome != null && misfireOutcomes.Contains(s.LastOutcome.Value))
-                    || _db.ScheduleFires.Any(f =>
-                        f.ScheduleId == s.Id
-                        && f.Outcome == ScheduleFireOutcome.Claimed
-                        && f.CompletedAt == null
-                        && f.ClaimedAt <= stuckBefore)))
-            .ToListAsync(ct);
+        var rows = await _store.ListMisfiredSchedulesAsync(stuckBefore, misfireOutcomes, ct);
 
         var items = new List<AttentionItemDto>(rows.Count);
         foreach (var schedule in rows)
         {
-            var stuck = await _db.ScheduleFires.AsNoTracking()
-                .Where(f => f.ScheduleId == schedule.Id
-                    && f.Outcome == ScheduleFireOutcome.Claimed
-                    && f.CompletedAt == null
-                    && f.ClaimedAt <= stuckBefore)
-                .OrderByDescending(f => f.FireNumber)
-                .FirstOrDefaultAsync(ct);
+            var stuck = await _store.FindStuckScheduleFireAsync(schedule.Id, stuckBefore, ct);
 
             var outcome = stuck is not null
                 ? ScheduleFireOutcome.Claimed
@@ -3123,17 +2755,12 @@ public sealed partial class AttentionService
     private async Task<List<AttentionItemDto>> BuildDelegationCapabilityItemsAsync(
         DateTime since, CancellationToken ct)
     {
-        var events = await _db.DelegationCapabilityEvents.AsNoTracking()
-            .Where(e => e.At >= since)
-            .OrderByDescending(e => e.At)
-            .ToListAsync(ct);
+        var events = await _store.ListCapabilityEventsSinceAsync(since, ct);
         if (events.Count == 0)
             return [];
 
         var capabilityIds = events.Select(e => e.CapabilityId).Distinct().ToList();
-        var names = await _db.DelegationCapabilities.AsNoTracking()
-            .Where(c => capabilityIds.Contains(c.Id))
-            .ToDictionaryAsync(c => c.Id, c => c.Name, ct);
+        var names = await _store.LoadCapabilityNamesAsync(capabilityIds, ct);
 
         var items = new List<AttentionItemDto>(events.Count);
         foreach (var ev in events)
@@ -3170,44 +2797,12 @@ public sealed partial class AttentionService
     private async Task<List<AttentionItemDto>> BuildAgentOutlivedTaskItemsAsync(
         DateTime now, CancellationToken ct)
     {
-        var candidates = await _db.Agents.AsNoTracking()
-            .Where(a => !a.AlwaysOn
-                && !a.IsPoolDelegate
-                && (a.Status == AgentStatus.Running
-                    || a.Status == AgentStatus.Idle
-                    || a.Status == AgentStatus.Stopped
-                    || a.Status == AgentStatus.Failed
-                    || a.Status == AgentStatus.Disconnected)
-                && !_db.AgentTasks.Any(t => t.AgentId == a.Id
-                    && (t.Status == AgentTaskStatus.Queued
-                        || t.Status == AgentTaskStatus.Dispatched
-                        || t.Status == AgentTaskStatus.Working
-                        || t.Status == AgentTaskStatus.Blocked))
-                && !_db.ChatChannels.Any(ch => ch.AgentId == a.Id))
-            .Select(a => new
-            {
-                a.Id,
-                a.Name,
-                a.Status,
-                a.WorkingDirectory,
-                a.BoardId,
-                a.PersistentSessionId,
-                a.CreatedAt,
-                a.UpdatedAt,
-            })
-            .ToListAsync(ct);
+        var candidates = await _store.ListOutlivedAgentCandidatesAsync(ct);
         if (candidates.Count == 0)
             return [];
 
-        var projects = await _db.Projects.AsNoTracking()
-            .Select(p => new { p.Id, p.LocalRepositoryPath })
-            .ToListAsync(ct);
-        var liveCardProjectIds = (await _db.Cards.AsNoTracking()
-                .Where(c => c.ArchivedAt == null)
-                .Select(c => c.Board.ProjectId)
-                .Distinct()
-                .ToListAsync(ct))
-            .ToHashSet();
+        var projects = await _store.ListProjectPathsAsync(ct);
+        var liveCardProjectIds = (await _store.ListLiveCardProjectIdsAsync(ct)).ToHashSet();
         var liveCardProjectPaths = projects
             .Where(p => liveCardProjectIds.Contains(p.Id) && !string.IsNullOrWhiteSpace(p.LocalRepositoryPath))
             .Select(p => p.LocalRepositoryPath!)
@@ -3236,27 +2831,19 @@ public sealed partial class AttentionService
         if (parsedSessions.Count > 0)
         {
             var sessionIds = parsedSessions.Select(s => s.SessionId).Distinct().ToList();
-            var runningSessions = (await _db.AgentSessions.AsNoTracking()
-                    .Where(s => sessionIds.Contains(s.Id) && s.Status == SessionStatus.Running)
-                    .Select(s => s.Id)
-                    .ToListAsync(ct))
-                .ToHashSet();
+            var runningSessions = (await _store.ListRunningSessionIdsAsync(sessionIds, ct)).ToHashSet();
             var live = parsedSessions.Where(s => runningSessions.Contains(s.SessionId)).ToList();
             var liveIds = live.Select(s => s.SessionId).Distinct().ToList();
             var working = liveIds.Count == 0
                 ? new Dictionary<Guid, bool>()
-                : (await SessionMessageQueueService.IsWorkingBatchAsync(_db, liveIds, ct))
+                : (await _store.IsWorkingBatchAsync(liveIds, WorkingReadCaller(), ct))
                     .ToDictionary(kv => kv.Key, kv => kv.Value);
 
             var idle = live.Where(s => !working.GetValueOrDefault(s.SessionId)).ToList();
             var idleIds = idle.Select(s => s.SessionId).Distinct().ToList();
             var newestBySession = idleIds.Count == 0
                 ? new Dictionary<Guid, DateTime>()
-                : (await _db.TranscriptEntries.AsNoTracking()
-                        .Where(e => idleIds.Contains(e.AgentSessionId))
-                        .GroupBy(e => e.AgentSessionId)
-                        .Select(g => new { SessionId = g.Key, Newest = g.Max(e => e.Timestamp ?? e.CreatedAt) })
-                        .ToListAsync(ct))
+                : (await _store.ListNewestTranscriptAtAsync(idleIds, ct))
                     .ToDictionary(x => x.SessionId, x => x.Newest);
 
             var idleCutoff = now - AgentLiveIdleThreshold;
@@ -3308,24 +2895,13 @@ public sealed partial class AttentionService
                 .ToList();
             var boards = boardIds.Count == 0
                 ? new Dictionary<Guid, string>()
-                : await _db.Boards.AsNoTracking()
-                    .Where(b => boardIds.Contains(b.Id))
-                    .ToDictionaryAsync(b => b.Id, b => b.Name, ct);
+                : await _store.LoadBoardNamesAsync(boardIds, ct);
             var boardsWithCards = boardIds.Count == 0
                 ? new HashSet<Guid>()
-                : (await _db.Cards.AsNoTracking()
-                        .Where(c => boardIds.Contains(c.BoardId) && c.ArchivedAt == null)
-                        .Select(c => c.BoardId)
-                        .Distinct()
-                        .ToListAsync(ct))
-                    .ToHashSet();
+                : (await _store.ListBoardsWithLiveCardsAsync(boardIds, ct)).ToHashSet();
             var agentsOnBoard = boardIds.Count == 0
                 ? new Dictionary<Guid, int>()
-                : (await _db.Agents.AsNoTracking()
-                        .Where(a => a.BoardId != null && boardIds.Contains(a.BoardId.Value))
-                        .GroupBy(a => a.BoardId!.Value)
-                        .Select(g => new { BoardId = g.Key, Count = g.Count() })
-                        .ToListAsync(ct))
+                : (await _store.CountAgentsPerBoardAsync(boardIds, ct))
                     .ToDictionary(x => x.BoardId, x => x.Count);
 
             foreach (var agent in leftover)
@@ -3464,10 +3040,7 @@ public sealed partial class AttentionService
             return items;
 
         var ids = live.Select(s => s.SessionId).ToList();
-        var rows = await _db.AgentSessions.AsNoTracking()
-            .Where(s => ids.Contains(s.Id))
-            .Select(s => new { s.Id, s.Status, s.Cwd, s.DefinitionName, s.EndedAt, s.FailureReason })
-            .ToListAsync(ct);
+        var rows = await _store.ListDisagreementSessionsAsync(ids, ct);
         var byId = rows.ToDictionary(r => r.Id);
         var owners = await ResolveSessionOwnersAsync(ids, ct);
 
@@ -3597,22 +3170,14 @@ public sealed partial class AttentionService
         var ids = sessionIds.Distinct().ToList();
         var keys = ids.Select(id => id.ToString("D")).ToList();
 
-        var standing = await _db.Agents.AsNoTracking()
-            .Where(a => a.PersistentSessionId != null && keys.Contains(a.PersistentSessionId))
-            .Select(a => new { a.Id, a.Name, a.PersistentSessionId })
-            .ToListAsync(ct);
+        var standing = await _store.ListStandingSessionOwnersAsync(keys, ct);
         foreach (var agent in standing)
         {
             if (Guid.TryParse(agent.PersistentSessionId, out var sessionId))
                 owners.TryAdd(sessionId, new SessionOwner(agent.Id, agent.Name));
         }
 
-        var delegates = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.AgentSessionId != null
-                && ids.Contains(t.AgentSessionId!.Value)
-                && t.AgentId != null)
-            .Select(t => new { SessionId = t.AgentSessionId!.Value, AgentId = t.AgentId!.Value, t.AgentName })
-            .ToListAsync(ct);
+        var delegates = await _store.ListDelegateSessionOwnersAsync(ids, ct);
         foreach (var group in delegates.GroupBy(t => t.SessionId))
         {
             // The standing agent wins: it OWNS the session, where a task merely ran in one.
@@ -3635,9 +3200,7 @@ public sealed partial class AttentionService
             return [];
 
         var rootIds = subjects.Select(t => t.RootTaskId).Distinct().ToList();
-        var family = await _db.AgentTasks.AsNoTracking()
-            .Where(t => rootIds.Contains(t.RootTaskId))
-            .ToListAsync(ct);
+        var family = await _store.ListFamilyTasksAsync(rootIds, ct);
         var byRoot = family.GroupBy(t => t.RootTaskId).ToDictionary(g => g.Key, g => (IReadOnlyList<AgentTask>)[.. g]);
 
         return subjects.GroupBy(t => t.RootTaskId)
@@ -3667,10 +3230,7 @@ public sealed partial class AttentionService
             return explanations;
 
         var ids = subjects.Select(t => t.Id).Distinct().ToList();
-        var events = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => ids.Contains(e.AgentTaskId) && e.Type == AgentTaskEventType.Check)
-            .Select(e => new { e.AgentTaskId, e.Detail, e.At })
-            .ToListAsync(ct);
+        var events = await _store.ListCheckEventsAsync(ids, ct);
 
         foreach (var group in events.GroupBy(e => e.AgentTaskId))
         {
@@ -3826,13 +3386,11 @@ public sealed partial class AttentionService
     /// </summary>
     private async Task<List<AttentionItemDto>> BuildSettlementSyncDebtItemsAsync(DateTime now, CancellationToken ct)
     {
-        var debts = await _db.AgentTaskSyncDebts.AsNoTracking()
-            .Where(d => d.State == AgentTaskSyncDebtState.Held || d.State == AgentTaskSyncDebtState.Pending)
-            .ToListAsync(ct);
+        var debts = await _store.ListOpenSyncDebtsAsync(ct);
         if (debts.Count == 0)
             return [];
-        var taskIds = debts.Select(d => d.TaskId).Distinct().ToArray();
-        var tasks = await _db.AgentTasks.AsNoTracking().Where(t => taskIds.Contains(t.Id)).ToListAsync(ct);
+        var taskIds = debts.Select(d => d.TaskId).Distinct().ToList();
+        var tasks = (await _store.LoadTasksAsync(taskIds, ct)).Values.ToList();
         return SettlementSyncDebtAttention.Build(debts, tasks, now, _delegation).ToList();
     }
 }

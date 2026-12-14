@@ -1320,6 +1320,8 @@ public partial class AgentTaskDispatchBaseGuardTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -1332,7 +1334,9 @@ public partial class AgentTaskDispatchBaseGuardTests
         services.AddSingleton<CompletionNoteFlushQueue>();
         services.AddSingleton<LandDeliveryBoundary>();
         services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();

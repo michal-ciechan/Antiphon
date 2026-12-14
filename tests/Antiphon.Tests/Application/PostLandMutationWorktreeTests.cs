@@ -122,10 +122,10 @@ public sealed class PostLandMutationWorktreeTests
         });
         await using var scope = world.Host.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var tasks = new AgentTaskService(db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+        var tasks = new AgentTaskService(new AgentTaskStore(db), new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { MaxTasksPerRoot = 40, MaxDepth = 5 }), world.Host.Events,
             new RecordingSessionStopper(), TimeProvider.System, NullLogger<AgentTaskService>.Instance);
-        var land = new AgentTaskLandService(db,
+        var land = new AgentTaskLandService(new AgentTaskLandStore(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfSetBasedWriter(db),
             scope.ServiceProvider.GetRequiredService<DelegationWorktreeService>(), tasks, world.Host.Queue, bridge.Queue,
             world.Host.Events, TimeProvider.System, Options.Create(new DelegationSettings()), world.Host.Logger,
             scope.ServiceProvider.GetRequiredService<AgentTaskLandingProtocol>(),
@@ -499,8 +499,11 @@ public sealed class PostLandMutationWorktreeTests
                 services.AddDelegationWorktreeGraph();
                 services.AddSingleton<DelegationWorkspaceResolver>();
                 services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
+                services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                 services.AddScoped<AgentTaskService>();
+                services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
                 services.AddSingleton<AgentTaskReplyService>();
+                services.AddPhase9DispatcherStore();
                 services.AddScoped<AgentTaskDispatcher>();
             },
         });
@@ -607,11 +610,15 @@ public sealed class PostLandMutationWorktreeTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
         services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c478-wt") });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         var provider = services.BuildServiceProvider();
         return (provider.CreateScope().ServiceProvider.GetRequiredService<AgentTaskDispatcher>(), provider);

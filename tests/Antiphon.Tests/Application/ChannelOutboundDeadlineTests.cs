@@ -76,7 +76,7 @@ public sealed partial class ChannelOutboundDeadlineTests
                 ProjectId = projectId, AgentId = converterId, PromptFile = "convert.md",
                 Trigger = ChannelOutboundTrigger.EveryAgentReply,
             };
-            var tasks = new AgentTaskService(db,
+            var tasks = new AgentTaskService(new AgentTaskStore(db),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new Antiphon.Server.Application.Settings.DelegationSettings { AllowedRoots = [root] }),
                 new MockEventBus(), new RecordingSessionStopper(), clock,
@@ -171,7 +171,7 @@ public sealed partial class ChannelOutboundDeadlineTests
             }
 
             await using var db = new AppDbContext(options);
-            var tasks = new AgentTaskService(db,
+            var tasks = new AgentTaskService(new AgentTaskStore(db),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new Antiphon.Server.Application.Settings.DelegationSettings { AllowedRoots = [root] }),
                 new MockEventBus(), new RecordingSessionStopper(), clock,

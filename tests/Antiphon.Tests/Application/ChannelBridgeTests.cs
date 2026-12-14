@@ -1177,6 +1177,8 @@ public class ChannelBridgeTests
             services.AddSingleton<SessionRuntimeActionCoordinator>();
         }
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
         var outboundRoot = Path.Combine(Path.GetTempPath(), $"ChannelBridgeTests-outbound-{Guid.NewGuid():N}");

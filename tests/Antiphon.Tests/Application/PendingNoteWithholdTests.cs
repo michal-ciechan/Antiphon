@@ -164,8 +164,7 @@ public class PendingNoteWithholdTests
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, SessionStatus.Running), ct);
         }
 
-        var silenced = await new AttentionService(
-            observer, new AttentionStore(observer),
+        var silenced = await new AttentionService(new AttentionStore(observer),
             new AttentionServiceTests.FakeRunnerClient(),
             Options.Create(new SupervisionSettings
             {
@@ -176,8 +175,7 @@ public class PendingNoteWithholdTests
             NullLogger<AttentionService>.Instance).GetAsync(ct);
         silenced.Items.ShouldNotContain(i => i.Kind == AttentionKind.PendingNotesAged);
 
-        var belowMinimum = await new AttentionService(
-            observer, new AttentionStore(observer),
+        var belowMinimum = await new AttentionService(new AttentionStore(observer),
             new AttentionServiceTests.FakeRunnerClient(),
             Options.Create(new SupervisionSettings
             {

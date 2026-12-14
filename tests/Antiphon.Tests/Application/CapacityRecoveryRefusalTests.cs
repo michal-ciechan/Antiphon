@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -192,6 +193,7 @@ public class CapacityRecoveryRefusalTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c412-refusal-wt"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         return services.BuildServiceProvider().CreateScope().ServiceProvider.GetRequiredService<AgentTaskService>();
     }

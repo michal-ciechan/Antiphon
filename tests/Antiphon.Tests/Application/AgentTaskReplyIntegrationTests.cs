@@ -86,7 +86,7 @@ public partial class AgentTaskReplyIntegrationTests
         var release = typeof(AgentTaskReplyService).GetMethod("ReleaseDelegateAsync",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         await (Task)release.Invoke(service,
-            [factory.ServiceProvider, db, task, DateTime.UtcNow, CancellationToken.None, true])!;
+            [factory.ServiceProvider, new AgentTaskReplyStore(db), task, DateTime.UtcNow, CancellationToken.None, true])!;
         await db.SaveChangesAsync();
         await using var verify = CreateContext();
         var stored = await verify.Agents.SingleAsync(a => a.Id == agent);
@@ -2478,7 +2478,7 @@ public partial class AgentTaskReplyIntegrationTests
                     Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant());
             }
         }
-        var tasks = new AgentTaskService(db,
+        var tasks = new AgentTaskService(new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] }),
             new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
@@ -2702,7 +2702,7 @@ public partial class AgentTaskReplyIntegrationTests
                     bytes.ShouldBe(expected[path]);
                 }
             }
-            var tasks = new AgentTaskService(db,
+            var tasks = new AgentTaskService(new AgentTaskStore(db),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [h.TempRoot] }),
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
@@ -4098,7 +4098,7 @@ public partial class AgentTaskReplyIntegrationTests
         await BindAgentSessionAsync(h.AgentId, sessionId);
         var adapter = new FakeAgentProtocolAdapter { KillResult = false };
         h.Runtime.Register(sessionId, adapter);
-        using var sessionScope = h.Provider.CreateScope();
+        await using var sessionScope = h.Provider.CreateAsyncScope();
         using var factory = new TestScopeFactory(configureServices: services =>
         {
             services.AddSingleton(h.Runtime);
@@ -6178,6 +6178,9 @@ public partial class AgentTaskReplyIntegrationTests
             services.AddSingleton(TimeProvider.System);
             services.AddSingleton(Options.Create(new AgentSessionSettings()));
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
+            services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddApiErrorRecoveryPersistence();
             services.AddSingleton<ApiErrorRecoveryService>();
@@ -6188,6 +6191,7 @@ public partial class AgentTaskReplyIntegrationTests
             // The settle path's collaborators: merge-back, the Merge-task spawner, ephemeral cleanup.
             services.AddSingleton<Antiphon.Server.Application.Interfaces.IDelegateSessionStopper>(Stopper);
             services.AddSingleton<DelegationWorkspaceResolver>();
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
             if (routingPins)
             {

@@ -828,7 +828,7 @@ public sealed class DefaultRunnerRerouteTests
         var settings = Options.Create(new DelegationSettings { AllowedRoots = [directory] });
         var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         return new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             settings,
             new MockEventBus(),
@@ -883,6 +883,8 @@ public sealed class DefaultRunnerRerouteTests
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -890,6 +892,7 @@ public sealed class DefaultRunnerRerouteTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c659-reroute"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<IRoutingPinStore, RoutingPinStore>();
         services.AddScoped<RoutingPinService>();
@@ -897,6 +900,7 @@ public sealed class DefaultRunnerRerouteTests
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
         services.AddScoped<ComplexityRoutingService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         var dispatcher = services.BuildServiceProvider().CreateScope().ServiceProvider
             .GetRequiredService<AgentTaskDispatcher>();

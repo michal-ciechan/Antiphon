@@ -275,12 +275,16 @@ public sealed class PoolClaudeEffortTests
             services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper { StopsSessionsIn = schema.ConnectionString });
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Path.Combine(_directory, "worktrees") });
             services.AddSingleton<IAgentTaskLaunchSink>(Sink);
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
+            services.AddPhase9DispatcherStore();
             services.AddScoped<AgentTaskDispatcher>();
             _provider = services.BuildServiceProvider();
         }

@@ -380,7 +380,7 @@ internal sealed class DefaultRunnerKit
     public AgentTaskService Service(AppDbContext db, RunnerDefaultSettingsService? runnerDefaults = null,
         bool withRouting = false, IEventBus? eventBus = null,
         AgentRegistrySettings? registry = null) => new(
-        db,
+        new AgentTaskStore(db),
         new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
         Options.Create(Settings),
         eventBus ?? new MockEventBus(),

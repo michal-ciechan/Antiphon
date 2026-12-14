@@ -178,12 +178,17 @@ public sealed class BlockedTaskParkProjectionTests
         var veto = accept.IndexOf("\"park_release_identity_mismatch\");", StringComparison.Ordinal);
         veto.ShouldBeGreaterThan(accept.IndexOf("\"runner_seat_release_pending\");", StringComparison.Ordinal), "c1144-no-old-session:source");
         veto.ShouldBeLessThan(accept.LastIndexOf("return false;", StringComparison.Ordinal), "c1144-no-old-session:source");
-        var guidance = Between(follow, "internal async Task<RemotePoolParkReply> RemotePoolParkReplyAsync(", "private async Task<bool> HasConfirmedPublishedParkAsync(");
-        Require(guidance, "RunnerSeatReleaseQueries.Confirmed(RunnerSeatReleaseQueries.ForAttempt(_db, task))", "c1146-shared-query:guidance");
+        // CARD-1729 Phase 9: the classifier stays in the service; its one read is AgentTaskStore.ListParkReplyFactsAsync.
+        var guidance = Between(follow, "internal async Task<RemotePoolParkReply> RemotePoolParkReplyAsync(", "private Task<bool> HasConfirmedPublishedParkAsync(");
+        Require(guidance, "await _store.ListParkReplyFactsAsync(task, ct);", "c1146-shared-query:guidance");
         CountOf(guidance, "await ").ShouldBe(1, "c1146-shared-query:one-read");
+        var taskStore = Read("server/Infrastructure/Data/AgentTaskStore.cs").Replace("\r\n", "\n");
+        var parkFacts = Between(taskStore, "public async Task<List<ParkReplyFact>> ListParkReplyFactsAsync(", "public Task<bool> HasConfirmedPublishedParkAsync(");
+        Require(parkFacts, "RunnerSeatReleaseQueries.Confirmed(RunnerSeatReleaseQueries.ForAttempt(db, task))", "c1146-shared-query:guidance");
+        CountOf(parkFacts, "await ").ShouldBe(1, "c1146-shared-query:one-read");
         // The owner precedence sentence names ConfirmedAt because the mismatch arm requires it,
         // and ranks any admitted candidate park above a mismatched one.
-        Require(guidance, "&& r.ConfirmedAt != null),", "c1154-mismatch-confirmed-at:source");
+        Require(parkFacts, "&& r.ConfirmedAt != null),", "c1154-mismatch-confirmed-at:source");
         var anyAdmitted = guidance.IndexOf("if (facts.Any(f => f.Admitted)) return RemotePoolParkReply.Admitted;", StringComparison.Ordinal);
         var anyConfirmed = guidance.IndexOf("if (facts.Any(f => f.Confirmed)) return RemotePoolParkReply.ReleaseMismatch;", StringComparison.Ordinal);
         anyAdmitted.ShouldBeGreaterThanOrEqualTo(0, "c1154-mixed-candidates:source");
@@ -191,7 +196,8 @@ public sealed class BlockedTaskParkProjectionTests
         var releaseQueries = Read("server/Infrastructure/Data/RunnerSeatReleaseQueries.cs").Replace("\r\n", "\n");
         Require(releaseQueries, "ForAttempt(db, task).SingleOrDefaultAsync(ct);", "c1146-shared-query:identity");
         Require(releaseQueries, "Confirmed(ForAttempt(db, task)).SingleOrDefaultAsync(ct);", "c1146-shared-query:continuation");
-        CountOf(follow, "RunnerSeatReleaseQueries.FindConfirmedAttemptReleaseAsync(").ShouldBeGreaterThanOrEqualTo(1, "c1146-shared-query:continuation");
+        CountOf(follow, "_store.FindConfirmedAttemptReleaseAsync(").ShouldBeGreaterThanOrEqualTo(1, "c1146-shared-query:continuation");
+        Require(taskStore, "RunnerSeatReleaseQueries.FindConfirmedAttemptReleaseAsync(db, task, ct);", "c1146-shared-query:continuation");
         // CARD-1154: the follow-up Create consumer classifies once, unconditionally, and evaluates
         // admitted and mismatched confirmed parks before the live-session advice.
         var create = Between(follow, "if (blockedOnAgent is not null)", "// The agent is already running, as whatever program");
@@ -222,7 +228,7 @@ public sealed class BlockedTaskParkProjectionTests
         Read("server/Infrastructure/Data/RunnerSeatReleaseQueries.cs")
             .ShouldNotContain("the remote-pool Reply guidance compose", Case.Sensitive, "c1154-classifier-summary:queries");
         // The weak detector stays the CARD-1144 stale-answer veto; strengthening it would remove that veto.
-        Between(follow, "private async Task<bool> HasConfirmedPublishedParkAsync(", "private async Task<bool> ParkContinuationReceiptMissingAsync(")
+        Between(taskStore, "public Task<bool> HasConfirmedPublishedParkAsync(", "public async Task<List<ParkReceiptFact>> ListAttemptParkReceiptsAsync(")
             .ShouldNotContain("RunnerSeatReleaseQueries", Case.Sensitive, "c1154-veto-detector:source");
         var seat = Read("server/Application/Services/TerminalRunnerSeatReleaseService.cs").Replace("\r\n", "\n");
         var commit = seat.IndexOf("await tx.CommitAsync(ct);\n        if (changed == 1 && release.TaskId is Guid confirmedTask)\n            legacyConfirmations?.Add(confirmedTask);", StringComparison.Ordinal);

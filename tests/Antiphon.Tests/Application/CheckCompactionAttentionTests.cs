@@ -51,8 +51,7 @@ public class CheckCompactionAttentionTests
         }
 
         await using var read = NewDb(schema.ConnectionString);
-        var attention = await new AttentionService(
-            read, new AttentionStore(read), new FakeSessionRunnerClient(), Options.Create(new SupervisionSettings()),
+        var attention = await new AttentionService(new AttentionStore(read), new FakeSessionRunnerClient(), Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()), TimeProvider.System,
             NullLogger<AttentionService>.Instance).GetAsync(CancellationToken.None);
         var item = attention.Items.Single(i => i.Kind == AttentionKind.CompactionContinuationStalled);
@@ -68,8 +67,7 @@ public class CheckCompactionAttentionTests
         episode.State = CheckCompactionRecoveryState.Recovered;
         await done.SaveChangesAsync();
         await using var after = NewDb(schema.ConnectionString);
-        var cleared = await new AttentionService(
-            after, new AttentionStore(after), new FakeSessionRunnerClient(), Options.Create(new SupervisionSettings()),
+        var cleared = await new AttentionService(new AttentionStore(after), new FakeSessionRunnerClient(), Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()), TimeProvider.System,
             NullLogger<AttentionService>.Instance).GetAsync(CancellationToken.None);
         cleared.Items.ShouldNotContain(i => i.Kind == AttentionKind.CompactionContinuationStalled);

@@ -190,7 +190,7 @@ public class AgentTaskScopeOverlapCreateTests
     }
 
     private static AgentTaskService CreateService(AppDbContext db) => new(
-        db,
+        new AgentTaskStore(db),
         new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
         Options.Create(new DelegationSettings
         {

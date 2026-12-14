@@ -16,6 +16,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Antiphon.Tests.TestHelpers;
 
 // The parent owns the database and directory. No production configuration or
 // external runner is loaded by this crash probe.
@@ -108,6 +109,8 @@ try
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RefusingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -117,8 +120,9 @@ try
         services.AddSingleton<IGitWorkspace>(sp => sp.GetRequiredService<GitWorkspaceService>());
         services.AddScoped<IDelegationWorktreeStore, DelegationWorktreeStore>();
         services.AddScoped<DelegationWorktreeService>();
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
-        services.TryAddScoped<IAgentTaskDispatcherPartialsStore, AgentTaskDispatcherPartialsStore>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         services.AddSingleton<IAgentTaskLaunchSink>(config.Mode == "dispatch-running"
             ? new CapturingTaskLaunchSink(config.LaunchSpecPath!) : new RefusingTaskLaunchSink(config.ExpectedSourceSha is null ? null : config));
@@ -157,7 +161,7 @@ try
         OutboundConversionTaskRunner? runner = null;
         if (config.Mode == "prepare")
         {
-            var tasks = new AgentTaskService(db,
+            var tasks = new AgentTaskService(new AgentTaskStore(db),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [config.WorkspaceRoot] }),
                 new ProbeEventBus(), new RefusingSessionStopper(), clock,

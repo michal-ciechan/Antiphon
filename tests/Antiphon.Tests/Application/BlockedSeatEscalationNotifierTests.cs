@@ -407,8 +407,7 @@ public class BlockedSeatEscalationNotifierTests
 
         private BlockedSeatEscalationNotifier BuildNotifier()
         {
-            var attention = new AttentionService(
-                Db, new AttentionStore(Db), new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
+            var attention = new AttentionService(new AttentionStore(Db), new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()), Clock, NullLogger<AttentionService>.Instance,
                 seats: Seats, attention: Options.Create(_attentionSettings));
             return new BlockedSeatEscalationNotifier(

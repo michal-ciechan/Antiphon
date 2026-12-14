@@ -943,7 +943,10 @@ public sealed class AgentTaskMidTurnRefineTests
             services.AddSingleton<SessionRuntimeActionCoordinator>();
             services.AddSingleton<ISessionRunnerClient>(runner);
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
+            services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             services.AddSingleton<AgentTaskReplyService>();
             services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper());
             services.AddSingleton<DelegationWorkspaceResolver>();
@@ -951,6 +954,7 @@ public sealed class AgentTaskMidTurnRefineTests
             {
                 WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c0491-wt"),
             });
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
             _provider = services.BuildServiceProvider();
         }

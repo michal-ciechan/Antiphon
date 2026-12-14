@@ -228,6 +228,8 @@ internal static class CodexStartupDeliveryWorker
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<ILaunchOwnership>(sp => sp.GetRequiredService<AgentSessionLaunchQueue>());
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<CompletionNoteFlushQueue>();
         services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
@@ -239,6 +241,7 @@ internal static class CodexStartupDeliveryWorker
         });
         services.AddSingleton<CapacityRecoveryService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<IRoutingPinStore, RoutingPinStore>();
@@ -246,6 +249,7 @@ internal static class CodexStartupDeliveryWorker
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
         services.AddScoped<ComplexityRoutingService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         if (runner is not null)
         {
@@ -257,6 +261,7 @@ internal static class CodexStartupDeliveryWorker
             new Antiphon.Server.Infrastructure.WorkspaceHooks.WorkspaceHookRunner(
                 NullLogger<Antiphon.Server.Infrastructure.WorkspaceHooks.WorkspaceHookRunner>.Instance));
         services.AddScoped<WorkspaceHookService>();
+        services.TryAddScoped<IAgentSessionStore, AgentSessionStore>();
         services.AddScoped<AgentSessionService>();
         return services.BuildServiceProvider();
     }
@@ -285,9 +290,12 @@ internal static class CodexStartupDeliveryWorker
         SessionId: sessionId,
         AcceptedStartedAt: generation);
 
-    private sealed class HangCutInterceptor(string cut, string readyPath) : SaveChangesInterceptor
+    // CARD-2145 fails a never-started task with a conditional ExecuteUpdate, then saves the Failed event (task
+    // detached) inside a transaction; the failed-committed cut hangs after that commit, not after the inner save.
+    private sealed class HangCutInterceptor(string cut, string readyPath) : SaveChangesInterceptor, IDbTransactionInterceptor
     {
         private bool _afterSave;
+        private bool _afterCommit;
 
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData data, InterceptionResult<int> result, CancellationToken ct = default)
@@ -301,9 +309,16 @@ internal static class CodexStartupDeliveryWorker
                     && e.Entity.Kind == LandNotificationKind.DeliveryFailure))
                 await HangAsync(ct);
             if (cut == "failed-committed"
-                && entries.Entries<AgentTask>().Any(e => e.State == EntityState.Modified
-                    && e.Entity.Status == AgentTaskStatus.Failed))
-                _afterSave = true;
+                && (entries.Entries<AgentTask>().Any(e => e.State == EntityState.Modified
+                        && e.Entity.Status == AgentTaskStatus.Failed)
+                    || entries.Entries<AgentTaskEvent>().Any(e => e.State == EntityState.Added
+                        && e.Entity.Type == AgentTaskEventType.Failed)))
+            {
+                if (data.Context.Database.CurrentTransaction is null)
+                    _afterSave = true;
+                else
+                    _afterCommit = true;
+            }
             if (cut == "note-committed"
                 && entries.Entries<SessionQueuedMessage>().Any(e => e.State == EntityState.Added
                     && e.Entity.SourceLandNotificationId != null))
@@ -333,6 +348,16 @@ internal static class CodexStartupDeliveryWorker
             }
 
             return result;
+        }
+
+        public async Task TransactionCommittedAsync(
+            System.Data.Common.DbTransaction transaction, TransactionEndEventData eventData, CancellationToken ct = default)
+        {
+            if (_afterCommit)
+            {
+                _afterCommit = false;
+                await HangAsync(ct);
+            }
         }
 
         private async Task HangAsync(CancellationToken ct)

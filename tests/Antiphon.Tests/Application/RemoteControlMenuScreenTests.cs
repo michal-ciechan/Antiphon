@@ -1,3 +1,4 @@
+using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Services;
 using Antiphon.Tests.Agents;
 using Shouldly;
@@ -125,5 +126,94 @@ public class RemoteControlMenuScreenTests
         RemoteControlMenuScreen.Classify("> ").IsClear.ShouldBeTrue();
         RemoteControlMenuScreen.HasRemnant("Disconnect this session").ShouldBeTrue();
         RemoteControlMenuScreen.IsPresent("Disconnect this session").ShouldBeFalse();
+    }
+
+    // Claude Code 2.1.346 (orchestrator wedge, 2026-12-14): the footer became
+    // "↑/↓ to navigate · enter to select · esc to close". Reconstructed from the runner's ANSI log.
+    private const string Cli2346Screen =
+        """
+        > /remote-control
+
+        ──────────────────────────────────────────── Antiphon-Orchestrator ─
+          Remote Control
+
+          This session is available in the Claude mobile app and at https://claude.ai/code/session_SYNTHETIC_FIXTURE.
+
+            Disconnect this session
+            Show QR code  Scan with your phone to open this session
+          > Continue
+
+          ↑/↓ to navigate · enter to select · esc to close
+        """;
+
+    // The same menu painted before the bridge connects: a "/rc connecting…" status line and no
+    // Show QR row yet.
+    private const string Cli2346ConnectingScreen =
+        """
+        ──────────────────────────────────────────── Antiphon-Orchestrator ─
+          Remote Control
+
+          /rc connecting…
+
+            Disconnect this session
+          > Continue
+
+          ↑/↓ to navigate · enter to select · esc to close
+        """;
+
+    [Test]
+    public void Cli2346_esc_to_close_footer_is_the_menu_and_allows_dismiss()
+    {
+        RemoteControlMenuScreen.IsPresent(Cli2346Screen).ShouldBeTrue();
+        ClaudeRemoteControlMenu.AllowsDismiss(Cli2346Screen).ShouldBeTrue();
+        RemoteControlMenuScreen.IsPresent(Cli2346ConnectingScreen).ShouldBeTrue();
+        ClaudeRemoteControlMenu.AllowsDismiss(Cli2346ConnectingScreen).ShouldBeTrue();
+    }
+
+    [Test]
+    public void Old_footer_still_allows_dismiss()
+    {
+        ClaudeRemoteControlMenu.AllowsDismiss(IncidentScreen).ShouldBeTrue();
+        ClaudeRemoteControlMenu.AllowsDismiss(IncidentScreen.Replace("Esc to continue", "ESC TO CONTINUE"))
+            .ShouldBeTrue();
+    }
+
+    [Test]
+    public void Cli2346_footer_is_case_insensitive_and_needs_no_nav_prefix()
+    {
+        var bare = Cli2346Screen.Replace("↑/↓ to navigate · enter to select · esc to close", "Esc to close");
+        RemoteControlMenuScreen.IsPresent(bare).ShouldBeTrue();
+        ClaudeRemoteControlMenu.AllowsDismiss(bare).ShouldBeTrue();
+    }
+
+    [Test]
+    public void Cli2346_partial_or_reordered_menu_is_never_dismiss_authority()
+    {
+        // No footer painted yet: remnant only.
+        var noFooter = Cli2346Screen.Replace("↑/↓ to navigate · enter to select · esc to close", "");
+        var partial = RemoteControlMenuScreen.Classify(noFooter);
+        partial.IsPresent.ShouldBeFalse();
+        partial.HasRemnant.ShouldBeTrue();
+        ClaudeRemoteControlMenu.AllowsDismiss(noFooter).ShouldBeFalse();
+
+        // Footer not on the last line (something painted below it): not dismissable.
+        ClaudeRemoteControlMenu.AllowsDismiss(Cli2346Screen + "\n> typed draft").ShouldBeFalse();
+
+        // Reordered rows with the new footer.
+        RemoteControlMenuScreen.IsPresent(
+                "esc to close\nContinue\nShow QR code\nDisconnect this session\nRemote Control")
+            .ShouldBeFalse();
+
+        // Missing Show QR without the connecting status line stays incomplete.
+        var noQr = Cli2346Screen.Replace("Show QR code  Scan with your phone to open this session", "");
+        RemoteControlMenuScreen.IsPresent(noQr).ShouldBeFalse();
+        ClaudeRemoteControlMenu.AllowsDismiss(noQr).ShouldBeFalse();
+    }
+
+    [Test]
+    public void Generic_esc_to_close_chrome_alone_is_not_a_remnant()
+    {
+        RemoteControlMenuScreen.Classify("Select model\n↑/↓ to navigate · enter to select · esc to close")
+            .IsClear.ShouldBeTrue();
     }
 }

@@ -26,6 +26,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -727,6 +728,7 @@ file sealed class DefaultsHost : IAsyncDisposable
         builder.Services.AddSingleton<DelegationWorkspaceResolver>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IRunnerDefaultSettingsStore, RunnerDefaultSettingsStore>();
         builder.Services.AddScoped<RunnerDefaultSettingsService>();
+        builder.Services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         builder.Services.AddScoped<AgentTaskService>();
         builder.Services.AddLogging();
         var app = builder.Build();

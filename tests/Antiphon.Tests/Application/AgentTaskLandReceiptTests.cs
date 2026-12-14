@@ -40,7 +40,7 @@ public sealed partial class AgentTaskLandReceiptTests
         var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
         if (cut == "spilled")
         {
-            row.Body = await h.Queue.SpillQueueBodyAsync(h.SessionId, note.Body, "land-" + note.Id.ToString("N"), null, db, CancellationToken.None,
+            row.Body = await h.Queue.SpillQueueBodyAsync(h.SessionId, note.Body, "land-" + note.Id.ToString("N"), null, new SessionMessageQueueStore(db), CancellationToken.None,
                 new DelegationSettings().CeilingsFor(PtyBackend.InboxConhost, "owned spill control"));
             row.Body.Length.ShouldBeLessThan(note.Body.Length);
             var files = Directory.GetFiles(h.TempRoot, "land-" + note.Id.ToString("N") + ".md", SearchOption.AllDirectories);

@@ -390,7 +390,7 @@ public sealed class ChannelOutboundDispatchIntegrationTests
                 (await observer.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == yCorrelation))
                     .ChannelReplySettledAt.ShouldBeNull();
                 // Materialize Y without starting X's converter; the latter is asserted below.
-                var tasks = new AgentTaskService(observer,
+                var tasks = new AgentTaskService(new AgentTaskStore(observer),
                     new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                     Options.Create(new DelegationSettings { AllowedRoots = [root] }),
                     new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
@@ -414,7 +414,7 @@ public sealed class ChannelOutboundDispatchIntegrationTests
 
             await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString)))
             {
-                var tasks = new AgentTaskService(db,
+                var tasks = new AgentTaskService(new AgentTaskStore(db),
                     new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                     Options.Create(new DelegationSettings { AllowedRoots = [root] }),
                     new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,

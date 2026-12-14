@@ -134,7 +134,7 @@ public sealed class ClosedCardSweepTests
             new CardTaskSettlementStore(db),
             new EfUnitOfWork(db),
             new AgentTaskService(
-                db,
+                new AgentTaskStore(db),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings()),
                 new MockEventBus(),

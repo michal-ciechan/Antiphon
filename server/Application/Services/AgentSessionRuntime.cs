@@ -10,7 +10,6 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Domain.StateMachine;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -87,6 +86,16 @@ public sealed partial class AgentSessionRuntime
         _logger = logger;
         _mentionRouter = mentionRouter;
         _generationCompat = generationCompat ?? new SessionGenerationCompatState();
+    }
+
+    private static IAgentSessionRuntimeStore Work(IServiceProvider services) =>
+        services.GetRequiredService<IAgentSessionRuntimeStore>();
+
+    // Facts fold in the same save as the rows, including the individual and stub retries.
+    private static async Task SaveTrackedChangesAsync(IAgentSessionRuntimeStore work, Guid sessionId, bool lockSession, CancellationToken ct)
+    {
+        await SessionCompactionTracker.StageAsync(work.CompactionFacts, sessionId, ct);
+        await work.SaveTrackedChangesAsync(sessionId, lockSession, ct);
     }
 
     public AgentSessionRuntime(
@@ -185,11 +194,7 @@ public sealed partial class AgentSessionRuntime
     private async ValueTask<MentionSourceLiveness?> ReadMentionLivenessAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var row = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => new { s.Status, s.StartedAt, s.CardId, s.StandingAgentId })
-            .FirstOrDefaultAsync(ct);
+        var row = await Work(scope.ServiceProvider).ReadMentionLivenessAsync(sessionId, ct);
         if (row is null)
             return null;
 
@@ -247,10 +252,9 @@ public sealed partial class AgentSessionRuntime
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var session = await db.AgentSessions.FromSqlInterpolated(
-                $"""SELECT * FROM "AgentSessions" WHERE "Id" = {sessionId} FOR UPDATE""").FirstOrDefaultAsync(ct);
+            var work = Work(scope.ServiceProvider);
+            await using var transaction = await work.BeginTransactionAsync(ct);
+            var session = await work.LockSessionForUpdateAsync(sessionId, ct);
             if (session is null)
                 return (SessionExitDisposition.Unknown, null);
 
@@ -313,10 +317,10 @@ public sealed partial class AgentSessionRuntime
 
             Guid? changedAgentId = null;
             var sessionIdText = sessionId.ToString("D");
-            var agent = await db.Agents.FirstOrDefaultAsync(a => a.PersistentSessionId == sessionIdText, ct);
+            var agent = await work.FindAgentByPersistentSessionTrackedAsync(sessionIdText, ct);
             if (agent is not null)
             {
-                await db.Entry(agent).ReloadAsync(ct);
+                await work.ReloadAgentAsync(agent, ct);
                 if (!string.Equals(agent.PersistentSessionId, sessionIdText, StringComparison.OrdinalIgnoreCase))
                     agent = null;
             }
@@ -333,8 +337,7 @@ public sealed partial class AgentSessionRuntime
             {
                 var ownerId = agent?.Id ?? changedAgentId;
                 if (ownerId is Guid paneLeftOwner
-                    && !await db.AgentIncidents.AnyAsync(
-                        i => i.SessionId == sessionId && i.Kind == AgentIncidentKind.HerdrPaneLeftOpen, ct))
+                    && !await work.HasIncidentAsync(sessionId, AgentIncidentKind.HerdrPaneLeftOpen, ct))
                 {
                     var supervisor = scope.ServiceProvider.GetService<AgentSupervisorService>();
                     if (supervisor is not null)
@@ -350,7 +353,7 @@ public sealed partial class AgentSessionRuntime
                     }
                     else
                     {
-                        db.AgentIncidents.Add(new AgentIncident
+                        work.AddIncident(new AgentIncident
                         {
                             Id = Guid.NewGuid(),
                             AgentId = paneLeftOwner,
@@ -378,7 +381,7 @@ public sealed partial class AgentSessionRuntime
             }
 
             if (changed)
-                await db.SaveChangesAsync(ct);
+                await work.SaveAsync(ct);
             await transaction.CommitAsync(ct);
             // CARD-0664 D-2/D-3: this generation has ended (whoever closed it); release after the commit.
             if (session.Status is SessionStatus.Stopped or SessionStatus.Failed
@@ -524,28 +527,17 @@ public sealed partial class AgentSessionRuntime
     private async Task RearmInterruptedAttemptAsync(
         IServiceProvider services, Guid sessionId, TranscriptEntry row, CancellationToken ct)
     {
-        var db = services.GetRequiredService<AppDbContext>();
-        var running = await db.AgentSessions.AsNoTracking()
-            .AnyAsync(s => s.Id == sessionId && s.Status == SessionStatus.Running, ct);
+        var work = Work(services);
+        var running = await work.IsSessionRunningAsync(sessionId, ct);
         if (!running)
             return;
 
-        var attempt = await db.RunAttempts
-            .Include(a => a.Card)
-            .Where(a => a.AgentSessionId == sessionId && a.CompletedAt == null)
-            .OrderByDescending(a => a.AttemptNumber)
-            .ThenByDescending(a => a.CreatedAt)
-            .FirstOrDefaultAsync(ct);
+        var attempt = await work.LatestOpenAttemptWithCardAsync(sessionId, ct);
         if (attempt?.Card is not { } card
             || attempt.Phase is not (RunPhase.AwaitingInput or RunPhase.StreamingTurn))
             return;
 
-        var prompts = await db.TranscriptEntries.AsNoTracking()
-            .Where(e => e.AgentSessionId == sessionId
-                && e.CreatedAt >= attempt.PhaseStartedAt
-                && (e.Kind == TranscriptKinds.UserPrompt || e.Kind == TranscriptKinds.QueuedUserPrompt))
-            .Select(e => new { e.Kind, e.Text })
-            .ToListAsync(ct);
+        var prompts = await work.PromptsSinceAsync(sessionId, attempt.PhaseStartedAt, ct);
         var names = prompts
             .Select(p => TranscriptKinds.TryReadLocalCommandName(p.Kind, p.Text))
             .OfType<string>()
@@ -556,7 +548,7 @@ public sealed partial class AgentSessionRuntime
             && prompts.All(p => IsCommandHousekeeping(p.Kind, p.Text, names)))
         {
             RunAttemptStateMachine.RestoreProvisionalAwaitingInput(attempt);
-            await db.SaveChangesAsync(ct);
+            await work.SaveAsync(ct);
             await PublishInterruptedAttemptAsync(card, sessionId, attempt);
             return;
         }
@@ -566,7 +558,7 @@ public sealed partial class AgentSessionRuntime
             // A marker saved before this re-arm already ran: stored sequences only increase,
             // and one session's actions run in that order.
             if (RunAttemptStateMachine.IsRearmedStreamingTurn(attempt))
-                await EndRearmedStreamingTurnAsync(db, card, sessionId, attempt, ct);
+                await EndRearmedStreamingTurnAsync(work, card, sessionId, attempt, ct);
             return;
         }
 
@@ -596,7 +588,7 @@ public sealed partial class AgentSessionRuntime
                 RunAttemptStateMachine.RememberRearmPrompt(attempt, row.Sequence);
             }
 
-            await db.SaveChangesAsync(ct);
+            await work.SaveAsync(ct);
             await PublishInterruptedAttemptAsync(card, sessionId, attempt);
             return;
         }
@@ -604,7 +596,7 @@ public sealed partial class AgentSessionRuntime
         if (provisional)
         {
             attempt.LastEventAt = now;
-            await db.SaveChangesAsync(ct);
+            await work.SaveAsync(ct);
         }
     }
 
@@ -613,18 +605,12 @@ public sealed partial class AgentSessionRuntime
     {
         // Any stop reason ends the current re-armed turn. Master does not kill a
         // finished turn that stopped for error, max_tokens, stop_sequence, refusal, or null.
-        var db = services.GetRequiredService<AppDbContext>();
-        var running = await db.AgentSessions.AsNoTracking()
-            .AnyAsync(s => s.Id == sessionId && s.Status == SessionStatus.Running, ct);
+        var work = Work(services);
+        var running = await work.IsSessionRunningAsync(sessionId, ct);
         if (!running)
             return;
 
-        var attempt = await db.RunAttempts
-            .Include(a => a.Card)
-            .Where(a => a.AgentSessionId == sessionId && a.CompletedAt == null)
-            .OrderByDescending(a => a.AttemptNumber)
-            .ThenByDescending(a => a.CreatedAt)
-            .FirstOrDefaultAsync(ct);
+        var attempt = await work.LatestOpenAttemptWithCardAsync(sessionId, ct);
         // Stored sequences only increase and this session's actions run in that order,
         // so a TurnEnd from before the re-arm was already applied. Comparing Sequence
         // with the re-arming prompt never sees that row.
@@ -632,14 +618,14 @@ public sealed partial class AgentSessionRuntime
             || !RunAttemptStateMachine.IsRearmedStreamingTurn(attempt))
             return;
 
-        await EndRearmedStreamingTurnAsync(db, card, sessionId, attempt, ct);
+        await EndRearmedStreamingTurnAsync(work, card, sessionId, attempt, ct);
     }
 
     private async Task EndRearmedStreamingTurnAsync(
-        AppDbContext db, Card card, Guid sessionId, RunAttempt attempt, CancellationToken ct)
+        IAgentSessionRuntimeStore work, Card card, Guid sessionId, RunAttempt attempt, CancellationToken ct)
     {
         RunAttemptStateMachine.Transition(attempt, RunPhase.AwaitingInput, UtcNow());
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
         await PublishInterruptedAttemptAsync(card, sessionId, attempt);
     }
 
@@ -723,11 +709,8 @@ public sealed partial class AgentSessionRuntime
         // existing AgentChanged invalidation makes that overlay live; unclaimed sessions have no UI owner.
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var agentId = await db.Agents.AsNoTracking()
-                .Where(a => a.PersistentSessionId == evt.SessionId.ToString("D"))
-                .Select(a => (Guid?)a.Id)
-                .FirstOrDefaultAsync(ct);
+            var agentId = await Work(scope.ServiceProvider).AgentIdByPersistentSessionAsync(
+                evt.SessionId.ToString("D"), ct);
             if (agentId is Guid id)
                 await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(id), ct);
         }
@@ -785,25 +768,21 @@ public sealed partial class AgentSessionRuntime
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var work = Work(scope.ServiceProvider);
             var sessionId = entry.SessionId;
 
             // (1) Same (uuid, kind) as a stored row — the same transcript line, seen again.
             // Mirrors the dedup key PersistTranscriptAsync uses, so "acted on" and "persisted"
             // can never disagree.
             var uuid = entry.Uuid;
-            if (uuid is not null && await db.TranscriptEntries.AnyAsync(
-                    t => t.AgentSessionId == sessionId && t.Uuid == uuid && t.Kind == entry.Kind, ct))
+            if (uuid is not null && await work.HasTranscriptIdentityAsync(sessionId, uuid, entry.Kind, ct))
                 return false;
 
             // (2) A different line of the SAME API response — its sibling already ended the turn.
             var apiCallId = entry.ApiCallId;
             if (entry.Kind == TranscriptKinds.TurnEnd
                 && apiCallId is not null
-                && await db.TranscriptEntries.AnyAsync(
-                    t => t.AgentSessionId == sessionId
-                        && t.Kind == TranscriptKinds.TurnEnd
-                        && t.ApiCallId == apiCallId, ct))
+                && await work.HasTurnEndApiCallAsync(sessionId, apiCallId, ct))
                 return false;
 
             return true;
@@ -937,13 +916,8 @@ public sealed partial class AgentSessionRuntime
         CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var rows = await db.SessionQueuedMessages
-            .AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId
-                && lateConfirmedChannelMessageIds.Contains(m.Id))
-            .Select(m => new { m.Id, m.ConversationKey, m.ChannelReplySettledAt })
-            .ToListAsync(ct);
+        var rows = await Work(scope.ServiceProvider).LateConfirmedRowsAsync(
+            sessionId, lateConfirmedChannelMessageIds, ct);
 
         foreach (var row in rows)
         {
@@ -997,8 +971,7 @@ public sealed partial class AgentSessionRuntime
             if (snapshot.Entries.Count == 0)
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
-                if (await scope.ServiceProvider.GetRequiredService<AppDbContext>().TranscriptEntries
-                    .AnyAsync(t => t.AgentSessionId == sessionId, budget.Token)) return false;
+                if (await Work(scope.ServiceProvider).HasAnyTranscriptAsync(sessionId, budget.Token)) return false;
             }
             await StampCodexTokenCountAsync(sessionId, snapshot.CodexTokenCountAt, budget.Token);
             var persisted = await PersistTranscriptAsync(sessionId, snapshot.Entries, budget.Token);
@@ -1025,10 +998,7 @@ public sealed partial class AgentSessionRuntime
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await db.AgentSessions
-                .Where(s => s.Id == sessionId && (s.CodexTokenCountAt == null || s.CodexTokenCountAt < normalized))
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.CodexTokenCountAt, normalized), ct);
+            await Work(scope.ServiceProvider).StampCodexTokenCountAsync(sessionId, normalized, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1074,7 +1044,7 @@ public sealed partial class AgentSessionRuntime
         try
         {
             SessionStateSnapshot stamp;
-            RecoveryRow frontier;
+            RuntimeRecoveryRow frontier;
             using (var lease = await _states.BeginWriteAsync(sessionId, ct))
             {
                 before = await ReadRecoveryObservationAsync(sessionId, ct, loadFrontier: true);
@@ -1083,7 +1053,7 @@ public sealed partial class AgentSessionRuntime
                 generation = before.Generation;
                 postSequence = before.Stamp.MaxSequence ?? 0;
                 stamp = lease.Snapshot;
-                if (before.Frontier is not RecoveryRow found)
+                if (before.Frontier is not RuntimeRecoveryRow found)
                     return Result(TranscriptRecoveryOutcome.Unknown, "activity_frontier_beyond_bound");
                 frontier = found;
             }
@@ -1153,8 +1123,7 @@ public sealed partial class AgentSessionRuntime
                 if (after is null || !after.LocalRunning || !SessionGeneration.Equal(after.Generation, generation))
                     return Result(TranscriptRecoveryOutcome.Unknown, "ownership_changed_after_persist");
                 await using var scope = _scopeFactory.CreateAsyncScope();
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                if (await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct))
+                if (await Work(scope.ServiceProvider).IsWorkingAsync(sessionId, ct))
                     return Result(TranscriptRecoveryOutcome.Unknown, "committed_working");
                 if (_states.Enabled && lease.Snapshot.Working)
                     return Result(TranscriptRecoveryOutcome.Unknown, "publication_working");
@@ -1172,15 +1141,9 @@ public sealed partial class AgentSessionRuntime
         }
     }
 
-    private sealed record RecoveryRow(Guid Id, long Sequence, string Kind, string? Uuid, string? ParentUuid,
-        DateTime? Timestamp, string? Role, string? Text, string? ToolName, string? ToolInput,
-        string? ToolUseId, bool? ToolIsError, string? StopReason, string? ApiCallId, int? InputTokens, int? OutputTokens,
-        int? CacheReadTokens, int? CacheCreationTokens, bool? IsApiError, string? ApiErrorClass, int? ApiErrorStatus,
-        string? ApiErrorTimeZoneId, string? Model, int? ModelCalls, DateTime CreatedAt);
-
     private sealed record RecoveryObservation(DateTime Generation, SessionStatus Status, string? RunnerId,
-        Guid? RunnerStoreId, string? RunnerCwd, TranscriptRecoveryRead.Stamp Stamp, RecoveryRow[] Tail,
-        RecoveryRow? Frontier, long AddedCount = 0)
+        Guid? RunnerStoreId, string? RunnerCwd, RuntimeRecoveryStamp Stamp, RuntimeRecoveryRow[] Tail,
+        RuntimeRecoveryRow? Frontier, long AddedCount = 0)
     {
         public bool LocalRunning => Status == SessionStatus.Running && Generation != default
             && (string.IsNullOrWhiteSpace(RunnerId) || RunnerId == PhoneHomeProtocol.LocalRunnerId)
@@ -1195,38 +1158,34 @@ public sealed partial class AgentSessionRuntime
         Guid sessionId, CancellationToken ct, bool loadFrontier)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await ReadRecoveryObservationAsync(db, sessionId, ct, loadFrontier);
+        return await ReadRecoveryObservationAsync(Work(scope.ServiceProvider), sessionId, ct, loadFrontier);
     }
 
     private async Task<RecoveryObservation?> ReadAddedRecoveryAsync(Guid sessionId, long beforeMax, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var session = await db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId)
-            .Select(s => new { s.StartedAt, s.Status, s.RunnerId, s.RunnerStoreId, s.RunnerCwd }).SingleOrDefaultAsync(ct);
+        var work = Work(scope.ServiceProvider);
+        var session = await work.ReadOwnershipAsync(sessionId, ct);
         if (session is null) return null;
-        var added = await TranscriptRecoveryRead.ReadAddedAsync(db, sessionId, beforeMax, ct);
+        var (stamp, addedCount) = await work.ReadAddedRecoveryAsync(sessionId, beforeMax, ct);
         return new(session.StartedAt, session.Status, session.RunnerId, session.RunnerStoreId, session.RunnerCwd,
-            added.Stamp, [], null, added.AddedCount);
+            stamp, [], null, addedCount);
     }
 
     private static async Task<RecoveryObservation?> ReadRecoveryObservationAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct, bool loadFrontier)
+        IAgentSessionRuntimeStore work, Guid sessionId, CancellationToken ct, bool loadFrontier)
     {
-        var session = await db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId)
-            .Select(s => new { s.StartedAt, s.Status, s.RunnerId, s.RunnerStoreId, s.RunnerCwd }).SingleOrDefaultAsync(ct);
+        var session = await work.ReadOwnershipAsync(sessionId, ct);
         if (session is null) return null;
-        var (stamp, observed) = await TranscriptRecoveryRead.ReadTailAsync(db, sessionId, ct);
-        var tail = observed.Select(ToRecoveryRow).ToArray();
-        var frontier = loadFrontier ? await ResolveFrontierAsync(db, sessionId, stamp, tail, ct) : null;
+        var (stamp, tail) = await work.ReadRecoveryTailAsync(sessionId, ct);
+        var frontier = loadFrontier ? await ResolveFrontierAsync(work, sessionId, stamp, tail, ct) : null;
         return new(session.StartedAt, session.Status, session.RunnerId, session.RunnerStoreId, session.RunnerCwd,
             stamp, tail, frontier);
     }
 
     // Newest activity in the tail, or in older keyset pages until MaxRows rows have been examined.
-    private static async Task<RecoveryRow?> ResolveFrontierAsync(
-        AppDbContext db, Guid sessionId, TranscriptRecoveryRead.Stamp stamp, RecoveryRow[] tail, CancellationToken ct)
+    private static async Task<RuntimeRecoveryRow?> ResolveFrontierAsync(
+        IAgentSessionRuntimeStore work, Guid sessionId, RuntimeRecoveryStamp stamp, RuntimeRecoveryRow[] tail, CancellationToken ct)
     {
         var inTail = tail.LastOrDefault(row => RecoveryActivity(sessionId, row));
         if (inTail is not null || !stamp.LongerThanTail || tail.Length == 0) return inTail;
@@ -1235,12 +1194,12 @@ public sealed partial class AgentSessionRuntime
         while (examined < TranscriptPage.MaxRows)
         {
             var take = Math.Min(TranscriptRecoveryRead.TailRows, TranscriptPage.MaxRows - examined);
-            var page = await TranscriptRecoveryRead.ReadFrontierPageAsync(db, sessionId, before, take, ct);
+            var page = await work.ReadRecoveryFrontierPageAsync(sessionId, before, take, ct);
             if (page.Length == 0) return null;
             foreach (var row in page)
             {
                 if (RecoveryActivity(sessionId, row.Kind, row.Text, row.Timestamp))
-                    return await ReadFrontierRowAsync(db, row.Id, ct);
+                    return await work.ReadRecoveryRowAsync(row.Id, ct);
             }
             examined += page.Length;
             if (page.Length < take) return null;
@@ -1249,21 +1208,7 @@ public sealed partial class AgentSessionRuntime
         return null;
     }
 
-    private static Task<RecoveryRow?> ReadFrontierRowAsync(AppDbContext db, Guid id, CancellationToken ct) =>
-        db.TranscriptEntries.AsNoTracking().Where(t => t.Id == id)
-            .Select(t => new RecoveryRow(t.Id, t.Sequence, t.Kind, t.Uuid, t.ParentUuid,
-                t.Timestamp, t.Role, t.Text, t.ToolName, t.ToolInput, t.ToolUseId, t.ToolIsError, t.StopReason,
-                t.ApiCallId, t.InputTokens, t.OutputTokens, t.CacheReadTokens, t.CacheCreationTokens, t.IsApiError,
-                t.ApiErrorClass, t.ApiErrorStatus, t.ApiErrorTimeZoneId, t.Model, t.ModelCalls, t.CreatedAt))
-            .SingleOrDefaultAsync(ct);
-
-    private static RecoveryRow ToRecoveryRow(TranscriptRecoveryRead.ObservedRow row) => new(
-        row.Id, row.Sequence, row.Kind, row.Uuid, row.ParentUuid, row.Timestamp, row.Role, row.Text,
-        row.ToolName, row.ToolInput, row.ToolUseId, row.ToolIsError, row.StopReason, row.ApiCallId,
-        row.InputTokens, row.OutputTokens, row.CacheReadTokens, row.CacheCreationTokens, row.IsApiError,
-        row.ApiErrorClass, row.ApiErrorStatus, row.ApiErrorTimeZoneId, row.Model, row.ModelCalls, row.CreatedAt);
-
-    private static bool RecoveryActivity(Guid sessionId, RecoveryRow row) =>
+    private static bool RecoveryActivity(Guid sessionId, RuntimeRecoveryRow row) =>
         RecoveryActivity(sessionId, row.Kind, row.Text, row.Timestamp);
 
     private static bool RecoveryActivity(Guid sessionId, string kind, string? text, DateTime? timestamp) =>
@@ -1291,7 +1236,7 @@ public sealed partial class AgentSessionRuntime
     private static bool ProbePageStopsBefore(SessionRunnerTranscriptDto page) =>
         page.Entries.Count == 0 || page.Entries[^1].Sequence < page.LastSequence;
 
-    private static bool RecoveryIdentityMatches(RecoveryRow row, SessionRunnerTranscriptEvent e) =>
+    private static bool RecoveryIdentityMatches(RuntimeRecoveryRow row, SessionRunnerTranscriptEvent e) =>
         row.Uuid is not null ? row.Uuid == e.Uuid && row.Kind == e.Kind : e.Uuid is null
             && row.Sequence == e.Sequence && row.Kind == e.Kind && row.ParentUuid == e.ParentUuid
             && row.Timestamp == (e.Timestamp is { } time ? SessionGeneration.Normalize(time.UtcDateTime) : null)
@@ -1394,11 +1339,7 @@ public sealed partial class AgentSessionRuntime
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var hasOpenTask = await db.AgentTasks.AnyAsync(
-                t => t.AgentSessionId == sessionId
-                    && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working),
-                ct);
+            var hasOpenTask = await Work(scope.ServiceProvider).HasOpenTaskAsync(sessionId, ct);
             if (!hasOpenTask)
                 return;
 
@@ -1493,8 +1434,7 @@ public sealed partial class AgentSessionRuntime
         else
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            working = await SessionMessageQueueService.IsWorkingAsync(
-                scope.ServiceProvider.GetRequiredService<AppDbContext>(), sessionId, ct);
+            working = await Work(scope.ServiceProvider).IsWorkingAsync(sessionId, ct);
         }
         if (!working) return false;
         var boundary = new SessionRunnerTranscriptEvent(sessionId, 0, TranscriptKinds.SessionRestartBoundary,
@@ -1521,7 +1461,7 @@ public sealed partial class AgentSessionRuntime
             if (System.Transactions.Transaction.Current is not null)
                 throw new InvalidOperationException("Transcript ingestion must own its commit boundary.");
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var work = Work(scope.ServiceProvider);
 
             // Dedup by transcript line uuid, NOT by sequence: the runner tailer numbers entries per
             // tailer LIFETIME, restarting from 1 after a session relaunch or fork re-discovery. A
@@ -1541,7 +1481,7 @@ public sealed partial class AgentSessionRuntime
             var incomingUuids = entries.Skip(prefixCount).Where(e => e.Uuid is not null).Select(e => e.Uuid!).ToHashSet();
             var incomingSeqs = entries.Where(e => e.Uuid is null).Select(e => e.Sequence).ToHashSet();
             // A catch-up snapshot can contain the whole history. Bound each index probe without
-            // changing the (UUID, kind) identity or event order; one DbContext is used serially.
+            // changing the (UUID, kind) identity or event order; one context is used serially.
             // Chunk emits no batches for an empty set, so null-UUID-only input needs no UUID read.
             var uuidBatches = incomingUuids.Chunk(512).ToArray();
             // CARD-2395. Only null-uuid queue kinds leave the sequence probe. The first 512 hashes
@@ -1555,8 +1495,8 @@ public sealed partial class AgentSessionRuntime
             // CARD-1403 S3: one command reads the session (FK safety: only persist for sessions the
             // DB actually knows about, which skips test/transient ids), the first UUID chunk, the
             // null-UUID sequences and the stored max. Each further UUID chunk is its own command.
-            var prelude = await TranscriptIngestPrelude.ReadAsync(
-                db, sessionId, uuidBatches.FirstOrDefault() ?? [], incomingSeqs,
+            var prelude = await work.ReadIngestPreludeAsync(
+                sessionId, uuidBatches.FirstOrDefault() ?? [], incomingSeqs,
                 recordCandidate, prefixCount > 0 ? memo!.PrefixStoredMaxSequence : null,
                 identityBatches.FirstOrDefault() ?? [], ct);
             if (prelude.StartedAt is not DateTime startedAt)
@@ -1566,7 +1506,7 @@ public sealed partial class AgentSessionRuntime
             // its stored max and the count at or below that max are unchanged. Otherwise drop the memo
             // and probe the prefix UUIDs exactly as before.
             IEnumerable<string[]> laterBatches = uuidBatches.Skip(1);
-            if (prefixCount > 0 && !memo!.StillStored(prelude))
+            if (prefixCount > 0 && !memo!.StillStored(prelude.FirstRowId, prelude.PrefixRowId, prelude.PrefixCount))
             {
                 lease!.IngestPrefix = null;
                 laterBatches = laterBatches.Concat(entries.Take(prefixCount).Where(e => e.Uuid is not null)
@@ -1580,22 +1520,14 @@ public sealed partial class AgentSessionRuntime
                 if (e.Uuid is not null) seenUuids.Add((e.Uuid, e.Kind));
             foreach (var uuidBatch in laterBatches)
             {
-                var existing = await db.TranscriptEntries
-                    .TagWith(TranscriptIngestPrelude.IdentityTag)
-                    .Where(t => t.AgentSessionId == sessionId && t.Uuid != null && uuidBatch.Contains(t.Uuid!))
-                    .Select(t => new { t.Uuid, t.Kind })
-                    .ToListAsync(ct);
-                seenUuids.UnionWith(existing.Select(x => (x.Uuid!, x.Kind)));
+                var existing = await work.TranscriptIdentitiesAsync(sessionId, uuidBatch, ct);
+                seenUuids.UnionWith(existing);
             }
             var seenSeqs = prelude.Sequences;
             var seenNullUuid = prelude.NullUuidIdentities ?? new HashSet<string>(StringComparer.Ordinal);
             foreach (var identityBatch in identityBatches.Skip(1))
             {
-                var existing = await db.TranscriptNullUuidIdentities
-                    .TagWith(TranscriptIngestPrelude.IdentityTag)
-                    .Where(t => t.AgentSessionId == sessionId && identityBatch.Contains(t.Identity))
-                    .Select(t => t.Identity)
-                    .ToListAsync(ct);
+                var existing = await work.NullUuidIdentitiesAsync(sessionId, identityBatch, ct);
                 seenNullUuid.UnionWith(existing);
             }
 
@@ -1670,16 +1602,16 @@ public sealed partial class AgentSessionRuntime
                     ModelCalls = e.ModelCalls,
                     CreatedAt = now,
                 };
-                db.TranscriptEntries.Add(row);
+                work.AddTranscript(row);
                 if (queueIdentity is not null)
                 {
                     queueIdentities.Add(row, queueIdentity);
-                    db.TranscriptNullUuidIdentities.Add(queueIdentity);
+                    work.AddNullUuidIdentity(queueIdentity);
                 }
                 pending.Add((row, originalEntries[sourceIndex]));
             }
 
-            await AdmitActionsAsync(db, sessionId, pending, startedAt, ct);
+            await AdmitActionsAsync(work, sessionId, pending, startedAt, ct);
 
             // Checked recovery owns one SQL fence through every batch/fallback save. The
             // lifecycle's UPDATE/DELETE conflicts with this row lock even when it does not
@@ -1688,15 +1620,15 @@ public sealed partial class AgentSessionRuntime
             // Prepare identities first, then revalidate inside this transaction before any
             // INSERT. Publication happens in the caller only after this transaction commits.
             await using var recoveryTransaction = expectedRecovery is null && expectedReceipt is null
-                ? null : await db.Database.BeginTransactionAsync(ct);
+                ? null : await work.BeginTransactionAsync(ct);
             if (expectedRecovery is not null || expectedReceipt is not null)
-                await SessionMessageQueueService.LockAgentSessionRowAsync(db, sessionId, expectedReceipt is null ? CancellationToken.None : ct);
+                await work.LockSessionRowAsync(sessionId, expectedReceipt is null ? CancellationToken.None : ct);
             if (expectedReceipt is not null
-                && await ReadReceiptLaunchStampAsync(db, sessionId, expectedReceipt.StandingAgentId, ct) != expectedReceipt)
+                && await ReadReceiptLaunchStampAsync(work, sessionId, expectedReceipt.StandingAgentId, ct) != expectedReceipt)
                 return PersistResult.Empty with { RecoveryFenceRejection = "ownership_changed_at_commit" };
             if (expectedRecovery is not null)
             {
-                var fenced = await ReadRecoveryObservationAsync(db, sessionId, CancellationToken.None, loadFrontier: false);
+                var fenced = await ReadRecoveryObservationAsync(work, sessionId, CancellationToken.None, loadFrontier: false);
                 if (fenced is null || !fenced.LocalRunning
                     || !SessionGeneration.Equal(fenced.Generation, expectedRecovery.Generation)
                     || fenced.RunnerId != expectedRecovery.RunnerId || fenced.RunnerStoreId != expectedRecovery.RunnerStoreId
@@ -1715,18 +1647,18 @@ public sealed partial class AgentSessionRuntime
             // Closure rows only. Ordinary batches do not take the session row lock.
             // The lock is the same AgentSessions FOR UPDATE the overlay insert holds
             // across its deciding read and commit. Sessions only, never Agents.
-            var closesQuestion = await BatchClosesOpenQuestionAsync(db, sessionId, pending);
+            var closesQuestion = await BatchClosesOpenQuestionAsync(work, sessionId, pending);
             try
             {
                 using var save = new RuntimePhase(_logger, _timeProvider, sessionId, "transcript.save", storedSequence: maxSeq);
-                await SaveTrackedChangesAsync(db, sessionId, closesQuestion, ct);
+                await SaveTrackedChangesAsync(work, sessionId, closesQuestion, ct);
                 save.Completed();
             }
-            catch (DbUpdateException batchFailure)
+            catch (TrackedUpdateException)
             {
-                db.ChangeTracker.Clear();
+                work.Discard();
                 var fallback = await PersistRowsIndividuallyAsync(
-                    db, sessionId, pending, queueIdentities, batchFailure, startedAt, ct);
+                    work, sessionId, pending, queueIdentities, startedAt, ct);
                 if (recoveryTransaction is not null) await recoveryTransaction.CommitAsync(ct);
                 return fallback with { AcceptedGeneration = startedAt };
             }
@@ -1748,7 +1680,7 @@ public sealed partial class AgentSessionRuntime
     // CARD-1888 rule 4: only the clean commit and the all-duplicates return record the memo. The
     // individual-row fallback, a fence rejection, a reload and a cancellation never do.
     private static void RecordIngestPrefix(SessionStateStore.Lease? lease, bool candidate, int count,
-        TranscriptIngestPrefix.Digests? digests, TranscriptIngestPrelude.Result prelude,
+        TranscriptIngestPrefix.Digests? digests, SessionIngestPrelude prelude,
         List<(TranscriptEntry Row, SessionRunnerTranscriptEvent Source)> pending, CancellationToken ct)
     {
         if (lease is null || !candidate || digests is null || ct.IsCancellationRequested) return;
@@ -1765,25 +1697,21 @@ public sealed partial class AgentSessionRuntime
         lease.IngestPrefix = new TranscriptIngestPrefix(count, digests.Full, firstId, storedMax, topId, stored + pending.Count);
     }
 
-    private static async Task AdmitActionsAsync(AppDbContext db, Guid sessionId,
+    private static async Task AdmitActionsAsync(IAgentSessionRuntimeStore work, Guid sessionId,
         List<(TranscriptEntry Row, SessionRunnerTranscriptEvent Source)> rows, DateTime generation, CancellationToken ct)
     {
-        var task = await db.AgentTasks.AsNoTracking().Where(t => t.AgentSessionId == sessionId
-            && (t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Dispatched))
-            .Select(t => new { t.Id, t.Attempt }).FirstOrDefaultAsync(ct);
+        var task = await work.OpenAdmitTaskAsync(sessionId, ct);
         var apiIds = rows.Where(p => p.Row.Kind == TranscriptKinds.TurnEnd && p.Row.ApiCallId != null)
             .Select(p => p.Row.ApiCallId!).Distinct().ToArray();
-        var seenApis = (await db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId
-            && t.Kind == TranscriptKinds.TurnEnd && t.ApiCallId != null && apiIds.Contains(t.ApiCallId))
-            .Select(t => t.ApiCallId!).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
-        var actionStore = new SessionRuntimeActionStore(db);
+        var seenApis = (await work.SeenTurnEndApiCallsAsync(sessionId, apiIds, ct)).ToHashSet(StringComparer.Ordinal);
         foreach (var (row, source) in rows)
         {
             // Classification is based on the final stored row, including safe-stub fallback.
             var boundary = IsTurnBoundary(TranscriptUiProjection.Stored(row, row.Sequence));
             if (row.Kind == TranscriptKinds.TurnEnd && row.ApiCallId is { } api)
                 boundary &= seenApis.Add(api);
-            SessionRuntimeActionCoordinator.Admit(actionStore, row, source, generation, boundary, row.CreatedAt, task?.Id, task?.Attempt);
+            SessionRuntimeActionCoordinator.Admit(work.AddRuntimeAction, row, source, generation, boundary,
+                row.CreatedAt, task?.Id, task?.Attempt);
         }
     }
 
@@ -1791,11 +1719,11 @@ public sealed partial class AgentSessionRuntime
         e.Uuid is null && e.Kind is TranscriptKinds.QueueEnqueue or TranscriptKinds.QueueDequeue or TranscriptKinds.QueueRemove;
 
     private async Task<PersistResult> PersistRowsIndividuallyAsync(
-        AppDbContext db,
+        IAgentSessionRuntimeStore work,
         Guid sessionId,
         List<(TranscriptEntry Row, SessionRunnerTranscriptEvent Source)> rows,
         Dictionary<TranscriptEntry, TranscriptNullUuidIdentity> queueIdentities,
-        DbUpdateException batchFailure, DateTime generation, CancellationToken ct)
+        DateTime generation, CancellationToken ct)
     {
         var landed = new List<SessionRunnerTranscriptEvent>();
         var committed = new List<TranscriptEntry>();
@@ -1804,37 +1732,37 @@ public sealed partial class AgentSessionRuntime
         var anyStubOrSkip = false;
         foreach (var (row, source) in rows)
         {
-            db.TranscriptEntries.Add(row);
+            work.AddTranscript(row);
             if (queueIdentities.TryGetValue(row, out var identity))
-                db.TranscriptNullUuidIdentities.Add(identity);
-            await AdmitActionsAsync(db, sessionId, [(row, source)], generation, ct);
+                work.AddNullUuidIdentity(identity);
+            await AdmitActionsAsync(work, sessionId, [(row, source)], generation, ct);
             try
             {
-                await SaveTrackedChangesAsync(db, sessionId, await RowClosesOpenQuestionAsync(db, sessionId, row), ct);
+                await SaveTrackedChangesAsync(work, sessionId, await RowClosesOpenQuestionAsync(work, sessionId, row), ct);
                 committed.Add(row);
                 landed.Add(source);
                 lastStoredSeq = lastStoredSeq is { } seq && seq > row.Sequence ? seq : row.Sequence;
                 continue;
             }
-            catch (DbUpdateException rowFailure)
+            catch (TrackedUpdateException rowFailure)
             {
-                db.ChangeTracker.Clear();
+                work.Discard();
+                var reported = rowFailure.InnerException ?? rowFailure;
                 if (SqlStateOf(rowFailure) == "23505")
                 {
                     _logger.LogDebug(
-                        rowFailure,
+                        reported,
                         "Transcript row uuid {Uuid} already stored for session {SessionId} (23505); skipped",
                         row.Uuid, sessionId);
                     // A collision proves only that SOMETHING already committed. Recover its
                     // actual identity/sequence; never fold our proposed row or classification.
                     needsReload = true;
-                    var durable = await db.TranscriptEntries.AsNoTracking().FirstOrDefaultAsync(t =>
-                        t.AgentSessionId == sessionId && (row.Uuid != null
-                            ? t.Uuid == row.Uuid && t.Kind == row.Kind : t.Sequence == row.Sequence), ct);
-                    if (durable is not null)
+                    var durableSequence = await work.DurableTranscriptSequenceAsync(
+                        sessionId, row.Uuid, row.Kind, row.Sequence, ct);
+                    if (durableSequence is { } stored)
                     {
                         landed.Add(source);
-                        lastStoredSeq = lastStoredSeq is { } seq && seq > durable.Sequence ? seq : durable.Sequence;
+                        lastStoredSeq = lastStoredSeq is { } seq && seq > stored ? seq : stored;
                     }
                     continue;
                 }
@@ -1842,24 +1770,25 @@ public sealed partial class AgentSessionRuntime
                 anyStubOrSkip = true;
                 var detail = PersistFailureDetail(rowFailure);
                 ApplyPersistStub(row, detail);
-                db.TranscriptEntries.Add(row);
+                work.AddTranscript(row);
                 if (queueIdentities.TryGetValue(row, out var stubIdentity))
-                    db.TranscriptNullUuidIdentities.Add(stubIdentity);
-                await AdmitActionsAsync(db, sessionId, [(row, source)], generation, ct);
+                    work.AddNullUuidIdentity(stubIdentity);
+                await AdmitActionsAsync(work, sessionId, [(row, source)], generation, ct);
                 try
                 {
-                    await SaveTrackedChangesAsync(db, sessionId, await RowClosesOpenQuestionAsync(db, sessionId, row), ct);
+                    await SaveTrackedChangesAsync(work, sessionId, await RowClosesOpenQuestionAsync(work, sessionId, row), ct);
                     committed.Add(row);
                     landed.Add(source);
                     lastStoredSeq = lastStoredSeq is { } seq && seq > row.Sequence ? seq : row.Sequence;
                     RecordTranscriptPersistFailure(sessionId, detail);
                     _logger.LogWarning(
                         "Transcript row for session {SessionId} sequence {Sequence} uuid {Uuid} kind {Kind} sqlState {SqlState} ({ExceptionType}) stored as a persist stub",
-                        sessionId, row.Sequence, row.Uuid, row.Kind, SqlStateOf(rowFailure), rowFailure.GetType().Name);
+                        sessionId, row.Sequence, row.Uuid, row.Kind, SqlStateOf(rowFailure), reported.GetType().Name);
                 }
-                catch (DbUpdateException stubFailure)
+                catch (TrackedUpdateException stubFailure)
                 {
-                    db.ChangeTracker.Clear();
+                    work.Discard();
+                    var stubReported = stubFailure.InnerException ?? stubFailure;
                     if (IsTransientDbFailure(stubFailure))
                     {
                         RecordTranscriptPersistFailure(sessionId, PersistFailureDetail(stubFailure));
@@ -1869,7 +1798,7 @@ public sealed partial class AgentSessionRuntime
                     RecordTranscriptPersistFailure(sessionId, PersistFailureDetail(stubFailure));
                     _logger.LogWarning(
                         "Transcript row not persistable for session {SessionId} sequence {Sequence} uuid {Uuid} kind {Kind} sqlState {SqlState} ({ExceptionType}); skipped",
-                        sessionId, row.Sequence, row.Uuid, row.Kind, SqlStateOf(stubFailure), stubFailure.GetType().Name);
+                        sessionId, row.Sequence, row.Uuid, row.Kind, SqlStateOf(stubFailure), stubReported.GetType().Name);
                 }
             }
         }
@@ -1882,31 +1811,8 @@ public sealed partial class AgentSessionRuntime
         };
     }
 
-    /// <summary>
-    /// Saves tracked rows. A question closure takes <see cref="SessionMessageQueueService.LockAgentSessionRowAsync"/>
-    /// for the save's transaction so an overlay insert cannot commit between its unlocked read and its insert.
-    /// </summary>
-    private static async Task SaveTrackedChangesAsync(AppDbContext db, Guid sessionId, bool lockSession, CancellationToken ct)
-    {
-        // Checked recovery already holds the session row in its append transaction.
-        // EF's savepoint rollback keeps that fence across batch and row fallbacks.
-        // Facts fold in the same save as the rows, including the individual and stub retries.
-        await SessionCompactionTracker.StageAsync(new SessionCompactionFactsStore(db), sessionId, ct);
-        if (db.Database.CurrentTransaction is not null)
-        {
-            await db.SaveChangesAsync(ct);
-            return;
-        }
-        await using var tx = lockSession ? await db.Database.BeginTransactionAsync(ct) : null;
-        if (lockSession)
-            await SessionMessageQueueService.LockAgentSessionRowAsync(db, sessionId, CancellationToken.None);
-        await db.SaveChangesAsync(ct);
-        if (tx is not null)
-            await tx.CommitAsync(ct);
-    }
-
     private static async Task<bool> BatchClosesOpenQuestionAsync(
-        AppDbContext db,
+        IAgentSessionRuntimeStore work,
         Guid sessionId,
         List<(TranscriptEntry Row, SessionRunnerTranscriptEvent Source)> pending)
     {
@@ -1932,24 +1838,24 @@ public sealed partial class AgentSessionRuntime
         if (resultIds.Length == 0)
             return false;
 
-        var openIds = await OpenQuestionToolUseIdsAsync(db, sessionId, resultIds);
+        var openIds = await work.OpenQuestionToolUseIdsAsync(sessionId, resultIds);
         return openIds.Count > 0;
     }
 
-    private static async Task<bool> RowClosesOpenQuestionAsync(AppDbContext db, Guid sessionId, TranscriptEntry row)
+    private static async Task<bool> RowClosesOpenQuestionAsync(IAgentSessionRuntimeStore work, Guid sessionId, TranscriptEntry row)
     {
         if (RowClosesOpenQuestion(row))
             return true;
         if (row.Kind != TranscriptKinds.ToolResult || string.IsNullOrEmpty(row.ToolUseId))
             return false;
-        var openIds = await OpenQuestionToolUseIdsAsync(db, sessionId, [row.ToolUseId]);
+        var openIds = await work.OpenQuestionToolUseIdsAsync(sessionId, [row.ToolUseId]);
         return openIds.Contains(row.ToolUseId);
     }
 
     /// <summary>
     /// A row that ends the live question: any turn boundary the reply gate treats as current-turn
     /// end, or a question-tool <c>ToolResult</c>. A <c>ToolResult</c> that only matches by tool id
-    /// is decided by <see cref="OpenQuestionToolUseIdsAsync"/>.
+    /// is decided by <see cref="IAgentSessionRuntimeStore.OpenQuestionToolUseIdsAsync"/>.
     /// </summary>
     private static bool RowClosesOpenQuestion(TranscriptEntry row) =>
         row.Kind == TranscriptKinds.TurnEnd
@@ -1958,32 +1864,6 @@ public sealed partial class AgentSessionRuntime
         || TranscriptKinds.IsInterruptPrompt(row.Kind, row.Text)
         || (row.Kind == TranscriptKinds.ToolResult
             && GrokQuestionTool.IsConfirmingResult(row.ToolName, row.Text));
-
-    private static async Task<HashSet<string>> OpenQuestionToolUseIdsAsync(
-        AppDbContext db, Guid sessionId, IReadOnlyCollection<string> toolUseIds)
-    {
-        var calls = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId
-                && t.Kind == TranscriptKinds.ToolCall
-                && t.ToolUseId != null
-                && toolUseIds.Contains(t.ToolUseId))
-            .Select(t => new { t.ToolUseId, t.ToolName, t.Sequence })
-            .ToListAsync();
-        var open = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var call in calls.Where(c => GrokQuestionTool.IsQuestionToolName(c.ToolName)))
-        {
-            var id = call.ToolUseId!;
-            var closed = await db.TranscriptEntries.AnyAsync(t =>
-                t.AgentSessionId == sessionId
-                && t.Kind == TranscriptKinds.ToolResult
-                && t.ToolUseId == id
-                && t.Sequence > call.Sequence);
-            if (!closed)
-                open.Add(id);
-        }
-
-        return open;
-    }
 
     private static PersistResult ResultFrom(IEnumerable<SessionRunnerTranscriptEvent> landed, long? lastStoredSeq)
     {
@@ -2465,8 +2345,7 @@ public sealed partial class AgentSessionRuntime
     {
         if (string.IsNullOrEmpty(input)) return;
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct)
+        var session = await Work(scope.ServiceProvider).FindSessionUntrackedAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
         if (session.AgentKind != AgentKind.ClaudeCode)
         {
@@ -2535,8 +2414,7 @@ public sealed partial class AgentSessionRuntime
     {
         var observation = await ObserveDialogAsync(sessionId, ct);
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var generation = await db.AgentSessions.Where(s => s.Id == sessionId).Select(s => s.StartedAt).SingleAsync(ct);
+        var generation = await Work(scope.ServiceProvider).SessionStartedAtAsync(sessionId, ct);
         var request = ProviderDialogObservationService.Request(observation, sessionId, generation, key, intent);
         ProviderDialogObservationService.RequireWritten(await WriteConditionalAsync(sessionId, request, ct));
     }
@@ -2545,8 +2423,7 @@ public sealed partial class AgentSessionRuntime
         Guid sessionId, RunnerConditionalInputRequest request, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        if (await db.AgentSessions.Where(s => s.Id == sessionId).Select(s => s.AgentKind).SingleAsync(ct) == AgentKind.ClaudeCode)
+        if (await Work(scope.ServiceProvider).SessionAgentKindAsync(sessionId, ct) == AgentKind.ClaudeCode)
         {
             var observation = await ObserveDialogAsync(sessionId, ct);
             if (observation is null || observation.OutputSequence != request.ExpectedLastSequence)
@@ -2755,16 +2632,13 @@ public sealed partial class AgentSessionRuntime
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetService<AppDbContext>();
-            if (db is null)
+            var store = scope.ServiceProvider.GetService<IAgentSessionRuntimeStore>();
+            if (store is null)
                 return null;
 
             // Nullable so a missing row stays null. PtyHost is 0, and a non-nullable
             // FirstOrDefault would treat "no row" as pty.
-            return await db.AgentSessions.AsNoTracking()
-                .Where(s => s.Id == sessionId)
-                .Select(s => (SessionBackend?)s.SessionBackend)
-                .FirstOrDefaultAsync(ct);
+            return await store.TryReadSessionBackendAsync(sessionId, ct);
         }
         catch
         {
@@ -2781,31 +2655,7 @@ public sealed partial class AgentSessionRuntime
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var now = at.UtcDateTime;
-            var streaming = (int)RunPhase.StreamingTurn;
-            // The comment is the command tag. It has to be the first character, so this
-            // raw string is dedented to column 0.
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-            -- rt.activity.write
-            WITH target AS (
-                SELECT "Id" FROM "RunAttempts"
-                WHERE "AgentSessionId" = {sessionId}
-                  AND "Phase" = {streaming}
-                  AND "CompletedAt" IS NULL
-                ORDER BY "AttemptNumber" DESC
-                LIMIT 1
-            ),
-            touch_attempt AS (
-                UPDATE "RunAttempts" AS attempt
-                SET "LastEventAt" = {now}
-                FROM target
-                WHERE attempt."Id" = target."Id"
-            )
-            UPDATE "AgentSessions"
-            SET "LastSeenAt" = {now}
-            WHERE "Id" = {sessionId}
-            """);
+            await Work(scope.ServiceProvider).RecordActivityAsync(sessionId, at.UtcDateTime);
         }
         catch (Exception ex)
         {
@@ -2881,29 +2731,21 @@ public sealed partial class AgentSessionRuntime
     private async Task<ManualTurnStart?> TryCreateManualRunAttemptAsync(Guid sessionId)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var work = Work(scope.ServiceProvider);
         var now = UtcNow();
 
-        var session = await db.AgentSessions
-            .Include(s => s.Card)
-            .FirstOrDefaultAsync(s => s.Id == sessionId);
+        var session = await work.SessionWithCardTrackedAsync(sessionId);
         if (session is null || session.Status != SessionStatus.Running)
             return null;
         // Cardless interactive sessions have no card/run-attempt to record manual turns against.
         if (session.CardId is not Guid cardId)
             return null;
 
-        var latestAttempt = await db.RunAttempts
-            .Where(a => a.CardId == cardId)
-            .OrderByDescending(a => a.AttemptNumber)
-            .ThenByDescending(a => a.CreatedAt)
-            .FirstOrDefaultAsync();
+        var latestAttempt = await work.LatestAttemptForCardTrackedAsync(cardId);
         if (latestAttempt is not null && !RunAttemptStateMachine.IsTerminal(latestAttempt.Phase))
             return null;
 
-        var nextAttemptNumber = (await db.RunAttempts
-            .Where(a => a.CardId == cardId)
-            .MaxAsync(a => (int?)a.AttemptNumber)) ?? 0;
+        var nextAttemptNumber = await work.MaxAttemptNumberAsync(cardId);
 
         var attempt = new RunAttempt
         {
@@ -2923,7 +2765,7 @@ public sealed partial class AgentSessionRuntime
             AgentSession = session
         };
 
-        db.RunAttempts.Add(attempt);
+        work.AddRunAttempt(attempt);
         session.LastSeenAt = now;
         session.EndedAt = null;
         session.FailureReason = null;
@@ -2931,7 +2773,7 @@ public sealed partial class AgentSessionRuntime
         session.Card.OwnerSession = session;
         session.Card.ConcurrencyToken = Guid.NewGuid();
         session.Card.UpdatedAt = now;
-        await db.SaveChangesAsync();
+        await work.SaveAsync();
 
         var turn = new ManualTurnStart(
             session.Id,
@@ -2996,11 +2838,8 @@ public sealed partial class AgentSessionRuntime
     private async Task CompleteManualRunAttemptAsync(ManualTurnStart turn, ManualTurnWaitResult result)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var attempt = await db.RunAttempts
-            .Include(a => a.AgentSession)
-            .Include(a => a.Card)
-            .FirstOrDefaultAsync(a => a.Id == turn.AttemptId);
+        var work = Work(scope.ServiceProvider);
+        var attempt = await work.AttemptWithSessionAndCardTrackedAsync(turn.AttemptId);
         if (attempt is null || attempt.Phase != RunPhase.StreamingTurn)
             return;
 
@@ -3024,7 +2863,7 @@ public sealed partial class AgentSessionRuntime
         if (attempt.AgentSession is not null)
             attempt.AgentSession.LastSeenAt = UtcNow();
 
-        await db.SaveChangesAsync();
+        await work.SaveAsync();
         await PublishRunAttemptChangedAsync(turn, attempt.Phase);
     }
 
@@ -3033,14 +2872,14 @@ public sealed partial class AgentSessionRuntime
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var attempt = await db.RunAttempts.FirstOrDefaultAsync(a => a.Id == turn.AttemptId);
+            var work = Work(scope.ServiceProvider);
+            var attempt = await work.AttemptTrackedAsync(turn.AttemptId);
             if (attempt is null || attempt.Phase != RunPhase.StreamingTurn)
                 return;
 
             RunAttemptStateMachine.Transition(attempt, RunPhase.Failed, UtcNow());
             attempt.ErrorDetails = errorDetails;
-            await db.SaveChangesAsync();
+            await work.SaveAsync();
             await PublishRunAttemptChangedAsync(turn, RunPhase.Failed);
         }
         catch (Exception ex)

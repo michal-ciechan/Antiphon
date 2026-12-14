@@ -317,6 +317,7 @@ public partial class SessionRuntimeActionRoutingTests
 
     private static void AddTaskServices(IServiceCollection s)
     {
+        s.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         s.AddSingleton<AgentTaskReplyService>();
         s.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Path.GetTempPath() });
     }

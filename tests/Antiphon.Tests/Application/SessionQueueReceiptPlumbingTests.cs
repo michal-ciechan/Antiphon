@@ -15,6 +15,7 @@ using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -634,6 +635,8 @@ public sealed class SessionQueueReceiptPlumbingTests
             }));
             services.AddSingleton<ISessionRunnerClient>(forward);
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddTransient<SessionMessageQueueService>();
             services.AddLogging();
             var provider = services.BuildServiceProvider();

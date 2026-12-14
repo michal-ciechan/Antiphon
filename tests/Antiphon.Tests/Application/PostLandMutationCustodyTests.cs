@@ -779,7 +779,7 @@ internal sealed class PostLandMutationWorld : IAsyncDisposable
         {
             var options = Options.Create(settings ?? new DelegationSettings());
             var db = services.GetRequiredService<AppDbContext>();
-            return new(db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance), options,
+            return new(new AgentTaskStore(db), new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance), options,
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System, NullLogger<AgentTaskService>.Instance,
                 openGate: new DelegationOpenGate(new DelegationOpenGateStore(db), new EfAdvisoryLocks(db), options),
                 sourceLanding: services.GetRequiredService<SourceLandingAdmission>());

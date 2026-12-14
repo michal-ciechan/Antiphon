@@ -15,6 +15,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -169,9 +171,11 @@ public class PinnedCodexProfileDispatchLaunchTests
                 {
                     WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-t10-wt"),
                 });
+                services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                 services.AddScoped<AgentTaskService>();
                 services.AddScoped<IDelegateSessionStopper>(sp =>
                     sp.GetRequiredService<AgentSessionService>());
+                services.AddPhase9DispatcherStore();
                 services.AddScoped<AgentTaskDispatcher>();
             },
         });

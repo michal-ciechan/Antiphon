@@ -16,6 +16,7 @@ using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -213,6 +214,8 @@ public class SessionMessageQueueGrokPtyIntegrationTests
         services.AddSingleton<IOptions<AgentSessionSettings>>(Options.Create(new AgentSessionSettings()));
         services.AddSingleton<ISessionRunnerClient>(client);
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddLogging();
         await using var provider = services.BuildServiceProvider();
@@ -338,6 +341,8 @@ public class SessionMessageQueueGrokPtyIntegrationTests
         }));
         services.AddSingleton<ISessionRunnerClient>(client);
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddLogging();
         await using var provider = services.BuildServiceProvider();
@@ -490,6 +495,8 @@ public class SessionMessageQueueGrokPtyIntegrationTests
         }));
         services.AddSingleton<ISessionRunnerClient>(client);
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddLogging();
         await using var provider = services.BuildServiceProvider();
@@ -666,6 +673,8 @@ public class SessionMessageQueueGrokPtyIntegrationTests
         }));
         services.AddSingleton<ISessionRunnerClient>(client);
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddLogging();
         await using var provider = services.BuildServiceProvider();

@@ -636,7 +636,7 @@ public sealed class WorktreeDefaultCallerTests
 
     private static AgentTaskService CreateTaskService(AppDbContext db) =>
         new(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { MaxDepth = 5, MaxTasksPerRoot = 40, MaxCostUsdPerRoot = 5.00m }),
             new MockEventBus(),
@@ -735,6 +735,9 @@ public sealed class WorktreeDefaultCallerTests
             services.AddSingleton(TimeProvider.System);
             services.AddSingleton(Options.Create(new AgentSessionSettings()));
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
+            services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddApiErrorRecoveryPersistence();
             services.AddSingleton<ApiErrorRecoveryService>();
@@ -743,6 +746,7 @@ public sealed class WorktreeDefaultCallerTests
             services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
             services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper());
             services.AddSingleton<DelegationWorkspaceResolver>();
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
             services.AddScoped<AgentReviewCheckpointService>();
             services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();

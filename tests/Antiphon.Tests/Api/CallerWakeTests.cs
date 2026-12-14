@@ -123,7 +123,7 @@ public partial class CallerWakeTests
         async Task<bool> HasAttentionAsync()
         {
             await using var db = rig.World.CreateContext();
-            var items = await AttentionService.BuildUnreadReportItemsAsync(db, rig.World.Clock.GetUtcNow().UtcDateTime, default);
+            var items = await AttentionService.BuildUnreadReportItemsAsync(new AttentionStore(db), rig.World.Clock.GetUtcNow().UtcDateTime, default);
             return items.Any(i => i.SessionId == rig.World.CallerSessionId);
         }
         (await HasAttentionAsync()).ShouldBeTrue();

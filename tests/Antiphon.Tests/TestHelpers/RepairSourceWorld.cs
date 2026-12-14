@@ -213,6 +213,8 @@ internal sealed class RepairSourceWorld : IAsyncDisposable
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -235,11 +237,13 @@ internal sealed class RepairSourceWorld : IAsyncDisposable
         if (PhoneHome is not null)
             services.AddSingleton(PhoneHome);
         services.AddSingleton<StartRefAvailability>();
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         // CARD-0644 S2. Absent, a configured standing-agent pin is invisible and the cwd
         // assertion cannot see the real create path. No pin rows leaves every other caller unchanged.
         services.AddScoped<IRoutingPinStore, RoutingPinStore>();
         services.AddScoped<RoutingPinService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         services.AddScoped<AgentReviewCheckpointService>();
         services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
@@ -258,8 +262,12 @@ internal sealed class RepairSourceWorld : IAsyncDisposable
         {
         }));
         services.AddSingleton<DeliverableBundleService>();
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         services.AddSingleton<AgentTaskReplyService>();
         services.AddSingleton<AgentTaskLandQueue>();
+        services.TryAddScoped<IAgentTaskLandStore, AgentTaskLandStore>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
+        services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddScoped<AgentTaskLandService>();
         Services = services.BuildServiceProvider();
     }

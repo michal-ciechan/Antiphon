@@ -25,7 +25,7 @@ public sealed class PhoneHomeTaskCreateTests
         var repoRoot = RepoRoot();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var service = new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { AllowedRoots = [repoRoot] }),
             new MockEventBus(),
@@ -105,7 +105,7 @@ public sealed class PhoneHomeTaskCreateTests
         var registry = new AgentRegistrySettings { GrokCredentialProbeEnabled = true };
         registry.Definitions["grok"] = new AgentDefinition { Kind = "Grok", Exe = "grok" };
         return new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { AllowedRoots = [repoRoot] }),
             new MockEventBus(),

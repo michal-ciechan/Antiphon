@@ -130,7 +130,7 @@ public sealed partial class LandDeliveryFixture : IAsyncDisposable
             return busy ? await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == CallerId && t.Kind == TranscriptKinds.UserPrompt)
                 && File.Exists(Path.Combine(Root, "caller-busy.held"))
                 : await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == CallerId && t.Kind == TranscriptKinds.TurnEnd)
-                    && !await SessionMessageQueueService.IsWorkingAsync(db, CallerId, CancellationToken.None);
+                    && !await SessionMessageQueueStore.IsWorkingAsync(db, CallerId, CancellationToken.None);
         }, "native caller ready", 120);
         await using (var db = CreateContext())
         {

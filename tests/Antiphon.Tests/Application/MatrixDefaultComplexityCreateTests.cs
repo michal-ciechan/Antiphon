@@ -471,7 +471,7 @@ public sealed class MatrixDefaultComplexityCreateTests
         {
             var options = Options.Create(Settings);
             var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(Db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
-            return new(Db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance), options,
+            return new(new AgentTaskStore(Db), new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance), options,
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System, NullLogger<AgentTaskService>.Instance,
                 modelAvailability: availability, routingPins: Pins,
                 complexityRouting: new ComplexityRoutingService(new ComplexityChainStore(routingDb ?? Db, new EfUnitOfWork(routingDb ?? Db)), options, TimeProvider.System, availability));

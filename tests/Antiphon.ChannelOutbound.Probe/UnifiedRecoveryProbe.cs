@@ -81,7 +81,7 @@ internal static class UnifiedRecoveryProbe
         services.AddScoped<OutboundConversionTaskRunner>(sp =>
         {
             var db = sp.GetRequiredService<AppDbContext>();
-            var tasks = new AgentTaskService(db,
+            var tasks = new AgentTaskService(new AgentTaskStore(db),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [config.WorkspaceRoot] }),
                 new ProbeEventBus(), new RefusingSessionStopper(), clock, NullLogger<AgentTaskService>.Instance);

@@ -138,7 +138,7 @@ public sealed class RunnerClaudeFinalLaunchArgvTests
             new WorkspaceHookRunner(NullLogger<WorkspaceHookRunner>.Instance),
             NullLogger<WorkspaceHookService>.Instance);
         return new AgentSessionService(
-            db,
+            new AgentSessionStore(db),
             new UnusedWorktreeManager(),
             hooks,
             new SingleAdapterFactory(adapter),

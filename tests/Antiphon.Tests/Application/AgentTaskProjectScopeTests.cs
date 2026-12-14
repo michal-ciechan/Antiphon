@@ -138,7 +138,7 @@ public class AgentTaskProjectScopeTests
         WorkingDirectory: workingDirectory);
 
     private static AgentTaskService CreateService(AppDbContext db, IReadOnlyList<string>? allowedRoots = null) => new(
-        db,
+        new AgentTaskStore(db),
         new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
         Options.Create(new DelegationSettings { AllowedRoots = allowedRoots?.ToList() ?? [] }),
         new MockEventBus(),

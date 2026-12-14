@@ -20,6 +20,23 @@ public class ContextCompactionSettingsTests
         settings.ContextPercent.ShouldBe(50);
         settings.CooldownHours.ShouldBe(24);
         settings.BoundaryTimeoutMinutes.ShouldBe(10);
+        settings.HardContextPercent.ShouldBe(100);
+        settings.HardCooldownMinutes.ShouldBe(120);
+    }
+
+    [Test]
+    public void validator_accepts_a_disabled_hard_threshold_and_rejects_bad_hard_values()
+    {
+        var validator = new ContextCompactionSettingsValidator();
+        validator.Validate(null, new ContextCompactionSettings { HardContextPercent = 0 }).Succeeded.ShouldBeTrue();
+
+        var result = validator.Validate(null, new ContextCompactionSettings
+        {
+            HardContextPercent = -1,
+            HardCooldownMinutes = 0,
+        });
+        result.Failed.ShouldBeTrue();
+        result.Failures.Count().ShouldBe(2);
     }
 
     [Test]

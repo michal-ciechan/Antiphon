@@ -397,8 +397,7 @@ public sealed class RoutingPinCandidateDispatchTests
 
         await db.SaveChangesAsync();
 
-        var items = await new AttentionService(
-            db, new AttentionStore(db),
+        var items = await new AttentionService(new AttentionStore(db),
             new RefusingSessionRunnerClient(),
             Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()),
@@ -458,8 +457,7 @@ public sealed class RoutingPinCandidateDispatchTests
 
         await db.SaveChangesAsync();
 
-        var items = await new AttentionService(
-            db, new AttentionStore(db),
+        var items = await new AttentionService(new AttentionStore(db),
             new RefusingSessionRunnerClient(),
             Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()),
@@ -505,7 +503,7 @@ public sealed class RoutingPinCandidateDispatchTests
         var routing = new ComplexityRoutingService(new ComplexityChainStore(db2, new EfUnitOfWork(db2)), settings, TimeProvider.System, availability);
         var pins = new RoutingPinService(new RoutingPinStore(db2), new EfUnitOfWork(db2), TimeProvider.System, NullLogger<RoutingPinService>.Instance);
         var tasks = new AgentTaskService(
-            db2,
+            new AgentTaskStore(db2),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             settings,
             new MockEventBus(),
@@ -581,7 +579,7 @@ public sealed class RoutingPinCandidateDispatchTests
         var routing = new ComplexityRoutingService(new ComplexityChainStore(db2, new EfUnitOfWork(db2)), settings, TimeProvider.System, availability);
         var pins = new RoutingPinService(new RoutingPinStore(db2), new EfUnitOfWork(db2), TimeProvider.System, NullLogger<RoutingPinService>.Instance);
         var tasks = new AgentTaskService(
-            db2,
+            new AgentTaskStore(db2),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             settings,
             new MockEventBus(),
@@ -758,6 +756,8 @@ public sealed class RoutingPinCandidateDispatchTests
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -765,6 +765,7 @@ public sealed class RoutingPinCandidateDispatchTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-pin-tick"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<IRoutingPinStore, RoutingPinStore>();
         services.AddScoped<RoutingPinService>();
@@ -772,6 +773,7 @@ public sealed class RoutingPinCandidateDispatchTests
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
         services.AddScoped<ComplexityRoutingService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider().CreateScope().ServiceProvider
             .GetRequiredService<AgentTaskDispatcher>();
@@ -783,7 +785,7 @@ public sealed class RoutingPinCandidateDispatchTests
         var settings = Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] });
         var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         return new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             settings,
             new MockEventBus(),

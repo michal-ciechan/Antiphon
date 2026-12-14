@@ -45,6 +45,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
             ConfigureServices = services =>
             {
                 ConfigureInspectionDelivery(services, repo, new InspectionGit(), clock, slot);
+                services.AddPhase9DispatcherStore();
                 services.AddScoped(sp => ActivatorUtilities.CreateInstance<AgentTaskDispatcher>(sp, clock));
                 services.AddSingleton<LandDeliveryBoundary>(cut);
             },
@@ -273,6 +274,8 @@ public partial class DispatcherSiblingInspectionSchedulingTests
             sp.GetRequiredService<IOptions<GitSettings>>(), inspectionClock, sp.GetRequiredService<GitProcessGate>()));
         services.AddSingleton(sp => new CardSiblingInspectionQueue(sp.GetRequiredService<IServiceScopeFactory>(),
             inspectionClock, sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<CardSiblingInspectionQueue>>()));
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskService>(); services.AddScoped<AgentTaskDispatcher>();
     }
     internal static AgentTask QueueTask(ScratchGitRepo repo, Guid cardId)

@@ -1358,7 +1358,7 @@ public partial class DelegationWorktreeTests
         var graph = DelegationTestServices.CreateGitGraph(new GitSettings { WorktreeBasePath = repo.WorktreeRoot }, db);
         var worktrees = graph.Worktrees;
         var tasks = new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { MaxTasksPerRoot = 40, MaxDepth = 5 }),
             new MockEventBus(),
@@ -1371,7 +1371,7 @@ public partial class DelegationWorktreeTests
                 Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot }), TimeProvider.System));
         configureProtocol?.Invoke(protocol);
         var land = new AgentTaskLandService(
-            db,
+            new AgentTaskLandStore(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfSetBasedWriter(db),
             worktrees,
             tasks,
             new AgentTaskLandQueue(),

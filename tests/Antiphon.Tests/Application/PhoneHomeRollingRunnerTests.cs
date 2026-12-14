@@ -683,7 +683,9 @@ public sealed partial class PhoneHomeRollingRunnerTests
             services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
             services.AddScoped<Antiphon.Server.Application.Interfaces.IRunnerDefaultSettingsStore, RunnerDefaultSettingsStore>();
             services.AddScoped<RunnerDefaultSettingsService>();
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
+            services.AddPhase9DispatcherStore();
             services.AddScoped<AgentTaskDispatcher>();
         }
 

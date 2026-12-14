@@ -378,7 +378,7 @@ public sealed class ChannelOutboundMaterializationTests
         }
         public ChannelOutboundDeliveryPump Pump(AppDbContext db, IChannelReplyAttachmentReader? reader = null)
         {
-            var tasks = new AgentTaskService(db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+            var tasks = new AgentTaskService(new AgentTaskStore(db), new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [root] }), new MockEventBus(), new RecordingSessionStopper(),
                 Clock, NullLogger<AgentTaskService>.Instance);
             return ChannelOutboundPumpTestFactory.Create(db, new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db), tasks), Files, Producer, Options.Create(new AntiphonMessagingOptions()),

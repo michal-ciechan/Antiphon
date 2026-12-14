@@ -63,7 +63,7 @@ public class TaskProgressPolicyTests
             "IsWorkingAsync is the shared one: a <local-command-stdout> tail is not activity");
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
         {
-            (await SessionMessageQueueService.IsWorkingAsync(
+            (await SessionMessageQueueStore.IsWorkingAsync(
                     db, scenario.SessionId, CancellationToken.None))
                 .ShouldBeFalse("a naive last-kind rule would mis-read the local-command as working");
         }

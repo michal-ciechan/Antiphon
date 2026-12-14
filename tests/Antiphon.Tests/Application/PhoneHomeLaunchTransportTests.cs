@@ -16,6 +16,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -341,6 +342,7 @@ public class PhoneHomeLaunchTransportTests
                 ConnectionString = world._schema.ConnectionString,
                 ConfigureServices = s =>
                 {
+                    s.TryAddScoped<IAgentSessionStore, AgentSessionStore>();
                     s.AddScoped(sp => ActivatorUtilities.CreateInstance<AgentSessionService>(sp, world.Clock));
                     s.AddSingleton<IAgentProtocolAdapterFactory>(sp => new AgentProtocolAdapterFactory(
                         Options.Create(new AgentRegistrySettings()),

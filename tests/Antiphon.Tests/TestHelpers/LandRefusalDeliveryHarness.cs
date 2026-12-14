@@ -165,7 +165,7 @@ internal sealed class LandRefusalDeliveryHarness : IAsyncDisposable
     public async Task<bool> IsWorkingAsync()
     {
         await using var db = Land.CreateContext();
-        return await SessionMessageQueueService.IsWorkingAsync(db, SessionId, CancellationToken.None);
+        return await SessionMessageQueueStore.IsWorkingAsync(db, SessionId, CancellationToken.None);
     }
 
     public async Task OnTurnEndAsync() =>
@@ -466,7 +466,7 @@ internal sealed class LandRefusalDeliveryHarness : IAsyncDisposable
                 started = row.LastDeliveryStartedAt;
             }
 
-            var working = await SessionMessageQueueService.IsWorkingAsync(db, SessionId, CancellationToken.None);
+            var working = await SessionMessageQueueStore.IsWorkingAsync(db, SessionId, CancellationToken.None);
             string? insertedKind = null;
             string? insertedText = null;
             if (Transcript != TranscriptMode.Suppress)

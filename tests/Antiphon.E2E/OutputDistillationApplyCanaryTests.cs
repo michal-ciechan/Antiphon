@@ -100,7 +100,7 @@ public class OutputDistillationApplyCanaryTests
                 var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sid, ct);
                 if (session?.Status != SessionStatus.Running) return false;
                 approval.ValidateModel(session.AgentKind.ToString(), session.EffectiveModelId ?? "");
-                return !await SessionMessageQueueService.IsWorkingAsync(db, sid, ct);
+                return !await SessionMessageQueueStore.IsWorkingAsync(db, sid, ct);
             }, ct);
             // Approval availability must still be fresh immediately before starting paid source work.
             approval.Validate(DateTimeOffset.UtcNow);

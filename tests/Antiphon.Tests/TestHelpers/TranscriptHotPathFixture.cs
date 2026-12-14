@@ -49,6 +49,7 @@ internal sealed class TranscriptHotPathFixture : IAsyncDisposable
         services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<SessionRuntimeActionCoordinator>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         _provider = services.BuildServiceProvider();
         Runtime = new AgentSessionRuntime(new MockEventBus(),
             Options.Create(new AgentSessionSettings { SessionLogPath = _logPath }),
@@ -164,7 +165,7 @@ internal sealed class TranscriptHotPathFixture : IAsyncDisposable
         await using var db = CreateDb();
         // Include the large sessions, stale tail, housekeeping-only and no-end cases.
         var ids = count == 1 ? [SessionIds[0]] : SessionIds.Take(count - 3).Concat(SessionIds.TakeLast(3)).ToArray();
-        var result = await SessionMessageQueueService.IsWorkingBatchAsync(db, ids, default);
+        var result = await SessionMessageQueueStore.IsWorkingBatchAsync(db, ids, default);
         result.Count.ShouldBe(count);
         result[SessionIds[0]].ShouldBeFalse();
         if (count > 1)

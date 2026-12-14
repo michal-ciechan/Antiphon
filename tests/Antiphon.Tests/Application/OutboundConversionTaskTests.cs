@@ -76,7 +76,7 @@ public sealed class OutboundConversionTaskTests
         await db.SaveChangesAsync();
         try
         {
-            var tasks = new AgentTaskService(db,
+            var tasks = new AgentTaskService(new AgentTaskStore(db),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [root] }),
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,

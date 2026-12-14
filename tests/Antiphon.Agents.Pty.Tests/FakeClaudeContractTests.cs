@@ -2054,6 +2054,32 @@ public class FakeClaudeContractTests
         await runner.KillAsync(TimeSpan.FromSeconds(2));
     }
 
+    // Claude Code 2.1.346 footer ("↑/↓ to navigate · enter to select · esc to close"): the menu
+    // must still be recognised as the dismissable management menu (2026-12-14 orchestrator wedge).
+    [Test]
+    public async Task Rc_menu_mode_with_the_esc_to_close_footer_is_recognised_and_dismissable()
+    {
+        SkipIfUnavailable();
+        await using var runner = await LaunchReadyFakeAsync(
+            env: new Dictionary<string, string>
+            {
+                ["ANTIPHON_FAKE_RC_MENU"] = "1",
+                ["ANTIPHON_FAKE_RC_MENU_FOOTER"] = "close",
+            },
+            alsoAwaitBanner: "RCMENU:");
+
+        await EchoGatedSubmit.SendAsync(runner, "/remote-control");
+        (await runner.WaitForScreenAsync(
+            s => s.Contains("esc to close", StringComparison.Ordinal), TimeSpan.FromSeconds(5)))
+            .ShouldBeTrue("the menu body must finish painting. Screen:\n" + runner.SnapshotScreen());
+
+        var screen = runner.SnapshotScreen();
+        screen.ShouldNotContain("Esc to continue");
+        ClaudeRemoteControlMenu.Classify(screen).IsPresent.ShouldBeTrue("Screen:\n" + screen);
+        ClaudeRemoteControlMenu.AllowsDismiss(screen).ShouldBeTrue("Screen:\n" + screen);
+        await runner.KillAsync(TimeSpan.FromSeconds(2));
+    }
+
     [Test]
     public async Task Rc_menu_mode_queues_submit_without_a_user_record_and_Esc_drains()
     {

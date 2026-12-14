@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using TUnit.Core.Exceptions;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.TestHelpers;
 
@@ -111,6 +112,8 @@ internal sealed class RemoteControlPtyLane : IAsyncDisposable
         services.AddSingleton<IRcBridgeProbe>(probe);
         services.AddSingleton<ILaunchOwnership>(new UnownedLaunches());
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddScoped<IRemoteControlRecoveryStore, RemoteControlRecoveryStore>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
@@ -286,7 +289,7 @@ internal sealed class RemoteControlPtyLane : IAsyncDisposable
             await using var db = CreateDb();
             if (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == SessionId
                     && t.Sequence > Baseline && t.Kind == TranscriptKinds.TurnEnd)
-                && !await SessionMessageQueueService.IsWorkingAsync(db, SessionId, CancellationToken.None))
+                && !await SessionMessageQueueStore.IsWorkingAsync(db, SessionId, CancellationToken.None))
                 return true;
             await Task.Delay(150);
         }

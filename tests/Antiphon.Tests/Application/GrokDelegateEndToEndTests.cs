@@ -1021,7 +1021,10 @@ public class GrokDelegateEndToEndTests
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<SessionRuntimeActionCoordinator>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         services.AddSingleton<AgentTaskReplyService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -1032,8 +1035,11 @@ public class GrokDelegateEndToEndTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), $"antiphon-e2e-wt-{Guid.NewGuid():N}"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.TryAddScoped<IAgentSessionStore, AgentSessionStore>();
         services.AddScoped<AgentSessionService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         // The deployment's own backend, stated rather than inherited: the brief ceilings are
         // conditional on it (CARD-0037) and this whole file turns on which ones are in force.
@@ -1365,7 +1371,7 @@ internal sealed class DelegateTaskApiRelay : IDisposable
 
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         var service = new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(_settings),
             new MockEventBus(),

@@ -989,7 +989,7 @@ public class OrchestratorInstructionsRefreshTests
 
     private static AgentTaskDispatcher Dispatcher(BridgeQueueHarness h, IServiceProvider services) =>
         new(
-            services.GetRequiredService<AppDbContext>(),
+            Phase9DispatcherStore.Create(services.GetRequiredService<AppDbContext>()),
             h.Provider.GetRequiredService<AgentRegistry>(),
             h.Provider.GetRequiredService<AgentSessionLaunchQueue>(),
             h.Queue,

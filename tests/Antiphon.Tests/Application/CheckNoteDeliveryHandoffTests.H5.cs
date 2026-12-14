@@ -62,7 +62,7 @@ public partial class CheckNoteDeliveryHandoffTests
             // before the child attached, so the scanner never observed Working.
             await scanner.WaitForReadyAsync();
             await using var during = NewDb(schema.ConnectionString);
-            (await SessionMessageQueueService.IsWorkingAsync(during, parent.SessionId, CancellationToken.None))
+            (await SessionMessageQueueStore.IsWorkingAsync(during, parent.SessionId, CancellationToken.None))
                 .ShouldBeTrue("the first scan ran before the turn ended");
             (await scanner.ScanCountAsync()).ShouldBeGreaterThan(0);
             (await MatchingPromptsAsync(during, parent.SessionId, seeded.Body)).Count.ShouldBe(0);

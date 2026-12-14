@@ -613,7 +613,7 @@ public sealed class CodexCliObservationTests
         public Client Remote { get; } = new();
         public string Root => FindRoot();
         public AgentTaskService.Caller Caller => new(null, null, Root);
-        public AgentTaskService Service => new(Db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+        public AgentTaskService Service => new(new AgentTaskStore(Db), new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(Settings), new MockEventBus(), new RecordingSessionStopper(), Clock, NullLogger<AgentTaskService>.Instance,
             modelAvailability: new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(Db), Clock, NullLogger<ModelAvailability>.Instance),
             registrySettings: Options.Create(Registry()), phoneHome: new PhoneHomeLaunchPolicy(Options.Create(new PhoneHomeRunnerSettings
@@ -705,8 +705,10 @@ public sealed class CodexCliObservationTests
                     services.AddSingleton<DelegationWorkspaceResolver>();
                     if (git is not null) services.RemoveAll<IWorktreeManager>();
                     services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = git?.WorktreeRoot ?? Path.Combine(Path.GetTempPath(), "c959-unused") });
+                    services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                     services.AddScoped<AgentTaskService>();
                     services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());
+                    services.AddPhase9DispatcherStore();
                     services.AddScoped<AgentTaskDispatcher>();
                 },
             });

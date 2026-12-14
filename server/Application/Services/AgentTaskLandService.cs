@@ -6,9 +6,7 @@ using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Application.Settings;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -24,7 +22,10 @@ public sealed class AgentTaskLandService
     private readonly IRepositoryMutationLease? _leases;
     private readonly ILandExecutionLease? _executionLeases;
     private readonly ILandingGit? _landingGit;
-    private readonly AppDbContext _db;
+    private readonly IAgentTaskLandStore _store;
+    private readonly IUnitOfWork _unit;
+    private readonly IRowLocks _locks;
+    private readonly ISetBasedWriter _sets;
     private readonly DelegationWorktreeService _worktrees;
     private readonly AgentTaskService _tasks;
     private readonly AgentTaskLandQueue _queue;
@@ -43,7 +44,10 @@ public sealed class AgentTaskLandService
     public const string LeaseYieldedToDispatchCode = "repository_lease_yielded_to_dispatch";
 
     public AgentTaskLandService(
-        AppDbContext db,
+        IAgentTaskLandStore store,
+        IUnitOfWork unit,
+        IRowLocks locks,
+        ISetBasedWriter sets,
         DelegationWorktreeService worktrees,
         AgentTaskService tasks,
         AgentTaskLandQueue queue,
@@ -65,7 +69,10 @@ public sealed class AgentTaskLandService
         _boundary = boundary ?? new LandDeliveryBoundary();
         _leases = leases;
         _landingGit = landingGit;
-        _db = db;
+        _store = store;
+        _unit = unit;
+        _locks = locks;
+        _sets = sets;
         _worktrees = worktrees;
         _tasks = tasks;
         _queue = queue;
@@ -81,11 +88,11 @@ public sealed class AgentTaskLandService
     public async Task<LandRequestResult> RequestAsync(Guid taskId, LandAgentTaskRequest body, CancellationToken ct,
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE", ct);
-        var task = await _db.AgentTasks.SingleOrDefaultAsync(t => t.Id == taskId, ct)
+        await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
+        await LockTaskAsync(taskId, ct);
+        var task = await _store.FindTaskAsync(taskId, ct)
             ?? throw new NotFoundException(nameof(AgentTask), taskId.ToString());
-        await _db.Entry(task).ReloadAsync(ct);
+        await _store.ReloadAsync(task, ct);
         if (task.RepairSourceTaskId is Guid repairOwner)
             throw new ConflictException(
                 LandApproval.RepairSourceOwnerRefusal(repairOwner),
@@ -106,9 +113,7 @@ public sealed class AgentTaskLandService
         var resumeConflict = recoveryMode == LandRecoveryMode.None
             && task.Status == AgentTaskStatus.Blocked && task.LandRequestedAt is not null
             && task.CurrentLandRequestId is Guid currentId
-            && await _db.AgentTaskLandRequests.AsNoTracking().AnyAsync(r => r.Id == currentId
-                && r.IsPending && r.State == LandRequestState.NeedsResolution
-                && r.RecoveryMode == LandRecoveryMode.None, ct);
+            && await _store.ResumeConflictPendingAsync(currentId, ct);
         if (recoveryMode == LandRecoveryMode.None && task.Status != AgentTaskStatus.Succeeded && !resumeConflict)
             throw new ConflictException($"Task {DelegationReportFormatter.Short(task.Id)} must have succeeded before it can land." +
                 (task.Role == AgentTaskRole.Code && task.Status is AgentTaskStatus.Failed or AgentTaskStatus.Blocked
@@ -146,14 +151,14 @@ public sealed class AgentTaskLandService
             // CARD-1995: the override clears every recorded broken target in this transaction, so this
             // land (and any other until a new failure is recorded) builds instead of target_build_broken.
             int? clearedBrokenTargets = body.IgnoreKnownBrokenTarget
-                ? await _db.AgentTaskLandings
-                    .Where(o => o.VerificationFailureStep == "build" && o.VerificationFailingProjects != null)
-                    .ExecuteUpdateAsync(set => set.SetProperty(o => o.VerificationFailingProjects, (string?)null), ct)
+                ? await _sets.UpdateAsync<AgentTaskLanding>(
+                    o => o.VerificationFailureStep == "build" && o.VerificationFailingProjects != null,
+                    [ColumnValue<AgentTaskLanding>.Of(o => o.VerificationFailingProjects, (string?)null)], ct)
                 : null;
             if (clearedBrokenTargets is { } cleared)
                 _logger.LogInformation("Land request for task {TaskId} ignores known-broken targets; cleared {Count} record(s)",
                     task.Id, cleared);
-            await _db.Entry(task).ReloadAsync(ct);
+            await _store.ReloadAsync(task, ct);
             var request = task.LandRequestedAt is not null ? await EnsureRequestAsync(task, ct) : await GetRequestAsync(task, ct);
             var pending = request is { IsPending: true } && task.LandRequestedAt is not null;
             var supersede = pending && request!.State == LandRequestState.NeedsResolution
@@ -189,7 +194,7 @@ public sealed class AgentTaskLandService
             else
             {
                 var published = task.ActiveLandingId is Guid opId
-                    ? await _db.AgentTaskLandings.AsNoTracking().SingleOrDefaultAsync(o => o.Id == opId, ct)
+                    ? await _store.FindLandingUntrackedAsync(opId, ct)
                     : null;
                 var inherit = published is not null && new AgentTaskLandingState().HasPublication(published);
                 if (recoveryMode != LandRecoveryMode.None && published is not null
@@ -214,7 +219,7 @@ public sealed class AgentTaskLandService
                     {
                         if (sourceId == task.Id)
                             throw new ConflictException("A task cannot adopt itself.", "adopt_source_self");
-                        source = await _db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == sourceId, ct)
+                        source = await _store.FindTaskUntrackedAsync(sourceId, ct)
                             ?? throw new ConflictException("Adoption source task was not found.", "adopt_source_not_found");
                         if (source.RepairSourceTaskId is not null)
                             throw new ConflictException(
@@ -232,7 +237,7 @@ public sealed class AgentTaskLandService
                         if (!LandApproval.RecoveryStatusEligible(source.Status))
                             throw new ConflictException("Adoption source has no settled status.",
                                 "adopt_source_not_settled");
-                        if (await _db.AgentTaskLandRequests.AnyAsync(r => r.TaskId == source.Id && r.IsPending, ct))
+                        if (await _store.AnyPendingRequestAsync(source.Id, ct))
                             throw new ConflictException("Adoption source is landing.", "adopt_source_landing");
                         if (_landingGit is not null)
                         {
@@ -249,7 +254,7 @@ public sealed class AgentTaskLandService
                                 "adopt_source_foreign_repository");
                     }
                     source ??= task;
-                    await LandApproval.LoadRecoveryEvidenceAsync(new LandApprovalStore(_db), evidenceId.Value, expected!, source, ct,
+                    await LandApproval.LoadRecoveryEvidenceAsync(_store.Approvals, evidenceId.Value, expected!, source, ct,
                         recoveryMode == LandRecoveryMode.AdoptReviewedSource
                             ? LandApproval.EvidenceIdentity.AdoptionSource
                             : LandApproval.EvidenceIdentity.RecoveryOwner);
@@ -263,7 +268,7 @@ public sealed class AgentTaskLandService
                 var kind = LandApprovalKind.ExplicitCaller;
                 if (evidenceId is { } eid && recoveryMode == LandRecoveryMode.None)
                 {
-                    var evidence = await LandApproval.LoadUsableEvidenceAsync(new LandApprovalStore(_db), eid, expected!, task, ct);
+                    var evidence = await LandApproval.LoadUsableEvidenceAsync(_store.Approvals, eid, expected!, task, ct);
                     evidenceId = evidence.Id;
                     kind = LandApprovalKind.ReviewEvidence;
                 }
@@ -280,24 +285,17 @@ public sealed class AgentTaskLandService
                 if (recoveryMode != LandRecoveryMode.None) request.ApprovalKind = LandApprovalKind.ReviewEvidence;
                 if (supersede)
                 {
-                    var helpers = await _db.AgentTasks
-                        .Where(t => t.ParentTaskId == task.Id && t.Role == AgentTaskRole.Merge
-                            && (t.Status == AgentTaskStatus.Queued || t.Status == AgentTaskStatus.Dispatched
-                                || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked))
-                        .ToListAsync(ct);
+                    var helpers = await _store.ListLiveMergeHelpersAsync(task.Id, ct);
                     foreach (var helper in helpers)
                     {
-                        if (helper.AgentSessionId is Guid sessionId && await _db.AgentSessions.AsNoTracking()
-                            .AnyAsync(s => s.Id == sessionId && s.EndedAt == null
-                                && (s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running
-                                    || s.Status == SessionStatus.Stopping), ct))
+                        if (helper.AgentSessionId is Guid sessionId && await _store.CancelHelperSessionLiveAsync(sessionId, ct))
                             throw new ConflictException("A merge helper still owns a live session; cancel it before recovery.",
                                 "merge_helper_active");
                         helper.Status = AgentTaskStatus.Canceled;
                         helper.CompletedAt = now;
                         helper.FailureReason = $"Superseded by reviewed land request {request.Id:N}.";
                         helper.ConcurrencyToken = Guid.NewGuid();
-                        _db.AgentTaskEvents.Add(Event(helper.Id, AgentTaskEventType.Canceled,
+                        _store.AddEvent(Event(helper.Id, AgentTaskEventType.Canceled,
                             helper.FailureReason, now));
                         retiredHelpers.Add(helper.Id);
                     }
@@ -309,11 +307,11 @@ public sealed class AgentTaskLandService
                     supersededEvent.IsLandTerminal = true;
                     existing.TerminalEventId = supersededEvent.Id;
                     LandRequestWriteProvenance.Stamp(existing, "admission-supersession", _clock);
-                    _db.AgentTaskEvents.Add(supersededEvent);
+                    _store.AddEvent(supersededEvent);
                     // The partial unique pending index must see the old row closed before the new insert.
-                    await _db.SaveChangesAsync(ct);
+                    await _unit.SaveAsync(ct);
                 }
-                _db.AgentTaskLandRequests.Add(request);
+                _store.AddRequest(request);
                 task.CurrentLandRequestId = request.Id;
                 task.LandRequestedAt = now;
                 task.LandStartedAt = null;
@@ -321,11 +319,11 @@ public sealed class AgentTaskLandService
                 var requestedEvent = Event(task.Id, AgentTaskEventType.LandRequested,
                     ApprovalRequestedDetail(filter, expected, evidenceId, clearedBrokenTargets), now);
                 requestedEvent.LandRequestId = request.Id;
-                _db.AgentTaskEvents.Add(requestedEvent);
+                _store.AddEvent(requestedEvent);
             }
             task.LandVerifyFilter = request!.VerifyFilter;
             task.ConcurrencyToken = Guid.NewGuid();
-            await _db.SaveChangesAsync(ct);
+            await _unit.SaveAsync(ct);
             await transaction.CommitAsync(ct);
             committed = true;
             if (_workspaceUse is not null)
@@ -360,15 +358,15 @@ public sealed class AgentTaskLandService
     /// </summary>
     public async Task AbandonCleanupAsync(Guid taskId, Guid operationId, int refusedRetries, CancellationToken ct)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE", ct);
-        var task = await _db.AgentTasks.SingleOrDefaultAsync(t => t.Id == taskId, ct)
+        await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
+        await LockTaskAsync(taskId, ct);
+        var task = await _store.FindTaskAsync(taskId, ct)
             ?? throw new NotFoundException(nameof(AgentTask), taskId.ToString());
-        var op = await _db.AgentTaskLandings.SingleOrDefaultAsync(o => o.Id == operationId, ct);
+        var op = await _store.FindLandingTrackedAsync(operationId, ct);
         if (op is null || !op.Active || op.TaskId != taskId || task.ActiveLandingId != op.Id
             || !new AgentTaskLandingState().HasPublication(op) || op.Cleanup != LandCleanupStatus.Refused)
             throw new ConflictException("Cleanup abandonment requires the exact confirmed active operation with a refused cleanup.", "publication_unconfirmed");
-        if (await _db.AgentTaskLandRequests.AnyAsync(r => r.TaskId == taskId && r.IsPending, ct))
+        if (await _store.AnyPendingRequestAsync(taskId, ct))
             throw new ConflictException("A pending land request already exists.", "land_request_pending");
 
         var now = _clock.GetUtcNow().UtcDateTime;
@@ -383,15 +381,14 @@ public sealed class AgentTaskLandService
         abandoned.LandingPublication = op.Publication;
         abandoned.LandingCleanup = op.Cleanup;
         abandoned.LandingMode = op.Mode;
-        _db.AgentTaskEvents.Add(abandoned);
-        await _db.SaveChangesAsync(ct);
+        _store.AddEvent(abandoned);
+        await _unit.SaveAsync(ct);
         await transaction.CommitAsync(ct);
     }
 
     internal async Task<LandRequestResult> RequestCardDoneCleanupRetryAsync(Guid endpointId, Guid? sweepRunId, CancellationToken ct)
     {
-        var endpoint = await _db.CardWorktreeCleanupEndpoints.AsNoTracking().Include(e => e.Target)
-            .SingleAsync(e => e.Id == endpointId, ct);
+        var endpoint = await _store.GetEndpointUntrackedAsync(endpointId, ct);
         if (endpoint.Target.LandingOperationId is not Guid operationId)
             throw new ConflictException("CardDone cleanup requires a bound publication.", "publication_unconfirmed");
         return await RequestCleanupRetryCoreAsync(endpoint.Target.TaskId, operationId, sweepRunId, endpointId, ct);
@@ -400,19 +397,18 @@ public sealed class AgentTaskLandService
     private async Task<LandRequestResult> RequestCleanupRetryCoreAsync(Guid taskId, Guid operationId,
         Guid? sweepRunId, Guid? endpointId, CancellationToken ct)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE", ct);
-        var task = await _db.AgentTasks.SingleOrDefaultAsync(t => t.Id == taskId, ct)
+        await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
+        await LockTaskAsync(taskId, ct);
+        var task = await _store.FindTaskAsync(taskId, ct)
             ?? throw new NotFoundException(nameof(AgentTask), taskId.ToString());
         var endpoint = endpointId is Guid boundEndpoint
-            ? await _db.CardWorktreeCleanupEndpoints.AsNoTracking().Include(e => e.Target)
-                .SingleAsync(e => e.Id == boundEndpoint, ct) : null;
+            ? await _store.GetEndpointUntrackedAsync(boundEndpoint, ct) : null;
         if (endpoint is not null && (endpoint.OperationId is null || endpoint.IntentAt is null
             || endpoint.Target.TaskId != taskId || endpoint.Target.LandingOperationId != operationId
             || endpoint.Target.RetirementId is not null || endpoint.State == CardWorktreeCleanupEndpointState.Revoked))
             throw new ConflictException("CardDone intent changed.", "card_done_authority_required");
         if (endpoint?.OperationId is Guid existingId
-            && await _db.AgentTaskLandRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == existingId, ct) is { } existing)
+            && await _store.FindRequestUntrackedAsync(existingId, ct) is { } existing)
         {
             if (!existing.CleanupOnly || existing.RequiredLandingOperationId != operationId || existing.TaskId != taskId)
                 throw new ConflictException("CardDone request changed.", "card_done_authority_required");
@@ -421,11 +417,11 @@ public sealed class AgentTaskLandService
                 _queue.TryEnqueue(taskId, existing.VerifyFilter, existing.Id);
             return new LandRequestResult(taskId, existing.IsPending ? "queued" : "complete", existing.Id, "not-required");
         }
-        var op = await _db.AgentTaskLandings.AsNoTracking().SingleOrDefaultAsync(o => o.Id == operationId, ct);
+        var op = await _store.FindLandingUntrackedAsync(operationId, ct);
         if (op is null || !op.Active || op.TaskId != taskId || task.ActiveLandingId != op.Id || !new AgentTaskLandingState().HasPublication(op)
             || op.Cleanup == LandCleanupStatus.Complete)
             throw new ConflictException("Cleanup retry requires the exact confirmed active operation.", "publication_unconfirmed");
-        if (await _db.AgentTaskLandRequests.AnyAsync(r => r.TaskId == taskId && r.IsPending, ct))
+        if (await _store.AnyPendingRequestAsync(taskId, ct))
             throw new ConflictException("A pending land request already exists.", "land_request_pending");
 
         var now = _clock.GetUtcNow().UtcDateTime;
@@ -442,13 +438,13 @@ public sealed class AgentTaskLandService
         request.Origin = LandRequestOrigin.ScheduledCleanup;
         request.ReplyTo = AgentTaskReplyTo.None;
         request.ParentSessionId = null;
-        _db.AgentTaskLandRequests.Add(request);
+        _store.AddRequest(request);
         task.CurrentLandRequestId = request.Id;
         task.LandRequestedAt = now;
         task.LandStartedAt = null;
         task.LandAttempt = 0;
         task.ConcurrencyToken = Guid.NewGuid();
-        await _db.SaveChangesAsync(ct);
+        await _unit.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         if (!_boundary.DropWakeup("land-request", request.Id)) _queue.TryEnqueue(taskId, request.VerifyFilter, request.Id);
         return new LandRequestResult(task.Id, "queued", request.Id, "not-required");
@@ -460,7 +456,7 @@ public sealed class AgentTaskLandService
 
     public async Task<LandRunResult> RunRequestAsync(Guid taskId, Guid? requestId, string? verifyFilter, CancellationToken ct)
     {
-        var task = await _db.AgentTasks.SingleOrDefaultAsync(t => t.Id == taskId, ct);
+        var task = await _store.FindTaskAsync(taskId, ct);
         if (task is not null && task.RepairSourceTaskId is Guid repairOwner)
             throw new ConflictException(
                 LandApproval.RepairSourceOwnerRefusal(repairOwner),
@@ -495,10 +491,10 @@ public sealed class AgentTaskLandService
             return LandRunResult.Complete;
         if (!LandApproval.RequestStatusEligible(task, request))
         {
-            await using var canceled = await _db.Database.BeginTransactionAsync(ct);
+            await using var canceled = await _unit.BeginAsync(ct, joinExisting: false);
             await LockTaskAsync(task.Id, ct);
-            await _db.Entry(task).ReloadAsync(ct);
-            await _db.Entry(request).ReloadAsync(ct);
+            await _store.ReloadAsync(task, ct);
+            await _store.ReloadAsync(request, ct);
             if (task.CurrentLandRequestId != request.Id || !request.IsPending || task.LandRequestedAt is null
                 || task.Status == AgentTaskStatus.Blocked && request.RecoveryMode == LandRecoveryMode.None
                 || LandApproval.RequestStatusEligible(task, request))
@@ -508,7 +504,7 @@ public sealed class AgentTaskLandService
             request.ReconciliationError = "task_no_longer_eligible";
             LandRequestWriteProvenance.Stamp(request, "admission-cancel", _clock);
             ClearPending(task);
-            await _db.SaveChangesAsync(ct);
+            await _unit.SaveAsync(ct);
             await canceled.CommitAsync(ct);
             await ReleaseLandOwnerAsync(task.Id);
             return LandRunResult.Complete;
@@ -516,7 +512,7 @@ public sealed class AgentTaskLandService
 
         if (task.DesktopWorkspaceKind != DesktopWorkspaceKind.Checkout || task.TaskRefWorkspaceBindingId is not null)
         {
-            try { await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).ResolveAsync(task, ct); }
+            try { await new TaskWorkspaceContextResolver(_store.WorkspaceContexts, _unit, _locks).ResolveAsync(task, ct); }
             catch (ConflictException ex)
             {
                 await RefuseAsync(task, ex.Code!, ct);
@@ -559,12 +555,10 @@ public sealed class AgentTaskLandService
         }
         finally
         {
-            var terminal = _db.ChangeTracker.Entries<AgentTaskEvent>().Select(e => e.Entity)
-                .Where(e => e.AgentTaskId == task.Id && e.LandRequestId == request.Id && e.IsLandTerminal)
-                .OrderBy(e => e.At).LastOrDefault();
+            var terminal = _store.FindTrackedTerminal(task.Id, request.Id);
             var profile = ownership.Profile;
             var phases = PhaseSeconds(task.ActiveLandingId is Guid landed
-                ? _db.ChangeTracker.Entries<AgentTaskLanding>().Select(e => e.Entity).FirstOrDefault(o => o.Id == landed) : null,
+                ? _store.FindTrackedLanding(landed) : null,
                 _protocol?.LastResetSeconds);
             _logger.LogInformation(
                 "Land git profile task={TaskId} request={RequestId} outcome={Outcome} wallSeconds={WallSeconds} processes={Processes} "
@@ -589,9 +583,9 @@ public sealed class AgentTaskLandService
         // The result is already committed: not even cancellation may turn it into an exception here.
         try
         {
-            await _db.Entry(request).ReloadAsync(ct);
+            await _store.ReloadAsync(request, ct);
             if (request.IsPending) return;
-            await new LandRefRetention(new RefProtectionReader(_db), new LandingOperationReader(_db), _landingGit!, _logger)
+            await new LandRefRetention(_store.RefProtection, _store.LandingOperations, _landingGit!, _logger)
                 .ReleaseAsync(task, lease, ct);
         }
         catch (Exception ex)
@@ -603,11 +597,11 @@ public sealed class AgentTaskLandService
     private async Task<LandRunResult> RunLeasedAsync(AgentTask task, AgentTaskLandRequest request,
         LandRepositoryLeaseScope ownership, IAsyncDisposable executionLease, CancellationToken ct)
     {
-        await _db.Entry(task).ReloadAsync(ct);
+        await _store.ReloadAsync(task, ct);
         if (task.LandRequestedAt is null || !LandApproval.RequestStatusEligible(task, request)
             || task.CurrentLandRequestId != request.Id)
             return LandRunResult.Complete;
-        await _db.Entry(request).ReloadAsync(ct);
+        await _store.ReloadAsync(request, ct);
         var holder = await FindWriterAsync(task, ownership.Lease.CommonDirectory, ct);
         if (holder is not null)
         {
@@ -621,11 +615,11 @@ public sealed class AgentTaskLandService
             await HoldAsync(task, request, indexLock.Value.Code, null, indexLock.Value.Detail, ct);
             return LandRunResult.Held;
         }
-        await using (var admission = await _db.Database.BeginTransactionAsync(ct))
+        await using (var admission = await _unit.BeginAsync(ct, joinExisting: false))
         {
         await LockTaskAsync(task.Id, ct);
-        await _db.Entry(task).ReloadAsync(ct);
-        await _db.Entry(request).ReloadAsync(ct);
+        await _store.ReloadAsync(task, ct);
+        await _store.ReloadAsync(request, ct);
         if (!request.IsPending || task.CurrentLandRequestId != request.Id
             || !LandApproval.RequestStatusEligible(task, request)
             || task.LandRequestedAt is null || request.State == LandRequestState.NeedsResolution) return LandRunResult.Complete;
@@ -633,14 +627,14 @@ public sealed class AgentTaskLandService
         {
             request.ReconciliationError = "land_request_mirror_disagreement";
             LandRequestWriteProvenance.Stamp(request, "mirror-disagreement", _clock);
-            await _db.SaveChangesAsync(ct); await admission.CommitAsync(ct);
+            await _unit.SaveAsync(ct); await admission.CommitAsync(ct);
             return LandRunResult.Complete;
         }
         if (request.State == LandRequestState.Held)
         {
             var released = Event(task.Id, AgentTaskEventType.HeldReleased, "Land admitted; hold released.", _clock.GetUtcNow().UtcDateTime);
             released.LandRequestId = request.Id;
-            _db.AgentTaskEvents.Add(released);
+            _store.AddEvent(released);
         }
         request.State = LandRequestState.Running;
         LandRequestWriteProvenance.Stamp(request, "start", _clock);
@@ -663,16 +657,16 @@ public sealed class AgentTaskLandService
         request.Attempt = task.LandAttempt + 1;
         task.LandAttempt += 1;
         task.ConcurrencyToken = Guid.NewGuid();
-        await _db.SaveChangesAsync(ct);
+        await _unit.SaveAsync(ct);
         await admission.CommitAsync(ct);
         }
         _execution = new LandExecutionIdentity(request.Id, request.Attempt);
         // CARD-0672 D-2: admission ends this request's yield budget; a retry of it yields afresh.
         _leaseWaiters?.EndYield(request.Id);
-        await _db.Entry(task).ReloadAsync(ct);
-        await _db.Entry(request).ReloadAsync(ct);
+        await _store.ReloadAsync(task, ct);
+        await _store.ReloadAsync(request, ct);
         var active = task.ActiveLandingId is Guid operationId
-            ? await _db.AgentTaskLandings.SingleOrDefaultAsync(o => o.Id == operationId, ct)
+            ? await _store.FindLandingTrackedAsync(operationId, ct)
             : null;
         var published = active is not null && new AgentTaskLandingState().HasPublication(active);
         // Resume unpublished work in the protocol only when this same request already has a
@@ -709,8 +703,8 @@ public sealed class AgentTaskLandService
             }
             try
             {
-                var resolved = await new AgentTaskLandSourceResolver(new AgentTaskLandSourceStore(_db), new AgentTaskLandRequestStore(_db),
-                    new EfUnitOfWork(_db), new EfRowLocks(_db), _landingGit, _leases, _clock,
+                var resolved = await new AgentTaskLandSourceResolver(_store.Sources, _store.Requests,
+                    _unit, _locks, _landingGit, _leases, _clock,
                     _gitSettings is null ? null : Options.Create(_gitSettings), _protocol.LandWorkspace, _boundary)
                     .ResolveAsync(task, request, ownership.Lease, ct);
                 if (resolved.StaleRequest) return LandRunResult.Complete;
@@ -725,8 +719,8 @@ public sealed class AgentTaskLandService
                 await FailRequestAsync(task.Id, request.Id, ex, ct);
                 return LandRunResult.Complete;
             }
-            await _db.Entry(task).ReloadAsync(ct);
-            await _db.Entry(request).ReloadAsync(ct);
+            await _store.ReloadAsync(task, ct);
+            await _store.ReloadAsync(request, ct);
         }
         var result = _leases!.SupportsVerificationWindows
             ? await _protocol.PrepareAsync(task, ownership.Lease, request, ct)
@@ -754,8 +748,8 @@ public sealed class AgentTaskLandService
                 // this gap, and reacquisition polls never increment the durable land attempt.
                 await ownership.ReacquireAsync(ct);
                 ownership.BeginReadScope();
-                await _db.Entry(task).ReloadAsync(ct);
-                await _db.Entry(request).ReloadAsync(ct);
+                await _store.ReloadAsync(task, ct);
+                await _store.ReloadAsync(request, ct);
                 _logger.LogInformation(
                     "Land verification window reacquired R task={TaskId} request={RequestId} attempt={Attempt} operation={OperationId} window={WindowId}",
                     task.Id, request.Id, request.Attempt, ticket.Identity.OperationId, window.Id);
@@ -770,10 +764,10 @@ public sealed class AgentTaskLandService
         }
         if (result.Conflicts.Count > 0)
         {
-            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+            await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
             await LockTaskAsync(task.Id, ct);
-            await _db.Entry(task).ReloadAsync(ct);
-            await _db.Entry(request).ReloadAsync(ct);
+            await _store.ReloadAsync(task, ct);
+            await _store.ReloadAsync(request, ct);
             if (task.CurrentLandRequestId != request.Id || !request.IsPending || request.State == LandRequestState.NeedsResolution)
                 return LandRunResult.Complete;
             if (request.RecoveryMode == LandRecoveryMode.None)
@@ -802,9 +796,9 @@ public sealed class AgentTaskLandService
             request.State = LandRequestState.NeedsResolution;
             LandRequestWriteProvenance.Stamp(request, "needs-resolution", _clock);
             request.LandingOperationId = result.Operation?.Id;
-            _db.AgentTaskEvents.Add(conflictEvent);
+            _store.AddEvent(conflictEvent);
             AddNotification(task, request, conflictEvent, LandNotificationKind.Conflict);
-            await _db.SaveChangesAsync(ct);
+            await _unit.SaveAsync(ct);
             await transaction.CommitAsync(ct);
             await PublishAsync(task, ct);
             return LandRunResult.Complete;
@@ -829,8 +823,8 @@ public sealed class AgentTaskLandService
                 raceRetries++;
                 if (!await WriteRaceRetryAsync(task, request, op, raceRetries, budget, result.Detail, ct))
                     return LandRunResult.Complete;
-                await _db.Entry(task).ReloadAsync(ct);
-                await _db.Entry(request).ReloadAsync(ct);
+                await _store.ReloadAsync(task, ct);
+                await _store.ReloadAsync(request, ct);
                 resumeExisting = false;
                 published = false;
                 continue;
@@ -878,17 +872,17 @@ public sealed class AgentTaskLandService
             + $"{ShortSha(op.ReviewedSourceSha ?? op.OriginalSourceSha)} onto the new tip.", now);
         warning.LandRequestId = request.Id;
         warning.LandingOperationId = op.Id;
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
         await LockTaskAsync(task.Id, ct);
-        await _db.Entry(task).ReloadAsync(ct);
-        await _db.Entry(request).ReloadAsync(ct);
+        await _store.ReloadAsync(task, ct);
+        await _store.ReloadAsync(request, ct);
         if (task.CurrentLandRequestId != request.Id || !request.IsPending) return false;
         request.HighestProgress = -1;
         request.LastProgressAt = now;
         request.WarningAt = request.ErrorAt = null;
         LandRequestWriteProvenance.Stamp(request, "target-race-retry", _clock);
-        _db.AgentTaskEvents.Add(warning);
-        await _db.SaveChangesAsync(ct);
+        _store.AddEvent(warning);
+        await _unit.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return true;
     }
@@ -992,7 +986,7 @@ public sealed class AgentTaskLandService
         if (task.ActiveLandingId is not Guid operationId || task.RepoPath is null
             || task.WorktreePath is null || task.WorktreeBranch is null)
             return false;
-        var operation = await _db.AgentTaskLandings.AsNoTracking().SingleOrDefaultAsync(o => o.Id == operationId, ct);
+        var operation = await _store.FindLandingUntrackedAsync(operationId, ct);
         if (operation is null || !operation.Active || operation.TaskId != task.Id
             || !new AgentTaskLandingState().HasPublication(operation)
             || request.CleanupOnly && request.RequiredLandingOperationId != operation.Id)
@@ -1053,9 +1047,7 @@ public sealed class AgentTaskLandService
 
     private async Task<AgentTask?> FindWriterAsync(AgentTask task, string common, CancellationToken ct)
     {
-        var candidates = await _db.AgentTasks.AsNoTracking().Where(t => t.Id != task.Id
-            && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked))
-            .Where(AgentTaskRoles.NotSpecialist).ToListAsync(ct);
+        var candidates = await _store.ListWriterCandidatesAsync(task.Id, ct);
         foreach (var candidate in candidates)
         {
             if (candidate.Workspace == WorkspaceMode.Shared && candidate.Role == AgentTaskRole.Merge
@@ -1087,10 +1079,8 @@ public sealed class AgentTaskLandService
     private async Task<bool> IsLiveMergeHelperAsync(AgentTask candidate, CancellationToken ct)
     {
         if (candidate.AgentSessionId is not Guid sessionId) return false;
-        var live = await _db.AgentSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId
-            && s.EndedAt == null && (s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running), ct);
-        return live && await _db.TranscriptEntries.AsNoTracking().AnyAsync(t =>
-            t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt, ct);
+        var live = await _store.MergeHelperSessionLiveAsync(sessionId, ct);
+        return live && await _store.HasUserPromptAsync(sessionId, ct);
     }
 
     private async Task SettleLandedAsync(
@@ -1103,14 +1093,14 @@ public sealed class AgentTaskLandService
         string? cleanupDetail = null)
     {
         var expectedRequest = task.CurrentLandRequestId;
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
         await LockTaskAsync(task.Id, ct);
-        await _db.Entry(task).ReloadAsync(ct);
+        await _store.ReloadAsync(task, ct);
         if (task.CurrentLandRequestId != expectedRequest) return;
         var request = await EnsureRequestAsync(task, ct);
-        await _db.Entry(request).ReloadAsync(ct);
+        await _store.ReloadAsync(request, ct);
         if (request.TerminalEventId is not null) return;
-        await CompleteTerminalLockedAsync(task, request, type, outcome, warnings, unlandedSiblings, ct, cleanupDetail);
+        await CompleteTerminalLockedAsync(task, request, type, outcome, warnings, unlandedSiblings, transaction, ct, cleanupDetail);
     }
 
     private static string AppendUnlandedMarker(string outcome, string? marker) =>
@@ -1131,29 +1121,16 @@ public sealed class AgentTaskLandService
         if (task.CardId is null || task.RepoPath is null || !Directory.Exists(rebasedHeadRepo))
             return ([], []);
 
-        var siblings = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.Id != task.Id
-                && t.CardId == task.CardId
-                && t.Workspace == WorkspaceMode.Worktree
-                && (t.Status == AgentTaskStatus.Succeeded || t.Status == AgentTaskStatus.Blocked)
-                && t.WorktreeBranch != null)
-            .Select(t => new { t.Id, t.WorktreeBranch, t.RepoPath, t.WorktreePath })
-            .ToListAsync(ct);
+        var siblings = await _store.ListSiblingWorktreesAsync(task, ct);
         if (siblings.Count == 0)
             return ([], []);
 
-        var cardIdentifier = await _db.Cards.AsNoTracking()
-            .Where(c => c.Id == task.CardId)
-            .Select(c => c.Identifier)
-            .FirstOrDefaultAsync(ct) ?? "the card";
+        var cardIdentifier = await _store.ReadCardIdentifierAsync(task.CardId.Value, ct) ?? "the card";
 
         var tokens = new List<string>();
         var warnings = new List<string>();
         var siblingIds = siblings.Select(s => s.Id).ToArray();
-        var completedIds = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => siblingIds.Contains(e.AgentTaskId)
-                && (e.Type == AgentTaskEventType.Landed || e.Type == AgentTaskEventType.LandedWithResidue))
-            .Select(e => e.AgentTaskId).Distinct().ToListAsync(ct);
+        var completedIds = await _store.ListCompletedSiblingIdsAsync(siblingIds, ct);
         var completed = completedIds.ToHashSet();
         var pendingSiblings = siblings.Where(s => !completed.Contains(s.Id))
             .OrderBy(s => s.Id).ToArray();
@@ -1287,19 +1264,15 @@ public sealed class AgentTaskLandService
     private async Task<IReadOnlyList<AgentTaskLandQueue.LandRequest>> ReconcilePendingAsync(CancellationToken ct)
     {
         var ready = new List<AgentTaskLandQueue.LandRequest>();
-        var stale = await _db.AgentTasks
-            .Where(t => t.LandRequestedAt != null
-                && t.Status != AgentTaskStatus.Succeeded
-                && t.Status != AgentTaskStatus.Blocked)
-            .ToListAsync(ct);
+        var stale = await _store.ListStaleLandTasksAsync(ct);
         foreach (var row in stale)
         {
-            await using var canceled = await _db.Database.BeginTransactionAsync(ct);
+            await using var canceled = await _unit.BeginAsync(ct, joinExisting: false);
             await LockTaskAsync(row.Id, ct);
-            await _db.Entry(row).ReloadAsync(ct);
+            await _store.ReloadAsync(row, ct);
             if (row.LandRequestedAt is null || row.Status is AgentTaskStatus.Succeeded or AgentTaskStatus.Blocked) continue;
             var request = await EnsureRequestAsync(row, ct);
-            await _db.Entry(request).ReloadAsync(ct);
+            await _store.ReloadAsync(request, ct);
             if (LandApproval.RequestStatusEligible(row, request)) continue;
             if (!request.IsPending) continue;
             request.State = LandRequestState.Canceled;
@@ -1307,17 +1280,12 @@ public sealed class AgentTaskLandService
             request.ReconciliationError = "task_no_longer_eligible";
             LandRequestWriteProvenance.Stamp(request, "sweep-cancel", _clock);
             ClearPending(row);
-            await _db.SaveChangesAsync(ct);
+            await _unit.SaveAsync(ct);
             await canceled.CommitAsync(ct);
             await ReleaseLandOwnerAsync(row.Id);
         }
 
-        var pending = await _db.AgentTasks
-            .Where(t => t.LandRequestedAt != null
-                && (t.Status == AgentTaskStatus.Succeeded || t.Status == AgentTaskStatus.Blocked
-                    || t.Status == AgentTaskStatus.Failed)
-                && t.Workspace == WorkspaceMode.Worktree)
-            .ToListAsync(ct);
+        var pending = await _store.ListSweepCandidatesAsync(ct);
         var maxAttempts = Math.Clamp(_settings.LandMaxAttempts, 1, 10);
         foreach (var row in pending)
         {
@@ -1338,25 +1306,25 @@ public sealed class AgentTaskLandService
             if (row.LandStartedAt is not null)
             {
                 var expectedRequestId = row.CurrentLandRequestId;
-                await using (var restart = await _db.Database.BeginTransactionAsync(ct))
+                await using (var restart = await _unit.BeginAsync(ct, joinExisting: false))
                 {
                     await LockTaskAsync(row.Id, ct);
-                    await _db.Entry(row).ReloadAsync(ct);
+                    await _store.ReloadAsync(row, ct);
                     if (row.CurrentLandRequestId == expectedRequestId && row.LandStartedAt is not null
                         && LandApproval.RequestStatusEligible(row, request))
                     {
                         request = await GetRequestAsync(row, ct);
                         if (request is { IsPending: true })
                         {
-                            await _db.Entry(request).ReloadAsync(ct);
+                            await _store.ReloadAsync(request, ct);
                             if (request.IsPending)
                             {
-                                _db.AgentTaskEvents.Add(Event(row.Id, AgentTaskEventType.Warning,
+                                _store.AddEvent(Event(row.Id, AgentTaskEventType.Warning,
                                     $"Land attempt {row.LandAttempt} started {row.LandStartedAt:u} did not finish (server restarted); re-running.",
                                     _clock.GetUtcNow().UtcDateTime));
                                 row.LandStartedAt = null;
                                 row.ConcurrencyToken = Guid.NewGuid();
-                                await _db.SaveChangesAsync(ct);
+                                await _unit.SaveAsync(ct);
                                 await restart.CommitAsync(ct);
                             }
                         }
@@ -1364,7 +1332,7 @@ public sealed class AgentTaskLandService
                 }
             }
 
-            await _db.Entry(row).ReloadAsync(ct);
+            await _store.ReloadAsync(row, ct);
             if (row.LandRequestedAt is null) continue;
             request = await GetRequestAsync(row, ct);
             if (request is null || !request.IsPending || request.State == LandRequestState.NeedsResolution
@@ -1385,8 +1353,8 @@ public sealed class AgentTaskLandService
     {
         var diagnosticId = Guid.NewGuid();
         var entrySummary = LandFailureDiagnostic.CaptureConcurrency(exception);
-        _db.ChangeTracker.Clear();
-        var task = await _db.AgentTasks.SingleOrDefaultAsync(t => t.Id == taskId, ct);
+        _unit.Discard();
+        var task = await _store.FindTaskAsync(taskId, ct);
         if (task is null)
             return new(diagnosticId, LandFailureDiagnostic.Unexpected, LandFailureDiagnostic.ExceptionTypeName(exception), requestId ?? Guid.Empty, 0);
         var expectedRequest = _execution?.RequestId ?? requestId ?? task.CurrentLandRequestId;
@@ -1407,8 +1375,7 @@ public sealed class AgentTaskLandService
         {
             AgentTaskLandRequest? observed = null;
             var unavailable = false;
-            try { observed = await _db.AgentTaskLandRequests.AsNoTracking()
-                .SingleOrDefaultAsync(r => r.Id == expectedRequest.Value, ct); }
+            try { observed = await _store.FindRequestUntrackedAsync(expectedRequest.Value, ct); }
             catch (Exception readError) when (readError is not OperationCanceledException) { unavailable = true; }
             concurrencySummary = entrySummary + "; " + LandFailureDiagnostic.ObservedDatabaseWriter(observed, unavailable);
         }
@@ -1431,20 +1398,20 @@ public sealed class AgentTaskLandService
     private async Task PersistFailureAsync(AgentTask task, Guid expectedRequest, int? expectedAttempt,
         Guid diagnosticId, Exception exception, string? concurrencySummary, CancellationToken ct)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
         await LockTaskAsync(task.Id, ct);
-        await _db.Entry(task).ReloadAsync(ct);
+        await _store.ReloadAsync(task, ct);
         if (task.CurrentLandRequestId != expectedRequest) return;
         var request = await GetRequestAsync(task, ct);
         if (request is null) return;
-        await _db.Entry(request).ReloadAsync(ct);
+        await _store.ReloadAsync(request, ct);
         if (request.Id != expectedRequest) return;
         if (expectedAttempt is int attempt && request.Attempt != attempt) return;
         if (request.TerminalEventId is not null) return;
         if (task.LandRequestedAt is null && task.ActiveLandingId is null) return;
 
         var op = task.ActiveLandingId is Guid id
-            ? await _db.AgentTaskLandings.SingleOrDefaultAsync(o => o.Id == id, ct) : null;
+            ? await _store.FindLandingTrackedAsync(id, ct) : null;
         var published = op is not null && new AgentTaskLandingState().HasPublication(op);
         var code = LandFailureDiagnostic.Classify(exception, published);
         var typeName = LandFailureDiagnostic.ExceptionTypeName(exception);
@@ -1457,14 +1424,14 @@ public sealed class AgentTaskLandService
             op!.LastReason = LandFailureDiagnostic.InterruptedAfterPublication;
             // CARD-1446 S4c: an interrupted retry of an Abandoned cleanup stays Abandoned (out of the lane).
             if (op.Cleanup is not (LandCleanupStatus.Complete or LandCleanupStatus.Abandoned)) op.Cleanup = LandCleanupStatus.Pending;
-            await CompleteTerminalLockedAsync(task, request, TerminalType(op), FormatOutcome(op), [], null, ct);
+            await CompleteTerminalLockedAsync(task, request, TerminalType(op), FormatOutcome(op), [], null, transaction, ct);
             return;
         }
 
         if (task.LandRequestedAt is null) return;
         var line = LandFailureDiagnostic.FormatUnconfirmed(code, diagnosticId, typeName, request, concurrencySummary);
         await CompleteTerminalLockedAsync(task, request, AgentTaskEventType.LandRefused, line,
-            [$"Landing not confirmed; no cleanup authorized by this result. {code}"], null, ct);
+            [$"Landing not confirmed; no cleanup authorized by this result. {code}"], null, transaction, ct);
     }
 
     private async Task RefuseAsync(AgentTask task, string detail, CancellationToken ct) =>
@@ -1473,34 +1440,32 @@ public sealed class AgentTaskLandService
     private async Task PersistRefusalAsync(AgentTask task, string line, string warningDetail, CancellationToken ct)
     {
         var expectedRequest = task.CurrentLandRequestId;
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
         await LockTaskAsync(task.Id, ct);
-        await _db.Entry(task).ReloadAsync(ct);
+        await _store.ReloadAsync(task, ct);
         if (task.CurrentLandRequestId != expectedRequest) return;
         var request = await EnsureRequestAsync(task, ct);
-        await _db.Entry(request).ReloadAsync(ct);
+        await _store.ReloadAsync(request, ct);
         if (request.TerminalEventId is not null) return;
         await CompleteTerminalLockedAsync(task, request, AgentTaskEventType.LandRefused, line,
-            [$"Landing not confirmed; no cleanup authorized by this result. {warningDetail}"], null, ct);
+            [$"Landing not confirmed; no cleanup authorized by this result. {warningDetail}"], null, transaction, ct);
     }
 
     private async Task CompleteTerminalLockedAsync(AgentTask task, AgentTaskLandRequest request,
         AgentTaskEventType type, string outcome, IReadOnlyList<string> warnings, IReadOnlyList<string>? unlandedSiblings,
-        CancellationToken ct, string? cleanupDetail = null)
+        ITransactionScope scope, CancellationToken ct, string? cleanupDetail = null)
     {
         var now = _clock.GetUtcNow().UtcDateTime;
         foreach (var warning in warnings)
-            _db.AgentTaskEvents.Add(Event(task.Id, AgentTaskEventType.Warning, warning, now));
+            _store.AddEvent(Event(task.Id, AgentTaskEventType.Warning, warning, now));
         var opId = request.LandingOperationId ?? task.ActiveLandingId;
         var op = opId is Guid bound
-            ? await _db.AgentTaskLandings.SingleOrDefaultAsync(o => o.Id == bound, ct)
+            ? await _store.FindLandingTrackedAsync(bound, ct)
             : null;
         if (op is not null && type is AgentTaskEventType.Landed or AgentTaskEventType.LandedWithResidue
             or AgentTaskEventType.AlreadyPresent)
         {
-            var alreadyReported = await _db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == task.Id
-                && e.LandingOperationId == op.Id && (e.Type == AgentTaskEventType.Landed
-                    || e.Type == AgentTaskEventType.LandedWithResidue || e.Type == AgentTaskEventType.AlreadyPresent), ct);
+            var alreadyReported = await _store.LandingAlreadyReportedAsync(task.Id, op.Id, ct);
             if (alreadyReported) type = AgentTaskEventType.LandingCleanup;
         }
         WorktreeCleanupAttempt? cleanupAttempt = null;
@@ -1510,7 +1475,7 @@ public sealed class AgentTaskLandService
             var cleanupEvidence = await _protocol.ReadCleanupEvidenceAsync(op.Id, request.Id, ct);
             if (cleanupEvidence.CurrentAttemptId is Guid attemptId)
             {
-                cleanupAttempt = await _db.WorktreeCleanupAttempts.SingleAsync(a => a.Id == attemptId, ct);
+                cleanupAttempt = await _store.GetCleanupAttemptAsync(attemptId, ct);
                 if (cleanupAttempt.CaptureState == WorktreeCleanupCaptureState.Pending
                     || cleanupAttempt.InitialCommandId is not null && cleanupAttempt.InitialCompletedAt is null
                         && cleanupAttempt.CaptureState == WorktreeCleanupCaptureState.NotNeeded)
@@ -1528,8 +1493,7 @@ public sealed class AgentTaskLandService
             }
             if (op.CleanupStartedAt is not null && new AgentTaskLandingState().HasPublication(op))
             {
-                var stage = _db.StageOutcomes.Local.LastOrDefault(s => s.SubjectTaskId == task.Id
-                    && s.Stage == OrchestrationStage.Cleanup && _db.Entry(s).State == EntityState.Added);
+                var stage = _store.FindAddedCleanupStage(task.Id);
                 // CARD-0665 D-8: the stage keeps the protected paths / retained count; the outcome
                 // line already carries them from the protocol result.
                 var stageDetail = cleanupDetail is null ? detail : new WorktreeCleanupPresentation().Detail(
@@ -1543,8 +1507,7 @@ public sealed class AgentTaskLandService
         var terminal = Event(task.Id, type, outcome, now);
         if (op is not null && request.CleanupOnly)
         {
-            var endpoint = await _db.CardWorktreeCleanupEndpoints.Include(e => e.Target).SingleOrDefaultAsync(e =>
-                e.OperationId == request.Id && e.Target.LandingOperationId == op.Id && e.Target.TaskId == task.Id, ct);
+            var endpoint = await _store.FindCleanupEndpointTrackedAsync(request.Id, op.Id, task.Id, ct);
             if (endpoint is not null)
             {
                 endpoint.DirectoryRemoved = op.DirectoryRemoved;
@@ -1576,14 +1539,14 @@ public sealed class AgentTaskLandService
             cleanupAttempt.ConcurrencyToken = Guid.NewGuid();
         }
         SetLandingEvidence(terminal, op);
-        _db.AgentTaskEvents.Add(terminal);
+        _store.AddEvent(terminal);
         CompleteRequest(task, request, terminal);
         AddNotification(task, request, terminal, LandNotificationKind.Outcome, notificationCapture, unlandedSiblings,
             AppendDetail(AppendDetail(op?.LastReason ?? "cleanup complete",
                 op?.CanonicalAdvanceReason is { } canonicalReason ? $"canonical={canonicalReason}" : null), cleanupDetail));
         ClearPending(task);
-        await _db.SaveChangesAsync(ct);
-        if (_db.Database.CurrentTransaction is { } open) await open.CommitAsync(ct);
+        await _unit.SaveAsync(ct);
+        await scope.CommitAsync(ct);
         await ReleaseLandOwnerAsync(task.Id);
         await _boundary.ReachedAsync("terminal-committed", task.Id, terminal.Id, ct);
         await PublishAsync(task, ct);
@@ -1647,11 +1610,11 @@ public sealed class AgentTaskLandService
         return trimmed.Length <= 400 ? trimmed : trimmed[..400];
     }
 
-    private Task LockTaskAsync(Guid id, CancellationToken ct) =>
-        _db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE", ct);
+    private async Task LockTaskAsync(Guid id, CancellationToken ct) =>
+        _ = await _locks.LockAsync<AgentTask>(id, ct);
 
     private async Task<AgentTaskLandRequest?> GetRequestAsync(AgentTask task, CancellationToken ct) =>
-        task.CurrentLandRequestId is Guid id ? await _db.AgentTaskLandRequests.SingleAsync(r => r.Id == id, ct) : null;
+        task.CurrentLandRequestId is Guid id ? await _store.GetRequestAsync(id, ct) : null;
 
     private AgentTaskLandRequest NewRequest(AgentTask task, DateTime at, string? filter,
         string? expectedSha = null, Guid? evidenceId = null, LandApprovalKind kind = LandApprovalKind.ExplicitCaller)
@@ -1697,9 +1660,9 @@ public sealed class AgentTaskLandService
         request = NewRequest(task, task.LandRequestedAt ?? _clock.GetUtcNow().UtcDateTime, task.LandVerifyFilter);
         request.StartedAt = request.LastAttemptAt = task.LandStartedAt;
         request.Attempt = task.LandAttempt;
-        _db.AgentTaskLandRequests.Add(request);
+        _store.AddRequest(request);
         task.CurrentLandRequestId = request.Id;
-        await _db.SaveChangesAsync(ct);
+        await _unit.SaveAsync(ct);
         return request;
     }
 
@@ -1747,11 +1710,11 @@ public sealed class AgentTaskLandService
                     + "(Delegation:LandYieldToDispatchMaxSeconds).", now.UtcDateTime);
                 warning.LandRequestId = request.Id;
                 // Under the task lock with a fresh request row, so the event alone is written.
-                await using var warned = await _db.Database.BeginTransactionAsync(ct);
+                await using var warned = await _unit.BeginAsync(ct, joinExisting: false);
                 await LockTaskAsync(task.Id, ct);
-                await _db.Entry(request).ReloadAsync(ct);
-                _db.AgentTaskEvents.Add(warning);
-                await _db.SaveChangesAsync(ct);
+                await _store.ReloadAsync(request, ct);
+                _store.AddEvent(warning);
+                await _unit.SaveAsync(ct);
                 await warned.CommitAsync(ct);
                 _logger.LogWarning(
                     "Land of task {TaskId} request {RequestId} stops yielding after {Seconds}s with {Waiters} lease waiter(s)",
@@ -1765,9 +1728,9 @@ public sealed class AgentTaskLandService
         var purposes = string.Join(", ", waiters.Select(w => w.Purpose).Distinct(StringComparer.Ordinal));
         var detail = $"Land yields the repository mutation lease to {waiters.Count} queued dispatch(es): {shorts} ({purposes}); "
             + "resumes within Delegation:LandSweepSeconds.";
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
         await LockTaskAsync(task.Id, ct);
-        await _db.Entry(request).ReloadAsync(ct);
+        await _store.ReloadAsync(request, ct);
         if (!request.IsPending)
             return LandRunResult.Complete;
         var at = now.UtcDateTime;
@@ -1786,13 +1749,13 @@ public sealed class AgentTaskLandService
             request.HoldEpisode++;
             var held = Event(task.Id, AgentTaskEventType.Held, request.HoldDetail, at);
             if (task.ActiveLandingId is Guid operationId)
-                SetLandingEvidence(held, await _db.AgentTaskLandings.AsNoTracking().SingleAsync(o => o.Id == operationId, ct));
+                SetLandingEvidence(held, await _store.GetLandingUntrackedAsync(operationId, ct));
             held.LandRequestId = request.Id;
-            _db.AgentTaskEvents.Add(held);
+            _store.AddEvent(held);
         }
 
         LandRequestWriteProvenance.Stamp(request, "yield", _clock);
-        await _db.SaveChangesAsync(ct);
+        await _unit.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         if (changed)
             await PublishAsync(task, ct);
@@ -1805,7 +1768,7 @@ public sealed class AgentTaskLandService
         if (observed?.State == RepositoryLeaseOwnerState.Known)
         {
             var owner = observed.TaskId is Guid ownerId
-                ? await _db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == ownerId, ct)
+                ? await _store.FindTaskUntrackedAsync(ownerId, ct)
                 : null;
             var who = observed.TaskId is Guid id ? id.ToString("N") : "none";
             var status = owner?.Status.ToString() ?? "unknown";
@@ -1842,8 +1805,7 @@ public sealed class AgentTaskLandService
         AgentTask? preserved = null;
         if (keepKnown)
         {
-            preserved = await _db.AgentTasks.AsNoTracking()
-                .SingleOrDefaultAsync(t => t.Id == request.HoldingTaskId, ct);
+            preserved = await _store.FindTaskUntrackedAsync(request.HoldingTaskId!.Value, ct);
             preserved ??= new AgentTask
             {
                 Id = request.HoldingTaskId!.Value,
@@ -1862,10 +1824,10 @@ public sealed class AgentTaskLandService
     private async Task HoldAsync(AgentTask task, AgentTaskLandRequest request, string reason,
         AgentTask? holder, string detail, CancellationToken ct, Guid? ownerTaskId = null)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
         await _boundary.ReachedAsync("hold-before-lock", task.Id, request.Id, ct);
         await LockTaskAsync(task.Id, ct);
-        await _db.Entry(request).ReloadAsync(ct);
+        await _store.ReloadAsync(request, ct);
         if (!request.IsPending) return;
         var now = _clock.GetUtcNow().UtcDateTime;
         request.LastEvaluatedAt = now;
@@ -1889,14 +1851,14 @@ public sealed class AgentTaskLandService
             request.HoldEpisode++;
             var held = Event(task.Id, AgentTaskEventType.Held, request.HoldDetail, now);
             if (task.ActiveLandingId is Guid operationId)
-                SetLandingEvidence(held, await _db.AgentTaskLandings.AsNoTracking().SingleAsync(o => o.Id == operationId, ct));
+                SetLandingEvidence(held, await _store.GetLandingUntrackedAsync(operationId, ct));
             held.LandRequestId = request.Id;
-            _db.AgentTaskEvents.Add(held);
+            _store.AddEvent(held);
             if (notify)
                 AddNotification(task, request, held, LandNotificationKind.Held);
         }
         LandRequestWriteProvenance.Stamp(request, "hold", _clock);
-        await _db.SaveChangesAsync(ct);
+        await _unit.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         await PublishAsync(task, ct);
     }
@@ -1915,8 +1877,7 @@ public sealed class AgentTaskLandService
         if (anchor is null)
         {
             // Pre-upgrade Held notes for this request are existing debt: adopt, never replay.
-            var existing = await _db.AgentTaskLandNotifications.AsNoTracking()
-                .AnyAsync(n => n.RequestId == request.Id && n.Kind == LandNotificationKind.Held, ct);
+            var existing = await _store.AnyHeldNotificationAsync(request.Id, ct);
             request.HoldNotificationOwnerKey = observed;
             return !existing;
         }
@@ -1944,7 +1905,7 @@ public sealed class AgentTaskLandService
 
     private void AddNotification(AgentTask task, AgentTaskLandRequest request, AgentTaskEvent source, LandNotificationKind kind,
         WorktreeCleanupReference? cleanupCapture = null, IReadOnlyList<string>? unlandedSiblings = null, string? cleanupReason = null)
-        => _db.AgentTaskLandNotifications.Add(LandNotificationPayload.Create(request, source, kind, cleanupCapture, unlandedSiblings, cleanupReason));
+        => _store.AddNotification(LandNotificationPayload.Create(request, source, kind, cleanupCapture, unlandedSiblings, cleanupReason));
 
     internal static async Task<LandVerification> VerifyAsync(string worktree, string? filter, CancellationToken ct)
         => await VerifyWithObserverAsync(worktree, filter, null, ct);
@@ -2128,7 +2089,7 @@ public sealed class AgentTaskLandService
         string detail = "",
         string? @ref = null)
     {
-        _db.StageOutcomes.Add(new StageOutcome
+        _store.AddStage(new StageOutcome
         {
             Id = Guid.NewGuid(),
             Stage = stage,
