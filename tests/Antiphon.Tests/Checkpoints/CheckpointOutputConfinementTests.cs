@@ -322,8 +322,13 @@ public sealed class CheckpointOutputConfinementTests : CheckpointTestBase
             "-c", "commit.gpgsign=false", "commit", "-m", "fixture", "--no-verify");
     }
 
+    // LF on every platform, as a Linux checkout of this file already writes it (round 9b): under a Windows CRLF
+    // checkout the raw strings held CR, so the head-mode source reads of a fixture committed in the same second as
+    // the row (unevaluable_import_is_refused_before_the_build) declined as racy to about 40 git children. The racy CR
+    // decline itself is CheckpointHeadSourceInProcessTests' autocrlf-racy and ident-racy scenarios.
     private static void Write(string root, string relative, string content)
     {
+        content = content.ReplaceLineEndings("\n");
         if (relative.EndsWith(".csproj", StringComparison.Ordinal)) content = content.Replace("<PropertyGroup>", "<PropertyGroup><DefaultItemExcludes>$(DefaultItemExcludes);bin-*/**</DefaultItemExcludes>", StringComparison.Ordinal);
         var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
