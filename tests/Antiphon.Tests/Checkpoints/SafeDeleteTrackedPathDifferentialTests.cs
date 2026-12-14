@@ -17,7 +17,7 @@ namespace Antiphon.Tests.Checkpoints;
 /// paths this fixture owns, so the class needs neither the strict lane nor the checkpoint-tool lane.
 /// </summary>
 [Category("Integration")]
-// Git lane (group-110 round 7): its children are git and cmd.exe on repositories it owns; no build or tool host, so it runs beside the checkpoint-tool lane.
+// Git lane (group-110 round 7): its children are git and cmd.exe on repositories it owns; no build, no tool process and no test host, so it runs beside the checkpoint-tool lane.
 [ParallelLimiter<CheckpointGitSpawnLimit>]
 public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
 {

@@ -11,7 +11,7 @@ namespace Antiphon.Tests.Checkpoints;
 // granted and verified after its release; inside the slot the build stamps its write roots and what
 // the ledger does not hold.
 [Category("Unit")]
-// Git lane (group-110 round 7): its rows run on a FakeDriver and its children are git on repositories it owns; no build or tool host, so it runs beside the checkpoint-tool lane.
+// Git lane (group-110 round 7): its rows run on a FakeDriver; its children are git on repositories it owns and the `dotnet msbuild -getItem` graph evaluations of BuildConfinement.Prepare; no build, no tool process and no test host, so it runs beside the checkpoint-tool lane.
 [ParallelLimiter<CheckpointGitSpawnLimit>]
 public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
 {
@@ -547,6 +547,8 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         var exit = await CheckpointApp.ExecuteAsync(run, cancellationToken, new CheckpointApp.Runtime
         {
             Driver = driver, Slots = slots, SourceCapture = _ => source,
+            // No host or git snapshot children (no test reads host.txt or git.txt).
+            HostSnapshotText = "fixture", GitSnapshotText = "fixture",
             // The fixture is not an owned executor. An ambient task id with no token
             // returns owner-unverified before the scheduler runs.
             EnvironmentLookup = _ => null,

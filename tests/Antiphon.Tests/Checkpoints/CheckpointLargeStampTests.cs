@@ -10,7 +10,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Checkpoints;
 
 [Category("Unit")]
-// Git lane (group-110 round 7): its rows run on an in-process driver and its children are git on repositories it owns; no build or tool host, so it runs beside the checkpoint-tool lane.
+// Git lane (group-110 round 7): its rows run on an in-process driver; its children are git on repositories it owns and the `dotnet msbuild -getItem` graph evaluations of BuildConfinement.Prepare; no build, no tool process and no test host, so it runs beside the checkpoint-tool lane.
 [ParallelLimiter<CheckpointGitSpawnLimit>]
 public sealed class CheckpointLargeStampTests : CheckpointTestBase
 {
@@ -458,6 +458,8 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         var exit = await CheckpointApp.ExecuteAsync(run, ct, new CheckpointApp.Runtime
         {
             Driver = driver, Slots = new LocalSlots(), SourceCapture = _ => source, EnvironmentLookup = _ => null,
+            // No host or git snapshot children (no test reads host.txt or git.txt).
+            HostSnapshotText = "fixture", GitSnapshotText = "fixture",
         });
         return (exit, JsonSerializer.Deserialize<ReportModel>(File.ReadAllText(Path.Combine(run, "report.json")), ReportWriter.Json)!);
     }

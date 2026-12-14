@@ -62,9 +62,11 @@ public sealed class CheckpointToolSpawnLimit : IParallelLimit
 }
 
 /// <summary>
-/// Group-110 round 7: a narrow lane beside <see cref="CheckpointToolSpawnLimit"/> for Checkpoints classes whose
-/// children are only git (or a cmd/sh one-liner) on fixture-owned repositories, with no real build and no tool or
-/// test host. Queued in the tool lane they lengthened its critical path; unlimited they ran dozens of tests at once
+/// Group-110 round 7: a narrow lane beside <see cref="CheckpointToolSpawnLimit"/> for Checkpoints classes that run
+/// no real build, no checkpoint tool process and no test host: their children are git on fixture-owned repositories,
+/// short cmd/sh one-liners and <c>dotnet msbuild -getItem</c> graph evaluations. <c>ProcessSpawnLimitTests</c> refuses
+/// it beside another lane or on a <c>[SharedCheckoutChild]</c> class; it does not check the children.
+/// Queued in the tool lane they lengthened its critical path; unlimited they ran dozens of tests at once
 /// and slowed the real builds more than they saved. Width 2; <c>ANTIPHON_TEST_CHECKPOINT_GIT_SPAWN_LIMIT</c> (1-4)
 /// overrides it, read once when this type initializes.
 /// </summary>
@@ -72,10 +74,18 @@ public sealed class CheckpointGitSpawnLimit : IParallelLimit
 {
     public const string OverrideVariable = "ANTIPHON_TEST_CHECKPOINT_GIT_SPAWN_LIMIT";
 
-    private static readonly int Resolved =
-        int.TryParse(Environment.GetEnvironmentVariable(OverrideVariable)?.Trim(), out var requested)
-            ? Math.Clamp(requested, 1, 4)
-            : 2;
+    public const int DefaultLimit = 2;
+
+    public const int MinimumLimit = 1;
+
+    public const int MaximumLimit = 4;
+
+    private static readonly int Resolved = Resolve(Environment.GetEnvironmentVariable(OverrideVariable));
 
     public int Limit => Resolved;
+
+    internal static int Resolve(string? overrideValue) =>
+        int.TryParse(overrideValue?.Trim(), out var requested)
+            ? Math.Clamp(requested, MinimumLimit, MaximumLimit)
+            : DefaultLimit;
 }

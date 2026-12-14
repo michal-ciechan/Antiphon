@@ -14,7 +14,7 @@ namespace Antiphon.Tests.Checkpoints;
 /// </summary>
 [Category("Integration")]
 [Category("C835")]
-// Git lane (group-110 round 7): its children are git on repositories it owns and its read probes are AsyncLocal; no build or tool host, so it runs beside the checkpoint-tool lane.
+// Git lane (group-110 round 7): its children are git on repositories it owns and its read probes are AsyncLocal; no build, no tool process and no test host, so it runs beside the checkpoint-tool lane.
 [ParallelLimiter<CheckpointGitSpawnLimit>]
 public sealed class CheckpointHeadSourceInProcessTests
 {
@@ -113,7 +113,7 @@ public sealed class CheckpointHeadSourceInProcessTests
         new("from-subdirectory", r => r.Write("nested/x.txt", "x\n"), Decline: "toplevel", Dirty: 0, From: r => r.Full("nested")),
     ];
 
-    // Group-110 round 7: the scenarios run in a few groups, not one test each. One test per scenario queued 38
+    // Group-110 round 7: the scenarios run in a few groups, not one test each. One test per scenario queued 37
     // waiters on the git lane, more than TUnit's worker pool has room for beside the checkpoint-tool lane, so that
     // lane sat idle while they drained. Each group still runs every one of its scenarios, each on its own repository,
     // and names every scenario that failed.
@@ -137,7 +137,7 @@ public sealed class CheckpointHeadSourceInProcessTests
         foreach (var scenario in GroupScenarios(group))
         {
             try { InProcessReadingIsTheGitReading(scenario); }
-            catch (Exception ex) { failures.Add(scenario.Name + ": " + ex.Message); }
+            catch (Exception ex) { failures.Add(scenario.Name + ": " + ex); }
         }
         failures.ShouldBeEmpty(string.Join(Environment.NewLine, failures));
     }

@@ -10,7 +10,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Checkpoints;
 
 [Category("Unit")]
-// Git lane (group-110 round 7): its rows run on a FakeDriver and its children are git on repositories it owns; no build or tool host, so it runs beside the checkpoint-tool lane.
+// Git lane (group-110 round 7): its rows run on a FakeDriver; its children are git on repositories it owns and, where a build row is prepared, `dotnet msbuild -getItem` graph evaluations; no build, no tool process and no test host, so it runs beside the checkpoint-tool lane.
 [ParallelLimiter<CheckpointGitSpawnLimit>]
 public sealed class CheckpointAdmissionContractTests : CheckpointTestBase
 {
@@ -375,7 +375,7 @@ public sealed class CheckpointAdmissionContractTests : CheckpointTestBase
             }
             return new DriverResult(ExitCodes.Timeout, "", "", Killed: true, TimedOut: true);
         });
-        var runtime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null,
+        var runtime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null, HostSnapshotText = "fixture", GitSnapshotText = "fixture", SourceBranch = "fixture",
             SourceCapture = _ => CheckpointFixtures.CleanSource(), TimeProvider = clock,
             Slots = new FixedSlotClient("off"), Driver = driver, Output = TextWriter.Null };
         var run = CheckpointApp.CreateRun(manifest,
@@ -437,7 +437,7 @@ public sealed class CheckpointAdmissionContractTests : CheckpointTestBase
             Checkpoints = [new CheckpointSpec { Id = "CP-1", Build = "bin-c1616", Filter = "/*/*/Proof/*", After = ["S1"] }],
         };
         var driver = new FakeDriver();
-        var runtime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null,
+        var runtime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null, HostSnapshotText = "fixture", GitSnapshotText = "fixture", SourceBranch = "fixture",
             SourceCapture = _ => CheckpointFixtures.CleanSource(), Slots = queued, Driver = driver, Output = TextWriter.Null };
         var run = CheckpointApp.CreateRun(manifest, new RunRequest(), root, runtime);
         (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, runtime)).ShouldBe(4);
@@ -521,7 +521,7 @@ public sealed class CheckpointAdmissionContractTests : CheckpointTestBase
         var appClock = new ControlledTimeProvider();
         var appSlots = new HeldSlots();
         var appDriver = new FakeDriver();
-        var runtime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null,
+        var runtime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null, HostSnapshotText = "fixture", GitSnapshotText = "fixture", SourceBranch = "fixture",
             SourceCapture = _ => CheckpointFixtures.CleanSource(), TimeProvider = appClock,
             Slots = appSlots, Driver = appDriver, Output = TextWriter.Null };
         var appRun = CheckpointApp.CreateRun(selection.Manifest, roundTrip, root, runtime);
@@ -554,7 +554,7 @@ public sealed class CheckpointAdmissionContractTests : CheckpointTestBase
         {
             Checkpoints = [new CheckpointSpec { Id = "CP-1", Command = "echo proof", After = ["S1"] }],
         };
-        var runtime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null, SourceCapture = _ => CheckpointFixtures.CleanSource(),
+        var runtime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null, HostSnapshotText = "fixture", GitSnapshotText = "fixture", SourceBranch = "fixture", SourceCapture = _ => CheckpointFixtures.CleanSource(),
             Driver = driver, Slots = slots, TimeProvider = clock, Output = TextWriter.Null };
         var run = CheckpointApp.CreateRun(manifest, new RunRequest { TotalTimeoutMinutes = 10, HardWallTimeoutMinutes = 30, KeepOutputs = true }, root, runtime);
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -590,7 +590,7 @@ public sealed class CheckpointAdmissionContractTests : CheckpointTestBase
             CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), ("N.Proof.assertion", "Failed"), ("N.Proof.control", "Passed"));
             return Task.FromResult(new DriverResult(1, "", ""));
         });
-        var failedRuntime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null, SourceCapture = _ => CheckpointFixtures.CleanSource(),
+        var failedRuntime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null, HostSnapshotText = "fixture", GitSnapshotText = "fixture", SourceBranch = "fixture", SourceCapture = _ => CheckpointFixtures.CleanSource(),
             Driver = failed, Slots = new FixedSlotClient("off"), Output = TextWriter.Null };
         var failedRun = CheckpointApp.CreateRun(builtManifest, new RunRequest { KeepOutputs = true }, builtRoot, failedRuntime);
         (await CheckpointApp.ExecuteAsync(failedRun, CancellationToken.None, failedRuntime)).ShouldBe(1);
