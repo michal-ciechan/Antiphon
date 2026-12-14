@@ -149,6 +149,17 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     private RunnerCapabilitiesProbe? _capabilityFailure;
     private DateTimeOffset _capabilitiesProbedAt = DateTimeOffset.MinValue;
     private Task? _capabilityProbe;
+
+    /// <summary>CARD-2407: the clock of the capability snapshot TTL only (tests advance it past the TTL).</summary>
+    internal TimeProvider CapabilityTtlClock { get; init; } = TimeProvider.System;
+
+    /// <summary>CARD-2407: completes when the capability probe in flight (if any) has stored its outcome.</summary>
+    internal Task CapabilityProbeSettledAsync()
+    {
+        lock (_capabilityGate)
+            return _capabilityProbe ?? Task.CompletedTask;
+    }
+
     private readonly PtyReadHold<SessionRunnerBufferDto> _bufferHold = new();
     private readonly PtyReadHold<SessionRunnerSnapshotDto> _snapshotHold = new();
     private readonly TranscriptReadHold _transcriptHold = new();
@@ -432,10 +443,10 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         RunnerCapabilitiesDto? cached;
         lock (_capabilityGate)
         {
-            var stale = DateTimeOffset.UtcNow - _capabilitiesProbedAt >= CapabilityProbeTtl;
+            var stale = CapabilityTtlClock.GetUtcNow() - _capabilitiesProbedAt >= CapabilityProbeTtl;
             if (stale && (_capabilityProbe is null || _capabilityProbe.IsCompleted))
             {
-                _capabilitiesProbedAt = DateTimeOffset.UtcNow;
+                _capabilitiesProbedAt = CapabilityTtlClock.GetUtcNow();
                 _capabilityProbe = ProbeCapabilitiesAsync();
             }
 
@@ -646,10 +657,10 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         RunnerCapabilitiesDto? cached;
         lock (_capabilityGate)
         {
-            var stale = DateTimeOffset.UtcNow - _capabilitiesProbedAt >= CapabilityProbeTtl;
+            var stale = CapabilityTtlClock.GetUtcNow() - _capabilitiesProbedAt >= CapabilityProbeTtl;
             if (stale && (_capabilityProbe is null || _capabilityProbe.IsCompleted))
             {
-                _capabilitiesProbedAt = DateTimeOffset.UtcNow;
+                _capabilitiesProbedAt = CapabilityTtlClock.GetUtcNow();
                 _capabilityProbe = ProbeCapabilitiesAsync();
             }
 
