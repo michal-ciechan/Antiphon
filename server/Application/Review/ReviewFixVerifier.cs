@@ -1020,6 +1020,16 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         // AcceptedReply policy): "still present" is a note on the finding, not a reply that repeats what they know.
         var acknowledged = disputed ? null : ReviewReplyEffects.Acknowledgement(finding);
         var answered = acknowledged?.Intent == ReviewReplyIntent.Deferred ? "deferred it" : "agreed with it";
+        // GitHub #266 point 5, opt-in: an outdated lean below the bar on a gone line is advice that no longer blocks (never a blocker,
+        // a bypass finding or a person's claim); a later answer another way takes the flag back, an untouched or unanswered check keeps it.
+        var outdatedLeanAdvice = settings.OutdatedLeanAdvice && gone && !claim
+            && verdict is { Verdict: FixVerifyVerdicts.Unverified, Leaning: FixVerifyVerdicts.Outdated, Confidence: { } leanP } && leanP >= settings.ReplyMinConfidence
+            && finding.Severity != ReviewSeverity.Blocker && !finding.BypassesRoundBar;
+        if (outdatedLeanAdvice && !ReviewRoundsPolicy.IsOutdatedLean(finding))
+            finding.Flags = [.. finding.Flags, ReviewRoundsPolicy.OutdatedLeanFlag];
+        else if (!outdatedLeanAdvice && verdict.Confidence is not null && ReviewRoundsPolicy.IsOutdatedLean(finding))
+            finding.Flags = [.. finding.Flags.Where(f => f != ReviewRoundsPolicy.OutdatedLeanFlag)];
+        var staysOpen = outdatedLeanAdvice ? "the finding stays open as advice and no longer blocks" : "the finding stays open";
         switch (verdict.Verdict)
         {
             case FixVerifyVerdicts.Fixed when verdict.Provider == RuleProvider:
@@ -1095,7 +1105,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 };
                 var rest = leaning == FixVerifyVerdicts.Partly ? $"; still open: {finding.Title}" : "";
                 var keep = claim ? $"{who}'s Fixed stays unconfirmed until a later check"
-                    : leaning == FixVerifyVerdicts.Fixed ? "the finding stays open, and a person may resolve this thread" : "the finding stays open";
+                    : leaning == FixVerifyVerdicts.Fixed ? "the finding stays open, and a person may resolve this thread" : staysOpen;
                 // GitHub #266: "may be gone at <head> at <line>" read as the code being at that line; an outdated lean names the cited line apart.
                 var outdatedLean = leaning is not (FixVerifyVerdicts.Fixed or FixVerifyVerdicts.Partly or FixVerifyVerdicts.NotFixed);
                 var cited = !outdatedLean ? null
@@ -1111,7 +1121,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             case FixVerifyVerdicts.Unverified when verdict.Confidence is not null:
                 // A model that leaned one way below the reply floor leaves a note on the finding; no answer at all is recorded on the node only.
                 Event(ReviewFindingAction.Reply, $"Fix not verified at {headShort}: {verdict.Note}; "
-                    + (claim ? $"{who}'s Fixed stays unconfirmed" : "the finding stays open") + $" ({by}).", reply: false);
+                    + (claim ? $"{who}'s Fixed stays unconfirmed" : staysOpen) + $" ({by}).", reply: false);
                 break;
         }
 

@@ -204,6 +204,9 @@ public static class ReviewRoundsPolicy
         // GitHub #267: a major the verifier rated below WorthAdviceBelow is advice, whatever bar it clears.
         if (IsWorthAdvice(finding))
             return false;
+        // GitHub #266 point 5 (opt-in FixVerify:OutdatedLeanAdvice): the fix check leaned outdated, below the bar, on a gone line.
+        if (IsOutdatedLean(finding))
+            return false;
         var held = Held(finding, round, policy);
         if (held.Carried && finding.Placement == ReviewPlacementNames.BelowBar)
             return false;
