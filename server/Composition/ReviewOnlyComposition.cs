@@ -4,6 +4,7 @@ using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.HostLoad;
 using Antiphon.Server.Infrastructure.Messaging;
+using Antiphon.Server.Infrastructure.Notifications;
 using Antiphon.Server.Infrastructure.Orchestration;
 using Antiphon.Server.Infrastructure.Supervision;
 
@@ -55,6 +56,8 @@ public static class ReviewOnlyComposition
         typeof(SubscriptionUsageMonitorHostedService),
         typeof(AwayDigestHostedService),
         typeof(AgentTaskDispatcherHostedService),
+        // Needs me push counts through Attention, which lists the runner's sessions (#235).
+        typeof(NeedsMePushHostedService),
     ];
 
     /// <summary>Hosted services that need the channel broker.</summary>
