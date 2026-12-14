@@ -9351,11 +9351,11 @@
       "reason": "cap",
       "owed": 39,
       "first": [
+        "ReviewDeckTests",
         "ReviewEvalBudgetTests",
         "ReviewFileConventionsTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptServiceUnitTests",
-        "ReviewFindingSyncUnitTests",
         "ReviewLearnBackfillServiceUnitTests",
         "ReviewLearnSelfLearningTests",
         "ReviewLearnServiceUnitTests"
@@ -9365,6 +9365,7 @@
         "C2272HistoricalLocalEvalTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewConversationReplySyncTests",
+        "ReviewDeckTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
         "ReviewEvalBudgetTests",
@@ -9372,7 +9373,6 @@
         "ReviewFileConventionsTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptServiceUnitTests",
-        "ReviewFindingSyncUnitTests",
         "ReviewLearnBackfillServiceUnitTests",
         "ReviewLearnSelfLearningTests",
         "ReviewLearnServiceUnitTests",
@@ -9410,12 +9410,12 @@
       "first": [
         "ReviewCallCapWorkflowTests",
         "ReviewPromptNodeTests",
+        "ReviewThreadRulesTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewFixVerifierTests",
         "ReviewLayerReMergeTests",
         "ReviewLayerSelectionTests",
-        "ReviewRunsListApiTests",
-        "ReviewSourceWatcherTests"
+        "ReviewRunsListApiTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -9519,18 +9519,19 @@
       "reason": "cap",
       "owed": 35,
       "first": [
+        "ReviewApprovalDetailTests",
         "ReviewCategoriseSamplingTests",
         "ReviewDisputesTests",
         "ReviewPackageSourcesTests",
         "ReviewRoutedGroupingTests",
         "ReviewSummaryDetailsTests",
         "ConfigCheckTests",
-        "ReviewGuardTests",
-        "ReviewShippedRangeSelectionTests"
+        "ReviewGuardTests"
       ],
       "owedClasses": [
         "ConfigCheckTests",
         "ReviewActivationEvalTests",
+        "ReviewApprovalDetailTests",
         "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCategoriseSamplingTests",
@@ -9558,7 +9559,6 @@
         "ReviewShippedChangesTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSummaryDetailsTests",
-        "ReviewThreadRulesTests",
         "ReviewVerificationTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
@@ -21318,18 +21318,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
         "ReviewShippedRangeSelectionTests",
         "ReviewSourceWatcherTests",
+        "ReviewThreadRulesTests",
         "ScreensApiTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewPolicyBundleEditTests",
-        "ReviewRegexCheckTests",
-        "ScriptedCodeHostTests"
+        "ReviewRegexCheckTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -21347,6 +21347,7 @@
         "ReviewEvalsTests",
         "ReviewFileConventionsTests",
         "ReviewFinalPromptTests",
+        "ReviewFindingSyncUnitTests",
         "ReviewGateAskIdentityDeliveryTests",
         "ReviewIntakeResolverTests",
         "ReviewLearnSelfLearningTests",
@@ -23120,14 +23121,14 @@
       "reason": "cap",
       "owed": 237,
       "first": [
+        "SessionMessageQueueGrokPtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "AgentTaskCheckSweepTests",
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandQueueAgingTests",
         "AgentTaskLandRequestTests",
         "BoardProjectArchiveTests",
-        "CardTaskSettlementUnitTests",
-        "CardWorkTransitionServiceTests"
+        "CardTaskSettlementUnitTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -23318,7 +23319,6 @@
         "RequiredSingleCandidateRefusalTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
-        "ReviewFindingSyncUnitTests",
         "ReviewLoopTests",
         "ReviewOidcSignInApiTests",
         "ReviewSignInApiTests",
@@ -23340,6 +23340,7 @@
         "SessionHealthServiceUnitTests",
         "SessionHealthTests",
         "SessionMessageQueueDeliveredSpillRecoveryTests",
+        "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionQueueReceiptPlumbingTests",
         "SessionReconciliationPolicyTests",
@@ -32818,6 +32819,7 @@
       "classes": [
         "ReviewEndToEndApiTests",
         "ReviewFindingPlacementViewTests",
+        "ReviewFindingSyncUnitTests",
         "ReviewFixVerifierTests",
         "ReviewLearnBackfillServiceUnitTests",
         "ReviewLearnSafeEnablementTests",
@@ -32832,6 +32834,7 @@
     {
       "path": "server/Application/Review/ReviewThreadVerdicts.cs",
       "classes": [
+        "ReviewFindingSyncUnitTests",
         "ReviewThreadRulesTests",
         "ReviewThreadVerdictTests"
       ]
@@ -40502,7 +40505,7 @@
         "ReviewCodeOwnersTests",
         "ReviewContextPlanTests",
         "ReviewConversationRepliesTests",
-        "ReviewDeckTests",
+        "ReviewFindingSyncUnitTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewLayerBundleTests",
@@ -40667,7 +40670,6 @@
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
       "classes": [
         "ReviewApprovalBarTests",
-        "ReviewApprovalDetailTests",
         "ReviewApprovalRationaleTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCarryForwardTests",
@@ -40690,6 +40692,7 @@
         "ReviewRoundsPolicyTests",
         "ReviewSimpleChangeTests",
         "ReviewSizeTests",
+        "ReviewThreadRulesTests",
         "ReviewThreadVerdictTests"
       ]
     },
@@ -61638,10 +61641,10 @@
         "DelegationDispatchRecoveryBoundaryTests",
         "ExternalTrackerSyncUnitTests",
         "ProjectCascadeForeignKeyTests",
+        "ReviewFindingSyncUnitTests",
         "RoutingPinCandidateDispatchTests",
         "RunAttemptStallDetectorUnitTests",
         "SessionGenerationExitTests",
-        "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueuePtyIntegrationTests",
         "SessionReconciliationServiceTests",
         "TaskPlatformPlacementTests",
