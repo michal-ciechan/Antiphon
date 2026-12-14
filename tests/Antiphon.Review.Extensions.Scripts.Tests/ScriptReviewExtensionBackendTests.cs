@@ -128,15 +128,18 @@ public sealed class ScriptReviewExtensionBackendTests
                     argv.ShouldNotContain("--bind");
                     Contains(argv, "--ro-bind", worktree, "/work/checkout").ShouldBeTrue(string.Join(" ", argv));
                     Contains(argv, "--chdir", "/work/checkout").ShouldBeTrue(string.Join(" ", argv));
-                    // Nothing above the worktree is bound: the worktree's parent and every further ancestor appear only as the
+                    // Nothing above the worktree is bound: in the launcher argv (before "--"; after it come the child's own
+                    // arguments, where {scratch} is /tmp) the worktree's parent and every further ancestor appear only as the
                     // target of a fresh filesystem (--tmpfs /tmp, --proc, --dev), never as a bind source or destination.
                     var ancestors = Ancestors(worktree);
-                    for (var i = 0; i < argv.Count; i++)
+                    var separator = argv.IndexOf("--");
+                    separator.ShouldBeGreaterThan(0, "the launcher argv ends at --");
+                    for (var i = 0; i < separator; i++)
                     {
                         if (ancestors.Contains(argv[i].Length > 1 ? argv[i].TrimEnd('/') : argv[i]))
                             (i > 0 && argv[i - 1] is "--tmpfs" or "--proc" or "--dev").ShouldBeTrue($"argv[{i}] {argv[i]} is above the worktree");
                     }
-                    var child = argv.Skip(argv.IndexOf("--") + 1).ToList();
+                    var child = argv.Skip(separator + 1).ToList();
                     child[0].ShouldBe(host);
                     child.ShouldContain("/work/checkout");
                     child.ShouldContain("a b;echo x");
