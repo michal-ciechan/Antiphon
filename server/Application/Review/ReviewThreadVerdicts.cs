@@ -42,6 +42,12 @@ public static class ReviewThreadVerdicts
     /// <summary>CARD-2154 (D-6): how a bot outdated reply starts; a thread that has one is not given another.</summary>
     public const string OutdatedPrefix = "Outdated at ";
 
+    /// <summary>
+    /// CARD-2452 (Review 18d5bdc5 D-1): how the outdated-thread sentence on another reviewer's thread ends. Antiphon's own fix-check
+    /// confirmation (<c>ReviewFixVerifier</c>) also starts with <see cref="OutdatedPrefix"/> but never ends with this.
+    /// </summary>
+    public const string OutdatedSentenceEnd = ": the thread's code is gone at the head (Antiphon's check).";
+
     /// <param name="listApprovals">
     /// CARD-2154 (D-4): the PR's approvals, read at most once per pass, and only when <c>ResolveOthersOnAuthorApproval</c> is on and
     /// a cited, confident yes or an outdated thread (CARD-2452) is not already resolved by <c>ResolveOthersThreads</c>; null reads none. A
@@ -67,7 +73,7 @@ public static class ReviewThreadVerdicts
             // CARD-2452 (D-1, D-3): no citation is needed; the thread is outdated because its code is gone.
             var resolve = policy.ResolveOthersThreads || policy.ResolveOthersOnAuthorApproval && await ApprovedSinceAsync(finding);
             Event(finding, resolve ? ReviewFindingAction.Fixed : ReviewFindingAction.Reply,
-                $"{OutdatedPrefix}{ReviewIntake.Short(head)}{(cited is null ? "" : $" at {cited}")}: the thread's code is gone at the head (Antiphon's check).",
+                $"{OutdatedPrefix}{ReviewIntake.Short(head)}{(cited is null ? "" : $" at {cited}")}{OutdatedSentenceEnd}",
                 reply: resolve || Replies(policy, finding));
             if (resolve)
             {
@@ -224,6 +230,14 @@ public static class ReviewThreadVerdicts
         finding.CheckId is { } check && check.StartsWith(ReviewThreadSync.ExternalCheckPrefix, StringComparison.Ordinal)
             ? check[ReviewThreadSync.ExternalCheckPrefix.Length..]
             : null;
+
+    /// <summary>
+    /// CARD-2452 (Review 18d5bdc5 D-1): whether <paramref name="evt"/> is the outdated-thread sentence this class writes on another
+    /// reviewer's thread: an external finding, Antiphon's login, and the exact sentence. Antiphon's fix-check confirmation on its own
+    /// finding is not.
+    /// </summary>
+    public static bool IsOutdatedThreadSentence(ReviewFinding finding, ReviewFindingEvent evt) =>
+        IsExternal(finding) && IsOutdatedReply(evt) && evt.Text!.EndsWith(OutdatedSentenceEnd, StringComparison.Ordinal);
 
     private static bool IsExternal(ReviewFinding finding) => finding.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase);
 

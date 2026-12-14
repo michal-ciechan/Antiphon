@@ -73,7 +73,7 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
                 }
 
                 // CARD-2452 (D-4): an outdated thread's resolve to an author the audience excludes resolves only, or is not applicable.
-                var resolveOnly = IsOutdatedResolve(evt) && !ReviewThreadVerdicts.Replies(effective, finding);
+                var resolveOnly = IsOutdatedResolve(finding, evt) && !ReviewThreadVerdicts.Replies(effective, finding);
                 if (resolveOnly && !binding.Host.Capabilities.CanResolveThreads)
                 {
                     evt.SyncState = ReviewSyncState.NotApplicable;
@@ -128,9 +128,9 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
     public static bool Resolves(ReviewFindingEvent evt, bool trustAuthor) =>
         Resolving.Contains(evt.Action) || (evt.Action == ReviewFindingAction.Fixed && (evt.ActorLogin == Execution.ReviewWalk.BotLogin || trustAuthor));
 
-    private static bool IsOutdatedResolve(ReviewFindingEvent evt) =>
-        evt.Action == ReviewFindingAction.Fixed && evt.ActorLogin == Execution.ReviewWalk.BotLogin
-        && evt.Text is { } text && text.StartsWith(ReviewThreadVerdicts.OutdatedPrefix, StringComparison.Ordinal);
+    // Review 18d5bdc5 D-1: only another reviewer's outdated thread; Antiphon's own fix-check "Outdated at" confirmation still posts.
+    private static bool IsOutdatedResolve(ReviewFinding finding, ReviewFindingEvent evt) =>
+        evt.Action == ReviewFindingAction.Fixed && ReviewThreadVerdicts.IsOutdatedThreadSentence(finding, evt);
 
     /// <summary>The reply posted for a response: who did what, their text, then the finding's backlink when there is one.</summary>
     public static string ReplyText(ReviewFindingEvent evt, string? findingLink = null, bool trustAuthor = false)
