@@ -274,8 +274,23 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
         var drift = NightlyExpectedSkips.RosterDrift(Repo, committed, null);
         var overlap = PsValue.AsArray(PsValue.Prop(drift, "Overlap"));
         var mismatches = PsValue.AsArray(PsValue.Prop(drift, "Mismatches")).Select(PsValue.Str).ToArray();
-        rows.Check(overlap.Length == 9 && mismatches.Length == 0, "EPS roster-drift-stable",
-            "overlap=" + overlap.Length + " mismatches=" + string.Join(",", mismatches));
+        // The expected overlap comes from the compiled WindowsUnitSkipRoster entries, independent of the scanner's
+        // source regex, so adding a roster method (CARD-2436) does not need a hand-edited count here.
+        var compiledIdentities = typeof(Antiphon.Tests.Scripts.WindowsUnitSkipRoster)
+            .GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)
+            .Where(field => field.FieldType == typeof(Antiphon.Tests.Scripts.WindowsUnitSkipRoster.Entry[]))
+            .SelectMany(field => (Antiphon.Tests.Scripts.WindowsUnitSkipRoster.Entry[])field.GetValue(null)!)
+            .Select(entry => entry.Identity)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var expectedOverlap = committed.Select(e => PsValue.Str(PsValue.Prop(e, "test")))
+            .Where(compiledIdentities.Contains).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        var actualOverlap = overlap.Select(PsValue.Str).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        rows.Check(expectedOverlap.Length > 0 && actualOverlap.SequenceEqual(expectedOverlap, StringComparer.OrdinalIgnoreCase)
+                && mismatches.Length == 0, "EPS roster-drift-stable",
+            "overlap=" + overlap.Length + " expected=" + expectedOverlap.Length + " mismatches=" + string.Join(",", mismatches)
+            + " missing=" + string.Join(",", expectedOverlap.Except(actualOverlap, StringComparer.OrdinalIgnoreCase))
+            + " extra=" + string.Join(",", actualOverlap.Except(expectedOverlap, StringComparer.OrdinalIgnoreCase)));
 
         var drifted = committed.Select(e => PsValue.Str(PsValue.Prop(e, "test")) == wrongId
             ? Entry(PsValue.Str(PsValue.Prop(e, "platform")), wrongId, "drifted-reason", "platform") : e).ToArray();
