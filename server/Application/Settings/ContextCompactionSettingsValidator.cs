@@ -16,6 +16,10 @@ public sealed class ContextCompactionSettingsValidator : IValidateOptions<Contex
             failures.Add("ContextCompaction:CooldownHours must be positive.");
         if (options.BoundaryTimeoutMinutes <= 0)
             failures.Add("ContextCompaction:BoundaryTimeoutMinutes must be positive.");
+        if (options.HardContextPercent is < 0 or > 1000)
+            failures.Add("ContextCompaction:HardContextPercent must be 0 (disabled) or between 1 and 1000.");
+        if (options.HardCooldownMinutes <= 0)
+            failures.Add("ContextCompaction:HardCooldownMinutes must be positive.");
 
         return failures.Count == 0
             ? ValidateOptionsResult.Success

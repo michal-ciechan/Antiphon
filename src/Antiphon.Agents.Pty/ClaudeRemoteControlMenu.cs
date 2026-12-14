@@ -7,6 +7,11 @@ namespace Antiphon.Agents.Pty;
 /// menu. Actionable presence requires a coherent ordered block on the current rendered grid:
 /// heading, Disconnect, Show QR, Continue, Esc footer. A partial remnant is never Esc authority
 /// and never a clear composer. Match rendered grids, not append-only ANSI history.
+/// <para>Two footers are accepted (case-insensitive): the original <c>Enter to select · Esc to
+/// continue</c> and the Claude Code 2.1.346 footer <c>↑/↓ to navigate · enter to select · esc to
+/// close</c>. Both mean the same thing for this menu: Esc closes it, and the default-selected row
+/// is <c>Continue</c>, which also just closes it. Missing the new footer wedged the orchestrator on
+/// 2026-12-14 (queued input stalled behind an unrecognised menu).</para>
 /// </summary>
 public static class ClaudeRemoteControlMenu
 {
@@ -14,7 +19,7 @@ public static class ClaudeRemoteControlMenu
     {
         if (screen.Length > 65_536 || screen.Count(c => c == '\n') >= 512) return false;
         var lines = NormalizeLines(screen);
-        if (lines.Count == 0 || !lines[^1].EndsWith(FooterLiteral, StringComparison.Ordinal)) return false;
+        if (lines.Count == 0 || !EndsWithFooter(lines[^1])) return false;
         var heading = screen.LastIndexOf(HeadingLiteral, StringComparison.Ordinal);
         if (heading < 0) return false;
         var current = screen[heading..];
@@ -25,7 +30,40 @@ public static class ClaudeRemoteControlMenu
     public const string DisconnectLiteral = "Disconnect this session";
     public const string ShowQrLiteral = "Show QR code";
     public const string ContinueLiteral = "Continue";
+
+    /// <summary>The 2.1.346 pre-connection status line under the heading (no Show QR row yet).</summary>
+    public const string ConnectingLiteral = "/rc connecting";
+    /// <summary>The original footer token (CLI up to 2.1.34x).</summary>
     public const string FooterLiteral = "Esc to continue";
+
+    /// <summary>The Claude Code 2.1.346 footer token: <c>↑/↓ to navigate · enter to select · esc to close</c>.</summary>
+    public const string CloseFooterLiteral = "esc to close";
+
+    /// <summary>Every footer token this menu is known to paint; matched case-insensitively.</summary>
+    public static readonly IReadOnlyList<string> FooterLiterals = [FooterLiteral, CloseFooterLiteral];
+
+    /// <summary>True when the normalized line carries one of the menu's footer tokens.</summary>
+    public static bool IsFooterLine(string line)
+    {
+        foreach (var footer in FooterLiterals)
+        {
+            if (line.Contains(footer, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool EndsWithFooter(string line)
+    {
+        foreach (var footer in FooterLiterals)
+        {
+            if (line.EndsWith(footer, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
 
     public readonly record struct Classification(bool IsPresent, bool HasRemnant)
     {
@@ -54,11 +92,16 @@ public static class ClaudeRemoteControlMenu
         var showQr = disconnect >= 0
             ? IndexOfContains(lines, ShowQrLiteral, disconnect + 1)
             : -1;
+        // 2.1.346 paints the menu before the bridge connects: a "/rc connecting…" status line
+        // under the heading and no Show QR row yet. Only that exact status line, between the
+        // heading and Disconnect, lets the block stand without the Show QR row.
+        if (showQr < 0 && disconnect >= 0 && HasConnectingStatus(lines, heading + 1, disconnect))
+            showQr = disconnect;
         var cont = showQr >= 0
             ? IndexOfContinueRow(lines, showQr + 1)
             : -1;
         var footer = cont >= 0
-            ? IndexOfContains(lines, FooterLiteral, cont + 1)
+            ? IndexOfLine(lines, IsFooterLine, cont + 1)
             : -1;
 
         if (heading >= 0 && disconnect >= 0 && showQr >= 0 && cont >= 0 && footer >= 0)
@@ -141,12 +184,23 @@ public static class ClaudeRemoteControlMenu
     private static int IndexOfContains(IReadOnlyList<string> lines, string token, int start) =>
         IndexOfLine(lines, line => line.Contains(token, StringComparison.Ordinal), start);
 
+    private static bool HasConnectingStatus(IReadOnlyList<string> lines, int start, int end)
+    {
+        for (var i = start; i < end && i < lines.Count; i++)
+        {
+            if (lines[i].StartsWith(ConnectingLiteral, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
     private static int IndexOfContinueRow(IReadOnlyList<string> lines, int start)
     {
         for (var i = start; i < lines.Count; i++)
         {
             var line = lines[i];
-            if (line.Contains(FooterLiteral, StringComparison.Ordinal))
+            if (IsFooterLine(line))
                 continue;
             if (LineEquals(line, ContinueLiteral) || line.StartsWith(ContinueLiteral + " ", StringComparison.Ordinal))
                 return i;
@@ -162,6 +216,8 @@ public static class ClaudeRemoteControlMenu
             if (LineEquals(line, HeadingLiteral)
                 || line.Contains(DisconnectLiteral, StringComparison.Ordinal)
                 || line.Contains(ShowQrLiteral, StringComparison.Ordinal)
+                // Only the menu-specific old footer marks a remnant on its own. "esc to close" is
+                // generic Claude chrome (other pickers paint it), so alone it proves nothing.
                 || line.Contains(FooterLiteral, StringComparison.Ordinal))
                 return true;
         }

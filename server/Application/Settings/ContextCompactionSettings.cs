@@ -25,6 +25,21 @@ public sealed class ContextCompactionSettings
     public int BoundaryTimeoutMinutes { get; set; } = 10;
 
     /// <summary>
+    /// Over-ceiling backstop. At or above this computed fullness percent a session is compacted
+    /// even while it is working and without the idle wait: the <c>/compact</c> is queued
+    /// <c>WhenIdle</c>, so it is typed only when the current turn ends. 0 disables. Default 100
+    /// (the configured context ceiling). Below this percent nothing changes.
+    /// </summary>
+    public int HardContextPercent { get; set; } = 100;
+
+    /// <summary>
+    /// Cooldown that replaces <see cref="CooldownHours"/> for a session at or above
+    /// <see cref="HardContextPercent"/>. Kept as a floor so a session that is still over the
+    /// ceiling straight after a compact (a wrong ceiling, or something else wrong) cannot loop.
+    /// </summary>
+    public int HardCooldownMinutes { get; set; } = 120;
+
+    /// <summary>
     /// Per-agent nulls fall through to these globals; a non-null value wins. The three
     /// overridable knobs only — cooldown / timeout / ceiling stay installation-wide.
     /// </summary>

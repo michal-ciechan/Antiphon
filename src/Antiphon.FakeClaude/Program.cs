@@ -76,7 +76,8 @@ namespace Antiphon.FakeClaude;
 ///    written into it looks lost until it isn't. Default OFF.
 ///  * <b>Remote-control menu</b> (OPT-IN, <c>ANTIPHON_FAKE_RC_MENU=1</c>) — a submitted
 ///    <c>/remote-control</c> renders the MANAGEMENT MENU shape (Disconnect / Show QR / Continue,
-///    "Esc to continue") with no <c>remote-control is active</c> line, the modal the real TUI
+///    "Esc to continue", or the 2.1.346 "esc to close" footer with
+///    <c>ANTIPHON_FAKE_RC_MENU_FOOTER=close</c>) with no <c>remote-control is active</c> line, the modal the real TUI
 ///    opens when the bridge is already live (CARD-0292). While it stands, submitted input is
 ///    accepted into the TUI's own queue — a <c>queue-operation</c> <c>enqueue</c> JSONL record and
 ///    NO <c>user</c> record; a bare Esc clears the menu and drains the queue (enqueue → dequeue →
@@ -203,6 +204,11 @@ internal static class Program
         // which discards); Esc clears the menu and drains the queue (enqueue → dequeue → user).
         // Mirrors the measured incident shapes from session 70eb4c2d.
         var rcMenuEnabled = Environment.GetEnvironmentVariable("ANTIPHON_FAKE_RC_MENU") == "1";
+        // ANTIPHON_FAKE_RC_MENU_FOOTER=close paints the Claude Code 2.1.346 footer
+        // ("↑/↓ to navigate · enter to select · esc to close") instead of "Esc to continue".
+        var rcMenuCloseFooter = string.Equals(
+            Environment.GetEnvironmentVariable("ANTIPHON_FAKE_RC_MENU_FOOTER"), "close",
+            StringComparison.OrdinalIgnoreCase);
         var rcScenario = Environment.GetEnvironmentVariable("ANTIPHON_FAKE_RC_SCENARIO");
         var rcArmedOnce = false;
         var deafStartMs = int.TryParse(
@@ -555,7 +561,9 @@ internal static class Program
                     Write("    Show QR code  Scan with your phone to open this session\r\n");
                     Write("  > Continue\r\n");
                     Write("\r\n");
-                    Write("  Enter to select . Esc to continue\r\n");
+                    Write(rcMenuCloseFooter
+                        ? "  ↑/↓ to navigate · enter to select · esc to close\r\n"
+                        : "  Enter to select . Esc to continue\r\n");
                     return true;
                 }
 

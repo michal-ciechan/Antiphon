@@ -104,11 +104,11 @@ public sealed class ContextCompactionServiceUnitTests
     }
 
     [Test]
-    public async Task A_working_session_is_rejected_before_the_facts_read()
+    public async Task A_working_session_is_rejected_before_the_facts_read_when_the_hard_threshold_is_off()
     {
-        var store = StoreWith(Facts(activity: Now.AddHours(-3)));
+        var store = StoreWith(Facts(activity: Now.AddHours(-3), tokens: 270_000));
         store.Working = true;
-        var service = LiveService(store);
+        var service = LiveService(store, hardPercent: 0);
 
         (await service.SweepAsync(default)).ShouldBe(0);
         (await service.SweepAsync(default)).ShouldBe(0);
@@ -208,6 +208,64 @@ public sealed class ContextCompactionServiceUnitTests
         store.Calls.ShouldNotContain("transcript-rows");
     }
 
+    // 2026-12-14: the always-busy orchestrator sat at 135% of the ceiling and was never idle, so
+    // the idle sweep never compacted it. At or above HardContextPercent the working and idle
+    // gates are skipped (the body is still queued WhenIdle) and the cooldown is the short floor.
+    [Test]
+    public async Task A_working_session_over_the_hard_threshold_stamps()
+    {
+        var store = StoreWith(Facts(activity: Now.AddSeconds(-10), tokens: 270_000, cooldownAt: Now.AddHours(-3)));
+        store.Working = true;
+        var service = LiveService(store);
+
+        (await service.SweepAsync(default)).ShouldBe(0);
+        store.Calls.ShouldContain("facts");
+
+        // Stamped: the second pass stops at the attempt stamp before reading facts.
+        store.Calls.Clear();
+        (await service.SweepAsync(default)).ShouldBe(0);
+        store.Calls.ShouldNotContain("facts");
+    }
+
+    [Test]
+    public async Task A_working_session_under_the_hard_threshold_is_not_eligible()
+    {
+        var store = StoreWith(Facts(activity: Now.AddHours(-3), tokens: 190_000));
+        store.Working = true;
+        var service = LiveService(store);
+
+        (await service.SweepAsync(default)).ShouldBe(0);
+        store.Calls.Clear();
+        (await service.SweepAsync(default)).ShouldBe(0);
+        store.Calls.ShouldContain("facts");
+    }
+
+    [Test]
+    public async Task A_busy_but_not_idle_session_under_the_hard_threshold_is_not_eligible()
+    {
+        await SweepTwiceAsync(Facts(activity: Now.AddSeconds(-10), tokens: 190_000));
+    }
+
+    [Test]
+    public async Task Over_the_hard_threshold_the_short_cooldown_floor_still_holds()
+    {
+        var store = StoreWith(Facts(activity: Now.AddSeconds(-10), tokens: 270_000, cooldownAt: Now.AddMinutes(-30)));
+        store.Working = true;
+        var service = LiveService(store);
+
+        (await service.SweepAsync(default)).ShouldBe(0);
+        store.Calls.Clear();
+        (await service.SweepAsync(default)).ShouldBe(0);
+        store.Calls.ShouldContain("facts");
+    }
+
+    [Test]
+    public async Task Under_the_hard_threshold_the_full_cooldown_still_holds()
+    {
+        // 190k of 200k is under the hard threshold; a compact 3 h ago is inside the 24 h cooldown.
+        await SweepTwiceAsync(Facts(activity: Now.AddHours(-3), tokens: 190_000, cooldownAt: Now.AddHours(-3).AddMinutes(30)));
+    }
+
     private static async Task<FakeStore> SweepTwiceAsync(SessionCompactionFacts facts)
     {
         var store = StoreWith(facts);
@@ -255,7 +313,7 @@ public sealed class ContextCompactionServiceUnitTests
         return facts;
     }
 
-    private static ContextCompactionService LiveService(FakeStore store)
+    private static ContextCompactionService LiveService(FakeStore store, int hardPercent = 100)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -278,6 +336,8 @@ public sealed class ContextCompactionServiceUnitTests
                 ContextPercent = 50,
                 CooldownHours = 24,
                 BoundaryTimeoutMinutes = 10,
+                HardContextPercent = hardPercent,
+                HardCooldownMinutes = 120,
             }),
             Options.Create(new ContextWindowSettings()),
             new FakeTimeProvider(new DateTimeOffset(Now)),
