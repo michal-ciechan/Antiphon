@@ -151,10 +151,10 @@ internal static class AntiphonComposition
         {
             s.DemoSeedEnabled = reviewSection.GetValue<bool?>(nameof(ReviewSettings.DemoSeedEnabled)) ?? builder.Environment.IsDevelopment();
             s.AllowViewerHeader = reviewSection.GetValue<bool?>(nameof(ReviewSettings.AllowViewerHeader)) ?? builder.Environment.IsDevelopment();
-            // Sign-in names its client secret by configuration key only; the value never reaches a log.
-            if (string.IsNullOrEmpty(s.Auth.ClientSecret) && !string.IsNullOrWhiteSpace(s.Auth.ClientSecretConfigKey))
-                s.Auth.ClientSecret = builder.Configuration[s.Auth.ClientSecretConfigKey];
-        }).Validate(s => s.Auth.Problem() is null, "Review:Auth is not valid: set Mode None, or GitHub with ClientId and the client secret (getting-started section 7.1).")
+            // Sign-in names its client secret by configuration key only; the value never reaches a log. CARD-2188 S3 (D-4):
+            // OIDC mode reads only its own key, so the GitHub secret is never sent to an OIDC token endpoint.
+            s.Auth.ResolveClientSecret(key => builder.Configuration[key]);
+        }).Validate(s => ReviewAuthStartup.Problem(s.Auth) is null, "Review:Auth is not valid: set Mode None; GitHub with ClientId and the client secret; or Oidc with an https Authority, ClientId, the client secret (Review:Secrets:OidcClientSecret), KeyRingPath, complete OidcBindings and AllowedLogins or RequiredRepoPermission none (getting-started section 7.1).")
             // CARD-2196: an unknown HeaderViewerRequiredRepoPermission ranks 0 and would admit everyone; refuse to start instead.
             .Validate(s => s.Problem() is null, "Review:HeaderViewerRequiredRepoPermission is not read, triage, write, maintain or admin; leave it unset to skip the check (getting-started section 7.1).")
             .ValidateOnStart();
@@ -207,8 +207,8 @@ internal static class AntiphonComposition
                 o.DataProtectionProvider = protection.Provider;
                 o.Events.OnValidatePrincipal = context =>
                 {
-                    if (review.Value.Auth.IsGitHub && context.Principal?.HasClaim(
-                            ReviewViewer.IssuerClaim, review.Value.Auth.Issuer().AbsoluteUri) != true)
+                    // CARD-2188 S3 (D-7): a ticket must match the mode; a GitHub ticket is refused in OIDC mode and back.
+                    if (!ReviewSessionValidation.Accepts(review.Value.Auth, context.Principal))
                         context.RejectPrincipal();
                     return Task.CompletedTask;
                 };
@@ -1687,6 +1687,24 @@ internal static class AntiphonComposition
         // Sign-in with GitHub (Review:Auth): the OAuth web flow, and each person's access to the reviewed repos.
         builder.Services.AddHttpClient<IGitHubSignIn, GitHubSignInClient>();
         builder.Services.AddScoped<IReviewRepoAccess, GitHubReviewRepoAccess>();
+        // CARD-2188 S3 (D-10): generic OIDC sign-in. Lazy singletons that only an OIDC branch of ReviewAuthEndpoints resolves,
+        // so None and GitHub never construct them. The public client dials only answers OidcEgressPolicy allows.
+        builder.Services.AddSingleton<IOidcAddressResolver, DnsOidcAddressResolver>();
+        builder.Services.AddSingleton<IOidcSignIn>(sp =>
+        {
+            var review = sp.GetRequiredService<IOptions<ReviewSettings>>().Value;
+            return new OidcSignInClient(review.Auth, review.Auth.ClientSecret, review.PublicBaseUrl,
+                sp.GetRequiredService<ReviewIdentityMapper>());
+        });
+        builder.Services.AddSingleton<IOidcAttemptProtector>(sp =>
+            new OidcAttemptProtector(sp.GetRequiredService<ReviewSignInProtection>().Provider, sp.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<IOidcAttemptConsumption>(sp =>
+        {
+            var keyRing = sp.GetRequiredService<IOptions<ReviewSettings>>().Value.Auth.KeyRingPath;
+            if (string.IsNullOrWhiteSpace(keyRing))
+                throw new InvalidOperationException("Review:Auth:KeyRingPath is required for OIDC sign-in.");
+            return new OidcConsumedAttemptStore(Path.Combine(keyRing.Trim(), "oidc-attempts"));
+        });
         builder.Services.AddScoped<IReviewSignInStore, ReviewSignInStore>();
         builder.Services.AddScoped<ReviewSignInService>();
         builder.Services.AddScoped<ReviewService>();

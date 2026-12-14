@@ -411,11 +411,12 @@ public sealed class OidcSignInCoreTests
     }
 
     [Test]
-    public void Mode_oidc_is_still_an_unknown_mode()
+    public void Mode_oidc_without_provider_settings_fails_startup()
     {
+        // CARD-2188 S3 activates the mode; without its provider settings it still refuses to start (S3 D-5).
         var auth = new ReviewAuthSettings { Mode = "Oidc" };
-        auth.Problem().ShouldNotBeNull().ShouldContain("is not None or GitHub");
-        ReviewAuthModes.IsKnown(auth.Mode).ShouldBeFalse();
+        auth.Problem().ShouldBe("Review:Auth:Mode is Oidc but Review:Auth:Authority is not set.");
+        ReviewAuthModes.IsKnown(auth.Mode).ShouldBeTrue();
         auth.IsOidc.ShouldBeTrue();
     }
 
