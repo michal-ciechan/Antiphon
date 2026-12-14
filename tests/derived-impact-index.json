@@ -22107,9 +22107,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs",
-      "classes": 91,
+      "classes": 92,
       "reason": "cap",
-      "owed": 66,
+      "owed": 67,
       "first": [
         "CheckpointManifestTests",
         "CheckpointOrFilterTests",
@@ -22192,9 +22192,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
-      "classes": 94,
+      "classes": 95,
       "reason": "cap",
-      "owed": 69,
+      "owed": 70,
       "first": [
         "CheckpointGitEncodingScriptTests",
         "CheckpointHeldHandleTests",
@@ -23015,9 +23015,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs",
-      "classes": 50,
+      "classes": 51,
       "reason": "cap",
-      "owed": 25,
+      "owed": 26,
       "first": [
         "CheckpointRecoveryLinuxTests",
         "CheckpointRecoveryWindowsTests",
@@ -23026,8 +23026,7 @@
         "CheckpointShadowCustodyTests",
         "CheckpointShapeConflictTests",
         "CheckpointSlotExecutorTests",
-        "CheckpointSourceGitBoundsTests",
-        "CheckpointSourceStateTests"
+        "CheckpointSourceGitBoundsTests"
       ],
       "owedClasses": [
         "CheckpointRecoveryLinuxTests",
