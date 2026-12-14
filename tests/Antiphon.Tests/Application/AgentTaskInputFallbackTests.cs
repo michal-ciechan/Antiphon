@@ -495,6 +495,9 @@ public sealed class AgentTaskInputFallbackTests
                 sp.GetRequiredService<ILogger<AgentTaskService>>()));
             builder.Services.AddScoped<IAgentTaskInputStore, AgentTaskInputStore>();
             builder.Services.AddScoped<AgentTaskInputService>();
+            // POST /api/agent-tasks takes ICurrentUser. Route metadata is inferred for every mapped
+            // endpoint, including the two GETs this host keeps.
+            builder.Services.AddScoped<ICurrentUser>(_ => new RegisteredCurrentUser());
             var app = builder.Build();
             try
             {
@@ -522,6 +525,13 @@ public sealed class AgentTaskInputFallbackTests
         {
             public override IReadOnlyList<Endpoint> Endpoints => endpoints;
             public override IChangeToken GetChangeToken() => NullChangeToken.Singleton;
+        }
+
+        private sealed class RegisteredCurrentUser : ICurrentUser
+        {
+            public Guid UserId => CurrentUserMiddleware.DefaultAdminId;
+            public string UserName => CurrentUserMiddleware.DefaultAdminUserName;
+            public string IpAddress => "127.0.0.1";
         }
     }
 

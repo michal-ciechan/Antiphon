@@ -130,7 +130,8 @@ public sealed class GuidesApiTests(GuidesApiTests.Factory factory)
         const string issuer = "https://api.github.com/";
         var shopKey = $"{issuer}|243001";
         var newerKey = $"{issuer}|243002";
-        using var scope = factory.Services.CreateScope();
+        await using var scope = ReviewSystemViewer.CreateScope(
+            factory.Services.GetRequiredService<IServiceScopeFactory>(), "guides-test");
         // Shop is named by the review trigger repositories (a webhook saw it); Newer only by a review subject.
         await scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>().ObserveRepositoryAsync(
             new(ReviewHost.GitHub, shopKey, Shop, "th241", false), default);
@@ -191,7 +192,8 @@ public sealed class GuidesApiTests(GuidesApiTests.Factory factory)
             LoginSource = "code-host sign-in",
             WritableRepositoryKeys = new HashSet<string>(),
         };
-        using var scope = factory.Services.CreateScope();
+        await using var scope = ReviewSystemViewer.CreateScope(
+            factory.Services.GetRequiredService<IServiceScopeFactory>(), "guides-test");
         var setup = scope.ServiceProvider.GetRequiredService<GuideSetupService>();
 
         // A new GitHub sign-in: four unticked items, each linking its guide.
@@ -230,7 +232,8 @@ public sealed class GuidesApiTests(GuidesApiTests.Factory factory)
 
         // The person hides it; that is kept for them (a fresh scope reads it back) and for no one else.
         (await setup.SetDismissedAsync(owner, new GuideSetupRequest(true), "http://antiphon.test", default)).Dismissed.ShouldBeTrue();
-        using (var other = factory.Services.CreateScope())
+        await using (var other = ReviewSystemViewer.CreateScope(
+            factory.Services.GetRequiredService<IServiceScopeFactory>(), "guides-setup"))
         {
             var again = other.ServiceProvider.GetRequiredService<GuideSetupService>();
             (await again.GetAsync(owner, "http://antiphon.test", default)).Dismissed.ShouldBeTrue();
