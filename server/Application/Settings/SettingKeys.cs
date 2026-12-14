@@ -27,10 +27,21 @@ public static class SettingKeys
     /// the monitor, <c>LiveOptions</c>), so an override applies at once. Each entry was checked reader by reader; every other key
     /// needs a restart until it is converted (#264 slice 4).
     /// </summary>
-    public static readonly IReadOnlyList<string> LiveSections = ["Resilience", "Review:Credentials", "Review:Policy", "Schedules"];
+    public static readonly IReadOnlyList<string> LiveSections =
+    [
+        "Resilience", "Review:Credentials", "Review:Policy", "Schedules",
+        // GitHub #264 slice 5: the review engine's knobs.
+        "Review:Agents", "Review:Reviewers", "Review:ContextSelection", "Review:ContextPlan", "Review:Decisions", "Review:Completions",
+        "Review:ModelCache", "Review:Intake",
+    ];
 
     /// <summary>Keys inside a <see cref="LiveSections"/> section that are still read once at startup (a worker count).</summary>
-    public static readonly IReadOnlyList<string> RestartKeys = ["Schedules:CommandWorkers"];
+    public static readonly IReadOnlyList<string> RestartKeys =
+    [
+        "Schedules:CommandWorkers",
+        // Decides at startup whether the tree-sitter splitter is registered at all.
+        "Review:ContextSelection:Splitters:TreeSitterEnabled",
+    ];
 
     /// <summary>
     /// A secret (<see cref="SettingOverrideRules.IsSecret"/>): never stored as an override and never shown; the catalog reports only that

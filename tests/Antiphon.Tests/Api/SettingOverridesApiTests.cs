@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Configuration;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -108,6 +110,30 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
         monitor.CurrentValue.Mode.ShouldBe("");
         var history = (await Json(await client.GetAsync($"/api/settings/overrides/history?key={Uri.EscapeDataString(Mode)}"))).EnumerateArray();
         history.ShouldNotContain(r => Text(r, "value") == "broken");
+    }
+
+    /// <summary>
+    /// Slices 4 and 5: the server serves the live sections' <c>IOptions&lt;T&gt;.Value</c> from the options monitor, so a reader that reads
+    /// <c>.Value</c> per use sees an override at once: the review policy, schedules and the review engine's knobs.
+    /// </summary>
+    [Test]
+    public void C264_the_review_policy_schedules_and_the_review_engine_knobs_are_served_live()
+    {
+        void Live<T>() where T : class =>
+            factory.Services.GetRequiredService<IOptions<T>>().ShouldBeOfType<LiveOptions<T>>(typeof(T).Name);
+
+        Live<ReviewPolicySettings>();
+        Live<ScheduleSettings>();
+        Live<ReviewAgentSettings>();
+        Live<ReviewReviewerSettings>();
+        Live<ReviewContextSelectionSettings>();
+        Live<ReviewContextPlanSettings>();
+        Live<ReviewDecisionSettings>();
+        Live<ReviewCompletionSettings>();
+        Live<ReviewModelCacheSettings>();
+        Live<ReviewIntakeSettings>();
+        factory.Services.GetRequiredService<IOptions<ReviewFileSettings>>().ShouldNotBeOfType<LiveOptions<ReviewFileSettings>>(
+            "the file classifier is built once, so Review:Files stays restart-only");
     }
 
     /// <summary>

@@ -28,6 +28,16 @@ internal static class SettingOverridesComposition
         // Slice 4: sections whose every reader takes IOptions<T>.Value per use apply an override at once (SettingKeys.LiveSections).
         builder.Services.AddLiveOptions<ReviewPolicySettings>();
         builder.Services.AddLiveOptions<ScheduleSettings>();
+        // GitHub #264 slice 5: the review engine's knobs. Every reader takes .Value per call (scoped runners, per-call locals in the
+        // singletons); the agent transport is picked per run by the scoped SelectedReviewAgentRunner.
+        builder.Services.AddLiveOptions<ReviewAgentSettings>();
+        builder.Services.AddLiveOptions<ReviewReviewerSettings>();
+        builder.Services.AddLiveOptions<ReviewContextSelectionSettings>();
+        builder.Services.AddLiveOptions<ReviewContextPlanSettings>();
+        builder.Services.AddLiveOptions<ReviewDecisionSettings>();
+        builder.Services.AddLiveOptions<ReviewCompletionSettings>();
+        builder.Services.AddLiveOptions<ReviewModelCacheSettings>();
+        builder.Services.AddLiveOptions<ReviewIntakeSettings>();
         builder.Services.AddScoped<ISettingOverrideStore>(sp =>
             sp.GetService<AppDbContext>() is { } db ? new SettingOverrideStore(db) : null!);
     }

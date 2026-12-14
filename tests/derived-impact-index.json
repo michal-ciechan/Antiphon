@@ -9386,7 +9386,8 @@
         "ReviewPackDispatchApiTests",
         "ReviewReviewerActivityTests",
         "ReviewSignInServiceUnitTests",
-        "ReviewVerifyUnitsTests"
+        "ReviewVerifyUnitsTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -9452,9 +9453,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 121,
+      "classes": 122,
       "reason": "cap",
-      "owed": 96,
+      "owed": 97,
       "first": [
         "ReviewActivationEvalTests",
         "ReviewCallCapWorkflowTests",
@@ -9561,6 +9562,7 @@
         "ReviewWorkflowScopedSaveApiTests",
         "ScheduleEventTriggerTests",
         "ScreensApiTests",
+        "SettingOverridesApiTests",
         "TeamHomeApiTests"
       ]
     },
@@ -9620,7 +9622,8 @@
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowOverlayTests",
-        "SafeYamlTests"
+        "SafeYamlTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -41777,7 +41780,8 @@
       "path": "server/Application/Settings/ReviewContextPlanSettings.cs",
       "classes": [
         "ReviewContextPlanTests",
-        "ReviewParsedDataProducerTests"
+        "ReviewParsedDataProducerTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -41787,7 +41791,8 @@
         "ReviewLayerReviewerCountTests",
         "ReviewPackComparisonTests",
         "ReviewParsedDataProducerTests",
-        "ReviewVerifyUnitsTests"
+        "ReviewVerifyUnitsTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -41838,7 +41843,8 @@
       "path": "server/Application/Settings/ReviewFileSettings.cs",
       "classes": [
         "ReviewDiffWindowTests",
-        "ReviewFileClassifierTests"
+        "ReviewFileClassifierTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -41856,7 +41862,8 @@
       "classes": [
         "ReviewIntakeGitTests",
         "ReviewIntakeResolutionServiceUnitTests",
-        "ReviewIntakeResolverTests"
+        "ReviewIntakeResolverTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -41907,7 +41914,8 @@
       "classes": [
         "ReviewEndToEndApiTests",
         "ReviewModelCacheTests",
-        "ReviewVerifyUnitsTests"
+        "ReviewVerifyUnitsTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -41998,7 +42006,8 @@
         "ReviewModelRoutingTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewRoutedGroupingTests",
-        "ReviewTracePropagationTests"
+        "ReviewTracePropagationTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -42068,7 +42077,8 @@
         "ScheduleCardActionTests",
         "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
-        "ScheduleSweepTests"
+        "ScheduleSweepTests",
+        "SettingOverridesApiTests"
       ]
     },
     {

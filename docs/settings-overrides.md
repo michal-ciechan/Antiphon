@@ -22,7 +22,7 @@ environment variables.
 ## Live or restart
 
 A key is **live** when every reader takes it per use from an options monitor; the catalog lists these sections in
-`SettingKeys.LiveSections` (today `Resilience`, `Review:Credentials`, `Review:Policy` and `Schedules`, each checked reader by
+`SettingKeys.LiveSections` (today `Resilience`, `Review:Credentials`, `Review:Policy`, `Schedules` and the review engine's knobs, each checked reader by
 reader). Every other key applies at the next restart: the catalog marks it `pendingRestart` when its value now differs from
 the value the process started with (`runningValue`). Sections move to the live list as their readers are converted.
 
@@ -38,8 +38,15 @@ that is still read once is listed in `SettingKeys.RestartKeys`:
 - `Schedules`: the sweep reads `Enabled` and `SweepSeconds` every tick, the fire and command workers always run (nothing is
   claimed while schedules are off), and the schedule service is built per request. `Schedules:CommandWorkers` needs a
   restart: the worker count is fixed when the command worker starts.
-- Not yet: the review engine section `Review` (its sign-in and cookie settings are read at startup, and its hosted services
-  read their intervals once) and every other section.
+- The review engine's knobs (slice 5): `Review:Agents` (including `Transport`: the scoped runner picks it per run),
+  `Review:Reviewers`, `Review:ContextSelection`, `Review:ContextPlan`, `Review:Decisions`, `Review:Completions`,
+  `Review:ModelCache` and `Review:Intake`. Every reader takes `.Value` per call; none copies a value into a field.
+  `Review:ContextSelection:Splitters:TreeSitterEnabled` needs a restart: it decides at startup whether the tree-sitter splitter
+  is registered.
+- Restart-only, by design for now: the root `Review` keys (sign-in, cookie, key ring, layers and sources are read when the
+  server composes its services), `Review:Files` (the file classifier is built once), `Review:Artifacts` (the artifact store
+  keeps its path and limits), `Review:Executor`, `Review:Polling`, `Review:Triggers` and the trace export (their hosted
+  services read their intervals once), and every other section.
 
 ## Runner overrides
 

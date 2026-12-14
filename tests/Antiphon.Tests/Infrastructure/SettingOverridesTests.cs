@@ -59,6 +59,12 @@ public sealed class SettingOverridesTests
         SettingKeys.IsLive("Review:Policy:FixVerify:Threshold").ShouldBeTrue();
         SettingKeys.IsLive("Schedules:SweepSeconds").ShouldBeTrue();
         SettingKeys.IsLive("Schedules:CommandWorkers").ShouldBeFalse();
+        SettingKeys.IsLive("Review:Agents:Transport").ShouldBeTrue("C264 slice 5: the review engine's knobs");
+        SettingKeys.IsLive("Review:Reviewers:MaxTurns").ShouldBeTrue();
+        SettingKeys.IsLive("Review:Decisions:Chains:default:0:Provider").ShouldBeTrue();
+        SettingKeys.IsLive("Review:ContextSelection:Splitters:TreeSitterEnabled").ShouldBeFalse("registers the splitter at startup");
+        SettingKeys.IsLive("Review:Executor:PollSeconds").ShouldBeFalse("hosted services still read their intervals once");
+        SettingKeys.IsLive("Review:Files:Generated:0").ShouldBeFalse("the file classifier is built once");
     }
 
     [Test]
