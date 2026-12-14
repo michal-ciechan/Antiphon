@@ -266,4 +266,29 @@ public class ReviewShippedChangesTests
         var none = await SectionFor(host, Bump("1.3.0", "1.3.1", "v{version}"), 0, [], ct);
         none.ShouldContain("Commit subjects: none.", Case.Sensitive);
     }
+
+    [Test]
+    [Timeout(20_000)]
+    public async Task A_commit_list_failure_keeps_the_resolved_range(CancellationToken ct)
+    {
+        // CARD-2418 S1 (D-1): a failed commit list is not a failed compare; the file list and diff stay.
+        var host = new ScriptedCodeHost();
+        var bump = Bump("1.2.100", "1.2.150", "v{version}");
+        host.SourceComparisons[(bump.SourceRepo, bump.FromRef, bump.ToRef)] =
+            new CodeHostComparison(bump.FromRef, bump.ToRef, "", 2, 0, [new("src/Orders/Outbox.cs", CodeHostFileStatus.Modified, 4, 1)]);
+        host.SourceDiffs[(bump.SourceRepo, bump.FromRef, bump.ToRef)] = "diff --git a/src/Orders/Outbox.cs b/src/Orders/Outbox.cs\n--- a/src/Orders/Outbox.cs\n+++ b/src/Orders/Outbox.cs\n@@ -1 +1 @@\n-a\n+b\n";
+        host.ListCommitsFailure = _ => new CodeHostException(CodeHostFailureKind.Rejected, "commit list rejected");
+
+        var range = (await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub, [bump], ct)).ShouldHaveSingleItem();
+
+        range.Failure.ShouldBeNull("the compare succeeded");
+        range.Comparison.ShouldNotBeNull();
+        range.Commits.ShouldBeNull();
+        range.CommitListFailure.ShouldBe("commit list rejected");
+        var section = ReviewShippedChanges.Section([range], 24_000);
+        section.ShouldContain("Commit subjects were not listed: commit list rejected", Case.Sensitive);
+        section.ShouldContain("M src/Orders/Outbox.cs", Case.Sensitive);
+        section.ShouldContain("+++ b/src/Orders/Outbox.cs", Case.Sensitive);
+        range.Note.ShouldBe("reviewed bump 1.2.100 -> 1.2.150 = acme/orders v1.2.100..v1.2.150 (2 commits, 1 files)");
+    }
 }
