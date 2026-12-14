@@ -16,6 +16,8 @@ historical selections from the full baseline `62fa24cd8898b04ed0d1c05c9e1895a82d
 | R-2 | Verify the named category, cleanup, class selection and live-lane inventory guards. |
 | R-3 | Verify the three-field assignment contract, delegation-only authorization, source evidence and clean merge simulation. Live route acceptance follows server activation. |
 
+Group-110 round 8b retired `starter_pins_only_the_authoritative_assignment` and `executor_reports_unverified_admission_without_running_a_row`: the admission and pinned-attempt rules are now `TaskOwnerGuardTests` (with `HttpTaskOwnerReaderTests` for the HTTP shape), and executor admission is `an_owner_lost_at_entry_or_admission_runs_no_row` in `CheckpointTaskOwnershipTests`. CP-21 now selects none of them; its Min describes the historical run.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |

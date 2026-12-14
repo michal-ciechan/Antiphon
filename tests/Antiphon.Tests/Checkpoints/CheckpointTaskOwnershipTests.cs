@@ -178,6 +178,24 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task an_unverified_answer_at_launch_starts_no_row()
+    {
+        // owner-unverified ends the owner without settling it: no token is cancelled for the
+        // launch, so only the launch check's own answer can stop the row.
+        var guard = new ScriptedOwnerGuard { OnCheck = (check, _) => check == OwnerCheck.Launch ? "owner-unverified" : null };
+        var driver = new FakeDriver();
+        var run = NewBoundRun();
+
+        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Scripted(guard, driver))).ShouldBe(ExitCodes.OwnerUnverified);
+
+        guard.Settled.IsCancellationRequested.ShouldBeFalse();
+        driver.Count(_ => true).ShouldBe(0);
+        var state = ReadState(run);
+        state.Reason.ShouldBe("owner-unverified");
+        state.Rows.ShouldHaveSingleItem().ExitCode.ShouldBe(ExitCodes.OwnerUnverified);
+    }
+
+    [Test]
     public async Task each_row_and_rerun_rechecks_owner_before_launch()
     {
         var guard = new ScriptedOwnerGuard { OnCheck = (check, _) => check == OwnerCheck.Launch ? "owner-ended" : null };
@@ -546,6 +564,58 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     }
 
     // ---- unbound runs and the starter --------------------------------------------------------
+
+    // The default factory (CheckpointApp.CreateOwnerGuard) with the real HTTP guard. The scripted
+    // factory cannot show that the defaults carry AssignmentNotApplicable and the executor log.
+
+    [Test]
+    public async Task a_session_credential_run_without_a_launch_task_is_allowed_by_the_real_guard()
+    {
+        // The starter's not-applicable admission pinned no task; the run carries only the session credential.
+        var run = NewBoundRun(attempt: null, assignmentNotApplicable: true);
+        var requestPath = Path.Combine(run, "request.json");
+        var request = JsonSerializer.Deserialize<RunRequest>(File.ReadAllText(requestPath), CheckpointApp.Json)!;
+        request.OwnerTaskId = null;
+        File.WriteAllText(requestPath, JsonSerializer.Serialize(request, CheckpointApp.Json));
+        var handler = new OwnerHandler();
+        var driver = new FakeDriver();
+        var environment = OwnerEnvironment();
+
+        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, new CheckpointApp.Runtime
+        {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
+            SourceCapture = _ => CheckpointFixtures.CleanSource(),
+            EnvironmentLookup = name => name == "ANTIPHON_TASK_ID" ? null : environment(name),
+            OwnerHandler = handler, Delay = HoldDelay, Driver = driver, Slots = new FixedSlotClient("off"),
+        })).ShouldBe(ExitCodes.Green, "a dropped AssignmentNotApplicable would make this run owner-unverified (exit 10)");
+
+        driver.Count(_ => true).ShouldBe(1);
+        handler.AssignmentCalls.ShouldBe(0);
+        handler.Calls.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task a_failed_owner_read_reaches_executor_log_and_the_run_recovers_with_the_real_guard()
+    {
+        var run = NewBoundRun(attempt: 1);
+        var handler = new OwnerHandler();
+        handler.AssignmentFailures.Enqueue(HttpStatusCode.InternalServerError);
+        var driver = new FakeDriver();
+        var delays = 0;
+
+        (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, new CheckpointApp.Runtime
+        {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
+            SourceCapture = _ => CheckpointFixtures.CleanSource(),
+            EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler, Driver = driver, Slots = new FixedSlotClient("off"),
+            // The retry after the failed read completes at once; the watch's polls hold.
+            Delay = (_, token) => Interlocked.Increment(ref delays) == 1 ? Task.CompletedTask : HoldDelay(TimeSpan.Zero, token),
+        })).ShouldBe(ExitCodes.Green);
+
+        driver.Count(_ => true).ShouldBe(1);
+        handler.AssignmentCalls.ShouldBeGreaterThan(1);
+        File.ReadAllText(Path.Combine(run, "executor.log")).ShouldContain("owner read failed: HTTP 500");
+    }
 
     [Test]
     public async Task unbound_runs_remain_allowed_and_an_unbound_crash_still_crashes()
@@ -984,6 +1054,8 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         public int Calls => Volatile.Read(ref _calls);
         public int AssignmentCalls => Volatile.Read(ref _assignmentCalls);
         public string? SeenToken { get; private set; }
+        // Answers the next assignment reads with these statuses before the owned assignment.
+        public System.Collections.Concurrent.ConcurrentQueue<HttpStatusCode> AssignmentFailures { get; } = new();
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -993,6 +1065,8 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             if (request.RequestUri!.AbsoluteUri == "http://owner.invalid/api/agent-tasks/current-assignment")
             {
                 Interlocked.Increment(ref _assignmentCalls);
+                if (AssignmentFailures.TryDequeue(out var failure))
+                    return Task.FromResult(new HttpResponseMessage(failure));
                 var body = JsonSerializer.Serialize(new { taskId = TaskId, attempt = 1, state = "Working" });
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
