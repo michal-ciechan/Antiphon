@@ -65274,6 +65274,12 @@
       ]
     },
     {
+      "path": "tools/Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj",
+      "classes": [
+        "CheckpointToolProjectContractTests"
+      ]
+    },
+    {
       "path": "tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj",
       "classes": [
         "CheckpointToolCommandTests",
