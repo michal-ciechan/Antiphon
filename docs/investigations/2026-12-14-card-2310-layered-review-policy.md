@@ -1,6 +1,6 @@
 # CARD-2310 (GitHub #160): review policy as layered data — investigation
 
-Date: 2026-12-14. Read-only against product code. Compared with origin/master `d88b928c42e8f7a8ce064263f3d9498107fa762f`. This branch (`feat/card-task-b2f38580` at `d4b7278355d087ee7866e6066e15c87b961bc633`) is three documentation commits behind that tip. `git diff HEAD origin/master --stat` is only `design.md`, `getting-started.md`, and two other investigation notes. The review-policy code cited below is the same on both.
+Date: 2026-12-14. Read-only against product code. The code was read at origin/master `d88b928c42e8f7a8ce064263f3d9498107fa762f`. Before push, master moved to `20c72eea63` (`docs: why check-interpreter session 06b2896b is stuck`). That commit does not touch the files cited below. This branch started at `d4b7278355d087ee7866e6066e15c87b961bc633`, three documentation commits behind `d88b928c42`. At that base, `git diff HEAD origin/master --stat` was only `design.md`, `getting-started.md`, and two other investigation notes. The review-policy code cited below matches both tips.
 
 `scripts/antiphon card search 'layered' --board Antiphon --all` returned 16 cards. The ones that overlap this card are CARD-2338, CARD-2337 and CARD-2321 (all Done). The other twelve use "layered" for something else (flows, check links, AGENTS.md, delegation, and so on). A second search, `review policy`, returns this card and CARD-2435 (Backlog: `POST /api/config/check` can read a `policy.yaml`). A search for `hot reload` returns no separate #158 card.
 
