@@ -81,6 +81,50 @@ public sealed class ReviewOutboxSchemaTests
         types.ShouldBe(["review.finding.thread_resolved", "review.finding.thread_reopened", "review.finding.thread_resolved"]);
     }
 
+    /// <summary>
+    /// GitHub #269: through the interceptor on Postgres, a status change saved from a context that loaded the finding alone still names
+    /// the head of the run's latest round: the rounds are read from the store before the save.
+    /// </summary>
+    [Test]
+    public async Task C269_a_status_change_saved_without_the_runs_rounds_names_the_latest_head()
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString))
+            .AddInterceptors(new ReviewOutboxCapture()).Options;
+        var run = new ReviewRun { Id = Guid.NewGuid(), Round = 2, Subject = new ReviewSubject { Id = Guid.NewGuid(), Repo = "test/heads" } };
+        var finding = new ReviewFinding
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, Key = "F5", Severity = ReviewSeverity.Major, RoundRaised = 1, Title = "Lost update",
+            FilePath = "src/Foo.cs", LineStart = 42, LineEnd = 44,
+        };
+        await using (var db = new AppDbContext(options))
+        {
+            db.ReviewRuns.Add(run);
+            db.ReviewIterations.Add(new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, HeadSha = "head-one" });
+            db.ReviewIterations.Add(new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 2, Round = 2, HeadSha = "head-two" });
+            db.ReviewFindings.Add(finding);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            var loaded = await db.ReviewFindings.SingleAsync(f => f.Id == finding.Id);
+            loaded.Status = ReviewFindingStatus.Fixed;
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = new AppDbContext(options);
+        var rows = await read.ReviewOutboxEvents.Where(row => row.RunId == run.Id && row.Type.StartsWith("review.finding."))
+            .OrderBy(row => row.Sequence).Select(row => new { row.Type, row.Data }).ToListAsync();
+        rows.Select(r => r.Type).ShouldBe(["review.finding.raised", "review.finding.status_changed"]);
+        using var raised = System.Text.Json.JsonDocument.Parse(rows[0].Data);
+        (raised.RootElement.GetProperty("headSha").GetString(), raised.RootElement.GetProperty("title").GetString(),
+            raised.RootElement.GetProperty("filePath").GetString(), raised.RootElement.GetProperty("lineStart").GetInt32())
+            .ShouldBe(("head-one", "Lost update", "src/Foo.cs", 42));
+        using var changed = System.Text.Json.JsonDocument.Parse(rows[1].Data);
+        changed.RootElement.GetProperty("headSha").GetString().ShouldBe("head-two");
+    }
+
     [Test]
     public async Task Maintenance_round_trips_config_and_dead_letters_and_prunes_only_acknowledged_events()
     {

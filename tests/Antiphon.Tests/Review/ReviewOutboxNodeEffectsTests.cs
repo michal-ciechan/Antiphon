@@ -183,6 +183,49 @@ public sealed class ReviewOutboxNodeEffectsTests
         resolution.RootElement.GetProperty("source").GetString().ShouldBe("code_host");
     }
 
+    /// <summary>
+    /// GitHub #269: raised and posted carry the finding's title (capped), file, line range and the head of the round that raised it;
+    /// status_changed carries the latest round's head. Tracked rounds count, and so do stored ones passed in (a person's response
+    /// loads the run row only).
+    /// </summary>
+    [Test]
+    public void C269_finding_events_carry_the_title_location_and_head_commit()
+    {
+        using var db = CreateContext();
+        var runId = Guid.NewGuid();
+        db.Attach(new ReviewIteration { Id = Guid.NewGuid(), RunId = runId, Iteration = 1, Round = 1, HeadSha = "head-one" });
+        db.Attach(new ReviewIteration { Id = Guid.NewGuid(), RunId = runId, Iteration = 2, Round = 2, HeadSha = "head-two" });
+        db.Add(new ReviewFinding
+        {
+            Id = Guid.NewGuid(), RunId = runId, Key = "F5", CheckId = "ticket.001", Severity = ReviewSeverity.Major, RoundRaised = 1,
+            Title = new string('t', ReviewOutboxCapture.MaxTitleLength + 50), FilePath = "src/Foo.cs", LineStart = 42, LineEnd = 44,
+            Posted = true, PostingMode = "inline",
+        });
+        new ReviewOutboxCapture().Capture(db);
+
+        foreach (var type in new[] { "review.finding.raised", "review.finding.posted" })
+        {
+            using var data = JsonDocument.Parse(db.ReviewOutboxEvents.Local.Single(row => row.Type == type).Data);
+            var root = data.RootElement;
+            root.GetProperty("title").GetString()!.Length.ShouldBe(ReviewOutboxCapture.MaxTitleLength, type);
+            (root.GetProperty("filePath").GetString(), root.GetProperty("lineStart").GetInt32(), root.GetProperty("lineEnd").GetInt32())
+                .ShouldBe(("src/Foo.cs", 42, 44), type);
+            root.GetProperty("headSha").GetString().ShouldBe("head-one", $"{type}: the head of the round that raised it");
+        }
+
+        using var stored = CreateContext();
+        var finding = new ReviewFinding
+        {
+            Id = Guid.NewGuid(), RunId = runId, Key = "F5", Title = "Lost update", FilePath = "src/Foo.cs", LineStart = 42, RoundRaised = 1,
+        };
+        stored.Attach(finding);
+        finding.Status = ReviewFindingStatus.Fixed;
+        new ReviewOutboxCapture().Capture(stored, [new(runId, 1, 1, "head-one"), new(runId, 2, 2, "head-two"), new(runId, 3, 3, null)]);
+        using var changed = JsonDocument.Parse(stored.ReviewOutboxEvents.Local.Single(row => row.Type == "review.finding.status_changed").Data);
+        (changed.RootElement.GetProperty("headSha").GetString(), changed.RootElement.GetProperty("title").GetString(), changed.RootElement.GetProperty("lineEnd").ValueKind)
+            .ShouldBe(("head-two", "Lost update", JsonValueKind.Null), "the latest round with a pinned head");
+    }
+
     [Test]
     public void Thread_sync_captures_a_reopen_even_for_an_accepted_finding()
     {

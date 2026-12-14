@@ -2,6 +2,7 @@ using System.Text.Json;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -10,24 +11,75 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    /// <summary>GitHub #269: the most characters of a finding title an event carries (a title is one line; the body is opt-in).</summary>
+    internal const int MaxTitleLength = 500;
+
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
     {
         if (eventData.Context is AppDbContext db)
-            Capture(db);
+        {
+            var entries = Entries(db);
+            Capture(db, entries, FindingRuns(entries) is { Count: > 0 } runs ? HeadsQuery(db, runs).ToList() : null);
+        }
         return result;
     }
 
-    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-        DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
-        ValueTask.FromResult(SavingChanges(eventData, result));
-
-    internal void Capture(AppDbContext db)
+    public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
     {
-        // EF enumerates added entries before modified ones. Describe the run and round before
-        // their child changes when both are flushed by the same save.
-        var entries = db.ChangeTracker.Entries()
-            .OrderBy(entry => entry.Entity switch { ReviewRun => 0, ReviewIteration => 1, _ => 2 })
-            .ToArray();
+        if (eventData.Context is AppDbContext db)
+        {
+            var entries = Entries(db);
+            Capture(db, entries, FindingRuns(entries) is { Count: > 0 } runs ? await HeadsQuery(db, runs).ToListAsync(cancellationToken) : null);
+        }
+        return result;
+    }
+
+    /// <summary>GitHub #269: one round's head, for the head commit a finding event names.</summary>
+    internal sealed record IterationHead(Guid RunId, int Iteration, int Round, string? HeadSha);
+
+    /// <summary>
+    /// GitHub #269: the runs whose findings this save raises, posts or changes the status of. Their stored rounds are read before the save
+    /// starts (a person's response loads the run row only, so its rounds are not tracked); any other save queries nothing.
+    /// </summary>
+    private static List<Guid> FindingRuns(IEnumerable<EntityEntry> entries) =>
+        entries.Where(e => e.Entity is ReviewFinding && (e.State == EntityState.Added
+                || e.State == EntityState.Modified && (e.Property(nameof(ReviewFinding.Status)).IsModified || e.Property(nameof(ReviewFinding.Posted)).IsModified)))
+            .Select(e => ((ReviewFinding)e.Entity).RunId).Distinct().ToList();
+
+    private static IQueryable<IterationHead> HeadsQuery(AppDbContext db, List<Guid> runs) =>
+        db.ReviewIterations.AsNoTracking().Where(i => runs.Contains(i.RunId))
+            .Select(i => new IterationHead(i.RunId, i.Iteration, i.Round, i.HeadSha));
+
+    // EF enumerates added entries before modified ones. Describe the run and round before
+    // their child changes when both are flushed by the same save.
+    private static EntityEntry[] Entries(AppDbContext db) => db.ChangeTracker.Entries()
+        .OrderBy(entry => entry.Entity switch { ReviewRun => 0, ReviewIteration => 1, _ => 2 })
+        .ToArray();
+
+    internal void Capture(AppDbContext db, IReadOnlyList<IterationHead>? storedHeads = null) => Capture(db, Entries(db), storedHeads);
+
+    private void Capture(AppDbContext db, EntityEntry[] entries, IReadOnlyList<IterationHead>? storedHeads)
+    {
+        // GitHub #269: the rounds' heads, stored and tracked (a tracked round wins: it may be new, or pinned in this save).
+        Dictionary<Guid, List<IterationHead>>? heads = null;
+        string? HeadOf(Guid runId, int? round)
+        {
+            heads ??= (storedHeads ?? [])
+                .Concat(entries.Where(e => e.State != EntityState.Deleted).Select(e => e.Entity).OfType<ReviewIteration>()
+                    .Select(i => new IterationHead(i.RunId, i.Iteration, i.Round, i.HeadSha)))
+                .GroupBy(h => (h.RunId, h.Iteration)).Select(g => g.Last())
+                .GroupBy(h => h.RunId).ToDictionary(g => g.Key, g => g.Where(h => !string.IsNullOrEmpty(h.HeadSha)).ToList());
+            var rows = heads.GetValueOrDefault(runId) ?? [];
+            var head = (round is { } n ? rows.Where(h => h.Round == n).MaxBy(h => h.Iteration) : null) ?? rows.MaxBy(h => h.Iteration);
+            if (head?.HeadSha is { } sha)
+                return sha;
+            // A run with no round stored yet: its subject's head, when the subject is tracked.
+            return entries.Select(e => e.Entity).OfType<ReviewRun>().FirstOrDefault(r => r.Id == runId)?.Subject?.HeadSha is { Length: > 0 } subject
+                ? subject
+                : null;
+        }
+
         foreach (var entry in entries)
         {
             var added = entry.State == EntityState.Added;
@@ -97,24 +149,29 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                     CaptureNode(db, node, added || Changed(nameof(node.OutputJson)));
                     break;
                 case ReviewFinding finding:
-                    var details = new
+                    // GitHub #269: the title, location and head commit, so a notifier can say what a finding is about and link to the
+                    // code without the run API. raised and posted name the head of the round that raised it; status_changed the latest.
+                    object Details(string? headSha) => new
                     {
                         finding.Id, finding.Key, finding.CheckId, status = finding.Status.ToString(),
                         severity = finding.Severity.ToString(), finding.ExternalThreadUrl,
                         finding.ExternalCommentId, finding.ExternalThreadId,
                         body = includeBodies ? CapText(finding.Body) : null,
+                        title = CapText(finding.Title, MaxTitleLength), finding.FilePath, finding.LineStart, finding.LineEnd, headSha,
                     };
                     if (added)
-                        Enqueue(db, finding.RunId, "review.finding.raised", details);
+                        Enqueue(db, finding.RunId, "review.finding.raised", Details(HeadOf(finding.RunId, finding.RoundRaised)));
                     if ((added || Changed(nameof(finding.Posted))) && finding.Posted)
                         Enqueue(db, finding.RunId, "review.finding.posted", new
                         {
-                            finding.Id, finding.Key, finding.CheckId, details.status, details.severity,
+                            finding.Id, finding.Key, finding.CheckId, status = finding.Status.ToString(), severity = finding.Severity.ToString(),
                             finding.ExternalThreadUrl, finding.ExternalCommentId, finding.ExternalThreadId,
-                            details.body, postingMode = finding.PostingMode,
+                            body = includeBodies ? CapText(finding.Body) : null, postingMode = finding.PostingMode,
+                            title = CapText(finding.Title, MaxTitleLength), finding.FilePath, finding.LineStart, finding.LineEnd,
+                            headSha = HeadOf(finding.RunId, finding.RoundRaised),
                         });
                     if (Changed(nameof(finding.Status)))
-                        Enqueue(db, finding.RunId, "review.finding.status_changed", details);
+                        Enqueue(db, finding.RunId, "review.finding.status_changed", Details(HeadOf(finding.RunId, null)));
                     if (added || Changed(nameof(finding.ObservedResolvedThreadId)))
                     {
                         var previousThread = added ? null : (string?)entry.OriginalValues[nameof(finding.ObservedResolvedThreadId)];
@@ -296,9 +353,8 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
         return updated;
     }
 
-    private static string? CapText(string? text)
+    private static string? CapText(string? text, int maxLength = 4096)
     {
-        const int maxLength = 4096;
         if (text is null || text.Length <= maxLength)
             return text;
         var length = char.IsHighSurrogate(text[maxLength - 1]) ? maxLength - 1 : maxLength;
