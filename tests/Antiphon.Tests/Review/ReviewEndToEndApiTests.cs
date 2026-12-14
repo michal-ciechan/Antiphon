@@ -228,7 +228,12 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         (await client.GetFromJsonAsync<JsonElement>("/api/review-runs?gate=MergeGate")).GetProperty("items").EnumerateArray()
             .ShouldNotContain(i => i.GetProperty("id").GetString() == id);
         factory.Decisions.Requests.ShouldContain(r => r.Questions.Any(q => q.Name == "fix_f1"));
-        factory.Reviewer.Requests.Where(r => r.Round == 2).ShouldAllBe(r => !r.Pack.Contains("F2 ["), "the deferred nit is not outstanding");
+        foreach (var request in factory.Reviewer.Requests.Where(r => r.Round == 2))
+        {
+            PackSection(request.Pack, "## Outstanding findings").ShouldNotContain("F2 [", Case.Sensitive, "the deferred nit is not outstanding");
+            PackSection(request.Pack, "## Deferred findings").ShouldContain("- F2 [Nit] tests/LeaseTests.cs: The test class has no test",
+                Case.Sensitive, "GitHub #268: listed as deferred, so a later round does not raise it again");
+        }
 
         findings = await FindingsAsync(client, id);
         findings["F1"].GetProperty("status").GetString().ShouldBe("Fixed", "the fix check said fixed");
@@ -364,6 +369,16 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
     }
 
     /// <summary>The seed checks' <c>applies</c> answers; the rest are clearly no.</summary>
+    /// <summary>One <c>## </c> section of a reviewer pack, from its heading to the next; empty when the pack has no such section.</summary>
+    private static string PackSection(string pack, string heading)
+    {
+        var start = pack.IndexOf(heading, StringComparison.Ordinal);
+        if (start < 0)
+            return "";
+        var next = pack.IndexOf("\n## ", start + heading.Length, StringComparison.Ordinal);
+        return next < 0 ? pack[start..] : pack[start..next];
+    }
+
     private void Applies(double seed0001, double seed0002, double seed0004, double seed0006)
     {
         factory.Decisions.Yes("applies_seed_0001", seed0001).Yes("applies_seed_0002", seed0002).Yes("applies_seed_0003", 0.05)

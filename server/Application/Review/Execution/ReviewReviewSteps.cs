@@ -617,6 +617,9 @@ public static class ReviewReviewSteps
         var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
         // CARD-2212: two checks can each keep an open finding on one file and anchor, so the lookup holds every one of them.
         var openByPrint = open.GroupBy(f => Fingerprint(f.FilePath, f.Anchor)).ToDictionary(g => g.Key, g => g.ToList());
+        // GitHub #268: a finding the author deferred is not raised again: the same anchor, or a similar title nearby.
+        var deferred = await walk.Store.TrackedOpenFindingsAsync(walk.Key, [ReviewFindingStatus.Deferred], ct);
+        var deferredByPrint = deferred.GroupBy(f => Fingerprint(f.FilePath, f.Anchor)).ToDictionary(g => g.Key, g => g.First());
         var dropped = new List<DroppedFinding>();
         var kept = new Dictionary<string, FindingCandidate>(StringComparer.Ordinal);
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -758,6 +761,13 @@ public static class ReviewReviewSteps
                     continue;
                 }
 
+                if (deferredByPrint.TryGetValue(print, out var settled))
+                {
+                    dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor,
+                        $"duplicate of deferred finding {settled.Key} (the author deferred it)", finding.Severity, finding.Confidence, finding.Title));
+                    continue;
+                }
+
                 string? fileText = null;
                 var location = extensionLocations.GetValueOrDefault(finding)
                     ?? ReviewDiffAnchors.Locate(diff, finding.File, finding.Anchor);
@@ -793,6 +803,16 @@ public static class ReviewReviewSteps
                     dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor,
                         $"duplicate of open finding {openTwin.Key} (cross-check: {openTwin.CheckId ?? "none"} at {openTwin.FilePath}:{openTwin.LineStart}, "
                         + $"{Math.Abs(openTwin.LineStart!.Value - candidate.Line)} lines apart, similar title)",
+                        finding.Severity, finding.Confidence, candidate.Title, candidate.Line));
+                    continue;
+                }
+
+                if (ReviewCrossCheckDedupe.DeferredTwin(candidate, deferred, dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap,
+                        dedupe.CrossCheckDedupeWideLines, dedupe.CrossCheckDedupeWideTitleOverlap) is { } deferredTwin)
+                {
+                    dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor,
+                        $"duplicate of deferred finding {deferredTwin.Key} (the author deferred it; {deferredTwin.FilePath}:{deferredTwin.LineStart}, "
+                        + $"{Math.Abs(deferredTwin.LineStart!.Value - candidate.Line)} lines apart, similar title)",
                         finding.Severity, finding.Confidence, candidate.Title, candidate.Line));
                     continue;
                 }

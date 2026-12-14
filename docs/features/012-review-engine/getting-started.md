@@ -3761,6 +3761,15 @@ drops. With layers or guards configured, the catalogue also carries the built-in
 and guard changes, `LAYER-0002` prompt changes, `LAYER-0003` disabled checks, skipped gates and weaker model routes,
 category `review-config`), candidates only when a pull request changes a bundle file.
 
+On a later push the reviewer's diff is the change since the last reviewed push, so on its own it would let a review-config check
+call a change between two pushes of the same pull request a loosening (GitHub #268). The packs of groups that run a
+review-config check therefore also get **Review configuration against the base**: each review configuration file the pull
+request changes, diffed against the base, labelled as the change against the configuration in effect (the base branch's; a
+value that existed only on an earlier push never took effect). `LAYER-0001` names the base value as the old value. The packs node
+summary lists the files and groups. Findings the author deferred are listed in every pack under **Deferred findings**, and
+collate drops a candidate that repeats one (the same anchor, or a similar title within the cross-check window, any check):
+`duplicate of deferred finding F3 (the author deferred it)`.
+
 ### Review prompt templates (GitHub #102)
 
 Set `Review:Decisions:StateTemplates:<name>` on the instance or commit

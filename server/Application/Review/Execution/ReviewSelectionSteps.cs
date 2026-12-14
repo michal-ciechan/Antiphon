@@ -398,6 +398,8 @@ public static class ReviewSelectionSteps
             scope = await walk.ScopeAsync(ct);
             var diff = perCheck ? null : await walk.DiffAsync(scope, ct);
             var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
+            // GitHub #268: what the author deferred, so a later round does not raise it again as new.
+            var deferred = await walk.Store.TrackedOpenFindingsAsync(walk.Key, [ReviewFindingStatus.Deferred], ct);
             // GitHub #71: the description and optional whole files help reviewers without a checkout.
             var description = await walk.PullRequestDescriptionAsync(ct);
             IReadOnlyList<(string Path, string Text)> wholeFiles = perCheck ? [] : await WholeFilesAsync(walk, scope, ct);
@@ -409,7 +411,8 @@ public static class ReviewSelectionSteps
             var approvedPlan = walk.Run.Subject.PrNumber is int number && walk.Services.GetService<IFlowStore>() is { } flows
                 ? await flows.ApprovedPlanAsync(walk.Run.Subject.Repo, number, ct)
                 : null;
-            (prefix, ledger, packDiff) = Prefix(walk, scope, diff, open, description, wholeFiles, spans, includeDiff: !perCheck, selected, approvedPlan);
+            (prefix, ledger, packDiff) = Prefix(walk, scope, diff, open, description, wholeFiles, spans, includeDiff: !perCheck, selected, approvedPlan,
+                deferred);
         }
         else
         {
@@ -490,12 +493,19 @@ public static class ReviewSelectionSteps
                 (IReadOnlyList<ReviewCheck>)g.CheckIds.Select(id => checks.GetValueOrDefault(id)).OfType<ReviewCheck>().ToList())).ToList());
         }
 
+        // GitHub #268: on a later push, groups that run a review-config check also see the review configuration against the base.
+        bool RunsConfigCheck(ReviewGroup group) =>
+            group.CheckIds.Any(id => checks.GetValueOrDefault(id) is { } check && ReviewConfigBaseline.IsReviewConfig(check));
+        var configChecks = groups.Where(RunsConfigCheck).SelectMany(g => g.CheckIds).Select(id => checks.GetValueOrDefault(id))
+            .OfType<ReviewCheck>().Where(ReviewConfigBaseline.IsReviewConfig).DistinctBy(c => c.Id, StringComparer.OrdinalIgnoreCase).ToList();
+        var (configBaseline, configPaths) = scope is null ? ("", []) : await ReviewConfigBaseline.BuildAsync(walk, scope, configChecks, ct);
+
         var refs = new List<PackRef>();
         foreach (var group in groups)
         {
             var (content, reference) = await ComposePackAsync(walk, group, checks, prefix, spans, instructions.Section,
                 perCheck ? scope : null, grouping?.PackBudgetTokens ?? 4_000, ct, packDiff, planPack, instructions.SectionSpans,
-                ReviewPackageSources.Section(packageSources, group.Key));
+                ReviewPackageSources.Section(packageSources, group.Key), RunsConfigCheck(group) ? configBaseline : null);
             var pack = existing.FirstOrDefault(p => p.GroupKey == group.Key);
             if (pack is null)
             {
@@ -538,6 +548,10 @@ public static class ReviewSelectionSteps
         summary += ReviewShippedChanges.Notes(shipped);
         summary += dependency.Notes;
         summary += ReviewPackageSources.Notes(packageSources);
+        if (configPaths.Count > 0)
+            summary += $"\nReview configuration against the base {ReviewIntake.Short(walk.WholeRange.BaseSha)}: {configPaths.Count} "
+                + $"{(configPaths.Count == 1 ? "file" : "files")} ({string.Join(", ", configPaths)}) for "
+                + string.Join(", ", groups.Where(RunsConfigCheck).Select(g => g.Key));
         if (instructions.Hash is { } instructionsHash)
             summary += $"\nReviewer instructions {instructionsHash[..12]} ({string.Join(" + ", instructions.Layers)})";
         // GitHub #176: what the layers' anchored prompt patches did; a conflict flags the run (its stamp and this summary).
@@ -655,18 +669,23 @@ public static class ReviewSelectionSteps
     internal static async Task<(string Content, PackRef Ref)> ComposePackAsync(ReviewWalk walk, ReviewGroup group,
         IReadOnlyDictionary<string, ReviewCheck> checks, string prefix, IReadOnlyList<ReviewPromptSpan> spans,
         string instructions, DeltaScope? checkScope, int budgetTokens, CancellationToken ct, ReviewPackDiff? packDiff = null,
-        ReviewContextPlanPack? plan = null, IReadOnlyList<ReviewPromptSpan>? instructionSpans = null, string? packageSources = null)
+        ReviewContextPlanPack? plan = null, IReadOnlyList<ReviewPromptSpan>? instructionSpans = null, string? packageSources = null,
+        string? configBaseline = null)
     {
         var suffix = Suffix(group, checks, packDiff, plan);
         var evidence = checkScope is null ? null : await CheckEvidenceAsync(walk, checkScope, checks[group.CheckIds.Single()], budgetTokens, ct);
         // GitHub #232: the group's first-party package sources follow the shared prefix (and the check's own evidence).
-        var checkPrefix = prefix + evidence?.Text + packageSources;
+        // GitHub #268: then, for a group that runs a review-config check on a later push, the review configuration against the base.
+        var checkPrefix = prefix + evidence?.Text + packageSources + configBaseline;
         var content = checkPrefix + suffix + instructions;
         var packSpans = new List<ReviewPromptSpan>(spans);
         if (evidence is not null)
             packSpans.Add(new("check-context", prefix.Length, evidence.Text.Length));
         if (!string.IsNullOrEmpty(packageSources))
             packSpans.Add(new("package-sources", prefix.Length + (evidence?.Text.Length ?? 0), packageSources.Length));
+        if (!string.IsNullOrEmpty(configBaseline))
+            packSpans.Add(new("review-config-baseline", prefix.Length + (evidence?.Text.Length ?? 0) + (packageSources?.Length ?? 0),
+                configBaseline.Length));
         packSpans.Add(new("checks", checkPrefix.Length, suffix.Length));
         var policyStart = checkPrefix.Length + suffix.Length;
         if (instructionSpans is not { Count: > 0 })
@@ -941,7 +960,8 @@ public static class ReviewSelectionSteps
     /// </summary>
     internal static (string Prefix, List<ReviewPackLedgerEntry> Ledger, ReviewPackDiff? Diff) Prefix(ReviewWalk walk, DeltaScope scope,
         string? diff, IReadOnlyList<ReviewFinding> open, string? description, IReadOnlyList<(string Path, string Text)> wholeFiles,
-        List<ReviewPromptSpan> spans, bool includeDiff, IReadOnlyCollection<ReviewCheck>? selected = null, ArchitectureReview? approvedPlan = null)
+        List<ReviewPromptSpan> spans, bool includeDiff, IReadOnlyCollection<ReviewCheck>? selected = null, ArchitectureReview? approvedPlan = null,
+        IReadOnlyList<ReviewFinding>? deferred = null)
     {
         var run = walk.Run;
         var subject = run.Subject;
@@ -1026,6 +1046,20 @@ public static class ReviewSelectionSteps
         else if (open.Count > 0)
             text.AppendLine("To confirm a fix of one of these, or say it is still there, add an outstanding record: "
                 + "one row per finding, `<finding-key> fixed|still-present [<detail>]`.");
+
+        // GitHub #268: a deferred finding is settled for this pull request; listed so a later round does not restate it as new.
+        if (deferred is { Count: > 0 })
+        {
+            text.AppendLine().AppendLine("## Deferred findings")
+                .AppendLine("Raised in an earlier round and deferred by the author: do not raise them again. A new finding on the same file and "
+                    + "setting must say what changed since.");
+            foreach (var finding in deferred)
+            {
+                text.Append("- ").Append(finding.Key).Append(" [").Append(finding.Severity).Append("] ").Append(finding.FilePath).Append(": ");
+                AppendSource("model-evidence", finding.Title);
+                text.AppendLine();
+            }
+        }
 
         if (!includeDiff)
             return (text.AppendLine().ToString(), ledger, null);

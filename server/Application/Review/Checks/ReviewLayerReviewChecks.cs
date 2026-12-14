@@ -33,8 +33,10 @@ public static class ReviewLayerReviewChecks
             lets more through without a person: a removed human-required category or size bucket, a higher approval confidence bar, a
             lower block severity, gates turned off, the author allowed to decide, a simple-change rule that widens what skips review, a
             dry run made live, or a guard (lockChecks, lockNodes, minModelTier, lockAnchors, policy) removed or loosened. Name the
-            setting, the old and new value and who it affects (every repo of the org or team, or one repo). A tightening is not a
-            finding. Guards a higher layer set still hold: say so when a change tries to weaken one, since the run will refuse it.
+            setting, the old and new value and who it affects (every repo of the org or team, or one repo). The old value is the one
+            in effect: the base branch's (a new file is compared with the layers above it and the defaults). A value that existed only
+            on an earlier push of this pull request never took effect, so a change between two pushes is not a loosening. A tightening
+            is not a finding. Guards a higher layer set still hold: say so when a change tries to weaken one, since the run will refuse it.
             # @humans: Why this check exists
             A policy layer applies to every review below it; a quiet loosening there weakens many repos at once (GitHub #179).
             """),

@@ -94,6 +94,16 @@ public static partial class ReviewCrossCheckDedupe
             candidate.File, candidate.Check, candidate.Line, candidate.Title, candidate.Hunk, window, minOverlap, wideWindow, highOverlap));
 
     /// <summary>
+    /// GitHub #268: a finding the author deferred that the candidate restates: the same file, a similar title, and near it by the
+    /// same line, hunk and wide-window rules as <see cref="OpenTwin"/>. Any check, the same one included: a deferred point raised again
+    /// by its own check is the repeat this catches.
+    /// </summary>
+    public static ReviewFinding? DeferredTwin(FindingCandidate candidate, IEnumerable<ReviewFinding> deferred, int window, double minOverlap,
+        int wideWindow = 0, double highOverlap = 1) =>
+        window < 0 ? null : deferred.FirstOrDefault(f => f.LineStart is { } line
+            && Near(f.FilePath, line, f.Title, f.Hunk, candidate.File, candidate.Line, candidate.Title, candidate.Hunk, window, minOverlap, wideWindow, highOverlap));
+
+    /// <summary>
     /// GitHub #224: pairs in one file that the line, hunk and wide-window rules left unmerged, different checks (or two
     /// check-less findings from different groups). The closest titles come first. At most <paramref name="maxPairs"/>.
     /// </summary>
