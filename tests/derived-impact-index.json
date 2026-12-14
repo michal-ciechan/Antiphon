@@ -59027,6 +59027,38 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Checkpoints/TaskOwnerFakes.cs",
+      "classes": [
+        "CheckpointTaskOwnershipTests",
+        "HttpTaskOwnerReaderTests",
+        "TaskOwnerGuardTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Checkpoints/TaskOwnerGuardTests.cs",
+      "classes": [
+        "BuildSlotScriptTests",
+        "C1817RunnerRepositoryMaintenanceTests",
+        "C1818GcOwnerRobustnessTests",
+        "C1893CollectorDiagnosticsTests",
+        "ChannelInputWithheldIncidentTests",
+        "CheckpointExecutorLogTests",
+        "DaemonSupervisorTests",
+        "LandGeneratedArtifactTests",
+        "LandVerificationBuildSlotTests",
+        "RepositoryMaintenanceTests",
+        "ReviewCredentialHotReloadTests",
+        "ReviewIdentityMapperTests",
+        "ReviewOnlyModeTests",
+        "ReviewViewerIdentityCatalogTests",
+        "RowVerbTests",
+        "SessionGenerationExitTests",
+        "SessionRunnerEventPumpTests",
+        "SessionRunnerHeldEventDeliveryTests",
+        "SessionRunnerHeldEventExitMatrixTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Checkpoints/TempRootSweepAnchoredDeleteTests.cs",
       "classes": [
         "RcCoverageAdmissionTests"
