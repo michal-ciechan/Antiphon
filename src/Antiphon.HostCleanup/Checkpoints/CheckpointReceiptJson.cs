@@ -17,7 +17,27 @@ public static class CheckpointReceiptJson
         CancellationToken cancellationToken = default) where T : class =>
         Parse<T>(ReceiptFile.ReadText(context, path, cancellationToken), options);
 
+    // The strict options for each caller options instance. A fresh resolver per parse rebuilt every type's
+    // metadata on each read; the strict options are a pure function of the caller's (read-only) options.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> StrictOptions = new();
+
+    // NullabilityInfoContext is not thread-safe; a property's annotation never changes, so its read state is cached.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<PropertyInfo, NullabilityState> ReadStates = new();
+
     public static T Parse<T>(string text, JsonSerializerOptions options) where T : class
+    {
+        // Options still open to mutation are not cached: a later change must still apply to the next parse.
+        var strict = options.IsReadOnly ? StrictOptions.GetValue(options, Strict) : Strict(options);
+        T value;
+        try { value = JsonSerializer.Deserialize<T>(text, strict) ?? throw new JsonException("receipt-shape: empty object"); }
+        catch (JsonException ex) when (ex.Path?.EndsWith(".id", StringComparison.OrdinalIgnoreCase) == true
+            || ex.Message.Contains("'id'", StringComparison.Ordinal))
+        { throw new JsonException("receipt-identity: invalid id at " + ex.Path, ex); }
+        Validate(value);
+        return value;
+    }
+
+    private static JsonSerializerOptions Strict(JsonSerializerOptions options)
     {
         var resolver = new DefaultJsonTypeInfoResolver();
         resolver.Modifiers.Add(info =>
@@ -35,22 +55,19 @@ public static class CheckpointReceiptJson
         });
         var strict = new JsonSerializerOptions(options)
         { RespectNullableAnnotations = true, TypeInfoResolver = resolver };
-        T value;
-        try { value = JsonSerializer.Deserialize<T>(text, strict) ?? throw new JsonException("receipt-shape: empty object"); }
-        catch (JsonException ex) when (ex.Path?.EndsWith(".id", StringComparison.OrdinalIgnoreCase) == true
-            || ex.Message.Contains("'id'", StringComparison.Ordinal))
-        { throw new JsonException("receipt-identity: invalid id at " + ex.Path, ex); }
-        Validate(value);
-        return value;
+        strict.MakeReadOnly();
+        return strict;
     }
 
     public static void Validate(object value)
     {
-        var nullable = new NullabilityInfoContext();
-        Walk(value, nullable, "$", 0);
+        Walk(value, "$", 0);
     }
 
-    private static void Walk(object value, NullabilityInfoContext nullable, string path, int depth)
+    private static NullabilityState ReadState(PropertyInfo property) =>
+        ReadStates.GetOrAdd(property, static key => new NullabilityInfoContext().Create(key).ReadState);
+
+    private static void Walk(object value, string path, int depth)
     {
         if (depth > 64) throw new JsonException("receipt-shape: depth limit");
         if (value is string || value.GetType().IsValueType) return;
@@ -60,7 +77,7 @@ public static class CheckpointReceiptJson
             {
                 if (item is null || item is string text && string.IsNullOrWhiteSpace(text))
                     throw new JsonException("receipt-shape: invalid collection element at " + path);
-                Walk(item, nullable, path + "[]", depth + 1);
+                Walk(item, path + "[]", depth + 1);
             }
             return;
         }
@@ -73,13 +90,13 @@ public static class CheckpointReceiptJson
                 throw new JsonException("receipt-identity: empty " + name);
             if (item is null)
             {
-                if (nullable.Create(property).ReadState == NullabilityState.NotNull)
+                if (ReadState(property) == NullabilityState.NotNull)
                     throw new JsonException("receipt-shape: null " + name);
                 continue;
             }
             if (item is string text && property.Name is "RunId" or "ToolOwner" or "Phase" or "Verdict" or "State" or "BuildSource" or "CaptureStatus"
                 && string.IsNullOrWhiteSpace(text)) throw new JsonException("receipt-shape: empty " + name);
-            Walk(item, nullable, name, depth + 1);
+            Walk(item, name, depth + 1);
         }
     }
 }
