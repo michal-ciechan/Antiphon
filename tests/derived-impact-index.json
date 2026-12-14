@@ -59966,7 +59966,8 @@
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointScriptedBuildFidelityTests.cs",
       "classes": [
-        "CheckpointTrackedBaselineTests"
+        "CheckpointTrackedBaselineTests",
+        "CheckpointWarmBuildTests"
       ]
     },
     {
@@ -60194,6 +60195,11 @@
     {
       "path": "tests/Antiphon.Tests/Checkpoints/ScriptedBuildProcessFactory.cs",
       "classes": [
+        "CheckpointCleanSourceTests",
+        "CheckpointColdBuildTests",
+        "CheckpointConfinementLedgerTests",
+        "CheckpointLargeStampTests",
+        "CheckpointOutputConfinementTests",
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointShapeConflictTests",
         "CheckpointTrackedBaselineTests"
