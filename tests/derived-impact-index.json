@@ -9564,12 +9564,12 @@
       "first": [
         "ReviewRepoPolicyTests",
         "ReviewReviewerActivityTests",
+        "ReviewShippedChangesTests",
         "ReviewApprovalDetailTests",
         "ReviewCategoriseSamplingTests",
         "ReviewDisputesTests",
         "ReviewExternalTwinsTests",
-        "ReviewRoutedGroupingTests",
-        "ReviewShippedChangesTests"
+        "ReviewRoutedGroupingTests"
       ],
       "owedClasses": [
         "ConfigCheckTests",
