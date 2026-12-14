@@ -125,13 +125,11 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
         const string s7 = "S7 real phone-home recipient fixture requires Linux; Windows handle qualification is separate.";
         const string olderInbox = "older inbox conhost strips the markers; the test above pins that";
         const string paste = "Antiphon.Agents.Pty.Tests.PtyBracketedPasteContractTests.";
-        const string clean = "Antiphon.Tests.Checkpoints.CheckpointCleanSourceTests.";
         var rostered = new (string Identity, string Reason)[]
         {
             ("Antiphon.Tests.Application.CardWorktreeMirrorCleanupTests.CardDoneTakesCardRowBeforeWorkspaceAdmission", s7),
-            (clean + "C2122_real_row_resolves_import_links_before_parent_components", "the fixture uses a committed Linux symlink with a relative target"),
-            (clean + "C2122_real_row_refuses_external_project_symlink_before_sdk_evaluation", "native symlink creation requires the fixture account's link privilege"),
-            (clean + "C2122_real_row_refuses_hard_link_in_active_output", "the MSBuild hard-link fixture uses ln"),
+            ("Antiphon.Tests.Checkpoints.CheckpointCleanSourceTests.C2122_real_row_refuses_hard_link_in_active_output",
+                "the MSBuild hard-link fixture uses ln"),
             ("Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests.C665_EmptyUnlistedJunctionTargetSurvivesRemoval",
                 "This host's Git lists the empty directory link; the unlisted-junction boundary requires Windows review."),
             (paste + "Envelope_sized_pastes_arrive_whole_and_marked_on_current_windows", olderInbox),

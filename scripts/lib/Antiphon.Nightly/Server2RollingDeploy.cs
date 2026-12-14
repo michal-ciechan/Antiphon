@@ -4,7 +4,14 @@
 //
 //   antiphon-scripts deploy-server2 --rolling [--sha <40 hex>] [--phase <phase>] [--saved-donor <path>] [--project-id <id>]
 //       [--wait-idle-minutes <1-10080>] [--land-wait-minutes <0-1440>] [--dry-run] [--recycle-volumes]
-//       [--resume-recycle <c1008 id>] [--retirement-proof <c1008 id>]
+//       [--resume-recycle <c1008 id>] [--retirement-proof <c1008 id>] [--expendable-leftovers] [--accept-listed-loss]
+//
+// CARD-2436 S3. --expendable-leftovers (drain-temp only) previews the operator runner reset on the drained temp runner with the
+// expendable admission and applies that preview only when every session is at least a day old; it never sends allowYounger, and
+// a refused or unadmitted preview leaves the existing wait to decide (TempContainerExitTimeout at its deadline). There is no
+// --allow-younger here. --accept-listed-loss (retire-temp only) is the operator opt-in for a listed unpublished or dirty loss: the
+// temp recycle context carries acceptListedLoss and the bridge sends ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS=enabled-<that c1008 id>
+// with that one remote command. An orchestrator may not pass it.
 //
 // (scripts/antiphon deploy-server2 ...). The phases are the script's: all (deploy-temp, drain-old, redeploy-old, drain-temp,
 // retire-temp in that order), each of those alone, check-census (read-only: no host jq, rollout lock, SSH, verify, POST or host
@@ -53,7 +60,7 @@ namespace Antiphon.Nightly
         /// <summary>The CLI's usage line.</summary>
         public const string Usage = "deploy-server2 --rolling [--sha <40 hex>] [--phase <phase>] [--saved-donor <path>] [--project-id <id>]"
             + " [--wait-idle-minutes <1-10080>] [--land-wait-minutes <0-1440>] [--dry-run] [--recycle-volumes] [--resume-recycle <c1008 id>]"
-            + " [--retirement-proof <c1008 id>]";
+            + " [--retirement-proof <c1008 id>] [--expendable-leftovers] [--accept-listed-loss]";
 
         /// <summary>The phases (-Phase's ValidateSet; matched ignoring case, kept as written).</summary>
         public static readonly string[] Phases =
@@ -94,6 +101,12 @@ namespace Antiphon.Nightly
         /// <summary>--retirement-proof: the c1008 operation whose Ready retirement proof retire-temp applies; null when not given.</summary>
         public string RetirementProof { get; init; }
 
+        /// <summary>--expendable-leftovers: drain-temp force-retires the temp runner when every leftover is at least a day old (CARD-2436).</summary>
+        public bool ExpendableLeftovers { get; init; }
+
+        /// <summary>--accept-listed-loss: retire-temp's preview and apply accept a listed unpublished or dirty loss (CARD-2436, operator only).</summary>
+        public bool AcceptListedLoss { get; init; }
+
         /// <summary>The checkout (the script's parent directory): the evidence root's parent and the verifier's.</summary>
         public string Checkout { get; init; } = "";
 
@@ -102,7 +115,7 @@ namespace Antiphon.Nightly
         {
             var flags = NightlyArgs.Parse(arguments,
                 new[] { "--sha", "--phase", "--saved-donor", "--project-id", "--wait-idle-minutes", "--land-wait-minutes", "--resume-recycle", "--retirement-proof" },
-                new[] { "--rolling", "--dry-run", "--recycle-volumes" });
+                new[] { "--rolling", "--dry-run", "--recycle-volumes", "--expendable-leftovers", "--accept-listed-loss" });
             if (!flags.Switch("--rolling")) throw new NightlyUsageException("--rolling is required");
             var sha = flags.Value("--sha", "");
             if (flags.Has("--sha") && !Regex.IsMatch(sha, "^[0-9a-fA-F]{40}$", RegexOptions.IgnoreCase))
@@ -110,6 +123,11 @@ namespace Antiphon.Nightly
             var phase = flags.Value("--phase", "all");
             if (!Phases.Contains(phase, StringComparer.OrdinalIgnoreCase))
                 throw new NightlyUsageException("--phase expects one of " + string.Join(", ", Phases) + ", not '" + phase + "'");
+            // CARD-2436: each switch belongs to one phase, never to all.
+            if (flags.Switch("--expendable-leftovers") && !string.Equals(phase, "drain-temp", StringComparison.OrdinalIgnoreCase))
+                throw new NightlyUsageException("--expendable-leftovers applies only to --phase drain-temp");
+            if (flags.Switch("--accept-listed-loss") && !string.Equals(phase, "retire-temp", StringComparison.OrdinalIgnoreCase))
+                throw new NightlyUsageException("--accept-listed-loss applies only to --phase retire-temp");
             var wait = flags.Int("--wait-idle-minutes", 480);
             if (wait < 1 || wait > 10080) throw new NightlyUsageException("--wait-idle-minutes expects 1 to 10080, not " + wait);
             var land = flags.Int("--land-wait-minutes", 30);
@@ -135,6 +153,8 @@ namespace Antiphon.Nightly
                 RecycleVolumes = flags.Switch("--recycle-volumes"),
                 ResumeRecycle = Operation("--resume-recycle"),
                 RetirementProof = Operation("--retirement-proof"),
+                ExpendableLeftovers = flags.Switch("--expendable-leftovers"),
+                AcceptListedLoss = flags.Switch("--accept-listed-loss"),
                 Checkout = checkout ?? "",
             };
         }
@@ -362,6 +382,13 @@ namespace Antiphon.Nightly
                     || !(P("expectedProofDigest") is string) || !RollingPs.CMatch(P("expectedProofDigest"), "^[0-9a-f]{64}$"))
                     throw new Server2RollingRefusal("RecycleContextInvalid");
                 expected.Add("expectedProofDigest");
+            }
+            // CARD-2436: --accept-listed-loss rides on the temp context only, and only as true.
+            if (keys.Contains("acceptListedLoss", StringComparer.Ordinal))
+            {
+                if (!RollingPs.Ceq(P("project"), "antiphon-runner-temp") || !(P("acceptListedLoss") is bool) || !RollingPs.Eq(P("acceptListedLoss"), true))
+                    throw new Server2RollingRefusal("RecycleContextInvalid");
+                expected.Add("acceptListedLoss");
             }
             if (keys.Length != expected.Count || keys.Any(k => !expected.Contains(k, StringComparer.Ordinal))) throw new Server2RollingRefusal("RecycleContextInvalid");
             var version = P("version");
@@ -1389,7 +1416,65 @@ namespace Antiphon.Nightly
                     throw new Server2RollingRefusal("TempRunnerDrainConflict");
                 }
                 var projectId = GetRecycleProjectId();
+                if (_o.ExpendableLeftovers) ResetExpendableLeftovers();
                 WaitTempContainerRetirement(deadline, projectId);
+            }
+
+            private const string ExpendableReason = "CARD-2436 drain-temp expendable leftovers";
+            private const string ExpendableRequester = "deploy-server2 drain-temp";
+
+            // CARD-2436 D-5: previews the operator reset of the drained temp runner with the orchestrator expendable admission (never
+            // allowYounger) and applies that preview's operation id only when every session is admitted. A young session, a queued
+            // task, an in-flight land, an AlwaysOn seat or any other refusal skips the apply; the existing wait then decides.
+            private void ResetExpendableLeftovers()
+            {
+                var s = GetRunnerStatus("server2-temp");
+                if (s == null) throw new Server2RollingRefusal("TempRunnerStatusMissing");
+                if (RollingPs.True(P(s, "retiredAt")))
+                {
+                    Out("C2436_EXPENDABLE skipped reason=already-retired");
+                    return;
+                }
+                var preview = InvokeResetRequest(Body(("reason", ExpendableReason), ("confirmRunnerId", "server2-temp"), ("dryRun", true),
+                    ("allowYounger", false), ("admission", "expendable"), ("requester", ExpendableRequester)));
+                if (preview.Status != 200)
+                {
+                    Out("C2436_EXPENDABLE skipped reason=preview-refused status=" + preview.Status.ToString(CultureInfo.InvariantCulture));
+                    return;
+                }
+                object answer;
+                try { answer = RollingPs.ParseEnumerated(preview.Body ?? ""); }
+                catch (Exception) { answer = null; }
+                var operation = RollingPs.Str(P(answer, "operationId"));
+                if (answer == null || !Regex.IsMatch(operation, "^c2436[0-9a-f]{32}$"))
+                {
+                    Out("C2436_EXPENDABLE skipped reason=preview-unreadable");
+                    return;
+                }
+                if (!(P(answer, "admitted") is bool admitted) || !admitted)
+                {
+                    Out("C2436_EXPENDABLE skipped reason=not-admitted operation=" + operation + " refusals="
+                        + RollingPs.Count(P(answer, "refusals")).ToString(CultureInfo.InvariantCulture));
+                    return;
+                }
+                Out("C2436_EXPENDABLE preview operation=" + operation + " admitted=true");
+                var apply = InvokeResetRequest(Body(("reason", ExpendableReason), ("confirmRunnerId", "server2-temp"), ("dryRun", false),
+                    ("allowYounger", false), ("operationId", operation), ("requester", ExpendableRequester)));
+                if (apply.Status != 200)
+                {
+                    Out("C2436_EXPENDABLE skipped reason=apply-refused status=" + apply.Status.ToString(CultureInfo.InvariantCulture) + " operation=" + operation);
+                    return;
+                }
+                Out("C2436_EXPENDABLE applied operation=" + operation);
+            }
+
+            // The retire route's answer with its status: a refusal is the caller's to read, a transport failure refuses the phase.
+            private Server2RollingHttpAnswer InvokeResetRequest(PlainObject body)
+            {
+                var held = EnterRolloutAdmissionLock();
+                try { return _world.RunnerHttp("POST", _api + "/api/session-runners/server2-temp/retire", _headers, RollingPs.Json(body)); }
+                catch (Exception) { throw new Server2RollingRefusal("RunnerApiUnavailable server2-temp/retire"); }
+                finally { held?.Release(); }
             }
 
             private void RetireTemp()
@@ -1434,6 +1519,8 @@ namespace Antiphon.Nightly
                     context.Add("expectedProofDigest", P(proof, "digest"));
                 }
                 if (cleanup != null) context.Add("cleanupOperationId", cleanup["operationId"]);
+                // CARD-2436: the operator's accept rides on this temp operation's preview and apply contexts and nowhere else.
+                if (_o.AcceptListedLoss) context.Add("acceptListedLoss", true);
                 // The host's dryRun mode performs the complete read-only content Preview. Normal retirement consumes that same operation's
                 // Ready record; Resume keeps its existing intent-reconciliation path.
                 if (!Resume && !Proof)

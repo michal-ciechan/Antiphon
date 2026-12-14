@@ -91,6 +91,18 @@ public static class ScheduleEndpoints
             await schedules.FireNowAsync(id, ct, await PrincipalAsync(http, ct));
             return Results.Accepted();
         });
+
+        // GitHub #257: "Got it" on a changed or failed command run clears its Needs me item.
+        group.MapPost("/{id:guid}/fires/{fireNumber:int}/seen", async (
+            Guid id,
+            int fireNumber,
+            HttpContext http,
+            ScheduleService schedules,
+            CancellationToken ct) =>
+        {
+            await schedules.MarkFireSeenAsync(id, fireNumber, ct, await PrincipalAsync(http, ct));
+            return Results.NoContent();
+        });
     }
 
     /// <summary>

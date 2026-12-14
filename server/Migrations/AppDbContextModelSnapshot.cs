@@ -12751,6 +12751,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<Guid?>("CardId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CommandRequestJson")
+                        .HasColumnType("text");
+
                     b.Property<Guid>("ConcurrencyToken")
                         .HasColumnType("uuid");
 
@@ -12923,6 +12926,13 @@ namespace Antiphon.Server.Migrations
                     b.Property<DateTime>("ClaimedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("CommandRunJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CommandSha")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -12955,6 +12965,13 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<Guid>("ScheduleId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("SeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SeenBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<Guid?>("SpawnedSessionId")
                         .HasColumnType("uuid");

@@ -144,6 +144,7 @@ public sealed class PhoneHomeCommandDispatcher
     private readonly RunnerWorkspaceSlotExecutor _slots;
     private readonly RunnerWorkspaceActivity _workspaceActivity;
     private readonly RunnerRepositoryActivity? _repositoryActivity;
+    private readonly RunnerRepoCommands? _repoCommands;
 
     public PhoneHomeCommandDispatcher(
         IPhoneHomeRuntimeSurface runtime, PhoneHomeSettings settings, IProviderAuthProbe? authProbe = null,
@@ -151,8 +152,9 @@ public sealed class PhoneHomeCommandDispatcher
         IHostApplicationLifetime? lifetime = null, TimeProvider? time = null,
         PhoneHomeProcessIdentity? identity = null, RunnerCapacityState? capacity = null,
         IHostLoadHistorySource? hostLoad = null, RunnerRepositoryActivity? activity = null,
-        ICodexQuotaProbe? codexQuota = null)
+        ICodexQuotaProbe? codexQuota = null, RunnerRepoCommands? repoCommands = null)
     {
+        _repoCommands = repoCommands;
         _runtime = runtime;
         _settings = settings;
         _capacity = capacity ?? new RunnerCapacityState(settings);
@@ -181,6 +183,13 @@ public sealed class PhoneHomeCommandDispatcher
         if (_hostStats is not null && !features.Contains(RunnerCapabilityFeatures.HostStatsV1)) features.Add(RunnerCapabilityFeatures.HostStatsV1);
         if (_hostLoad is not null) features.Add(RunnerCapabilityFeatures.HostLoadHistoryV1);
         if (_codexQuota?.Enabled == true) features.Add(CodexQuotaReadRequest.Feature);
+        // GitHub #257: Command schedules' commands, only once this runner's operator opted in and listed repos.
+        if (_repoCommands?.Enabled == true)
+        {
+            features.Add(RunnerCapabilityFeatures.ScheduledCommandsV1);
+            return capabilities with { Features = features, ScheduledCommandRepos = _repoCommands.Repos };
+        }
+
         return capabilities with { Features = features };
     }
 
@@ -426,6 +435,12 @@ public sealed class PhoneHomeCommandDispatcher
                 PhoneHomeOperation.Retire => await RetireAsync(request, ct),
                 PhoneHomeOperation.ProviderAuth => Result(request, await ProviderAuthAsync(request, ct)),
                 PhoneHomeOperation.ReadCodexQuota => Result(request, await ReadCodexQuotaAsync(request, ct)),
+                PhoneHomeOperation.RunRepoCommand => Result(request, RepoCommands().Start(
+                    request.Payload?.Deserialize<PhoneHomeRunRepoCommandRequest>(PhoneHomeFraming.Json)
+                    ?? throw new ArgumentException("A repo command request is required."))),
+                PhoneHomeOperation.RepoCommandStatus => Result(request, RepoCommands().Status(
+                    (request.Payload?.Deserialize<PhoneHomeRepoCommandStatusRequest>(PhoneHomeFraming.Json)
+                     ?? throw new ArgumentException("A repo command status request is required.")).RunId)),
                 PhoneHomeOperation.Buffer => ConditionalFrame(request, _runtime.ReadBuffer(ReadSessionId(request), ReadIfNoneMatch(request)), RunnerReadJson.PhoneBuffer),
                 PhoneHomeOperation.Snapshot => ConditionalFrame(request, await _runtime.ReadSnapshotAsync(ReadSessionId(request), ReadIfNoneMatch(request), ct), RunnerReadJson.PhoneSnapshot),
                 PhoneHomeOperation.Transcript => Result(request, _runtime.GetTranscript(ReadSessionId(request),
@@ -849,6 +864,12 @@ public sealed class PhoneHomeCommandDispatcher
         return MutateAsync(request, async () =>
             Result(request, await _runtime.ReleaseSlotAsync(sessionId, reason, ct)), releaseSessionId: sessionId);
     }
+
+    /// <summary>GitHub #257: the repo command host, or unsupported when this runner has not opted in.</summary>
+    private RunnerRepoCommands RepoCommands() =>
+        _repoCommands is { Enabled: true } commands
+            ? commands
+            : throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedOperation, "unsupported_operation", 501);
 
     private async Task<CodexQuotaReadResult> ReadCodexQuotaAsync(PhoneHomeFrame frame, CancellationToken ct)
     {

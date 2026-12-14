@@ -21,24 +21,40 @@ public static class ReviewConversationReplies
         "COMMENTED", "CHANGES_REQUESTED", "APPROVED",
     };
 
-    /// <summary>Splits a comment on blank lines and on a line that starts a finding key (<c>F8:</c>).</summary>
+    /// <summary>
+    /// Splits a comment on blank lines and on a line that starts a finding key (<c>F8:</c>). GitHub #254: a quote block (a GitHub quote
+    /// reply, <c>&gt; **F4** ...</c>) starts a statement that keeps the paragraphs after it, blank lines and all, until the next quote
+    /// block or key line, so the answer stays with the finding it quotes.
+    /// </summary>
     public static IReadOnlyList<string> Statements(string body)
     {
         var statements = new List<string>();
         var current = new StringBuilder();
+        bool quoted = false, answered = false, blank = false;
         foreach (var line in body.ReplaceLineEndings("\n").Split('\n'))
         {
             if (line.Trim().Length == 0)
             {
-                Flush();
+                if (quoted)
+                    blank = current.Length > 0;
+                else
+                    Flush();
                 continue;
             }
 
-            if (KeyLine.IsMatch(line) && current.Length > 0)
+            var quote = IsQuote(line);
+            if (current.Length > 0 && (KeyLine.IsMatch(line) || quote && (!quoted || answered)))
                 Flush();
-            if (current.Length > 0)
-                current.Append('\n');
+            if (current.Length == 0)
+                quoted = quote;
+            else
+            {
+                answered |= !quote;
+                current.Append(blank ? "\n\n" : "\n");
+            }
+
             current.Append(line);
+            blank = false;
         }
 
         Flush();
@@ -48,21 +64,47 @@ public static class ReviewConversationReplies
         {
             var text = current.ToString().Trim();
             current.Clear();
+            (quoted, answered, blank) = (false, false, false);
             if (text.Length > 0)
                 statements.Add(text);
         }
     }
 
+    private static bool IsQuote(string line) => line.TrimStart().StartsWith('>');
+
+    /// <summary>GitHub #254: a statement without its quoted lines (the answer to the quote); the statement itself when it is all quote.</summary>
+    public static string AnswerOf(string statement)
+    {
+        var answer = string.Join('\n', statement.ReplaceLineEndings("\n").Split('\n').Where(l => !IsQuote(l))).Trim();
+        return answer.Length == 0 ? statement.Trim() : answer;
+    }
+
     /// <summary>
     /// Binds one statement to the findings it names. Keys win, then one title of at least 16 characters, then one
     /// <c>path:line</c>. Several keys are one binding. A title or place that matches two findings and no key is ambiguous.
+    /// GitHub #254: a statement that opens with a quote binds to what the quote names, so a key the answer mentions in passing
+    /// ("together with F3") does not move the answer to that finding; a statement that is only a quote says nothing and binds to none.
     /// </summary>
     public static ReviewStatementBinding? Bind(string statement, IReadOnlyList<ReviewFinding> findings)
     {
         var text = statement.Trim();
         if (text.Length == 0 || findings.Count == 0)
             return null;
+        var lines = text.Split('\n');
+        if (IsQuote(lines[0]))
+        {
+            if (lines.All(l => IsQuote(l) || l.Trim().Length == 0))
+                return null;
+            var quote = string.Join('\n', lines.TakeWhile(l => IsQuote(l) || l.Trim().Length == 0));
+            if (BindText(quote, findings) is { } byQuote)
+                return byQuote with { Text = text };
+        }
 
+        return BindText(text, findings);
+    }
+
+    private static ReviewStatementBinding? BindText(string text, IReadOnlyList<ReviewFinding> findings)
+    {
         var byKey = MatchKeys(text, findings);
         if (byKey.Count > 0)
             return new ReviewStatementBinding(text, byKey, false);
@@ -137,10 +179,14 @@ public static class ReviewConversationReplies
     }
 
     /// <summary>Records each trusted statement that names a non-external finding. The same host id is not recorded twice.</summary>
+    /// <param name="disputes">
+    /// GitHub #254: <c>Review:Policy:Disputes</c>, for the PR author's accepted-risk reply (<c>AuthorAcceptsRisk</c>, as on a thread) and
+    /// a trusted accepted reply (<c>AcceptedReply</c>); null applies neither.
+    /// </param>
     public static async Task ApplyAsync(ReviewRun run, IReadOnlyList<ReviewFinding> findings, IReadOnlyList<CodeHostConversationComment> comments,
         IReadOnlyList<CodeHostSubmittedReview> reviews, string? postingLogin, string? pullRequestAuthor, bool pullRequestKnown,
         ReviewReplyIntentSettings settings, DecisionChain? decisions, CompletionChain? completions, DateTime now,
-        Action<ReviewFindingEvent> addEvent, Action<ReviewLearnSignal>? addSignal, CancellationToken ct)
+        Action<ReviewFindingEvent> addEvent, Action<ReviewLearnSignal>? addSignal, CancellationToken ct, ReviewDisputeSettings? disputes = null)
     {
         var own = findings.Where(f => !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)).ToList();
         var direct = new List<ReplySource>();
@@ -187,8 +233,9 @@ public static class ReviewConversationReplies
         if (pending.Count == 0)
             return;
 
+        // GitHub #254: the classifier reads the answer; a quoted finding header is the finding, which it is shown anyway.
         var replies = pending.Select(p => new ReviewPendingReply(p.Finding,
-            new CodeHostThreadComment(p.SyntheticId, p.Source.Author, p.Source.Statement, p.Source.At, null))).ToList();
+            new CodeHostThreadComment(p.SyntheticId, p.Source.Author, AnswerOf(p.Source.Statement), p.Source.At, null))).ToList();
         var classified = await ReviewReplyIntents.ClassifyAsync(replies, settings, decisions, completions, ct);
         for (var i = 0; i < pending.Count; i++)
         {
@@ -196,14 +243,16 @@ public static class ReviewConversationReplies
             if (item.Finding.Events.Any(e => e.Text?.EndsWith(item.Marker, StringComparison.Ordinal) == true))
                 continue;
             var classification = classified.GetValueOrDefault(item.SyntheticId)
-                ?? ReviewReplyIntents.FastPath(item.Source.Statement)
-                ?? ReviewReplyIntents.FromRegex(item.Source.Statement, ReviewReplyIntents.FallbackClassifier);
-            var action = classification.Action;
+                ?? ReviewReplyIntents.FastPath(replies[i].Comment.Body)
+                ?? ReviewReplyIntents.FromRegex(replies[i].Comment.Body, ReviewReplyIntents.FallbackClassifier);
+            // Every statement taken here is a trusted person's (Take): the PR author, or an OWNER, MEMBER or COLLABORATOR.
+            var action = ReviewReplyEffects.ActionFor(item.Finding, classification, trusted: true);
             var evt = new ReviewFindingEvent
             {
                 Id = Guid.NewGuid(),
                 FindingId = item.Finding.Id,
                 Action = action,
+                ReasonCategory = ReviewReplyEffects.ReasonFor(action),
                 ImportedCommentId = item.SyntheticId,
                 ActorLogin = item.Source.Author,
                 Text = $"{item.Source.Statement.Trim()}\n\n{item.Marker}",
@@ -215,10 +264,8 @@ public static class ReviewConversationReplies
             if (!item.Finding.Events.Contains(evt))
                 item.Finding.Events.Add(evt);
             addSignal?.Invoke(ReviewReplyIntents.Signal(run, item.Finding, evt, replies[i].Comment, classification, now));
-            if (action == ReviewFindingAction.Fixed && item.Finding.Status == ReviewFindingStatus.Open)
-                (item.Finding.Status, item.Finding.UpdatedAt) = (ReviewFindingStatus.WillFix, now);
-            else if (action == ReviewFindingAction.Dispute && item.Finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix)
-                (item.Finding.Status, item.Finding.UpdatedAt) = (ReviewFindingStatus.Disputed, now);
+            // GitHub #254: the same effects as a thread reply, the author policy of a dispute (#228) included.
+            ReviewReplyEffects.Apply(run, item.Finding, evt, trusted: true, disputes, now, addEvent);
         }
     }
 

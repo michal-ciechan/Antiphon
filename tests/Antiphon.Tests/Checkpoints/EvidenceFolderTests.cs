@@ -181,6 +181,42 @@ public sealed class EvidenceFolderTests : CheckpointTestBase
         git.ShouldContain("branch=");
     }
 
+    // Round 8a: `dotnet --version` is probed once per set of inputs that can change it; a failed probe is retried.
+    [Test]
+    public void dotnet_version_is_probed_once_per_key_and_failures_are_not_kept()
+    {
+        var key = "test-key-" + Guid.NewGuid().ToString("N");
+        var probes = 0;
+        HostSnapshot.CachedDotnetVersion(key, () => { probes++; return "unknown"; }).ShouldBe("unknown");
+        HostSnapshot.CachedDotnetVersion(key, () => { probes++; return "9.0.100"; }).ShouldBe("9.0.100");
+        HostSnapshot.CachedDotnetVersion(key, () => { probes++; return "9.0.200"; }).ShouldBe("9.0.100");
+        probes.ShouldBe(2);
+        HostSnapshot.CachedDotnetVersion(key + "-other", () => { probes++; return "9.0.200"; }).ShouldBe("9.0.200");
+        probes.ShouldBe(3);
+    }
+
+    [Test]
+    public void dotnet_version_key_follows_global_json_path_and_dotnet_variables()
+    {
+        var root = TempDir();
+        var inner = Directory.CreateDirectory(Path.Combine(root, "a", "b")).FullName;
+        var env = new System.Collections.Hashtable { ["PATH"] = @"C:\one", ["DOTNET_ROOT"] = @"C:\dotnet", ["OTHER"] = "x" };
+        var plain = HostSnapshot.DotnetVersionKey(inner, env);
+        HostSnapshot.DotnetVersionKey(inner, env).ShouldBe(plain);
+        HostSnapshot.DotnetVersionKey(inner, new System.Collections.Hashtable(env) { ["OTHER"] = "y" }).ShouldBe(plain);
+        HostSnapshot.DotnetVersionKey(inner, new System.Collections.Hashtable(env) { ["DOTNET_ROOT"] = @"C:\other" }).ShouldNotBe(plain);
+        HostSnapshot.DotnetVersionKey(inner, new System.Collections.Hashtable(env) { ["PATH"] = @"C:\two" }).ShouldNotBe(plain);
+        HostSnapshot.DotnetVersionKey(Path.Combine(root, "a"), env).ShouldNotBe(plain);
+
+        var global = Path.Combine(root, "a", "global.json");
+        File.WriteAllText(global, "{ \"sdk\": { \"version\": \"9.0.100\" } }");
+        var pinned = HostSnapshot.DotnetVersionKey(inner, env);
+        pinned.ShouldNotBe(plain);
+        pinned.ShouldContain(global);
+        File.WriteAllText(global, "{ \"sdk\": { \"version\": \"9.0.100\", \"rollForward\": \"latestFeature\" } }");
+        HostSnapshot.DotnetVersionKey(inner, env).ShouldNotBe(pinned, "an edited global.json is a new key");
+    }
+
     [Test]
     public void git_snapshot_read_in_process_agrees_with_git()
     {
@@ -222,6 +258,64 @@ public sealed class EvidenceFolderTests : CheckpointTestBase
         GitSnapshot.Branch(root).ShouldBe(CheckpointFixtureProcess.Git(root, "rev-parse", "--abbrev-ref", "HEAD").Trim());
         GitSnapshot.Capture(root).ShouldContain("branch=HEAD");
         if (inProcess) GitSnapshot.CaptureInProcess(root).ShouldNotBeNull("a detached checkout is read in process too");
+    }
+
+    // Round 8a: a folder with no repository anywhere above it gets the snapshot git's exit-128 answers would write,
+    // without starting git. The text is pinned against the git children themselves.
+    [Test]
+    public void git_snapshot_without_a_repository_writes_the_text_git_would()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(TempDir(), "plain")).FullName;
+        if (!GitSnapshot.NoRepository(dir))
+        {
+            Skip.Test("The temp folder sits inside a repository or under a git variable here; git answers it.");
+            return;
+        }
+
+        foreach (var trackedOnly in new[] { false, true })
+        {
+            var spawned = GitSnapshot.CaptureWithGit(dir, trackedOnly, args => GitSnapshot.Run(dir, args));
+            var nl = Environment.NewLine;
+            spawned.ShouldBe("HEAD=git-failed 128" + nl + "branch=git-failed 128" + nl + "status:" + nl + "git-failed 128" + nl
+                + "log:" + nl + "git-failed 128" + nl);
+            GitSnapshot.Capture(dir, trackedOnly).ShouldBe(spawned);
+        }
+
+        GitSnapshot.Run(dir, "rev-parse", "HEAD").ShouldBe(GitSnapshot.NotARepositoryResult);
+        GitSnapshot.Head(dir).ShouldBe(GitSnapshot.NotARepositoryResult);
+        GitSnapshot.Run(dir, "rev-parse", "--abbrev-ref", "HEAD").ShouldBe(GitSnapshot.NotARepositoryResult);
+        GitSnapshot.Branch(dir).ShouldBe(GitSnapshot.NotARepositoryResult);
+    }
+
+    [Test]
+    public void git_snapshot_no_repository_check_leaves_anything_uncertain_to_git()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(TempDir(), "outer", "inner")).FullName;
+        var path = Environment.GetEnvironmentVariable("PATH");
+        Func<string, string?> plain = name => name == "PATH" ? path : null;
+        if (!GitSnapshot.NoRepository(dir, plain))
+        {
+            Skip.Test("The temp folder sits inside a repository here; git answers it.");
+            return;
+        }
+
+        foreach (var name in GitSnapshot.RepositoryRedirectVariables)
+            GitSnapshot.NoRepository(dir, n => n == name ? "x" : plain(n)).ShouldBeFalse(name);
+        GitSnapshot.NoRepository(dir, _ => null).ShouldBeFalse("no git on PATH: Run reports the start failure");
+        GitSnapshot.NoRepository(Path.Combine(dir, "missing"), plain).ShouldBeFalse("a missing folder: Run reports it");
+        GitSnapshot.NoRepository(" ", plain).ShouldBeFalse();
+
+        var outer = Path.GetDirectoryName(dir)!;
+        File.WriteAllText(Path.Combine(outer, ".git"), "gitdir: elsewhere\n");
+        GitSnapshot.NoRepository(dir, plain).ShouldBeFalse("a .git file in a parent");
+        File.Delete(Path.Combine(outer, ".git"));
+        Directory.CreateDirectory(Path.Combine(dir, ".git"));
+        GitSnapshot.NoRepository(dir, plain).ShouldBeFalse("a .git folder in the folder itself");
+        Directory.Delete(Path.Combine(dir, ".git"));
+        File.WriteAllText(Path.Combine(outer, "HEAD"), "ref: refs/heads/main\n");
+        GitSnapshot.NoRepository(dir, plain).ShouldBeFalse("a parent that may be a bare repository");
+        File.Delete(Path.Combine(outer, "HEAD"));
+        GitSnapshot.NoRepository(dir, plain).ShouldBeTrue();
     }
 
     private static ReportModel Model(string dir, int exit) => new()

@@ -2,8 +2,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiDelete, apiGet, apiPatch, apiPost } from './client'
 import type { CardStatus } from './boards'
 
-/** Delegate (GitHub #98): each fire creates an agent task. ReviewRun (GitHub #69): each fire starts a review run. */
-export type ScheduleKind = 'Prompt' | 'Card' | 'Delegate' | 'ReviewRun'
+/**
+ * Delegate (GitHub #98): each fire creates an agent task. ReviewRun (GitHub #69): each fire starts a review run.
+ * Command (GitHub #257): each fire runs a command the repo declares in .antiphon/commands.yaml.
+ */
+export type ScheduleKind = 'Prompt' | 'Card' | 'Delegate' | 'ReviewRun' | 'Command'
 /** Event (GitHub #185): an event arms the schedule instead of a clock. */
 export type ScheduleRepeat = 'Once' | 'Interval' | 'Daily' | 'Event'
 /** GitHub #185: what an event schedule waits for. */
@@ -37,6 +40,36 @@ export type ScheduleFireOutcome =
   | 'SkippedPreviousOpen'
   | 'ReviewStarted'
   | 'SkippedActive'
+  | 'CommandRunning'
+  | 'CommandOk'
+  | 'CommandChanged'
+  | 'CommandFailed'
+
+/** GitHub #257: a Command schedule's request: a declared command's name, never command text. */
+export interface ScheduledCommandRequest {
+  repo: string
+  command: string
+  /** "server", "any", or a runner id */
+  runner?: string
+  host?: 'GitHub' | 'Local'
+  allowOverlap?: boolean
+}
+
+/** GitHub #257: how a Command fire's run ended. */
+export interface ScheduleCommandRunDto {
+  where: string
+  verdict: 'ok' | 'changed' | 'failed'
+  exitCode: number | null
+  timedOut: boolean
+  error: string | null
+  durationMs: number
+  display: string | null
+  logTail: string
+  lastLine: string | null
+  status: string | null
+  summary: string | null
+  links: string[]
+}
 
 export interface ScheduleFireDto {
   id: string
@@ -55,6 +88,11 @@ export interface ScheduleFireDto {
   createdReviewRunId?: string | null
   /** GitHub #185: the event that armed an event fire (kind, subject and fields) */
   event?: Record<string, string | null> | null
+  /** GitHub #257: Command kind: the default branch head the command was read and run at */
+  commandSha?: string | null
+  commandRun?: ScheduleCommandRunDto | null
+  seenAt?: string | null
+  seenBy?: string | null
 }
 
 export interface ScheduleDto {
@@ -97,6 +135,8 @@ export interface ScheduleDto {
   delegate?: Record<string, unknown> | null
   /** ReviewRun kind: the review run each fire starts */
   reviewRun?: Record<string, unknown> | null
+  /** Command kind (GitHub #257): the declared command each fire runs */
+  command?: ScheduledCommandRequest | null
   skipIfPreviousOpen?: boolean
   // GitHub #185
   waitForIdle?: boolean
@@ -167,6 +207,7 @@ export interface PatchScheduleRequest {
   whenTargetDown?: ScheduleWhenTargetDown
   delegate?: Record<string, unknown>
   reviewRun?: Record<string, unknown>
+  command?: ScheduledCommandRequest
   skipIfPreviousOpen?: boolean
   waitForIdle?: boolean
   skipIfActive?: boolean
@@ -197,6 +238,7 @@ export interface CreateScheduleRequest {
   acceptSpend?: boolean
   delegate?: Record<string, unknown>
   reviewRun?: Record<string, unknown>
+  command?: ScheduledCommandRequest
   skipIfPreviousOpen?: boolean
   // GitHub #185
   inMinutes?: number
@@ -330,6 +372,18 @@ export function useFireScheduleNow(agentId?: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: scheduleKeys.all })
       if (agentId) void queryClient.invalidateQueries({ queryKey: scheduleKeys.agent(agentId) })
+    },
+  })
+}
+
+/** GitHub #257: "Got it" on a changed or failed Command run: its Needs me item clears. */
+export function useMarkFireSeen() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, fireNumber }: { id: string; fireNumber: number }) => apiPost<void>(`/schedules/${id}/fires/${fireNumber}/seen`, {}),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: scheduleKeys.detail(id) })
+      void queryClient.invalidateQueries({ queryKey: ['team-home'] })
     },
   })
 }

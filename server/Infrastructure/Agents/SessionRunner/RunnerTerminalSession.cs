@@ -1,5 +1,6 @@
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
@@ -265,7 +266,7 @@ internal sealed class RunnerTerminalSession
     public async Task<string> SnapshotTextAsync(CancellationToken ct)
     {
         EnsureStarted();
-        return (await _client.GetSnapshotAsync(_sessionId, ct)).RawOutput;
+        return (await RefusalTolerantReadAsync("snapshot", token => _client.GetSnapshotAsync(_sessionId, token), ct)).RawOutput;
     }
 
     public async Task<string> SnapshotScreenAsync(CancellationToken ct)
@@ -281,7 +282,7 @@ internal sealed class RunnerTerminalSession
     public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(CancellationToken ct)
     {
         EnsureStarted();
-        return _client.GetSnapshotAsync(_sessionId, ct);
+        return RefusalTolerantReadAsync("snapshot", token => _client.GetSnapshotAsync(_sessionId, token), ct);
     }
 
     public async Task<long> GetLastSequenceAsync(CancellationToken ct)
@@ -292,8 +293,8 @@ internal sealed class RunnerTerminalSession
         // omits Backend. Both stay on the buffer route, which returns the runner's current
         // LastSequence on every call. The sequence is not cached in this process.
         if (SequencePollRoute.UsesSessionRecord(_backend))
-            return (await _client.GetAsync(_sessionId, ct)).LastSequence;
-        return (await _client.GetBufferAsync(_sessionId, ct)).LastSequence;
+            return (await RefusalTolerantReadAsync("session", token => _client.GetAsync(_sessionId, token), ct)).LastSequence;
+        return (await RefusalTolerantReadAsync("buffer", token => _client.GetBufferAsync(_sessionId, token), ct)).LastSequence;
     }
 
     public async Task<bool> WaitForOutputAsync(
@@ -537,6 +538,50 @@ internal sealed class RunnerTerminalSession
         ReferenceEquals(_time, TimeProvider.System)
             ? Task.Delay(delay, ct)
             : Task.Delay(delay, _time, ct);
+
+    /// <summary>
+    /// CARD-2445: the server shares one read limiter per runner with QueueLimit 0, so a read is
+    /// refused at once while exit watchers, sweeps and snapshots hold every permit. A limiter or
+    /// circuit refusal is not an answer about the session: retry it with bounded backoff (3.75 s in
+    /// all), then fail with a <see cref="RunnerReadRefusedException"/> that names the refusal.
+    /// Other failures, including caller cancellation, propagate unchanged.
+    /// </summary>
+    private async Task<T> RefusalTolerantReadAsync<T>(
+        string read, Func<CancellationToken, Task<T>> operation, CancellationToken ct)
+    {
+        var waited = TimeSpan.Zero;
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await operation(ct);
+            }
+            catch (HttpRequestException ex) when (!ct.IsCancellationRequested && RefusalReason(ex) is { } reason)
+            {
+                if (attempt >= RefusedReadBackoff.Length)
+                    throw new RunnerReadRefusedException(read, reason, attempt + 1, waited, ex);
+                if (attempt == 0)
+                    _logger?.LogInformation(
+                        "Runner {Read} read for session {SessionId} was refused ({Reason}); retrying with backoff",
+                        read, _sessionId, reason);
+                await ExitWatchDelayAsync(RefusedReadBackoff[attempt], ct);
+                waited += RefusedReadBackoff[attempt];
+            }
+        }
+    }
+
+    private static string? RefusalReason(HttpRequestException ex)
+    {
+        if (ex is RunnerReadRefusedException)
+            return null;
+        var (reason, _) = RunnerCapabilitiesFailure.Classify(ex);
+        return reason is "limiter" or "circuit" ? reason : null;
+    }
+
+    private static readonly TimeSpan[] RefusedReadBackoff =
+    [
+        TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2),
+    ];
 
     private static TimeSpan ExitReadBackoff(int streak) => streak switch
     {

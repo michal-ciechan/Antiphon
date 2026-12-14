@@ -41,6 +41,40 @@ public sealed class CodeHostRouter(IEnumerable<ICodeHost> hosts, IOptions<Review
     }
 
     /// <summary>
+    /// GitHub #253: the binding a related repo (a first-party package's source) is read through: on <paramref name="hostId"/> when
+    /// given, else on the host its <c>Review:CodeHosts:Repos</c> row names, else on the reviewed repo's host, except that a reviewed
+    /// repo on a local host (an eval's pinned commit pair) reads it on <c>github</c>: a local host has no credential for another repo.
+    /// The reviewed host keeps its own adapter (a dry run's recorder included). A host that is not configured throws
+    /// <see cref="CodeHostException"/>.
+    /// </summary>
+    public CodeHostBinding ResolveRelatedRepo(string repo, string? hostId, CodeHostBinding reviewed)
+    {
+        var options = settings.Value;
+        var row = options.FindRepo(repo);
+        var id = !string.IsNullOrWhiteSpace(hostId) ? hostId.Trim()
+            : row?.Host is { Length: > 0 } rowHost ? rowHost
+            : reviewed.Target.Kind != ReviewHost.Local ? reviewed.Target.HostId
+            : ReviewCodeHostSettings.DefaultGitHubHostId;
+        var localPath = row?.LocalPath is { Length: > 0 } path ? path : null;
+        if (string.Equals(id, reviewed.Target.HostId, StringComparison.OrdinalIgnoreCase))
+            return reviewed with
+            {
+                Target = reviewed.Target with
+                {
+                    Repo = repo, PrNumber = null, HeadRef = null, BaseRef = null, Repository = null,
+                    LocalPath = reviewed.Target.Kind == ReviewHost.Local ? localPath : null,
+                },
+            };
+        if (!options.Hosts.TryGetValue(id, out var host))
+            throw new CodeHostException(CodeHostFailureKind.NotConfigured, $"Code host '{id}' for {repo} is not configured (Review:CodeHosts:Hosts).");
+        if (host.Kind == ReviewHost.Local && localPath is null)
+            throw new CodeHostException(CodeHostFailureKind.NotConfigured, $"No local path is configured for {repo} (Review:CodeHosts:Repos).");
+        var adapter = _hosts.FirstOrDefault(h => h.Serves(host.Kind))
+            ?? throw new CodeHostException(CodeHostFailureKind.NotConfigured, $"No code host adapter serves {host.Kind}.");
+        return new CodeHostBinding(adapter, new CodeHostTarget(id, host.Kind, repo, null, host.Kind == ReviewHost.Local ? localPath : null));
+    }
+
+    /// <summary>
     /// GitHub #204 (owner steer 2026-12-08): why no configured code host (<c>Review:CodeHosts:Hosts</c>) can open a pull request (no adapter
     /// that serves its kind has <see cref="CodeHostCapabilities.CanOpenPullRequests"/>); null when one can.
     /// </summary>

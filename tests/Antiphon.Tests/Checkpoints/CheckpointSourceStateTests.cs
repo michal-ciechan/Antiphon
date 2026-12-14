@@ -12,7 +12,8 @@ namespace Antiphon.Tests.Checkpoints;
 
 [Category("Integration")]
 [Category("C835")]
-[ParallelLimiter<CheckpointToolSpawnLimit>]
+// Git lane (group-110 round 7): its children are git and sh on repositories it owns; no build, no tool process and no test host, so it runs beside the checkpoint-tool lane.
+[ParallelLimiter<CheckpointGitSpawnLimit>]
 public sealed class CheckpointSourceStateTests
 {
     [Test]
@@ -348,6 +349,8 @@ public sealed class CheckpointSourceStateTests
         {
             Directory.CreateDirectory(Root);
             Git("init", "-q");
+            // Round 8a: no background `git maintenance run --auto` child after each fixture commit.
+            File.AppendAllText(Path.Combine(Root, ".git", "config"), "[maintenance]\n\tauto = false\n");
             Git("config", "user.name", "Checkpoint Test");
             Git("config", "user.email", "checkpoint@example.invalid");
             Git("config", "core.autocrlf", "false");
@@ -366,7 +369,7 @@ public sealed class CheckpointSourceStateTests
             File.WriteAllText(full, value);
         }
 
-        public string Git(params string[] args) => Run("git", Root, args);
+        public string Git(params string[] args) => Run(CheckpointFixtureProcess.GitExecutable, Root, args);
 
         public static string Run(string fileName, string cwd, params string[] args)
         {

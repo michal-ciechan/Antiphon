@@ -11,21 +11,41 @@ namespace Antiphon.SessionRunner.Tests;
 /// Native endpoint fake for <see cref="Antiphon.SessionRunner.HerdrClient"/> — one NDJSON request per
 /// normal connection (herdr's normal-request contract); <c>events.subscribe</c> keeps the pipe
 /// open and pushes events (CARD-0162). Holds a small scripted state model so the typed wrappers
-/// can round-trip without a live herdr. Emulates herdr's historical <c>pane_closed</c> REPLAY
+/// can round-trip without a live herdr. <see cref="Profile"/> picks the herdr it models (GitHub #250).
+/// Under the default herdr 0.8.2 profile it emulates the historical <c>pane_closed</c> REPLAY
 /// buffer (measured E5): every new subscription receives <see cref="ReplayBuffer"/> first, and
-/// <c>pane.close</c> appends the closed pane's <c>pane_closed</c> to it, as real herdr does (slice 17b).
+/// <c>pane.close</c> appends the closed pane's <c>pane_closed</c> to it, as real herdr 0.8.2 does (slice 17b);
+/// under <see cref="FakeHerdrProfile.V095"/> subscriptions start live, as herdr 0.9 does.
 /// An <c>events.subscribe</c> entry that names a pane the fake does not hold fails the call with
 /// <c>pane_not_found</c> (measured E2).
 /// </summary>
 internal sealed class FakeHerdrServer : IAsyncDisposable
 {
-    public int PingProtocol { get; set; } = 20;
+    private FakeHerdrProfile _profile = FakeHerdrProfile.V082;
+
+    /// <summary>
+    /// GitHub #250: the herdr the fake models; <see cref="FakeHerdrProfile.V082"/> by default. Setting it also sets
+    /// <see cref="PingProtocol"/> to the profile's protocol.
+    /// </summary>
+    public FakeHerdrProfile Profile
+    {
+        get => _profile;
+        set
+        {
+            _profile = value;
+            PingProtocol = value.Protocol;
+        }
+    }
+
+    /// <summary>The protocol <c>ping</c> reports; the profile's unless a test overrides it.</summary>
+    public int PingProtocol { get; set; } = FakeHerdrProfile.V082.Protocol;
     private readonly FakeHerdrEndpoint _endpoint;
     private readonly FakeHerdrTransport _transport;
     private readonly bool _ownsEndpoint;
     private readonly CancellationTokenSource _cts = new();
     private readonly ConcurrentQueue<JsonElement> _requests = new();
     private readonly ConcurrentQueue<string> _liveEvents = new();
+    private int _openSubscriptions;
     private readonly List<string> _replayBuffer = [];
     private readonly List<IReadOnlyList<JsonElement>> _subscriptionRecords = [];
     private readonly TaskCompletionSource _firstSubscriptionRecorded = NewListeningTcs();
@@ -200,7 +220,25 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
         EnqueueEvent(HerdrEventTypes.PaneAgentStatusChangedWireDotted,
             new { pane_id = paneId, workspace_id = workspaceId, agent_status = agentStatus });
 
-    /// <summary>Record a historical <c>pane_closed</c> that every future subscriber will replay.</summary>
+    /// <summary>
+    /// GitHub #250 (herdr 0.9.2): the open subscription (or the next one) ends with an <c>events_lost</c> error line
+    /// under its request id, as when a reader falls behind herdr's retained history.
+    /// </summary>
+    public void EndSubscriptionWithEventsLost()
+    {
+        lock (_eventGate)
+        {
+            _liveEvents.Enqueue(EventsLostLine);
+            _eventAvailable.TrySetResult();
+        }
+    }
+
+    private const string EventsLostLine = "\u0000events_lost";
+
+    /// <summary>
+    /// Record a historical <c>pane_closed</c> that every future subscriber will replay, when the profile replays
+    /// (<see cref="FakeHerdrProfile.ReplaysClosedPanes"/>; herdr 0.9 does not).
+    /// </summary>
     public void AddReplayPaneClosed(string paneId, string workspaceId)
     {
         var json = JsonSerializer.Serialize(new
@@ -429,14 +467,29 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
             }
         }
 
+        // Counted open before the acknowledgement, so a pane closed by a client reacting to it streams live (GitHub #250).
+        Interlocked.Increment(ref _openSubscriptions);
+        try
+        {
+            await StreamSubscriptionAsync(id, subs, writer, ct);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _openSubscriptions);
+        }
+    }
+
+    private async Task StreamSubscriptionAsync(string id, List<JsonElement> subs, StreamWriter writer, CancellationToken ct)
+    {
         await WriteLineAsync(writer,
             $"{{\"id\":\"{id}\",\"result\":{{\"type\":\"subscription_started\",\"subscriptions\":{subs.Count}}}}}",
             ct);
 
-        // E5: replay historical pane_closed (and any other buffered events) to every new subscriber.
+        // E5: herdr 0.8.2 replays historical pane_closed (and any other buffered events) to every new subscriber.
+        // GitHub #250: herdr 0.9 starts subscriptions with live events only.
         string[] replays;
         lock (_replayBuffer)
-            replays = _replayBuffer.ToArray();
+            replays = Profile.ReplaysClosedPanes ? _replayBuffer.ToArray() : [];
         foreach (var replay in replays)
             await WriteLineAsync(writer, replay, ct);
 
@@ -455,6 +508,15 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
 
             if (next is not null)
             {
+                if (ReferenceEquals(next, EventsLostLine))
+                {
+                    // herdr 0.9.2 writes one error line under the subscription's request id, then ends the stream.
+                    await WriteLineAsync(writer,
+                        $"{{\"id\":\"{id}\",\"error\":{{\"code\":\"events_lost\",\"message\":\"event subscription fell behind retained history; resubscribe and resync with session.snapshot\"}}}}",
+                        ct);
+                    return;
+                }
+
                 await WriteLineAsync(writer, next, ct);
                 continue;
             }
@@ -516,7 +578,13 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
 
             var resultJson = method switch
             {
-                "ping" => JsonSerializer.Serialize(new { type = "pong", version = "0.8.2", protocol = PingProtocol }),
+                "ping" => Profile.AdvertisesCapabilities
+                    ? JsonSerializer.Serialize(new
+                    {
+                        type = "pong", version = Profile.Version, protocol = PingProtocol,
+                        capabilities = new { live_handoff = true, detached_server_daemon = true, endpoint_protocol_generation = 1, surface_interest = true, health_check = true, ssh_agent_registration = true },
+                    })
+                    : JsonSerializer.Serialize(new { type = "pong", version = Profile.Version, protocol = PingProtocol }),
                 "workspace.list" => WorkspaceListJson(),
                 "workspace.get" => WorkspaceGetJson(parameters),
                 "workspace.create" => WorkspaceCreateJson(parameters),
@@ -1242,6 +1310,10 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
                     ws.Tabs.Remove(tab);
                 // E5 (slice 17b): herdr keeps the close in its history and replays it to every new subscriber.
                 AddReplayPaneClosed(paneId, ws.WorkspaceId);
+                // GitHub #250: under the 0.9 profile (no replay) an open subscription sees the close live; with none open it
+                // is gone. The 0.8.2 profile keeps its replay-only model.
+                if (!Profile.ReplaysClosedPanes && Volatile.Read(ref _openSubscriptions) > 0)
+                    EnqueueEvent(HerdrEventTypes.PaneClosedWire, new { pane_id = paneId, workspace_id = ws.WorkspaceId });
                 return OkJson();
             }
         }
@@ -1459,10 +1531,13 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
     private static Task WriteLineAsync(StreamWriter writer, string text, CancellationToken ct) =>
         writer.WriteLineAsync(text.AsMemory(), ct);
 
-    /// <summary>CARD-0162 E2: the whole subscribe call fails with <c>pane_not_found</c> under a SUFFIXED error id.</summary>
-    private static Task WriteSubscribePaneNotFoundAsync(StreamWriter writer, string id, string paneId, CancellationToken ct) =>
+    /// <summary>
+    /// CARD-0162 E2: the whole subscribe call fails with <c>pane_not_found</c>; herdr 0.8.2 under a SUFFIXED error id,
+    /// herdr 0.9 under the request's own id (GitHub #250, upstream #4344).
+    /// </summary>
+    private Task WriteSubscribePaneNotFoundAsync(StreamWriter writer, string id, string paneId, CancellationToken ct) =>
         WriteLineAsync(writer,
-            $"{{\"id\":\"{id}:sub:1:probe\",\"error\":{{\"code\":\"pane_not_found\",\"message\":{JsonSerializer.Serialize($"pane '{paneId}' not found")}}}}}",
+            $"{{\"id\":\"{(Profile.SuffixesSubscribeErrorIds ? id + ":sub:1:probe" : id)}\",\"error\":{{\"code\":\"pane_not_found\",\"message\":{JsonSerializer.Serialize($"pane '{paneId}' not found")}}}}}",
             ct);
 
     internal sealed class WorkspaceState(
@@ -1544,4 +1619,20 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
     {
         public string Code { get; } = code;
     }
+}
+
+/// <summary>
+/// GitHub #250: the herdr a <see cref="FakeHerdrServer"/> models. <see cref="V082"/> (the default) replays retained
+/// <c>pane_closed</c> history to every new subscriber and suffixes subscribe error ids (CARD-0162 E2/E5);
+/// <see cref="V095"/> answers protocol 22 with <c>ping.capabilities</c>, starts subscriptions live and keeps the
+/// request id on subscribe errors, as herdr 0.9.x does (upstream #1270, #4344).
+/// </summary>
+internal sealed record FakeHerdrProfile(string Version, int Protocol, bool ReplaysClosedPanes, bool SuffixesSubscribeErrorIds,
+    bool AdvertisesCapabilities)
+{
+    public static readonly FakeHerdrProfile V082 = new("0.8.2", 20, ReplaysClosedPanes: true, SuffixesSubscribeErrorIds: true,
+        AdvertisesCapabilities: false);
+
+    public static readonly FakeHerdrProfile V095 = new("0.9.5", 22, ReplaysClosedPanes: false, SuffixesSubscribeErrorIds: false,
+        AdvertisesCapabilities: true);
 }

@@ -926,6 +926,55 @@ commands under the 10-minute cap) where it can, so the reaper does not take an i
 recover from, not a decision point to hand back.
 
 ---
+## 2026-12-14 - Untested herdr: refuse, warn or override; and watch upstream daily
+
+**Context:** GitHub #250. The agent shipped a protocol range with a yes/no flag, `AllowUntestedProtocol`, defaulting to false. The
+real contract run had found that herdr 0.9.5 hides nested pane processes on Windows, and the agent's reasoning was that an untested
+protocol should stay opt-in, with a single warning once it was allowed.
+
+**What the owner preferred:** "Allow overriding the check or trying anyway and logging warnings. Also add an issue where we should
+be checking daily for changes to herdr to see if any breaks in api etc."
+
+**What changed:**
+- The flag became `SessionRunner:Herdr:UntestedProtocol` with three values: `Refuse` (the default), `Warn` and `Allow`.
+  - `Warn` tries the protocol and logs a warning on every connect. It also warns once per pane when `pane.process_info` lists one
+    process or fewer.
+  - `Allow` overrides the check and logs one information line per herdr version.
+- The refusal names both modes. The too-old refusal says to lower `MinProtocol` to try an older herdr.
+- GitHub #255 asks for a daily upstream check: releases, API-surface commits, a sandboxed contract run and a report.
+
+**Principle (the agent's reading):** A safety check on an outside dependency should offer a way past it. The operator chooses
+between "try it and tell me" and "I've checked it", and the agent's job is to make the risk visible, not to make the only choice
+"no". Knowing about upstream changes early is worth automating.
+
+### 2026-12-14 - The herdr watch is maintainer tooling, not a product job
+
+For GitHub #255, the agent recommended a built-in Hangfire recurring job on the server, backed by Postgres storage. The owner
+pointed out: "this only needs to run on our instance of antiphon not anyone else... Only we (owners of antiphon) need to be checking
+this." A server job ships to every installation. The check moves to the repo's own tooling (a `scripts\antiphon.exe` command),
+scheduled by a daily Windmill job on the desktop worker next to the nightly jobs. It is a separate job, so an upstream change is
+reported rather than turning the nightly red. #255 was updated to say so.
+
+**Principle (the agent's reading):** Before placing a scheduled task, ask who needs it. Work that only the project's maintainers need
+(watching upstream, release gates, nightly runs) belongs in repo tooling and the maintainers' scheduler, not in the product.
+
+### 2026-12-14 - Dogfood: maintainer jobs become Command schedules on our own instance
+
+The agent recommended Windmill for the #255 job. Its reasons: the check is a fixed sequence of steps, it should cost nothing when
+herdr hasn't changed, and the nightly already runs from Windmill. The alternative it set out was a new schedule kind that runs a
+command declared in the repo. The owner chose: "Command running, so that we dogfood our own."
+
+What changed:
+- GitHub #257 adds `ScheduleKind.Command`:
+  - commands are declared in `.antiphon/commands.yaml`, as argv with no shell, never sent through the API;
+  - they run on the server, or on a runner through a typed `RunRepoCommand { repo, sha, name }` operation that the runner opts into;
+  - the result is a fire row, plus a Needs me item when something changed or failed.
+- #256 now creates the herdr check as a Command schedule on our instance, not as a Windmill job.
+
+**Principle (the agent's reading):** The product's own scheduler should be good enough for its maintainers. The capability is generic
+product code, while our jobs are data on our instance only. Reaching for an outside scheduler is a sign of a missing feature.
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the

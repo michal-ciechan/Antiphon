@@ -24,7 +24,7 @@ public class HerdrLabelFollowSchedulingTests
         await pump.StartAsync(CancellationToken.None);
         await CheckAndStopPumpAsync(pump, async () =>
         {
-            await f.WaitForLabelPumpAsync();
+            await f.WaitForLabelPumpAsync(pump);
             var gate = f.Fake.GateMethod("tab.get");
             Task? baseline = null;
             try
@@ -344,7 +344,7 @@ public class HerdrLabelFollowSchedulingTests
         await pump.StartAsync(CancellationToken.None);
         await CheckAndStopPumpAsync(pump, async () =>
         {
-            await f.WaitForLabelPumpAsync();
+            await f.WaitForLabelPumpAsync(pump);
             f.Saved.TabLabel.ShouldBe("New"); f.Tab.Label = "Later";
             f.Clock.Advance(TimeSpan.FromHours(1));
             HerdrPaneSidecar? saved = null;

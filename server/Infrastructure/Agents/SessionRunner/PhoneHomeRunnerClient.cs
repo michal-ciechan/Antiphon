@@ -164,6 +164,33 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         }
     }
 
+    public Task<PhoneHomeRepoCommandStatus?> RunRepoCommandAsync(PhoneHomeRunRepoCommandRequest request, CancellationToken ct) =>
+        RepoCommandRequestAsync(PhoneHomeOperation.RunRepoCommand, request, request.RunId, ct);
+
+    public Task<PhoneHomeRepoCommandStatus?> RepoCommandStatusAsync(PhoneHomeRepoCommandStatusRequest request, CancellationToken ct) =>
+        RepoCommandRequestAsync(PhoneHomeOperation.RepoCommandStatus, request, request.RunId, ct);
+
+    /// <summary>GitHub #257: one repo-command request; null when the runner has not opted in, is not current, or did not answer.</summary>
+    private async Task<PhoneHomeRepoCommandStatus?> RepoCommandRequestAsync(PhoneHomeOperation operation, object request, Guid runId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (_isCurrent?.Invoke() == false
+            || _connection.Capabilities?.Features?.Contains(RunnerCapabilityFeatures.ScheduledCommandsV1, StringComparer.Ordinal) != true)
+            return null;
+        try
+        {
+            var frame = await _connection.RequestAsync(operation, request, ct);
+            if (frame is not { Kind: PhoneHomeFrameKind.Result } || frame.Operation != operation)
+                return null;
+            var status = Read<PhoneHomeRepoCommandStatus>(frame);
+            return status?.RunId == runId ? status : null;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is PhoneHomeTransportException or JsonException)
+        {
+            return null;
+        }
+    }
+
     public async Task<RunnerRetireResult> RetireAsync(bool force, string reason, CancellationToken ct)
     {
         var frame = await _connection.RequestAsync(PhoneHomeOperation.Retire,

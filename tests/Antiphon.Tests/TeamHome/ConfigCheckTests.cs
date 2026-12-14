@@ -11,6 +11,7 @@ namespace Antiphon.Tests.TeamHome;
 /// GitHub #242: <see cref="ConfigCheckService"/> reads a configuration file from its text with the reader Antiphon reads it with at a
 /// commit, so an agent can check a file before it pushes. Flows (with their environments), screens.yaml and the review policy file
 /// (triggers, policy, policyPaths, then the policy layering over the instance policy) each say what they read and what they refuse.
+/// GitHub #257 adds .antiphon/commands.yaml, the commands a Command schedule may run.
 /// </summary>
 [Category("Unit")]
 public sealed class ConfigCheckTests
@@ -145,6 +146,28 @@ public sealed class ConfigCheckTests
         var empty = Check(".antiphon/review/policy.yaml", "");
         empty.Ok.ShouldBeTrue();
         empty.Read.ShouldContain("no policy, policyPaths or triggers section: the file changes nothing.");
+    }
+
+    [Test]
+    public void Commands_yaml_lists_each_command_and_refuses_a_shell_string_or_a_secret()
+    {
+        var good = Check(".antiphon/commands.yaml", """
+            commands:
+              herdr-upstream-check:
+                run: [scripts/antiphon.cmd, herdr-upstream-check, --repo-root, .]
+                os: windows
+                needs: [herdr]
+                timeout: 45m
+            """);
+        good.Ok.ShouldBeTrue(string.Join("; ", good.Problems));
+        good.Kind.ShouldBe(ConfigCheckKinds.Commands);
+        good.Read.ShouldBe(["command herdr-upstream-check: scripts/antiphon.cmd herdr-upstream-check --repo-root . (windows, needs herdr, timeout 45m00s)."]);
+
+        var bad = Check(".antiphon/commands.yaml", "commands:\n  x:\n    run: \"make && deploy\"\n  y:\n    run: [make]\n    env:\n      NPM_TOKEN: abc\n");
+        bad.Ok.ShouldBeFalse();
+        bad.Problems.ShouldContain(p => p.Contains("commands.x.run: is a string"));
+        bad.Problems.ShouldContain(p => p.Contains("commands.y.env.NPM_TOKEN: looks like a secret"));
+        Check(".antiphon/commands.yaml", "").Read.ShouldBe(["no commands: a Command schedule has nothing to run."]);
     }
 
     [Test]

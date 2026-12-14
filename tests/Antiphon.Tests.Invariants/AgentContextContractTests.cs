@@ -54,8 +54,6 @@ public class AgentContextContractTests
             "Merge invariant receipt requirement."),
         ("docs/testing-and-build.md", "Use `--strict-source` (PowerShell `-StrictSource`) for other Merge or rc/nightly checkpoints",
             "Strict inventory for release checkpoints."),
-        ("docs/testing-and-build.md", "For Merge or rc standalone rows that require detachment, use `--strict-source detached --expected-source-sha <full SHA>`",
-            "Tool-owned detached source mode for release rows."),
         ("docs/testing-and-build.md", "Strict source inventory per scheduled Merge or rc build (`run`/`start --strict-source`, CARD-1241).",
             "Release inventory mechanics."),
         ("docs/testing-and-build.md", "For a Merge or rc plan, write the manifest with `import --plan <plan> --out <file>`, add `admissionHash: strict` under `build:` and run it with `--strict-source`.",
@@ -64,7 +62,7 @@ public class AgentContextContractTests
             "PowerShell release-mode help."),
         ("scripts/run-checkpoint.ps1", "if ($StrictSource) { $row.Add('--strict-source') }",
             "PowerShell forwarding for release callers."),
-        ("tools/Antiphon.Checkpoints/Program.cs", "Merge and rc/nightly qualification may use --strict-source. Standalone release rows may use --strict-source detached.",
+        ("tools/Antiphon.Checkpoints/Program.cs", "Merge and rc/nightly qualification may use --strict-source (strict, in place).",
             "CLI release-mode help."),
         ("tools/Antiphon.Checkpoints/Program.cs", "run and start accept --strict-source without a value",
             "Parser error for an unsupported strict-mode argument."),
@@ -279,8 +277,6 @@ public class AgentContextContractTests
 
             Merge invariant producers must pass `--strict-source` so their receipts carry
             explicit `sourceMode=strict`.
-
-            For Merge or rc standalone rows that require detachment, use `--strict-source detached --expected-source-sha <full SHA>`
             """;
 
         var violations = FindCheckpointGuidanceViolations(["docs/testing-and-build.md"], _ => guide);

@@ -339,6 +339,10 @@ pass is a baseline). The worker reads `/api/needs-me/count` and shows one notifi
 newest item. A gone subscription (404/410) is removed. While a tab is open but hidden, the page raises the same
 notification itself.
 
+**Review-only hosts** (GitHub #252). With `ReviewOnly:Enabled` there are no agents, cards or session runner: Needs me
+lists review gates, asks, changes, stages, screens and after-merge items, skips Attention (so the Fleet group is empty),
+and never asks the runner for its sessions. The push service is not started on such a host (#235).
+
 **Operators.** The seeded admin, everyone in `TeamHome:Operators`, and anyone an operator marks (`PUT /api/people/{login}/operator`).
 
 **Configuration** (`TeamHome` section):

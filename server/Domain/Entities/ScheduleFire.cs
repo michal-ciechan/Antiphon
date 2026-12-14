@@ -26,6 +26,18 @@ public class ScheduleFire
     /// <summary>ReviewRun kind: the review run this fire started (GitHub #69).</summary>
     public Guid? CreatedReviewRunId { get; set; }
 
+    /// <summary>Command kind (GitHub #257): the default-branch commit the command was read and run at.</summary>
+    public string? CommandSha { get; set; }
+
+    /// <summary>Command kind: how the run ended, as JSON (<c>RepoCommandRun</c>): where, exit code, duration, the log tail, the last stdout line and its report.</summary>
+    public string? CommandRunJson { get; set; }
+
+    /// <summary>Command kind: when someone marked a changed or failed run as seen ("Got it"), which clears its Needs me item.</summary>
+    public DateTime? SeenAt { get; set; }
+
+    /// <summary>Who marked it seen.</summary>
+    public string? SeenBy { get; set; }
+
     /// <summary>GitHub #185: the event that armed an event-triggered fire, as JSON (its kind, subject and fields).</summary>
     public string? EventJson { get; set; }
 

@@ -86,6 +86,50 @@ public class AgentStartRecoveryTests
         }
     }
 
+    /// <summary>
+    /// CARD-2445: the runner capability read that gates a launch stayed refused by the shared read
+    /// limiter, so nothing was POSTed. That is a retryable refusal: the queued launch keeps its
+    /// Starting generation, kills nothing, writes no failure and launches on the next attempt.
+    /// </summary>
+    [Test]
+    public async Task C2445_A_launch_deferred_by_a_refused_runner_read_retries_without_kill_or_failure()
+    {
+        var tempRoot = NewTempRoot();
+        try
+        {
+            var workspace = Path.Combine(tempRoot, "agent-workspace");
+            Directory.CreateDirectory(workspace);
+            var refused = new FakeAgentProtocolAdapter
+            {
+                ThrowOnStart = new RunnerLaunchDeferredException("capabilities", "limiter"),
+            };
+            var launched = new FakeAgentProtocolAdapter();
+            await using var harness = BuildHarness(tempRoot, [refused, launched],
+                exe: OperatingSystem.IsWindows() ? Cmd : "/bin/sh");
+
+            var agent = await harness.AgentService.CreateAsync(
+                new CreateAgentRequest("Throttled Claude", workspace), CancellationToken.None);
+            var detail = await harness.Control.StartAsync(
+                agent.Id, new StartAgentRequest(), CancellationToken.None);
+            await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(20), CancellationToken.None);
+
+            refused.Killed.ShouldBeFalse("nothing was launched, so nothing may be killed");
+            refused.KillGenerationCalls.ShouldBeEmpty();
+            launched.Started.ShouldBeTrue("the deferred launch is retried");
+
+            await using var verify = CreateContext();
+            var session = await verify.AgentSessions.SingleAsync(
+                s => s.Id.ToString() == detail.PersistentSessionId);
+            session.Status.ShouldBe(SessionStatus.Running);
+            session.FailureReason.ShouldBeNull();
+            (await harness.AgentService.GetByIdAsync(agent.Id, CancellationToken.None)).Status.ShouldBe(AgentStatus.Running);
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
     [Test]
     public async Task Interactive_start_with_unresolvable_executable_fails_fast_and_agent_stays_idle()
     {

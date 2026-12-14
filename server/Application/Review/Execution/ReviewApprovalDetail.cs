@@ -49,6 +49,9 @@ public sealed record ApprovalDetailFacts
     /// </summary>
     public IReadOnlyDictionary<string, string> AdviceWhy { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>GitHub #249: <c>approval.blockAtLeast: none</c>: no open finding blocked approval, so every one is advice.</summary>
+    public bool NoBlock { get; init; }
+
     /// <summary>The iteration's verify step; null when it did not run this iteration.</summary>
     public ApprovalDetailVerify? Verify { get; init; }
 
@@ -137,6 +140,7 @@ public static class ReviewApprovalDetail
             PathPolicies = ReviewPolicyLayering.LabelledLayersOf(run.EffectivePolicy),
             Advice = advice,
             AdviceWhy = adviceWhy ?? new Dictionary<string, string>(),
+            NoBlock = ReviewRoundsPolicy.NoFindingBlocks(walk.Policy.ForRepo(run.Subject.Repo).Policy),
             Verify = verify,
             Facts = verdict?.Facts?.Facts ?? [],
         };
@@ -249,7 +253,7 @@ public static class ReviewApprovalDetail
                 parts.Add(tier.Sentence(L, link));
             else
             {
-                var line = new StringBuilder("risk tier '").Append(L(tier.Tier)).Append('\'');
+                var line = new StringBuilder("risk tier '").Append(L(tier.Tier)).Append('\'').Append(tier.AliasText(L));
                 if (tier.IsDefault && !tier.Applied)
                     line.Append(" (the default)");
                 if (tier.Label.Reason is { } reason)
@@ -278,7 +282,8 @@ public static class ReviewApprovalDetail
     private static string Advice(ApprovalDetailFacts facts) => facts.Advice.Count == 0
         ? "none open"
         : $"approved over {facts.Advice.Count} open {(facts.Advice.Count == 1 ? "finding" : "findings")} "
-          + (!facts.Advice.Any(f => facts.AdviceWhy.ContainsKey(f.Key)) ? "below the approval bar ("
+          + (facts.NoBlock ? "as advice, since approval.blockAtLeast is none ("
+              : !facts.Advice.Any(f => facts.AdviceWhy.ContainsKey(f.Key)) ? "below the approval bar ("
               : facts.Advice.Count == 1 ? "that does not block (" : "that do not block (")
           + string.Join(facts.AdviceWhy.Count > 0 ? "; " : ", ", facts.Advice.Select(f => $"{L(f.Key)} {f.Severity.ToString().ToLowerInvariant()}"
               + (facts.AdviceWhy.GetValueOrDefault(f.Key) is { } why ? $": {why}" : ""))) + "), listed above";

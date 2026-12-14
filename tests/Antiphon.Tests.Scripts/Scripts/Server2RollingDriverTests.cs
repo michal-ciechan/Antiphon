@@ -36,13 +36,14 @@ public sealed class Server2RollingDriverTests
     private static readonly List<Server2RollingWorld> Worlds = [];
 
     private static Driven RunC727(string scenario, string phase = "all", JsonObject? set = null, bool tokenPresent = true, string savedDonor = "",
-        Action<Server2RollingWorld>? prepare = null)
+        Action<Server2RollingWorld>? prepare = null, string[]? extra = null)
     {
         var world = new Server2RollingWorld(Server2RollingWorld.DriverState(scenario, phase, set));
         if (!tokenPresent) File.Delete(world.TokenPath);
         prepare?.Invoke(world);
         var args = new List<string> { "--rolling", "--sha", Sha, "--phase", phase, "--wait-idle-minutes", "1" };
         if (savedDonor.Length > 0) args.AddRange(["--saved-donor", savedDonor]);
+        if (extra != null) args.AddRange(extra);
         var run = world.Run(args.ToArray());
         lock (Worlds) Worlds.Add(world);
         return new Driven(run, world);
@@ -536,4 +537,175 @@ public sealed class Server2RollingDriverTests
             (t.Posts.Length == 0 && B(t.State["oldDraining"])).ShouldBeTrue("T-20 " + variant + " holds drain");
         }
     }
+
+    // ---- CARD-2436 S3: drain-temp --expendable-leftovers (D-5) ----
+
+    private static JsonObject Leftovers(params int[] ages) =>
+        Set(("tempDeployed", true), ("oldDeployed", true), ("tempLeftovers", new JsonArray(ages.Select(a => (JsonNode?)a).ToArray())));
+
+    private static JsonObject[] Retires(Driven t) => t.Posts.Where(x => S(x["suffix"]) == "/retire").ToArray();
+
+    // V-5, PC-7. Every leftover at least a day old: the phase posts its drain, previews the expendable reset, applies that preview's
+    // id, and only then runs the existing container wait. The same world without the flag posts no retire and still times out.
+    [Test]
+    public void Expendable_drain_force_retires_old_leftovers_then_the_existing_wait()
+    {
+        var control = RunC727("leftovers", "drain-temp", Leftovers(30, 48));
+        (control.Exit == 2 && control.Out.Contains("TempContainerExitTimeout")).ShouldBeTrue("c2436-control times out: " + control.Out);
+        Retires(control).ShouldBeEmpty("c2436-control posts no retire");
+
+        var t = RunC727("leftovers", "drain-temp", Leftovers(30, 48), extra: ["--expendable-leftovers"]);
+        t.Exit.ShouldBe(0, "c2436-expendable exit: " + t.Out);
+        var p = t.Posts;
+        p.Length.ShouldBe(3, "c2436-expendable posts: drain, preview, apply");
+        (S(p[0]["runnerId"]) == "server2-temp" && S(p[0]["suffix"]) == "/drain" && B(p[0]["body"]!["retireWhenIdle"])).ShouldBeTrue("c2436-expendable drain first");
+        var preview = p[1]["body"]!.AsObject();
+        S(p[1]["suffix"]).ShouldBe("/retire", "c2436-expendable preview route");
+        S(p[1]["runnerId"]).ShouldBe("server2-temp", "c2436-expendable preview runner");
+        B(preview["dryRun"]).ShouldBeTrue("c2436-expendable preview is a dry run");
+        S(preview["admission"]).ShouldBe("expendable", "c2436-expendable orchestrator admission");
+        S(preview["confirmRunnerId"]).ShouldBe("server2-temp", "c2436-expendable typed runner id");
+        preview.ContainsKey("operationId").ShouldBeFalse("c2436-expendable preview carries no id");
+        var apply = p[2]["body"]!.AsObject();
+        S(p[2]["suffix"]).ShouldBe("/retire", "c2436-expendable apply route");
+        S(apply["operationId"]).ShouldBe(C727Fakes.ResetOperationId, "c2436-expendable applies the preview's id");
+        B(apply["dryRun"]).ShouldBeFalse("c2436-expendable apply is not a dry run");
+        B(apply["allowYounger"]).ShouldBeFalse("c2436-expendable apply adds no allowYounger");
+        HostOrder(t.Cases).ShouldBe("retire-temp-containers:", "c2436-expendable existing cleanup only");
+        (t.IndexOf(t.Cases[0]) > t.IndexOf(p[2])).ShouldBeTrue("c2436-expendable container wait after the apply");
+        t.Out.ShouldContain("C2436_EXPENDABLE applied operation=" + C727Fakes.ResetOperationId, Case.Sensitive);
+        t.Out.ShouldNotContain(Server2RollingWorld.Token, Case.Sensitive, "c2436-expendable token custody");
+    }
+
+    // V-5, PC-18. One leftover under a day: the preview is posted and not applied, nothing is killed, and the phase still ends
+    // TempContainerExitTimeout from the existing wait.
+    [Test]
+    public void Expendable_drain_does_not_apply_a_young_session()
+    {
+        var t = RunC727("leftovers-young", "drain-temp", Leftovers(30, 2), extra: ["--expendable-leftovers"]);
+        var retires = Retires(t);
+        retires.Length.ShouldBe(1, "c2436-young previews once: " + t.Out);
+        B(retires[0]["body"]!["dryRun"]).ShouldBeTrue("c2436-young the one retire is the preview");
+        retires.Any(x => x["body"]!.AsObject().ContainsKey("operationId")).ShouldBeFalse("c2436-young no apply body");
+        (t.Exit == 2 && t.Out.Contains("TempContainerExitTimeout")).ShouldBeTrue("c2436-young still times out: " + t.Out);
+        t.Out.ShouldContain("C2436_EXPENDABLE skipped reason=not-admitted", Case.Sensitive);
+        t.HasCase("retire-temp-containers").ShouldBeFalse("c2436-young no container removal");
+        (t.State["tempLeftovers"] as JsonArray)!.Count.ShouldBe(2, "c2436-young nothing killed");
+        // A refused preview (queued task, in-flight land, AlwaysOn) skips the apply the same way.
+        var refused = RunC727("leftovers-refused", "drain-temp", Leftovers(30), extra: ["--expendable-leftovers"],
+            prepare: world => world.State["resetPreviewFault"] = "409");
+        Retires(refused).Count(x => x["body"]!.AsObject().ContainsKey("operationId")).ShouldBe(0, "c2436-refused no apply");
+        (refused.Exit == 2 && refused.Out.Contains("TempContainerExitTimeout")).ShouldBeTrue("c2436-refused still times out: " + refused.Out);
+        refused.Out.ShouldContain("C2436_EXPENDABLE skipped reason=preview-refused status=409", Case.Sensitive);
+    }
+
+    // V-5, PC-19. The flag alone previews with allowYounger false; deploy-server2 has no --allow-younger, and the flag belongs to
+    // drain-temp only.
+    [Test]
+    public void Expendable_leftovers_does_not_imply_allow_younger()
+    {
+        var t = RunC727("leftovers-flag", "drain-temp", Leftovers(2), extra: ["--expendable-leftovers"]);
+        var preview = Retires(t).FirstOrDefault()?["body"]?.AsObject();
+        preview.ShouldNotBeNull("c2436-flag previews: " + t.Out);
+        preview.ContainsKey("allowYounger").ShouldBeTrue("c2436-flag states allowYounger");
+        preview["allowYounger"]!.GetValue<bool>().ShouldBeFalse("c2436-flag does not imply allowYounger");
+        Retires(t).Length.ShouldBe(1, "c2436-flag young session not applied");
+        foreach (var (phase, extra) in new[]
+        {
+            ("drain-temp", new[] { "--expendable-leftovers", "--allow-younger" }),
+            ("retire-temp", new[] { "--expendable-leftovers" }),
+            ("all", new[] { "--expendable-leftovers" }),
+        })
+        {
+            var refused = RunC727("leftovers-usage", phase, Leftovers(30), extra: extra);
+            refused.Exit.ShouldBe(2, "c2436-usage " + phase + " " + string.Join(" ", extra));
+            refused.Run.Stderr.ShouldNotBeNullOrWhiteSpace("c2436-usage names the refusal");
+            refused.Trace.ShouldBeEmpty("c2436-usage no activity " + phase);
+        }
+    }
+
+    // ---- CARD-2436 S3 plumbing: retire-temp --accept-listed-loss (D-4) ----
+
+    private const string AcceptOperation = "c1008" + "0123456789abcdef0123456789abcdef";
+
+    private static JsonObject AcceptManifest(string project, bool? accept) => new()
+    {
+        ["sourceSha"] = new string('a', 40),
+        ["runId"] = "c2436test",
+        ["tempRetiredAt"] = RetiredAt,
+        ["recycle"] = AcceptContext(project, accept),
+    };
+
+    private static JsonObject AcceptContext(string project, bool? accept)
+    {
+        var context = new JsonObject
+        {
+            ["version"] = 1, ["project"] = project, ["operationId"] = AcceptOperation, ["dryRun"] = true, ["resume"] = false,
+            ["projectId"] = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1",
+        };
+        if (accept.HasValue) context["acceptListedLoss"] = accept.Value;
+        return context;
+    }
+
+    // The S2 gap: the accept token reached the host only when set there. --accept-listed-loss is a retire-temp switch that rides on
+    // that phase's temp recycle context, and the bridge exports ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS=enabled-<that operation id>
+    // in that one remote command. A desktop variable is never forwarded, deploy-parent and a false value refuse, no other phase
+    // takes the switch.
+    [Test]
+    public void Accept_listed_loss_is_forwarded_only_for_that_temp_operation()
+    {
+        using (var bridge = new C590BridgeWorld())
+        {
+            bridge.Variables["ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS"] = "enabled-c1008ffffffffffffffffffffffffffffffff";
+            bridge.RunCase("retire-temp-runner", AcceptManifest("antiphon-runner-temp", true));
+            var remote = bridge.Remotes().Where(r => r.Contains("export C590_CASE='retire-temp-runner'", StringComparison.Ordinal)).ToArray();
+            remote.Length.ShouldBe(1, "c2436-accept one retirement command: " + string.Join("\n", bridge.Remotes()));
+            remote[0].ShouldContain("export ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS='enabled-" + AcceptOperation + "'", Case.Sensitive);
+            System.Text.RegularExpressions.Regex.Matches(remote[0], "ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS").Count.ShouldBe(1, "c2436-accept exported once");
+            remote[0].ShouldNotContain("ffffffff", Case.Sensitive, "c2436-accept desktop value never forwarded");
+        }
+        using (var bridge = new C590BridgeWorld())
+        {
+            bridge.Variables["ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS"] = "enabled-" + AcceptOperation;
+            bridge.RunCase("retire-temp-runner", AcceptManifest("antiphon-runner-temp", null));
+            var remote = bridge.Remotes().Where(r => r.Contains("export C590_CASE='retire-temp-runner'", StringComparison.Ordinal)).ToArray();
+            remote.Length.ShouldBe(1, "c2436-no-flag one retirement command");
+            remote[0].ShouldNotContain("ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS", Case.Sensitive, "c2436-no-flag desktop variable not forwarded");
+        }
+        foreach (var (hostCase, project, accept) in new[] { ("deploy-parent", "antiphon-runner", true), ("retire-temp-runner", "antiphon-runner-temp", false) })
+        {
+            using var bridge = new C590BridgeWorld();
+            var run = bridge.RunCase(hostCase, AcceptManifest(project, accept));
+            run.Exit.ShouldNotBe(0, "c2436-refuse " + hostCase + " " + accept);
+            (run.Output + run.Error).ShouldContain("RecycleContextInvalid", Case.Sensitive);
+            bridge.Calls.ShouldBeEmpty("c2436-refuse no remote call " + hostCase);
+        }
+
+        // The command: the switch rides on the retire-temp preview and apply contexts (the manifests the host cases read), and only there.
+        Action<Server2RollingWorld> Capture(List<JsonObject> into) => world => world.OnCase = (name, manifest) =>
+        {
+            if (name == "retire-temp-runner") into.Add(JsonNode.Parse(File.ReadAllText(manifest))!["recycle"]!.AsObject());
+        };
+        var plain = new List<JsonObject>();
+        var t = RunC727("accept-control", "retire-temp", RetireTempState(), prepare: Capture(plain));
+        t.Exit.ShouldBe(0, "c2436-cli control: " + t.Out);
+        plain.Count.ShouldBe(2, "c2436-cli control preview and apply");
+        plain.Any(c => c.ContainsKey("acceptListedLoss")).ShouldBeFalse("c2436-cli no switch, no key");
+        var contexts = new List<JsonObject>();
+        var accepted = RunC727("accept", "retire-temp", RetireTempState(), prepare: Capture(contexts), extra: ["--accept-listed-loss"]);
+        accepted.Exit.ShouldBe(0, "c2436-cli accept: " + accepted.Out);
+        contexts.Count.ShouldBe(2, "c2436-cli preview and apply: " + accepted.Out);
+        contexts.All(c => c["acceptListedLoss"]?.GetValue<bool>() == true).ShouldBeTrue("c2436-cli both contexts accept");
+        contexts.All(c => S(c["project"]) == "antiphon-runner-temp").ShouldBeTrue("c2436-cli temp project only");
+        foreach (var phase in new[] { "redeploy-old", "drain-temp", "all" })
+        {
+            var refused = RunC727("accept-usage", phase, RetireTempState(), extra: ["--accept-listed-loss"]);
+            refused.Exit.ShouldBe(2, "c2436-cli usage " + phase);
+            refused.Trace.ShouldBeEmpty("c2436-cli usage no activity " + phase);
+        }
+    }
+
+    // The temp runner as drain-temp leaves it: retired, offline, redirected to server2.
+    private static JsonObject RetireTempState() => Set(("tempDeployed", true), ("oldDeployed", true), ("tempDraining", true), ("tempRedirectTo", "server2"),
+        ("tempRetireWhenIdle", true), ("tempRetiredAt", RetiredAt), ("tempOffline", true));
 }

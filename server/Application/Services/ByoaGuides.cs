@@ -331,8 +331,9 @@ public static class ByoaGuides
             # BYOA guide: schedules
 
             A schedule does one thing at a time or on an event: a Prompt schedule puts a prompt in a standing agent's queue
-            (delivered when the agent is idle), a Card schedule moves a card, a Delegate schedule creates an agent task and a
-            ReviewRun schedule starts a review run. Timing is Once (`fireAt`, or `inMinutes` from now), Interval
+            (delivered when the agent is idle), a Card schedule moves a card, a Delegate schedule creates an agent task, a
+            ReviewRun schedule starts a review run and a Command schedule runs a command its repo declares in
+            `.antiphon/commands.yaml` (only for a key acting for an admin). Timing is Once (`fireAt`, or `inMinutes` from now), Interval
             (`everyMinutes`), Daily (`atLocal` on `daysOfWeek` in `timeZoneId`) or Event (`triggerEvent`, `triggerSubject`,
             `triggerFilter`). A key may schedule only into its owner's own agents and cards; anything else is 403
             `schedule_target_forbidden`.
@@ -345,6 +346,8 @@ public static class ByoaGuides
             | Preview a schedule: next fires, target, effect, spend | `POST {{BASE_URL}}/api/schedules/preview` | schedules.read |
             | Make a Prompt or Card schedule | `POST {{BASE_URL}}/api/schedules` | schedules.write |
             | Make a Delegate or ReviewRun schedule (with acceptSpend) | `POST {{BASE_URL}}/api/schedules` | schedules.spend |
+            | Make a Command schedule: `{"kind":"Command","command":{"repo":"owner/name","command":"<declared name>","runner":"server"}}` (the key acts for an admin) | `POST {{BASE_URL}}/api/schedules` | schedules.write |
+            | Mark a changed or failed Command run seen | `POST {{BASE_URL}}/api/schedules/{id}/fires/{n}/seen` | schedules.write |
             | Edit, enable or disable a schedule | `PATCH {{BASE_URL}}/api/schedules/{id}` | schedules.write |
             | Fire a schedule now | `POST {{BASE_URL}}/api/schedules/{id}/fire-now` | schedules.write |
             | Remove a schedule | `DELETE {{BASE_URL}}/api/schedules/{id}` | schedules.write |

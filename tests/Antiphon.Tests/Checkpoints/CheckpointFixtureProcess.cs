@@ -90,9 +90,44 @@ internal static class CheckpointFixtureProcess
         return output.Stdout;
     }
 
+    /// <summary>
+    /// The git fixture helpers start (round 8a). On Windows, git on PATH is usually Git for Windows' Git\cmd\git.exe,
+    /// a launcher that starts Git\ucrt64\bin\git.exe (or mingw64) as a second process for every call. Fixture git
+    /// runs only builtins with hooks off or absent, so the helpers start the real git.exe beside the launcher. Anything
+    /// else (no launcher layout, another OS) stays "git". Product code under test keeps resolving git itself.
+    /// </summary>
+    public static string GitExecutable => LazyGitExecutable.Value;
+
+    private static readonly Lazy<string> LazyGitExecutable = new(ResolveGitExecutable);
+
+    internal static string ResolveGitExecutable() =>
+        ResolveGitExecutable(Environment.GetEnvironmentVariable("PATH"), OperatingSystem.IsWindows());
+
+    internal static string ResolveGitExecutable(string? path, bool windows)
+    {
+        if (!windows || string.IsNullOrEmpty(path)) return "git";
+        foreach (var entry in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var folder = entry.Trim('"');
+            if (folder.Length == 0 || !Path.IsPathFullyQualified(folder)) continue;
+            var candidate = Path.Combine(folder, "git.exe");
+            if (!File.Exists(candidate)) continue;
+            var dir = new DirectoryInfo(folder);
+            if (!dir.Name.Equals("cmd", StringComparison.OrdinalIgnoreCase) || dir.Parent is null) return "git";
+            foreach (var real in new[] { "ucrt64", "mingw64", "clangarm64" })
+            {
+                var inner = Path.Combine(dir.Parent.FullName, real, "bin", "git.exe");
+                if (File.Exists(inner)) return inner;
+            }
+            return "git";
+        }
+
+        return "git";
+    }
+
     public static ProcessStartInfo CreateGitStartInfo(string root, IReadOnlyDictionary<string, string>? environment, params string[] args)
     {
-        var start = new ProcessStartInfo("git")
+        var start = new ProcessStartInfo(GitExecutable)
         {
             WorkingDirectory = root,
             StandardOutputEncoding = new UTF8Encoding(false),
@@ -105,6 +140,9 @@ internal static class CheckpointFixtureProcess
             foreach (var pair in environment)
                 start.Environment[pair.Key] = pair.Value;
         }
+        // Round 8a: a fixture commit starts no background `git maintenance run --auto` child.
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add("maintenance.auto=false");
         foreach (var arg in args)
             start.ArgumentList.Add(arg);
         return start;

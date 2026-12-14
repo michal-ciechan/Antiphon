@@ -299,6 +299,24 @@ public class ProcessSpawnLimitTests
         CheckpointToolSpawnLimit.Resolve(24, env).ShouldBe(expected);
     }
 
+    // Group-110 round 7: the checkpoint git lane is 2 wide unless overridden, clamped to 1-4.
+    [Test]
+    [Arguments(null, 2)]
+    [Arguments("", 2)]
+    [Arguments("garbage", 2)]
+    [Arguments("1", 1)]
+    [Arguments("3", 3)]
+    [Arguments(" 4 ", 4)]
+    [Arguments("5", 4)]
+    [Arguments("0", 1)]
+    [Arguments("-2", 1)]
+    public void Checkpoint_git_lane_limit_defaults_to_two_and_clamps_the_override(string? env, int expected)
+    {
+        CheckpointGitSpawnLimit.Resolve(env).ShouldBe(expected);
+        CheckpointGitSpawnLimit.DefaultLimit.ShouldBe(2);
+        new CheckpointGitSpawnLimit().Limit.ShouldBeInRange(CheckpointGitSpawnLimit.MinimumLimit, CheckpointGitSpawnLimit.MaximumLimit);
+    }
+
     [Test]
     public void Checkpoint_tool_classes_carry_their_own_limiter()
     {
@@ -349,6 +367,54 @@ public class ProcessSpawnLimitTests
                 && line.Contains("[SharedCheckoutChild]", StringComparison.Ordinal)
                 && line.Contains("must not carry [ParallelLimiter<CheckpointToolSpawnLimit>]", StringComparison.Ordinal),
             string.Join(Environment.NewLine, misses));
+    }
+
+    // Group-110 round 7: the checkpoint git lane is a lane of its own, never beside another one or on a marked class.
+    [Test]
+    public void Checkpoint_git_lane_class_passes_alone()
+    {
+        var type = FakeLanes(CheckpointsNamespace, "GitLaneTests", [typeof(CheckpointGitSpawnLimit)], marked: false);
+        CheckpointLimiterMisses([type], out var limited).ShouldBeEmpty();
+        limited.ShouldBe(1);
+    }
+
+    [Test]
+    [Arguments(typeof(CheckpointToolSpawnLimit), "CheckpointToolSpawnLimit")]
+    [Arguments(typeof(ProcessSpawnLimit), "ProcessSpawnLimit")]
+    public void Checkpoint_git_lane_beside_another_lane_is_named(Type other, string otherName)
+    {
+        var type = FakeLanes(CheckpointsNamespace, "GitAndOtherTests", [typeof(CheckpointGitSpawnLimit), other], marked: false);
+        var misses = CheckpointLimiterMisses([type], out _);
+        misses.ShouldContain(
+            line => line.Contains(type.FullName!, StringComparison.Ordinal)
+                && line.Contains("CheckpointGitSpawnLimit", StringComparison.Ordinal)
+                && line.Contains("beside " + otherName, StringComparison.Ordinal),
+            string.Join(Environment.NewLine, misses));
+    }
+
+    [Test]
+    public void Checkpoint_git_lane_on_a_marked_class_is_named()
+    {
+        var type = FakeLanes(CheckpointsNamespace, "MarkedGitTests", [typeof(CheckpointGitSpawnLimit)], marked: true);
+        var misses = CheckpointLimiterMisses([type], out _);
+        misses.ShouldContain(
+            line => line.Contains(type.FullName!, StringComparison.Ordinal)
+                && line.Contains("must not be on the checkpoint git lane", StringComparison.Ordinal),
+            string.Join(Environment.NewLine, misses));
+    }
+
+    private static Type FakeLanes(string ns, string name, Type[] limits, bool marked)
+    {
+        var module = AssemblyBuilder
+            .DefineDynamicAssembly(new AssemblyName("GitLaneCensusFake" + Guid.NewGuid().ToString("N")), AssemblyBuilderAccess.RunAndCollect)
+            .DefineDynamicModule("GitLaneCensusFake");
+        var builder = module.DefineType(ns + "." + name, TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Class);
+        for (var i = 0; i < limits.Length; i++)
+            ApplyCensusAttributes(builder, limits[i], marked && i == 0);
+        var type = builder.CreateType();
+        foreach (var limit in limits)
+            HasSpawnLimiter(type, limit).ShouldBeTrue(limit.Name);
+        return type;
     }
 
     [Test]
@@ -743,8 +809,14 @@ public class ProcessSpawnLimitTests
 
             var strict = HasSpawnLimiter(type, typeof(ProcessSpawnLimit));
             var tool = HasSpawnLimiter(type, typeof(CheckpointToolSpawnLimit));
-            if (strict || tool)
+            var git = HasSpawnLimiter(type, typeof(CheckpointGitSpawnLimit));
+            if (strict || tool || git)
                 limited++;
+            if (git && (strict || tool))
+                misses.Add(type.FullName + " carries [ParallelLimiter<CheckpointGitSpawnLimit>] beside "
+                    + (strict ? "ProcessSpawnLimit" : "CheckpointToolSpawnLimit") + "; a class is on one lane");
+            if (git && shared)
+                misses.Add(type.FullName + " carries [SharedCheckoutChild] and must not be on the checkpoint git lane; keep [ParallelLimiter<ProcessSpawnLimit>]");
             if (shared)
             {
                 if (!strict)
@@ -764,6 +836,9 @@ public class ProcessSpawnLimitTests
             {
                 var methodStrict = HasSpawnLimiter(method, typeof(ProcessSpawnLimit));
                 var methodTool = HasSpawnLimiter(method, typeof(CheckpointToolSpawnLimit));
+                if (HasSpawnLimiter(method, typeof(CheckpointGitSpawnLimit)) && (git || methodStrict || methodTool || strict || tool || shared))
+                    misses.Add(type.FullName + "." + method.Name + " carries [ParallelLimiter<CheckpointGitSpawnLimit>] with another lane"
+                        + " or on a git-lane or [SharedCheckoutChild] class; a method takes the git lane only alone on an otherwise unlimited class");
                 if (!methodStrict && !methodTool)
                     continue;
                 limited++;
@@ -842,6 +917,7 @@ public class ProcessSpawnLimitTests
         if (HasSpawnLimiter(type, typeof(ProcessSpawnLimit))) lanes.Add(nameof(ProcessSpawnLimit));
         if (HasSpawnLimiter(type, typeof(GitProcessSpawnLimit))) lanes.Add(nameof(GitProcessSpawnLimit));
         if (HasSpawnLimiter(type, typeof(CheckpointToolSpawnLimit))) lanes.Add(nameof(CheckpointToolSpawnLimit));
+        if (HasSpawnLimiter(type, typeof(CheckpointGitSpawnLimit))) lanes.Add(nameof(CheckpointGitSpawnLimit));
         if (HasSpawnLimiter(type, typeof(ScriptModelSpawnLimit))) lanes.Add(nameof(ScriptModelSpawnLimit));
         return lanes;
     }
@@ -852,6 +928,7 @@ public class ProcessSpawnLimitTests
         if (HasSpawnLimiter(method, typeof(ProcessSpawnLimit))) lanes.Add(nameof(ProcessSpawnLimit));
         if (HasSpawnLimiter(method, typeof(GitProcessSpawnLimit))) lanes.Add(nameof(GitProcessSpawnLimit));
         if (HasSpawnLimiter(method, typeof(CheckpointToolSpawnLimit))) lanes.Add(nameof(CheckpointToolSpawnLimit));
+        if (HasSpawnLimiter(method, typeof(CheckpointGitSpawnLimit))) lanes.Add(nameof(CheckpointGitSpawnLimit));
         if (HasSpawnLimiter(method, typeof(ScriptModelSpawnLimit))) lanes.Add(nameof(ScriptModelSpawnLimit));
         return lanes;
     }

@@ -236,6 +236,9 @@ public static partial class ReviewTraceMapper
     /// <summary>GitHub #196: the root span's risk tier name (<c>low</c>, <c>standard</c>, ...), when the run has one.</summary>
     public const string RiskTierKey = "antiphon.policy.risk_tier";
 
+    /// <summary>GitHub #248: the aliases the run's risk tier was named by, when not its canonical name (<see cref="RiskTierKey"/>).</summary>
+    public const string RiskTierAliasKey = "antiphon.policy.risk_tier_alias";
+
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
     /// <param name="providers">GitHub #131: resolves provider aliases to <c>gen_ai.provider.name</c>; null uses only the built-in names.</param>
@@ -369,9 +372,14 @@ public static partial class ReviewTraceMapper
         // GitHub #197: each named policyPaths entry that applied to the run (name, reason and ref), so a backend can filter by it.
         if (ReviewPolicyLayering.LabelledSentencesOf(run.EffectivePolicy) is { Count: > 0 } pathPolicies)
             attributes.Add(new(PolicyPathsKey, pathPolicies.Select(p => Bounded(p)).ToArray()));
-        // GitHub #196: the run's risk tier by name, so a backend can group runs by tier.
+        // GitHub #196: the run's risk tier by name, so a backend can group runs by tier. GitHub #248: by its canonical name; the
+        // aliases that named it follow.
         if (ReviewPolicyLayering.RiskTierOf(run.EffectivePolicy) is { } riskTier)
+        {
             attributes.Add(new(RiskTierKey, riskTier.Tier));
+            if (riskTier.NamedAs is { Count: > 0 } aliases)
+                attributes.Add(new(RiskTierAliasKey, aliases.ToArray()));
+        }
         // GitHub #165: an eval case run's labels, so a trace backend can group and filter evals by suite, case, variant and repeat.
         if (run.EvalId is { } evalId)
         {

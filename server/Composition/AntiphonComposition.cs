@@ -162,6 +162,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewSourceSettingsValidator>();
         // GitHub #116: a negative Review:RunsList:FailedActiveDays refuses to start.
         builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewRunsListSettingsValidator>();
+        builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewDependencyGraphSettingsValidator>();
         // GitHub #152: a negative Review:Providers:<id>:Prices rate refuses to start.
         builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewProviderPriceSettingsValidator>();
         // Sign-in (Review:Auth): a session cookie, read on every request. It only matters with Mode GitHub;
@@ -596,6 +597,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IRunnerAlarmExclusion, RunnerStateAlarmExclusion>();
         // GitHub #184: a review-only host has no session runner, so the desktop row is never probed.
         var desktopRunnerOff = ReviewOnlyComposition.IsReviewOnly(builder.Configuration);
+        // GitHub #252: and request paths (Attention, Needs me) do not ask it for its sessions.
+        builder.Services.AddSingleton(new ServerHostMode(desktopRunnerOff));
         builder.Services.AddSingleton<PhoneHomeRunnerDirectory>(sp => new PhoneHomeRunnerDirectory(
             sp.GetRequiredService<SessionRunnerHttpClient>(),
             sp.GetRequiredService<IOptions<PhoneHomeRunnerSettings>>(),
@@ -880,6 +883,10 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IScheduledReviewRunStore, ScheduledReviewRunStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.IScheduledReviewRuns, Antiphon.Server.Application.Review.ScheduledReviewRuns>();
         builder.Services.AddScoped<IScheduleStore, ScheduleStore>();
+        // GitHub #257: Command schedules read the repo's commands at the default branch head and run them on the server or a runner.
+        builder.Services.AddScoped<IRepoCommandCatalog, CodeHostRepoCommandCatalog>();
+        builder.Services.AddSingleton<IRepoCommandHosts, RepoCommandHosts>();
+        builder.Services.AddSingleton<ScheduleCommandQueue>();
         builder.Services.AddScoped<ScheduleService>();
         // The standing specialist that interprets a check's bundle (CARD-0047 slice 4). Provisioning is
         // idempotent and self-healing, so it is safe to call at startup and again from any check.
@@ -1931,6 +1938,7 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService<CompletionNoteWorkHostedService>();
         builder.Services.AddHostedService<ScheduleSweepHostedService>();
         builder.Services.AddHostedService<ScheduleFireHostedService>();
+        builder.Services.AddHostedService<ScheduleCommandHostedService>();
         // One-shot: re-prices tasks costed before CARD-0023, so the per-root ceiling stops reading
         // ~10x-inflated history. No-ops once every row carries the current pricing version.
         // CARD-1729 Phase 9: the backfill resolves its rows and the transcript rollup through these ports.

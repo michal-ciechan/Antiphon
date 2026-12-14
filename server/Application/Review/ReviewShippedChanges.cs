@@ -16,6 +16,15 @@ public sealed record ShippedRange(ShippedBump Bump, CodeHostComparison? Comparis
     /// <summary>Past <see cref="ReviewShippedChanges.MaxResolvedBumps"/>: listed, never read from the code host.</summary>
     public bool OverCap { get; init; }
 
+    /// <summary>
+    /// CARD-2418 (D-1): the source repo's commits in the range, from <c>ListCommitsAsync</c> on the bump's refs after the compare
+    /// succeeded. Null when the host cannot list them or the range was not compared.
+    /// </summary>
+    public IReadOnlyList<CodeHostCommit>? Commits { get; init; }
+
+    /// <summary>CARD-2418 (D-1): why the commit list failed. The comparison, file list and diff stay.</summary>
+    public string? CommitListFailure { get; init; }
+
     public string Note => Failure is null
         ? $"reviewed bump {Bump.From} -> {Bump.To} = {Bump.SourceRepo} {Bump.FromRef}..{Bump.ToRef} ({Comparison!.AheadBy} commits, {Comparison.Files.Count} files)"
         : $"bump {Bump.From} -> {Bump.To} in {Bump.File}: source range not resolved ({Failure})";
@@ -109,7 +118,19 @@ public static class ReviewShippedChanges
                     // A diff too large to render still leaves the file list.
                 }
 
-                ranges.Add(new ShippedRange(bump, comparison, diff, null));
+                IReadOnlyList<CodeHostCommit>? commits = null;
+                string? commitListFailure = null;
+                try
+                {
+                    commits = await binding.Host.ListCommitsAsync(binding.Target, bump.FromRef, bump.ToRef, ct);
+                }
+                catch (CodeHostException ex)
+                {
+                    // A failed commit list is not a failed compare: the range stays resolved.
+                    commitListFailure = ex.Message;
+                }
+
+                ranges.Add(new ShippedRange(bump, comparison, diff, null) { Commits = commits, CommitListFailure = commitListFailure });
             }
             catch (Exception ex) when (ex is CodeHostException or InvalidOperationException or ArgumentException)
             {
@@ -144,6 +165,7 @@ public static class ReviewShippedChanges
             var comparison = range.Comparison!;
             text.Append(bump.SourceRepo).Append(' ').Append(bump.FromRef).Append("..").Append(bump.ToRef).Append(": ")
                 .Append(comparison.AheadBy).Append(" commits, ").Append(comparison.Files.Count).AppendLine(" files.");
+            AppendCommits(text, range, comparison.AheadBy);
             var risky = comparison.Files.Where(f => IsSchemaOrMigration(f.Path)).ToList();
             if (risky.Count > 0)
                 text.AppendLine("Migrations and schema files: " + string.Join(", ", risky.Select(f => f.Path)));
@@ -174,6 +196,55 @@ public static class ReviewShippedChanges
 
         return text.ToString();
     }
+
+    /// <summary>Most non-merge commit subjects the section lists per range, newest kept.</summary>
+    private const int MaxListedSubjects = 40;
+
+    private const int MaxSubjectChars = 120;
+
+    private const int MaxCommitListFailureChars = 200;
+
+    /// <summary>
+    /// CARD-2418 (D-1): the range's commit subjects, newest <see cref="MaxListedSubjects"/>, short SHA first, merges counted and not
+    /// listed. Nothing when the host returned no list; one line when the list failed.
+    /// </summary>
+    private static void AppendCommits(StringBuilder text, ShippedRange range, int aheadBy)
+    {
+        if (range.CommitListFailure is { } failure)
+        {
+            text.Append("Commit subjects were not listed: ").AppendLine(Cut(failure, MaxCommitListFailureChars));
+            return;
+        }
+
+        if (range.Commits is not { } commits)
+            return;
+        if (commits.Count == 0)
+        {
+            text.AppendLine("Commit subjects: none.");
+            return;
+        }
+
+        if (commits.Count < aheadBy)
+            text.Append("Host listed ").Append(commits.Count).Append(" of ").Append(aheadBy).AppendLine(" commits.");
+        var listed = commits.Where(c => !c.IsMerge).ToList();
+        text.AppendLine("Commits:");
+        foreach (var commit in listed.TakeLast(MaxListedSubjects))
+        {
+            var subject = Cut(commit.Subject, MaxSubjectChars);
+            text.Append("- ").Append(Cut(commit.Sha, 7));
+            if (subject.Length > 0)
+                text.Append(' ').Append(subject);
+            text.AppendLine();
+        }
+
+        if (listed.Count > MaxListedSubjects)
+            text.Append("and ").Append(listed.Count - MaxListedSubjects).AppendLine(" older commit subjects.");
+        var merges = commits.Count - listed.Count;
+        if (merges > 0)
+            text.Append("Merge commits omitted: ").Append(merges).AppendLine(".");
+    }
+
+    private static string Cut(string value, int max) => value.Length <= max ? value : value[..max];
 
     /// <summary>The packs step's summary lines: one note per resolved bump, then one line counting the bumps past the cap.</summary>
     public static string Notes(IReadOnlyList<ShippedRange> ranges)

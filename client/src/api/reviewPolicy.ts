@@ -42,6 +42,8 @@ export interface RiskTierDeclaration {
   detail: string
   label?: LayerLabel | null
   rank?: number | null
+  /** GitHub #248: the alias the declaration named its tier by; `tier` is then the canonical name */
+  alias?: string | null
 }
 
 /**
@@ -61,6 +63,8 @@ export interface RiskTier {
   countedFiles: number
   mix: string[]
   change?: string | null
+  /** GitHub #248: the aliases that named the tier (`cat-d` for `tooling`); absent when its name did */
+  namedAs?: string[] | null
   declarations: RiskTierDeclaration[]
   guarded: boolean
   applied: boolean

@@ -14,7 +14,8 @@ public sealed record ReviewPendingReply(ReviewFinding Finding, CodeHostThreadCom
 
 /// <summary>
 /// GitHub #190: what a reply means. <see cref="Action"/> is the finding event's action, which keeps the status effects of
-/// GitHub #64 (fixed: WillFix; false positive or by design: Disputed); every other outcome is a reply that changes no status.
+/// GitHub #64 (fixed: WillFix; false positive or by design: Disputed) and GitHub #254 (deferred: Deferred, for a trusted person on a
+/// non-blocker). Accepted changes no status by default; <see cref="ReviewReplyEffects"/> applies what each reading does.
 /// </summary>
 public sealed record ReviewReplyClassification(
     ReviewReplyIntent Outcome,
@@ -57,7 +58,8 @@ public static class ReviewReplyIntents
     public static readonly IReadOnlyList<DecisionOption> Outcomes =
     [
         new("fixed", "The author fixed it, or will fix it, as the finding asks."),
-        new("accepted", "The author agrees the finding is right, but says nothing about a fix."),
+        new("accepted", "The author agrees the finding is right, but says nothing about a fix or a follow-up."),
+        new("deferred", "The author agrees the finding is right and moves the work out of this pull request: to a ticket, an issue or a follow-up change."),
         new("false_positive", "The finding is wrong: the problem it describes is not there."),
         new("by_design", "The code is meant to be this way, or the risk is knowingly accepted."),
         new("wrong_direction", "The problem is real, but the finding's suggestion is the wrong fix; the reply says what to do instead."),
@@ -88,6 +90,7 @@ public static class ReviewReplyIntents
     {
         ReviewReplyIntent.FixedOrWillFix => ReviewFindingAction.Fixed,
         ReviewReplyIntent.FalsePositive or ReviewReplyIntent.ByDesign => ReviewFindingAction.Dispute,
+        ReviewReplyIntent.Deferred => ReviewFindingAction.Defer,
         ReviewReplyIntent.Question => ReviewFindingAction.Question,
         _ => ReviewFindingAction.Reply,
     };

@@ -146,6 +146,12 @@ public enum ReviewReplyIntent
     /// <summary>The finding is right; nothing said about a fix.</summary>
     Accepted,
 
+    /// <summary>
+    /// GitHub #254: the finding is right, and the work moves out of this pull request (a ticket, an issue, a follow-up change).
+    /// Stored by name, so its place among the members is free.
+    /// </summary>
+    Deferred,
+
     /// <summary>The problem the finding describes is not there.</summary>
     FalsePositive,
 

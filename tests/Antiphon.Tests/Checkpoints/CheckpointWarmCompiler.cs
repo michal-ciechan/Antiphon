@@ -9,8 +9,7 @@ namespace Antiphon.Tests.Checkpoints;
 /// Operator decision 2026-12-06 (group-110): a checkpoint test class may let its real <c>dotnet build</c>
 /// children share one warm C# compiler server. Every build still runs, compiles its own fixture and writes
 /// its own outputs; only the compiler process is reused, on a pipe private to this test process. Production
-/// rows stay cold: <see cref="ProcessDriver"/> applies this only through its internal test hook, and
-/// clean-SDK (detached) rows never take the hook.
+/// rows stay cold: <see cref="ProcessDriver"/> applies this only through its internal test hook.
 /// Windows only, where the build policy otherwise disables shared compilation and every driver child runs in
 /// a kill-on-close job: a compiler server started by a build inside such a job would die with it, so this
 /// class starts the server from an unjobbed warm-up build, once per test process and again after an idle
@@ -39,7 +38,7 @@ internal static class CheckpointWarmCompiler
     /// <summary>Servers this session started (alive or not); for the session hook and its witness.</summary>
     public static int StartedServers { get { lock (ServersLock) return Servers.Count; } }
 
-    /// <summary>A row runtime whose non-clean <c>dotnet build</c> children use the warm compiler.</summary>
+    /// <summary>A row runtime whose <c>dotnet build</c> children use the warm compiler.</summary>
     public static CheckpointApp.Runtime ToolRuntime(CheckpointFixtureGitEnvironment git, TextWriter output) =>
         new()
         {

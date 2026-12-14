@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Layers;
@@ -195,6 +196,121 @@ public sealed class ReviewRiskTierTests
             "Review:Policy:RiskTiers:Tiers:0 ('medium') needs a Rank (higher is riskier; low is 10, standard 20, high 30).",
             "Review:Policy:RiskTiers:Paths:0:Tier 'tiny' is not a defined tier.",
         ]);
+    }
+
+    private const string CatD = "Cat D: scripts and tooling, never deployed to production";
+
+    private static ReviewRiskTierDefinition Tooling(string? blockAtLeast = "none") => new()
+    {
+        Name = "tooling",
+        Aliases = ["cat-d", "catd", "scripts"],
+        Rank = 5,
+        Reason = CatD,
+        Policy = blockAtLeast is null ? null : new ReviewRiskTierPolicy { Approval = new ReviewApprovalSettings { BlockAtLeast = blockAtLeast } },
+    };
+
+    [Test]
+    public async Task An_alias_names_its_tier_in_a_declaration_and_the_run_shows_the_canonical_name_and_the_alias()
+    {
+        // GitHub #248: the instance defines tooling once; a repo writes tier: cat-d (or CatD) and gets the same tier.
+        var instance = new ReviewPolicySettings { RiskTiers = new ReviewRiskTierSettings { Tiers = [Tooling()] } };
+        var resolved = await Resolve(Simulator.Replace("tier: low", "tier: cat-d"), SimulatorOnly, instance);
+
+        var tier = resolved.RiskTier.ShouldNotBeNull();
+        (tier.Tier, tier.Rank, tier.Applied, tier.DecidedBy).ShouldBe(("tooling", 5, true, ReviewRiskTierOutcome.ByPaths));
+        tier.NamedAs.ShouldBe(["cat-d"]);
+        var declaration = tier.Declarations.ShouldHaveSingleItem();
+        (declaration.Tier, declaration.Alias, declaration.Rank).ShouldBe(("tooling", "cat-d", 5));
+        // GitHub #249: the tier's none bar is what it did, in the summary and the approval comment's sentence.
+        tier.Effect.ShouldBe("no finding blocks approval (every finding is advice)");
+        tier.Sentence().ShouldStartWith($"Risk tier 'tooling' (alias 'cat-d') applied: {Reason}; no finding blocks approval (every finding is advice).");
+        // The summary escapes literal text, the alias too.
+        ReviewSummaryRenderer.PolicyPaths(ReviewPolicyLayering.StampOf(resolved), "\n")!.ShouldStartWith("Risk tier 'tooling' (alias 'cat&#45;d') applied");
+        resolved.Values.Single(v => v.Path == "approval.blockAtLeast").Value!.GetValue<string>().ShouldBe("none");
+        var stamped = ReviewPolicyLayering.RiskTierOf(ReviewPolicyLayering.StampOf(resolved)).ShouldNotBeNull();
+        (stamped.Tier, stamped.NamedAs!.Single(), stamped.Declarations.Single().Alias).ShouldBe(("tooling", "cat-d", "cat-d"));
+
+        // Case does not matter, and the canonical name records no alias.
+        (await Resolve(Simulator.Replace("tier: low", "tier: CatD"), SimulatorOnly, instance)).RiskTier!.NamedAs.ShouldBe(["CatD"]);
+        var byName = (await Resolve(Simulator.Replace("tier: low", "tier: tooling"), SimulatorOnly, instance)).RiskTier.ShouldNotBeNull();
+        (byName.Tier, byName.NamedAs, byName.Sentence().StartsWith("Risk tier 'tooling' applied", StringComparison.Ordinal)).ShouldBe(("tooling", null, true));
+
+        // A layer may define the tier and its aliases too (tiers merge by name across layers).
+        var layered = await Resolve(Simulator.Replace("tier: low", "tier: scripts")
+            + "\npolicy:\n  riskTiers:\n    tiers:\n      - { name: tooling, aliases: [scripts], rank: 5, policy: { approval: { blockAtLeast: blocker } } }\n",
+            SimulatorOnly);
+        (layered.RiskTier!.Tier, layered.RiskTier.NamedAs!.Single(), layered.RiskTier.Applied).ShouldBe(("tooling", "scripts", true));
+    }
+
+    [Test]
+    public async Task An_alias_names_its_tier_as_the_default_and_in_label_and_fact_rules()
+    {
+        ReviewPolicySettings Instance(string? defaultTier = null) => new()
+        {
+            Facts = new ReviewFactsSettings { PathPatterns = ["deploy/<env>/"] },
+            RiskTiers = new ReviewRiskTierSettings
+            {
+                Tiers = [Tooling()],
+                DefaultTier = defaultTier,
+                LabelRules = [new() { Label = "risk:cat-d", Tier = "CatD" }],
+                FactRules = [new() { Fact = "env", Value = "sandbox", Tier = "scripts" }],
+                SourcesMayLower = true,
+            },
+        };
+
+        var label = (await Resolve(null, ["Reporting/Service.cs"], Instance(), ["risk:cat-d"])).RiskTier.ShouldNotBeNull();
+        (label.Tier, label.DecidedBy, label.NamedAs!.Single(), label.Change).ShouldBe(
+            ("tooling", ReviewRiskTierOutcome.ByLabel, "CatD", "lowered from 'standard' by the PR label 'risk:cat-d'"));
+        var fact = (await Resolve(null, ["deploy/sandbox/app.yaml"], Instance())).RiskTier.ShouldNotBeNull();
+        (fact.Tier, fact.DecidedBy, fact.NamedAs!.Single()).ShouldBe(("tooling", ReviewRiskTierOutcome.ByFact, "scripts"));
+        var byDefault = (await Resolve(Simulator, ["Reporting/Service.cs"], Instance("cat-d"))).RiskTier.ShouldNotBeNull();
+        (byDefault.Tier, byDefault.IsDefault, byDefault.DefaultTier, byDefault.NamedAs!.Single()).ShouldBe(("tooling", true, "tooling", "cat-d"));
+        ReviewRiskTiers.Problems("Review:Policy:RiskTiers", Instance("cat-d").RiskTiers).ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Two_tiers_sharing_an_alias_or_an_alias_that_is_another_tiers_name_are_configuration_errors()
+    {
+        ReviewRiskTiers.Problems("Review:Policy:RiskTiers", new ReviewRiskTierSettings
+        {
+            Tiers =
+            [
+                new() { Name = "tooling", Rank = 5, Aliases = ["cat-d", "low", "tooling"] },
+                new() { Name = "sandbox", Rank = 6, Aliases = ["CAT-D", " "] },
+            ],
+            Paths = [new() { Match = ["scripts/**"], Tier = "cat-d" }, new() { Match = ["tools/**"], Tier = "cat-e" }],
+        }).ShouldBe([
+            "Review:Policy:RiskTiers:Tiers:1:Aliases:1 is blank.",
+            "Review:Policy:RiskTiers:Tiers: the alias 'low' of the tier 'tooling' is the name of the tier 'low'.",
+            "Review:Policy:RiskTiers:Tiers: the tiers 'tooling' and 'sandbox' share the alias 'CAT-D'; an alias names one tier.",
+            "Review:Policy:RiskTiers:Paths:1:Tier 'cat-e' is not a defined tier.",
+        ]);
+        // GitHub #249: none is a valid bar; anything else still names the values.
+        ReviewRiskTiers.Problems("Review:Policy:RiskTiers", new ReviewRiskTierSettings { Tiers = [Tooling(), Tooling("never")] })
+            .ShouldContain("Review:Policy:RiskTiers:Tiers:1:Policy:Approval:BlockAtLeast 'never' is not nit, minor, major, blocker, none.");
+        ReviewRiskTiers.Problems("Review:Policy:RiskTiers", new ReviewRiskTierSettings { Tiers = [Tooling()] }).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task A_severity_guard_caps_a_repo_declared_none_bar_and_moving_to_none_lowers_the_gate()
+    {
+        // GitHub #249: none ranks above blocker, so a MaxSeverity guard refuses it in a tier a repo declared.
+        var guard = new ReviewPolicyGuard { Path = "approval.blockAtLeast", MaxSeverity = "blocker" };
+        var instance = new ReviewPolicySettings { Guards = [guard], RiskTiers = new ReviewRiskTierSettings { Tiers = [Tooling()] } };
+        var capped = await Resolve(Simulator.Replace("tier: low", "tier: cat-d"), SimulatorOnly, instance);
+
+        (capped.RiskTier!.Tier, capped.RiskTier.Applied, capped.RiskTier.Effect).ShouldBe(("tooling", false, "a guard kept approval.blockAtLeast"));
+        capped.Warnings.ShouldContain(w => w.Contains("\"none\" is above the instance maximum severity blocker", StringComparison.Ordinal));
+        capped.Values.ShouldNotContain(v => v.Source == ReviewPolicyLayering.RiskTierLayer);
+
+        // A repo policy that sets none lowers the approval gate; an unknown bar is refused with the values it may take.
+        ReviewPolicyLayering.Loosened(new JsonObject { ["approval"] = new JsonObject { ["blockAtLeast"] = "blocker" } },
+                new JsonObject { ["approval"] = new JsonObject { ["blockAtLeast"] = "none" } })
+            .ShouldBe(["lowering the gate approval.blockAtLeast (\"blocker\" -> \"none\")"]);
+        var none = await Resolve("policy:\n  approval:\n    blockAtLeast: none\n", SimulatorOnly);
+        none.Values.Single(v => v.Path == "approval.blockAtLeast").Value!.GetValue<string>().ShouldBe("none");
+        var garbled = await Resolve("policy:\n  approval:\n    blockAtLeast: never\n", SimulatorOnly);
+        garbled.Warnings.ShouldContain(w => w.Contains("approval.blockAtLeast 'never' is not nit, minor, major, blocker, none.", StringComparison.Ordinal));
     }
 
     private static Task<ReviewResolvedPolicy> Resolve(string? yaml, IReadOnlyList<string> changed, ReviewPolicySettings? instance = null,

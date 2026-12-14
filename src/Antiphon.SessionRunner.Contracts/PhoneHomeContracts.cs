@@ -164,6 +164,48 @@ public enum PhoneHomeOperation
     ReadCodexQuota = 51,
     TaskTranscriptRanges = 52,
     TaskTranscriptRange = 53,
+
+    /// <summary>
+    /// GitHub #257: start a repo-declared command for a Command schedule (<see cref="PhoneHomeRunRepoCommandRequest"/>: repo, SHA, name).
+    /// The runner reads the definition from its own checkout at that SHA and runs it in a scratch worktree; no command text crosses
+    /// the socket (CARD-0604 D-19). It answers at once (started, or refused before anything ran); the run outlives the connection.
+    /// Only a runner that opted in (<see cref="RunnerCapabilityFeatures.ScheduledCommandsV1"/>) knows it; an old runner answers unsupported.
+    /// </summary>
+    RunRepoCommand = 54,
+
+    /// <summary>GitHub #257: how a started repo command is doing: running, or how it ended (<see cref="PhoneHomeRepoCommandStatus"/>).</summary>
+    RepoCommandStatus = 55,
+}
+
+/// <summary>
+/// GitHub #257: start the command <paramref name="Name"/> that <paramref name="Repo"/> declares in <c>.antiphon/commands.yaml</c> at
+/// <paramref name="Sha"/>. <paramref name="RunId"/> names the run for <see cref="PhoneHomeOperation.RepoCommandStatus"/>; a repeated id
+/// answers the run already started.
+/// </summary>
+public sealed record PhoneHomeRunRepoCommandRequest(Guid RunId, string Repo, string Sha, string Name, int Version = 1);
+
+/// <summary>GitHub #257: the run to report on.</summary>
+public sealed record PhoneHomeRepoCommandStatusRequest(Guid RunId);
+
+/// <summary>
+/// GitHub #257: a repo command on a runner. <see cref="State"/> is <c>running</c>, <c>done</c> (the fields below say how it ended; a
+/// refusal before anything ran is done with <see cref="Error"/>), or <c>unknown</c> (the runner has no such run: it restarted, or the
+/// result expired). The server reads the report from <see cref="LastLine"/> itself.
+/// </summary>
+public sealed record PhoneHomeRepoCommandStatus(
+    Guid RunId,
+    string State,
+    int? ExitCode = null,
+    bool TimedOut = false,
+    string? Error = null,
+    long DurationMs = 0,
+    string? LogTail = null,
+    string? LastLine = null,
+    string? Display = null)
+{
+    public const string Running = "running";
+    public const string Done = "done";
+    public const string Unknown = "unknown";
 }
 
 /// <summary>Exactly one prepare or verify payload; unknown versions fail closed.</summary>

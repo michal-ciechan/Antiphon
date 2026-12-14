@@ -92,6 +92,41 @@ public sealed class ScheduleStore(AppDbContext db) : IScheduleStore
             .Select(f => new SchedulePreviousFire(f.FireNumber, f.CreatedReviewRunId))
             .FirstOrDefaultAsync(ct);
 
+    public Task<ScheduleFire?> FindPreviousFireAsync(Guid id, int fireNumber, CancellationToken ct) =>
+        db.ScheduleFires.AsNoTracking()
+            .Where(f => f.ScheduleId == id && f.FireNumber < fireNumber)
+            .OrderByDescending(f => f.FireNumber)
+            .FirstOrDefaultAsync(ct);
+
+    public Task<List<ScheduleCommandNotice>> ListCommandNoticesAsync(DateTime since, CancellationToken ct) =>
+        db.ScheduleFires.AsNoTracking()
+            .Where(f => (f.Outcome == ScheduleFireOutcome.CommandChanged || f.Outcome == ScheduleFireOutcome.CommandFailed)
+                && f.SeenAt == null && f.CompletedAt != null && f.CompletedAt >= since)
+            .OrderByDescending(f => f.CompletedAt)
+            .Take(200)
+            .Select(f => new ScheduleCommandNotice(f.ScheduleId, f.Schedule.Name, f.Schedule.CreatorLogin, f.Schedule.CommandRequestJson, f.FireNumber,
+                f.Outcome, f.Detail, f.CommandRunJson, f.CompletedAt!.Value))
+            .ToListAsync(ct);
+
+    public async Task<int> FailRunningCommandsAsync(DateTime now, string detail, CancellationToken ct)
+    {
+        var fires = await db.ScheduleFires
+            .Where(f => f.Outcome == ScheduleFireOutcome.CommandRunning)
+            .ExecuteUpdateAsync(f => f.SetProperty(x => x.Outcome, ScheduleFireOutcome.CommandFailed)
+                .SetProperty(x => x.Detail, detail)
+                .SetProperty(x => x.CompletedAt, now), ct);
+        if (fires > 0)
+        {
+            await db.Schedules
+                .Where(s => s.LastOutcome == ScheduleFireOutcome.CommandRunning)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastOutcome, ScheduleFireOutcome.CommandFailed)
+                    .SetProperty(x => x.LastOutcomeDetail, detail)
+                    .SetProperty(x => x.UpdatedAt, now), ct);
+        }
+
+        return fires;
+    }
+
     public Task<ScheduleFire?> FindFireAsync(Guid scheduleId, int fireNumber, CancellationToken ct) =>
         db.ScheduleFires
             .FirstOrDefaultAsync(f => f.ScheduleId == scheduleId && f.FireNumber == fireNumber, ct);

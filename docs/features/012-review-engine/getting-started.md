@@ -217,6 +217,8 @@ user-secrets, and are JSON arrays in appsettings.
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
 | `RunsList:FailedActiveDays` (7) | GitHub #116. How many days after its last update a failed run stays on the runs page's default view; after that it counts as finished, like `Merged` and `Closed`. 0: a failed run is finished at once. A negative value refuses to start, naming the key. |
 | `DependencyGraph:DotnetPath` (none: `dotnet` on PATH) | GitHub #246. The dotnet host the dependency graph's sandboxed restore runs (an SDK's `dotnet`, such as a mounted SDK). With no SDK there, the graph says once that the restore is unavailable and shows declared versions; see "Dependency graph". |
+| `DependencyGraph:FallbackSources:<n>` (none: nuget.org) | GitHub #251. The feeds (http(s) URLs or absolute folders) the restore uses when the repository's nuget.config names none, in place of nuget.org: list the internal feed a build agent normally supplies. An empty or relative entry refuses to start. |
+| `DependencyGraph:NuGetOrgMirror` (none) | GitHub #251. A feed that stands in for nuget.org wherever the restore would use it, the repository's own nuget.config included, for a deployment with no route to nuget.org. |
 
 **The runs page hides finished runs** (GitHub #116). By default `/reviews` lists only active runs: `Queued`,
 `Running`, `AwaitingFixes`, `AtGate`, `Approved`, `AwaitingMerge`, and `Failed` within `RunsList:FailedActiveDays`.
@@ -1486,8 +1488,11 @@ services that poll a runner: the watchdog, host stats, supervision and capacity 
 health and reconciliation, the orchestrator tick, the runner event pump, phone-home recovery, runner
 alarms, seat occupancy, host-load history (the pump that reads `{runner}/host-stats/history`, and
 the worker that folds it), the orchestrator instructions snapshot, the subscription usage monitor, the
-away digest and the agent task dispatcher. It never probes the desktop runner, and the runner
-directory hands no poller a desktop client. A startup test composes this host and fails on any
+away digest, the agent task dispatcher and the Needs me push. It never probes the desktop runner, and the runner
+directory hands no poller a desktop client. Requests do not ask a runner either (GitHub #252): Attention leaves the
+runner's session list out (its `runnerConsulted` is false), and Needs me (`/api/needs-me`, the
+`/api/needs-me/count` a browser tab polls) answers from review data only, with an empty Fleet group, instead of
+waiting about 8 seconds on the placeholder runner address. A startup test composes this host and fails on any
 hosted service left that reads the session runner or the runner directory without a session or task
 in hand. Messaging is off by default in this
 mode: `AntiphonMessaging__Enabled=false` builds no Kafka producer or consumer, and the channel
@@ -1852,7 +1857,28 @@ your own reply does when it says a non-blocker is by design or an accepted risk:
 - `adjudicate` (the default) sends it to the adjudicator, like any other dispute.
 - `hold` keeps it disputed until a person settles it.
 
-A blocker always goes to the adjudicator.
+A blocker always goes to the adjudicator. The same policy applies to an answer in a PR comment as to a
+thread reply.
+
+**Agreeing, and deferring (GitHub #254).** A reply that agrees with a finding and moves the work out of
+the pull request ("Agreed. Deferred to [TICKET-12](link)", "follow-up later") is read as deferred. From
+the PR author or an OWNER, MEMBER or COLLABORATOR, it defers a non-blocker: the finding is Deferred, the
+event records the reason FixLater and keeps the reply, with its ticket link. A blocker stays open (a
+reviewer clears it). A reply that agrees and says nothing about a fix is read as accepted, and
+`Review:Policy:Disputes:AcceptedReply` (per repo and in policy layers, `disputes.acceptedReply`) decides
+what it does:
+- `quiet` (the default) keeps the finding open, because it is still right and not fixed.
+- `accept` settles a non-blocker like a resolved thread (Accepted). A learn proposal that changes it
+  counts as lowering a gate.
+
+When a trusted accepted or deferred reply leaves the finding open (a blocker, or `quiet`), the finding is
+marked `acknowledged` and the fix check stops replying "Still present ... after the author's change": it
+records the verdict as a note on the finding and in the round summary ("still present at `abc1234`
+(dana agreed with it)"). A later trusted reply that says something else clears the mark.
+
+A GitHub quote reply in a PR comment (`> **F4** ...`, a blank line, the answer) is one answer to the
+quoted finding: the paragraphs after the quote stay with it until the next quote or `F8:` line, and a key
+the answer mentions in passing ("together with F3") does not move it to that other finding.
 
 ### 7.6 Code owners (GitHub #75)
 
@@ -1906,14 +1932,14 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `DiffWindowChars` | 24000 | The diff that categorise, select and verify see, in characters. Files are classified (`Review:Files`, section 4.3) and ranked: production code first, then tests, then config and docs, then snapshots, fixtures and generated files; within a class, larger changes (more added and removed lines) come first, not path order. Each file gets a share. When the diff does not fit, snapshots, fixtures and generated files are shown as a count only (GitHub #138). Verify sees only the files its findings are in, whatever their class, plus each finding's hunk. The categorise and select summaries say which classes were seen, for example "Saw all 3 production files; 218 snapshot/fixture files summarised", and name the files left out. |
 | `ProxyAnchor` | off | GitHub #93. How a finding anchored outside the diff is posted. `off` puts it in the review summary, as before. `same-file` posts it as an inline thread on an innocent line of its own file in the diff: a blank line first, then a comment or closing bracket, never a line that already hosts one of the run's threads (this publish's, or an earlier round's inline or proxy thread; threads people opened on the PR are not read). `any-file` can also use a line of another changed file in the same folder, then any changed file. The comment starts with a note naming the real location, with a permalink at the reviewed head. The publish step's summary lists each proxied thread. The host line is stored on the finding (CARD-2184). When a later push puts the real line in the PR's diff, publish posts one reply on the proxy thread naming that line, with a permalink; the conversation stays on that thread, and the publish summary lists the noted findings. A thread the code host reports outdated on its host line does not confirm a person's `Fixed`: only the host line changed. The default stays `off`, and the host is picked by rules only, with no model. A repo can set its own value under `Repos`. Nits stay in the summary. |
 | `SummaryOnlyDetails` | true | GitHub #92. A finding at minor or above that is listed only in the review summary (its line is outside the diff, or its file is not in the PR) is posted in full. It gets a folded block with the reason it is not inline, its body and its suggested change. The reason is the rule that placed it, the same one the run page names (GitHub #193): "the verifier rated it worth 0.40, below 0.50" (`WorthSummaryBelow`), "analyzer findings are listed in the summary" (`Sarif:Placement` summary), else "`path:line` is outside this PR's diff". The suggestion is fenced so it is shown as written. First-round nits stay one line. On by default since 2026-12-01 (before, a major outside the diff reached the PR as its title only); `false` restores the one-line summary. A repo can set its own value under `Repos`. With `ProxyAnchor` on, most such findings become threads instead. A finding that still has no inline thread can be answered in a PR comment as `F8: <answer>`, or with that finding's key when it is the only one. |
-| `Approval` | (none) | GitHub #91. The approval bar, separate from the posting bar `Post`. Example: `{ "BlockAtLeast": "major", "BlockMinConfidence": 0.6 }`. An open finding below it is still posted as advice, but it no longer keeps the round from being clean or stops bot approval. Blockers and bypass-category findings always block. The bot's approval review lists the advice findings it approved over. Unset, every open finding above the round's posting bar blocks, as before. A repo can set its own value under `Repos`. |
+| `Approval` | (none) | GitHub #91. The approval bar, separate from the posting bar `Post`. Example: `{ "BlockAtLeast": "major", "BlockMinConfidence": 0.6 }`. An open finding below it is still posted as advice, but it no longer keeps the round from being clean or stops bot approval. Blockers and bypass-category findings always block, except under `"BlockAtLeast": "none"` (GitHub #249): no open finding blocks bot approval, blockers included. Findings are still raised, posted per the `Post` rows and fix-checked, and the human gates (`HumanRequiredCategories`, `LargeSizes`, the `HumanRequired*` thresholds, `requiresHuman`) still apply; the round summary and the approval review say that nothing blocked. A guard with `MaxSeverity` caps it (`none` ranks above `blocker`). The bot's approval review lists the advice findings it approved over. Unset, every open finding above the round's posting bar blocks, as before. A repo can set its own value under `Repos`. |
 | `Approval:RationaleDetail` | standard | GitHub #198. How much structured rationale a bot approval carries, folded in a details block after the first line and any configured rationale: `minimal` (none, the body as before #198), `standard` (counts and the notable items) or `full` (every check, gate rule and fact). See [Structured approval rationale](#structured-approval-rationale-github-198). Repo files and layers set it as `approval.rationaleDetail` |
 | `CrossCheckDedupeLines` | 3 | GitHub #89. Collate merges findings from different checks that are in the same file, within this many lines of each other, and have similar titles: the shorter title shares at least `CrossCheckDedupeTitleOverlap` (default 0.5) of its words, stop words aside. It keeps the more severe (then more confident) finding, combines the flags, and ends the body with "Also raised by: <checks>". Each folded finding is recorded as dropped with the reason `merged into <check> at <file>:<line>`, so you can see which checks overlap. -1 turns it off. A repo can set its own value under `Repos`. Rules only, no model. |
 | `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and sends nothing to the code host. Set it per repo under `Repos` to shadow a repo before going live. See [Dry runs (review without posting)](#dry-runs-review-without-posting). |
 | `ReplyToOthersThreads`, `OthersReplyAudience`, `ResolveOthersThreads`, `ThreadVerdictChain` | true, `bots`, false, `decisions-default` | GitHub #66. Reconcile gives each open thread another reviewer opened a verdict from this chain. A reply ("looks addressed", "still open", or "could not decide" for a mid-band answer) cites the thread's `file:line` when that line is in the file at the head. Replies are posted while `ReplyToOthersThreads` is on, to the authors `OthersReplyAudience` allows: `off` (no one), `bots` (a login ending in `[bot]`; the default) or `all`. A person's thread gets no reply until the audience is `all` (CARD-2154). Any other value refuses startup. An addressed thread is resolved only with `ResolveOthersThreads` and only when its line is in the file at the head. No answer, a refused answer or no decision chain posts nothing. These settings are instance-only. |
-| `ResolveOthersOnAuthorApproval`, `AutoThreadVerdicts` | false, false | CARD-2154. `ResolveOthersOnAuthorApproval`: an addressed thread with its line in the file at the head is also resolved when its author has approved the PR since the thread was opened, even with `ResolveOthersThreads` off. `AutoThreadVerdicts`: other reviewers' threads are also judged when the PR is merged or closed, and by the `thread-verdicts` node on each reviewed push after the first (one batched decision; never on the first iteration or in a dry run). Off, only reconcile judges them, and the node skips with no decision call. A thread already outdated gets one "Outdated at" reply on any verdict pass, to the authors the audience allows, with no model call and no resolve. Instance-only. |
-| `Disputes` (`Enabled`, `AuthorAcceptsRisk`, `Chain`, `Threshold`, `MaxHolds`) | true, `adjudicate`, `decisions-default`, 0.8, 1 | GitHub #228. Settles disputed findings right after the thread sync that recorded the dispute (section 7.7). The adjudicator asks `Chain` per finding to concede, hold or escalate. It concedes by dismissing the finding with a bot event that resolves the thread, and records a `dispute-conceded` learn signal. It holds by reopening the finding with a reply that says why. It escalates by listing the finding on the run's DisputedFindings gate. An answer below `Threshold`, no answer, a blocker it would concede, and a dispute after `MaxHolds` holds all escalate. `AuthorAcceptsRisk` (`accept`, `adjudicate` or `hold`) is what the PR author's own by-design or accepted-risk reply does on a non-blocker. Every member can be set per repo under `Repos:<repo>:Disputes`, and in policy layers (`disputes.authorAcceptsRisk`). A learn proposal that changes `authorAcceptsRisk` counts as lowering a gate. `Enabled: false` stops the adjudicator, and disputes then wait for a person. |
-| `PackageSources` (`IdPrefix`, `Repo`, `TagPattern`, `Paths`) | none | GitHub #232. Maps first-party package ids to the repository they are built from, so the reviewers whose checks name a package or whose pack references it get a read-only checkout of its source at the resolved version (`.antiphon-packages/<id>@<version>/`), the newer versions' release notes and commits, and the verifier gets the package units a finding names. `TagPattern` defaults to `v{version}`. Lists merge by `IdPrefix`; set per repo under `Repos:<repo>:PackageSources`. See "First-party package sources" in section 8. |
+| `ResolveOthersOnAuthorApproval`, `AutoThreadVerdicts` | false, false | CARD-2154. `ResolveOthersOnAuthorApproval`: an addressed thread with its line in the file at the head is also resolved when its author has approved the PR since the thread was opened, even with `ResolveOthersThreads` off. `AutoThreadVerdicts`: other reviewers' threads are also judged when the PR is merged or closed, and by the `thread-verdicts` node on each reviewed push after the first (one batched decision; never on the first iteration or in a dry run). Off, only reconcile judges them, and the node skips with no decision call. A thread already outdated gets one "Outdated at" reply on any verdict pass, to the authors the audience allows, with no model call. CARD-2452: it is resolved without a file:line citation when `ResolveOthersThreads` is on, or when `ResolveOthersOnAuthorApproval` is on and its author approved the PR strictly after the thread; when the audience does not allow the author, that resolve posts no reply and still resolves the thread. This happens once per thread, and the thread sync stays quiet. Both flags stay off by default. Instance-only. |
+| `Disputes` (`Enabled`, `AuthorAcceptsRisk`, `AcceptedReply`, `Chain`, `Threshold`, `MaxHolds`) | true, `adjudicate`, `quiet`, `decisions-default`, 0.8, 1 | GitHub #228. Settles disputed findings right after the thread sync that recorded the dispute (section 7.7). The adjudicator asks `Chain` per finding to concede, hold or escalate. It concedes by dismissing the finding with a bot event that resolves the thread, and records a `dispute-conceded` learn signal. It holds by reopening the finding with a reply that says why. It escalates by listing the finding on the run's DisputedFindings gate. An answer below `Threshold`, no answer, a blocker it would concede, and a dispute after `MaxHolds` holds all escalate. `AuthorAcceptsRisk` (`accept`, `adjudicate` or `hold`) is what the PR author's own by-design or accepted-risk reply does on a non-blocker, on a thread or in a PR comment. GitHub #254: `AcceptedReply` (`quiet` or `accept`) is what a trusted reply read as accepted does: `quiet` keeps the finding open and the fix check notes instead of replying; `accept` settles a non-blocker as Accepted. Every member can be set per repo under `Repos:<repo>:Disputes`, and in policy layers (`disputes.authorAcceptsRisk`, `disputes.acceptedReply`). A learn proposal that changes `authorAcceptsRisk` or `acceptedReply` counts as lowering a gate. `Enabled: false` stops the adjudicator, and disputes then wait for a person. |
+| `PackageSources` (`IdPrefix`, `Repo`, `Host`, `TagPattern`, `Paths`) | none | GitHub #232. Maps first-party package ids to the repository they are built from, so the reviewers whose checks name a package or whose pack references it get a read-only checkout of its source at the resolved version (`.antiphon-packages/<id>@<version>/`), the newer versions' release notes and commits, and the verifier gets the package units a finding names. `TagPattern` defaults to `v{version}`. Lists merge by `IdPrefix`; set per repo under `Repos:<repo>:PackageSources`. See "First-party package sources" in section 8. |
 | `ReplyIntent` (`Enabled`, `Chain`, `StandingThreshold`, `InstructionChain`) | true, `decisions-default`, 0.5, (none) | GitHub #190. What a person's reply on Antiphon's own finding thread means: fixed or will fix, accepted, false positive, by design or accepted risk, wrong direction (the problem is real, the suggestion is wrong), standing instruction, question or other, plus whether it also gives a standing instruction (p(yes) at or above `StandingThreshold`) and where that applies (this PR, a path glob, the repo, the team). One batched call to `Chain` per thread sync. An unambiguous one-sentence "fixed" or "by design" keeps the regex reading with no call; a refused answer or a chain that is down falls back to the regexes, as does `Enabled: false`. The instruction text is the reply without quoted lines, or a rewrite by the completion chain `InstructionChain` when set. Each classification is stored on the finding event and as a learn signal (`review.learn.signal_recorded`); the run page shows it on the reply and takes a correction. Instance-wide. |
 | `ShowCost` | off | GitHub #114. Run cost, tokens, models and duration on the PR, from the usage stored on the node executions, with no model call. `off` posts every body exactly as before, and the template usage slots render empty. `summary` renders the usage slots in a Publish summary template ("Configuring the PR review summary"). `footer` also adds a cost footer to the default summary (not to an authored template) and to the bot approval body. Because a clean run posts no summary, the approval is where its cost shows. GitHub #233: the footer is one visible headline, `Cost up to publish: $11.95 · 11 rounds · 70 model calls · work 44m27s · waited 23h25m (author 3h27m, people 19h58m) · [run](link)` (the cost is the total; actual and estimated are named apart in brackets when both are there), then a collapsed `<details><summary>Cost and cache details</summary>` block. Inside it is one bullet per round, newest first: `Round 2 · $0.30 · 3 model calls · prefix hit: security 0/15.1k, design 12.6k/15.1k · reviewers: 41 turns, 38 tool calls · work 3m12s`, with the round's capped calls, its notable reviewer models and its waited time, and each reviewer call to look at as a sub-bullet. Every reviewer group entry sits under its round, so none needs an iteration label. A last bullet holds the run totals: `Run totals · $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · priced: ... · prompt cache: ... · 2 escalated decision answers, answered by c · reviewers: 3 calls, 41 turns, 38 tool calls (Read 22, Grep 14, Glob 2) · model time 1m04s · 1h27m since start`. The footer takes at most 12,000 characters: past that the oldest rounds are left out first, for one `N earlier rounds in the run page` bullet, so a long run's summary stays inside the code host's comment limit. The run page header shows the same headline and block (`costFooter` on `GET /api/review-runs/{id}`), whatever `ShowCost` is, with every round. The fix check's verdicts are a list of their own above the footer, one line per finding (`**Fix check**` then `- F8 not verified (leans fixed, p=0.70), still open`). When the model-call cache (GitHub #118) served every call, the count reads `served from the model cache (5 calls)` instead of `0 model calls`. Its time is labelled (GitHub #194): `work` is the engine's own step time; `waited` is the time in wait nodes and gates, shown only when the run waited, with each party's share in brackets when it waited on more than one; `model time` (in the totals, once model calls took a second) is the model calls inside the work; `since start` is the wall clock since the run started, waits included. The `duration.*` summary slots give each part. The escalation part (GitHub #132) counts the decision answers that a later chain entry gave (the GitHub #104 answer traces) and names the models that gave them; it is left out when none escalated. When those executions stored their chain calls (GitHub #128), it also gives the extra cost of the calls that re-asked escalated questions, as in `2 escalated decision answers (+$0.01), answered by c`. Executions recorded before GitHub #128, or with more calls than the stored cap, keep the totals without that figure. Either way the cost is already inside the actual and estimated totals. The approval footer says `Cost up to approval`, because it is written after route and decide. Any other value stops startup. A repo can set its own value under `Repos`. Editing the summary in place when the run finishes (`ShowCost:UpdateOnComplete`) is not built: the code host interface has no operation to edit a posted review body. |
 | `CostTurnsWarnAt` | 20 | GitHub #201 (the issue's `ShowCost:TurnsWarnAt`). With `ShowCost` `footer`, the footer's run totals sum the one-shot (`cli`) and `api` reviewer calls' agent turns and tool calls (`reviewers: 3 calls, 41 turns, 38 tool calls (Read 22, Grep 14, Glob 2)`) and each round bullet has its own (`reviewers: 27 turns, 26 tool calls`), and every call of this many turns or more, and every capped call (GitHub #164), gets a sub-bullet under its round (GitHub #233): `- correctness took 27 turns and 38 tool calls, 22 file reads (14 of files not in the pack); capped: ... · [transcript](link)`. The reads, and those of files the pack did not hold, come from the context ledger (GitHub #172), so they show only when transcripts are retained; the link is the call's transcript page (GitHub #199) when `PublicBaseUrl` is set. 0 calls out capped calls only; a negative value stops startup. A repo can set its own under `Repos`, and a policy layer or run override as `costTurnsWarnAt`. Delegated and chain-routed reviewers count no turns. The run page header (Reviewers), the node panel, `GET /api/review-runs/{id}` (`reviewerActivity`, node `activity`) and the node events (`activity`, `reviewerReads`) carry the same numbers. |
@@ -2119,7 +2145,7 @@ policyPaths:
 - **Guard rails.** `Review:Policy:Guards` bounds every layer above the instance. Each entry has a
   `Path` (`post[*].minConfidence`, `approval`, `humanRequiredCategories`) and `Locked`, `Min`, `Max`,
   `MinSeverity`, `MaxSeverity` (GitHub #196: a severity such as `approval.blockAtLeast`, nit < minor <
-  major < blocker), `RaiseOnly` (a larger number or severity, false to true, or only items added) or
+  major < blocker < none, GitHub #249), `RaiseOnly` (a larger number or severity, false to true, or only items added) or
   `LowerOnly`. An API write or
   run override outside a guard is a 400 naming the path and guard; a stored layer or repo file that
   breaks one is left out of the run with a warning on its policy. Lowering an approval or human gate
@@ -2169,6 +2195,24 @@ riskTiers:
   no change) and `high` (rank 30, no change until given a block). `Review:Policy:RiskTiers:Tiers`
   (or `riskTiers.tiers` in a layer, merged by `name`) changes them or adds one with its own `Rank`;
   `DefaultTier` names the tier of an undeclared file.
+- **Aliases (GitHub #248).** A tier definition can list other names it answers to:
+
+  ```yaml
+  riskTiers:
+    tiers:
+      - name: tooling
+        aliases: [cat-d, catd, scripts]
+        rank: 5
+        reason: "Cat D: scripts and tooling, never deployed to production"
+        policy: { approval: { blockAtLeast: none } }   # GitHub #249: no finding blocks bot approval
+  ```
+
+  A path declaration's `tier`, a `LabelRules`/`FactRules` `Tier` and `DefaultTier` accept an alias
+  (case-insensitively) and resolve it to the tier's name, so `tier: cat-d` and `tier: tooling` give
+  the same tier. The run summary, the approval comment, the Policy tab and the trace show the name,
+  then the alias used (`Risk tier 'tooling' (alias 'cat-d') applied: ...`;
+  `antiphon.policy.risk_tier_alias`). Two tiers sharing an alias, or an alias that is another tier's
+  name, is a configuration error.
 - **Guards cap a declared tier.** The instance guards bind the tier's layer like any layer above the
   instance, unless the instance alone chose the tier (its definition and the declarations that put
   the change in it, in `Review:Policy:RiskTiers` or `Review:Policy:Repos:<repo>:RiskTiers`). A guard can
@@ -2588,11 +2632,16 @@ new tag ships. `ShippedSources` tells the engine where a version points:
 }
 ```
 
+Detection runs at delta: the delta step reads the bumps over the whole pull request and its summary
+says `Shipped bumps detected: 1.` (nothing when there are none or the file list cannot be read).
+Resolving a bump, the compare and the diff in `SourceRepo`, stays with the later step that needs it.
+
 When building packs, the engine reads each changed file that matches `Files` at the base and at the
 head. A value under one of the `Keys` that changed is a bump. `RefTemplate` turns the old and new
 values into refs in `SourceRepo`, and the code host compares those refs. Every reviewer's pack then
 gets a "Shipped changes" section with:
 - the range and its commit count;
+- the subjects of its commits, newest 40, from the source repo (merge commits are counted, not listed);
 - its files, with migrations and schema files first;
 - its diff within `DiffWindowChars`;
 - an instruction to anchor findings on the bumped line, with the real location in the body.
@@ -2604,9 +2653,10 @@ pack); the rest are listed by name under "Not resolved: over the cap", and the s
 A change that keeps the value's text (only its quoting or tag) is not a bump. A resolved migration
 or schema path takes the normal review, and that range's paths enter check selection. An unresolved
 range does not: a missing compare and a bump past the cap add no paths and leave a matching
-simple-change rule simple. The packs summary line is unchanged. Not built yet: resolvers from OCI
-image labels or a CI build lookup, a release-notes link, non-YAML bump detection, the commit list
-in the pack, and deployment-specific checks.
+simple-change rule simple. The packs summary line is unchanged. A
+`https://github.com/{owner}/{repo}/compare/{from}...{to}` link in the PR body (the first five) is
+also a bump, never requested; not built yet: resolvers from OCI image labels or a CI build
+lookup, non-YAML bump detection, and deployment-specific checks.
 
 ### Dependency graph (GitHub #222)
 
@@ -2641,6 +2691,17 @@ had none). With no SDK, or none that matches the repository's `global.json`, the
 "Restore unavailable: ..." at the top, every .NET project without a lock file shows its declared
 versions, the summary ends with "restore unavailable", and no restore is attempted or counted against the
 cap. The SDK runs restores for the frameworks it supports: `sdk:9.0` restores projects up to `net9.0`.
+
+**Read-only root filesystems and private feeds** (GitHub #251). The restore runs with `HOME`,
+`DOTNET_CLI_HOME`, the XDG directories and every NuGet cache inside its private directory, so it works
+with `readOnlyRootFilesystem: true` as long as the temp directory is writable. Only the restore process
+gets that environment; the server's own `HOME`, which the CLI reviewers and git use, is unchanged. Its
+feeds are the repository's nuget.config sources, else `Review:DependencyGraph:FallbackSources`, else
+nuget.org, and `Review:DependencyGraph:NuGetOrgMirror` replaces nuget.org in all of them. Two more cases
+are stated once at the top as "Restore unavailable" instead of per project: a dotnet CLI that dies before
+it restores anything (named by its exception, and believed for ten minutes like a missing SDK), and a
+restore that times out, which usually means a feed this host cannot reach (named, with the settings
+that choose the feeds); the rest of that change is not restored.
 A repository with `packages.lock.json` needs no restore. A pull request that changes no dependency
 manifest gets no section, so its packs stay as they were. Not in this cut: sandboxed `npm`, `pip`
 and `go mod graph` restores when those ecosystems have no lock file, and `pnpm-lock.yaml`,
@@ -2670,7 +2731,8 @@ repository they are built from:
 | Field | Meaning |
 |---|---|
 | `IdPrefix` | A package id prefix (case-insensitive). When several match, the longest wins. |
-| `Repo` | `owner/name` of the repository the packages are built from, on the reviewed repo's code host. The host's credential must be able to read it. |
+| `Repo` | `owner/name` of the repository the packages are built from. The credential of the host it is read on (see `Host`) must be able to read it. |
+| `Host` | GitHub #253. The code host id (`Review:CodeHosts:Hosts`) `Repo` is read on. Empty: the host `Review:CodeHosts:Repos` names for `Repo`, else the reviewed repo's host, or `github` when the reviewed repo is on a local host (an eval case's pinned commit pair), so Local eval cases get the same package source as live runs. An id that is not configured is named on the package ("could not be read: Code host 'x' ... is not configured"). |
 | `TagPattern` | The tag a version maps to: `{version}` and `{id}` are replaced. Default `v{version}`. |
 | `Paths` | The folders of `Repo` that hold the package source (a monorepo). Empty: the whole repository. |
 
@@ -2686,7 +2748,7 @@ What happens in a run:
    request changes is marked as a bump. A floating or range version (`1.*`, `[1.5,2.0)`) has no
    exact version to check out; the section says so, and a lock file fixes it.
 2. **Source.** Each package whose id matches maps to its repository and tag, and the tag to its
-   commit. With no such tag the section says so and names the nearest lower tag. Newer tagged
+   commit, read on the package repository's own code host (`Host`), not necessarily the reviewed one's. With no such tag the section says so and names the nearest lower tag. Newer tagged
    versions are listed with their release notes, and the commit subjects between the resolved tag
    (or the nearest lower one) and the newest, so a reviewer can see that a later version changed
    the behaviour.

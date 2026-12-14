@@ -100,14 +100,18 @@ public class EfLambdaClockGuardTests
     [Test]
     public void Bulk_optional_work_expiry_keeps_a_per_row_token()
     {
+        // CARD-1729 (fcd03e04b) moved both expiry updates out of AgentTaskDispatcher into its store.
         var source = File.ReadAllText(Path.Combine(ServerRoot(),
-            "Application", "Services", "AgentTaskDispatcher.cs"));
+            "Infrastructure", "Data", "AgentTaskDispatcherStore.Queries.cs"));
         const string marker = "Optional work expired before execution.";
         var bulk = Slice(source, marker, 0, 80, 160);
         bulk.ShouldContain(".SetProperty(t => t.ConcurrencyToken, Guid.NewGuid())");
-        var single = Slice(source, marker, 2, 400, 160);
-        single.ShouldContain("t.Id == claimed.Id");
+        var single = Slice(source, marker, 1, 400, 160);
+        single.ShouldContain("t.Id == taskId");
         single.ShouldContain(".SetProperty(t => t.ConcurrencyToken, expiryToken)");
+        var dispatcher = File.ReadAllText(Path.Combine(ServerRoot(),
+            "Application", "Services", "AgentTaskDispatcher.cs"));
+        dispatcher.ShouldContain("CancelExpiredOptionalWorkAsync(claimed.Id, expiredAt, expiryToken, ct)");
     }
 
     [Test]

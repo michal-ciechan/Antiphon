@@ -66,7 +66,7 @@ public class LandMergeBranchWitnessTests
         detail.Length.ShouldBeLessThanOrEqualTo(AgentTaskLandingProtocol.MergeRoleDetailMaxLength);
         detail.ShouldContain(" more. ");
         detail.ShouldContain($"git push origin {op.OriginalSourceSha}:refs/heads/master");
-        detail.ShouldEndWith("No rebase resolver was spawned.");
+        detail.ShouldEndWith("A Merge-role child is spawned for these paths.");
     }
 
     // R1b: fixed text over the hard cut gives a negative budget; the list still keeps its count.
@@ -86,6 +86,8 @@ public class LandMergeBranchWitnessTests
 
         detail.ShouldContain("conflicted in ... and 80 more. ");
         detail.Length.ShouldBeLessThanOrEqualTo(AgentTaskLandingProtocol.MergeRoleDetailMaxLength);
+        // CARD-2448 V-2: the spawn sentence survives the hard cut even when the fixed text is over budget.
+        detail.ShouldEndWith("A Merge-role child is spawned for these paths.");
     }
 
     // C1: the Rebase StageOutcome carries the bounded summary with its count, not a raw join clipped by Record.

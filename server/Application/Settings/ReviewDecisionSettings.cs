@@ -755,6 +755,56 @@ public sealed class ReviewDependencyGraphSettings
     /// versions and says once that the restore is unavailable.
     /// </summary>
     public string? DotnetPath { get; set; }
+
+    /// <summary>
+    /// GitHub #251: the package feeds (http(s) URLs or absolute folders) a restore uses when the repository's nuget.config names
+    /// none, in place of nuget.org. Repositories whose builds get their feed from the build agent have no nuget.config, so a
+    /// deployment with no route to nuget.org lists its internal feed here. Empty: nuget.org.
+    /// </summary>
+    public List<string> FallbackSources { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #251: a feed (http(s) URL or absolute folder) that stands in for nuget.org wherever a restore would use it, the
+    /// repository's own nuget.config included, for an air-gapped deployment with a nuget.org mirror. Empty: nuget.org as named.
+    /// </summary>
+    public string? NuGetOrgMirror { get; set; }
+
+    /// <summary>Why the settings cannot work, each naming its configuration key; empty when they can.</summary>
+    public IReadOnlyList<string> Problems()
+    {
+        var problems = new List<string>();
+        for (var i = 0; i < FallbackSources.Count; i++)
+        {
+            if (FeedProblem(FallbackSources[i]) is { } problem)
+                problems.Add($"{ReviewSettings.SectionName}:DependencyGraph:FallbackSources:{i} {problem}");
+        }
+
+        if (NuGetOrgMirror is not null && FeedProblem(NuGetOrgMirror) is { } mirror)
+            problems.Add($"{ReviewSettings.SectionName}:DependencyGraph:NuGetOrgMirror {mirror}");
+        return problems;
+    }
+
+    private static string? FeedProblem(string? feed)
+    {
+        if (string.IsNullOrWhiteSpace(feed))
+            return "is empty; give an http(s) feed URL or an absolute folder, or remove it.";
+        var value = feed.Trim();
+        if (Uri.TryCreate(value, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
+            return null;
+        return Path.IsPathFullyQualified(value) ? null : $"is '{value}'; it must be an http(s) feed URL or an absolute folder.";
+    }
+}
+
+/// <summary>
+/// GitHub #251: startup refusal of an unusable <c>Review:DependencyGraph</c> feed setting. Registered with <c>ValidateOnStart</c>
+/// (the <see cref="ReviewSettings"/> options are); each problem names its configuration key.
+/// </summary>
+public sealed class ReviewDependencyGraphSettingsValidator : Microsoft.Extensions.Options.IValidateOptions<ReviewSettings>
+{
+    public Microsoft.Extensions.Options.ValidateOptionsResult Validate(string? name, ReviewSettings options) =>
+        options.DependencyGraph.Problems() is { Count: > 0 } problems
+            ? Microsoft.Extensions.Options.ValidateOptionsResult.Fail(problems)
+            : Microsoft.Extensions.Options.ValidateOptionsResult.Success;
 }
 
 /// <summary>GitHub #116: the runs list's settings, section <c>Review:RunsList</c>.</summary>

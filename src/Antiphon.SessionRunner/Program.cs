@@ -117,8 +117,22 @@ builder.Services.AddSingleton<PhoneHomeCommandDispatcher>(sp =>
         sp.GetRequiredService<RunnerCapacityState>(),
         hostStatsOptions.Enabled && hostStatsOptions.HistoryEnabled ? sp.GetRequiredService<IHostLoadHistorySource>() : null,
         sp.GetRequiredService<RunnerRepositoryActivity>(),
-        ICodexRunnerBackend.QuotaProbe(sp));
+        ICodexRunnerBackend.QuotaProbe(sp),
+        sp.GetRequiredService<RunnerRepoCommands>());
 });
+// GitHub #257: Command schedules' repo commands, off until SessionRunner:ScheduledCommands:Enabled. The tags a command's needs are
+// matched against are this runner's own capability features and session backends, read when a run starts.
+builder.Services.AddSingleton(sp => new RunnerRepoCommands(
+    sp.GetRequiredService<IOptions<SessionRunnerSettings>>().Value.ScheduledCommands,
+    sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value.RunnerId,
+    () =>
+    {
+        var capabilities = sp.GetRequiredService<PhoneHomeCommandDispatcher>().Capabilities();
+        return (capabilities.Features ?? []).Concat(capabilities.SessionBackends ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    },
+    sp.GetRequiredService<ILogger<RunnerRepoCommands>>(),
+    sp.GetRequiredService<TimeProvider>(),
+    stopping: sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
 // CARD-0628 D-7 / CARD-0647 / CARD-0660: the Claude, Grok and Codex probes behind one router.
 builder.Services.AddProviderAuthProbes();
 builder.Services.AddHostedService<PushCredentialPolicyService>();

@@ -14,10 +14,11 @@ namespace Antiphon.Tests.Checkpoints;
 /// or declined to git with a named reason. A wrong in-process answer would delete or keep a tracked file during
 /// output cleanup, so the case variants, globs, other spellings and index layouts libgit2 cannot answer with
 /// certainty are pinned as declines. Every child (git, and cmd.exe making a junction) runs on repositories and
-/// paths this fixture owns, so the class is on the checkpoint-tool lane, not the strict one.
+/// paths this fixture owns, so the class needs neither the strict lane nor the checkpoint-tool lane.
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<CheckpointToolSpawnLimit>]
+// Git lane (group-110 round 7): its children are git and cmd.exe on repositories it owns; no build, no tool process and no test host, so it runs beside the checkpoint-tool lane.
+[ParallelLimiter<CheckpointGitSpawnLimit>]
 public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
 {
     private static readonly string[] Tracked =

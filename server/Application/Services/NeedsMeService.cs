@@ -27,7 +27,9 @@ public sealed class NeedsMeService(
     TimeProvider time,
     Flows.FlowService flows,
     Screens.ScreensService screens,
-    AfterMerge.AfterMergeService afterMerge)
+    AfterMerge.AfterMergeService afterMerge,
+    ServerHostMode? hostMode = null,
+    ScheduleService? schedules = null)
 {
     public const string LensMe = "me";
     public const string LensTeam = "team";
@@ -109,9 +111,13 @@ public sealed class NeedsMeService(
             items.Add(AskItem(ask));
         }
 
+        // GitHub #252: a review-only host has no agents, cards or session runner, so Needs me answers from review data only
+        // (gates, asks, changes, stages) and has no fleet group; Attention would only add a runner sweep.
+        var reviewOnly = (hostMode ?? ServerHostMode.Full).ReviewOnly;
+
         // 3 and 4. NeedsDecision cards and blocked questions, from Attention, filtered by owner.
-        var feed = await attention.GetAsync(ct, includeProgressProbe: false);
-        var personal = feed.Items.Where(i => PersonalKinds.Contains(i.Kind)).ToList();
+        IReadOnlyList<AttentionItemDto> feed = reviewOnly ? [] : (await attention.GetAsync(ct, includeProgressProbe: false)).Items;
+        var personal = feed.Where(i => PersonalKinds.Contains(i.Kind)).ToList();
         var taskOwners = (await store.TaskOwnersAsync(personal.Where(i => i.Kind == AttentionKind.BlockedQuestion)
                 .Select(i => i.TaskId).OfType<Guid>().Distinct().ToList(), ct))
             .ToDictionary(r => r.Id, r => r.OwnerLogin);
@@ -140,8 +146,11 @@ public sealed class NeedsMeService(
         // 8. GitHub #239 (D13): promotions for their approvers, proposed rollbacks for the shipped changes' authors and approvers, "my
         // change reached production" and "a check failed on my merged change".
         items.AddRange(await afterMerge.NeedsMeAsync(viewer, isOperator, ct));
+        // 9. GitHub #257: scheduled commands that reported a change or failed, for their creator (operators when it has none).
+        if (schedules is not null)
+            items.AddRange(await schedules.CommandNeedsMeAsync(viewer.Login, isOperator, ct));
 
-        var fleet = isOperator ? feed.Items.Where(i => !PersonalKinds.Contains(i.Kind)).ToList() : [];
+        var fleet = isOperator ? feed.Where(i => !PersonalKinds.Contains(i.Kind)).ToList() : [];
         return (items.OrderBy(i => SlaRank(i.SlaState)).ThenBy(i => i.Since).ToList(), fleet);
     }
 

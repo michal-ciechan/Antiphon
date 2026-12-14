@@ -56,4 +56,16 @@ public enum ScheduleFireOutcome
     /// since its previous fire), so the reminder was not needed.
     /// </summary>
     SkippedActive = 15,
+
+    /// <summary>Command kind (GitHub #257): the command was resolved at the default branch head and is running; the fire row holds the SHA.</summary>
+    CommandRunning = 16,
+
+    /// <summary>Command kind: it exited 0 and reported <c>ok</c> (or nothing).</summary>
+    CommandOk = 17,
+
+    /// <summary>Command kind: it exited 0 and reported <c>changed</c>: a Needs me item until someone has seen it.</summary>
+    CommandChanged = 18,
+
+    /// <summary>Command kind: it exited non-zero, timed out, reported <c>failed</c>, or could not start: a Needs me item until seen.</summary>
+    CommandFailed = 19,
 }

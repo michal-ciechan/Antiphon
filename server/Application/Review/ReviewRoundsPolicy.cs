@@ -173,11 +173,12 @@ public static class ReviewRoundsPolicy
     /// state does not flip because the round number rose. A carried finding publish placed below its round's bar (the nit cap) stays
     /// out. With <c>currentRound</c>, a round-1 nit left open is below the bar from round 2 on. The bar compares the row's placement
     /// score (GitHub #155); a finding placed on its facts score that the row's <c>FactsBlock</c> rule holds back
-    /// (<see cref="FactsBlockHold"/>) does not block.
+    /// (<see cref="FactsBlockHold"/>) does not block. GitHub #249: with <c>approval.blockAtLeast: none</c> (<see cref="NoFindingBlocks"/>)
+    /// no open finding blocks, blockers and bypass findings included; they are advice, and the human gates still apply.
     /// </summary>
     public static bool IsBlocking(ReviewFinding finding, int round, ReviewPolicySettings policy)
     {
-        if (!OpenStatuses.Contains(finding.Status))
+        if (!OpenStatuses.Contains(finding.Status) || NoFindingBlocks(policy))
             return false;
         if (finding.Severity == ReviewSeverity.Blocker || finding.BypassesRoundBar)
             return true;
@@ -253,10 +254,16 @@ public static class ReviewRoundsPolicy
             && !IsBlocking(finding, round, policy);
     }
 
+    /// <summary>GitHub #249: <c>approval.blockAtLeast: none</c>: no open finding blocks bot approval (the human gates still apply).</summary>
+    public static bool NoFindingBlocks(ReviewPolicySettings policy) =>
+        string.Equals(policy.Approval?.BlockAtLeast, ReviewRiskTiers.NoBlock, StringComparison.Ordinal);
+
     private static bool AboveApprovalBar(ReviewFinding finding, double score, ReviewPolicySettings policy)
     {
         if (policy.Approval is not { } approval)
             return true;
+        if (NoFindingBlocks(policy))
+            return false;
         var severityOk = approval.BlockAtLeast is not { } raw
             || !Enum.TryParse<ReviewSeverity>(raw, ignoreCase: true, out var least)
             || finding.Severity >= least;

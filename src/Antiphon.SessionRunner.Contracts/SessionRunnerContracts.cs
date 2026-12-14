@@ -143,6 +143,12 @@ public static class HerdrNativeSessionSources
 /// <summary>CARD-0213: extra capability tokens on <see cref="RunnerCapabilitiesDto.Features"/>.</summary>
 public static class RunnerCapabilityFeatures
 {
+    /// <summary>
+    /// GitHub #257: this runner runs Command schedules' repo commands (<c>SessionRunner:ScheduledCommands:Enabled</c>) for the repos in
+    /// <see cref="RunnerCapabilitiesDto.ScheduledCommandRepos"/>.
+    /// </summary>
+    public const string ScheduledCommandsV1 = "scheduledCommandsV1";
+
     public const string DecisionPathInspectionV1 = "decisionPathInspectionV1";
     /// <summary>CARD-0667: fresh idle observation and generation-fenced terminal seat release.</summary>
     public const string TerminalSeatReleaseV1 = "terminalSeatReleaseV1";
@@ -1148,7 +1154,11 @@ public sealed record RunnerCapabilitiesDto(
     Guid? WorkspaceStoreId = null,
     // Whether this runner's ptys hand a VT-input TUI the bracketed-paste markers (the modern pair,
     // or the inbox conhost on Windows 26300+). Null = older runner = no evidence.
-    bool? PtyForwardsPasteMarkers = null);
+    bool? PtyForwardsPasteMarkers = null,
+    // GitHub #257: the repos (owner/name) whose declared commands this runner runs for Command schedules; null or empty with
+    // ScheduledCommandsV1 absent = it runs none.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<string>? ScheduledCommandRepos = null);
 
 /// <summary>Build identity of the running session-runner process (CARD-0112).</summary>
 public sealed record RunnerBuildDto(

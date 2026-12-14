@@ -93,7 +93,30 @@ public interface IScheduleStore
 
     /// <summary>The agents running the open tasks delegated by <paramref name="taskId"/> or reporting to <paramref name="sessionId"/>.</summary>
     Task<HashSet<Guid>> ListDelegateAgentIdsAsync(Guid? taskId, Guid? sessionId, CancellationToken ct);
+
+    // ---- GitHub #257 ----
+
+    /// <summary>The schedule's latest fire before <paramref name="fireNumber"/>, untracked.</summary>
+    Task<ScheduleFire?> FindPreviousFireAsync(Guid id, int fireNumber, CancellationToken ct);
+
+    /// <summary>Command fires that ended changed or failed since <paramref name="since"/> and that nobody has marked seen, newest first.</summary>
+    Task<List<ScheduleCommandNotice>> ListCommandNoticesAsync(DateTime since, CancellationToken ct);
+
+    /// <summary>Every command fire still marked running becomes failed with <paramref name="detail"/> (and its schedule's last outcome).</summary>
+    Task<int> FailRunningCommandsAsync(DateTime now, string detail, CancellationToken ct);
 }
+
+/// <summary>GitHub #257: a changed or failed command fire nobody has marked seen, for Needs me.</summary>
+public sealed record ScheduleCommandNotice(
+    Guid ScheduleId,
+    string ScheduleName,
+    string? CreatorLogin,
+    string? CommandRequestJson,
+    int FireNumber,
+    ScheduleFireOutcome Outcome,
+    string? Detail,
+    string? CommandRunJson,
+    DateTime CompletedAt);
 
 /// <summary>
 /// GitHub #185: a schedule whose creator ended. <paramref name="SuccessorTaskId"/> / <paramref name="SuccessorSessionId"/> are

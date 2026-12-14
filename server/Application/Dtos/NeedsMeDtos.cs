@@ -19,6 +19,12 @@ public enum NeedsMeKind
 
     /// <summary>GitHub #239 (D13): a dev/beta check (or deploy) failed on my merged change: send an agent to fix it.</summary>
     Failure,
+
+    /// <summary>GitHub #257: a scheduled command reported a change (a notice: "Got it" clears it).</summary>
+    JobReport,
+
+    /// <summary>GitHub #257: a scheduled command failed: it exited non-zero, timed out, reported failed, or was refused.</summary>
+    JobFailed,
 }
 
 /// <summary>

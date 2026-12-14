@@ -838,6 +838,10 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         var movedNote = moved is { } mv ? $" This thread's line has changed since it was posted; the code is now at {mv.Shown}." : "";
         string? detail = null;
         var disputed = finding.Status == ReviewFindingStatus.Disputed;
+        // GitHub #254: a trusted person already agreed with the finding, or deferred it, and it is still open (a blocker, or the quiet
+        // AcceptedReply policy): "still present" is a note on the finding, not a reply that repeats what they know.
+        var acknowledged = disputed ? null : ReviewReplyEffects.Acknowledgement(finding);
+        var answered = acknowledged?.Intent == ReviewReplyIntent.Deferred ? "deferred it" : "agreed with it";
         switch (verdict.Verdict)
         {
             case FixVerifyVerdicts.Fixed when verdict.Provider == RuleProvider:
@@ -876,6 +880,12 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 Event(ReviewFindingAction.Reply,
                     $"Still present at {headShort}{at} ({by}); not replied on the thread: the finding is disputed, so the dispute settles it.", reply: false);
                 break;
+            case FixVerifyVerdicts.NotFixed when acknowledged is not null:
+                detail = $"still present at {headShort}{linkedAt} ({acknowledged.ActorLogin} {answered})";
+                Event(ReviewFindingAction.Reply,
+                    $"Still present at {headShort}{at} ({by}); not replied on the thread: {acknowledged.ActorLogin} {answered}, so a reply "
+                    + "would repeat what they already know.", reply: false);
+                break;
             case FixVerifyVerdicts.NotFixed:
                 detail = $"still present at {headShort}{linkedAt}";
                 Event(ReviewFindingAction.Reply, $"Still present at {headShort}{at} after the author's change ({by}).{movedNote}", reply: true);
@@ -894,7 +904,8 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 Event(ReviewFindingAction.Reply, $"Outdated at {headShort}: {verdict.Note ?? "the code it is about is gone"}.", reply: true);
                 break;
             case FixVerifyVerdicts.Unverified when verdict.Confidence is { } leanedAt && verdict.Leaning is { } leaning
-                && settings.ReplyOnUnverified && leanedAt >= settings.ReplyMinConfidence && !(disputed && leaning == FixVerifyVerdicts.NotFixed):
+                && settings.ReplyOnUnverified && leanedAt >= settings.ReplyMinConfidence
+                && !((disputed || acknowledged is not null) && leaning == FixVerifyVerdicts.NotFixed):
             {
                 // GitHub #66: judged, but below the bar: a reply worded by the way it leaned, and the finding's state is left alone.
                 var (lead, shortLead, what) = leaning switch

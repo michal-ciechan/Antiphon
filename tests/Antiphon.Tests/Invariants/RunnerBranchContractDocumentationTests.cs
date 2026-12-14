@@ -100,7 +100,8 @@ public class RunnerBranchContractDocumentationTests
             "The task attempt, baseline or worktree changed; this debt will not be fast-forwarded.");
         Read("server/Application/Services/AttentionService.cs").ShouldContain(
             "SettlementSyncDebtAttention.Build");
-        Read("server/Application/Services/AgentTaskService.cs").ShouldContain("new TaskSyncDebtDto");
+        // CARD-1729 Phase 9 moved the detail's debt projection into the task store.
+        Read("server/Infrastructure/Data/AgentTaskStore.cs").ShouldContain("new TaskSyncDebtDto");
     }
 
     /// <summary>

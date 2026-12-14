@@ -258,5 +258,11 @@ public sealed class SchedulePolicyTests
         public Task<Agent?> FindAgentBySessionAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<HashSet<Guid>> ListDelegateAgentIdsAsync(Guid? taskId, Guid? sessionId, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<ScheduleFire?> FindPreviousFireAsync(Guid id, int fireNumber, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<List<ScheduleCommandNotice>> ListCommandNoticesAsync(DateTime since, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<int> FailRunningCommandsAsync(DateTime now, string detail, CancellationToken ct) => throw new NotSupportedException();
     }
 }

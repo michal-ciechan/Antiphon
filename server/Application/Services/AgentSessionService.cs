@@ -440,7 +440,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 session, agentId, launchSpec, remoteControlName,
                 resume ? AgentSessionResumeMode.Resume : null, notes, initialPrompt, generation, ct);
         }
-        catch (Exception ex) when (ex is not WorkspaceAdmissionBusyException
+        catch (Exception ex) when (ex is not (WorkspaceAdmissionBusyException or RunnerLaunchDeferredException)
             && (!ct.IsCancellationRequested || ex is AgentNotReadyException))
         {
             _logger.LogWarning(ex, "Failed to start interactive agent session {SessionId}", sessionId);
@@ -784,6 +784,15 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             {
                 _logger.LogWarning(stamp, "Could not stamp the launch completion of kept Herdr Claude session {SessionId}", session.Id);
             }
+        }
+        catch (RunnerLaunchDeferredException) when (session.Status == SessionStatus.Starting)
+        {
+            // CARD-2445: a runner read that gates the launch stayed refused before anything was
+            // POSTed, so no process exists and nothing is killed. Release the adapter only; the
+            // launch queue retries under the same Starting generation.
+            if (adapter is not null)
+                await adapter.DisposeAsync();
+            throw;
         }
         catch (Exception ex)
         {

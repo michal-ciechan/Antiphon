@@ -1023,7 +1023,7 @@ public static class ReviewReviewSteps
         // code identifiers it names. Absent unless PackageSources mapped a package, so other verifies keep today's prompt and inputs.
         var packageSources = ReviewWalk.Output<PacksOutput>(walk.LatestOf(ReviewWorkflowSteps.BuildPacks))?.PackageSources;
         var packageUnits = await ReviewPackageSources.VerifyContextsAsync(walk.Host, walk.Binding.Target, packageSources, candidates,
-            walk.Services.GetServices<IReviewUnitSplitter>(), ct);
+            walk.Services.GetServices<IReviewUnitSplitter>(), ct, ReviewSelectionSteps.PackageRepoBinder(walk));
         var packageSection = packageSources is { Count: > 0 }
             && candidates.Any(c => packageSources.Any(p => ReviewPackageSources.Names(p, $"{c.Title}\n{c.Body}\n{c.Anchor}")))
             ? ReviewPackageSources.VerifySection(packageSources) : "";

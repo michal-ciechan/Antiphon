@@ -775,8 +775,15 @@ public sealed class AgentTaskLandService
                 task.Status = AgentTaskStatus.Blocked;
                 task.FailureReason = "Landing rebase conflicted.";
             }
+            // CARD-2448 D-3: the land picks the goal. A merge-carrying branch is merged from the target tip;
+            // a linear conflict is rebased from the reviewed SHA. The child runs on the owner runner (D-2).
+            var landing = result.Operation;
+            var landGoal = result.Reason == AgentTaskLandingProtocol.MergeRoleReason ? LandResolverGoal.MergeReviewedTip : LandResolverGoal.RebaseOntoTarget;
+            var reviewedSha = GitObjectId.IsFull(landing?.ReviewedSourceSha) ? landing!.ReviewedSourceSha : landing?.OriginalSourceSha;
             var helper = await _tasks.CreateMergeTaskAsync(task, result.Conflicts, ct,
-                task.MergeTargetRef ?? "master", result.Operation?.SourceRemoteSha);
+                task.MergeTargetRef ?? "master", landing?.SourceRemoteSha, landGoal,
+                landGoal == LandResolverGoal.MergeReviewedTip ? landing?.TargetBeforeSha : reviewedSha,
+                reviewedSha, landing?.TargetBeforeSha);
             var regenDetail = result.Detail is string detail
                 && (detail.StartsWith(DerivedImpactIndexRegen.FailurePrefix, StringComparison.Ordinal)
                     || detail.StartsWith(DerivedImpactIndexRegen.UnavailablePrefix, StringComparison.Ordinal))
@@ -789,8 +796,11 @@ public sealed class AgentTaskLandService
                 regenDetail is null ? stageSummary : Clip(AppendDetail(stageSummary, regenDetail)),
                 helper is null ? "merge task cap reached" : DelegationReportFormatter.Short(helper.Id));
             var eventSummary = AgentTaskLandingProtocol.ConflictFileSummary(result.Conflicts);
-            var conflictEvent = Event(task.Id, AgentTaskEventType.Conflicted,
-                regenDetail is null ? eventSummary : AppendDetail(eventSummary, regenDetail), _clock.GetUtcNow().UtcDateTime);
+            // CARD-2448 D-1: the bounded Merge-role detail names the paths and the release-gates publication.
+            var conflictDetail = landGoal == LandResolverGoal.MergeReviewedTip && result.Detail is { Length: > 0 } mergeRole
+                ? mergeRole
+                : regenDetail is null ? eventSummary : AppendDetail(eventSummary, regenDetail);
+            var conflictEvent = Event(task.Id, AgentTaskEventType.Conflicted, conflictDetail, _clock.GetUtcNow().UtcDateTime);
             SetLandingEvidence(conflictEvent, result.Operation);
             conflictEvent.LandRequestId = request.Id;
             request.State = LandRequestState.NeedsResolution;

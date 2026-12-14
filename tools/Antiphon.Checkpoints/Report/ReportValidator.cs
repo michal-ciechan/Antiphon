@@ -6,6 +6,13 @@ public static class ReportValidator
 {
     private static readonly Regex FullOid = new("^(?:[0-9a-f]{40}|[0-9a-f]{64})$", RegexOptions.Compiled);
     private static readonly Regex Field = new(@"(?:^|\s)([A-Za-z][A-Za-z0-9]*)=([^\s]*)", RegexOptions.Compiled);
+    // The removed --strict-source detached mode ran rows in <temp>/antiphon-clean-source-<32 hex>/source. Older receipts
+    // can still carry that worktree with cleanSource and externalInputs, so the validator keeps reading them.
+    private static readonly Regex LegacyCheckoutDirectory = new("^antiphon-clean-source-[a-f0-9]{32}$", RegexOptions.CultureInvariant);
+
+    private static bool IsLegacyDetachedPath(string path) =>
+        path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries) is [.., var parent, "source"]
+        && LegacyCheckoutDirectory.IsMatch(parent);
 
     public static bool IsSourceEligible(SourceEvidence? source, string expectedSha)
     {
@@ -49,7 +56,7 @@ public static class ReportValidator
             return "report_source_ineligible";
         if (!string.IsNullOrWhiteSpace(report.Reason))
             return "report_failed";
-        if (CleanRowCheckout.IsDetachedPath(report.Worktree) != report.Source.CleanSource
+        if (IsLegacyDetachedPath(report.Worktree) != report.Source.CleanSource
             || report.Source.CleanSource && report.Source.ExternalInputs?.MatchesDisk() != true)
             return "receipt_external_inputs_unverified";
         var rows = selectedIds is { Count: > 0 }

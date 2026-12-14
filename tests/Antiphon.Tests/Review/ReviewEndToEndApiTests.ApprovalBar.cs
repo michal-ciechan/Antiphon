@@ -92,13 +92,46 @@ public partial class ReviewEndToEndApiTests
         }
     }
 
-    private ScriptedPr OpenMinorPr(int number)
+    /// <summary>
+    /// GitHub #249 end to end: with <c>Approval: BlockAtLeast none</c> an open blocker is still posted, the run routes clean (the
+    /// round summary says no finding blocks approval), and the bot approves over the blocker as advice, saying why.
+    /// </summary>
+    [Test]
+    public async Task With_the_approval_bar_none_the_bot_approves_over_an_open_blocker_as_advice()
+    {
+        const int number = 2343;
+        var pr = OpenMinorPr(number, "blocker");
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        using var client = factory.CreateClient();
+        try
+        {
+            policy.Approval = new() { BlockAtLeast = "none" };
+            var id = await StartAsync(client, "acme/widgets", number);
+            var run = await WaitForGateAsync(client, id, "MergeGate");
+
+            pr.Read(p => p.Reviews.ShouldHaveSingleItem().Comments.ShouldHaveSingleItem()).Body.ShouldContain(AdviceTitle);
+            Node(run, 1, "route").GetProperty("outcome").GetString().ShouldBe("clean");
+            Node(run, 1, "route").GetProperty("summary").GetString()!.ShouldContain("no finding blocks approval (approval.blockAtLeast: none)");
+            pr.Read(p => p.Approvals.ToList()).ShouldBe([HeadSha]);
+            var body = pr.Read(p => p.ApprovalBodies.ShouldHaveSingleItem());
+            body.ShouldEndWith("No finding blocks approval here (approval.blockAtLeast: none). Approved over these open findings (advice):\n"
+                + "- F1 blocker · `src/Lease.cs:14`: " + AdviceTitle);
+            body.ShouldContain("- **Advice:** approved over 1 open finding as advice, since approval.blockAtLeast is none (F1 blocker), listed above\n");
+            (await FindingsAsync(client, id))["F1"].GetProperty("status").GetString().ShouldBe("Open");
+        }
+        finally
+        {
+            policy.Approval = null;
+        }
+    }
+
+    private ScriptedPr OpenMinorPr(int number, string severity = "minor")
     {
         var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.1);
         Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
         factory.Reviewer.Script(number, 1, "correctness",
-            new ScriptedFinding("SEED-0001", "minor", 0.9, "src/Lease.cs", "_released = true;", AdviceTitle, "Set it before the release."));
+            new ScriptedFinding("SEED-0001", severity, 0.9, "src/Lease.cs", "_released = true;", AdviceTitle, "Set it before the release."));
         return pr;
     }
 

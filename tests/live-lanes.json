@@ -2116,7 +2116,7 @@
       "project": "Antiphon.Herdr.Tests",
       "namespace": "Antiphon.SessionRunner.Tests",
       "class": "HerdrWireContractTests",
-      "method": "Pane_closed_history_is_replayed_to_every_new_subscriber",
+      "method": "Pane_closed_history_is_replayed_only_by_herdr_08_and_a_close_after_subscribing_streams_live",
       "arguments": [
         "fake"
       ],
@@ -2131,7 +2131,22 @@
       "project": "Antiphon.Herdr.Tests",
       "namespace": "Antiphon.SessionRunner.Tests",
       "class": "HerdrWireContractTests",
-      "method": "Pane_closed_history_is_replayed_to_every_new_subscriber",
+      "method": "Pane_closed_history_is_replayed_only_by_herdr_08_and_a_close_after_subscribing_streams_live",
+      "arguments": [
+        "fake-0.9"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrWireContractTests",
+      "method": "Pane_closed_history_is_replayed_only_by_herdr_08_and_a_close_after_subscribing_streams_live",
       "arguments": [
         "real"
       ],
@@ -2209,6 +2224,21 @@
       "method": "Subscribe_naming_an_unknown_pane_fails_the_whole_call",
       "arguments": [
         "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrWireContractTests",
+      "method": "Subscribe_naming_an_unknown_pane_fails_the_whole_call",
+      "arguments": [
+        "fake-0.9"
       ],
       "shapes": [
         "SkipIfNotEligible"
