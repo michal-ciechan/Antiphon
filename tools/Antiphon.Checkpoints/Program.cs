@@ -541,7 +541,8 @@ public static class Program
                 ? ReceiptFile.ReadStrictText(runtime.CleanupContext, Path.GetFullPath(rosterPath, repo), runtime.CancellationToken)
                 : null;
             var refusal = ReceiptQualification.Validate(raw, expected, rows, expectedRepeat, repo, out var sourceMode, runtime.CancellationToken,
-                requireWindowsHost: options.Has("require-windows-host"), requiredInvariantCases: requiredInvariantCases);
+                requireWindowsHost: options.Has("require-windows-host"), requiredInvariantCases: requiredInvariantCases,
+                packRoot: options.Has("verify-pack") ? Path.GetDirectoryName(Path.GetFullPath(path)) : null);
             if (refusal is not null) { output.WriteLine("CHECKPOINT SOURCE INVALID reason=" + refusal + " sourceMode=" + sourceMode); return ExitCodes.Invalid; }
             var selected = rows.Length;
             if (selected == 0)

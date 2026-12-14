@@ -53,7 +53,7 @@ public static class ReceiptQualification
 
     internal static string? Validate(string raw, string expectedSha, IReadOnlyList<string> rows, int expectedRepeat,
         string repository, out string sourceMode, CancellationToken cancellationToken = default, bool requireWindowsHost = false,
-        string? requiredInvariantCases = null)
+        string? requiredInvariantCases = null, string? packRoot = null)
     {
         sourceMode = "unknown";
         if (!FullObjectId.IsMatch(expectedSha)) return "expected_sha_invalid";
@@ -71,7 +71,7 @@ public static class ReceiptQualification
             if (requireWindowsHost && !WindowsHost.IsMatch(report.Model.Host?.Os ?? ""))
                 return "receipt_host_not_windows";
             return ReportValidator.Validate(report.Model, expectedSha, rows, expectedRepeat,
-                row => PlacementSkips(report.Model, row, expectedSha, expectedRepeat, repository, cancellationToken))
+                row => PlacementSkips(report.Model, row, expectedSha, expectedRepeat, repository, cancellationToken, packRoot))
                 ?? MergeInvariantCases.Validate(report.Model, expectedSha, rows, expectedRepeat, requiredInvariantCases);
         }
         sourceMode = SourceEvidence.StrictMode;
@@ -104,9 +104,12 @@ public static class ReceiptQualification
     /// A row's skips are admitted only when the recorded host is not Windows, one repetition was asked, and every skipped
     /// result of the row's TRX is a WindowsOnly entry of the skip roster at expectedSha (each entry at most its stated
     /// count), every other result passed, and the TRX counters and the row agree. Null when admitted, else the reason.
+    /// packRoot: the retained pack's folder (validate --verify-pack, CARD-2446). The TRX is read from the pack's own copy
+    /// when it holds one, so a pack keeps validating after the original mirror is retired; the recorded absolute path is
+    /// only the fallback.
     /// </summary>
     public static string? PlacementSkips(ReportModel report, ReportRow row, string expectedSha, int expectedRepeat,
-        string repository, CancellationToken cancellationToken = default)
+        string repository, CancellationToken cancellationToken = default, string? packRoot = null)
     {
         if (!NonWindowsHost.IsMatch(report.Host?.Os ?? "")) return "skip_host_ineligible";
         if (expectedRepeat != 1) return "skip_repeat_ineligible";
@@ -130,7 +133,7 @@ public static class ReceiptQualification
 
         var settings = new XmlReaderSettings { CheckCharacters = true, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
         var trx = new XmlDocument { XmlResolver = null };
-        using (var reader = XmlReader.Create(new StringReader(ReceiptFile.ReadStrictText(row.Trx)), settings))
+        using (var reader = XmlReader.Create(new StringReader(ReceiptFile.ReadStrictText(PackTrx(packRoot, report, row) ?? row.Trx)), settings))
             trx.Load(reader);
         var names = new XmlNamespaceManager(trx.NameTable);
         names.AddNamespace("t", TrxNamespace);
@@ -174,6 +177,19 @@ public static class ReceiptQualification
         foreach (var (key, value) in expected)
             if (((XmlElement)counters[0]!).GetAttribute(key) != value.ToString(CultureInfo.InvariantCulture)) return "skip_trx_counts";
         return null;
+    }
+
+    // The pack's copy of a row's TRX: rows/<id>/run.trx beside a run's report.json, or run.trx beside a one-row report
+    // (the row verb's results folder). Null when there is no pack, the id is not one plain path segment, or no copy exists.
+    private static string? PackTrx(string? packRoot, ReportModel report, ReportRow row)
+    {
+        if (packRoot is null) return null;
+        if (row.Id.Length > 0 && row.Id is not ("." or "..") && row.Id.IndexOfAny(['/', '\\', ':']) < 0
+            && row.Id.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
+            && Path.Combine(packRoot, "rows", row.Id, "run.trx") is var copied && File.Exists(copied))
+            return copied;
+        var beside = Path.Combine(packRoot, "run.trx");
+        return report.Rows.Count == 1 && File.Exists(beside) ? beside : null;
     }
 
     // The run-checkpoint.ps1 source.json envelope: version 1 (the source facts beside the receipt) or version 2 (a repeat:
