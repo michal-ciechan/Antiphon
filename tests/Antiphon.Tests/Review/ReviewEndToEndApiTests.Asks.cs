@@ -124,10 +124,17 @@ public partial class ReviewEndToEndApiTests
         (mergeAccept.GetProperty("confirm").GetBoolean(), mergeAccept.GetProperty("uiOnly").GetBoolean()).ShouldBe((true, true));
     }
 
+    /// <summary>
+    /// Sweeps until a sweep changes nothing. One sweep opens asks for the 50 oldest open gates without one, and the class's tests share
+    /// a database that earlier tests leave open gates in, so a single sweep could miss this test's gate (the C226 flake).
+    /// </summary>
     private async Task SweepAsksAsync()
     {
         await using var scope = ReviewSystemViewer.CreateScope(factory.Services.GetRequiredService<IServiceScopeFactory>(), AskService.System);
-        await scope.ServiceProvider.GetRequiredService<AskService>().SweepAsync(CancellationToken.None);
+        var asks = scope.ServiceProvider.GetRequiredService<AskService>();
+        for (var sweep = 0; sweep < 50 && await asks.SweepAsync(CancellationToken.None) > 0; sweep++)
+        {
+        }
     }
 
     private static async Task<JsonElement> AsAsync(HttpClient client, HttpMethod method, string path, string viewer)
