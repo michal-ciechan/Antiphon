@@ -7,7 +7,7 @@ namespace Antiphon.Tests.Checkpoints;
 
 // Operator decision 2026-12-06 (group-110): the warm compiler is a test-harness opt-in. The production driver
 // keeps the cold Windows build policy, the hook runs only after that policy, and the harness touches nothing
-// but a non-clean `dotnet build`.
+// but a `dotnet build`.
 [Category("Unit")]
 public sealed class CheckpointWarmCompilerTests : CheckpointTestBase
 {

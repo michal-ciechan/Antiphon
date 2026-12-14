@@ -88,7 +88,7 @@ public sealed class ProcessDriver : IConfinedDriver
     // An explicit request TMPDIR is left as the caller set it.
     private static bool OwnsLeaseTemp(DriverRequest request)
     {
-        if (request.CleanProject is not null || !request.FileName.Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        if (!request.FileName.Equals("dotnet", StringComparison.OrdinalIgnoreCase))
             return false;
         if (request.Environment is not null)
         {
@@ -121,7 +121,7 @@ public sealed class ProcessDriver : IConfinedDriver
         if (Confines(request))
         {
             var confined = BuildConfinement.Prepare(workingDirectory, request.Arguments, request.Environment, cancellationToken,
-                request.Ledger, request.GraphEvaluationParallelism, StandaloneStamp, request.OutputContext, request.CleanProject,
+                request.Ledger, request.GraphEvaluationParallelism, StandaloneStamp, request.OutputContext,
                 request.HeadSource);
             if (confined.Refusal is not null)
             {
@@ -134,10 +134,8 @@ public sealed class ProcessDriver : IConfinedDriver
             baseline = confined.Baseline;
         }
 
-        var cleanSdk = request.CleanProject?.Sdk;
-        var (fileName, resolved) = cleanSdk is null ? Resolve(request with { Arguments = arguments }) : (cleanSdk.Dotnet, arguments);
+        var (fileName, resolved) = Resolve(request with { Arguments = arguments });
         var psi = CreateStartInfo(fileName, workingDirectory);
-        cleanSdk?.Apply(psi);
         foreach (var argument in resolved)
             psi.ArgumentList.Add(argument);
         foreach (var prefix in request.ClearedEnvironmentPrefixes)
@@ -150,12 +148,9 @@ public sealed class ProcessDriver : IConfinedDriver
                 psi.Environment[name] = value;
 
         var buildEnvironment = new Antiphon.Build.BuildDriverEnvironment();
-        if (cleanSdk is null)
-        {
-            buildEnvironment.Apply(psi);
-            if (TestStartOverride is not null)
-                await TestStartOverride(psi, cancellationToken).ConfigureAwait(false);
-        }
+        buildEnvironment.Apply(psi);
+        if (TestStartOverride is not null)
+            await TestStartOverride(psi, cancellationToken).ConfigureAwait(false);
         if (!string.IsNullOrEmpty(buildEnvironment.Preparation))
             AppendLog(request.LogPath, buildEnvironment.Preparation);
 
