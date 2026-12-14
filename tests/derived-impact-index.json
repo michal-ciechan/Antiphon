@@ -2199,7 +2199,7 @@
     },
     {
       "path": "global.json",
-      "classes": 50,
+      "classes": 51,
       "reason": "allowlist"
     },
     {
@@ -21091,6 +21091,20 @@
       "owedClasses": [
         "RemoteWorkspaceReadinessUnitTests",
         "RemoteWorkspaceServiceUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs",
+      "classes": 27,
+      "reason": "cap",
+      "owed": 2,
+      "first": [
+        "CheckpointWindowsAnchoredDeleteTests",
+        "ReportBudgetWorkspacePortabilityTests"
+      ],
+      "owedClasses": [
+        "CheckpointWindowsAnchoredDeleteTests",
+        "ReportBudgetWorkspacePortabilityTests"
       ]
     },
     {
@@ -58671,6 +58685,7 @@
         "CheckpointFixtureGitEncodingTests",
         "CheckpointFixtureGitEnvironmentTests",
         "CheckpointFixtureProcessTests",
+        "CheckpointHeadSourceInProcessTests",
         "CheckpointLargeStampTests",
         "CheckpointOutputConfinementTests",
         "CheckpointOwnedOutputTests",
@@ -58678,15 +58693,14 @@
         "CheckpointShadowCustodyTests",
         "CheckpointSourceExecutionTests",
         "CheckpointSourceGitBoundsTests",
+        "CheckpointSourceStateTests",
         "CheckpointStatePublicationTests",
         "CheckpointStepDeadlineTests",
         "CheckpointTaskOwnershipTests",
         "CheckpointTerminalReceiptTests",
         "CheckpointWarmBuildTests",
-        "CheckpointWindowsAnchoredDeleteTests",
         "EvidenceFolderTests",
         "OutputCleanupTests",
-        "ReportBudgetWorkspacePortabilityTests",
         "SafeDeleteTrackedPathDifferentialTests"
       ]
     },
