@@ -226,9 +226,10 @@ public sealed partial class ImpactedClassesSelectorTests
         // CARD-1801: the span also edits HostStats*.cs, the C1514 host-load fixture and the policy file.
         // CARD-1807: and it adds ParallelLimiter< lines under tests/Antiphon.Tests.
         // CARD-1819: those same paths also select the lane guard, the nightly lane, and the audit project row.
+        // CARD-2422: its server Api/Application/Domain/Infrastructure edits select the layering guard.
         Names(selected, "kinds").ShouldBe(
             [
-                "contracts", "host-stats", "land-graph-audit-project", "linux-only-policy", "migrations",
+                "contracts", "host-stats", "land-graph-audit-project", "layering-guard", "linux-only-policy", "migrations",
                 "nightly-live-lane", "persistence-model-checks", "solution-test-project-membership", "spawn-limit-rosters",
                 "task-load-window", "test-fixture-cleanup", "test-lane-category", "timing-labels",
             ],
@@ -290,6 +291,7 @@ public sealed partial class ImpactedClassesSelectorTests
         // CARD-1807: c6eee1a0 adds a ParallelLimiter< class and ceda26b3 edits tests/Antiphon.Tests/Checkpoints.
         // CARD-1819: an Antiphon.Tests source edit selects the lane guard, and the policy file selects the nightly lane.
         // g139: the remote-script range also edits the c346 Compose fixture, selecting the label witness.
+        // CARD-2422: 43d819da edits server/Infrastructure/Data, selecting the layering guard.
         await AssertKinds(
             root, "dcb973d896f1d12776a796b71466977b22737b79",
             [
@@ -312,7 +314,7 @@ public sealed partial class ImpactedClassesSelectorTests
         await AssertKinds(
             root,
             "43d819da7189349c548b07ebd2677e6be086d95b",
-            ["persistence-model-checks", "statement-budgets", "test-fixture-cleanup", "test-lane-category"],
+            ["layering-guard", "persistence-model-checks", "statement-budgets", "test-fixture-cleanup", "test-lane-category"],
             "C1149_C1150_Statement_budgets");
         await AssertKinds(
             root,

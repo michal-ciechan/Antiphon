@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "card": "CARD-1782, CARD-1801, CARD-1819, CARD-1829, CARD-1830, CARD-1926, CARD-2082, CARD-2207",
+  "card": "CARD-1782, CARD-1801, CARD-1819, CARD-1829, CARD-1830, CARD-1926, CARD-2082, CARD-2207, CARD-2422",
   "cache": "none",
   "maximumStaleness": 0,
   "kinds": [
@@ -468,6 +468,22 @@
       ],
       "classes": [
         "LandGraphEvaluationTests"
+      ]
+    },
+    {
+      "id": "layering-guard",
+      "globs": [
+        "server/Program.cs",
+        "server/Api/**/*.cs",
+        "server/Application/**/*.cs",
+        "server/Composition/**/*.cs",
+        "server/Domain/**/*.cs",
+        "server/Infrastructure/**/*.cs",
+        "tests/Antiphon.Tests/Layering/**",
+        "tests/Antiphon.Tests/Invariants/C1729LayeringGuardTests.cs"
+      ],
+      "classes": [
+        "C1729LayeringGuardTests"
       ]
     },
     {
