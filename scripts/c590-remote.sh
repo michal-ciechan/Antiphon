@@ -9207,7 +9207,7 @@ c1008_audit_readonly() {
 }
 
 c1008_audit_checked() {
-    local audit code=0 work_state detail
+    local audit code=0 work_state detail finding unlisted=''
     work_state="$(printf '%s' "$C1008_RECORD" | jq -r --arg name "${C1008_PROJECT}_work" '.volumes[$name].outcome')"
     # Only main's v1 recreation adapter may reuse a saved audit after removal.
     # Temp must freshly prove every remaining role even when work is absent.
@@ -9234,11 +9234,22 @@ c1008_audit_checked() {
             detail="$(sed -n '/^audit check=/{p;q}' <<< "$audit")"
             [ -n "$detail" ] || detail='audit check=unclassified status= repo='
         fi
+        # CARD-2436. Under the accept token, a re-audit finding equal to the one on
+        # the Ready record proceeds; any other finding asks for a fresh preview.
+        if [ "$C1008_PROJECT" = "$TEMP_PROJECT" ] && c1609_accept_loss_enabled && finding="$(c1609_listed_loss "$code" "$detail")"; then
+            if c1609_ready_lists_loss "$finding"; then
+                C1008_RECORD="$(printf '%s' "$C1008_RECORD" | jq -c --arg finding "$finding" '.acceptedLoss=$finding')" || c1008_refuse RecycleReceiptUnavailable
+                c1008_save || c1008_refuse RecycleReceiptUnavailable
+                C1008_AUDIT="$audit"
+                return 0
+            fi
+            unlisted=' reason=accepted-loss-unlisted'
+        fi
         C1008_RECORD="$(printf '%s' "$C1008_RECORD" | jq -c --arg audit "$detail" '.auditFailure=$audit | .audit //= $audit')" || c1008_refuse RecycleReceiptUnavailable
         c1008_save || c1008_refuse RecycleReceiptUnavailable
         case "$code" in
-            3) c1008_refuse "RecycleUnpublishedWork $detail" ;;
-            4) c1008_refuse "RecycleWorktreeDirty $detail" ;;
+            3) c1008_refuse "RecycleUnpublishedWork $detail$unlisted" ;;
+            4) c1008_refuse "RecycleWorktreeDirty $detail$unlisted" ;;
             *) c1008_refuse "RecycleGitAuditUnknown $detail" ;;
         esac
     fi
@@ -9489,7 +9500,7 @@ c1609_refuse_protected_targets() {
     local name
     for name in "${C1008_TARGETS[@]}"; do
         case "$name" in
-            "${HOST_PROJECT}_runner-state"|antiphon-runner-cache-nuget-packages|antiphon-runner-cache-nuget-scratch|antiphon-runner-cache-npm-content|antiphon_pgdata)
+            "${HOST_PROJECT}_runner-state"|antiphon-runner-cache-nuget-packages|antiphon-runner-cache-nuget-scratch|antiphon-runner-cache-npm-content|antiphon_pgdata|antiphon-server2-postgres_pgdata|pgdata)
                 write_result false RecycleProtectedVolume 2
                 ;;
         esac
@@ -9515,6 +9526,7 @@ c1008_recycle() {
     unset C1609_ADMITTED_PID C1609_ADMITTED_DIGEST C1609_ADMITTED_AT C1609_ADMITTED_MONOTONIC C1609_ADMITTED_MANUAL
     unset C1609_PREVIEW_ADMITTED_PID C1609_PREVIEW_ADMITTED_AT C1609_PREVIEW_ADMITTED_MONOTONIC C1609_PREVIEW_ADMITTED_MANUAL
     unset C1609_BOUND_PROOF_DIGEST C1609_BOUND_OBJECT_DIGEST C1609_EXCHANGE_DIRECTORY C1609_REQUEST_DIGEST
+    unset C1609_ACCEPTED_LOSS
     if [ "$C1008_PROJECT" = "$TEMP_PROJECT" ]; then C1609_CENSUS_V2=1; fi
     # Inventory is a docker --env only. A shell export must not reach the helper.
     if [ -n "${C1008_AUDIT_MODE:-}" ]; then write_result false RecycleContextInvalid 2; fi
@@ -9604,6 +9616,16 @@ c1008_recycle() {
                         cat "$CASE_DIR/c1609-meta.out"
                         cat "$CASE_DIR/c1609-meta.out" >> "$CASE_DIR/preview-audit.out"
                     fi
+                fi
+            fi
+            # CARD-2436. Exit 3 or 4 reaches Ready only under the operator accept
+            # token for this operation, and the finding is written on the Ready record.
+            if [ "$code" != 0 ] && [ "$C1008_PROJECT" = "$TEMP_PROJECT" ] && c1609_accept_loss_enabled; then
+                if C1609_ACCEPTED_LOSS="$(c1609_listed_loss "$code" "$(c1609_audit_failure_detail <<< "$audit")")"; then
+                    printf 'C1609_ACCEPTED_LOSS finding=%s\n' "$C1609_ACCEPTED_LOSS"
+                    code=0
+                else
+                    unset C1609_ACCEPTED_LOSS
                 fi
             fi
             if [ "$code" != 0 ]; then

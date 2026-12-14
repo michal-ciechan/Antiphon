@@ -151,7 +151,8 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// Assert-C1008BridgeContext: the recycle context's exact keys and values for its case (deploy-parent: antiphon-runner;
-        /// retire-temp-runner: antiphon-runner-temp, which alone may carry a manual attestation, an expected proof digest or a
+        /// retire-temp-runner: antiphon-runner-temp, which alone may carry a manual attestation, an expected proof digest, the CARD-2436
+        /// acceptListedLoss opt-in (true only) or a
         /// cleanup operation). Anything else throws Server2RollingRefusal RecycleContextInvalid.
         /// </summary>
         public static void AssertC1008BridgeContext(object context, string hostCase)
@@ -174,6 +175,12 @@ namespace Antiphon.Nightly
                 expected.Add("expectedProofDigest");
             }
             if (RollingPs.Ceq(P("mode"), "manual") && !RollingPs.True(P("dryRun")) && !keys.Contains("expectedProofDigest", StringComparer.Ordinal)) Refuse();
+            // CARD-2436: the accept-listed-loss opt-in is a temp retirement key and only ever true.
+            if (keys.Contains("acceptListedLoss", StringComparer.Ordinal))
+            {
+                if (!retire || !(P("acceptListedLoss") is bool) || !RollingPs.Eq(P("acceptListedLoss"), true)) Refuse();
+                expected.Add("acceptListedLoss");
+            }
             if (keys.Contains("cleanupOperationId", StringComparer.Ordinal))
             {
                 if (!retire || !RollingPs.Eq(P("resume"), false) || !(P("cleanupOperationId") is string) || !RollingPs.CMatch(P("cleanupOperationId"), "^c994[0-9a-f]{32}$")) Refuse();
@@ -418,6 +425,7 @@ namespace Antiphon.Nightly
                 var recycleProjectId = "";
                 var recycleDryRun = "0";
                 var recycleResume = "0";
+                var recycleAcceptLoss = false;
                 var manualExports = new List<string>();
                 if (RollingPs.Has(manifest, "recycle"))
                 {
@@ -430,6 +438,7 @@ namespace Antiphon.Nightly
                     recycleProjectId = RollingPs.Str(R("projectId"));
                     if (RollingPs.True(R("dryRun"))) recycleDryRun = "1";
                     if (RollingPs.True(R("resume"))) recycleResume = "1";
+                    recycleAcceptLoss = RollingPs.HasExact(recycle, "acceptListedLoss") && RollingPs.Eq(R("acceptListedLoss"), true);
                     if (RollingPs.Ceq(R("mode"), "manual"))
                     {
                         if (!OperatorTokenReadable()) throw new C590Failure("ManualRetirementAuthority");
@@ -620,6 +629,11 @@ namespace Antiphon.Nightly
                     // the desktop and the remote refuses.
                     var applyGate = _host.Variables("ANTIPHON_VOLUME_RETIREMENT_APPLY") ?? "";
                     if (Regex.IsMatch(applyGate, "^enabled-c1008[0-9a-f]{32}$")) exports.Add("export ANTIPHON_VOLUME_RETIREMENT_APPLY='" + applyGate + "'");
+                    // CARD-2436: the accept token is built here from this temp operation's id, for this one remote command, only when
+                    // the context carries --accept-listed-loss. A desktop ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS is never forwarded.
+                    if (recycleAcceptLoss && string.Equals(hostCase, "retire-temp-runner", StringComparison.Ordinal)
+                        && Regex.IsMatch(recycleOperation, "^c1008[0-9a-f]{32}$"))
+                        exports.Add("export ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS='enabled-" + recycleOperation + "'");
                     int code;
                     if (string.Equals(hostCase, "retire-temp-runner", StringComparison.Ordinal) && recycleContext == "default")
                     {

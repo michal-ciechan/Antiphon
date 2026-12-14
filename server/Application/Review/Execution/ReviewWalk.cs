@@ -643,10 +643,15 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
         if (_templateBumps is not null)
             return _templateBumps;
         var sources = Policy.ForRepo(Run.Subject.Repo).Policy.ShippedSources;
-        if (sources is not { Count: > 0 } || !Host.Capabilities.CanReadFiles)
+        if (sources is not { Count: > 0 })
             return _templateBumps = [];
-        return _templateBumps = await ReviewShippedChanges.DetectAsync(Host, Binding.Target,
-            WholeRange, await Host.ListChangedFilesAsync(Binding.Target, WholeRange, ct), sources, ct);
+        IReadOnlyList<ShippedBump> detected = Host.Capabilities.CanReadFiles
+            ? await ReviewShippedChanges.DetectAsync(Host, Binding.Target,
+                WholeRange, await Host.ListChangedFilesAsync(Binding.Target, WholeRange, ct), sources, ct)
+            : [];
+        // CARD-2418 (D-3): a compare link in the body the walk already read is a bump too; the link is never requested.
+        var links = ReviewShippedLinks.LinkBumps(await PullRequestDescriptionAsync(ct));
+        return _templateBumps = detected.Concat(links).DistinctBy(b => (b.SourceRepo, b.FromRef, b.ToRef)).ToList();
     }
 
     internal async Task<IReadOnlyList<ShippedRange>> TemplateBumpRangesAsync(CancellationToken ct)

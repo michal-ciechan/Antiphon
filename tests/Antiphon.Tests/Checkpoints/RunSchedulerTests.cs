@@ -824,6 +824,11 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     private const string ObservationBuild = "bin-c2103-observe";
     private const string ObservationFilter = "/*/*/ExampleSurfaceTests/case";
     private static readonly DateTimeOffset ObservationEpoch = new(2026, 11, 27, 0, 0, 0, TimeSpan.Zero);
+    // Hang guard only: every timed behaviour of an observation arm runs on its manual clock. A grouped arm is
+    // in-process (no child processes) but file-I/O bound: about 1 s on a quiet host, 14 s or more in the full
+    // project's parallel phase.
+    // The old 10 s bound cancelled the arm itself there (exit 130, observation-missing), so keep it far above that.
+    private static readonly TimeSpan ArmHangBound = TimeSpan.FromSeconds(60);
     private static readonly Guid ObservationTask = Guid.Parse("9750517d-c558-46fd-913f-d0a530661490");
     private static readonly Guid ObservationSession = Guid.Parse("be8e637d-973b-4345-a6e1-30499ea89e84");
     private static readonly Guid ObservationLease = Guid.Parse("680dd065-b0f2-4c44-925f-6dda1e331d5e");
@@ -904,10 +909,10 @@ public sealed class RunSchedulerTests : CheckpointTestBase
                 }, stalledPublication: publication, clock: clock));
             try
             {
-                await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await entered.Task.WaitAsync(ArmHangBound);
                 arm.IsCompleted.ShouldBeFalse("the exit flush waits for the sink until its deadline");
                 clock.Advance(TimeSpan.FromSeconds(2));
-                var result = await arm.WaitAsync(TimeSpan.FromSeconds(10));
+                var result = await arm.WaitAsync(ArmHangBound);
                 result.Exit.ShouldBe(ExitCodes.FailedTests);
                 publication.Completion.IsCompleted.ShouldBeFalse("the verdict is available while the sink is blocked");
             }
@@ -932,7 +937,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             var publication = new BuildObservationPublication();
             var locked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var release = new CancellationTokenSource();
-            using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var watchdog = new CancellationTokenSource(ArmHangBound);
             var unlock = release.Token;
             // The publication budget runs on the runtime clock: the fixture expires it, not host speed.
             var clock = new ControlledTimeProvider(ObservationEpoch);
@@ -1035,7 +1040,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
                 ("Antiphon.Tests.ExampleSurfaceTests.case", fails ? "Failed" : "Passed"));
             return Task.FromResult(new DriverResult(fails ? 1 : 0, "", ""));
         });
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var deadline = new CancellationTokenSource(ArmHangBound);
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         string run;
         int exit;
@@ -1223,7 +1228,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     private async Task<(TimingEvent Observation, ProducerLeaseBinding Binding, ProducerLeaseTransition[] History, BuildAvailabilityRequest Request,
         ObservedBuild Producer, BuildCustodyEvidence Custody)> ObserveBrokerAndCustodyAsync(bool authenticateProducerRole)
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var deadline = new CancellationTokenSource(ArmHangBound);
         var clock = new ControlledTimeProvider(ObservationEpoch);
         var transitions = new LeaseLog();
         await using var fixture = await BuildSlotBrokerFixture.StartAsync(clock: clock, log: transitions);

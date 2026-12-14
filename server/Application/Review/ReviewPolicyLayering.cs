@@ -729,7 +729,8 @@ public static class ReviewPolicyLayering
                 }
                 else if (SeverityRank(value) is >= 0 and var rank)
                 {
-                    // GitHub #196: a severity (approval.blockAtLeast, post[*].minSeverity) is bounded by its rank, nit < minor < major < blocker.
+                    // GitHub #196: a severity (approval.blockAtLeast, post[*].minSeverity) is bounded by its rank, nit < minor < major < blocker
+                    // (< none, GitHub #249: approval.blockAtLeast none, so a MaxSeverity guard caps it).
                     var whose = active.Layer == InstanceLayer ? "the instance" : $"{owner}'s";
                     if (guard.MaxSeverity is { } maxSeverity && Array.IndexOf(Severities, maxSeverity) is >= 0 and var maxRank && rank > maxRank)
                         message = $"{label}: {path} = {Show(value)} is above {whose} maximum severity {maxSeverity} ({key}).";
@@ -787,6 +788,8 @@ public static class ReviewPolicyLayering
         ("noHuman", Loosen.AnyChange),
         ("fixVerify.trustAuthorFixed", Loosen.TurnOn),
         ("disputes.authorAcceptsRisk", Loosen.AnyChange),
+        // GitHub #254: accept settles an agreed non-blocker without a fix.
+        ("disputes.acceptedReply", Loosen.AnyChange),
     ];
 
     /// <summary>The gates <paramref name="after"/> lowers against <paramref name="before"/>, described.</summary>
@@ -821,8 +824,12 @@ public static class ReviewPolicyLayering
             ? ReviewDeckGenerationMode.Rank(value.GetValue<string>())
             : -1;
 
+    /// <summary>
+    /// A severity's rank, nit &lt; minor &lt; major &lt; blocker; GitHub #249: <c>none</c> (<c>approval.blockAtLeast</c>: nothing blocks) ranks above
+    /// blocker, so a guard's <c>MaxSeverity</c> caps it and moving to it lowers the gate. -1 for anything else.
+    /// </summary>
     private static int SeverityRank(JsonNode? node) =>
-        node is JsonValue value && value.GetValueKind() == JsonValueKind.String ? Array.IndexOf(Severities, value.GetValue<string>()) : -1;
+        node is JsonValue value && value.GetValueKind() == JsonValueKind.String ? ReviewRiskTiers.ApprovalBarRank(value.GetValue<string>()) : -1;
 
     private static JsonNode? At(JsonObject tree, string path)
     {
@@ -919,8 +926,8 @@ public static class ReviewPolicyLayering
                 yield return "post rows need a round of 1 or more.";
         }
 
-        if (settings.Approval?.BlockAtLeast is { } block && !Severities.Contains(block))
-            yield return $"approval.blockAtLeast '{block}' is not {string.Join(", ", Severities)}.";
+        if (settings.Approval?.BlockAtLeast is { } block && !ReviewRiskTiers.ApprovalBars.Contains(block))
+            yield return $"approval.blockAtLeast '{block}' is not {string.Join(", ", ReviewRiskTiers.ApprovalBars)}.";
         if (settings.Approval?.BlockMinConfidence is { } confidence && (double.IsNaN(confidence) || confidence is < 0 or > 1))
             yield return "approval.blockMinConfidence must be between 0 and 1.";
         foreach (var (name, value) in new[] { ("selectThreshold", settings.SelectThreshold), ("verifyDropBelow", settings.VerifyDropBelow),

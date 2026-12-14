@@ -888,6 +888,8 @@ export interface FindingEventDto {
 export type ReplyIntentOutcome =
   | 'FixedOrWillFix'
   | 'Accepted'
+  /** GitHub #254: agreed, and the work moves to a ticket or a follow-up. */
+  | 'Deferred'
   | 'FalsePositive'
   | 'ByDesign'
   | 'WrongDirection'

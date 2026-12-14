@@ -430,6 +430,31 @@ c1609_audit_failure_detail() {
     printf '%s\n' "${detail:-audit check=unclassified status= repo=.}"
 }
 
+# CARD-2436. The operator accept token is per operation, like the apply token,
+# so a value left over from an earlier rollout cannot accept a new loss.
+c1609_accept_loss_enabled() {
+    [ "${C1008_PROJECT:-}" = "$TEMP_PROJECT" ] && [[ "${C1008_OPERATION:-}" =~ ^c1008[0-9a-f]{32}$ ]] &&
+      [ "${ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS:-}" = "enabled-${C1008_OPERATION}" ]
+}
+
+# Only audit exit 3 (unpublished) and 4 (dirty) name a listed loss. Every other
+# exit, including RecycleGitAuditUnknown, has no finding and stays a refusal.
+c1609_listed_loss() {
+    case "$1" in
+        3) printf 'RecycleUnpublishedWork %s\n' "$2" ;;
+        4) printf 'RecycleWorktreeDirty %s\n' "$2" ;;
+        *) return 1 ;;
+    esac
+}
+
+# The apply re-audit proceeds only when its finding is the one on the Ready record.
+c1609_ready_lists_loss() {
+    local file
+    file="$(c1609_retirement_root)/receipt.json"
+    c1609_custody "$file" file || return 1
+    jq -e --arg finding "$1" '(.acceptedLoss|type)=="string" and .acceptedLoss==$finding' "$file" >/dev/null
+}
+
 # Inventory refusals also name the host file holding the structured rows.
 c1609_prepare_exchange() {
     [ "${C1609_EXCHANGE:-0}" = 1 ] || return 0
@@ -445,8 +470,9 @@ c1609_prepare_exchange() {
     if [ "$code" != 0 ]; then
         detail="$(c1609_audit_failure_detail < "$out")"
         case "$code" in
-            3) c1008_refuse RecycleUnpublishedWork ;;
-            4) c1008_refuse RecycleWorktreeDirty ;;
+            # CARD-2436. The full audit that follows writes or matches the finding.
+            3) c1609_accept_loss_enabled || c1008_refuse RecycleUnpublishedWork ;;
+            4) c1609_accept_loss_enabled || c1008_refuse RecycleWorktreeDirty ;;
             *) c1008_refuse "RecycleGitAuditUnknown $detail reason=inventory detail=$out" ;;
         esac
     fi
@@ -652,10 +678,11 @@ c1609_prepare_ready_receipt() {
     C1609_READY_PREPARED_JSON="$(jq -cn --arg op "$C1008_OPERATION" --arg project "$C1008_PROJECT" --arg now "" \
         --arg digest "$digest" --arg image "${C994_IMAGE:-}" --arg daemon "$daemon" \
         --arg retiredAt "$C1008_RETIRED_AT" --arg nonce "$nonce" --argjson targets "$targets" --argjson fingerprints "$snapshot" \
-        --arg mode "${C1008_MODE:-scripted}" --argjson manual "$manual" \
+        --arg mode "${C1008_MODE:-scripted}" --argjson manual "$manual" --arg loss "${C1609_ACCEPTED_LOSS:-}" \
         '({schema:2,policyVersion:1,operationId:$op,project:$project,mode:$mode,state:"Ready",consumed:false,
           targets:$targets,image:$image,inventoryDigest:$digest,readyAt:$now,daemon:$daemon,
-          retiredAt:$retiredAt,phaseNonce:$nonce,fingerprints:$fingerprints} + $manual)')" || return 1
+          retiredAt:$retiredAt,phaseNonce:$nonce,fingerprints:$fingerprints} + $manual +
+          (if $loss=="" then {} else {acceptedLoss:$loss} end))')" || return 1
     # This work scales with the audit size. Keep the staged rendering private,
     # durable and non-authorizing until fresh binding/approval/control succeeds.
     rows="$(umask 077; mktemp -d "$root/render-$nonce.XXXXXXXX")" || return 1
@@ -752,7 +779,10 @@ c1609_require_ready_preview() {
       type=="object" and
       (keys==(["schema","policyVersion","operationId","project","mode","state","consumed","targets","image",
                 "inventoryDigest","readyAt","daemon","retiredAt","phaseNonce","fingerprints"] +
-                (if $mode=="manual" then ["attestation","authority"] else [] end)|sort)) and
+                (if $mode=="manual" then ["attestation","authority"] else [] end) +
+                (if has("acceptedLoss") then ["acceptedLoss"] else [] end)|sort)) and
+      ((has("acceptedLoss")|not) or ((.acceptedLoss|type)=="string" and
+        (.acceptedLoss|test("^Recycle(UnpublishedWork|WorktreeDirty) audit check=")))) and
       .schema==2 and .policyVersion==1 and .state=="Ready" and .consumed==false and .mode==$mode and
       ($mode=="scripted" or $mode=="manual") and
       .operationId==$op and .project==$project and (.targets|type)=="array" and
@@ -1373,7 +1403,7 @@ c1609_close_receipt_valid() {
     jq -e --arg op "$C1008_OPERATION" '
       ["consumed","daemon","fingerprints","image","inventoryDigest","mode","operationId","phaseNonce",
        "policyVersion","project","readyAt","retiredAt","schema","state","targets"] as $base |
-      ["owner","intents","effects","attestation","authority","applyAttestation","applyAuthority"] as $ledger |
+      ["owner","intents","effects","attestation","authority","applyAttestation","applyAuthority","acceptedLoss"] as $ledger |
       type=="object" and (($base-keys)|length)==0 and ((keys-($base+$ledger))|length)==0 and
       .schema==2 and .policyVersion==1 and .operationId==$op and .project=="antiphon-runner-temp" and
       (.state|IN("Pending","Ready","Applying","Refused","Partial","PartialRefused","Completed")) and

@@ -212,6 +212,19 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
                         _logger.LogInformation("Workspace admission deferred interactive launch for session {SessionId}", sessionId);
                     }
                 }
+                catch (RunnerLaunchDeferredException deferred)
+                {
+                    // CARD-2445: the same retry for a launch-gating runner read that the shared read
+                    // limiter kept refusing. Nothing was POSTed and nothing was killed. The deferred
+                    // flag also keeps the never-started watchdog off this session while it waits.
+                    if (!owner.AdmissionDeferred)
+                    {
+                        owner.AdmissionDeferred = true;
+                        _logger.LogWarning(
+                            "Runner {Read} read refused ({Reason}); deferred interactive launch for session {SessionId}",
+                            deferred.Read, deferred.Reason, sessionId);
+                    }
+                }
             }
             await Task.Delay(WorkspaceAdmissionBusyException.RetryDelay(), _stopping);
         }

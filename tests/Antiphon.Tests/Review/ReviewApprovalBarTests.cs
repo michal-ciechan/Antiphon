@@ -40,6 +40,35 @@ public class ReviewApprovalBarTests
     }
 
     [Test]
+    public void With_the_approval_bar_none_no_open_finding_blocks_and_each_posted_one_is_advice()
+    {
+        // GitHub #249: blockAtLeast none: blockers and bypass findings too are advice; a closed finding is neither.
+        var policy = new ReviewPolicySettings { Approval = new() { BlockAtLeast = "none" } };
+        ReviewRoundsPolicy.NoFindingBlocks(policy).ShouldBeTrue();
+        foreach (var finding in new[] { Finding(ReviewSeverity.Minor, 0.9), Finding(ReviewSeverity.Major, 0.9), Finding(ReviewSeverity.Blocker, 0.9),
+                     Finding(ReviewSeverity.Nit, 0.9, bypass: true) })
+        {
+            ReviewRoundsPolicy.IsBlocking(finding, 1, policy).ShouldBeFalse($"{finding.Severity} under blockAtLeast none");
+            ReviewRoundsPolicy.IsAdvice(finding, 1, policy).ShouldBeTrue($"{finding.Severity} is still posted, as advice");
+            ReviewRoundsPolicy.FactsBlockHold(finding, 1, policy).ShouldBeNull();
+        }
+
+        ReviewRoundsPolicy.IsAdvice(Finding(ReviewSeverity.Blocker, 0.9, ReviewFindingStatus.Fixed), 1, policy).ShouldBeFalse();
+        ReviewRoundsPolicy.Route(0, 1, policy).ShouldBe(ReviewRoundsPolicy.RouteClean);
+        ReviewRoundsPolicy.NoFindingBlocks(new ReviewPolicySettings { Approval = new() { BlockAtLeast = "blocker" } }).ShouldBeFalse();
+        ReviewRoundsPolicy.IsBlocking(Finding(ReviewSeverity.Blocker, 0.1), 1, new ReviewPolicySettings { Approval = new() { BlockAtLeast = "blocker" } })
+            .ShouldBeTrue("any other bar keeps D-21: an open blocker blocks");
+
+        // The round summary and the approval body say nothing blocked, and the approval lists the blocker as advice.
+        ReviewDecideSteps.NoBlockNote(null, policy).ShouldBe("no finding blocks approval (approval.blockAtLeast: none)");
+        ReviewDecideSteps.NoBlockNote(null, new ReviewPolicySettings()).ShouldBeNull();
+        ReviewDecideSteps.ApprovalBody(1, [Finding(ReviewSeverity.Blocker, 0.9)], noBlock: true).ShouldEndWith(
+            "No finding blocks approval here (approval.blockAtLeast: none). Approved over these open findings (advice):\n"
+            + "- F1 blocker · `alerts/rule.yaml:4`: Gated on the wrong flag");
+        ReviewDecideSteps.ApprovalBody(1, [], noBlock: true).ShouldBe("Approved by Antiphon: round 1 is clean and no rule needs a human.");
+    }
+
+    [Test]
     public void A_repo_override_sets_its_own_approval_bar()
     {
         var policy = new ReviewPolicySettings

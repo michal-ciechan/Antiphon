@@ -314,6 +314,8 @@ internal static class WindowsUnitSkipRoster
         new("Antiphon.Tests.Scripts", "VolumeRetirementApplyGateTests", "State_volume_named_in_the_plan_is_refused_before_delete", 1, ExistingReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementApplyGateTests", "Valid_token_refuses_protected_names_and_keeps_host_state", 1, ExistingReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementApplyGateTests", "Recheck_target_refuses_a_changed_fingerprint", 1, ExistingReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementApplyGateTests", "Protected_targets_refuse_postgres_volumes", 1, ExistingReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementApplyGateTests", "Accept_listed_loss_still_refuses_an_unknown_audit", 1, ExistingReason),
     ];
 
     // NTFS junctions are not a Linux reparse point. C1210 closure scans NativeLinuxGate

@@ -28,8 +28,21 @@ public sealed class HerdrSettings
     /// </summary>
     public int PaneReadTimeoutMs { get; set; } = 3_000;
 
-    /// <summary>The wire protocol this client was compiled and tested against.</summary>
-    public int ExpectedProtocol { get; set; } = 20;
+    /// <summary>
+    /// GitHub #250: the oldest herdr protocol this runner accepts; 20 is herdr 0.8.2. herdr's <c>protocol</c> versions its
+    /// private CLI/server wire format, which moves while the JSON API stays compatible, so it is a floor, not an exact
+    /// match (<see cref="HerdrProtocols"/>). An older herdr is refused with <see cref="HerdrProtocolMismatchException"/>.
+    /// </summary>
+    public int MinProtocol { get; set; } = HerdrProtocols.V082;
+
+    /// <summary>
+    /// GitHub #250: what the runner does with a herdr at or above <see cref="MinProtocol"/> whose protocol the contract suite
+    /// has not passed against (<see cref="HerdrProtocols.Tested"/>). <see cref="HerdrUntestedProtocolMode.Refuse"/> (the
+    /// default) refuses it like an older herdr: a protocol bump can change behaviour the JSON schema does not show, as 0.9's
+    /// <c>pane.process_info</c> did. <see cref="HerdrUntestedProtocolMode.Warn"/> tries it anyway and logs warnings;
+    /// <see cref="HerdrUntestedProtocolMode.Allow"/> overrides the check and uses it as if it were tested.
+    /// </summary>
+    public HerdrUntestedProtocolMode UntestedProtocol { get; set; } = HerdrUntestedProtocolMode.Refuse;
 
     /// <summary>
     /// CARD-0162: lower bound (seconds) for the event-pump reconnect backoff after a dropped
@@ -75,4 +88,21 @@ public sealed class HerdrStatusPushSettings
     public int HeartbeatSeconds { get; set; } = 300;
     public int TtlSeconds { get; set; } = 900;
     public int ExitClearTimeoutMs { get; set; } = 2_000;
+}
+
+/// <summary>GitHub #250: <see cref="HerdrSettings.UntestedProtocol"/>, for a herdr protocol not in <see cref="HerdrProtocols.Tested"/>.</summary>
+public enum HerdrUntestedProtocolMode
+{
+    /// <summary>Refuse it with <see cref="HerdrProtocolMismatchException"/>, like a herdr older than <see cref="HerdrSettings.MinProtocol"/>.</summary>
+    Refuse,
+
+    /// <summary>
+    /// Try it anyway, with warnings: one on every connect (each launch, attach, inspect, placement check, restart check and
+    /// event subscription names the untested protocol), and one per pane the first time <c>pane.process_info</c> lists at most
+    /// one process there, the shape that hid busy panes on herdr 0.9.
+    /// </summary>
+    Warn,
+
+    /// <summary>Override the check: use it as if it were tested, with one information line per herdr version.</summary>
+    Allow,
 }

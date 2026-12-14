@@ -36,6 +36,8 @@ public sealed class SourceEvidence
     public SourceObservation? End { get; set; }
     public string State { get; set; } = "unknown";
     public string BuildSource { get; set; } = "unknown";
+    // CleanSource and ExternalInputs were written only by the removed --strict-source detached mode. They stay so a
+    // receipt from that mode still reads and validates.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool CleanSource { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

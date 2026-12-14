@@ -89,86 +89,8 @@ internal static class RowCommand
         row.Worktree = repo;
 
         row.Source.SourceMode = input.SourceMode;
-        if (!input.DetachedSource)
-        {
-            var result = await ExecuteAsync(options, repo, project, outputPath, input, row, runtime).ConfigureAwait(false);
-            return row.Complete(result, printReceipt: input.CleanOutputs);
-        }
-
-        var outcome = await ExecuteCleanSourceAsync(options, repo, project, outputPath, input, row, runtime).ConfigureAwait(false);
-        return row.CleanupRefusal is null
-            ? row.Complete(outcome, printReceipt: true)
-            : row.Fail(ExitCodes.Invalid, "clean_source_cleanup_failed");
-    }
-
-    private static async Task<Outcome> ExecuteCleanSourceAsync(Program.ArgSet options, string repo, string project,
-        string outputPath, Inputs input, Receipt row, CheckpointApp.Runtime runtime)
-    {
-        var console = row.Console;
-        var cancellationToken = runtime.CancellationToken;
-        await using var checkoutLease = await AcquireLeaseAsync(project, input, row, runtime).ConfigureAwait(false);
-        if (LeaseRefusal(checkoutLease, input, row) is { } noCheckout)
-            return noCheckout;
-
-        CleanRowCheckout checkout;
-        try
-        {
-            checkout = CleanRowCheckout.Create(repo, runtime.GitExecutable, project, outputPath, checkoutLease,
-                console, cancellationToken);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        {
-            console.WriteLine("refused: clean_source_checkout_failed: " + ex.Message);
-            return new Outcome(ExitCodes.Invalid, "clean_source_checkout_failed");
-        }
-
-        var outcome = new Outcome(ExitCodes.Invalid, "clean_source_checkout_failed");
-        try
-        {
-            if (checkout.Add(input.ExpectedSourceSha!, cancellationToken) is { } error)
-                console.WriteLine("refused: clean_source_checkout_failed: " + error);
-            else
-            {
-                console.WriteLine("CLEAN SOURCE checkout=" + checkout.Path + " source=" + input.ExpectedSourceSha
-                    + " (caller worktree files excluded)");
-                row.Worktree = checkout.Path;
-                var windows = (runtime.Platform ?? new RuntimePlatform()).IsWindows;
-                if (CleanProjectContainment.Check(checkout.Path, project, outputPath, input.Properties, input.Repeat,
-                    windows, cancellationToken, out var cleanProject) is { } projectRefusal)
-                {
-                    console.WriteLine("refused: " + projectRefusal.Reason + ": " + projectRefusal.Detail);
-                    outcome = new Outcome(ExitCodes.Invalid, projectRefusal.Reason);
-                }
-                else
-                {
-                    input = input with { CleanProject = cleanProject };
-                    outcome = await ExecuteAsync(options, checkout.Path, project, outputPath, input, row, runtime,
-                        checkoutLease).ConfigureAwait(false);
-                }
-            }
-        }
-        catch (ManifestValidationException ex)
-        {
-            console.WriteLine("refused: clean_source_project_invalid: " + ex.Message);
-            outcome = new Outcome(ExitCodes.Invalid, "clean_source_project_invalid");
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            outcome = new Outcome(ExitCodes.Canceled, "caller_canceled");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        {
-            console.WriteLine("refused: clean_source_checkout_failed: " + ex.Message);
-        }
-        finally
-        {
-            row.CleanupRefusal = checkout.Remove(console, outcome.ExitCode == ExitCodes.Green, outcome.Run?.OutputCustodyRefusal,
-                runtime.CleanupContext, runtime.CleanRegistrationVerified, runtime.CleanMountId);
-            if (row.CleanupRefusal is { } refusal)
-                console.WriteLine(refusal);
-        }
-
-        return outcome;
+        var result = await ExecuteAsync(options, repo, project, outputPath, input, row, runtime).ConfigureAwait(false);
+        return row.Complete(result, printReceipt: input.CleanOutputs);
     }
 
     private sealed record Outcome(int ExitCode, string? Reason = null, RowRunResult? Run = null);
@@ -211,7 +133,7 @@ internal static class RowCommand
     }
 
     private static async Task<Outcome> ExecuteAsync(Program.ArgSet options, string repo, string project, string outputPath,
-        Inputs input, Receipt row, CheckpointApp.Runtime runtime, SlotLease? checkoutLease = null)
+        Inputs input, Receipt row, CheckpointApp.Runtime runtime)
     {
         var console = row.Console;
         var cancellationToken = runtime.CancellationToken;
@@ -224,7 +146,7 @@ internal static class RowCommand
         var capture = runtime.SourceCapture ?? (input.SourceMode == SourceEvidence.HeadMode
             ? SourceSnapshot.CaptureHead : new SourceSnapshot().Capture);
         var start = capture(repo);
-        var source = new SourceEvidence { Start = start, SourceMode = input.SourceMode, CleanSource = input.DetachedSource };
+        var source = new SourceEvidence { Start = start, SourceMode = input.SourceMode };
         row.Source = source;
         row.Commit = start.CaptureStatus == "known" && start.Commit is not null ? start.Commit : "unknown";
         if (start.CaptureStatus != "known")
@@ -274,7 +196,7 @@ internal static class RowCommand
             : null;
         var observed = observation?.Begin(input.NoBuild ? "standalone-replay" : "standalone-composite",
             outputPath.TrimEnd('/'), CheckpointBuildObservation.ProjectDigest(project), start);
-        var properties = replay?.Properties ?? input.CleanProject?.Properties;
+        var properties = replay?.Properties;
         if (observed is not null && !input.NoBuild)
         {
             try
@@ -289,9 +211,7 @@ internal static class RowCommand
         }
 
         // (4) The host build slot (CARD-0589), after every input check so an invalid row never waits.
-        await using var localLease = checkoutLease is null
-            ? await AcquireLeaseAsync(project, input, row, runtime).ConfigureAwait(false) : null;
-        var lease = checkoutLease ?? localLease!;
+        await using var lease = await AcquireLeaseAsync(project, input, row, runtime).ConfigureAwait(false);
         if (observed is not null)
             observed.RecordLease(lease);
         RowRunResult? observedResult = null;
@@ -315,7 +235,6 @@ internal static class RowCommand
                 Expect = input.Expect,
                 Properties = input.Properties,
                 ResolvedBuildProperties = properties,
-                CleanProject = input.CleanProject,
                 IntermediateCache = input.NoBuild ? replayCache : producingCache,
                 BuildObservation = observed,
                 Commit = row.Commit,
@@ -340,7 +259,7 @@ internal static class RowCommand
             try
             {
                 result = await runner.RunAsync(request, new TrailerFilter(console, name,
-                    input.DetachedSource || input.CleanOutputs), cancellationToken).ConfigureAwait(false);
+                    input.CleanOutputs), cancellationToken).ConfigureAwait(false);
                 observedResult = result;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -352,7 +271,7 @@ internal static class RowCommand
                 return new Outcome(ExitCodes.Invalid, "source_unknown");
             }
 
-            if (input.CleanOutputs && !input.DetachedSource && !input.NoBuild)
+            if (input.CleanOutputs && !input.NoBuild)
             {
                 var owned = Path.TrimEndingDirectorySeparator(BuildConfinement.LayoutFor(repo, project, outputPath).Owned);
                 var context = runtime.CleanupContext;
@@ -386,9 +305,7 @@ internal static class RowCommand
 
         CheckpointIntermediateCache? OpenProducingCache()
         {
-            // A clean-source row builds in a disposable checkout that is removed after the row. The cache would
-            // write its generated props into that checkout, and the clean-source import preflight refuses them.
-            if (input.NoBuild || input.DetachedSource)
+            if (input.NoBuild)
                 return null;
             IReadOnlyList<string> layout;
             try
@@ -467,10 +384,10 @@ internal static class RowCommand
     }
 
     private sealed record Inputs(
-        bool NoBuild, string SourceMode, bool DetachedSource, bool CleanOutputs, bool CleanOnRed,
+        bool NoBuild, string SourceMode, bool CleanOutputs, bool CleanOnRed,
         int Repeat, int MinExecuted, List<string> Expect, List<KeyValuePair<string, string>> Properties,
         string? CanonicalProject, string? ExpectedSourceSha, double SlotWaitMinutes, bool NoSlot, bool SlotsOff,
-        TimeSpan? RowTimeout, string? TimingRoot, string? DotnetShim, CleanProjectBuild? CleanProject = null,
+        TimeSpan? RowTimeout, string? TimingRoot, string? DotnetShim,
         bool AnalyzersDefaulted = false);
 
     private static string? ReadInputs(Program.ArgSet options, string name, string repo, string project, string outputPath,
@@ -501,17 +418,19 @@ internal static class RowCommand
 
         // Inner-loop rows build without Roslyn analyzers unless --analyzers, a named RunAnalyzers or a Merge/rc-cut row
         // keeps them (AnalyzerPolicy). The default joins the properties here, so the build, a --no-build replay's binding,
-        // a clean-source checkout and the receipt all see the same list.
+        // and the receipt all see the same list.
         var analyzersDefaulted = AnalyzerPolicy.Defaults(properties, options.Has(AnalyzerPolicy.Flag), [name]);
         if (analyzersDefaulted)
             properties.Add(AnalyzerPolicy.Default);
 
         string? canonical = null;
         var strictSource = options.Get("strict-source");
-        if (strictSource is not (null or "true" or "detached"))
-            return "--strict-source accepts no value or detached";
-        var detachedSource = strictSource == "detached";
-        if (repeat > 1 && !detachedSource)
+        // The detached clean-source checkout was removed: every row builds warm, in place.
+        if (strictSource == "detached")
+            return "--strict-source detached was removed; strict rows build in place: pass --strict-source with no value";
+        if (strictSource is not (null or "true"))
+            return "--strict-source accepts no value";
+        if (repeat > 1)
         {
             try { canonical = RepeatRequest.CanonicalProject(repo, project); }
             catch (ManifestValidationException ex) { return ex.Message; }
@@ -522,16 +441,6 @@ internal static class RowCommand
             expected = null;
         else if (!FullObjectId.IsMatch(expected))
             return "ExpectedSourceSha must be a normalized full Git object ID";
-
-        if (detachedSource)
-        {
-            if (expected is null || options.Has("no-build") || options.Has("dotnet"))
-                return "--strict-source detached requires --expected-source-sha and a new SDK build";
-            var relative = Path.GetRelativePath(repo, Path.GetFullPath(project, repo));
-            if (Path.IsPathRooted(project) || Path.IsPathRooted(relative) || relative == ".."
-                || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-                return "--strict-source detached requires a repository-relative project inside the checkout";
-        }
 
         var waitText = options.Get("slot-wait-minutes");
         var wait = 45.0;
@@ -549,7 +458,7 @@ internal static class RowCommand
         }
 
         input = new Inputs(
-            options.Has("no-build"), strictSource is null ? SourceEvidence.HeadMode : SourceEvidence.StrictMode, detachedSource,
+            options.Has("no-build"), strictSource is null ? SourceEvidence.HeadMode : SourceEvidence.StrictMode,
             !options.Has("keep-outputs") && (options.Has("clean-outputs") || options.Has("clean-on-red")), options.Has("clean-on-red"),
             repeat, minimum, ExpectTokens(options.GetAll("expect")), properties, canonical, expected, wait,
             options.Has("no-slot"), options.Get("slots") == "off", rowTimeout,

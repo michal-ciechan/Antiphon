@@ -140,7 +140,7 @@ public sealed class CheckpointFixtureGitEnvironmentTests : CheckpointTestBase
         CheckpointFixtureProcess.Git(repo, "-c", "user.email=card-1199@example.invalid", "-c", "user.name=card-1199",
             "-c", "commit.gpgsign=false", "commit", "-qm", "fixture", "--no-verify");
         using var environment = CheckpointFixtureGitEnvironment.Create(Path.Combine(TempDir(), "iso"));
-        var inner = new ProcessDriver();
+        var inner = new ProcessDriver { TestStartOverride = CheckpointWarmCompiler.ApplyAsync };
         var driver = environment.Driver(inner);
         var request = new DriverRequest("dotnet", ["build", "App.csproj", "--property:OutputPath=bin-probe/"], repo);
         var forwarded = driver.CaptureLedger(request);

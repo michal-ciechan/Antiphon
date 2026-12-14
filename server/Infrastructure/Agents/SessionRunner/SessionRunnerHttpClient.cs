@@ -119,6 +119,12 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
 
     private static readonly TimeSpan CapabilityProbeTtl = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan CapabilityProbeTimeout = TimeSpan.FromSeconds(5);
+    // CARD-2445: retry pauses for a capability read refused without a definite answer; 3.75 s in
+    // all, inside CapabilityProbeTimeout.
+    private static readonly TimeSpan[] CapabilityRefusalBackoff =
+    [
+        TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2),
+    ];
     /// <summary>
     /// Named client for the /events SSE stream: registered with an INFINITE timeout, because
     /// HttpClient.Timeout covers the whole response body and the default 100 s tore the stream
@@ -139,6 +145,8 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     private readonly HostStatsSettings _hostStats;
     private readonly object _capabilityGate = new();
     private RunnerCapabilitiesDto? _cachedCapabilities;
+    // CARD-2445: the last probe failure that gave no definite answer; null after any final answer.
+    private RunnerCapabilitiesProbe? _capabilityFailure;
     private DateTimeOffset _capabilitiesProbedAt = DateTimeOffset.MinValue;
     private Task? _capabilityProbe;
     private readonly PtyReadHold<SessionRunnerBufferDto> _bufferHold = new();
@@ -244,7 +252,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     {
         GrokRulesLaunchValidation.Validate(spec, _rulesSettings);
         if (spec.GrokRulesPayload is not null
-            && (await GetCapabilitiesAsync(ct))?.Features?.Contains(GrokRulesTransport.Capability, StringComparer.Ordinal) != true)
+            && (await ReadLaunchCapabilitiesAsync(ct))?.Features?.Contains(GrokRulesTransport.Capability, StringComparer.Ordinal) != true)
             throw new ConflictException("Selected runner does not advertise grokRulesFileV1.", "grok_rules_transport_unsupported");
         if (await GetTranscriptCapabilityMismatchAsync(spec.Kind, ct) is { } mismatch)
             throw new RunnerCapabilityMismatchException(mismatch.Message);
@@ -371,6 +379,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         RunnerCapabilitiesDto? cached;
         lock (_capabilityGate)
             cached = _cachedCapabilities;
+        ThrowIfCapabilityProbeRefused(cached);
 
         if (cached?.SessionBackends is { } backends
             && backends.Contains(SessionBackends.Herdr, StringComparer.OrdinalIgnoreCase))
@@ -391,6 +400,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         RunnerCapabilitiesDto? cached;
         lock (_capabilityGate)
             cached = _cachedCapabilities;
+        ThrowIfCapabilityProbeRefused(cached);
         if (cached?.Features is { } features
             && features.Contains(RunnerCapabilityFeatures.HerdrNamedTabPlacement, StringComparer.OrdinalIgnoreCase))
             return null;
@@ -406,6 +416,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         RunnerCapabilitiesDto? cached;
         lock (_capabilityGate)
             cached = _cachedCapabilities;
+        ThrowIfCapabilityProbeRefused(cached);
         if (cached?.Features is { } features
             && features.Contains(RunnerCapabilityFeatures.SessionGenerationV1, StringComparer.OrdinalIgnoreCase))
             return null;
@@ -461,6 +472,20 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     /// </summary>
     public async Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
         (await ProbeCapabilitiesAsync(ct)).Capabilities;
+
+    /// <summary>
+    /// CARD-2445: launch gates use the retrying probe. A cached snapshot survives a refused
+    /// refresh. With no snapshot, a non-definite refusal defers before any POST.
+    /// </summary>
+    public async Task<RunnerCapabilitiesDto?> ReadLaunchCapabilitiesAsync(CancellationToken ct)
+    {
+        await EnsureCapabilitiesProbedAsync(ct).ConfigureAwait(false);
+        RunnerCapabilitiesDto? cached;
+        lock (_capabilityGate)
+            cached = _cachedCapabilities;
+        ThrowIfCapabilityProbeRefused(cached);
+        return cached;
+    }
 
     /// <summary>CARD-1424 D-7: the same read, with the failure classified by <see cref="RunnerCapabilitiesFailure"/>.</summary>
     public async Task<RunnerCapabilitiesProbe> ProbeCapabilitiesAsync(CancellationToken ct)
@@ -657,21 +682,67 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
 
     private async Task ProbeCapabilitiesAsync()
     {
-        RunnerCapabilitiesDto? result;
+        RunnerCapabilitiesProbe? result = null;
         using var deadline = new CancellationTokenSource(CapabilityProbeTimeout);
         try
         {
-            result = await GetCapabilitiesAsync(deadline.Token);
+            // CARD-2445: the shared read limiter refuses at once when its permits are held
+            // (QueueLimit 0). Limiter, circuit, deadline and other transport failures may be a
+            // saturated but live runner, so they are retried with bounded backoff inside the probe
+            // deadline. A definite answer (HTTP status, bad body, nothing listening, a null body)
+            // is final.
+            for (var attempt = 0; ; attempt++)
+            {
+                result = await ProbeCapabilitiesAsync(deadline.Token);
+                if (IsFinal(result) || attempt >= CapabilityRefusalBackoff.Length)
+                    break;
+                await Task.Delay(CapabilityRefusalBackoff[attempt], deadline.Token);
+            }
         }
-        catch
+        catch (Exception ex)
         {
-            // GetCapabilitiesAsync deliberately makes ordinary transport/malformed-body failures
-            // null. This is only a last-resort guard for a future client implementation.
-            result = null;
+            // ProbeCapabilitiesAsync(ct) makes ordinary failures a classified probe. The deadline
+            // cancelling a read or a backoff, or a future client throwing, lands here; the last
+            // classified refusal names the cause better than the deadline that ended its retries.
+            var (reason, definite) = RunnerCapabilitiesFailure.Classify(ex);
+            result = result is { Capabilities: null } last && !IsFinal(last)
+                ? last
+                : new RunnerCapabilitiesProbe(null, reason, definite);
         }
 
         lock (_capabilityGate)
-            _cachedCapabilities = result;
+        {
+            _capabilityFailure = IsFinal(result) ? null : result;
+            if (IsFinal(result))
+            {
+                _cachedCapabilities = result.Capabilities;
+                return;
+            }
+
+            // A refused read is no evidence that the runner changed: keep the last snapshot, and let
+            // the next caller probe again rather than reading "no snapshot" for the whole TTL.
+            _capabilitiesProbedAt = DateTimeOffset.MinValue;
+        }
+
+        static bool IsFinal(RunnerCapabilitiesProbe probe) =>
+            probe.Capabilities is not null
+            || probe.Definite
+            || probe.FailureReason == RunnerCapabilitiesProbe.NoAnswer;
+    }
+
+    /// <summary>
+    /// CARD-2445: with no snapshot, a probe that failed without a definite answer (limiter, circuit,
+    /// deadline, transport) defers the launch retryably. It never reads as "does not advertise".
+    /// </summary>
+    private void ThrowIfCapabilityProbeRefused(RunnerCapabilitiesDto? cached)
+    {
+        if (cached is not null)
+            return;
+        RunnerCapabilitiesProbe? failure;
+        lock (_capabilityGate)
+            failure = _capabilityFailure;
+        if (failure is { Definite: false })
+            throw new RunnerLaunchDeferredException("capabilities", failure.FailureReason ?? "transport");
     }
 
     private static string DescribeBuild(RunnerBuildDto? build)

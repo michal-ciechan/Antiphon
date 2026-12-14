@@ -35,6 +35,7 @@ During a staged server2 rolling rollout, keep dispatching new work to `server2-t
 For a desktop runner restart, use `scripts/antiphon restart-session-runner`;
 use `--hard` only for a planned supervisor refresh under the AppHost runbook.
 `--kill-sessions`, and any other restart, rollout or retire path that stops live sessions, may end only a session that is clearly stale (older than 24 hours and idle, with no Working turn, no live Blocked question awaiting an answer inside that window, and no unpublished work: published, or nothing to publish), while a session younger than 24 hours, one with unpublished or dirty work, or one that is mid-turn, still needs the operator, `-AllowWorktree` stays forbidden, and the stops `RecycleUnpublishedWork`, `RecycleWorktreeDirty` and `RecycleGitAuditUnknown` are unchanged.
+An orchestrator may pass `--expendable-leftovers` on `drain-temp` when every remaining session on that runner is at least one day old, and it may not pass `--allow-younger` or `--accept-listed-loss`.
 
 Before and after an AppHost pull or restart, verify that queued lands have finished, no worktree is
 half-reset, the canonical source-root `HEAD` matches `GET /api/version` SHA, and `/health` succeeds.

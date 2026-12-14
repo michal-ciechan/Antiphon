@@ -263,12 +263,13 @@ public static class BuildConfinement
         int graphEvaluationParallelism = 1,
         Func<string, string>? stamp = null,
         CheckpointCleanupContext? outputContext = null) =>
-        Prepare(workingDirectory, arguments, environment, cancellationToken, ledger, graphEvaluationParallelism, stamp, outputContext, null);
+        Prepare(workingDirectory, arguments, environment, cancellationToken, ledger, graphEvaluationParallelism, stamp, outputContext,
+            headSource: false);
 
     internal static Prepared Prepare(string workingDirectory, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string>? environment, CancellationToken cancellationToken, Ledger? ledger,
         int graphEvaluationParallelism, Func<string, string>? stamp, CheckpointCleanupContext? outputContext,
-        CleanProjectBuild? cleanProject, bool headSource = false)
+        bool headSource)
     {
         if (!TryFindOutput(arguments, out var outputValue))
             return new Prepared(null, "", arguments, null);
@@ -298,7 +299,7 @@ public static class BuildConfinement
         try
         {
             walked = Walk(projectFull, layout.Owned, layout.Artifacts, forwarded, workingDirectory, environment,
-                cancellationToken, Math.Max(1, graphEvaluationParallelism), cleanProject);
+                cancellationToken, Math.Max(1, graphEvaluationParallelism));
         }
         catch (OperationCanceledException)
         {
@@ -666,7 +667,7 @@ public static class BuildConfinement
         string workingDirectory,
         IReadOnlyDictionary<string, string>? environment,
         CancellationToken cancellationToken,
-        int parallelism, CleanProjectBuild? cleanProject)
+        int parallelism)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var seen = new HashSet<string>(comparer);
@@ -683,15 +684,13 @@ public static class BuildConfinement
                     continue;
                 if (projects.Count >= WalkCap)
                     return new WalkResult([], "walk cap exceeded");
-                if (cleanProject is not null && !cleanProject.AdmitsProject(current))
-                    return new WalkResult([], "project was not statically admitted: " + current);
                 projects.Add(current);
                 batch.Add(current);
             }
             // These probes evaluate projects without running targets. Keep them within the
             // slot's CPU grant and join every probe before the actual build can start.
             EvalResult Probe(string project) =>
-                Evaluate(project, owned, artifacts, forwarded, workingDirectory, environment, cancellationToken, cleanProject?.Sdk);
+                Evaluate(project, owned, artifacts, forwarded, workingDirectory, environment, cancellationToken);
             var evaluated = batch.Count == 1
                 ? [Probe(batch[0])]
                 : Task.WhenAll(batch.Select(project => Task.Run(() => Probe(project), cancellationToken)))
@@ -702,8 +701,6 @@ public static class BuildConfinement
                     return new WalkResult([], eval.Error);
                 foreach (var reference in eval.References)
                 {
-                    if (cleanProject is not null && !cleanProject.AdmitsProject(reference))
-                        return new WalkResult([], "project was not statically admitted: " + reference);
                     if (!File.Exists(reference))
                         return new WalkResult([], "referenced project missing: " + reference);
                     queue.Enqueue(reference);
@@ -723,7 +720,7 @@ public static class BuildConfinement
         IReadOnlyList<string> forwarded,
         string workingDirectory,
         IReadOnlyDictionary<string, string>? environment,
-        CancellationToken cancellationToken, CleanSdkEnvironment? cleanSdk)
+        CancellationToken cancellationToken)
     {
         var args = new List<string>
         {
@@ -735,8 +732,7 @@ public static class BuildConfinement
         args.AddRange(forwarded);
         AddConfinedUseAppHost(args, forwarded.Any(token => token.StartsWith("--property:UseAppHost=", StringComparison.OrdinalIgnoreCase)));
 
-        if (cleanSdk is not null) args.Add("-noAutoResponse");
-        var psi = new ProcessStartInfo(cleanSdk?.Dotnet ?? "dotnet")
+        var psi = new ProcessStartInfo("dotnet")
         {
             WorkingDirectory = string.IsNullOrWhiteSpace(workingDirectory) ? Environment.CurrentDirectory : workingDirectory,
             UseShellExecute = false,
@@ -744,7 +740,6 @@ public static class BuildConfinement
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-        cleanSdk?.Apply(psi);
         foreach (var arg in args)
             psi.ArgumentList.Add(arg);
         if (environment is not null)
@@ -752,8 +747,7 @@ public static class BuildConfinement
                 psi.Environment[name] = value;
         psi.Environment["MSBUILDDISABLENODEREUSE"] = "1";
         psi.Environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
-        if (cleanSdk is null)
-            new Antiphon.Build.BuildDriverEnvironment().Apply(psi);
+        new Antiphon.Build.BuildDriverEnvironment().Apply(psi);
         foreach (var name in new[] { "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE" })
             psi.Environment.Remove(name);
 

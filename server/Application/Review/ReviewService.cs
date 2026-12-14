@@ -2034,7 +2034,7 @@ public sealed class ReviewService(
                     var finding = findings.FirstOrDefault(f => f.Id == evt.FindingId);
                     if (finding is not null && !finding.Events.Contains(evt))
                         finding.Events.Add(evt);
-                }, s => work.AddLearnSignal(s), ct);
+                }, s => work.AddLearnSignal(s), ct, repoPolicy.Disputes);
         }
         catch (CodeHostException)
         {

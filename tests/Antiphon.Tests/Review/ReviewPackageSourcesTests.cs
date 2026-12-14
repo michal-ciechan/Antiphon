@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -236,6 +237,111 @@ public class ReviewPackageSourcesTests
         context.Text.ShouldContain("context.Fail(\"no role claims from userinfo\")");
         context.Text.ShouldNotContain("UserInfoEventsTests", Case.Sensitive, "tests and files outside the package paths are not read");
         context.Text.ShouldNotContain("IdentityOptions");
+    }
+
+    // GitHub #253: an eval case on the Local code host (a pinned commit pair in a local clone) has no credential for another repo, so
+    // the package repo is read on its own host: github by default, or the host the entry or the repo's code-host row names.
+    private static readonly CodeHostTarget LocalTarget = new("local", ReviewHost.Local, "acme/orders", null, "C:/clones/orders");
+
+    private static CodeHostRouter Router(ICodeHost github, params ReviewCodeHostRepo[] repos)
+    {
+        var settings = new ReviewCodeHostSettings { Repos = [.. repos] };
+        settings.Hosts["ghe"] = new ReviewCodeHost { Kind = ReviewHost.GitHub };
+        settings.ApplyDefaults();
+        return new CodeHostRouter([github], Options.Create(settings));
+    }
+
+    /// <summary>The Local case's own host: it reads the change's files, but lists no package repo's tags.</summary>
+    private static ScriptedCodeHost LocalCaseHost()
+    {
+        var host = IdentityHost();
+        host.Tags.Clear();
+        host.Releases.Clear();
+        host.RangeCommits.Clear();
+        return host;
+    }
+
+    [Test]
+    public async Task A_local_eval_case_reads_the_package_repo_on_github_like_a_live_run()
+    {
+        var local = LocalCaseHost();
+        var github = IdentityHost();
+        var reviewed = new CodeHostBinding(local, LocalTarget);
+        var router = Router(github);
+
+        var before = (await ReviewPackageSources.ResolveAsync(local, LocalTarget, Head, Base, Changed, [Identity], CancellationToken.None)).Single();
+        before.Sha.ShouldBeNull("without a binder the local host lists no tags of another repo (the defect)");
+        before.Problem.ShouldBe("the tags of acme/identity could not be read on code host 'local' with its credential");
+
+        var package = (await ReviewPackageSources.ResolveAsync(local, LocalTarget, Head, Base, Changed, [Identity], CancellationToken.None,
+            repoHost: (repo, hostId) => router.ResolveRelatedRepo(repo, hostId, reviewed))).Single();
+
+        (package.Sha, package.Problem, package.Host).ShouldBe((Tag153, (string?)null, "github"));
+        package.Newer.Select(n => n.Tag).ShouldBe(["v1.6.0", "v1.7.0"]);
+        package.CommitRange.ShouldBe("v1.5.3..v1.7.0");
+    }
+
+    [Test]
+    public async Task A_local_eval_case_verifier_reads_the_package_units_on_the_package_host()
+    {
+        var local = LocalCaseHost();
+        var github = IdentityHost();
+        var reviewed = new CodeHostBinding(local, LocalTarget);
+        var router = Router(github);
+        ReviewPackageSources.PackageRepoBinder binder = (repo, hostId) => router.ResolveRelatedRepo(repo, hostId, reviewed);
+        var package = (await ReviewPackageSources.ResolveAsync(local, LocalTarget, Head, Base, Changed, [Identity], CancellationToken.None, repoHost: binder)).Single();
+        github.FileContents[(Tag153, "src/Acme.Identity.AspNetCore/UserInfoEvents.cs")] =
+            "namespace Acme.Identity.AspNetCore;\npublic sealed class UserInfoEvents { public void OnTokenValidated(object context) { Fail(); } void Fail() { } }\n";
+        var named = Candidate("F1", "Machine callers fail in Acme.Identity.AspNetCore's OnTokenValidated", "OnTokenValidated fails the call.");
+
+        var contexts = await ReviewPackageSources.VerifyContextsAsync(local, LocalTarget, [package], [named], [new ReviewCSharpUnitSplitter()],
+            CancellationToken.None, binder);
+
+        contexts.ShouldHaveSingleItem().Text.ShouldContain("OnTokenValidated");
+    }
+
+    [Test]
+    public void A_related_repo_is_read_on_the_named_host_its_code_host_row_or_the_reviewed_host()
+    {
+        var github = IdentityHost();
+        var router = Router(github,
+            new ReviewCodeHostRepo { Repo = "acme/billing", Host = "ghe" },
+            new ReviewCodeHostRepo { Repo = "acme/tools", LocalPath = "C:/clones/tools" });
+        var localReviewed = new CodeHostBinding(LocalCaseHost(), LocalTarget);
+
+        var byDefault = router.ResolveRelatedRepo("acme/identity", null, localReviewed);
+        byDefault.Host.ShouldBeSameAs(github);
+        byDefault.Target.ShouldBe(new CodeHostTarget("github", ReviewHost.GitHub, "acme/identity"));
+        router.ResolveRelatedRepo("acme/identity", "ghe", localReviewed).Target.HostId.ShouldBe("ghe", "the entry's Host wins");
+        router.ResolveRelatedRepo("acme/billing", null, localReviewed).Target.HostId.ShouldBe("ghe", "then the repo's code-host row");
+        var localRepo = router.ResolveRelatedRepo("acme/tools", "local", localReviewed);
+        localRepo.Host.ShouldBeSameAs(localReviewed.Host, "a repo on the case's own local host keeps its adapter");
+        localRepo.Target.LocalPath.ShouldBe("C:/clones/tools");
+
+        // A GitHub-hosted review keeps today's behaviour: its own adapter (a dry run's recorder included) and host id.
+        var recorder = IdentityHost();
+        var githubReviewed = new CodeHostBinding(recorder, new CodeHostTarget("ghe", ReviewHost.GitHub, "acme/orders", 7, null, "main", "feature"));
+        var same = router.ResolveRelatedRepo("acme/identity", null, githubReviewed);
+        same.Host.ShouldBeSameAs(recorder);
+        same.Target.ShouldBe(new CodeHostTarget("ghe", ReviewHost.GitHub, "acme/identity"));
+
+        Should.Throw<CodeHostException>(() => router.ResolveRelatedRepo("acme/identity", "nope", localReviewed))
+            .Message.ShouldBe("Code host 'nope' for acme/identity is not configured (Review:CodeHosts:Hosts).");
+    }
+
+    [Test]
+    public async Task A_package_host_that_is_not_configured_is_named_on_the_package()
+    {
+        var local = LocalCaseHost();
+        var router = Router(IdentityHost());
+        var reviewed = new CodeHostBinding(local, LocalTarget);
+        var misnamed = new ReviewPackageSource { IdPrefix = "Acme.Identity", Repo = "acme/identity", Host = "gitlab" };
+
+        var package = (await ReviewPackageSources.ResolveAsync(local, LocalTarget, Head, Base, Changed, [misnamed], CancellationToken.None,
+            repoHost: (repo, hostId) => router.ResolveRelatedRepo(repo, hostId, reviewed))).Single();
+
+        package.Sha.ShouldBeNull();
+        package.Problem.ShouldBe("the tags of acme/identity could not be read: Code host 'gitlab' for acme/identity is not configured (Review:CodeHosts:Hosts).");
     }
 
     [Test]

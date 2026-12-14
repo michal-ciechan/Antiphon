@@ -641,9 +641,21 @@ internal sealed class CheckpointCrossShaParityFixture
 
     public CheckpointFixtureProcess.Output Build(string phase, string root, CancellationToken cancellationToken)
     {
-        var args = new List<string> { "build", EntryProject, "-nologo", "-nodeReuse:false", "-p:UseSharedCompilation=false" };
+        var args = new List<string> { "build", EntryProject, "-nologo", "-nodeReuse:false" };
         args.AddRange(BuildProperties(root));
-        return RunChild(phase, Sdk(Repo, [.. args]), _buildCap, cancellationToken);
+        var start = Sdk(Repo, [.. args]);
+        // Every leg is still a real build into its own root (the oracle a fresh one); only the compiler process is the
+        // session's warm server (group-110). The fixture projects set UseSharedCompilation=false, so the warm switch is
+        // a global property; without a warm server (Linux, or a failed warm-up) the build stays cold as before.
+        CheckpointWarmCompiler.ApplyAsync(start, cancellationToken).GetAwaiter().GetResult();
+        if (start.Environment.TryGetValue("SharedCompilationId", out var pipe) && !string.IsNullOrEmpty(pipe))
+        {
+            start.ArgumentList.Add("-p:UseSharedCompilation=true");
+            start.ArgumentList.Add("-p:SharedCompilationId=" + pipe);
+        }
+        else
+            start.ArgumentList.Add("-p:UseSharedCompilation=false");
+        return RunChild(phase, start, _buildCap, cancellationToken);
     }
 
     /// <summary>Launches the leg's App once with dotnet exec and an absolute path, from a run-owned directory.</summary>

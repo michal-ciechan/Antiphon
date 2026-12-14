@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "7f939f3e76be6f94297c3210d883b1e5009ccb438e90616f7d7d76ccae214c01",
+  "policyHash": "e4f950858e4aa1ead9b7a2d78d63aaae6bb1ba97435e0b33a8225b039f9f4053",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1625,7 +1625,9 @@
             "Refused_apply_keeps_the_ready_preview",
             "Resume_refuses_until_the_operation_token_matches",
             "Scripted_apply_refuses_until_the_operation_token_matches",
-            "Recheck_target_refuses_a_changed_fingerprint"
+            "Recheck_target_refuses_a_changed_fingerprint",
+            "Protected_targets_refuse_postgres_volumes",
+            "Accept_listed_loss_still_refuses_an_unknown_audit"
           ],
           "platform": "windows",
           "reason": "Linux-only by construction: native Linux volume retirement apply-gate host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",

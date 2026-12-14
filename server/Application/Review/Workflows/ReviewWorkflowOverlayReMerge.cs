@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -485,7 +486,11 @@ public sealed class ReviewWorkflowOverlayReMerge
             return new OverlayIntake(graph, graph, decision.Applied, true, false, name, overlayHash, classified.BaseHash);
         }
 
-        var note = Cap(string.Join('\n', decision.Conflicts.Distinct(StringComparer.Ordinal)));
+        // CARD-2423: a proposal below the bar names the confidence and the bar, beside the conflict list, as the layer re-merge's reason does.
+        var reasons = decision.Conflicts.Distinct(StringComparer.Ordinal).ToList();
+        if (proposal is not null && proposal.Confidence < _layers.MergeMinConfidence)
+            reasons.Add($"confidence {Num(proposal.Confidence)} < {Num(_layers.MergeMinConfidence)} ({ReviewLayerSettings.SectionName}:MergeMinConfidence)");
+        var note = Cap(string.Join('\n', reasons));
         await _ledger.AddPinAsync(Pin(overlayHash, fromSha, toSha, Pending, "", method, proposal?.Confidence, null, proposal?.Model,
             hits.Select(hit => hit.Path).ToList(), note, decision.Draft, decision.Draft is null ? null : ReviewSourcePins.DraftProposed), ct);
         return new OverlayIntake(null, null, classified, false, false, null, overlayHash, classified.BaseHash);
@@ -808,6 +813,8 @@ public sealed class ReviewWorkflowOverlayReMerge
 
     private static string? Cap(string? note) =>
         string.IsNullOrEmpty(note) ? null : note.Length <= 2000 ? note : note[..2000];
+
+    private static string Num(double value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 
     private static string Trim64(string value) => value.Length <= 64 ? value : value[..64];
 

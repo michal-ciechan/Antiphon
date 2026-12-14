@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Settings;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -13,6 +14,10 @@ namespace Antiphon.Server.Application.Review;
 /// GitHub #246: the restore needs a .NET SDK, and the server image ships only the runtime. The host is probed once
 /// (<c>dotnet --list-sdks</c>); with no SDK every restore answers <see cref="DependencyRestoreResult.Unavailable"/> at once, so the
 /// graph says so once and spends no restore on it.
+/// GitHub #251: the restore runs with <c>HOME</c>, <c>DOTNET_CLI_HOME</c> and every NuGet cache inside its private directory, so it
+/// works on a read-only root filesystem. <see cref="FallbackSources"/> replace nuget.org when the repository names no feed, and
+/// <see cref="NuGetOrgMirror"/> stands in for nuget.org everywhere. A CLI that dies before restoring, and a restore that times
+/// out, are stated once as unavailable rather than as a failure on every project.
 /// </summary>
 public sealed class NuGetSandboxRestore : IDependencyGraphRestore
 {
@@ -29,8 +34,36 @@ public sealed class NuGetSandboxRestore : IDependencyGraphRestore
     /// The shared restore for <paramref name="dotnetPath"/> (<c>Review:DependencyGraph:DotnetPath</c>), or <see cref="Shared"/> when it
     /// is empty, so each host's SDK probe runs once per server.
     /// </summary>
-    public static NuGetSandboxRestore For(string? dotnetPath) =>
-        string.IsNullOrWhiteSpace(dotnetPath) ? Shared : ByHost.GetOrAdd(dotnetPath.Trim(), path => new NuGetSandboxRestore { DotnetPath = path });
+    public static NuGetSandboxRestore For(string? dotnetPath) => From(new ReviewDependencyGraphSettings { DotnetPath = dotnetPath });
+
+    /// <summary>
+    /// GitHub #251: the shared restore for <c>Review:DependencyGraph</c> (host and feeds), or <see cref="Shared"/> when it sets none,
+    /// so each host's SDK probe runs once per server.
+    /// </summary>
+    public static NuGetSandboxRestore From(ReviewDependencyGraphSettings? settings)
+    {
+        var host = settings?.DotnetPath?.Trim();
+        var fallback = (settings?.FallbackSources ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToArray();
+        var mirror = settings?.NuGetOrgMirror?.Trim();
+        if (string.IsNullOrEmpty(mirror))
+            mirror = null;
+        if (string.IsNullOrEmpty(host) && fallback.Length == 0 && mirror is null)
+            return Shared;
+        string[] parts = [host ?? "", mirror ?? "", .. fallback];
+        var key = string.Join("\n", parts);
+        return ByHost.GetOrAdd(key, _ => new NuGetSandboxRestore
+        {
+            DotnetPath = string.IsNullOrEmpty(host) ? null : host,
+            FallbackSources = fallback,
+            NuGetOrgMirror = mirror,
+        });
+    }
+
+    /// <summary>GitHub #251: the feeds a restore uses when the repository's nuget.config names none (<c>Review:DependencyGraph:FallbackSources</c>).</summary>
+    public IReadOnlyList<string> FallbackSources { get; init; } = [];
+
+    /// <summary>GitHub #251: the feed that replaces nuget.org wherever a restore would use it (<c>Review:DependencyGraph:NuGetOrgMirror</c>).</summary>
+    public string? NuGetOrgMirror { get; init; }
 
     /// <summary>Wall clock for one restore. The process tree is killed when it elapses.</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(45);
@@ -45,21 +78,36 @@ public sealed class NuGetSandboxRestore : IDependencyGraphRestore
 
     public const string DefaultFeed = "https://api.nuget.org/v3/index.json";
 
-    public async Task<DependencyRestoreResult> RestoreAsync(DependencyRestoreRequest request, CancellationToken ct)
+    /// <summary>
+    /// GitHub #251: the feeds one restore uses, or why it has none. The request's own source, else the repository's nuget.config,
+    /// else <see cref="FallbackSources"/>, else nuget.org; nuget.org then becomes <see cref="NuGetOrgMirror"/> when one is set, and
+    /// remote feeds are dropped when the request turns them off.
+    /// </summary>
+    internal (IReadOnlyList<string> Sources, string? Problem) Sources(DependencyRestoreRequest request)
     {
         var sources = new List<string>();
         if (!string.IsNullOrWhiteSpace(request.PackageSource))
             sources.Add(request.PackageSource);
         else
             sources.AddRange(ReviewDependencyGraph.NuGetSources(request.NuGetConfigText));
+        if (sources.Count == 0)
+            sources.AddRange(FallbackSources.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()));
+        if (sources.Count == 0)
+            sources.Add(DefaultFeed);
+        var mirror = NuGetOrgMirror?.Trim();
+        if (!string.IsNullOrEmpty(mirror))
+            sources = sources.Select(s => IsNuGetOrg(s) ? mirror : s).ToList();
+        sources = sources.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (!request.AllowRemoteFeeds)
             sources.RemoveAll(IsRemote);
-        if (sources.Count == 0)
-        {
-            if (!request.AllowRemoteFeeds)
-                return new(null, "no local package source (remote feeds are off)");
-            sources.Add(DefaultFeed);
-        }
+        return sources.Count == 0 ? ([], "no local package source (remote feeds are off)") : (sources, null);
+    }
+
+    public async Task<DependencyRestoreResult> RestoreAsync(DependencyRestoreRequest request, CancellationToken ct)
+    {
+        var (sources, noSource) = Sources(request);
+        if (noSource is not null)
+            return new(null, noSource);
 
         var relativeProject = request.ProjectPath.Replace('\\', '/').TrimStart('/');
         if (relativeProject.Length == 0 || relativeProject.Split('/').Contains(".."))
@@ -88,6 +136,7 @@ public sealed class NuGetSandboxRestore : IDependencyGraphRestore
             var configPath = Path.Combine(root, "nuget.sandbox.config");
             await File.WriteAllTextAsync(configPath, Config(sources, packages), ct);
             Directory.CreateDirectory(packages);
+            Directory.CreateDirectory(Path.Combine(root, "home"));
 
             var start = new ProcessStartInfo(Host)
             {
@@ -112,13 +161,7 @@ public sealed class NuGetSandboxRestore : IDependencyGraphRestore
             // The sandbox config clears inherited feeds, so the SDK cannot download the bundled targeting pack
             // (the installed pack is often a newer patch). Package graphs do not need that implicit reference.
             start.ArgumentList.Add("-p:DisableImplicitFrameworkReferences=true");
-            start.Environment["NUGET_PACKAGES"] = packages;
-            start.Environment["NUGET_HTTP_CACHE_PATH"] = Path.Combine(root, "http-cache");
-            start.Environment["NUGET_CERT_REVOCATION_MODE"] = "offline";
-            start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
-            start.Environment["DOTNET_NOLOGO"] = "1";
-            start.Environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1";
-            start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+            SandboxEnvironment(start.Environment, root, packages);
 
             using var process = Process.Start(start);
             if (process is null)
@@ -133,8 +176,10 @@ public sealed class NuGetSandboxRestore : IDependencyGraphRestore
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
+                // GitHub #251: a feed this host cannot reach holds the restore until the timeout, and every further project would
+                // wait as long, so the rest of this change is not restored.
                 Kill(process);
-                return new(null, $"dotnet restore timed out after {Timeout.TotalSeconds:0}s");
+                return new(null, TimedOut(Timeout, sources)) { Unavailable = true };
             }
             catch (OperationCanceledException)
             {
@@ -197,11 +242,64 @@ public sealed class NuGetSandboxRestore : IDependencyGraphRestore
     {
         if (output.Contains("No .NET SDKs were found", StringComparison.Ordinal))
             return (NoSdk(host), true);
+        if (StartupCrash(output) is { } crash)
+            return ("dotnet restore could not start: " + crash, true);
         if (!output.Contains("A compatible .NET SDK was not found", StringComparison.Ordinal))
             return null;
         var requested = Regex.Match(output, @"Requested SDK version:\s*(\S+)");
         return ("no .NET SDK on this host matches the repository's global.json"
             + (requested.Success ? $" (it asks for {requested.Groups[1].Value})" : ""), false);
+    }
+
+    /// <summary>
+    /// GitHub #251: the exception line of a dotnet CLI that died before it restored anything (an unhandled exception while it set
+    /// itself up, such as a read-only home), or null. A restore that ran prints "Determining projects to restore" or NuGet errors.
+    /// </summary>
+    internal static string? StartupCrash(string output)
+    {
+        if (output.Contains("Determining projects to restore", StringComparison.Ordinal)
+            || output.Contains("error NU", StringComparison.Ordinal)
+            || !Regex.IsMatch(output, @"^\s+at (Microsoft\.DotNet\.|System\.)", RegexOptions.Multiline))
+            return null;
+        var thrown = Regex.Match(output, @"^\s*(?:Unhandled exception\.\s*)?((?:[A-Za-z_][\w]*\.)+[A-Za-z_]\w*Exception\b.*)$", RegexOptions.Multiline);
+        if (!thrown.Success)
+            return null;
+        var line = thrown.Groups[1].Value.Trim();
+        return line.Length > 300 ? line[..300] : line;
+    }
+
+    /// <summary>GitHub #251: the line for a restore that timed out, naming the feeds it tried and the settings that choose them.</summary>
+    internal static string TimedOut(TimeSpan timeout, IReadOnlyList<string> sources) =>
+        $"dotnet restore timed out after {timeout.TotalSeconds:0}s using {string.Join(", ", sources.Take(3))}"
+        + (sources.Count > 3 ? $" and {sources.Count - 3} more" : "")
+        + "; a feed may be unreachable from this host (Review:DependencyGraph:FallbackSources and NuGetOrgMirror choose the feeds"
+        + " when the repository's nuget.config names none or names nuget.org)";
+
+    /// <summary>
+    /// GitHub #251: the restore's environment. Everything the dotnet CLI and NuGet write to (the CLI home, the first-run and shared
+    /// memory files under it, the package, HTTP and plugin caches, NuGet scratch, the XDG directories) is inside the sandbox
+    /// <paramref name="root"/>, so a server with a read-only root filesystem and home can restore. Only this process gets it: the
+    /// server's own <c>HOME</c>, which the CLI reviewers and git use, is unchanged.
+    /// </summary>
+    internal static void SandboxEnvironment(IDictionary<string, string?> environment, string root, string packages)
+    {
+        var home = Path.Combine(root, "home");
+        environment["HOME"] = home;
+        environment["DOTNET_CLI_HOME"] = home;
+        environment["XDG_CONFIG_HOME"] = Path.Combine(home, ".config");
+        environment["XDG_DATA_HOME"] = Path.Combine(home, ".local", "share");
+        environment["XDG_CACHE_HOME"] = Path.Combine(home, ".cache");
+        environment["NUGET_PACKAGES"] = packages;
+        environment["NUGET_HTTP_CACHE_PATH"] = Path.Combine(root, "http-cache");
+        environment["NUGET_PLUGINS_CACHE_PATH"] = Path.Combine(root, "plugins-cache");
+        environment["NUGET_SCRATCH"] = Path.Combine(root, "scratch");
+        environment["NUGET_CERT_REVOCATION_MODE"] = "offline";
+        environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        environment["DOTNET_NOLOGO"] = "1";
+        environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1";
+        environment["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false";
+        environment["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false";
+        environment["MSBUILDDISABLENODEREUSE"] = "1";
     }
 
     /// <summary>The one line the dependency graph shows when the host has no SDK.</summary>
@@ -295,6 +393,14 @@ public sealed class NuGetSandboxRestore : IDependencyGraphRestore
 
     private static bool IsRemote(string source) =>
         source.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || source.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>GitHub #251: a nuget.org feed URL (v3 <c>api.nuget.org</c> or the v2 <c>www.nuget.org/api</c>).</summary>
+    internal static bool IsNuGetOrg(string source) =>
+        Uri.TryCreate(source.Trim(), UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
+        && (uri.Host.Equals("api.nuget.org", StringComparison.OrdinalIgnoreCase)
+            || uri.Host.Equals("www.nuget.org", StringComparison.OrdinalIgnoreCase)
+            || uri.Host.Equals("nuget.org", StringComparison.OrdinalIgnoreCase));
 
     private static string SecurityElement(string value) =>
         value.Replace("&", "&amp;", StringComparison.Ordinal).Replace("\"", "&quot;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal);

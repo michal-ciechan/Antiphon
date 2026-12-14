@@ -84,7 +84,7 @@ public sealed class RunnerGrokAdapter : IAgentProtocolAdapter, IAttachableProtoc
             throw new InvalidOperationException("RunnerGrokAdapter already started.");
         GrokRulesLaunchValidation.Validate(spec, _rulesSettings);
         if (spec.GrokRulesPayload is not null
-            && (await _client.GetCapabilitiesAsync(ct))?.Features?.Contains(GrokRulesTransport.Capability, StringComparer.Ordinal) != true)
+            && (await _client.ReadLaunchCapabilitiesAsync(ct))?.Features?.Contains(GrokRulesTransport.Capability, StringComparer.Ordinal) != true)
             throw new ConflictException("Selected runner does not advertise grokRulesFileV1.", "grok_rules_transport_unsupported");
         _started = true;
         _launchEnv = spec.Env;

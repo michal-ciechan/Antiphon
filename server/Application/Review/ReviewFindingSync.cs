@@ -13,7 +13,9 @@ namespace Antiphon.Server.Application.Review;
 /// finding and the host can resolve threads, and the response is marked Synced. A finding with no
 /// thread (a local host, a summary-only finding) marks it NotApplicable. A transient failure keeps
 /// it Pending for the next pass; a rejected one is marked Failed. With a valid
-/// <c>Review:PublicBaseUrl</c> the reply ends with the finding's backlink (GH-59); without one it is unchanged.
+/// <c>Review:PublicBaseUrl</c> the reply ends with the finding's backlink (GH-59); without one it is unchanged. CARD-2452: a bot
+/// <c>Fixed</c> that resolves another reviewer's outdated thread, whose author <c>OthersReplyAudience</c> excludes, resolves the
+/// thread and posts nothing.
 /// </summary>
 public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork work, CodeHostRouter router, IEventBus events, TimeProvider time,
     IOptions<ReviewSettings> settings, ILogger<ReviewFindingSync> logger, IOptions<ReviewPolicySettings> policy)
@@ -41,8 +43,8 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
             var run = subjects[finding.RunId];
             var subject = run.Subject;
             // GitHub #160: a run with a layered policy stamp reads it; any other run the instance policy.
-            var trustAuthor = (ReviewPolicyLayering.LayeredPolicyOf(run.EffectivePolicy) ?? policy.Value)
-                .ForRepo(subject.Repo).Policy.FixVerify.TrustAuthorFixed;
+            var effective = (ReviewPolicyLayering.LayeredPolicyOf(run.EffectivePolicy) ?? policy.Value).ForRepo(subject.Repo).Policy;
+            var trustAuthor = effective.FixVerify.TrustAuthorFixed;
             CodeHostBinding? binding = null;
             try
             {
@@ -70,11 +72,20 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
                     continue;
                 }
 
+                // CARD-2452 (D-4): an outdated thread's resolve to an author the audience excludes resolves only, or is not applicable.
+                var resolveOnly = IsOutdatedResolve(finding, evt) && !ReviewThreadVerdicts.Replies(effective, finding);
+                if (resolveOnly && !binding.Host.Capabilities.CanResolveThreads)
+                {
+                    evt.SyncState = ReviewSyncState.NotApplicable;
+                    continue;
+                }
+
                 var audited = router.AuditWrites(binding, run.Id, run.HeadSha,
                     new(finding.Id, evt.Id, finding.ExternalThreadId, finding.ExternalCommentId, finding.ExternalThreadUrl));
                 try
                 {
-                    await audited.Host.ReplyToThreadAsync(audited.Target, finding.ExternalCommentId, reply, ct);
+                    if (!resolveOnly)
+                        await audited.Host.ReplyToThreadAsync(audited.Target, finding.ExternalCommentId, reply, ct);
                     var resolves = Resolves(evt, trustAuthor);
                     // A thread id not recorded at publish is looked up by the comment that started it (GitHub GraphQL).
                     if (resolves && binding.Host.Capabilities.CanResolveThreads && (finding.ExternalThreadId ?? finding.ExternalCommentId) is { } thread)
@@ -116,6 +127,10 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
     /// </summary>
     public static bool Resolves(ReviewFindingEvent evt, bool trustAuthor) =>
         Resolving.Contains(evt.Action) || (evt.Action == ReviewFindingAction.Fixed && (evt.ActorLogin == Execution.ReviewWalk.BotLogin || trustAuthor));
+
+    // Review 18d5bdc5 D-1: only another reviewer's outdated thread; Antiphon's own fix-check "Outdated at" confirmation still posts.
+    private static bool IsOutdatedResolve(ReviewFinding finding, ReviewFindingEvent evt) =>
+        evt.Action == ReviewFindingAction.Fixed && ReviewThreadVerdicts.IsOutdatedThreadSentence(finding, evt);
 
     /// <summary>The reply posted for a response: who did what, their text, then the finding's backlink when there is one.</summary>
     public static string ReplyText(ReviewFindingEvent evt, string? findingLink = null, bool trustAuthor = false)
