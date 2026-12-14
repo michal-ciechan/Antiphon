@@ -2957,6 +2957,7 @@ public partial class AppDbContext : DbContext
             entity.Property(s => s.CreatorLogin).HasMaxLength(200);
             entity.Property(s => s.OnCreatorEnd).IsRequired();
             entity.Property(s => s.CreatorEndNote).HasMaxLength(500);
+            entity.Property(s => s.CommandRequestJson).HasColumnType("text");
 
             entity.HasIndex(s => new { s.Enabled, s.NextFireAt })
                 .HasDatabaseName("IX_Schedules_Enabled_NextFireAt");
@@ -2990,6 +2991,10 @@ public partial class AppDbContext : DbContext
             entity.Property(f => f.Detail).HasColumnType("text");
             entity.Property(f => f.EventJson).HasColumnType("text");
             entity.Property(f => f.Manual).IsRequired();
+            // GitHub #257: the Command kind's commit, run and "seen".
+            entity.Property(f => f.CommandSha).HasMaxLength(64);
+            entity.Property(f => f.CommandRunJson).HasColumnType("text");
+            entity.Property(f => f.SeenBy).HasMaxLength(200);
 
             entity.HasIndex(f => new { f.ScheduleId, f.FireNumber })
                 .IsUnique()

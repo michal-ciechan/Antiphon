@@ -1278,6 +1278,7 @@ GET    /api/schedules/{id}/preview
 PATCH  /api/schedules/{id}                   concurrency token; recomputes NextFireAt
 DELETE /api/schedules/{id}
 POST   /api/schedules/{id}/fire-now          bypasses grace, does not advance recurrence
+POST   /api/schedules/{id}/fires/{n}/seen    "Got it" on a changed or failed Command run (GitHub #257); 204
 ```
 
 `CreateScheduleRequest` / `ScheduleDto` live in `server/Application/Dtos/ScheduleDtos.cs`. `kind: Prompt` enqueues WhenIdle onto a standing agent. `kind: Card` moves a card (`Start=None` bookkeeping, `Release` lifts the auto-dispatch hold, `Spawn` launches now). `Release`/`Spawn` without `acceptSpend: true` is 422 `spend_unacknowledged` with the preview embedded. Repeat is `Once` / `Interval` / `Daily` — no cron. Enums are names. Long prompt text belongs in `--prompt-file` on the command, never inline. Card create: `scripts/antiphon schedule new --card … --to … --start … --accept-spend`. `cardId` on create/preview/list is identifier-or-guid (`CARD-nnnn`, `card-51`, `#51`, `51`, or the guid), resolved by `CardService.ResolveCardIdAsync`.
@@ -1339,8 +1340,8 @@ GitHub #185 adds relative and idle-aware times, event triggers, ownership and BY
   closed to the caller is refused. Only an orchestrator token may schedule delegate tasks. A refusal is 403
   `schedule_target_forbidden`; a non-admin caller lists only schedules it made or may target.
 - **BYOA:** `schedules.read` (GETs and preview), `schedules.write` (create, PATCH, DELETE, fire-now for Prompt and Card;
-  a Card schedule also needs `cards.write`), `schedules.spend` (implies write; also Delegate, ReviewRun and card starts,
-  with `acceptSpend`; `experiments.run` is accepted instead). `scripts/antiphon schedule` sends `ANTIPHON_API_KEY` as
+  a Card schedule also needs `cards.write`; a Command schedule also needs the key to act for an admin), `schedules.spend`
+  (implies write; also Delegate, ReviewRun and card starts, with `acceptSpend`; `experiments.run` is accepted instead). `scripts/antiphon schedule` sends `ANTIPHON_API_KEY` as
   `X-Antiphon-Api-Key`.
 
 `kind: ReviewRun` (GitHub #69) starts a review-engine run each fire. `reviewRun` is `{ host, repo, prNumber?, baseSha?,
@@ -1351,6 +1352,31 @@ fire runs as `system:schedule` with the trigger `schedule:<schedule id>`. A star
 id in the fire's `createdReviewRunId`. A 403, 404, 409 or 422 is `Refused`. With `skipIfPreviousOpen`, a fire is
 `SkippedPreviousOpen` while the previous fire's run is still queued or running. A GitHub PR with an open live run
 gets that run back. A dry run always starts a new run. `PATCH` takes `reviewRun` and `skipIfPreviousOpen`. On the command line: `scripts/antiphon schedule new --review-run --repo <owner/name> (--pr <n> | --base <ref> [--head <ref>]) [--host GitHub|Local] [--workflow-revision <id>] [--dry-run] [--skip-if-previous-open] --accept-spend`.
+
+`kind: Command` (GitHub #257) runs a command the repo declares in `.antiphon/commands.yaml` each fire. `command` is
+`{ repo, command, runner?, host?, allowOverlap? }`: `repo` is owner/name, `command` names an entry of the file (the API
+never takes command text, argv or a script), `runner` is `server` (the default), a runner id, or `any`, and `host` is
+the code host the file is read from (GitHub by default). Only an admin, or a BYOA key acting for one, may create,
+`PATCH` or fire one: anyone else, a task or session token included, is 403 `schedule_command_forbidden`, and being
+its creator is not enough. Saving checks the command at the default branch head (undeclared is 422), that a named
+runner exists, and that a connected named runner has opted in, allows the repo and matches the command's `os` and
+`needs`; a preview reports the same as warnings. `skipIfPreviousOpen` is `!allowOverlap`: a fire is
+`SkippedPreviousOpen` while the previous fire's command still runs (a run older than 6h30m no longer blocks).
+
+A fire reads the file at the default branch head, records that SHA on the fire (`commandSha`), picks the machine (the
+server, the named runner, or the first connected runner that may run it), marks the fire `CommandRunning` and hands
+the run to the command worker; nothing is retried. An undeclared command or no machine that may run it is `Refused`
+before anything runs. The machine reads the definition from its own checkout at that SHA, runs it in a scratch
+worktree there, and the worker records `CommandOk`, `CommandChanged` or `CommandFailed` with `commandRun` (where, the
+exit code, duration, whether it timed out, the last 60 log lines, and the JSON report). A command reports through its
+last stdout line: `{"status":"ok|changed|failed","summary":"...","links":["https://..."]}`. A refusal, a timeout or a
+non-zero exit is failed whatever it says; no report on exit 0 is ok. A changed or failed fire is a Needs me item
+(`JobReport` or `JobFailed`) for the schedule's creator, or for operators when it has no creator login, until
+`POST /api/schedules/{id}/fires/{n}/seen` (the creator or an admin) or `Schedules:CommandNoticeDays` (14) pass. A
+server restart fails the fires it was following. `.antiphon/commands.yaml` is checked by `POST /api/config/check`
+(kind `commands`). Settings: `Schedules:CommandsOnServer` (true), `CommandServerTags`, `CommandScratchRoot`,
+`CommandWorkers` (2), `CommandNoticeDays` (14); on a runner, `SessionRunner:ScheduledCommands` (see
+[command-schedules.md](command-schedules.md)).
 
 ### Runner profiles and credentials
 

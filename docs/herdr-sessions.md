@@ -480,7 +480,8 @@ exception — never a silent fallback to the pty lane.**
 
 `scripts\antiphon.cmd herdr-upstream-check` watches upstream herdr (`herdrdev/herdr`) so that a
 change reaches the maintainers before an operator's upgrade does. Only the maintainers run it, from
-a Command schedule on their own instance (#257 declares it in `.antiphon/commands.yaml`; #256). It
+a Command schedule on their own instance (#257 declares it in `.antiphon/commands.yaml`, see
+[command-schedules.md](command-schedules.md); #256). It
 is not a server job, so no other installation polls herdr. Each run reads herdr's releases and the
 head of its default branch (`master`). It compares them with the state it recorded last time and
 stays quiet when nothing changed:

@@ -20,4 +20,11 @@ public enum ScheduleKind
     /// dry run. Each fire spends model calls, so creating one needs <c>acceptSpend</c>.
     /// </summary>
     ReviewRun = 3,
+
+    /// <summary>
+    /// Run a command the repo declares in <c>.antiphon/commands.yaml</c> (GitHub #257), on the server or a runner, at the default
+    /// branch head; no model, no agent. The API names the command, never its text. Creating, changing or firing one needs an
+    /// admin (the owner role, or a key acting for one), because it runs code.
+    /// </summary>
+    Command = 4,
 }

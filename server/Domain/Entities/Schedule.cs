@@ -60,6 +60,12 @@ public class Schedule
     /// <summary>ReviewRun kind (GitHub #69): the review run each fire starts, as JSON (<c>ScheduledReviewRunRequest</c>).</summary>
     public string? ReviewRunRequestJson { get; set; }
 
+    /// <summary>
+    /// Command kind (GitHub #257): which declared command each fire runs and where, as JSON (<c>ScheduledCommandRequest</c>: repo, command,
+    /// runner). Never the command's text: that is read from the repo at every fire.
+    /// </summary>
+    public string? CommandRequestJson { get; set; }
+
     // ---- Recurrence payload ----
     /// <summary>Once: the UTC instant.</summary>
     public DateTime? FireAt { get; set; }

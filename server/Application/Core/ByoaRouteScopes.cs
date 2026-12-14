@@ -240,10 +240,12 @@ public static class ByoaRouteScopes
         new("GET", "/api/schedules/**", ByoaScopes.SchedulesRead),
         new("POST", "/api/schedules/preview", ByoaScopes.SchedulesRead),
         new("POST", "/api/schedules", ByoaScopes.SchedulesWrite,
-            Note: "Delegate and ReviewRun schedules and card starts also need schedules.spend (or experiments.run) and acceptSpend."),
+            Note: "Delegate and ReviewRun schedules and card starts also need schedules.spend (or experiments.run) and acceptSpend; a Command schedule needs a key acting for an admin."),
         new("PATCH", "/api/schedules/{id}", ByoaScopes.SchedulesWrite),
         new("DELETE", "/api/schedules/{id}", ByoaScopes.SchedulesWrite),
         new("POST", "/api/schedules/{id}/fire-now", ByoaScopes.SchedulesWrite),
+        // GitHub #257: "Got it" on a changed or failed Command run (the schedule's creator or an admin).
+        new("POST", "/api/schedules/{id}/fires/{n}/seen", ByoaScopes.SchedulesWrite),
     ];
 
     /// <summary>The rule for one request, or a refusal when no rule names it.</summary>

@@ -79,4 +79,7 @@ public static class ConfigCheckKinds
     public const string Flow = "flow";
     public const string Screens = "screens";
     public const string ReviewPolicy = "review-policy";
+
+    /// <summary>GitHub #257: <c>.antiphon/commands.yaml</c>, the commands a Command schedule may run.</summary>
+    public const string Commands = "commands";
 }

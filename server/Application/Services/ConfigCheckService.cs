@@ -1,3 +1,4 @@
+using Antiphon.RepoCommands;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Flows;
@@ -15,6 +16,7 @@ namespace Antiphon.Server.Application.Services;
 /// <item><c>.antiphon/flows/*.yaml</c>: <see cref="FlowParser"/> (which also reads the stages' environments, <see cref="EnvironmentSpecs"/>),
 /// with the flow catalog's size cap.</item>
 /// <item><c>.antiphon/screens.yaml</c>: <see cref="ScreensConfig.Parse"/>.</item>
+/// <item><c>.antiphon/commands.yaml</c> (GitHub #257): <see cref="RepoCommandsFile.Parse"/>, the reader a Command schedule's fire and a runner use.</item>
 /// <item><c>.antiphon/review/policy.yaml</c>: the triggers and policy readers (<see cref="ReviewTriggerRepoFile"/>), then the policy layering a
 /// review runs (<see cref="ReviewPolicyLayering.Resolve"/>) over this instance's <c>Review:Policy</c>, every <c>policyPaths</c> entry applied
 /// as if the change touched it, so a value a review would leave out is a problem here.</item>
@@ -31,7 +33,7 @@ public sealed class ConfigCheckService(IOptions<ReviewPolicySettings> policy, Ti
     public const string FlowsFolder = ".antiphon/flows/";
 
     /// <summary>The files a check reads, as the refusal names them.</summary>
-    public static readonly IReadOnlyList<string> Files = [FlowsFolder + "*.yaml", ScreensConfig.FilePath, ReviewTriggerRepoFile.Path];
+    public static readonly IReadOnlyList<string> Files = [FlowsFolder + "*.yaml", ScreensConfig.FilePath, ReviewTriggerRepoFile.Path, RepoCommandsFile.FilePath];
 
     public ConfigCheckDto Check(ConfigCheckRequest request) => Check(request, policy.Value, time.GetUtcNow());
 
@@ -62,6 +64,11 @@ public sealed class ConfigCheckService(IOptions<ReviewPolicySettings> policy, Ti
         {
             kind = ConfigCheckKinds.ReviewPolicy;
             CheckPolicy(text, Blank(request.Repo), instance, now, problems, warnings, read);
+        }
+        else if (file == RepoCommandsFile.FilePath)
+        {
+            kind = ConfigCheckKinds.Commands;
+            CheckCommands(text, problems, read);
         }
         else
         {
@@ -96,6 +103,26 @@ public sealed class ConfigCheckService(IOptions<ReviewPolicySettings> policy, Ti
         var config = ScreensConfig.Parse(text, problems);
         read.Add($"workdir {config.Workdir}; stories {config.Stories}; viewports {string.Join(", ", config.Viewports.Select(v => $"{v.Name} {v.Width}x{v.Height}"))}.");
         read.Add(config.Book is { } book ? $"book {book}." : "no scenario book.");
+    }
+
+    private static void CheckCommands(string text, List<string> problems, List<string> read)
+    {
+        var file = RepoCommandsFile.Parse(text);
+        problems.AddRange(file.Problems);
+        if (file.Commands.Count == 0)
+        {
+            if (file.Problems.Count == 0)
+                read.Add("no commands: a Command schedule has nothing to run.");
+            return;
+        }
+
+        foreach (var command in file.Commands.Values.OrderBy(c => c.Name, StringComparer.Ordinal))
+        {
+            read.Add($"command {command.Name}: {command.Display} ({command.Os}"
+                + (command.Needs.Count > 0 ? $", needs {string.Join(", ", command.Needs)}" : "")
+                + $", timeout {RepoCommandRun.FormatDuration((long)command.Timeout.TotalMilliseconds)}"
+                + (command.Env.Count > 0 ? $", env {string.Join(", ", command.Env.Keys)}" : "") + ").");
+        }
     }
 
     private static void CheckPolicy(string text, string? repo, ReviewPolicySettings instance, DateTimeOffset now, List<string> problems,

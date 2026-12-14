@@ -11,6 +11,9 @@ export const KIND_META: Record<NeedsMeKind, { label: string; color: string }> = 
   Rollback: { label: 'Rollback', color: 'danger' },
   Shipped: { label: 'Shipped', color: 'success' },
   Failure: { label: 'Failed after merge', color: 'danger' },
+  // GitHub #257: a scheduled command's report or failure.
+  JobReport: { label: 'Job report', color: 'blue' },
+  JobFailed: { label: 'Job failed', color: 'danger' },
 }
 
 export const AUDIENCE_LABEL: Record<NeedsMeAudience, string | null> = {

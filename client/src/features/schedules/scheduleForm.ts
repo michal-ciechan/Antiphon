@@ -1,4 +1,11 @@
-import type { CreateScheduleRequest, PatchScheduleRequest, ScheduleDto, ScheduleKind, ScheduleTriggerEvent } from '../../api/schedules'
+import type {
+  CreateScheduleRequest,
+  PatchScheduleRequest,
+  ScheduleDto,
+  ScheduledCommandRequest,
+  ScheduleKind,
+  ScheduleTriggerEvent,
+} from '../../api/schedules'
 
 // GitHub #185: the Schedules page's form, and the create and PATCH bodies it stands for.
 export type Timing = 'Once' | 'In' | 'Interval' | 'Daily' | 'Event'
@@ -25,6 +32,9 @@ export interface ScheduleForm {
   baseSha: string
   headSha: string
   dryRun: boolean
+  /** GitHub #257: Command kind: the declared command's name and where it runs (server, any, or a runner id) */
+  command: string
+  runner: string
   triggerEvent: ScheduleTriggerEvent
   triggerSubject: string
   triggerFilter: string
@@ -57,6 +67,8 @@ export const EMPTY_FORM: ScheduleForm = {
   baseSha: '',
   headSha: '',
   dryRun: true,
+  command: '',
+  runner: 'server',
   triggerEvent: 'TaskFinished',
   triggerSubject: '',
   triggerFilter: '',
@@ -83,6 +95,8 @@ export function createBody(form: ScheduleForm, acceptSpend: boolean): CreateSche
     body.start = form.start as CreateScheduleRequest['start']
   } else if (form.kind === 'Delegate') {
     body.delegate = { goal: form.goal, title: form.name.trim() || undefined, role: form.role, workingDirectory: form.workingDirectory.trim() }
+  } else if (form.kind === 'Command') {
+    body.command = commandRequest(form)
   } else {
     const host = form.prNumber ? 'GitHub' : 'Local'
     body.reviewRun = {
@@ -94,7 +108,7 @@ export function createBody(form: ScheduleForm, acceptSpend: boolean): CreateSche
       dryRun: form.dryRun,
     }
   }
-  if (form.skipIfPreviousOpen) body.skipIfPreviousOpen = true
+  if (form.skipIfPreviousOpen && form.kind !== 'Command') body.skipIfPreviousOpen = true
   if (form.handOver) body.onCreatorEnd = 'HandOver'
   if (acceptSpend) body.acceptSpend = true
   switch (form.timing) {
@@ -137,6 +151,7 @@ export function patchBody(form: ScheduleForm, row: ScheduleDto, acceptSpend: boo
   }
   if (row.kind === 'Delegate' && created.delegate) patch.delegate = { ...(row.delegate ?? {}), ...created.delegate }
   if (row.kind === 'ReviewRun' && created.reviewRun) patch.reviewRun = created.reviewRun
+  if (row.kind === 'Command') patch.command = { ...commandRequest(form), host: row.command?.host }
   patch.skipIfPreviousOpen = form.skipIfPreviousOpen
   patch.onCreatorEnd = form.handOver ? 'HandOver' : 'Disable'
   if (created.repeat === 'Event') {
@@ -157,6 +172,16 @@ export function patchBody(form: ScheduleForm, row: ScheduleDto, acceptSpend: boo
   return patch
 }
 
+/** GitHub #257: the command a Command schedule names; overlap is the opposite of skipping while the previous run is open. */
+function commandRequest(form: ScheduleForm): ScheduledCommandRequest {
+  return {
+    repo: form.repo.trim(),
+    command: form.command.trim(),
+    runner: form.runner.trim() || 'server',
+    allowOverlap: !form.skipIfPreviousOpen,
+  }
+}
+
 /** An ISO instant as a datetime-local value in the browser's zone. */
 function toLocalInput(iso: string): string {
   const d = new Date(iso)
@@ -168,6 +193,7 @@ function toLocalInput(iso: string): string {
 export function formFromRow(row: ScheduleDto): ScheduleForm {
   const delegate = (row.delegate ?? {}) as Record<string, unknown>
   const review = (row.reviewRun ?? {}) as Record<string, unknown>
+  const command = row.command
   return {
     ...EMPTY_FORM,
     name: row.name,
@@ -184,11 +210,13 @@ export function formFromRow(row: ScheduleDto): ScheduleForm {
     role: String(delegate.role ?? 'Investigate'),
     goal: String(delegate.goal ?? ''),
     workingDirectory: String(delegate.workingDirectory ?? ''),
-    repo: String(review.repo ?? ''),
+    repo: command?.repo ?? String(review.repo ?? ''),
     prNumber: typeof review.prNumber === 'number' ? review.prNumber : '',
     baseSha: String(review.baseSha ?? ''),
     headSha: String(review.headSha ?? ''),
     dryRun: Boolean(review.dryRun),
+    command: command?.command ?? '',
+    runner: command?.runner ?? 'server',
     triggerEvent: row.triggerEvent ?? 'TaskFinished',
     triggerSubject: row.triggerSubject ?? '',
     triggerFilter: row.triggerFilter ?? '',
@@ -214,5 +242,7 @@ export function targetText(row: ScheduleDto): string {
       const run = row.reviewRun ?? {}
       return `review ${String(run.repo ?? '')}${run.prNumber ? `#${String(run.prNumber)}` : ''}`
     }
+    case 'Command':
+      return row.command ? `${row.command.command} (${row.command.repo}) on ${row.command.runner ?? 'server'}` : 'no command'
   }
 }

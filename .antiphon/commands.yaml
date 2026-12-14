@@ -1,0 +1,12 @@
+# Commands a Command schedule may run (GitHub #257). Only commands declared here, at the default branch, can be
+# scheduled; the API names a command, it never carries command text. `run` is argv: no shell. Antiphon's own
+# maintainer jobs live here; each is scheduled only on the maintainers' instance, so no other installation runs them.
+commands:
+  # GitHub #255: the daily herdr upstream check (docs/herdr-sessions.md, "Upstream watch"). New herdr releases, preview
+  # releases and main-branch API changes, compared with herdr's published API schema; the real contract rows against a
+  # new release. Quiet when nothing changed. Its state lives outside the checkout (HERDR_CHECK_STATE).
+  herdr-upstream-check:
+    run: [scripts/antiphon.cmd, herdr-upstream-check, --repo-root, .]
+    os: windows
+    needs: [herdr]
+    timeout: 45m

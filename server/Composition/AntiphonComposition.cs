@@ -883,6 +883,10 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IScheduledReviewRunStore, ScheduledReviewRunStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.IScheduledReviewRuns, Antiphon.Server.Application.Review.ScheduledReviewRuns>();
         builder.Services.AddScoped<IScheduleStore, ScheduleStore>();
+        // GitHub #257: Command schedules read the repo's commands at the default branch head and run them on the server or a runner.
+        builder.Services.AddScoped<IRepoCommandCatalog, CodeHostRepoCommandCatalog>();
+        builder.Services.AddSingleton<IRepoCommandHosts, RepoCommandHosts>();
+        builder.Services.AddSingleton<ScheduleCommandQueue>();
         builder.Services.AddScoped<ScheduleService>();
         // The standing specialist that interprets a check's bundle (CARD-0047 slice 4). Provisioning is
         // idempotent and self-healing, so it is safe to call at startup and again from any check.
@@ -1934,6 +1938,7 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService<CompletionNoteWorkHostedService>();
         builder.Services.AddHostedService<ScheduleSweepHostedService>();
         builder.Services.AddHostedService<ScheduleFireHostedService>();
+        builder.Services.AddHostedService<ScheduleCommandHostedService>();
         // One-shot: re-prices tasks costed before CARD-0023, so the per-root ceiling stops reading
         // ~10x-inflated history. No-ops once every row carries the current pricing version.
         // CARD-1729 Phase 9: the backfill resolves its rows and the transcript rollup through these ports.

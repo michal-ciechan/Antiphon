@@ -42,7 +42,12 @@ public sealed record CreateScheduleRequest(
     /// <summary>GitHub #185: disable after the first event fire.</summary>
     bool TriggerOnce = false,
     /// <summary>GitHub #185: what happens when the creating task finishes or key is revoked.</summary>
-    ScheduleCreatorEndPolicy OnCreatorEnd = ScheduleCreatorEndPolicy.Disable);
+    ScheduleCreatorEndPolicy OnCreatorEnd = ScheduleCreatorEndPolicy.Disable,
+    /// <summary>
+    /// Command kind (GitHub #257): which command, declared in the repo's <c>.antiphon/commands.yaml</c>, each fire runs and where. A
+    /// Command schedule skips a fire while the previous one is still running, unless <c>command.allowOverlap</c> is true.
+    /// </summary>
+    ScheduledCommandRequest? Command = null);
 
 public sealed record PatchScheduleRequest(
     Guid ConcurrencyToken,
@@ -76,7 +81,9 @@ public sealed record PatchScheduleRequest(
     /// <summary>GitHub #185: empty clears it.</summary>
     string? TriggerFilter = null,
     bool? TriggerOnce = null,
-    ScheduleCreatorEndPolicy? OnCreatorEnd = null);
+    ScheduleCreatorEndPolicy? OnCreatorEnd = null,
+    /// <summary>Command kind (GitHub #257): another declared command, repo or runner.</summary>
+    ScheduledCommandRequest? Command = null);
 
 public sealed record ScheduleDto(
     Guid Id,
@@ -122,6 +129,9 @@ public sealed record ScheduleDto(
 
     /// <summary>ReviewRun kind (GitHub #69): the review run each fire starts.</summary>
     public ScheduledReviewRunRequest? ReviewRun { get; init; }
+
+    /// <summary>Command kind (GitHub #257): the declared command each fire runs, and where.</summary>
+    public ScheduledCommandRequest? Command { get; init; }
 
     // GitHub #185.
     public bool WaitForIdle { get; init; }
@@ -169,7 +179,50 @@ public sealed record ScheduleFireDto(
 
     /// <summary>GitHub #185: the event that armed an event-triggered fire (kind, subject and fields).</summary>
     public IReadOnlyDictionary<string, string?>? Event { get; init; }
+
+    /// <summary>Command kind (GitHub #257): the default-branch commit the command was read and run at.</summary>
+    public string? CommandSha { get; init; }
+
+    /// <summary>Command kind: how the run ended (null while it runs).</summary>
+    public ScheduleCommandRunDto? CommandRun { get; init; }
+
+    /// <summary>Command kind: when a changed or failed run was marked seen, and by whom.</summary>
+    public DateTime? SeenAt { get; init; }
+
+    public string? SeenBy { get; init; }
 }
+
+/// <summary>
+/// GitHub #257: the command a Command schedule runs: <see cref="Command"/> names an entry of the repo's <c>.antiphon/commands.yaml</c>
+/// (read at the default branch head at every fire; the API never carries command text). <see cref="Runner"/> is <c>server</c> (the
+/// server's checkout of the repo), a runner id, or <c>any</c> (any connected runner that matches the command's <c>os</c> and
+/// <c>needs</c>). <see cref="AllowOverlap"/> lets a fire start while the previous one still runs (by default it is skipped).
+/// </summary>
+public sealed record ScheduledCommandRequest(
+    string Repo, string Command, string Runner = ScheduledCommandRequest.Server, ReviewHost Host = ReviewHost.GitHub, bool AllowOverlap = false)
+{
+    public const string Server = "server";
+    public const string AnyRunner = "any";
+}
+
+/// <summary>
+/// GitHub #257: how one command run ended. <see cref="Verdict"/> is <c>ok</c>, <c>changed</c> or <c>failed</c>; <see cref="Error"/> says
+/// why it did not run (refused, or the program could not start). <see cref="LogTail"/> is the last 60 lines of output;
+/// <see cref="Status"/>, <see cref="Summary"/> and <see cref="Links"/> come from a JSON last stdout line.
+/// </summary>
+public sealed record ScheduleCommandRunDto(
+    string Where,
+    string Verdict,
+    int? ExitCode,
+    bool TimedOut,
+    string? Error,
+    long DurationMs,
+    string? Display,
+    string? LogTail,
+    string? LastLine,
+    string? Status,
+    string? Summary,
+    IReadOnlyList<string> Links);
 
 /// <summary>
 /// GitHub #69: the review run a ReviewRun schedule starts each fire: a GitHub PR, or a Local commit pair (refs allowed, for

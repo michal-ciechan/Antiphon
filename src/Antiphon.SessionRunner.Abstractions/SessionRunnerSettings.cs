@@ -11,6 +11,12 @@ public sealed class SessionRunnerSettings
     /// </summary>
     public RunnerAbsenceEvidenceSettings AbsenceEvidence { get; set; } = new();
 
+    /// <summary>
+    /// GitHub #257: <c>SessionRunner:ScheduledCommands</c>. Off by default: this runner runs no Command schedule's commands until its
+    /// operator turns it on and lists the repos (and this machine's checkout of each) whose declared commands it runs.
+    /// </summary>
+    public RunnerScheduledCommandSettings ScheduledCommands { get; set; } = new();
+
     public int ReplayBufferMaxChars { get; set; } = 256 * 1024;
 
     /// <summary>How often the liveness sweep verifies that "Running" sessions still have a live OS process.</summary>
@@ -140,4 +146,33 @@ public enum PtyHostPeerCheckMode { Off, Observe, Enforce }
 public sealed class RunnerAbsenceEvidenceSettings
 {
     public string? KeyPath { get; set; }
+}
+
+/// <summary>
+/// GitHub #257: which Command schedules' commands this runner runs. A command comes only from <c>.antiphon/commands.yaml</c> in the
+/// listed repo's checkout at the commit the server names; the server never sends command text.
+/// </summary>
+public sealed class RunnerScheduledCommandSettings
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>The repos (owner/name) whose commands this runner runs, each with this machine's checkout of it.</summary>
+    public List<RunnerScheduledCommandRepo> Repos { get; set; } = [];
+
+    /// <summary>Where a command's scratch worktree is made. Empty: <c>antiphon-commands</c> under the temp folder.</summary>
+    public string? ScratchRoot { get; set; }
+
+    /// <summary>How long a finished run's result is kept for the server to collect.</summary>
+    public int KeepResultsHours { get; set; } = 24;
+
+    /// <summary>How many commands run at once; a start beyond it is refused (the fire fails, it is not queued).</summary>
+    public int MaxConcurrent { get; set; } = 2;
+}
+
+/// <summary>GitHub #257: one repo a runner runs commands for, and its checkout on this machine.</summary>
+public sealed class RunnerScheduledCommandRepo
+{
+    public string Repo { get; set; } = "";
+
+    public string Checkout { get; set; } = "";
 }

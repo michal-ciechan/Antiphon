@@ -82,6 +82,62 @@ describe('SchedulesPage', () => {
     await waitFor(() => expect(screen.getByTestId('schedule-history-s1')).toHaveTextContent('quota_low: refused'))
   })
 
+  it('shows a command fire with its commit, report link and log tail, and marks it seen', async () => {
+    // GitHub #257: a Needs me item links to /schedules?schedule=<id>, which opens that schedule's history.
+    window.history.pushState({}, '', '/schedules?schedule=c1')
+    const seen: string[] = []
+    const command = schedule({
+      id: 'c1',
+      name: 'herdr upstream',
+      kind: 'Command',
+      delegate: null,
+      creatorEndNote: null,
+      lastOutcome: 'CommandChanged',
+      command: { repo: 'acme/tools', command: 'herdr-upstream-check', runner: 'win-1' },
+    })
+    let seenAt: string | null = null
+    server.use(
+      http.get('/api/schedules', () => HttpResponse.json({ schedules: [command] })),
+      http.get('/api/schedules/c1', () =>
+        HttpResponse.json({
+          ...command,
+          fires: [
+            {
+              id: 'f1', fireNumber: 1, dueAt: '2026-12-14T06:00:00Z', claimedAt: '2026-12-14T06:00:01Z', completedAt: '2026-12-14T06:02:00Z',
+              outcome: 'CommandChanged', detail: 'herdr-upstream-check at 1111111111 on win-1: exit 0 in 2m00s, changed', queuedMessageId: null,
+              spawnedSessionId: null, manual: false, commandSha: '1111111111222222222233333333334444444444', seenAt, seenBy: seenAt ? 'maintainer' : null,
+              commandRun: {
+                where: 'win-1', verdict: 'changed', exitCode: 0, timedOut: false, error: null, durationMs: 120_000, display: 'scripts/antiphon.cmd herdr-upstream-check',
+                logTail: 'checking herdr\nv0.10.0 released', lastLine: null, status: 'changed', summary: 'v0.10.0 released',
+                links: ['https://example.test/releases/v0.10.0'],
+              },
+            },
+          ],
+        }),
+      ),
+      http.post('/api/schedules/c1/fires/1/seen', ({ request }) => {
+        seen.push(new URL(request.url).pathname)
+        seenAt = '2026-12-14T07:00:00Z'
+        return new HttpResponse(null, { status: 204 })
+      }),
+      http.get('/api/agents', () => HttpResponse.json([])),
+      http.get('/api/boards', () => HttpResponse.json([])),
+    )
+
+    renderWithProviders(<SchedulesPage />)
+
+    expect(await screen.findByText('herdr-upstream-check (acme/tools) on win-1')).toBeInTheDocument()
+    const fire = await screen.findByTestId('command-fire-1')
+    expect(fire).toHaveTextContent('at 1111111111 · on win-1 · exit 0 · 2m00s · scripts/antiphon.cmd herdr-upstream-check')
+    expect(screen.getByText('https://example.test/releases/v0.10.0')).toHaveAttribute('href', 'https://example.test/releases/v0.10.0')
+    expect(screen.getByText('Log tail')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Got it' }))
+    await waitFor(() => expect(seen).toEqual(['/api/schedules/c1/fires/1/seen']))
+    expect(await screen.findByText('seen by maintainer')).toBeInTheDocument()
+    window.history.pushState({}, '', '/')
+  })
+
   it('passes the kind filter to the API', async () => {
     const seen: string[] = []
     server.use(
@@ -122,5 +178,20 @@ describe('schedule form bodies', () => {
     expect(patch.delegate).toMatchObject({ goal: 'Review harder', workingDirectory: '/srv/repo' })
     expect(patch.name).toBeUndefined()
     expect(targetText(row)).toBe('Review task')
+  })
+
+  it('builds a command create that names a declared command and an edit that keeps its host', () => {
+    // GitHub #257: the body names the command; skipping while the previous run is open is the opposite of allowOverlap.
+    const form = { ...EMPTY_FORM, kind: 'Command' as const, repo: ' acme/tools ', command: 'herdr-upstream-check', runner: '', timing: 'Daily' as const, skipIfPreviousOpen: true }
+    const body = createBody(form, false)
+    expect(body).toMatchObject({ kind: 'Command', repeat: 'Daily', atLocal: '09:00' })
+    expect(body.command).toEqual({ repo: 'acme/tools', command: 'herdr-upstream-check', runner: 'server', allowOverlap: false })
+    expect(body.skipIfPreviousOpen).toBeUndefined()
+
+    const row = schedule({ kind: 'Command', delegate: null, command: { repo: 'acme/tools', command: 'herdr-upstream-check', runner: 'win-1', host: 'GitHub' } })
+    const patch = patchBody({ ...form, runner: 'any', skipIfPreviousOpen: false }, row, false)
+    expect(patch.command).toEqual({ repo: 'acme/tools', command: 'herdr-upstream-check', runner: 'any', allowOverlap: true, host: 'GitHub' })
+    expect(patch.skipIfPreviousOpen).toBe(false)
+    expect(targetText(row)).toBe('herdr-upstream-check (acme/tools) on win-1')
   })
 })

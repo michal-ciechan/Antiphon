@@ -16,7 +16,7 @@ namespace Antiphon.Server.Application.Services;
 /// with one conditional UPDATE, writes a fire row, and hands a <see cref="FireClaim"/> to
 /// <see cref="ScheduleFireQueue"/> before this class runs the prompt arm.
 /// </summary>
-public sealed class ScheduleService
+public sealed partial class ScheduleService
 {
     public const int MaxNameLength = 200;
     public const int MaxCreatedByLength = 200;
@@ -42,6 +42,9 @@ public sealed class ScheduleService
     private readonly IScheduledDelegates? _delegates;
     private readonly Antiphon.Server.Application.Review.IScheduledReviewRuns? _reviewRuns;
     private readonly ScheduleEventQueue? _events;
+    private readonly IRepoCommandCatalog? _commandCatalog;
+    private readonly IRepoCommandHosts? _commandHosts;
+    private readonly ScheduleCommandQueue? _commandQueue;
 
     public ScheduleService(
         IScheduleStore store,
@@ -59,9 +62,15 @@ public sealed class ScheduleService
         CardService? cardService = null,
         IScheduledDelegates? delegates = null,
         Antiphon.Server.Application.Review.IScheduledReviewRuns? reviewRuns = null,
-        ScheduleEventQueue? events = null)
+        ScheduleEventQueue? events = null,
+        IRepoCommandCatalog? commandCatalog = null,
+        IRepoCommandHosts? commandHosts = null,
+        ScheduleCommandQueue? commandQueue = null)
     {
         _events = events;
+        _commandCatalog = commandCatalog;
+        _commandHosts = commandHosts;
+        _commandQueue = commandQueue;
         _delegates = delegates;
         _reviewRuns = reviewRuns;
         _store = store;
@@ -358,6 +367,12 @@ public sealed class ScheduleService
         if (schedule.Kind == ScheduleKind.ReviewRun)
         {
             await FireReviewRunAsync(schedule, claim, ct);
+            return;
+        }
+
+        if (schedule.Kind == ScheduleKind.Command)
+        {
+            await FireCommandAsync(schedule, claim, ct);
             return;
         }
 
@@ -893,6 +908,13 @@ public sealed class ScheduleService
     /// </summary>
     private async Task RequireMayTargetAsync(Schedule row, SchedulePrincipal principal, CancellationToken ct)
     {
+        // GitHub #257: a Command schedule runs code; it has no agent or card target.
+        if (row.Kind == ScheduleKind.Command)
+        {
+            RequireMayRunCommands(principal);
+            return;
+        }
+
         if (principal.Kind == ScheduleCreatorKind.ByoaKey)
         {
             var held = principal.Scopes ?? [];
@@ -936,6 +958,13 @@ public sealed class ScheduleService
     {
         if (principal is null)
             return;
+        // GitHub #257: being its creator is not enough to change a schedule that runs code.
+        if (row.Kind == ScheduleKind.Command)
+        {
+            RequireMayRunCommands(principal);
+            return;
+        }
+
         if (!principal.IsAdmin && ScheduleAccess.IsCreator(principal, row))
         {
             // Its own schedule: only the key's scopes still apply.
@@ -1090,7 +1119,17 @@ public sealed class ScheduleService
                 nameof(PatchScheduleRequest.MissedGraceMinutes), "MissedGraceMinutes cannot be negative.") : grace;
 
         var storedDelegate = row.DelegateRequestJson;
-        if (row.Kind == ScheduleKind.ReviewRun && (request.ReviewRun is not null || request.SkipIfPreviousOpen is not null))
+        if (row.Kind == ScheduleKind.Command && (request.Command is not null || request.SkipIfPreviousOpen is not null))
+        {
+            await ApplyCommandFieldsAsync(row, request.Command ?? CommandRequestOf(row), persist: true, warnings: null, ct);
+            if (request.SkipIfPreviousOpen is { } commandSkip)
+                row.SkipIfPreviousOpen = commandSkip;
+        }
+        else if (request.Command is not null)
+        {
+            throw new ValidationException(nameof(PatchScheduleRequest.Command), "Only a Command schedule has a command.");
+        }
+        else if (row.Kind == ScheduleKind.ReviewRun && (request.ReviewRun is not null || request.SkipIfPreviousOpen is not null))
         {
             ApplyReviewRunFields(row, request.ReviewRun ?? ReviewRunRequestOf(row), request.SkipIfPreviousOpen ?? row.SkipIfPreviousOpen);
         }
@@ -1200,6 +1239,11 @@ public sealed class ScheduleService
                     row.SpendAcceptedBy = TrimTo(request.CreatedBy, MaxCreatedByLength) ?? "operator";
                 }
 
+                break;
+            case ScheduleKind.Command:
+                // GitHub #257: who may run code is checked before the repo is read.
+                RequireMayRunCommands(principal);
+                await ApplyCommandFieldsAsync(row, request.Command, persist, warnings: null, ct);
                 break;
             default:
                 throw new ValidationException(
@@ -1349,6 +1393,7 @@ public sealed class ScheduleService
             ScheduleKind.Delegate => request.Delegate?.Title ?? request.Delegate?.Goal,
             ScheduleKind.ReviewRun => request.ReviewRun?.Repo,
             ScheduleKind.Card => request.CardId,
+            ScheduleKind.Command => request.Command is null ? null : $"{request.Command.Command} ({request.Command.Repo})",
             _ => request.PromptText,
         };
         var when = request.InMinutes is int minutes ? $"in {minutes}m"
@@ -1522,6 +1567,10 @@ public sealed class ScheduleService
             warnings.Add("Pipeline, stage and host caps, quotas and model holds apply at fire time; a refusal is recorded as Refused and the next occurrence tries again.");
             if (schedule.SkipIfPreviousOpen)
                 warnings.Add("A fire is skipped while the previous fire's task is still open.");
+        }
+        else if (schedule.Kind == ScheduleKind.Command)
+        {
+            (effect, spend) = await DescribeCommandPreviewAsync(schedule, warnings, ct);
         }
         else if (schedule.Kind == ScheduleKind.ReviewRun)
         {
@@ -1737,10 +1786,12 @@ public sealed class ScheduleService
                 f.Outcome, f.Detail, f.QueuedMessageId, f.SpawnedSessionId, f.Manual)
             {
                 CreatedTaskId = f.CreatedTaskId, CreatedReviewRunId = f.CreatedReviewRunId, Event = ScheduleTriggers.Deserialize(f.EventJson),
+                CommandSha = f.CommandSha, CommandRun = CommandRunDtoOf(f.CommandRunJson), SeenAt = f.SeenAt, SeenBy = f.SeenBy,
             }).ToList())
         {
             Delegate = DelegateRequestOf(s),
             ReviewRun = ReviewRunRequestOf(s),
+            Command = CommandRequestOf(s),
             SkipIfPreviousOpen = s.SkipIfPreviousOpen,
             WaitForIdle = s.WaitForIdle,
             SkipIfActive = s.SkipIfActive,

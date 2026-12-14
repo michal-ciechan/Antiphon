@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import {
   ActionIcon,
   Alert,
@@ -30,11 +31,13 @@ import {
   useDeleteSchedule,
   useEditSchedule,
   useFireScheduleNow,
+  useMarkFireSeen,
   usePreviewSchedule,
   useScheduleDetail,
   useSchedules,
   useScheduleTriggers,
   type ScheduleDto,
+  type ScheduleFireDto,
   type ScheduleFilters,
   type ScheduleFireOutcome,
   type ScheduleKind,
@@ -43,9 +46,21 @@ import {
 } from '../../api/schedules'
 import { EMPTY_FORM, createBody, formFromRow, patchBody, targetText, type ScheduleForm, type Timing } from './scheduleForm'
 
-const KINDS: ScheduleKind[] = ['Prompt', 'Card', 'Delegate', 'ReviewRun']
+const KINDS: ScheduleKind[] = ['Prompt', 'Card', 'Delegate', 'ReviewRun', 'Command']
 /** Misfires and refusals stand out in the history. */
-const BAD: ScheduleFireOutcome[] = ['Failed', 'Refused', 'SkippedLate', 'SkippedNoSession', 'SkippedTargetGone']
+const BAD: ScheduleFireOutcome[] = ['Failed', 'Refused', 'SkippedLate', 'SkippedNoSession', 'SkippedTargetGone', 'CommandFailed']
+
+function outcomeColor(outcome: ScheduleFireOutcome): string {
+  if (BAD.includes(outcome)) return 'red'
+  return outcome === 'CommandChanged' ? 'blue' : 'gray'
+}
+
+function formatDuration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  return minutes < 60 ? `${minutes}m${String(seconds % 60).padStart(2, '0')}s` : `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}m`
+}
 
 function creatorText(row: ScheduleDto): string {
   const who = row.createdBy ?? row.creatorLogin ?? 'unknown'
@@ -66,7 +81,9 @@ export function SchedulesPage() {
   const fireNow = useFireScheduleNow()
   const remove = useDeleteSchedule()
   const [editing, setEditing] = useState<ScheduleDto | 'new' | null>(null)
-  const [history, setHistory] = useState<string | null>(null)
+  // GitHub #257: a Needs me item links to /schedules?schedule=<id>: that schedule's history opens.
+  const [searchParams] = useSearchParams()
+  const [history, setHistory] = useState<string | null>(() => searchParams.get('schedule'))
 
   const agentOptions = useMemo(
     () => (agents.data ?? []).map((a) => ({ value: a.id, label: a.name })),
@@ -233,7 +250,7 @@ function ScheduleRow(props: {
         </Table.Td>
         <Table.Td>
           {row.lastOutcome && (
-            <Badge size="sm" variant="light" color={BAD.includes(row.lastOutcome) ? 'red' : 'gray'} title={row.lastOutcomeDetail ?? ''}>
+            <Badge size="sm" variant="light" color={outcomeColor(row.lastOutcome)} title={row.lastOutcomeDetail ?? ''}>
               {row.lastOutcome}
             </Badge>
           )}
@@ -284,21 +301,77 @@ function ScheduleHistory({ id }: { id: string }) {
   return (
     <Stack gap={2} data-testid={`schedule-history-${id}`}>
       {fires.map((fire) => (
-        <Group key={fire.id} gap="xs" wrap="nowrap">
-          <Text size="xs" w={60}>
-            #{fire.fireNumber}
-          </Text>
-          <Badge size="xs" variant="light" color={BAD.includes(fire.outcome) ? 'red' : 'gray'}>
-            {fire.outcome}
-          </Badge>
-          <Text size="xs" c="dimmed">
-            {new Date(fire.claimedAt).toLocaleString()}
-            {fire.manual ? ' · fired by hand' : ''}
-            {fire.event?.['event.kind'] ? ` · on ${fire.event['event.kind']} ${fire.event['event.subject'] ?? ''}` : ''}
-          </Text>
-          <Text size="xs">{fire.detail}</Text>
-        </Group>
+        <Stack key={fire.id} gap={2}>
+          <Group gap="xs" wrap="nowrap">
+            <Text size="xs" w={60}>
+              #{fire.fireNumber}
+            </Text>
+            <Badge size="xs" variant="light" color={outcomeColor(fire.outcome)}>
+              {fire.outcome}
+            </Badge>
+            <Text size="xs" c="dimmed">
+              {new Date(fire.claimedAt).toLocaleString()}
+              {fire.manual ? ' · fired by hand' : ''}
+              {fire.event?.['event.kind'] ? ` · on ${fire.event['event.kind']} ${fire.event['event.subject'] ?? ''}` : ''}
+            </Text>
+            <Text size="xs">{fire.detail}</Text>
+          </Group>
+          {(fire.commandSha || fire.commandRun) && <CommandFire scheduleId={id} fire={fire} />}
+        </Stack>
       ))}
+    </Stack>
+  )
+}
+
+/** GitHub #257: a Command fire: the commit it ran at, where, how it ended, its report links and log tail, and "Got it". */
+function CommandFire({ scheduleId, fire }: { scheduleId: string; fire: ScheduleFireDto }) {
+  const seen = useMarkFireSeen()
+  const run = fire.commandRun
+  const notice = fire.outcome === 'CommandChanged' || fire.outcome === 'CommandFailed'
+  return (
+    <Stack gap={2} pl={68} data-testid={`command-fire-${fire.fireNumber}`}>
+      <Text size="xs" c="dimmed">
+        {fire.commandSha ? `at ${fire.commandSha.slice(0, 10)}` : ''}
+        {run ? ` · on ${run.where}` : ''}
+        {run?.exitCode != null ? ` · exit ${run.exitCode}` : ''}
+        {run?.timedOut ? ' · timed out' : ''}
+        {run ? ` · ${formatDuration(run.durationMs)}` : ''}
+        {run?.display ? ` · ${run.display}` : ''}
+      </Text>
+      {run?.links.map((link) => (
+        <Text key={link} size="xs" component="a" href={link} target="_blank" rel="noreferrer" c="blue">
+          {link}
+        </Text>
+      ))}
+      {run && run.logTail.length > 0 && (
+        <details>
+          <summary style={{ fontSize: 12, cursor: 'pointer' }}>Log tail</summary>
+          <pre style={{ fontSize: 11, whiteSpace: 'pre-wrap', margin: 0 }}>{run.logTail}</pre>
+        </details>
+      )}
+      {notice && (
+        <Group gap="xs">
+          {fire.seenAt ? (
+            <Text size="xs" c="dimmed">
+              seen by {fire.seenBy ?? 'someone'}
+            </Text>
+          ) : (
+            <Button
+              size="compact-xs"
+              variant="light"
+              loading={seen.isPending}
+              onClick={() =>
+                seen.mutate(
+                  { id: scheduleId, fireNumber: fire.fireNumber },
+                  { onError: (error) => notifications.show({ color: 'red', message: getApiErrorMessage(error, 'Could not mark the run seen') }) },
+                )
+              }
+            >
+              Got it
+            </Button>
+          )}
+        </Group>
+      )}
     </Stack>
   )
 }
@@ -345,7 +418,12 @@ function ScheduleEditor({
       <SegmentedControl
         value={form.kind}
         disabled={row !== null}
-        onChange={(v) => set('kind', v as ScheduleKind)}
+        onChange={(v) => {
+          const kind = v as ScheduleKind
+          set('kind', kind)
+          // GitHub #257: a command skips a fire while the previous run is open unless overlap is asked for.
+          if (kind === 'Command') set('skipIfPreviousOpen', true)
+        }}
         data={KINDS.map((k) => ({ label: k, value: k }))}
       />
 
@@ -383,6 +461,18 @@ function ScheduleEditor({
           </Group>
           <Textarea label="Task goal" minRows={3} value={form.goal} onChange={(e) => set('goal', e.currentTarget.value)} />
         </>
+      )}
+      {form.kind === 'Command' && (
+        <Stack gap={4}>
+          <Group grow>
+            <TextInput label="Repo" placeholder="owner/name" value={form.repo} onChange={(e) => set('repo', e.currentTarget.value)} />
+            <TextInput label="Command" placeholder="a name from .antiphon/commands.yaml" value={form.command} onChange={(e) => set('command', e.currentTarget.value)} />
+            <TextInput label="Runs on" description="server, any, or a runner id" value={form.runner} onChange={(e) => set('runner', e.currentTarget.value)} />
+          </Group>
+          <Text size="xs" c="dimmed">
+            Each fire runs the command as the repo declares it at its default branch head. Only admins can make Command schedules.
+          </Text>
+        </Stack>
       )}
       {form.kind === 'ReviewRun' && (
         <Group grow>

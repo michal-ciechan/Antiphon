@@ -65,6 +65,8 @@ bin-*/
 !.antiphon/screens.yaml
 # GitHub #239: the repo's own flow (its environments after merge) is tracked.
 !.antiphon/flows/
+# GitHub #255/#257: the commands a Command schedule may run are tracked.
+!.antiphon/commands.yaml
 
 # Qualification checkouts keep these root markers (git clean -fdx -e). They are
 # ownership, not source. Unignored, checkpoint porcelain reports dirty=2 and the

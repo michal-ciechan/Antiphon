@@ -28,7 +28,8 @@ public sealed class NeedsMeService(
     Flows.FlowService flows,
     Screens.ScreensService screens,
     AfterMerge.AfterMergeService afterMerge,
-    ServerHostMode? hostMode = null)
+    ServerHostMode? hostMode = null,
+    ScheduleService? schedules = null)
 {
     public const string LensMe = "me";
     public const string LensTeam = "team";
@@ -145,6 +146,9 @@ public sealed class NeedsMeService(
         // 8. GitHub #239 (D13): promotions for their approvers, proposed rollbacks for the shipped changes' authors and approvers, "my
         // change reached production" and "a check failed on my merged change".
         items.AddRange(await afterMerge.NeedsMeAsync(viewer, isOperator, ct));
+        // 9. GitHub #257: scheduled commands that reported a change or failed, for their creator (operators when it has none).
+        if (schedules is not null)
+            items.AddRange(await schedules.CommandNeedsMeAsync(viewer.Login, isOperator, ct));
 
         var fleet = isOperator ? feed.Where(i => !PersonalKinds.Contains(i.Kind)).ToList() : [];
         return (items.OrderBy(i => SlaRank(i.SlaState)).ThenBy(i => i.Since).ToList(), fleet);
