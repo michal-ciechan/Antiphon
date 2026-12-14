@@ -702,8 +702,9 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
             // saturated but live runner, so they are retried with bounded backoff inside the probe
             // deadline. CARD-2407: so are the failures that are definite about the read but not
             // about the capabilities: nothing listening (a runner restarting), a 5xx (a stalled
-            // runner), a broken or null body. Only a capabilities body or the runner refusing the
-            // request (4xx, e.g. an old runner's 404) is an answer.
+            // runner), a broken body. A capabilities body, a null body (CARD-0395: an old runner
+            // that lists nothing) and the runner refusing the request (4xx, e.g. an old runner's
+            // 404) are answers.
             for (var attempt = 0; ; attempt++)
             {
                 result = await ProbeCapabilitiesAsync(deadline.Token);
@@ -740,13 +741,14 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     }
 
     /// <summary>
-    /// CARD-2407: whether a probe answered the capability question: a capabilities body, or the
-    /// runner refusing the request (4xx other than 408/429; an old runner without the endpoint
-    /// answers 404). Nothing listening, a 5xx, a broken or null body, limiter, circuit and deadline
-    /// are a failed probe, never "the runner advertises nothing".
+    /// CARD-2407: whether a probe answered the capability question: a capabilities body, a null
+    /// body (CARD-0395), or the runner refusing the request (4xx other than 408/429; an old runner
+    /// without the endpoint answers 404). Nothing listening, a 5xx, a broken body, limiter, circuit
+    /// and deadline are a failed probe, never "the runner advertises nothing".
     /// </summary>
     internal static bool IsAnswer(RunnerCapabilitiesProbe probe) =>
         probe.Capabilities is not null
+        || probe.FailureReason == RunnerCapabilitiesProbe.NoAnswer
         || probe.FailureReason is { } reason
             && reason.StartsWith("http-4", StringComparison.Ordinal)
             && reason is not ("http-408" or "http-429");

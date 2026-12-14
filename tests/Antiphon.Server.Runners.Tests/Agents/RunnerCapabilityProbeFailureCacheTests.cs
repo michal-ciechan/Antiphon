@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
-using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
@@ -17,10 +16,10 @@ namespace Antiphon.Tests.Agents;
 
 /// <summary>
 /// CARD-2407: a capability probe that got no answer (nothing listening during a runner restart, a
-/// 5xx from a stalled runner, a broken or null body) is not a negative answer. It must not replace a
+/// 5xx from a stalled runner, a broken body) is not a negative answer. It must not replace a
 /// last-known-good snapshot, must not be cached for the 5 minute TTL, and with no snapshot it defers
 /// the launch as a failed probe instead of refusing it as "does not advertise sessionGenerationV1".
-/// A runner that answers 404 (no capabilities endpoint) still refuses.
+/// A runner that answers 404 (no capabilities endpoint) or a null body (CARD-0395) still refuses.
 /// </summary>
 [Category("Unit")]
 public class RunnerCapabilityProbeFailureCacheTests
@@ -29,7 +28,6 @@ public class RunnerCapabilityProbeFailureCacheTests
     [Arguments("refused")]
     [Arguments("http-503")]
     [Arguments("bad-body")]
-    [Arguments("null-body")]
     public async Task C2407_A_failed_refresh_keeps_the_last_good_snapshot(string failure)
     {
         var sessionId = Guid.NewGuid();
@@ -61,7 +59,6 @@ public class RunnerCapabilityProbeFailureCacheTests
     [Arguments("refused", "refused")]
     [Arguments("http-503", "http-503")]
     [Arguments("bad-body", "bad-body")]
-    [Arguments("null-body", RunnerCapabilitiesProbe.NoAnswer)]
     public async Task C2407_A_failed_first_probe_defers_as_probe_failed_and_never_says_absent(string failure, string reason)
     {
         var sessionId = Guid.NewGuid();
@@ -86,20 +83,22 @@ public class RunnerCapabilityProbeFailureCacheTests
     }
 
     [Test]
-    public async Task C2407_A_runner_without_a_capabilities_endpoint_still_refuses_after_a_good_snapshot()
+    [Arguments("http-404")]
+    [Arguments("null-body")]
+    public async Task C2407_A_old_runner_answer_still_refuses_after_a_good_snapshot(string answer)
     {
         var sessionId = Guid.NewGuid();
         var old = false;
         var handler = new StubHandler(request => request.RequestUri!.AbsolutePath == "/capabilities"
-            ? old ? new HttpResponseMessage(HttpStatusCode.NotFound) : Json(FullCapabilities())
+            ? old ? OldRunner(answer) : Json(FullCapabilities())
             : Started(sessionId));
         var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-14T16:00:00Z"));
         var client = Client(handler, clock);
         await client.StartAsync(sessionId, GenerationSpec(), CancellationToken.None);
 
-        // An old runner replaced the modern one: 404 is its answer, so the snapshot is replaced. The
-        // read that finds the snapshot stale starts the refresh (its own result depends on how fast
-        // the refresh finishes, so it is not asserted).
+        // An old runner replaced the modern one: 404 (no endpoint) or a null body (CARD-0395) is its
+        // answer, so the snapshot is replaced. The read that finds the snapshot stale starts the
+        // refresh (its own result depends on how fast the refresh finishes, so it is not asserted).
         old = true;
         clock.Advance(TimeSpan.FromMinutes(6));
         await client.ReadLaunchCapabilitiesAsync(CancellationToken.None);
@@ -119,12 +118,12 @@ public class RunnerCapabilityProbeFailureCacheTests
         {
             Content = new StringContent("{\"ptyBackend\":\"Inbox", Encoding.UTF8, "application/json"),
         },
-        "null-body" => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent("null", Encoding.UTF8, "application/json"),
-        },
         _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null),
     };
+
+    private static HttpResponseMessage OldRunner(string answer) => answer == "http-404"
+        ? new HttpResponseMessage(HttpStatusCode.NotFound)
+        : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("null", Encoding.UTF8, "application/json") };
 
     private static HttpResponseMessage Started(Guid sessionId) =>
         Json(new RunnerSessionDto(sessionId, 1, DateTime.UtcNow, "Running", null, "", 0,

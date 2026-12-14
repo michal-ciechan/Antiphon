@@ -5,7 +5,7 @@ namespace Antiphon.Server.Application.Exceptions;
 /// the server's shared read limiter, its circuit or its deadline after bounded retries. Nothing was
 /// sent to the runner, so no process exists: the queued launch retries, the way a busy workspace
 /// admission does. A refused read is never evidence that the runner lacks a capability. CARD-2407: nor is
-/// any other read without a capability answer (nothing listening, a 5xx, a broken or null body).
+/// any other read without a capability answer (nothing listening, a 5xx, a broken body).
 /// </summary>
 public sealed class RunnerLaunchDeferredException(string read, string reason) : ServiceUnavailableException(
     $"The session runner's {read} read failed ({reason}) after bounded retries, so this launch was not sent and "
