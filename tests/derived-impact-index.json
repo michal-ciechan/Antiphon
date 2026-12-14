@@ -12716,25 +12716,27 @@
       "reason": "cap",
       "owed": 2,
       "first": [
-        "CodexBoundaryGuardTests",
-        "HerdrBoundaryGuardTests"
+        "HerdrBoundaryGuardTests",
+        "C1729LayeringGuardTests"
       ],
       "owedClasses": [
-        "CodexBoundaryGuardTests",
+        "C1729LayeringGuardTests",
         "HerdrBoundaryGuardTests"
       ]
     },
     {
       "path": "server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs",
-      "classes": 27,
+      "classes": 28,
       "reason": "cap",
-      "owed": 2,
+      "owed": 3,
       "first": [
         "HostOccupancySampleEndpointTests",
-        "PhoneHomeServerHeartbeatDeadlineTests"
+        "PhoneHomeServerHeartbeatDeadlineTests",
+        "ImpactedClassesSelectorTests"
       ],
       "owedClasses": [
         "HostOccupancySampleEndpointTests",
+        "ImpactedClassesSelectorTests",
         "PhoneHomeServerHeartbeatDeadlineTests"
       ]
     },
@@ -26208,6 +26210,12 @@
       ]
     },
     {
+      "path": "client/src/main.tsx",
+      "classes": [
+        "ImpactedClassesSelectorTests"
+      ]
+    },
+    {
       "path": "client/tsconfig.node.json",
       "classes": [
         "AntiphonCliLauncherTests",
@@ -26959,6 +26967,7 @@
         "DockerStackDocumentationTests",
         "ExpectedDurationSyncTests",
         "GrokRunnerImageContractTests",
+        "ImpactedClassesSelectorTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "MechanicalPcContractTests",
         "MergeHighRadiusSubsetTests",
@@ -45035,9 +45044,9 @@
       "path": "server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs",
       "classes": [
         "AgentTaskInputFallbackTests",
-        "C1729LayeringGuardTests",
         "C1818RepositoryMaintenanceStatusTests",
         "ClaudeDialogDeliveryTests",
+        "CodexBoundaryGuardTests",
         "DefaultRunnerPinTests",
         "DelegateBranchDeliveryTests",
         "GrokRulesReadyOrderingTests",
@@ -50058,6 +50067,7 @@
         "GitIgnorePreviewTests",
         "HangfireLeaseDocumentationTests",
         "HangfirePostgreSqlStorageTests",
+        "ImpactedClassesSelectorTests",
         "OutputDistillationApplyRaceTests",
         "OutputDistillationDeliveryTests",
         "ReleaseImpactRuntimeTests",
@@ -60377,8 +60387,21 @@
       "path": "tests/Antiphon.Tests/Layering/LayeringGuardEngine.cs",
       "classes": [
         "C1729LayeringGuardTests",
+        "ImpactedClassesSelectorTests",
         "LinkedTestHelperClosureTests",
         "SpecialistRoleContractTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Layering/allowlist.txt",
+      "classes": [
+        "ImpactedClassesSelectorTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Layering/layers.txt",
+      "classes": [
+        "ImpactedClassesSelectorTests"
       ]
     },
     {
