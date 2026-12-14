@@ -241,7 +241,16 @@ public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, I
 
     /// <summary>GitHub #210: each shadow check's row from its reviewer (pass, finding, n/a or unverified); null with none.</summary>
     public IReadOnlyList<ShadowCheckResult>? ShadowChecks { get; init; }
+
+    /// <summary>
+    /// CARD-2469 (GitHub #262): with <c>ExternalTwinReply</c> on, the dropped candidates that matched another reviewer's open thread,
+    /// one per thread, for publish to reply on; null when there were none.
+    /// </summary>
+    public IReadOnlyList<ExternalThreadReply>? ExternalReplies { get; init; }
 }
+
+/// <summary>CARD-2469 (GitHub #262): Antiphon's copy of a defect another reviewer's thread raised, replied on that thread by publish.</summary>
+public sealed record ExternalThreadReply(string CommentId, string? Url, string Login, FindingCandidate Candidate);
 
 /// <summary>
 /// GitHub #210: one finding of a shadow check, as its reviewer reported it, with its line at the reviewed head when the anchor was
@@ -613,6 +622,10 @@ public static class ReviewReviewSteps
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var unverified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var dedupe = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
+        // CARD-2469 (GitHub #262): other reviewers' open threads are open twins from round one on. The thread sync that imports them
+        // waits until the walk ends (CARD-2219), so collate reads them itself.
+        var externalThreads = await OpenExternalThreadsAsync(walk, dedupe, ct);
+        var externalReplies = new Dictionary<string, ExternalThreadReply>(StringComparer.Ordinal);
         var extensionLocations = new Dictionary<AbfFinding, ReviewAnchorLocation>();
         var sections = ReviewDiffAnchors.Sections(diff);
         foreach (var extension in ReviewExtensionSteps.Evidence(walk))
@@ -782,6 +795,22 @@ public static class ReviewReviewSteps
                     continue;
                 }
 
+                // CARD-2469 (GitHub #262): a defect another reviewer's open thread already raised gets no second thread.
+                if (ReviewCrossCheckDedupe.OpenTwin(candidate, externalThreads, dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap,
+                        dedupe.CrossCheckDedupeWideLines, dedupe.CrossCheckDedupeWideTitleOverlap) is { } thread)
+                {
+                    var login = ReviewThreadSync.ExternalLogin(thread.CheckId);
+                    if (dedupe.ExternalTwinReply && (!externalReplies.TryGetValue(thread.ExternalCommentId!, out var earlier)
+                            || (candidate.Severity, candidate.Confidence).CompareTo((earlier.Candidate.Severity, earlier.Candidate.Confidence)) > 0))
+                        externalReplies[thread.ExternalCommentId!] = new ExternalThreadReply(thread.ExternalCommentId!, thread.ExternalThreadUrl, login, candidate);
+                    dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor,
+                        $"duplicate of an external thread {thread.ExternalThreadUrl ?? $"(code host thread {thread.ExternalThreadId})"} (raised by {login} at "
+                        + $"{thread.FilePath}:{thread.LineStart}, {Math.Abs(thread.LineStart!.Value - candidate.Line)} lines apart, similar title)"
+                        + (dedupe.ExternalTwinReply ? "; Antiphon's evidence is replied on that thread" : ""),
+                        finding.Severity, finding.Confidence, candidate.Title, candidate.Line));
+                    continue;
+                }
+
                 if (kept.TryGetValue(key, out var twin))
                 {
                     var better = (candidate.Severity, candidate.Confidence).CompareTo((twin.Severity, twin.Confidence)) > 0 ? candidate : twin;
@@ -831,7 +860,45 @@ public static class ReviewReviewSteps
             ContextMetrics = contextMetrics.Groups > 0 ? contextMetrics : null,
             Shadow = shadowOutputs.Count > 0 ? shadow : null,
             ShadowChecks = shadowOutputs.Count > 0 ? shadowChecks : null,
+            ExternalReplies = externalReplies.Count > 0 ? externalReplies.Values.ToList() : null,
         }, semanticUsage);
+    }
+
+    /// <summary>
+    /// CARD-2469 (GitHub #262): the PR's open threads from other reviewers (<see cref="ReviewThreadSync.OpenExternalThreads"/>). None when
+    /// the cross-check rule is off, without a PR, or when the threads or the posting login cannot be read (CARD-2219: without the
+    /// login an unmapped Antiphon thread could pass for another reviewer's); a failed read is a warning, never a collate failure.
+    /// </summary>
+    private static async Task<IReadOnlyList<ReviewFinding>> OpenExternalThreadsAsync(ReviewWalk walk, ReviewPolicySettings dedupe, CancellationToken ct)
+    {
+        if (dedupe.CrossCheckDedupeLines < 0 || walk.Run.Subject.PrNumber is null)
+            return [];
+        try
+        {
+            var threads = await walk.Host.ListReviewThreadsAsync(walk.Binding.Target, ct);
+            if (threads.Count == 0)
+                return [];
+            var postingLogin = await walk.Host.GetPostingLoginAsync(walk.Binding.Target, ct);
+            return ReviewThreadSync.OpenExternalThreads(await walk.Store.TrackedFindingsAsync(walk.Run, ct), threads, postingLogin);
+        }
+        catch (CodeHostException e)
+        {
+            walk.Warnings.Add($"Other reviewers' threads could not be read ({e.Message}), so a defect they already raised may be posted again.");
+            return [];
+        }
+    }
+
+    /// <summary>CARD-2469 (GitHub #262): Antiphon's evidence for a defect another reviewer raised, as a reply on that reviewer's thread.</summary>
+    internal static string ExternalTwinReplyBody(FindingCandidate candidate)
+    {
+        var text = new StringBuilder();
+        text.Append("Antiphon found this too (").Append(candidate.Severity.ToString().ToLowerInvariant());
+        if (!string.Equals(candidate.Check, "none", StringComparison.OrdinalIgnoreCase))
+            text.Append(", ").Append(candidate.Check);
+        text.Append("): **").Append(candidate.Title.Trim()).AppendLine("**").AppendLine().AppendLine(candidate.Body.Trim());
+        if (!string.IsNullOrWhiteSpace(candidate.Suggestion))
+            text.AppendLine().AppendLine("```suggestion").AppendLine(candidate.Suggestion.TrimEnd()).AppendLine("```");
+        return text.ToString().TrimEnd();
     }
 
     /// <summary>CARD-2280: file-conventions and regex-checks are facts found by code. Verify and the semantic fold both use this.</summary>
@@ -1576,6 +1643,27 @@ public static class ReviewReviewSteps
             }
         }
 
+        // CARD-2469 (GitHub #262): with ExternalTwinReply on, Antiphon's copy of a defect another reviewer raised goes on that thread.
+        var replied = new List<string>();
+        var externalReplies = collated?.ExternalReplies ?? [];
+        if (externalReplies.Count > 0 && (!walk.Host.Capabilities.CanReplyToThreads || run.Subject.PrNumber is null))
+            walk.Warnings.Add($"The code host takes no thread replies here, so Antiphon's evidence was not added to {externalReplies.Count} other reviewers' threads.");
+        else
+        {
+            foreach (var reply in externalReplies)
+            {
+                try
+                {
+                    await walk.Host.ReplyToThreadAsync(walk.Binding.Target, reply.CommentId, ExternalTwinReplyBody(reply.Candidate), ct);
+                    replied.Add(reply.Url ?? reply.CommentId);
+                }
+                catch (CodeHostException e)
+                {
+                    walk.Warnings.Add($"Antiphon's evidence was not replied on {reply.Login}'s thread {reply.Url ?? reply.CommentId} ({e.Message}).");
+                }
+            }
+        }
+
         var blocking = findings.Where(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)).ToList();
         var description = blocking.Count == 0
             ? "No findings above the bar"
@@ -1600,6 +1688,8 @@ public static class ReviewReviewSteps
             summary += "\nThreads on a proxy line (GitHub #93): " + string.Join("; ", proxied);
         if (noted.Count > 0)
             summary += "\nNoted the real line is now in the diff: " + string.Join(", ", noted);
+        if (replied.Count > 0)
+            summary += "\nReplied with Antiphon's evidence on other reviewers' threads (GitHub #262): " + string.Join(", ", replied);
         return NodeResult.Ok(null, summary, new PublishOutput(inline.Select(i => i.Finding.Key).ToList(), summaryOnly.Select(f => f.Key).ToList(),
             belowBar.Select(f => f.Key).ToList(), reviewId, reviewUrl)
             { Proxied = proxied, ProxyHosts = proxyHosts.Values.ToList(), VerificationByFinding = verificationByFinding }, proxyUsage);

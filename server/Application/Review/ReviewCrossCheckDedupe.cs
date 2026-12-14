@@ -90,8 +90,16 @@ public static partial class ReviewCrossCheckDedupe
     /// </summary>
     public static ReviewFinding? OpenTwin(FindingCandidate candidate, IEnumerable<ReviewFinding> open, int window, double minOverlap,
         int wideWindow = 0, double highOverlap = 1) =>
-        window < 0 ? null : open.FirstOrDefault(f => f.LineStart is { } line && Same(f.FilePath, f.CheckId ?? "none", line, f.Title, f.Hunk,
-            candidate.File, candidate.Check, candidate.Line, candidate.Title, candidate.Hunk, window, minOverlap, wideWindow, highOverlap));
+        OpenTwin(candidate.File, candidate.Check, candidate.Line, candidate.Title, candidate.Hunk, open, window, minOverlap, wideWindow, highOverlap);
+
+    /// <summary>
+    /// CARD-2469 (GitHub #262): the same rule for a finding that is not a candidate (an imported thread), by its file, check, line,
+    /// title and hunk.
+    /// </summary>
+    public static ReviewFinding? OpenTwin(string file, string check, int line, string title, string? hunk, IEnumerable<ReviewFinding> open,
+        int window, double minOverlap, int wideWindow = 0, double highOverlap = 1) =>
+        window < 0 ? null : open.FirstOrDefault(f => f.LineStart is { } at && Same(f.FilePath, f.CheckId ?? "none", at, f.Title, f.Hunk,
+            file, check, line, title, hunk, window, minOverlap, wideWindow, highOverlap));
 
     /// <summary>
     /// GitHub #224: pairs in one file that the line, hunk and wide-window rules left unmerged, different checks (or two

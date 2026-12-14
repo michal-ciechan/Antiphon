@@ -47,10 +47,15 @@ public static class ReviewThreadSync
     /// GitHub #228: <c>Review:Policy:Disputes</c>, for the PR author's own accepted-risk reply (<see cref="ReviewDisputes.ApplyAuthorPolicy"/>);
     /// null applies no author policy.
     /// </param>
+    /// <param name="dedupe">
+    /// CARD-2469 (GitHub #262): the repo policy whose cross-check near rule (<see cref="ReviewCrossCheckDedupe.OpenTwin(string, string, int, string, string?, IEnumerable{ReviewFinding}, int, double, int, double)"/>)
+    /// links a newly imported thread to an open Antiphon finding on the same defect: the imported finding is Dismissed with a link,
+    /// and Antiphon's finding records "also raised by", so the run has one open finding for the defect. Null links nothing.
+    /// </param>
     public static ReviewThreadSyncResult Apply(ReviewRun run, List<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads, DateTime now,
         Action<ReviewFinding> addFinding, Action<ReviewFindingEvent> addEvent, string? postingLogin = null, bool trustAuthor = false,
         IReadOnlyDictionary<string, ReviewReplyClassification>? classified = null, Action<ReviewLearnSignal>? addSignal = null,
-        ReviewDisputeSettings? disputes = null)
+        ReviewDisputeSettings? disputes = null, ReviewPolicySettings? dedupe = null)
     {
         int imported = 0, replies = 0, resolved = 0;
         DateTime? latestChange = null;
@@ -131,7 +136,7 @@ public static class ReviewThreadSync
 
             if (IsPostingIdentity(first.AuthorLogin, postingLogin))
                 continue;
-            var title = FirstLine(first.Body);
+            var title = Title(first.Body);
             var importedFinding = new ReviewFinding
             {
                 Id = Guid.NewGuid(),
@@ -144,7 +149,7 @@ public static class ReviewThreadSync
                 FilePath = thread.Path ?? "",
                 LineStart = thread.Line,
                 Anchor = $"(code host thread {thread.ThreadId})",
-                Title = title.Length <= 1000 ? title : title[..1000],
+                Title = title,
                 Body = $"Raised by {first.AuthorLogin} on the PR.\n\n{first.Body.Trim()}",
                 Status = ReviewFindingStatus.Open,
                 RoundRaised = run.Round,
@@ -158,6 +163,8 @@ public static class ReviewThreadSync
                 UpdatedAt = now,
             };
             FollowState(importedFinding, thread, external: true, now, addEvent);
+            if (dedupe is not null && importedFinding.Status == ReviewFindingStatus.Open)
+                LinkToTwin(importedFinding, findings, first, dedupe, now, addEvent);
             addFinding(importedFinding);
             byComment[first.CommentId] = importedFinding;
             imported++;
@@ -166,6 +173,70 @@ public static class ReviewThreadSync
 
         return new ReviewThreadSyncResult(threads.Count, imported, replies, resolved) { LatestChangeAt = latestChange, HasUntimedChange = untimed };
     }
+
+    /// <summary>
+    /// CARD-2469 (GitHub #262): other reviewers' open threads (unresolved, not outdated, on a file line, not Antiphon's own and not
+    /// already a finding of the run) as transient findings with the import's file, line, check (<c>external:&lt;login&gt;</c>), title
+    /// and links, never stored. Collate treats them as open twins, so round one does not post a defect someone already raised; the
+    /// thread sync itself waits until the walk ends (CARD-2219).
+    /// </summary>
+    public static IReadOnlyList<ReviewFinding> OpenExternalThreads(IReadOnlyList<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads,
+        string? postingLogin)
+    {
+        var mapped = findings.Where(f => f.ExternalCommentId is not null).Select(f => f.ExternalCommentId!).ToHashSet(StringComparer.Ordinal);
+        return threads
+            .Where(t => t.Comments.Count > 0 && !t.IsResolved && !t.IsOutdated && !string.IsNullOrWhiteSpace(t.Path) && t.Line is not null
+                && !mapped.Contains(t.Comments[0].CommentId) && !IsPostingIdentity(t.Comments[0].AuthorLogin, postingLogin))
+            .Select(t => new ReviewFinding
+            {
+                Key = "",
+                CheckId = ExternalCheckPrefix + t.Comments[0].AuthorLogin,
+                Flags = [ExternalFlag],
+                FilePath = t.Path!,
+                LineStart = t.Line,
+                Title = Title(t.Comments[0].Body),
+                Status = ReviewFindingStatus.Open,
+                ExternalCommentId = t.Comments[0].CommentId,
+                ExternalThreadId = t.ThreadId,
+                ExternalThreadUrl = t.Comments[0].Url,
+            })
+            .ToList();
+    }
+
+    /// <summary>The login of an external check (<c>external:&lt;login&gt;</c>), or the check itself.</summary>
+    public static string ExternalLogin(string? checkId) =>
+        checkId is not null && checkId.StartsWith(ExternalCheckPrefix, StringComparison.OrdinalIgnoreCase) ? checkId[ExternalCheckPrefix.Length..] : checkId ?? "";
+
+    /// <summary>
+    /// CARD-2469 (GitHub #262): an imported thread on the same defect as an open Antiphon finding is linked to it, not left as a second
+    /// open finding. Both findings get a bot note that is never posted.
+    /// </summary>
+    private static void LinkToTwin(ReviewFinding imported, List<ReviewFinding> findings, CodeHostThreadComment first, ReviewPolicySettings dedupe,
+        DateTime now, Action<ReviewFindingEvent> addEvent)
+    {
+        if (imported.LineStart is not { } line)
+            return;
+        var antiphon = findings.Where(f => !IsExternal(f) && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status));
+        if (ReviewCrossCheckDedupe.OpenTwin(imported.FilePath, imported.CheckId!, line, imported.Title, null, antiphon, dedupe.CrossCheckDedupeLines,
+                dedupe.CrossCheckDedupeTitleOverlap, dedupe.CrossCheckDedupeWideLines, dedupe.CrossCheckDedupeWideTitleOverlap) is not { } twin)
+            return;
+        var link = first.Url ?? $"(code host thread {imported.ExternalThreadId})";
+        imported.Status = ReviewFindingStatus.Dismissed;
+        imported.UpdatedAt = now;
+        addEvent(Note(imported, $"Same defect as {twin.Key} ({twin.FilePath}:{twin.LineStart}), which tracks it; this thread is linked there, not a second open finding.", now));
+        addEvent(Note(twin, $"Also raised by {first.AuthorLogin} on the PR: {link}", now));
+    }
+
+    private static ReviewFindingEvent Note(ReviewFinding finding, string text, DateTime now) => new()
+    {
+        Id = Guid.NewGuid(),
+        FindingId = finding.Id,
+        Action = ReviewFindingAction.Reply,
+        ActorLogin = ReviewWalk.BotLogin,
+        Text = text,
+        SyncState = ReviewSyncState.NotApplicable,
+        CreatedAt = now,
+    };
 
     /// <summary>
     /// GitHub #190: the replies <see cref="Apply"/> would record on Antiphon's own findings (not on other reviewers' threads), so they
@@ -304,6 +375,12 @@ public static class ReviewThreadSync
         }
 
         return false;
+    }
+
+    private static string Title(string body)
+    {
+        var title = FirstLine(body);
+        return title.Length <= 1000 ? title : title[..1000];
     }
 
     private static string FirstLine(string body)
