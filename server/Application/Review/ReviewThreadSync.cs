@@ -80,12 +80,17 @@ public static class ReviewThreadSync
                     var classification = external ? null
                         : classified?.GetValueOrDefault(comment.CommentId)
                           ?? ReviewReplyIntents.FastPath(comment.Body) ?? ReviewReplyIntents.FromRegex(comment.Body, ReviewReplyIntents.FallbackClassifier);
-                    var action = classification?.Action ?? ReviewFindingAction.Reply;
+                    // GitHub #254: a deferral, and the accepted-reply policy, need a trusted person: the PR author, or an OWNER, MEMBER or
+                    // COLLABORATOR, the rules of /antiphon accept and of a PR comment answer.
+                    var trusted = ReviewDisputes.IsAuthor(run, comment.AuthorLogin)
+                        || comment.AuthorAssociation is { } association && ReviewPoller.TrustedAssociations.Contains(association);
+                    var action = classification is null ? ReviewFindingAction.Reply : ReviewReplyEffects.ActionFor(finding, classification, trusted);
                     var evt = new ReviewFindingEvent
                     {
                         Id = Guid.NewGuid(),
                         FindingId = finding.Id,
                         Action = action,
+                        ReasonCategory = ReviewReplyEffects.ReasonFor(action),
                         ImportedCommentId = comment.CommentId,
                         ActorLogin = comment.AuthorLogin,
                         Text = $"{comment.Body.Trim()}\n\n{marker}",
@@ -97,14 +102,8 @@ public static class ReviewThreadSync
                     addEvent(evt);
                     if (classification is not null)
                         addSignal?.Invoke(ReviewReplyIntents.Signal(run, finding, evt, comment, classification, now));
-                    if (action == ReviewFindingAction.Fixed && finding.Status == ReviewFindingStatus.Open)
-                        (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.WillFix, now);
-                    else if (action == ReviewFindingAction.Dispute && finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix)
-                    {
-                        (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.Disputed, now);
-                        // GitHub #228: the author's own accepted-risk reply on a non-blocker, by the repo's AuthorAcceptsRisk policy.
-                        ReviewDisputes.ApplyAuthorPolicy(run, finding, evt, disputes, now, addEvent);
-                    }
+                    if (classification is not null)
+                        ReviewReplyEffects.Apply(run, finding, evt, trusted, disputes, now, addEvent);
                     replies++;
                     MarkChange(comment.CreatedAt);
                 }

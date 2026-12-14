@@ -167,6 +167,8 @@ public sealed partial class AttentionService
     // CARD-1467: optional. Absent, a land attention row still says "no progress".
     private readonly LandVerificationWaits? _landWaits;
     private readonly IHerdrLane _herdr;
+    // GitHub #252: a review-only host has no session runner to list.
+    private readonly ServerHostMode _hostMode;
 
     public AttentionService(
         IAttentionStore store,
@@ -191,8 +193,10 @@ public sealed partial class AttentionService
         IConfiguration? configuration = null,
         LandVerificationWaits? landWaits = null,
         IHerdrLane? herdrLane = null,
-        HostIoWaitAttentionState? hostIoWaitAttention = null)
+        HostIoWaitAttentionState? hostIoWaitAttention = null,
+        ServerHostMode? hostMode = null)
     {
+        _hostMode = hostMode ?? ServerHostMode.Full;
         _landWaits = landWaits;
         _herdr = herdrLane ?? HerdrLane.PolicyOnly;
         _hostStats = hostStats;
@@ -3128,6 +3132,11 @@ public sealed partial class AttentionService
     /// </summary>
     private async Task<IReadOnlyList<SessionRunnerSessionDto>?> TryListRunnerSessionsAsync(CancellationToken ct)
     {
+        // GitHub #252: a review-only host has no session runner. Asking its placeholder address costs every attention read (the
+        // Needs me count a browser tab polls among them) seconds of retries and five warnings, for an answer that can only be
+        // "no sessions"; null says nobody was asked.
+        if (_hostMode.ReviewOnly)
+            return null;
         try
         {
             return await _runnerClient.ListAsync(ct);

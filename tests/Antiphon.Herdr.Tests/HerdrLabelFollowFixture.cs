@@ -80,13 +80,16 @@ internal sealed class HerdrLabelFollowFixture : IAsyncDisposable
 
     public static Task WaitAsync(Func<bool> condition) => WaitAsync(_ => condition());
 
-    public Task WaitForLabelPumpAsync()
+    public Task WaitForLabelPumpAsync(HerdrEventPumpService? pump = null)
     {
         var subscribed = WaitForSubscriptionAsync();
-        if (OperatingSystem.IsWindows()) return subscribed;
+        // GitHub #250: the pump runs its baseline sweep once herdr acknowledges the subscription, so with a pump the
+        // labels it read are only saved once that sweep has run.
+        var ready = pump is null ? subscribed : Task.WhenAll(subscribed, pump.FirstBaselineSwept.WaitAsync(TimeSpan.FromSeconds(2)));
+        if (OperatingSystem.IsWindows()) return ready;
 
         // The stream and timer start independently. Register the timer before jumping an hour.
-        return Task.WhenAll(subscribed, Clock.SweepTimerRegistered.WaitAsync(TimeSpan.FromSeconds(2)));
+        return Task.WhenAll(ready, Clock.SweepTimerRegistered.WaitAsync(TimeSpan.FromSeconds(2)));
     }
 
     public async Task WaitForSubscriptionAsync(TimeProvider? timeProvider = null)

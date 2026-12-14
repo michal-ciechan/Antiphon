@@ -788,6 +788,8 @@ public static class ReviewPolicyLayering
         ("noHuman", Loosen.AnyChange),
         ("fixVerify.trustAuthorFixed", Loosen.TurnOn),
         ("disputes.authorAcceptsRisk", Loosen.AnyChange),
+        // GitHub #254: accept settles an agreed non-blocker without a fix.
+        ("disputes.acceptedReply", Loosen.AnyChange),
     ];
 
     /// <summary>The gates <paramref name="after"/> lowers against <paramref name="before"/>, described.</summary>

@@ -983,6 +983,17 @@ public sealed class ReviewDisputeSettings
     /// </summary>
     public string AuthorAcceptsRisk { get; set; } = Adjudicate;
 
+    /// <summary>GitHub #254 <see cref="AcceptedReply"/>: the finding stays open; the fix check notes "still present" instead of replying.</summary>
+    public const string Quiet = "quiet";
+
+    /// <summary>
+    /// GitHub #254: what a trusted person's reply read as accepted (it agrees the finding is right and says nothing about a fix) does:
+    /// <see cref="Quiet"/> (the default) keeps the finding open, because it is still right and not fixed, and the fix check stops
+    /// replying "still present" to someone who already agreed; <see cref="Accept"/> also settles a non-blocker like a resolved thread
+    /// (Accepted). A blocker stays open either way (the NotABlocker rule). A deferred reply always defers a non-blocker.
+    /// </summary>
+    public string AcceptedReply { get; set; } = Quiet;
+
     /// <summary>The decision chain the adjudicator asks.</summary>
     public string Chain { get; set; } = "decisions-default";
 
@@ -1000,6 +1011,9 @@ public sealed class ReviewDisputeSettings
         _ => Adjudicate,
     };
 
+    /// <summary>The <see cref="AcceptedReply"/> mode, read case-insensitively; an unknown value reads as <see cref="Quiet"/>.</summary>
+    public string AcceptedMode() => string.Equals(AcceptedReply?.Trim(), Accept, StringComparison.OrdinalIgnoreCase) ? Accept : Quiet;
+
     /// <summary>A copy with the members a <c>Review:Policy:Repos</c> entry sets.</summary>
     public ReviewDisputeSettings With(ReviewRepoDisputeSettings? repo)
     {
@@ -1008,6 +1022,7 @@ public sealed class ReviewDisputeSettings
         var copy = (ReviewDisputeSettings)MemberwiseClone();
         copy.Enabled = repo.Enabled ?? Enabled;
         copy.AuthorAcceptsRisk = repo.AuthorAcceptsRisk ?? AuthorAcceptsRisk;
+        copy.AcceptedReply = repo.AcceptedReply ?? AcceptedReply;
         copy.Chain = repo.Chain ?? Chain;
         copy.Threshold = repo.Threshold ?? Threshold;
         copy.MaxHolds = repo.MaxHolds ?? MaxHolds;
@@ -1021,6 +1036,8 @@ public sealed class ReviewRepoDisputeSettings
     public bool? Enabled { get; set; }
 
     public string? AuthorAcceptsRisk { get; set; }
+
+    public string? AcceptedReply { get; set; }
 
     public string? Chain { get; set; }
 
@@ -1080,8 +1097,15 @@ public sealed class ReviewPackageSource
     /// <summary>The package id prefix, for example <c>Acme.Identity</c> or <c>Acme.</c>.</summary>
     public string IdPrefix { get; set; } = "";
 
-    /// <summary><c>owner/name</c> of the repo the packages are built from, on the reviewed repo's code host.</summary>
+    /// <summary><c>owner/name</c> of the repo the packages are built from, on the code host <see cref="Host"/> names.</summary>
     public string Repo { get; set; } = "";
+
+    /// <summary>
+    /// GitHub #253: the code host id (<c>Review:CodeHosts:Hosts</c>) <see cref="Repo"/> is read on, with that host's credential. Empty:
+    /// the host <c>Review:CodeHosts:Repos</c> names for <see cref="Repo"/>, else the reviewed repo's host, or <c>github</c> when the
+    /// reviewed repo is on a local host (an eval's pinned commit pair), whose credential reads no other repo.
+    /// </summary>
+    public string? Host { get; set; }
 
     /// <summary>The tag for a version: <c>v{version}</c> (the default), or for example <c>{id}/{version}</c> or <c>release-{version}</c>.</summary>
     public string TagPattern { get; set; } = "v{version}";

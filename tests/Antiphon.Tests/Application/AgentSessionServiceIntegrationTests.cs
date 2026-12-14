@@ -1404,6 +1404,7 @@ public class AgentSessionServiceIntegrationTests
                 npgsql.SetPostgresVersion(16, 0);
             }));
         services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         return services.BuildServiceProvider();
     }
 

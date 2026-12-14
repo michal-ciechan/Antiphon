@@ -27,15 +27,19 @@ public class HerdrWireContractTests
     private static readonly TimeSpan SubscriptionWindow = TimeSpan.FromSeconds(3);
 
     /// <summary>
-    /// E5 (CARD-0162): every new <c>events.subscribe</c> that asks for <c>pane.closed</c> first receives the
-    /// historical <c>pane_closed</c> of a pane closed before it subscribed, and so does the next subscriber. Both
+    /// E5 (CARD-0162): on herdr 0.8.2 every new <c>events.subscribe</c> that asks for <c>pane.closed</c> first receives
+    /// the historical <c>pane_closed</c> of a pane closed before it subscribed, and so does the next subscriber. Both
     /// targets record the close themselves: the fake's <c>pane.close</c> appends it to its replay buffer.
+    /// GitHub #250: herdr 0.9 (upstream #1270) starts subscriptions live, so there no subscriber is replayed the close,
+    /// and a pane closed once the subscription is acknowledged (in the snapshot hook) arrives as a live event. The
+    /// event pump relies on neither: it subscribes, then sweeps.
     /// </summary>
     [Test]
     [Arguments("fake")]
+    [Arguments("fake-0.9")]
     [Arguments("real")]
     [Timeout(60_000)]
-    public async Task Pane_closed_history_is_replayed_to_every_new_subscriber(string target, CancellationToken cancellationToken)
+    public async Task Pane_closed_history_is_replayed_only_by_herdr_08_and_a_close_after_subscribing_streams_live(string target, CancellationToken cancellationToken)
     {
         HerdrContractTargets.SkipIfNotEligible(target);
         await using var herdr = await HerdrContractTargets.StartAsync(target, cancellationToken);
@@ -46,17 +50,37 @@ public class HerdrWireContractTests
         (await client.PaneListAsync(created.WorkspaceId, cancellationToken))
             .ShouldNotContain(p => p.PaneId == doomed.InitialPaneId, $"[{target}] pane.close removed the pane");
 
+        var replays = HerdrProtocols.ReplaysClosedPanes(herdr.Protocol);
         foreach (var subscriber in new[] { "first", "second" })
         {
             var events = await CollectAsync(client, [new HerdrSubscription(HerdrEventTypes.PaneClosedSubscribe)],
                 e => e.Name == HerdrEventTypes.PaneClosedWire && PaneId(e) == doomed.InitialPaneId, cancellationToken);
+            var seen = string.Join(", ", events.Select(e => e.Name + " " + e.Data.GetRawText()));
+            if (!replays)
+            {
+                events.ShouldNotContain(e => e.Name == HerdrEventTypes.PaneClosedWire && PaneId(e) == doomed.InitialPaneId,
+                    $"[{target}] protocol {herdr.Protocol} starts subscriptions live: the {subscriber} subscriber is not replayed the earlier close; saw {seen}");
+                continue;
+            }
+
             events.ShouldContain(e => e.Name == HerdrEventTypes.PaneClosedWire && PaneId(e) == doomed.InitialPaneId,
-                $"[{target}] the {subscriber} subscriber is replayed the historical pane_closed; saw "
-                + string.Join(", ", events.Select(e => e.Name + " " + e.Data.GetRawText())));
+                $"[{target}] the {subscriber} subscriber is replayed the historical pane_closed; saw {seen}");
             var replayed = events.First(e => e.Name == HerdrEventTypes.PaneClosedWire && PaneId(e) == doomed.InitialPaneId);
             replayed.Data.GetProperty("workspace_id").GetString().ShouldBe(created.WorkspaceId,
                 $"[{target}] the replayed pane_closed names the pane's workspace");
         }
+
+        // The live half is the 0.9 contract (no replay to carry the close); on 0.8.2 the replay half covers it.
+        if (replays)
+            return;
+        var live = await client.TabCreateAsync(created.WorkspaceId, herdr.Root, env: null, "closed-live", cancellationToken);
+        var streamed = await CollectAsync(client, [new HerdrSubscription(HerdrEventTypes.PaneClosedSubscribe)],
+            e => e.Name == HerdrEventTypes.PaneClosedWire && PaneId(e) == live.InitialPaneId, cancellationToken,
+            afterSubscribed: ct => client.PaneCloseAsync(live.InitialPaneId, ct));
+        streamed.ShouldContain(e => e.Name == HerdrEventTypes.PaneClosedWire && PaneId(e) == live.InitialPaneId
+                                    && e.Data.GetProperty("workspace_id").GetString() == created.WorkspaceId,
+            $"[{target}] a pane closed after the subscription was acknowledged streams live; saw "
+            + string.Join(", ", streamed.Select(e => e.Name + " " + e.Data.GetRawText())));
     }
 
     /// <summary>
@@ -152,12 +176,14 @@ public class HerdrWireContractTests
 
     /// <summary>
     /// E2 (CARD-0162): an <c>events.subscribe</c> whose status entry names an unknown pane fails the whole call with
-    /// <c>pane_not_found</c> under a suffixed request id (<c>&lt;id&gt;:sub:N:probe</c>), which HerdrClient surfaces as
+    /// <c>pane_not_found</c>, on herdr 0.8.2 under a suffixed request id (<c>&lt;id&gt;:sub:N:probe</c>) and since herdr 0.9.2
+    /// under the request's own id (GitHub #250, upstream #4344); HerdrClient accepts both and surfaces it as
     /// <see cref="HerdrApiException"/>, and which HerdrEventPumpService answers with a baseline sweep. The fake rejects
     /// any pane it does not hold, as real herdr does; nothing is scripted (RejectSubscribePaneId is not used here).
     /// </summary>
     [Test]
     [Arguments("fake")]
+    [Arguments("fake-0.9")]
     [Arguments("real")]
     [Timeout(60_000)]
     public async Task Subscribe_naming_an_unknown_pane_fails_the_whole_call(string target, CancellationToken cancellationToken)
@@ -267,14 +293,14 @@ public class HerdrWireContractTests
     /// <summary>Opens one subscription and collects events until <paramref name="done"/> matches or the window closes.</summary>
     private static async Task<List<HerdrEvent>> CollectAsync(
         HerdrClient client, IReadOnlyCollection<HerdrSubscription> subscriptions, Func<HerdrEvent, bool> done,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Func<CancellationToken, Task>? afterSubscribed = null)
     {
         var events = new List<HerdrEvent>();
         using var window = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         window.CancelAfter(SubscriptionWindow);
         try
         {
-            await foreach (var item in client.SubscribeEventsAsync(subscriptions, window.Token))
+            await foreach (var item in client.SubscribeEventsAsync(subscriptions, window.Token, afterSubscribed))
             {
                 events.Add(item);
                 if (done(item))

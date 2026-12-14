@@ -208,6 +208,8 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// </summary>
     public Task<IReadOnlyList<CodeHostCommit>?> ListCommitsAsync(CodeHostTarget target, string baseSha, string headSha, CancellationToken ct)
     {
+        if (ListCommitsFailure?.Invoke(new CodeHostRange(baseSha, headSha)) is { } failure)
+            throw failure;
         // GitHub #68: a repo's commit range with no PR (an upstream move), when scripted.
         if (target.PrNumber is null)
             return Task.FromResult(RangeCommits.TryGetValue((target.Repo, baseSha, headSha), out var range) ? range : null);
@@ -260,6 +262,9 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     /// <summary>GitHub #163: a failure to throw for a diff read of the given range instead of answering it (null: none).</summary>
     public Func<CodeHostRange, CodeHostException?>? DiffFailure { get; set; }
+
+    /// <summary>CARD-2418: a failure to throw for a commit list of the given range instead of answering it (null: none).</summary>
+    public Func<CodeHostRange, CodeHostException?>? ListCommitsFailure { get; set; }
 
     public Task<string> GetDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct)
     {

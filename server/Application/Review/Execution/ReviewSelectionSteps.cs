@@ -723,7 +723,7 @@ public static class ReviewSelectionSteps
         {
             var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, walk.WholeRange, ct);
             var restore = walk.Services.GetService<IDependencyGraphRestore>()
-                ?? NuGetSandboxRestore.For(walk.Services.GetService<IOptions<ReviewSettings>>()?.Value.DependencyGraph.DotnetPath);
+                ?? NuGetSandboxRestore.From(walk.Services.GetService<IOptions<ReviewSettings>>()?.Value.DependencyGraph);
             return await ReviewDependencyGraph.CollectAsync(walk.Host, walk.Binding.Target, walk.WholeRange, files, restore, ct);
         }
         catch (OperationCanceledException)
@@ -738,6 +738,21 @@ public static class ReviewSelectionSteps
         }
     }
 
+    /// <summary>
+    /// GitHub #253: package repos are read on their own code host (<see cref="CodeHostRouter.ResolveRelatedRepo"/>), so a local eval
+    /// case's packages resolve as a live run's do. With no host id given, the repo's <c>PackageSources</c> entry names it, if any.
+    /// </summary>
+    internal static ReviewPackageSources.PackageRepoBinder? PackageRepoBinder(ReviewWalk walk)
+    {
+        if (walk.Services.GetService<CodeHostRouter>() is not { } router)
+            return null;
+        var sources = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.PackageSources ?? [];
+        return (repo, hostId) => router.ResolveRelatedRepo(repo,
+            hostId ?? sources.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Host)
+                && string.Equals(s.Repo.Trim(), repo, StringComparison.OrdinalIgnoreCase))?.Host,
+            walk.Binding);
+    }
+
     /// <summary>GitHub #232: the change's first-party packages mapped to their source, or none. Failures are warnings.</summary>
     private static async Task<IReadOnlyList<ResolvedPackageSource>> PackageSourcesAsync(ReviewWalk walk, CancellationToken ct)
     {
@@ -748,7 +763,7 @@ public static class ReviewSelectionSteps
         {
             var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, walk.WholeRange, ct);
             return await ReviewPackageSources.ResolveAsync(walk.Host, walk.Binding.Target, walk.WholeRange.HeadSha, walk.WholeRange.BaseSha,
-                files, sources, ct, walk.Warnings);
+                files, sources, ct, walk.Warnings, PackageRepoBinder(walk));
         }
         catch (OperationCanceledException)
         {

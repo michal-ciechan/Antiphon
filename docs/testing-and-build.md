@@ -886,32 +886,19 @@ the source. Windows rc qualification always builds fresh.
 
 Merge invariant producers must pass `--strict-source` so their receipts carry
 explicit `sourceMode=strict`. Use `--strict-source` (PowerShell `-StrictSource`) for other Merge or rc/nightly checkpoints that need to inventory ignored and untracked inputs.
-For Merge or rc standalone rows that require detachment, use `--strict-source detached --expected-source-sha <full SHA>`
-with a repository-relative project path and a new build. The caller's tracked
-edits, ignored caches and generated dependencies stay in the caller's checkout.
-The build-slot lease covers checkout creation, SDK evaluation, build, test
-and checkout removal. Before Git registers the checkout, the tool writes an
-owner marker with the process generation, lease ID, Git common directory
-and directory identities. The next admitted clean-source row for that Git
-common directory can reclaim an abandoned checkout when it proves the
-owner dead and verifies the marker and filesystem identities. It unlinks
-entries without following links and removes the exact Git registration.
-The tool also removes the checkout after failure, cancellation or timeout
-and keeps the TRX, logs and receipt under the caller's `--results-root`.
-The receipt names the checkout that actually ran. A Git checkout failure
-reports `clean_source_checkout_failed`. A removal or ownership failure
-reports `clean_source_cleanup_failed` and invalidates the receipt with
-`cleanup_refused`.
+Strict mode takes no value and builds warm, in place, in the caller's worktree.
+Its former `detached` value, which built each row in a tool-owned copy of the
+commit, was removed on 2026-12-14 (operator: always warm builds, no custom
+checkouts); the row verb now refuses it as invalid input, exit 2. Receipts that
+value produced still read: the validator keeps checking their `cleanSource` and
+`externalInputs` fields. Leftover `<temp>/antiphon-clean-source-*` directories
+and their `.git/worktrees` registrations from earlier rows of that mode are no
+longer reclaimed automatically: remove each directory by its exact path, then
+prune the stale registration with `git worktree prune`.
 
-Before SDK evaluation, the tool checks the selected project's resolved path
-and recursively checks repository `ProjectReference` and `Import` paths.
-An escaping path reports `clean_source_project_outside` with the path. If the
-tool cannot resolve an import expression from the project and import paths
-available before evaluation, it reports `clean_source_project_invalid`.
 The active output needs a complete custody ledger for a receipt. A skipped
 entry, including a multiply linked file, reports `output_custody_unverified`
-with the entry's path. Clean-source cleanup retains that checkout for
-inspection. A standalone replay needs an output sealed with complete
+with the entry's path. A standalone replay needs an output sealed with complete
 content records, so rebuild outputs produced with the earlier size-only
 ledger before reusing them in a checkpoint row.
 
@@ -922,8 +909,7 @@ alone confer no custody. The tool emits `SOURCE SKIPPED <path>
 reason=hard-linked-source` for those files and `reason=source-read-skipped`
 for unprovable reads. The adjacent `UNREADABLE` line records the exact read
 failure. An initial cache scan stops after its first bounded read deadline.
-An unproved entry leaves the strict build ineligible. A strict detached row
-uses the committed tree and excludes the caller's cache bytes.
+An unproved entry leaves the strict build ineligible.
 
 `cleanup_refused` means the report recorded a cleanup refusal. Read
 `cleanupRefusals` in `report.json` or the output diagnostics in
@@ -943,15 +929,8 @@ execution limit and ended after 31m56s. The five-row recheck at
 0.628s for evidence collection, 0.288s for output discovery, 695.459s for
 scheduled output cleanup and 0.565s for report publication. The scheduled
 cleanup performs repeated custody checks and anchored per-entry deletion.
-Standalone clean-source rows report separate output verification,
-checkout unlink and Git unregister durations on the `CLEAN SOURCE cleanup`
-line.
-On server2, the standalone Resilience SDK row at
-`9693f1bc8a416545f9f4bd6b129c5411637a47fc` verified its output in 5.928s,
-unlinked 13,665 checkout entries (574,549,153 file bytes) in 2.395s and
-removed its Git registration in 0.150s. The earlier 695.459s observation
-was from the scheduled executor's output cleanup. It covered three build
-outputs. Its logs did not time the repeated ledger checks, per-entry Git
+The 695.459s observation was from the scheduled executor's output cleanup.
+It covered three build outputs. Its logs did not time the repeated ledger checks, per-entry Git
 preflight and anchored unlink individually.
 
 Source-qualified plan runs keep MSBuild intermediates in the worktree's
@@ -2416,11 +2395,11 @@ establish the scheduling state of a historical Windows run.
 
 ### Warm compiler for real-build checkpoint test classes (group-110, operator 2026-12-06)
 
-The operator allowed warm build state for the checkpoint test classes whose rows run real `dotnet build`s, as long as every build still runs and asserts the same outcome. No shim, fake or copied output. `CheckpointTrackedBaselineTests`, `CheckpointShapeConflictTests` and `CheckpointOutputConfinementTests` take their row runtime from `CheckpointWarmCompiler.ToolRuntime` (`tests/Antiphon.Tests/Checkpoints/CheckpointWarmCompiler.cs`), and the confinement seed build calls `CheckpointWarmCompiler.Apply`. On Windows a non-clean `dotnet build` child then gets `UseSharedCompilation=true` and a `SharedCompilationId` pipe private to the test process. The C# compiler server is started by an unjobbed warm-up build of a one-file project, once per test process and again after an idle exit, because a server started inside a driver child's kill-on-close job would die with that build. `[After(Assembly)]` in `tests/Antiphon.Tests.Checkpoints/AssemblyHooks.cs`, with a `ProcessExit` fallback, kills each server it started through the process handle pinned when the server was found, so a reused PID is never touched. Each server is found as the warm-up build's `VBCSCompiler.exe` child; connecting to the pipe without a request makes the server shut down. Warm-ups are serialised by a semaphore that honours the test's cancellation token, and a warm-up past 90 s or cancelled is killed. Any warm-up failure other than the caller's own cancellation leaves that build and the rest of the process cold; it never fails the test. `ANTIPHON_TEST_WARM_COMPILER=0` forces the cold path for A/B timing or for bisecting a warm-only failure.
+The operator allowed warm build state for the checkpoint test classes whose rows run real `dotnet build`s, as long as every build still runs and asserts the same outcome. No shim, fake or copied output. `CheckpointTrackedBaselineTests`, `CheckpointShapeConflictTests` and `CheckpointOutputConfinementTests` take their row runtime from `CheckpointWarmCompiler.ToolRuntime` (`tests/Antiphon.Tests/Checkpoints/CheckpointWarmCompiler.cs`), and the confinement seed build calls `CheckpointWarmCompiler.Apply`. Since 2026-12-14 the remaining real builds in the project are warm too: `CheckpointCleanSourceTests`' head-mode rows and `CheckpointFixtureGitEnvironmentTests` use a `ProcessDriver` with `TestStartOverride = CheckpointWarmCompiler.ApplyAsync`, and `CheckpointCrossShaParityFixture.Build` applies the warm compiler to every leg, the fresh oracle included, as global properties because its fixture projects set `UseSharedCompilation=false` (each leg is still a real build into its own root). `CheckpointColdBuildTests` runs only on Linux, where the warm compiler changes nothing, and keeps the shared `CheckpointFixtureGitEnvironment.ToolRuntime`. On Windows a `dotnet build` child then gets `UseSharedCompilation=true` and a `SharedCompilationId` pipe private to the test process. The C# compiler server is started by an unjobbed warm-up build of a one-file project, once per test process and again after an idle exit, because a server started inside a driver child's kill-on-close job would die with that build. `[After(Assembly)]` in `tests/Antiphon.Tests.Checkpoints/AssemblyHooks.cs`, with a `ProcessExit` fallback, kills each server it started through the process handle pinned when the server was found, so a reused PID is never touched. Each server is found as the warm-up build's `VBCSCompiler.exe` child; connecting to the pipe without a request makes the server shut down. Warm-ups are serialised by a semaphore that honours the test's cancellation token, and a warm-up past 90 s or cancelled is killed. Any warm-up failure other than the caller's own cancellation leaves that build and the rest of the process cold; it never fails the test. `ANTIPHON_TEST_WARM_COMPILER=0` forces the cold path for A/B timing or for bisecting a warm-only failure.
 
 Measured on the HP laptop with the four classes (`CheckpointTrackedBaselineTests`, `CheckpointShapeConflictTests`, `CheckpointOutputConfinementTests`, `CheckpointRecoveryWindowsTests`; 50 tests; lane width 2), cold then warm, same build. The TRX window fell from 192.6 s to 126.1 s and summed test time from 370 s to 239 s. Out-of-proc `csc` starts fell from 24 (82 s) to 0, with one compiler server. `dotnet build` child time fell from 181 s to 84 s over 28 builds, including the warm-up. Each confinement case fell from 36-50 s to 20-24 s. The remaining per-row cost is product behaviour: about 1 s per `dotnet msbuild -getItem` graph evaluation and about 0.6 s per git child.
 
-The product hook is `ProcessDriver.TestStartOverride`: internal, set only by tests, run after the Windows build policy and never for a clean-SDK (detached) row. Production rows, `CheckpointCleanSourceTests`, `CheckpointColdBuildTests` and every other class keep the cold policy: no node reuse, no MSBuild server, no shared compilation. `CheckpointWarmCompilerTests` pins that the default driver still applies the cold policy and that the hook runs after it. Linux is unchanged. MSBuild node reuse and the MSBuild server stay off for these classes too. A further probe measured about 1 s more per small build with the MSBuild server, but that server keeps evaluation and NuGet state across rows, so it is not enabled.
+The product hook is `ProcessDriver.TestStartOverride`: internal, set only by tests, run after the Windows build policy. Production rows keep the cold policy: no node reuse, no MSBuild server, no shared compilation. `CheckpointWarmCompilerTests` pins that the default driver still applies the cold policy and that the hook runs after it. Linux is unchanged. MSBuild node reuse and the MSBuild server stay off for these classes too. A further probe measured about 1 s more per small build with the MSBuild server, but that server keeps evaluation and NuGet state across rows, so it is not enabled.
 
 ### CARD-1199 repair 13j reader qualification
 

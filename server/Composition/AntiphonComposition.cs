@@ -162,6 +162,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewSourceSettingsValidator>();
         // GitHub #116: a negative Review:RunsList:FailedActiveDays refuses to start.
         builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewRunsListSettingsValidator>();
+        builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewDependencyGraphSettingsValidator>();
         // GitHub #152: a negative Review:Providers:<id>:Prices rate refuses to start.
         builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewProviderPriceSettingsValidator>();
         // Sign-in (Review:Auth): a session cookie, read on every request. It only matters with Mode GitHub;
@@ -596,6 +597,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IRunnerAlarmExclusion, RunnerStateAlarmExclusion>();
         // GitHub #184: a review-only host has no session runner, so the desktop row is never probed.
         var desktopRunnerOff = ReviewOnlyComposition.IsReviewOnly(builder.Configuration);
+        // GitHub #252: and request paths (Attention, Needs me) do not ask it for its sessions.
+        builder.Services.AddSingleton(new ServerHostMode(desktopRunnerOff));
         builder.Services.AddSingleton<PhoneHomeRunnerDirectory>(sp => new PhoneHomeRunnerDirectory(
             sp.GetRequiredService<SessionRunnerHttpClient>(),
             sp.GetRequiredService<IOptions<PhoneHomeRunnerSettings>>(),

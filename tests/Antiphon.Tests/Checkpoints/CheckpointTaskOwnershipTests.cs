@@ -122,6 +122,11 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     // Bounds a hang only. Every wait it guards completes on a signal; none asserts elapsed time.
     private static readonly TimeSpan HangGuard = TimeSpan.FromMinutes(2);
 
+    // No test here reads host.txt or git.txt. Without these texts each executor admission captures them for real:
+    // a `dotnet --version` child and, in a fixture repo that is not a Git checkout, four `git` children, which
+    // a full parallel run turns into seconds per test.
+    private const string FixtureSnapshot = "fixture";
+
     private static Task HoldDelay(TimeSpan _, CancellationToken token) => Task.Delay(Timeout.InfiniteTimeSpan, token);
 
     private static CheckpointManifest CommandManifest() => new()
@@ -132,7 +137,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     private static string CreateFixtureRun(CheckpointManifest manifest, RunRequest request, string repo) {
         foreach (var build in manifest.Builds) Directory.CreateDirectory(ProjectWriteRoots.DirectoryOf(Path.GetFullPath(Path.Combine(repo, build.Project))));
         return CheckpointApp.CreateRun(manifest, request, repo,
-            new CheckpointApp.Runtime { SourceCapture = _ => CheckpointFixtures.CleanSource() });
+            new CheckpointApp.Runtime { SourceCapture = _ => CheckpointFixtures.CleanSource(), SourceBranch = FixtureSnapshot });
     }
 
     private string NewBoundRun(CheckpointManifest? manifest = null, int? attempt = null)
@@ -148,6 +153,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     private static CheckpointApp.Runtime Runtime(OwnerHandler handler, IDriver? driver = null, IBuildSlotClient? slots = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null) => new()
     {
+        HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
         EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler, Delay = delay ?? HoldDelay,
         Driver = driver ?? new FakeDriver(), Slots = slots ?? new FixedSlotClient("off"),
         SourceCapture = _ => CheckpointFixtures.CleanSource(),
@@ -163,6 +169,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             var launches = 0;
             var runtime = new CheckpointApp.Runtime
             {
+                HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
                 SourceCapture = _ => CheckpointFixtures.CleanSource(),
                 EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler, Delay = HoldDelay,
                 Launch = _ => { launches++; return 123; },
@@ -212,6 +219,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var started = await CheckpointApp.StartAsync(CommandManifest(), new RunRequest { Slots = "off" }, root, output,
             new CheckpointApp.Runtime
             {
+                HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
                 EnvironmentLookup = environment,
                 OwnerHandler = handler,
                 OwnerClock = clock.Now,
@@ -272,6 +280,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var run = NewBoundRun(attempt: 1);
         var exit = await CheckpointApp.ExecuteAsync(run, CancellationToken.None, new CheckpointApp.Runtime
         {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
             EnvironmentLookup = OwnerEnvironment(),
             OwnerHandler = handler,
             Driver = driver,
@@ -708,6 +717,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var handler = new OwnerHandler();
         var runtime = new CheckpointApp.Runtime
         {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             EnvironmentLookup = _ => null, OwnerHandler = handler, Driver = new FakeDriver(), Slots = new FixedSlotClient("off"),
         };
@@ -723,6 +733,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var starterImage = new LaunchedImageIo();
         var starterRuntime = new CheckpointApp.Runtime
         {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
             CleanupContext = starterImage.Context,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             EnvironmentLookup = OwnerEnvironment(), OwnerHandler = starterHandler,
@@ -746,6 +757,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         File.WriteAllText(crashRequestPath, System.Text.Json.JsonSerializer.Serialize(crashRequest, CheckpointApp.Json));
         (await CheckpointApp.ExecuteAsync(crashRun, CancellationToken.None, new CheckpointApp.Runtime
         {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             EnvironmentLookup = _ => null, Driver = crashing, Slots = new FixedSlotClient("off"),
         })).ShouldBe(ExitCodes.ExecutorCrashed);
@@ -841,6 +853,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var sink = new OwnerLineSink();
         var owner = new CheckpointExecutionOwner(timing, token => CheckpointApp.ExecuteAsync(run, token, new CheckpointApp.Runtime
         {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler, Delay = clock.Delay, OwnerClock = clock.Now,
             Driver = driver, Slots = slots, LogSinkFactory = _ => sink,
@@ -908,6 +921,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var sink = new OwnerLineSink();
         var owner = new CheckpointExecutionOwner(timing, token => CheckpointApp.ExecuteAsync(run, token, new CheckpointApp.Runtime
         {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler, Delay = clock.Delay, OwnerClock = clock.Now,
             OwnerUncertaintyBudget = TimeSpan.FromSeconds(6),
@@ -950,6 +964,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var driver = new FakeDriver();
         var runtime = new CheckpointApp.Runtime
         {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
             CleanupContext = image.Context,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             EnvironmentLookup = name => !hasLaunchId && name == "ANTIPHON_TASK_ID" ? null : environment(name),
@@ -983,6 +998,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var image = new LaunchedImageIo();
         var runtime = new CheckpointApp.Runtime
         {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
             CleanupContext = image.Context,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler,
@@ -1003,6 +1019,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         image.RunDirectory = started.RunDirectory;
         (await CheckpointApp.ExecuteAsync(started.RunDirectory, CancellationToken.None, new CheckpointApp.Runtime
         {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
             CleanupContext = image.Context,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             EnvironmentLookup = OwnerEnvironment(OtherTaskId.ToString("D")), OwnerHandler = handler, Delay = HoldDelay,
@@ -1075,6 +1092,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var repo = TempDir();
         var run = CreateFixtureRun(manifest, new RunRequest { Slots = "off", KeepOutputs = true }, repo);
         var runtime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null, Driver = new FakeDriver(),
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             Slots = new FixedSlotClient("off"), Platform = new FakePlatform { IsWindows = true } };
         (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, runtime)).ShouldBe(0);
@@ -1112,6 +1130,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var repo = TempDir();
         var runtime = new CheckpointApp.Runtime
         {
+            HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
             EnvironmentLookup = _ => null,
             Driver = new FakeDriver(),
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
@@ -1181,6 +1200,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             var owner = new CheckpointExecutionOwner(timing,
                 token => CheckpointApp.ExecuteAsync(run, token, new CheckpointApp.Runtime
                 {
+                    HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
                     EnvironmentLookup = _ => null, Driver = driver, Slots = new FixedSlotClient("off"),
                     SourceCapture = _ => CheckpointFixtures.CleanSource(),
                 }), scope.Register, () => { });

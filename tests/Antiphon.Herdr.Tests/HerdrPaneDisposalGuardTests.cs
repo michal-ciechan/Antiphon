@@ -51,8 +51,9 @@ public sealed partial class HerdrPaneDisposalServiceTests
     [Test] public async Task C461_G014_Backend_feature_gate()
     {
         await using var h = new HerdrPaneDisposalFixture(); await h.StartAsync();
-        h.Fake.PingProtocol = 21;
-        h.Client.Settings.ExpectedProtocol = 21;
+        // GitHub #250: a protocol the runner accepts (here as untested) but the disposal guard was never verified against.
+        h.Fake.Profile = FakeHerdrProfile.V095;
+        h.Client.Settings.UntestedProtocol = HerdrUntestedProtocolMode.Allow;
         (await Should.ThrowAsync<HerdrLaunchException>(() => h.PreviewAsync())).Code.ShouldBe(HerdrPaneDisposalCodes.GuardUnavailable);
         h.Backend.Closes.ShouldBe(0);
     }

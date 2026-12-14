@@ -6,8 +6,11 @@ namespace Antiphon.SessionRunner;
 
 /// <summary>
 /// CARD-0162: long-lived herdr <c>events.subscribe</c> pump. Every event is a verification
-/// TRIGGER, never evidence — herdr REPLAYS historical <c>pane_closed</c> to every new subscriber
-/// (measured E5). Registered always; inert unless <see cref="HerdrSettings.Enabled"/>.
+/// TRIGGER, never evidence — herdr 0.8.2 REPLAYS historical <c>pane_closed</c> to every new subscriber
+/// (measured E5). GitHub #250: herdr 0.9 does not (subscriptions start live), so each stream subscribes
+/// first and runs its baseline sweep once herdr acknowledges, which is correct on both. An
+/// <c>events_lost</c> end (0.9.2) resubscribes and sweeps again at once. Registered always; inert unless
+/// <see cref="HerdrSettings.Enabled"/>.
 /// </summary>
 internal sealed class HerdrEventPumpService : BackgroundService
 {
@@ -17,6 +20,14 @@ internal sealed class HerdrEventPumpService : BackgroundService
     private readonly ILogger<HerdrEventPumpService> _logger;
     private readonly TimeProvider _clock;
     internal Func<Task>? TimerFinalizing { get; set; }
+
+    private readonly TaskCompletionSource _firstBaselineSwept = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Test seam: completes once the first stream's baseline sweep has run. GitHub #250: the sweep runs after herdr
+    /// acknowledges the subscription, so a subscription herdr has recorded no longer implies the sweep is done.
+    /// </summary>
+    internal Task FirstBaselineSwept => _firstBaselineSwept.Task;
 
     public HerdrEventPumpService(
         IHerdrRunnerHost runtime,
@@ -75,6 +86,7 @@ internal sealed class HerdrEventPumpService : BackgroundService
         {
             var backoffSeconds = Math.Max(1, _settings.EventsReconnectMinSeconds);
             var maxBackoff = Math.Max(backoffSeconds, _settings.EventsReconnectMaxSeconds);
+            var lastEndedLost = false;
 
             while (!stoppingToken.IsCancellationRequested)
             {
@@ -89,9 +101,19 @@ internal sealed class HerdrEventPumpService : BackgroundService
                 using var streamCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 void RecycleOnPaneChange() => streamCts.Cancel();
                 _runtime.PaneSetChanged += RecycleOnPaneChange;
+                var endedLost = false;
                 try
                 {
                     await RunOneStreamAsync(streamCts.Token);
+                    backoffSeconds = Math.Max(1, _settings.EventsReconnectMinSeconds);
+                }
+                catch (HerdrApiException ex) when (string.Equals(ex.Code, "events_lost", StringComparison.Ordinal) && !lastEndedLost)
+                {
+                    // GitHub #250 (herdr 0.9.2): this reader fell behind herdr's retained history. Nothing is skipped
+                    // silently: resubscribe now, and the stream's baseline sweep re-verifies every pane. A second loss in a
+                    // row falls through to the backoff below.
+                    _logger.LogWarning(ex, "Herdr dropped events for the runner's subscription (events_lost); resubscribing and re-verifying every pane");
+                    endedLost = true;
                     backoffSeconds = Math.Max(1, _settings.EventsReconnectMinSeconds);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -112,9 +134,12 @@ internal sealed class HerdrEventPumpService : BackgroundService
                 }
                 catch (Exception ex) when (ex is HerdrBackendUnavailableException
                                            or HerdrProtocolException
+                                           or HerdrApiException
                                            or IOException
                                            or OperationCanceledException)
                 {
+                    // GitHub #250: an API error ending the stream (a repeated events_lost, server_unavailable) reconnects
+                    // like a dropped stream rather than ending the pump.
                     stoppingToken.ThrowIfCancellationRequested();
                     _logger.LogWarning(ex,
                         "Herdr event stream dropped; reconnecting in {Backoff}s", backoffSeconds);
@@ -132,6 +157,7 @@ internal sealed class HerdrEventPumpService : BackgroundService
                 finally
                 {
                     _runtime.PaneSetChanged -= RecycleOnPaneChange;
+                    lastEndedLost = endedLost;
                 }
             }
         }
@@ -147,17 +173,15 @@ internal sealed class HerdrEventPumpService : BackgroundService
         if (live.Count == 0)
             return;
 
-        // Baseline before the stream: herdr is change-only (E3) so no snapshot event arrives on
-        // subscribe. Reconnect verification (§6B) is this same sweep.
-        await BaselineSweepAsync(ct);
-        live = _runtime.LiveHerdrPanes();
-        if (live.Count == 0)
-            return;
-
         var subscriptions = BuildSubscriptions(live);
         var byPane = live.ToDictionary(p => p.PaneId, p => p, StringComparer.Ordinal);
 
-        await foreach (var evt in _client.SubscribeEventsAsync(subscriptions, ct))
+        // The baseline runs once herdr acknowledges the subscription: herdr is change-only (E3), so no snapshot
+        // event arrives on subscribe, and since herdr 0.9 nothing before the subscription is replayed either
+        // (GitHub #250). Events from the acknowledgement on wait in the pipe and are handled after the sweep, in order,
+        // so a pane ends on its latest status. Reconnect verification (§6B) is this same sweep. A pane the sweep finds
+        // gone changes the pane set, which recycles this stream.
+        await foreach (var evt in _client.SubscribeEventsAsync(subscriptions, ct, SweepAfterSubscribedAsync))
             await HandleEventAsync(evt, byPane, ct);
 
         throw new HerdrBackendUnavailableException("Herdr event stream ended without a closing event.");
@@ -210,6 +234,12 @@ internal sealed class HerdrEventPumpService : BackgroundService
         }
 
         _logger.LogDebug("Ignoring unhandled herdr event {Event}", evt.Name);
+    }
+
+    private async Task SweepAfterSubscribedAsync(CancellationToken ct)
+    {
+        await BaselineSweepAsync(ct);
+        _firstBaselineSwept.TrySetResult();
     }
 
     internal async Task BaselineSweepAsync(CancellationToken ct)

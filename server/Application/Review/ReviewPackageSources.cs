@@ -30,6 +30,9 @@ public sealed record ResolvedPackageSource(
     public int CommitsOmitted { get; init; }
     public IReadOnlyList<string> Groups { get; init; } = [];
 
+    /// <summary>GitHub #253: the code host id the package repo was read on; null in packs recorded before #253 (or with no exact version).</summary>
+    public string? Host { get; init; }
+
     /// <summary>The folder (relative to the reviewer's working directory) the source is checked out into.</summary>
     public string Folder => $"{ReviewPackageSources.FolderRoot}/{ReviewPackageSources.Safe(PackageId)}@{ReviewPackageSources.Safe(Version)}";
 }
@@ -47,6 +50,13 @@ public sealed record PackageSourceRelease(string Version, string Tag, string? No
 /// </summary>
 public static partial class ReviewPackageSources
 {
+    /// <summary>
+    /// GitHub #253: the host and target a package repo is read through, given the repo and the host id its entry (or its resolved
+    /// package) names, if any. The walk's binder is <see cref="CodeHostRouter.ResolveRelatedRepo"/>; it may throw
+    /// <see cref="CodeHostException"/> for a host that is not configured. Absent, the reviewed repo's host reads it.
+    /// </summary>
+    public delegate CodeHostBinding PackageRepoBinder(string repo, string? hostId);
+
     /// <summary>The folder of the reviewer's working directory that holds the package checkouts.</summary>
     public const string FolderRoot = ".antiphon-packages";
 
@@ -75,7 +85,8 @@ public static partial class ReviewPackageSources
     /// <paramref name="warnings"/>, so a package that is missing from the summary can be traced to the cap.
     /// </summary>
     public static async Task<IReadOnlyList<ResolvedPackageSource>> ResolveAsync(ICodeHost host, CodeHostTarget target, string headSha, string? baseSha,
-        IReadOnlyList<CodeHostChangedFile> files, IReadOnlyList<ReviewPackageSource> sources, CancellationToken ct, ICollection<string>? warnings = null)
+        IReadOnlyList<CodeHostChangedFile> files, IReadOnlyList<ReviewPackageSource> sources, CancellationToken ct, ICollection<string>? warnings = null,
+        PackageRepoBinder? repoHost = null)
     {
         var usable = sources.Where(s => !string.IsNullOrWhiteSpace(s.IdPrefix) && !string.IsNullOrWhiteSpace(s.Repo)).ToList();
         if (usable.Count == 0 || !host.Capabilities.CanReadFiles || files.Count == 0)
@@ -133,13 +144,23 @@ public static partial class ReviewPackageSources
                 continue;
             }
 
-            var repoTarget = target with { Repo = repo, PrNumber = null, HeadRef = null, BaseRef = null, LocalPath = null, Repository = null };
-            if (!tags.TryGetValue(repo, out var repoTags))
-                tags[repo] = repoTags = await ReadAsync(() => host.ListTagsAsync(repoTarget, ct));
+            var (binding, bindProblem) = Bind(repoHost, host, target, repo, source.Host);
+            if (binding is null)
+            {
+                resolved.Add(new ResolvedPackageSource(id, exact, repo, tag, null,
+                    $"the tags of {repo} could not be read: {bindProblem}", projectsUsing, bumped) { Paths = paths });
+                continue;
+            }
+
+            var (repoHostAdapter, repoTarget) = binding;
+            var repoKey = $"{repoTarget.HostId}|{repo}";
+            if (!tags.TryGetValue(repoKey, out var repoTags))
+                tags[repoKey] = repoTags = await ReadAsync(() => repoHostAdapter.ListTagsAsync(repoTarget, ct));
             if (repoTags is null)
             {
                 resolved.Add(new ResolvedPackageSource(id, exact, repo, tag, null,
-                    $"the tags of {repo} could not be read with this code host's credential", projectsUsing, bumped) { Paths = paths });
+                    $"the tags of {repo} could not be read on code host '{repoTarget.HostId}' with its credential", projectsUsing, bumped)
+                    { Paths = paths, Host = repoTarget.HostId });
                 continue;
             }
 
@@ -156,19 +177,19 @@ public static partial class ReviewPackageSources
                     + (versions.Count == 0 && repoTags.Count > 0 ? $"; its tags look like {string.Join(", ", repoTags.Take(3).Select(t => t.Name))}" : "");
             }
 
-            var package = new ResolvedPackageSource(id, exact, repo, tag, match?.Sha, problem, projectsUsing, bumped) { Paths = paths };
+            var package = new ResolvedPackageSource(id, exact, repo, tag, match?.Sha, problem, projectsUsing, bumped) { Paths = paths, Host = repoTarget.HostId };
             if (newer.Count > 0)
             {
                 var from = match?.Name ?? (current is null ? null : versions.Where(v => v.Version.CompareTo(current) < 0).OrderBy(v => v.Version).LastOrDefault()?.Tag);
                 var to = newer[^1].Tag;
-                if (!releases.TryGetValue(repo, out var repoReleases))
-                    releases[repo] = repoReleases = await ReadAsync(() => host.ListReleasesAsync(repoTarget, ct));
+                if (!releases.TryGetValue(repoKey, out var repoReleases))
+                    releases[repoKey] = repoReleases = await ReadAsync(() => repoHostAdapter.ListReleasesAsync(repoTarget, ct));
                 var shown = newer.TakeLast(MaxNewer).Select(v => new PackageSourceRelease(v.Version.ToString(), v.Tag,
                     Notes(repoReleases?.FirstOrDefault(r => string.Equals(r.TagName, v.Tag, StringComparison.Ordinal))?.Body))).ToList();
                 package = package with { Newer = shown };
                 if (from is not null)
                 {
-                    var commits = await ReadAsync(() => host.ListCommitsAsync(repoTarget, from, to, ct));
+                    var commits = await ReadAsync(() => repoHostAdapter.ListCommitsAsync(repoTarget, from, to, ct));
                     if (commits is { Count: > 0 })
                     {
                         var subjects = commits.Where(c => !c.IsMerge).Select(c => $"{c.Sha[..Math.Min(7, c.Sha.Length)]} {c.Subject}").ToList();
@@ -274,10 +295,10 @@ public static partial class ReviewPackageSources
     /// </summary>
     internal static async Task<IReadOnlyList<ReviewUnitContext>> VerifyContextsAsync(ICodeHost host, CodeHostTarget target,
         IReadOnlyList<ResolvedPackageSource>? packages, IReadOnlyList<Execution.FindingCandidate> candidates,
-        IEnumerable<IReviewUnitSplitter> splitters, CancellationToken ct)
+        IEnumerable<IReviewUnitSplitter> splitters, CancellationToken ct, PackageRepoBinder? repoHost = null)
     {
         var readable = packages?.Where(p => p.Sha is not null).ToList() ?? [];
-        if (readable.Count == 0 || candidates.Count == 0 || !host.Capabilities.CanReadFiles)
+        if (readable.Count == 0 || candidates.Count == 0)
             return [];
         var splitterList = splitters.ToList();
         var trees = new Dictionary<string, IReadOnlyList<string>?>(StringComparer.Ordinal);
@@ -297,9 +318,12 @@ public static partial class ReviewPackageSources
             var selected = new List<ReviewSelectedUnit>();
             foreach (var package in named)
             {
-                var repoTarget = target with { Repo = package.Repo, PrNumber = null, HeadRef = null, BaseRef = null, LocalPath = null, Repository = null };
+                // GitHub #253: read on the host the package was resolved on, not the reviewed repo's (a local eval case's host reads no other repo).
+                if (Bind(repoHost, host, target, package.Repo, package.Host).Binding is not (var repoHostAdapter, var repoTarget)
+                    || !repoHostAdapter.Capabilities.CanReadFiles)
+                    continue;
                 if (!trees.TryGetValue(package.Sha!, out var tree))
-                    trees[package.Sha!] = tree = await ReadAsync(() => host.ListFilesAsync(repoTarget, package.Sha!, "", ct));
+                    trees[package.Sha!] = tree = await ReadAsync(() => repoHostAdapter.ListFilesAsync(repoTarget, package.Sha!, "", ct));
                 var candidatesFiles = (tree ?? []).Where(path => ReviewRelatedFiles.IsSource(path) && !ReviewRelatedFiles.IsTest(path)
                         && (package.Paths.Count == 0 || package.Paths.Any(root => path.StartsWith(root + "/", StringComparison.Ordinal))))
                     .OrderByDescending(path => words.Count(w => Path.GetFileNameWithoutExtension(path).Contains(w, StringComparison.OrdinalIgnoreCase)))
@@ -310,7 +334,7 @@ public static partial class ReviewPackageSources
                 foreach (var path in candidatesFiles)
                 {
                     if (!texts.TryGetValue((package.Sha!, path), out var source))
-                        texts[(package.Sha!, path)] = source = await ReadAsync(() => host.ReadFileAsync(repoTarget, package.Sha!, path, ct));
+                        texts[(package.Sha!, path)] = source = await ReadAsync(() => repoHostAdapter.ReadFileAsync(repoTarget, package.Sha!, path, ct));
                     if (string.IsNullOrEmpty(source) || source.Contains('\0'))
                         continue;
                     var count = words.Count(w => source.Contains(w, StringComparison.Ordinal));
@@ -485,6 +509,25 @@ public static partial class ReviewPackageSources
         }
 
         return found;
+    }
+
+    /// <summary>
+    /// GitHub #253: the binding a package repo is read through, or null and why. Without a binder, the reviewed repo's host and
+    /// credential, as before #253.
+    /// </summary>
+    private static (CodeHostBinding? Binding, string? Problem) Bind(PackageRepoBinder? binder, ICodeHost host, CodeHostTarget target, string repo,
+        string? hostId)
+    {
+        if (binder is null)
+            return (new CodeHostBinding(host, target with { Repo = repo, PrNumber = null, HeadRef = null, BaseRef = null, LocalPath = null, Repository = null }), null);
+        try
+        {
+            return (binder(repo, hostId), null);
+        }
+        catch (CodeHostException ex)
+        {
+            return (null, ex.Message);
+        }
     }
 
     /// <summary>A file's text, or null when the tree (when listed) does not hold it or the host cannot read it.</summary>

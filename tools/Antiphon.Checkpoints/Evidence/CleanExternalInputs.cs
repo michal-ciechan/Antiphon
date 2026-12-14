@@ -1,4 +1,7 @@
+using Microsoft.Win32.SafeHandles;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -49,12 +52,12 @@ public readonly record struct CleanExternalInputs(string SdkVersion, string SdkD
         try
         {
             if (!SdkIdentity.SameAs(FilesystemIdentityReader.Read(context.Io, SdkDirectory))
-                || !string.Equals(SdkDirectory, CleanProjectPath.NativePath(SdkDirectory), PathComparison))
+                || !string.Equals(SdkDirectory, NativePath(SdkDirectory), PathComparison))
                 return false;
             foreach (var file in Files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!string.Equals(file.Path, CleanProjectPath.NativePath(file.Path), PathComparison)) return false;
+                if (!string.Equals(file.Path, NativePath(file.Path), PathComparison)) return false;
                 if (Capture(file.Path, cancellationToken) != file) return false;
             }
             return true;
@@ -79,4 +82,49 @@ public readonly record struct CleanExternalInputs(string SdkVersion, string SdkD
     }
 
     private static bool Inside(string root, string path) => path.StartsWith(root + Path.DirectorySeparatorChar, PathComparison);
+
+    // The final, link-resolved spelling of an existing path: a recorded input must still name itself.
+    internal static string NativePath(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            var pointer = realpath(path, IntPtr.Zero);
+            if (pointer == IntPtr.Zero)
+                throw new IOException("realpath failed for " + path + " (errno " + Marshal.GetLastPInvokeError() + ")");
+            try { return Marshal.PtrToStringUTF8(pointer)!; }
+            finally { free(pointer); }
+        }
+
+        const uint ReadAttributes = 0x80, ShareAll = 7, OpenExisting = 3, BackupSemantics = 0x02000000;
+        using var handle = CreateFileW(path, ReadAttributes, ShareAll, IntPtr.Zero, OpenExisting, BackupSemantics, IntPtr.Zero);
+        if (!handle.IsInvalid)
+        {
+            var buffer = new StringBuilder(512);
+            var length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0);
+            if (length >= buffer.Capacity)
+            {
+                buffer.EnsureCapacity(checked((int)length + 1));
+                length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0);
+            }
+            if (length > 0 && length < buffer.Capacity)
+                return StripWindowsPrefix(buffer.ToString(0, (int)length));
+        }
+        throw new IOException("GetFinalPathNameByHandle failed for " + path + " (error " + Marshal.GetLastPInvokeError() + ")");
+    }
+
+    private static string StripWindowsPrefix(string path) =>
+        path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase) ? @"\\" + path[8..] :
+        path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path[4..] : path;
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern IntPtr realpath([MarshalAs(UnmanagedType.LPUTF8Str)] string path, IntPtr resolved);
+
+    [DllImport("libc")]
+    private static extern void free(IntPtr pointer);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder path, uint length, uint flags);
 }
