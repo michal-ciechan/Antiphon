@@ -451,7 +451,9 @@ daily (GitHub #255).
 foreground process per pane: the topmost process herdr recognises as an agent, else the pane shell.
 That is herdr's code in 0.8.2 and 0.9.x alike. A nested shell, an editor or a build is never listed,
 so named-tab placement could take a busy pane for an idle one. The real contract run against 0.9.5
-(2026-12-14) failed its two `pane.process_info` rows on exactly this.
+(2026-12-14) failed its two `pane.process_info` rows on exactly this. With the census below, every
+contract row passes against the 0.9.5 Windows release (protocol 22; the release zip checked against its
+published digest): 16 of 16, fake and real, on 2026-12-14.
 
 `HerdrClient.PaneProcessInfoAsync`, the one read every caller uses, now adds the pane shell's other
 children from the Windows process table:
