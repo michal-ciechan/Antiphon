@@ -78,6 +78,60 @@ public sealed class ReviewFindingSyncUnitTests
         host.Pr(1).Resolved.ShouldContain(botThread);
     }
 
+    /// <summary>
+    /// CARD-2452 Review 18d5bdc5 D-1: Antiphon's fix-check confirmation on its own finding (a bot <c>Fixed</c> whose text also starts
+    /// with <c>Outdated at </c>, <c>ReviewFixVerifier</c>'s claimed-outdated verdict) is not another reviewer's outdated thread; under
+    /// the default audience it is still posted, then the thread is resolved.
+    /// </summary>
+    [Test]
+    public async Task Own_fix_check_outdated_confirmation_is_still_posted_under_the_default_audience()
+    {
+        const string Confirmation = "Outdated at abcdefg: the code it is about is gone; erin marked it fixed (Antiphon's fix check, p=0.93).";
+        var host = new ScriptedCodeHost();
+        var hosts = new ReviewCodeHostSettings();
+        hosts.ApplyDefaults();
+        var router = new CodeHostRouter(new ICodeHost[] { host }, Options.Create(hosts));
+        host.Open(1, "t", "erin", "abc", "def", [], "");
+
+        var runId = Guid.NewGuid();
+        var finding = new ReviewFinding
+        {
+            Id = Guid.NewGuid(),
+            RunId = runId,
+            Key = "F1",
+            CheckId = "lease-leak",
+            FilePath = "src/Lease.cs",
+            LineStart = 4,
+            Status = ReviewFindingStatus.Fixed,
+            ExternalCommentId = "993",
+            ExternalThreadId = "T993",
+            SyncState = ReviewSyncState.Pending,
+        };
+        var evt = new ReviewFindingEvent
+        {
+            Id = Guid.NewGuid(),
+            FindingId = finding.Id,
+            Action = ReviewFindingAction.Fixed,
+            ActorLogin = Antiphon.Server.Application.Review.Execution.ReviewWalk.BotLogin,
+            Text = Confirmation,
+            SyncState = ReviewSyncState.Pending,
+            CreatedAt = DateTime.UtcNow,
+        };
+        finding.Events.Add(evt);
+        var subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1 };
+        var store = new FakeStore([finding], [new ReviewFindingSyncRun(runId, subject, null, "def")]);
+        var sync = new ReviewFindingSync(store, new CountingWork(), router, new MockEventBus(), TimeProvider.System,
+            Options.Create(new ReviewSettings()), NullLogger<ReviewFindingSync>.Instance, Options.Create(new ReviewPolicySettings()));
+
+        (await sync.SyncAsync(default)).ShouldBe(1);
+
+        var body = host.Pr(1).Replies.ShouldHaveSingleItem("Antiphon's own fix-check confirmation is posted under the default audience").Body;
+        body.ShouldStartWith("Fixed.");
+        body.ShouldContain(Confirmation);
+        host.Pr(1).Resolved.ShouldContain("T993");
+        evt.SyncState.ShouldBe(ReviewSyncState.Synced);
+    }
+
     private static async Task<(ReviewFinding Finding, string ThreadId)> SyncOutdatedFixed(CodeHostRouter router, string login, string commentId)
     {
         var runId = Guid.NewGuid();
