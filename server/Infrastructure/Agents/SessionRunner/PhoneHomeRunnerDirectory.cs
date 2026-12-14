@@ -41,7 +41,7 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
     private readonly IRunnerEligibilityObserver? _observer;
     private readonly IAgentKindIntegrations _kindIntegrations;
     private readonly bool _desktopRunnerOff;
-    private readonly HostStatsCache? _hostStats;
+    private readonly IHostStatsRecorder? _hostStats;
     private int _desktopRunnerOffLogged;
     public DateTimeOffset CodexCliEvidenceNow => _clock.GetUtcNow();
 
@@ -58,7 +58,7 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
         IAgentKindIntegrations? kindIntegrations = null,
         // GitHub #184: a review-only host has no session runner; the desktop row is absent and never probed.
         bool desktopRunnerOff = false,
-        HostStatsCache? hostStats = null)
+        IHostStatsRecorder? hostStats = null)
     {
         _hostStats = hostStats;
         _desktopRunnerOff = desktopRunnerOff;
