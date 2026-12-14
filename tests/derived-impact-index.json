@@ -3387,9 +3387,9 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 66,
+      "classes": 67,
       "reason": "cap",
-      "owed": 41,
+      "owed": 42,
       "first": [
         "ReviewReplyIntentsTests",
         "ReviewSourceConversionTests",
@@ -3435,6 +3435,7 @@
         "ReviewReviewerInstructionsTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
+        "ReviewShippedLinksTests",
         "ReviewSignInApiTests",
         "ReviewSignInServiceUnitTests",
         "ReviewSourceConversionTests",
@@ -3627,9 +3628,9 @@
     },
     {
       "path": "server/Application/Review/CodeHostRouter.cs",
-      "classes": 53,
+      "classes": 54,
       "reason": "cap",
-      "owed": 28,
+      "owed": 29,
       "first": [
         "ReviewLearnServiceUnitTests",
         "ReviewPackDiffTests",
@@ -3660,6 +3661,7 @@
         "ReviewRiskTierTests",
         "ReviewRunIntakeApiTests",
         "ReviewShippedDeltaDetectionTests",
+        "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSignInApiTests",
         "ReviewSourceConversionTests",
@@ -3703,21 +3705,22 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
-      "classes": 61,
+      "classes": 62,
       "reason": "cap",
-      "owed": 36,
+      "owed": 37,
       "first": [
+        "NodeDecisionCallsTests",
         "ReviewLayerReviewerCountTests",
         "ReviewWorkflowApiTests",
         "ReviewCheckLinksTests",
         "ReviewPromptInputTests",
         "ReviewPublishSummaryTests",
         "ReviewPackComparisonTests",
-        "ReviewDeckKindsTests",
-        "ReviewGateReasonsTests"
+        "ReviewDeckKindsTests"
       ],
       "owedClasses": [
         "ByoaKeyApiTests",
+        "NodeDecisionCallsTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCallCapTests",
         "ReviewCheckLinksTests",
@@ -3788,24 +3791,25 @@
     },
     {
       "path": "server/Application/Review/Workflows/ReviewWorkflowYaml.cs",
-      "classes": 36,
+      "classes": 37,
       "reason": "cap",
-      "owed": 11,
+      "owed": 12,
       "first": [
         "ReviewPromptInputTests",
         "ReviewRegexCheckTests",
         "ReviewReviewerActivityTests",
         "ReviewShippedDeltaDetectionTests",
+        "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewStateTemplateTests",
-        "ReviewSummaryDetailsTests",
-        "ReviewThreadVerdictTests"
+        "ReviewSummaryDetailsTests"
       ],
       "owedClasses": [
         "ReviewPromptInputTests",
         "ReviewRegexCheckTests",
         "ReviewReviewerActivityTests",
         "ReviewShippedDeltaDetectionTests",
+        "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewStateTemplateTests",
         "ReviewSummaryDetailsTests",
@@ -9368,9 +9372,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
-      "classes": 66,
+      "classes": 67,
       "reason": "cap",
-      "owed": 41,
+      "owed": 42,
       "first": [
         "ReviewContextPlanTests",
         "ReviewDeckTests",
@@ -9412,6 +9416,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewShippedDeltaDetectionTests",
+        "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSignInApiTests",
         "ReviewSignInServiceUnitTests",
@@ -9541,9 +9546,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 62,
+      "classes": 63,
       "reason": "cap",
-      "owed": 37,
+      "owed": 38,
       "first": [
         "ReviewRepoPolicyTests",
         "ReviewReviewerActivityTests",
@@ -9585,6 +9590,7 @@
         "ReviewShadowCheckTests",
         "ReviewShippedChangesTests",
         "ReviewShippedDeltaDetectionTests",
+        "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSummaryDetailsTests",
         "ReviewVerificationTests",
@@ -12080,9 +12086,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 172,
+      "classes": 173,
       "reason": "cap",
-      "owed": 147,
+      "owed": 148,
       "first": [
         "ReviewWorkflowApiTests",
         "Phase9ReviewEvalScoreStoreTests",
@@ -12217,6 +12223,7 @@
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewShippedDeltaDetectionTests",
+        "ReviewShippedLinksTests",
         "ReviewSizeTests",
         "ReviewSourceConversionTests",
         "ReviewSourcePinEventMergeSchemaTests",
@@ -21420,6 +21427,7 @@
         "ReviewRepoLockTests",
         "ReviewRunIntakeApiTests",
         "ReviewShippedDeltaDetectionTests",
+        "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSignInApiTests",
         "ReviewSourceWatcherTests",
@@ -22881,6 +22889,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewShippedChangesTests",
         "ReviewShippedDeltaDetectionTests",
+        "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSignInServiceUnitTests",
         "ReviewSourceConversionTests",
@@ -31561,7 +31570,6 @@
       "classes": [
         "C2272HistoricalLocalEvalTests",
         "Card2180NodeVerdictProjectionTests",
-        "NodeDecisionCallsTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCallCapWorkflowTests",
         "ReviewContextPlanTests",
@@ -31578,6 +31586,7 @@
         "ReviewRegexCheckTests",
         "ReviewReviewerActivityTests",
         "ReviewShippedDeltaDetectionTests",
+        "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewStateTemplateTests",
         "ReviewSummaryDetailsTests",
@@ -32766,7 +32775,14 @@
       "path": "server/Application/Review/ReviewShippedChanges.cs",
       "classes": [
         "ReviewShippedChangesTests",
+        "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewShippedLinks.cs",
+      "classes": [
+        "ReviewShippedLinksTests"
       ]
     },
     {
