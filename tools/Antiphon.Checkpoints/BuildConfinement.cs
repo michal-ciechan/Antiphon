@@ -42,7 +42,7 @@ public static class BuildConfinement
         Dictionary<string, LedgerStat> Stats,
         long RacyFrom,
         Func<string, LedgerStat> Stat,
-        Func<string, string> Stamp);
+        Func<string, string> Stamp) : IBuildLedger;
 
     public sealed record Admission(Settlement Settlement, int Hashed);
 
@@ -63,7 +63,12 @@ public static class BuildConfinement
         string? Refusal,
         string Detail,
         IReadOnlyList<string> Arguments,
-        Baseline? Baseline);
+        Baseline? Baseline)
+    {
+        // The full paths of every project the graph walk evaluated, the entry project first; empty unless the walk
+        // ran and succeeded. Test-facing only: the build does not read it.
+        internal IReadOnlyList<string> EvaluatedProjects { get; init; } = [];
+    }
 
     public static string? ReportedRefusal(string? text)
     {
@@ -262,14 +267,15 @@ public static class BuildConfinement
         Ledger? ledger = null,
         int graphEvaluationParallelism = 1,
         Func<string, string>? stamp = null,
-        CheckpointCleanupContext? outputContext = null) =>
+        CheckpointCleanupContext? outputContext = null,
+        IProjectGraphEvaluator? graphEvaluator = null) =>
         Prepare(workingDirectory, arguments, environment, cancellationToken, ledger, graphEvaluationParallelism, stamp, outputContext,
-            headSource: false);
+            headSource: false, graphEvaluator);
 
     internal static Prepared Prepare(string workingDirectory, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string>? environment, CancellationToken cancellationToken, Ledger? ledger,
         int graphEvaluationParallelism, Func<string, string>? stamp, CheckpointCleanupContext? outputContext,
-        bool headSource)
+        bool headSource, IProjectGraphEvaluator? graphEvaluator = null)
     {
         if (!TryFindOutput(arguments, out var outputValue))
             return new Prepared(null, "", arguments, null);
@@ -299,7 +305,7 @@ public static class BuildConfinement
         try
         {
             walked = Walk(projectFull, layout.Owned, layout.Artifacts, forwarded, workingDirectory, environment,
-                cancellationToken, Math.Max(1, graphEvaluationParallelism));
+                cancellationToken, Math.Max(1, graphEvaluationParallelism), graphEvaluator ?? MsBuildGraphEvaluator.Instance);
         }
         catch (OperationCanceledException)
         {
@@ -315,7 +321,7 @@ public static class BuildConfinement
 
         if (walked.Error is not null)
             return PreferSettlement(baseline, Refuse("graph-unevaluated", walked.Error));
-        return new Prepared(null, "", rewritten, baseline);
+        return new Prepared(null, "", rewritten, baseline) { EvaluatedProjects = walked.Projects };
     }
 
     private static Prepared PrepareStrictSource(string workingDirectory, Ledger? ledger, Func<string, string> stamp)
@@ -667,7 +673,8 @@ public static class BuildConfinement
         string workingDirectory,
         IReadOnlyDictionary<string, string>? environment,
         CancellationToken cancellationToken,
-        int parallelism)
+        int parallelism,
+        IProjectGraphEvaluator evaluator)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var seen = new HashSet<string>(comparer);
@@ -689,8 +696,9 @@ public static class BuildConfinement
             }
             // These probes evaluate projects without running targets. Keep them within the
             // slot's CPU grant and join every probe before the actual build can start.
-            EvalResult Probe(string project) =>
-                Evaluate(project, owned, artifacts, forwarded, workingDirectory, environment, cancellationToken);
+            ProjectGraphEvaluation Probe(string project) =>
+                evaluator.Evaluate(new ProjectGraphEvaluationRequest(project, owned, artifacts, forwarded, workingDirectory, environment),
+                    cancellationToken);
             var evaluated = batch.Count == 1
                 ? [Probe(batch[0])]
                 : Task.WhenAll(batch.Select(project => Task.Run(() => Probe(project), cancellationToken)))
@@ -711,9 +719,23 @@ public static class BuildConfinement
         return new WalkResult(projects, null);
     }
 
-    private readonly record struct EvalResult(List<string> References, string? Error);
+    // The real graph evaluator: one `dotnet msbuild -getItem:ProjectReference` child per project, run by
+    // CheckpointProcessRunner (not the driver's process handles) with a 120 s bound. The default for Prepare
+    // and ProcessDriver; a test passes its own IProjectGraphEvaluator instead.
+    public sealed class MsBuildGraphEvaluator : IProjectGraphEvaluator
+    {
+        public static MsBuildGraphEvaluator Instance { get; } = new();
 
-    private static EvalResult Evaluate(
+        private MsBuildGraphEvaluator()
+        {
+        }
+
+        public ProjectGraphEvaluation Evaluate(ProjectGraphEvaluationRequest request, CancellationToken cancellationToken) =>
+            BuildConfinement.Evaluate(request.Project, request.OwnedOutput, request.ArtifactsPath, request.ForwardedProperties,
+                request.WorkingDirectory, request.Environment, cancellationToken);
+    }
+
+    private static ProjectGraphEvaluation Evaluate(
         string project,
         string owned,
         string artifacts,
@@ -754,17 +776,17 @@ public static class BuildConfinement
         CheckpointProcessRunner.Result result;
         try { result = CheckpointProcessRunner.Run(psi, 120_000, false, cancellationToken); }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-        { return new EvalResult([], ex.GetType().Name); }
-        if (result.TimedOut) return new EvalResult([], "msbuild evaluation timed out");
-        if (result.Exit != 0) return new EvalResult([], "msbuild exit " + result.Exit);
+        { return new ProjectGraphEvaluation([], ex.GetType().Name); }
+        if (result.TimedOut) return new ProjectGraphEvaluation([], "msbuild evaluation timed out");
+        if (result.Exit != 0) return new ProjectGraphEvaluation([], "msbuild exit " + result.Exit);
         return ParseReferences(result.Stdout, result.Stderr);
     }
 
-    private static EvalResult ParseReferences(string stdout, string stderr)
+    private static ProjectGraphEvaluation ParseReferences(string stdout, string stderr)
     {
         var start = stdout.IndexOf('{');
         if (start < 0)
-            return new EvalResult([], "msbuild json missing");
+            return new ProjectGraphEvaluation([], "msbuild json missing");
         JsonDocument doc;
         try
         {
@@ -772,34 +794,34 @@ public static class BuildConfinement
         }
         catch (JsonException)
         {
-            return new EvalResult([], "msbuild json unusable");
+            return new ProjectGraphEvaluation([], "msbuild json unusable");
         }
 
         using (doc)
         {
             if (!doc.RootElement.TryGetProperty("Items", out var items) || items.ValueKind != JsonValueKind.Object)
-                return new EvalResult([], "msbuild items missing");
+                return new ProjectGraphEvaluation([], "msbuild items missing");
             if (!items.TryGetProperty("ProjectReference", out var references))
-                return new EvalResult([], null);
+                return new ProjectGraphEvaluation([], null);
             var paths = new List<string>();
             if (references.ValueKind == JsonValueKind.Object)
             {
                 if (!TryFullPath(references, paths))
-                    return new EvalResult([], "project reference FullPath missing");
+                    return new ProjectGraphEvaluation([], "project reference FullPath missing");
             }
             else if (references.ValueKind == JsonValueKind.Array)
             {
                 foreach (var item in references.EnumerateArray())
                 {
                     if (!TryFullPath(item, paths))
-                        return new EvalResult([], "project reference FullPath missing");
+                        return new ProjectGraphEvaluation([], "project reference FullPath missing");
                 }
             }
             else
-                return new EvalResult([], "project reference json unusable");
+                return new ProjectGraphEvaluation([], "project reference json unusable");
 
             _ = stderr;
-            return new EvalResult(paths, null);
+            return new ProjectGraphEvaluation(paths, null);
         }
     }
 

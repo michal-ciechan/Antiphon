@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The checkpoint tool's process seams, so tests can replace every dotnet child the tool starts: IDriver (with
+    DriverRequest/DriverResult), the process-start seam ProcessDriver calls (IProcessHandleFactory, with the real
+    job-object handles), and the confined build's project-graph evaluator (IProjectGraphEvaluator). ProcessDriver
+    and BuildConfinement's msbuild evaluator stay in tools/Antiphon.Checkpoints. Namespaces are unchanged from
+    where the types used to live.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Antiphon.Checkpoints</RootNamespace>
+    <AssemblyName>Antiphon.Checkpoints.Driver</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- DriverRequest.OutputContext carries the tool's CheckpointCleanupContext. -->
+    <ProjectReference Include="../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj" />
+  </ItemGroup>
+
+</Project>

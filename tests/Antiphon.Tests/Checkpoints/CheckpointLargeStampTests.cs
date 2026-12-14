@@ -490,7 +490,7 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
             if (CheckpointFixtures.IsBuild(request))
             {
                 Builds++;
-                var prepared = BuildConfinement.Prepare(request.WorkingDirectory, request.Arguments, null, ct, request.Ledger);
+                var prepared = BuildConfinement.Prepare(request.WorkingDirectory, request.Arguments, null, ct, (BuildConfinement.Ledger?)request.Ledger);
                 if (prepared.Refusal is not null) return Task.FromResult(new DriverResult(2, prepared.Detail, ""));
                 var output = request.Arguments.Single(a => a.StartsWith("--property:OutputPath=", StringComparison.Ordinal)).Split('=', 2)[1];
                 var payload = Path.Combine(request.WorkingDirectory, "App", output, "large.dll");

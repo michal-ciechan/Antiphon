@@ -24,6 +24,8 @@
     <!-- CARD-1793: the tool's ProcessDriver .ps1 shims start pwsh; give them a process-private cache. -->
     <Compile Include="../../src/Antiphon.Hosting/PwshPrivateCache.cs" Link="PwshPrivateCache.cs" />
     <ProjectReference Include="../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj" />
+    <!-- The process seams (IDriver, IProcessHandleFactory, IProjectGraphEvaluator) tests replace. -->
+    <ProjectReference Include="../Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj" />
     <!-- Source identity (SourceSnapshot) reads the checkout with libgit2 instead of eleven git processes. -->
     <ProjectReference Include="../../src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />

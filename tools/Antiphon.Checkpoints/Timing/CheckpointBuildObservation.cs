@@ -39,7 +39,7 @@ internal sealed class CheckpointBuildObservation(string runDirectory, string run
     internal static string JournalRoot(string ownedRunDirectory) => Path.Combine(ownedRunDirectory, "build-observation");
 
     internal sealed class Attempt(string invocation, string id, string? project, SourceObservation source,
-        DateTimeOffset requestedAt, long startedTick)
+        DateTimeOffset requestedAt, long startedTick) : IBuildLaunchObservation
     {
         internal string Invocation { get; } = invocation;
         internal string Id { get; } = id;
@@ -50,8 +50,8 @@ internal sealed class CheckpointBuildObservation(string runDirectory, string run
         internal string? PropertyDigest { get; set; }
         internal string? LeaseId { get; private set; }
         internal string? BrokerEndpoint { get; private set; }
-        internal DateTimeOffset? LaunchedAt { get; set; }
-        internal DateTimeOffset? ExitedAt { get; set; }
+        public DateTimeOffset? LaunchedAt { get; set; }
+        public DateTimeOffset? ExitedAt { get; set; }
 
         internal void RecordLease(SlotLease lease)
         {

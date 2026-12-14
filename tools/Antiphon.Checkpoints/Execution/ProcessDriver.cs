@@ -1,55 +1,5 @@
 namespace Antiphon.Checkpoints;
 
-public interface IProcessHandle : IDisposable
-{
-    bool Start();
-    void BeginRead(Action<string?> stdout, Action<string?> stderr);
-    Task WaitForExitAsync(CancellationToken cancellationToken);
-    bool HasExited { get; }
-    int ExitCode { get; }
-    void Kill(bool entireProcessTree);
-}
-
-public interface IProcessHandleFactory
-{
-    IProcessHandle Create(ProcessStartInfo startInfo);
-}
-
-internal sealed class SystemProcessHandleFactory : IProcessHandleFactory
-{
-    public IProcessHandle Create(ProcessStartInfo startInfo) =>
-        OperatingSystem.IsWindows() ? new WindowsJobProcessHandle(startInfo) : new SystemProcessHandle(startInfo);
-
-    private sealed class SystemProcessHandle : IProcessHandle
-    {
-        private readonly Process _process;
-        public SystemProcessHandle(ProcessStartInfo startInfo) =>
-            _process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
-        public bool Start() => _process.Start();
-        public void BeginRead(Action<string?> stdout, Action<string?> stderr)
-        {
-            _process.OutputDataReceived += (_, e) => stdout(e.Data);
-            _process.ErrorDataReceived += (_, e) => stderr(e.Data);
-            _process.BeginOutputReadLine();
-            _process.BeginErrorReadLine();
-        }
-        public Task WaitForExitAsync(CancellationToken token) => _process.WaitForExitAsync(token);
-        public bool HasExited => _process.HasExited;
-        public int ExitCode => _process.ExitCode;
-        public void Kill(bool entireProcessTree)
-        {
-            try
-            {
-                if (!_process.HasExited)
-                    _process.Kill(entireProcessTree);
-            }
-            catch (InvalidOperationException) { }
-            catch (System.ComponentModel.Win32Exception) { }
-        }
-        public void Dispose() => _process.Dispose();
-    }
-}
-
 public sealed class ProcessDriver : IConfinedDriver
 {
     private readonly IProcessHandleFactory _factory;
@@ -68,6 +18,10 @@ public sealed class ProcessDriver : IConfinedDriver
     // The bound on the post-kill pipe drain runs on this clock. Tests pass a controlled clock so the
     // drain timeout is advanced, not waited out; the tool always uses the system clock.
     internal TimeProvider KillDrainClock { get; init; } = TimeProvider.System;
+
+    // The confined build's project-graph evaluator. Unset, BuildConfinement runs its real msbuild evaluator;
+    // a test passes a fake (internal; the tool never sets it).
+    internal IProjectGraphEvaluator? GraphEvaluator { get; init; }
 
     public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request) =>
         Confines(request)
@@ -121,8 +75,8 @@ public sealed class ProcessDriver : IConfinedDriver
         if (Confines(request))
         {
             var confined = BuildConfinement.Prepare(workingDirectory, request.Arguments, request.Environment, cancellationToken,
-                request.Ledger, request.GraphEvaluationParallelism, StandaloneStamp, request.OutputContext,
-                request.HeadSource);
+                (BuildConfinement.Ledger?)request.Ledger, request.GraphEvaluationParallelism, StandaloneStamp, request.OutputContext,
+                request.HeadSource, GraphEvaluator);
             if (confined.Refusal is not null)
             {
                 AppendLog(request.LogPath, confined.Detail);

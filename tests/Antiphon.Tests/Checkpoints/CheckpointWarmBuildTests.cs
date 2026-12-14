@@ -528,7 +528,7 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
         io.Faults.ShouldBe(1);
         driver.Captures.Count.ShouldBe(1, "the ledger must precede the slot and cannot be replaced during fallback");
         driver.Builds.Single().Ledger.ShouldBeSameAs(driver.Captures.Single());
-        driver.Builds.Single().Ledger!.Files.Keys.ShouldContain("ledger-input.txt");
+        ((BuildConfinement.Ledger)driver.Builds.Single().Ledger!).Files.Keys.ShouldContain("ledger-input.txt");
         driver.Builds.Single().GraphEvaluationParallelism.ShouldBe(1);
         File.ReadAllBytes(fixture.Seal).ShouldBe(bytes);
 

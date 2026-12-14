@@ -10,6 +10,7 @@ namespace Antiphon.Tests.Invariants;
 public sealed class CheckpointToolProjectContractTests
 {
     private const string ToolProject = "tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj";
+    private const string DriverProject = "tools/Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj";
     private const string HostCleanupProject = "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj";
     private const string GitInProcessProject = "src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj";
     private const string GitApiProject = "src/Antiphon.GitApi/Antiphon.GitApi.csproj";
@@ -27,11 +28,22 @@ public sealed class CheckpointToolProjectContractTests
     [Test]
     public void csproj_references_only_isolated_libraries()
     {
-        // The tool uses HostCleanup for custody and GitInProcess for source identity.
+        // The tool uses HostCleanup for custody, GitInProcess for source identity and the Driver project for the
+        // process seams tests replace.
         References(ToolProject, "ProjectReference").ShouldBe([
             "../../src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj",
             "../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
+            "../Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj",
         ]);
+    }
+
+    [Test]
+    public void driver_references_only_host_cleanup_and_no_packages()
+    {
+        // The process seams (IDriver, IProcessHandleFactory, IProjectGraphEvaluator) stay a small library: HostCleanup
+        // only for DriverRequest.OutputContext, and never the tool itself.
+        References(DriverProject, "ProjectReference").ShouldBe(["../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj"]);
+        References(DriverProject, "PackageReference").ShouldBeEmpty();
     }
 
     [Test]
@@ -60,6 +72,7 @@ public sealed class CheckpointToolProjectContractTests
     public void solution_lists_the_tool()
     {
         DockerStackDocuments.Read("Antiphon.sln").ShouldContain("tools\\Antiphon.Checkpoints\\Antiphon.Checkpoints.csproj");
+        DockerStackDocuments.Read("Antiphon.sln").ShouldContain("tools\\Antiphon.Checkpoints.Driver\\Antiphon.Checkpoints.Driver.csproj");
     }
 
     [Test]

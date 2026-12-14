@@ -312,6 +312,9 @@
       "server",
       "shared-pty-runner"
     ],
+    "tools/Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj": [
+      "tooling"
+    ],
     "tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj": [
       "tooling"
     ],
