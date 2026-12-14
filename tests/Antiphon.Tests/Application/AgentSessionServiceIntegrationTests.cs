@@ -1174,7 +1174,7 @@ public class AgentSessionServiceIntegrationTests
             await using var verify = CreateContext();
             var stored = await verify.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id);
             stored.Status.ShouldBe(terminal, "a kill must never move a finished row back to Stopping");
-            stored.EndedAt.ShouldBe(endedAt, TimeSpan.FromMilliseconds(1));
+            stored.EndedAt.ShouldNotBeNull().ShouldBe(endedAt, TimeSpan.FromMilliseconds(1));
             stored.LastSeenAt.ShouldBe(endedAt, TimeSpan.FromMilliseconds(1));
             stored.FailureReason.ShouldBe(session.FailureReason);
             stored.TerminationSource.ShouldBe(SessionTerminationSource.ProcessExit);
