@@ -3,6 +3,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -28,6 +29,14 @@ public sealed class LandConflictResolverSpawnTests
     private const string FixtureRunner = "fixture-runner";
 
     private const string OwnersWorktreeSentence = "You are in the owner's worktree";
+
+    // CARD-2472: the land goal texts' index, warm-build and Blocked instructions, pinned verbatim.
+    private const string RegenerateIndexCommand =
+        "scripts/antiphon build-slot --label land-resolver-index -- scripts/antiphon regenerate-derived-impact-index";
+    private const string WarmBuildCommand = "scripts/antiphon build-slot --label land-resolver-build -- dotnet build";
+    private const string MechanicalConflicts =
+        "Mechanical conflicts are generated files, import/using order and adjacent independent hunks";
+    private const string BlockedStop = "push nothing and end Blocked, naming each such file";
 
     [Before(Class)]
     public static Task WarmSharedStoreAsync() => TestDbFixture.Lifecycle.EnsureReadyAsync();
@@ -117,6 +126,7 @@ public sealed class LandConflictResolverSpawnTests
         child.Goal.ShouldContain("--force-with-lease");
         child.Goal.ShouldContain($"HEAD:refs/heads/{sourceBranch}");
         child.Goal.ShouldContain("rebase");
+        child.Goal.ShouldContain(RegenerateIndexCommand);
         (await RequiredGitAsync(remote.Path, "rev-parse", "master")).Trim().ShouldBe(targetSha);
     }
 
@@ -145,6 +155,7 @@ public sealed class LandConflictResolverSpawnTests
             child.Goal.ShouldContain("git merge");
             child.Goal.ShouldContain(arranged.SourceSha);
             child.Goal.ShouldContain("git push origin HEAD:refs/heads/master");
+            child.Goal.ShouldContain(RegenerateIndexCommand);
             child.RunnerId.ShouldBe(FixtureRunner);
             child.Workspace.ShouldBe(WorkspaceMode.Worktree);
             child.WorkingDirectory.ShouldBe(repo.Path);
@@ -195,6 +206,167 @@ public sealed class LandConflictResolverSpawnTests
             TryDelete(owned);
             TryDelete(repository);
         }
+    }
+
+    /// <summary>
+    /// CARD-2472 (1)-(3): both land goal texts regenerate the derived impact index last, build once through the build
+    /// slot, and only then push. A conflict that is not mechanical aborts, pushes nothing and ends Blocked with each
+    /// such file named.
+    /// </summary>
+    [Test]
+    [Timeout(30_000)]
+    public async Task C2472_land_goal_texts_regenerate_the_index_build_once_and_stop_blocked()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var owned = Directory.CreateTempSubdirectory("c2472-owned").FullName;
+        var repository = Directory.CreateTempSubdirectory("c2472-repo").FullName;
+        try
+        {
+            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+            var parent = await SeedOwnerAsync(db, owned, repository);
+            var service = CreateTaskService(db);
+            var reviewed = new string('a', 40);
+            var targetTip = new string('b', 40);
+
+            var merge = await service.CreateMergeTaskAsync(parent, ["conflicted.cs"], CancellationToken.None, "master",
+                new string('d', 40), LandResolverGoal.MergeReviewedTip, targetTip, reviewed, targetTip);
+            var rebase = await service.CreateMergeTaskAsync(parent, ["conflicted.cs"], CancellationToken.None, "master",
+                new string('d', 40), LandResolverGoal.RebaseOntoTarget, reviewed, reviewed, targetTip);
+            merge.ShouldNotBeNull();
+            rebase.ShouldNotBeNull();
+
+            foreach (var (goal, push, abort) in new[]
+            {
+                (merge!.Goal, "git push origin HEAD:refs/heads/master", "git merge --abort"),
+                (rebase!.Goal, "git push --force-with-lease=refs/heads/feat/card-task-owned:", "git rebase --abort"),
+            })
+            {
+                goal.ShouldContain(RegenerateIndexCommand);
+                goal.ShouldContain("tests/derived-impact-index.json");
+                goal.ShouldContain(WarmBuildCommand);
+                var regen = goal.IndexOf(RegenerateIndexCommand, StringComparison.Ordinal);
+                var build = goal.IndexOf(WarmBuildCommand, StringComparison.Ordinal);
+                var pushAt = goal.IndexOf(push, StringComparison.Ordinal);
+                pushAt.ShouldBeGreaterThan(-1, goal);
+                regen.ShouldBeLessThan(build, "the index is regenerated last, before the one warm build");
+                build.ShouldBeLessThan(pushAt, "the warm build runs before anything is pushed");
+                goal.IndexOf(WarmBuildCommand, build + 1, StringComparison.Ordinal).ShouldBe(-1, "exactly one warm build");
+                goal.ShouldContain(MechanicalConflicts);
+                goal.ShouldContain(abort);
+                goal.ShouldContain(BlockedStop);
+            }
+
+            merge.Goal.ShouldContain($"{reviewed} must stay the merge commit's second parent",
+                customMessage: "an index commit keeps P^2 == R, so the merge goal still supersedes");
+            merge.Goal.ShouldNotContain("--force-with-lease");
+            rebase.Goal.ShouldContain("Do not push or fast-forward master");
+        }
+        finally
+        {
+            TryDelete(owned);
+            TryDelete(repository);
+        }
+    }
+
+    /// <summary>CARD-2472: a land child always records the start ref its goal names, even when the land read none.</summary>
+    [Test]
+    [Timeout(30_000)]
+    public async Task C2472_land_child_always_records_a_start_ref()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var owned = Directory.CreateTempSubdirectory("c2472-owned").FullName;
+        var repository = Directory.CreateTempSubdirectory("c2472-repo").FullName;
+        try
+        {
+            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+            var parent = await SeedOwnerAsync(db, owned, repository);
+            var service = CreateTaskService(db);
+
+            foreach (var (goal, expected) in new[]
+            {
+                (LandResolverGoal.RebaseOntoTarget, "feat/card-task-owned"),
+                (LandResolverGoal.MergeReviewedTip, "master"),
+            })
+            {
+                var child = await service.CreateMergeTaskAsync(parent, ["conflicted.cs"], CancellationToken.None,
+                    "master", new string('d', 40), goal, startRef: null);
+                child.ShouldNotBeNull();
+                await db.SaveChangesAsync();
+                var stored = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == child!.Id);
+                stored.WorktreeBaseRequestedRef.ShouldBe(expected,
+                    $"{goal}: a rebase starts at the owner branch, a merge at the target");
+                stored.Goal.ShouldContain($"started at the {(goal == LandResolverGoal.MergeReviewedTip ? "master tip " : "reviewed commit ")}{expected}");
+                AgentTaskService.IsLandResolverChild(stored).ShouldBeTrue($"{goal}: the spawned land child is recognised");
+            }
+        }
+        finally
+        {
+            TryDelete(owned);
+            TryDelete(repository);
+        }
+    }
+
+    /// <summary>CARD-2472 (Review tightening): a hand-made Merge Worktree child with a Target base but no start ref
+    /// is never a land child, so it keeps the ordinary merge-back settlement.</summary>
+    [Test]
+    public async Task C2472_merge_worktree_child_without_a_start_ref_is_not_a_land_child()
+    {
+        AgentTask Row(string? startRef) => new()
+        {
+            Id = Guid.NewGuid(),
+            ParentTaskId = Guid.NewGuid(),
+            Role = AgentTaskRole.Merge,
+            Workspace = WorkspaceMode.Worktree,
+            RequestedWorktreeBaseMode = RequestedWorktreeBaseMode.Target,
+            WorktreeBaseRequestedRef = startRef,
+            MergeTargetRef = "master",
+        };
+
+        await Assert.That(AgentTaskService.IsLandResolverChild(Row(null))).IsFalse();
+        await Assert.That(AgentTaskService.IsLandResolverChild(Row(new string('c', 40)))).IsTrue();
+    }
+
+    /// <summary>
+    /// CARD-2472: the merge goal may commit the regenerated index as one follow-up commit on the merge. The
+    /// containment gate walks the destination's first-parent history, finds the merge whose second parent is R
+    /// under that commit, and supersedes. This pins the gate's acceptance of that shape.
+    /// </summary>
+    [Test]
+    [Timeout(30_000)]
+    public async Task C2472_index_commit_on_the_merge_still_supersedes()
+    {
+        using var repo = new ScratchGitRepo("antiphon-c2472-index");
+        await repo.CommitFileAsync("shared.md", "base\n");
+        await repo.AddBareOriginAsync();
+        await repo.GitAsync("checkout", "-b", "feat/card-task-owned");
+        await repo.CommitFileAsync("shared.md", "task version\n");
+        var reviewed = (await repo.GitReadAsync("rev-parse", "HEAD")).Trim();
+        await repo.GitAsync("checkout", "master");
+        await repo.CommitFileAsync("other.md", "target version\n");
+        await repo.GitAsync("merge", "--no-ff", "--no-edit", reviewed);
+        var merge = (await repo.GitReadAsync("rev-parse", "HEAD")).Trim();
+        Directory.CreateDirectory(Path.Combine(repo.Path, "tests"));
+        await repo.CommitFileAsync("tests/derived-impact-index.json", "{}\n");
+        await repo.GitAsync("push", "origin", "master");
+        var tip = (await repo.GitReadAsync("rev-parse", "HEAD")).Trim();
+
+        var owner = new AgentTask
+        {
+            Id = Guid.NewGuid(),
+            MergeTargetRef = "master",
+            RepoPath = repo.Path,
+            WorktreeBranch = "feat/card-task-owned",
+        };
+        var request = new AgentTaskLandRequest { Id = Guid.NewGuid(), TaskId = owner.Id, ExpectedSourceSha = reviewed };
+        var git = new LandingGit();
+
+        var result = await MergeHelperContainment.ReadAsync(git, new RepositoryMutationLease(git), owner, request,
+            CancellationToken.None);
+
+        result.Verdict.ShouldBe(MergeHelperContainment.Verdict.Supersede, result.Reason);
+        result.TargetTip.ShouldBe(tip);
+        result.Pushed.ShouldBe(merge, "the Preserved publication is the merge under the index commit");
+        result.Class.ShouldBe(MergeHelperContainment.PushedClass.Preserved);
     }
 
     private sealed record MergeCarryingLand(
