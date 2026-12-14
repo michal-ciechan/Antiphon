@@ -1753,6 +1753,10 @@ export interface TriggerRuleSettings {
   includeDrafts?: boolean | null
   baseBranches?: string[] | null
   skipLabels?: string[] | null
+  /** GitHub #272: PR author logins (with * and ? wildcards) that never get an automatic review. */
+  skipAuthors?: string[] | null
+  /** GitHub #272: when set, only these PR authors get an automatic review. */
+  onlyAuthors?: string[] | null
   optInLabel?: string | null
   includePaths?: string[] | null
   excludePaths?: string[] | null

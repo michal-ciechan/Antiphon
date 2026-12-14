@@ -31,6 +31,8 @@ const fields: RuleField[] = [
   { key: 'baseBranches', label: 'Base branches', type: 'list' },
   { key: 'allowSkipLabel', label: 'Allow skip label', type: 'boolean' },
   { key: 'skipLabels', label: 'Skip labels', type: 'list' },
+  { key: 'skipAuthors', label: 'Skip authors (* and ? wildcards, e.g. *[bot])', type: 'list' },
+  { key: 'onlyAuthors', label: 'Only authors', type: 'list' },
   { key: 'optInLabel', label: 'Opt-in label' },
   { key: 'includePaths', label: 'Include paths', type: 'list' },
   { key: 'excludePaths', label: 'Exclude paths', type: 'list' },
@@ -99,7 +101,8 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
   rule: TriggerRule | null
   inherited: Awaited<ReturnType<typeof reviewTriggerApi.inherited>>
 }) {
-  const visibleFields = fields.filter(({ key }) => scope === 'instance' || key !== 'commandsOnUnenrolledRepos')
+  const visibleFields = fields.filter(({ key }) => (scope === 'instance' || key !== 'commandsOnUnenrolledRepos')
+    && (scope !== 'user' || (key !== 'skipAuthors' && key !== 'onlyAuthors')))
   const [draft, setDraft] = useState<Partial<Record<keyof TriggerRuleSettings, string | null>>>({})
   const [locks, setLocks] = useState(() => rule?.settings.lockedFields ?? [])
   const [appliesTo, setAppliesTo] = useState(() => {

@@ -295,6 +295,8 @@ public static class ReviewTriggerEndpoints
             || (settings.LockedFields is { Count: > 0 } locks && (scope == ReviewTriggerScope.User
                 || locks.Distinct(StringComparer.Ordinal).Count() != locks.Count
                 || locks.Any(field => !SetFields(scope, settings).Contains(field))))
+            || ((settings.SkipAuthors is not null || settings.OnlyAuthors is not null) && scope == ReviewTriggerScope.User)
+            || !ReviewTriggerAuthors.IsValid(settings.SkipAuthors) || !ReviewTriggerAuthors.IsValid(settings.OnlyAuthors)
             || !ReviewOwnerPositions.IsKnown(settings.OwnerPosition)
             || (settings.OwnerPosition is not null && settings.AppliesTo?.Contains("owners") != true)
             || (settings.Reason is not null && scope != ReviewTriggerScope.User)

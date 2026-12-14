@@ -98,6 +98,8 @@ internal static class ReviewTriggerRepoFile
                     "updateDebounceSeconds" => settings with { UpdateDebounceSeconds = Nonnegative(value) },
                     "baseBranches" => settings with { BaseBranches = List(value) },
                     "skipLabels" => settings with { SkipLabels = List(value) },
+                    "skipAuthors" => settings with { SkipAuthors = Authors(value, "skipAuthors") },
+                    "onlyAuthors" => settings with { OnlyAuthors = Authors(value, "onlyAuthors") },
                     "requireLabel" => settings with { RequireLabel = Scalar(value) },
                     "optInLabel" => settings with { OptInLabel = Scalar(value) },
                     "includePaths" => settings with { IncludePaths = List(value) },
@@ -245,6 +247,9 @@ internal static class ReviewTriggerRepoFile
         }
         return entries;
     }
+
+    private static string[] Authors(YamlNode node, string field) => List(node) is var authors && ReviewTriggerAuthors.IsValid(authors)
+        ? authors : throw new FormatException($"Invalid {field}: use distinct logins, with * and ? as wildcards.");
 
     private static string Scalar(YamlNode node) => node is YamlScalarNode { Value: { } value }
         ? value : throw new FormatException("Expected a scalar in triggers.");

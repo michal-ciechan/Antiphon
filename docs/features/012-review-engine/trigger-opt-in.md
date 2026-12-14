@@ -49,6 +49,19 @@ The existing per-repo filters move into the same settings and stay as they are: 
 - `baseMoved`: `auto` (the current base-drift behaviour) or `off`.
 - `allowSkipLabel`: default `true`. When `false`, `antiphon:skip` cannot opt a PR out, for mandatory review.
 
+GitHub #272 adds author filters, for service accounts such as dependency-update bots that add no label:
+
+- `skipAuthors`: PR authors that never get an automatic review, for example `["dependency-bot", "*[bot]"]`. `*` matches
+  any run of characters and `?` one character; everything else is literal and case is ignored, so `*[bot]` covers
+  GitHub App accounts. The decision reads "Not reviewed: author is excluded (team acme/payments)".
+- `onlyAuthors`: when set, only these authors get an automatic review ("Not reviewed: author is not included").
+  `skipAuthors` is checked first.
+
+Both are read from the author login in the webhook payload, with no code host call. They can be set at instance,
+org, team and repo scope and in the repo file, not on a user rule. Like `skipLabels`, a more specific rule's list
+replaces a broader one (an empty list clears it), and both can be locked. They stop automatic starts only: a
+`/antiphon review` command still starts a review, and a PR that already has a run keeps getting its updates.
+
 ## Scopes and precedence
 
 Rules exist at six scopes. Resolution runs from the least specific to the most specific, and each field takes the

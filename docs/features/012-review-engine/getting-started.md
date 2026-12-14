@@ -464,6 +464,13 @@ triggers:
   maxRunsPerDay: 20
 ```
 
+To leave out PRs from service accounts, such as a dependency bot that adds no label, set
+`skipAuthors` on an instance, organization, team or repository rule (or in this file), for example
+`skipAuthors: ["dependency-bot", "*[bot]"]`. `*` and `?` are wildcards and case is ignored.
+`onlyAuthors` does the reverse and reviews only the listed authors. Both read the author login from
+the webhook payload, stop automatic starts only (a `/antiphon review` command still works), and the
+decision names the rule that excluded the author.
+
 The file applies after the database repository rule and before the author's user rule. Enrollment
 and locks remain under Antiphon's control. Default-branch pushes that touch `.antiphon/` refresh
 the file, and reconciliation checks it hourly. The repository rule page and PR explanation show the

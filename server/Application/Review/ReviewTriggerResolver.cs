@@ -168,6 +168,8 @@ public static class ReviewTriggerResolver
                 IncludeDrafts = Pick(s.IncludeDrafts, effective.IncludeDrafts, "includeDrafts"),
                 BaseBranches = Pick(s.BaseBranches, effective.BaseBranches, "baseBranches"),
                 SkipLabels = Pick(s.SkipLabels, effective.SkipLabels, "skipLabels"),
+                SkipAuthors = Pick(s.SkipAuthors, effective.SkipAuthors, "skipAuthors"),
+                OnlyAuthors = Pick(s.OnlyAuthors, effective.OnlyAuthors, "onlyAuthors"),
                 OptInLabel = Pick(alias ?? s.OptInLabel, effective.OptInLabel, "optInLabel"),
                 IncludePaths = Pick(s.IncludePaths, effective.IncludePaths, "includePaths"),
                 ExcludePaths = Pick(s.ExcludePaths, effective.ExcludePaths, "excludePaths"),
@@ -270,6 +272,11 @@ public static class ReviewTriggerResolver
             return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: PR is a draft", "includeDrafts");
         if (effective.BaseBranches!.Count > 0 && !effective.BaseBranches.Contains(facts.BaseRef, StringComparer.OrdinalIgnoreCase))
             return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: base branch is excluded", "baseBranches");
+        // GitHub #272: author filters, from the payload's author login. A more specific rule's list replaces a broader one.
+        if (ReviewTriggerAuthors.FirstMatch(facts.AuthorLogin, effective.SkipAuthors) is not null)
+            return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: author is excluded", "skipAuthors");
+        if (effective.OnlyAuthors is { Count: > 0 } only && ReviewTriggerAuthors.FirstMatch(facts.AuthorLogin, only) is null)
+            return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: author is not included", "onlyAuthors");
         if (facts.Labels.Intersect(effective.SkipLabels!, StringComparer.OrdinalIgnoreCase).Any(label =>
             effective.AllowSkipLabel != false || !label.Equals(ReviewPollingRepo.DefaultSkipLabel, StringComparison.OrdinalIgnoreCase)))
             return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: PR has a skip label", "skipLabels");

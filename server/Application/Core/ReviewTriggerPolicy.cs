@@ -34,6 +34,15 @@ public sealed record ReviewTriggerRuleSettings
     public bool? IncludeDrafts { get; init; }
     public IReadOnlyList<string>? BaseBranches { get; init; }
     public IReadOnlyList<string>? SkipLabels { get; init; }
+
+    /// <summary>
+    /// GitHub #272: PR authors that never get an automatic review (logins; <c>*</c> and <c>?</c> are wildcards, so
+    /// <c>*[bot]</c> covers bot accounts). Read from the webhook payload; a command still starts a review.
+    /// </summary>
+    public IReadOnlyList<string>? SkipAuthors { get; init; }
+
+    /// <summary>GitHub #272: when set, only these PR authors get an automatic review (same patterns as <see cref="SkipAuthors"/>).</summary>
+    public IReadOnlyList<string>? OnlyAuthors { get; init; }
     public string? RequireLabel { get; init; }
     public string? OptInLabel { get; init; }
     public IReadOnlyList<string>? IncludePaths { get; init; }
