@@ -307,7 +307,7 @@ public class ReviewWorkflowOverlayReMergeTests
         removedPin.Note.ShouldNotContain("extra");
     }
 
-    /// <summary>CARD-2164: the two new ReviewService parameters stay optional and last, and the not-built list matches the gate.</summary>
+    /// <summary>CARD-2164: the two new ReviewService parameters stay optional and last; CARD-2424: the overlay sentence names the command node.</summary>
     [Test]
     public void C2164_ReviewService_trailing_parameters_and_getting_started_sentences()
     {
@@ -334,7 +334,8 @@ public class ReviewWorkflowOverlayReMergeTests
         text.ShouldContain("a conflict or a low-confidence agent merge opens a gate (approve, edit, or reject)");
         text.ShouldContain("ReviewSourcePinEvent");
         text.ShouldContain("and there is no pull request");
-        text.ShouldContain("custom command node is still not built");
+        text.ShouldContain(ReviewCommandAdmissionTests.GettingStartedSentence);
+        text.ShouldNotContain("custom command node is still not built");
         text.ShouldContain("Saving workflow edits from the UI");
         text.ShouldNotContain("only checks/ is read");
         text.ShouldNotContain("only `checks/` is read");

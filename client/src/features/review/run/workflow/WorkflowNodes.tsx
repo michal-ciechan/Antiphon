@@ -10,8 +10,10 @@ import {
   TbCode,
   TbHourglass,
   TbMessage2,
+  TbPlug,
   TbPrompt,
   TbRobot,
+  TbTerminal2,
   TbUserCheck,
 } from 'react-icons/tb'
 import type { NodeExecutionDto, NodeKind, NodeStatus, WorkflowDiagnosticDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
@@ -32,6 +34,8 @@ const KIND_ICON: Record<NodeKind, ReactNode> = {
   Gate: <TbUserCheck size={13} />,
   Wait: <TbHourglass size={13} />,
   Prompt: <TbPrompt size={13} />,
+  Extension: <TbPlug size={13} />,
+  Command: <TbTerminal2 size={13} />,
 }
 
 const hidden = { opacity: 0, width: 6, height: 6, minWidth: 0, minHeight: 0, border: 0 }

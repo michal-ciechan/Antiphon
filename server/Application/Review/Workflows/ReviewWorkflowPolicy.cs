@@ -13,7 +13,8 @@ internal static class ReviewWorkflowPolicy
         if (node.StringParam("onFailure") is { } authored)
             return new(node.Kind == ReviewNodeKind.Extension && authored == "default" ? authored : FailureAction(authored),
                 WorkflowPolicySource.WorkflowRevision);
-        return new("stop", WorkflowPolicySource.StepDefault);
+        // CARD-2424 D-2: an omitted onFailure on a command node continues; the review does not stop for an analyzer.
+        return new(node.Kind == ReviewNodeKind.Command ? "continue" : "stop", WorkflowPolicySource.StepDefault);
     }
 
     public static WorkflowPolicyValue<bool> GatesOff(ReviewPolicySettings policy, WorkflowNode node, string repo) =>
