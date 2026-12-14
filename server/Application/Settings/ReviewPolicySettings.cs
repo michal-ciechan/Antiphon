@@ -1080,8 +1080,15 @@ public sealed class ReviewPackageSource
     /// <summary>The package id prefix, for example <c>Acme.Identity</c> or <c>Acme.</c>.</summary>
     public string IdPrefix { get; set; } = "";
 
-    /// <summary><c>owner/name</c> of the repo the packages are built from, on the reviewed repo's code host.</summary>
+    /// <summary><c>owner/name</c> of the repo the packages are built from, on the code host <see cref="Host"/> names.</summary>
     public string Repo { get; set; } = "";
+
+    /// <summary>
+    /// GitHub #253: the code host id (<c>Review:CodeHosts:Hosts</c>) <see cref="Repo"/> is read on, with that host's credential. Empty:
+    /// the host <c>Review:CodeHosts:Repos</c> names for <see cref="Repo"/>, else the reviewed repo's host, or <c>github</c> when the
+    /// reviewed repo is on a local host (an eval's pinned commit pair), whose credential reads no other repo.
+    /// </summary>
+    public string? Host { get; set; }
 
     /// <summary>The tag for a version: <c>v{version}</c> (the default), or for example <c>{id}/{version}</c> or <c>release-{version}</c>.</summary>
     public string TagPattern { get; set; } = "v{version}";
