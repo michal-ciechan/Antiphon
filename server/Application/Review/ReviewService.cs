@@ -2006,7 +2006,7 @@ public sealed class ReviewService(
             var classified = await ReviewReplyIntents.ClassifyAsync(ReviewThreadSync.PendingReplies(findings, threads), repoPolicy.ReplyIntent ?? new(),
                 decisions, completions, ct);
             threadResult = ReviewThreadSync.Apply(run, findings, threads, now, f => work.AddFinding(f), e => work.AddFindingEvent(e), postingLogin,
-                repoPolicy.FixVerify.TrustAuthorFixed, classified, s => work.AddLearnSignal(s), repoPolicy.Disputes);
+                repoPolicy.FixVerify.TrustAuthorFixed, classified, s => work.AddLearnSignal(s), repoPolicy.Disputes, repoPolicy);
         }
 
         string? pullRequestAuthor = null;

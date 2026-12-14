@@ -216,6 +216,13 @@ public sealed class ReviewPolicySettings
     public string ProxyAnchorPicker { get; set; } = "rules";
 
     /// <summary>
+    /// GitHub #262: what collate does with a candidate that another reviewer's open thread already raises (same file, close, similar
+    /// title, or the semantic pass). <c>drop</c> (the default): it is not posted and <c>findings/dropped</c> names the thread.
+    /// <c>reply</c>: the same, and publish also replies on that thread with Antiphon's evidence (its finding and suggested change).
+    /// </summary>
+    public string ExternalTwin { get; set; } = "drop";
+
+    /// <summary>
     /// GitHub #92: post a summary-only finding at minor or above in full (the reason it is not inline, its body and suggested
     /// change, folded) instead of its title alone. On by default (operator decision 2026-12-01): a major outside the diff
     /// posted as a title only was the bug. False restores the one-line legacy summary.
@@ -444,6 +451,7 @@ public sealed class ReviewPolicySettings
         policy.PackageSources = entry.PackageSources ?? PackageSources;
         policy.ProxyAnchor = entry.ProxyAnchor ?? ProxyAnchor;
         policy.ProxyAnchorPicker = entry.ProxyAnchorPicker ?? ProxyAnchorPicker;
+        policy.ExternalTwin = entry.ExternalTwin ?? ExternalTwin;
         policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
         policy.Approval = entry.Approval ?? Approval;
         policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
@@ -556,6 +564,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #93: this repo's <see cref="ReviewPolicySettings.ProxyAnchorPicker"/>.</summary>
     public string? ProxyAnchorPicker { get; set; }
+
+    /// <summary>GitHub #262: this repo's <see cref="ReviewPolicySettings.ExternalTwin"/>.</summary>
+    public string? ExternalTwin { get; set; }
 
     public bool? SummaryOnlyDetails { get; set; }
 

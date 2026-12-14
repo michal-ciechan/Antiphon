@@ -217,6 +217,12 @@ public sealed record VerifyDecision(string File, int Line, string Title, string 
 
 public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, IReadOnlyList<DroppedFinding> Dropped, IReadOnlyList<string> UnverifiedChecks)
 {
+    /// <summary>
+    /// GitHub #262: candidates dropped because another reviewer's open thread already raises the defect, for publish to list (and, with
+    /// <c>ExternalTwin: reply</c>, reply on); null when there were none.
+    /// </summary>
+    public IReadOnlyList<ReviewExternalTwin>? ExternalTwins { get; init; }
+
     /// <summary>GitHub #115: what the reviewers' outstanding rows did to earlier findings; null when there were none.</summary>
     public IReadOnlyList<string>? Outstanding { get; init; }
 
@@ -282,6 +288,9 @@ public sealed record PublishOutput(IReadOnlyList<string> Inline, IReadOnlyList<s
 
     /// <summary>GitHub #93: the lines those threads sit on, so a later round does not host another thread there; empty in older outputs.</summary>
     public IReadOnlyList<ReviewProxyHost> ProxyHosts { get; init; } = [];
+
+    /// <summary>GitHub #262: the other reviewers' threads (first comment ids) this publish replied on with Antiphon's evidence.</summary>
+    public IReadOnlyList<string> ExternalReplies { get; init; } = [];
 }
 
 /// <summary>The review section (design 4.7 to 4.9): the reviewer fan-out, collate, verify and publish.</summary>
@@ -613,6 +622,9 @@ public static class ReviewReviewSteps
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var unverified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var dedupe = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
+        // GitHub #262: other reviewers' open threads are open twins from the first round on, before any thread sync imports them.
+        var externals = await ExternalThreadsAsync(walk, open, ct);
+        var externalTwins = new List<ReviewExternalTwin>();
         var extensionLocations = new Dictionary<AbfFinding, ReviewAnchorLocation>();
         var sections = ReviewDiffAnchors.Sections(diff);
         foreach (var extension in ReviewExtensionSteps.Evidence(walk))
@@ -782,6 +794,15 @@ public static class ReviewReviewSteps
                     continue;
                 }
 
+                if (ReviewExternalTwins.Twin(candidate, externals, dedupe) is { } externalThread)
+                {
+                    dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor,
+                        ReviewExternalTwins.DropReason(externalThread, candidate.Line, "similar title"), finding.Severity, finding.Confidence,
+                        candidate.Title, candidate.Line));
+                    externalTwins.Add(ReviewExternalTwins.Of(externalThread, candidate, "similar title"));
+                    continue;
+                }
+
                 if (kept.TryGetValue(key, out var twin))
                 {
                     var better = (candidate.Severity, candidate.Confidence).CompareTo((twin.Severity, twin.Confidence)) > 0 ? candidate : twin;
@@ -814,7 +835,8 @@ public static class ReviewReviewSteps
             dropped.Add(Drop(fold));
         var numbered = merged.Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
         // GitHub #224: a cheap completion over the pairs those rules left in one file, for duplicates whose titles share few words.
-        var (semanticKept, semanticUsage) = await SemanticFoldAsync(walk, numbered, dropped, ct);
+        var (semanticKept, semanticUsage) = await SemanticFoldAsync(walk, numbered, dropped, ct,
+            externals.Where(t => externalTwins.All(x => x.CommentId != t.CommentId)).ToList(), externalTwins);
         var candidates = semanticKept.Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
         // GitHub #115: the reviewers' word on earlier findings (outstanding rows) confirms or challenges the fix check.
         var outstanding = await ReviewFixVerifySteps.ApplyReviewerRowsAsync(walk, outputs, ct);
@@ -823,9 +845,14 @@ public static class ReviewReviewSteps
             + (dropped.Count > 0 ? $"; {dropped.Count} dropped ({string.Join(", ", dropped.GroupBy(d => d.Reason.Split(' ')[0]).Select(g => $"{g.Count()} {g.Key}"))})" : "")
             + (shadowOutputs.Count > 0 ? $"\nShadow: {shadow.Count} findings from {shadowOutputs.Count} shadow reviewers (recorded only, never posted or counted)" : "")
             + (outstanding.Count > 0 ? $"\nOutstanding findings: {string.Join("; ", outstanding)}" : "")
-            + (contextMetrics.Groups > 0 ? $"\nContext: {contextMetrics.Text()}" : "");
+            + (contextMetrics.Groups > 0 ? $"\nContext: {contextMetrics.Text()}" : "")
+            + (externalTwins.Count > 0
+                ? "\nAlready raised on the PR by other reviewers (GitHub #262): "
+                  + string.Join("; ", externalTwins.Select(t => $"{t.Title} (also raised by @{t.Author} at {t.Path}:{t.Line})"))
+                : "");
         return NodeResult.Ok(null, summary, new CollateOutput(candidates, dropped, unverified.Order(StringComparer.Ordinal).ToList())
         {
+            ExternalTwins = externalTwins.Count > 0 ? externalTwins : null,
             Outstanding = outstanding.Count > 0 ? outstanding : null,
             ReviewerReads = groupReads,
             ContextMetrics = contextMetrics.Groups > 0 ? contextMetrics : null,
@@ -850,15 +877,47 @@ public static class ReviewReviewSteps
         fold.Folded.Severity.ToString().ToLowerInvariant(), fold.Folded.Confidence, fold.Folded.Title, fold.Folded.Line);
 
     /// <summary>
+    /// GitHub #262: the PR's open threads other reviewers opened that no finding of the run holds yet. A host that cannot list
+    /// threads, or a failed read, is none: collate then checks only the run's own open findings, as before. An eval run reads none:
+    /// a replayed case must not depend on the PR's conversation today.
+    /// </summary>
+    private static async Task<IReadOnlyList<ReviewExternalThread>> ExternalThreadsAsync(ReviewWalk walk, IReadOnlyList<ReviewFinding> open,
+        CancellationToken ct)
+    {
+        if (walk.Run.Subject.PrNumber is null || walk.Run.EvalId is not null)
+            return [];
+        try
+        {
+            var threads = await walk.Host.ListReviewThreadsAsync(walk.Binding.Target, ct);
+            if (threads.Count == 0)
+                return [];
+            // Without the posting identity an unheld thread of Antiphon's own could be taken for another reviewer's (CARD-2219).
+            var postingLogin = await walk.Host.GetPostingLoginAsync(walk.Binding.Target, ct);
+            return ReviewExternalTwins.Open(threads, postingLogin, open);
+        }
+        catch (CodeHostException ex)
+        {
+            walk.Warnings.Add($"Other reviewers' threads could not be read ({ex.Message}), so collate checked candidates only against this run's findings.");
+            return [];
+        }
+    }
+
+    /// <summary>
     /// GitHub #224: ask the cheap completion which still-separate same-file pairs are one defect. No chain, no pair, or a
     /// failed call leaves the rule-based candidates. The answer is never a reason to fail collate.
     /// </summary>
     private static async Task<(List<FindingCandidate> Kept, NodeUsage? Usage)> SemanticFoldAsync(ReviewWalk walk, List<FindingCandidate> candidates,
-        List<DroppedFinding> dropped, CancellationToken ct)
+        List<DroppedFinding> dropped, CancellationToken ct, IReadOnlyList<ReviewExternalThread>? externals = null,
+        List<ReviewExternalTwin>? externalTwins = null)
     {
+        // GitHub #262: other reviewers' open threads in a file with a candidate join the question as X1, X2...; a pair of two
+        // threads is never asked.
+        var threads = (externals ?? []).Where(t => candidates.Any(c => c.File == t.Path)).ToList();
+        var threadCandidates = threads.Select(ReviewExternalTwins.AsCandidate).ToList();
         // Deterministic findings (file conventions, analyzers) stay out of the question: the pass is for reviewer groups.
         var pairs = ReviewCrossCheckDedupe.UnmergedPairs(candidates
-            .Where(c => !IsDeterministicGroup(c.Group) && c.Group != ReviewSarif.Group).ToList());
+            .Where(c => !IsDeterministicGroup(c.Group) && c.Group != ReviewSarif.Group).Concat(threadCandidates).ToList())
+            .Where(p => !(ReviewExternalTwins.IsThread(p.A) && ReviewExternalTwins.IsThread(p.B))).ToList();
         var completions = walk.Services.GetService<CompletionChain>();
         if (pairs.Count == 0 || completions is null || !completions.IsConfigured(ReviewCompletionSettings.DefaultChain))
             return (candidates, null);
@@ -873,7 +932,7 @@ public static class ReviewReviewSteps
 
             {AbfTemplates.DecisionResponse(ReviewCrossCheckDedupe.SemanticRequestId)}
             """,
-            [new CompletionInput("findings", string.Join("\n\n", candidates.Select(c =>
+            [new CompletionInput("findings", string.Join("\n\n", candidates.Concat(threadCandidates).Select(c =>
                 $"{c.Cid} [{c.Severity}, check {c.Check}, group {c.Group}] {c.File}:{c.Line}\n{c.Title}\n{c.Body}"))) { ArtifactSource = "model-evidence" }],
             "decision-response/1.0")
         {
@@ -893,7 +952,24 @@ public static class ReviewReviewSteps
             return (candidates, null);
         }
 
-        var (kept, folds) = ReviewCrossCheckDedupe.FoldSame(candidates, same);
+        // GitHub #262: a candidate the pass calls the same defect as another reviewer's thread is dropped, never the thread.
+        var remaining = candidates.ToList();
+        foreach (var (a, b) in same)
+        {
+            var thread = threadCandidates.FirstOrDefault(t => t.Cid == a || t.Cid == b);
+            var candidate = thread is null ? null : remaining.FirstOrDefault(c => c.Cid == (thread.Cid == a ? b : a));
+            if (thread is null || candidate is null)
+                continue;
+            var external = threads[threadCandidates.IndexOf(thread)];
+            remaining.Remove(candidate);
+            dropped.Add(new DroppedFinding(candidate.Group, candidate.Check, candidate.File, candidate.Anchor,
+                ReviewExternalTwins.DropReason(external, candidate.Line, "the same defect by the semantic pass"),
+                candidate.Severity.ToString().ToLowerInvariant(), candidate.Confidence, candidate.Title, candidate.Line));
+            externalTwins?.Add(ReviewExternalTwins.Of(external, candidate, "the same defect by the semantic pass"));
+        }
+
+        var between = same.Where(p => remaining.Any(c => c.Cid == p.A) && remaining.Any(c => c.Cid == p.B)).ToList();
+        var (kept, folds) = ReviewCrossCheckDedupe.FoldSame(remaining, between);
         foreach (var fold in folds)
             dropped.Add(Drop(fold));
         return (kept.ToList(), NodeUsage.From(answered.Calls, answered.CostUsd));
@@ -1576,6 +1652,33 @@ public static class ReviewReviewSteps
             }
         }
 
+        // GitHub #262: candidates collate dropped as another reviewer's open thread on the same defect. ExternalTwin reply puts
+        // Antiphon's evidence on that thread, once per thread across this run's publishes; a failed reply is retried by the next one.
+        var twins = collated?.ExternalTwins ?? [];
+        var externalReplies = new List<string>();
+        if (twins.Count > 0 && string.Equals(repoPolicy.ExternalTwin?.Trim(), ReviewExternalTwins.Reply, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!canPost || !walk.Host.Capabilities.CanReplyToThreads)
+                walk.Warnings.Add($"The code host takes no thread replies here, so Antiphon's evidence was not added to {twins.Count} other reviewers' threads.");
+            else
+            {
+                var repliedBefore = run.Nodes.Where(n => n.NodeId == execution.NodeId && n.Id != execution.Id && n.Status == ReviewNodeStatus.Succeeded)
+                    .SelectMany(n => ReviewWalk.Output<PublishOutput>(n)?.ExternalReplies ?? []).ToHashSet(StringComparer.Ordinal);
+                foreach (var twin in twins.GroupBy(t => t.CommentId).Select(g => g.First()).Where(t => !repliedBefore.Contains(t.CommentId)))
+                {
+                    try
+                    {
+                        await walk.Host.ReplyToThreadAsync(walk.Binding.Target, twin.CommentId, ReviewExternalTwins.ReplyBody(twin), ct);
+                        externalReplies.Add(twin.CommentId);
+                    }
+                    catch (CodeHostException e)
+                    {
+                        walk.Warnings.Add($"Antiphon's evidence was not added to @{twin.Author}'s thread at {twin.Path}:{twin.Line} ({e.Message}); the next publish retries it.");
+                    }
+                }
+            }
+        }
+
         var blocking = findings.Where(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)).ToList();
         var description = blocking.Count == 0
             ? "No findings above the bar"
@@ -1600,9 +1703,15 @@ public static class ReviewReviewSteps
             summary += "\nThreads on a proxy line (GitHub #93): " + string.Join("; ", proxied);
         if (noted.Count > 0)
             summary += "\nNoted the real line is now in the diff: " + string.Join(", ", noted);
+        if (twins.Count > 0)
+            summary += "\nNot posted, already raised on the PR by other reviewers (GitHub #262): "
+                + string.Join("; ", twins.Select(t => $"{t.Title} (also raised by @{t.Author} at {t.Path}:{t.Line})"))
+                + (externalReplies.Count > 0 ? $"; Antiphon's evidence added to {externalReplies.Count} of their threads" : "");
         return NodeResult.Ok(null, summary, new PublishOutput(inline.Select(i => i.Finding.Key).ToList(), summaryOnly.Select(f => f.Key).ToList(),
             belowBar.Select(f => f.Key).ToList(), reviewId, reviewUrl)
-            { Proxied = proxied, ProxyHosts = proxyHosts.Values.ToList(), VerificationByFinding = verificationByFinding }, proxyUsage);
+            {
+                Proxied = proxied, ProxyHosts = proxyHosts.Values.ToList(), VerificationByFinding = verificationByFinding, ExternalReplies = externalReplies,
+            }, proxyUsage);
     }
 
     /// <summary>

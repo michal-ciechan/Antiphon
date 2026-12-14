@@ -941,6 +941,8 @@ public static class ReviewPolicyLayering
             yield return $"proxyAnchor '{settings.ProxyAnchor}' is not off, same-file or any-file.";
         if (settings.ProxyAnchorPicker is not ("rules" or "model"))
             yield return $"proxyAnchorPicker '{settings.ProxyAnchorPicker}' is not rules or model.";
+        if (settings.ExternalTwin is not ("drop" or "reply"))
+            yield return $"externalTwin '{settings.ExternalTwin}' is not drop or reply.";
         if (settings.MergeMethod is not ("rebase" or "squash" or "merge"))
             yield return $"mergeMethod '{settings.MergeMethod}' is not rebase, squash or merge.";
     }

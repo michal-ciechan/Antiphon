@@ -12,7 +12,11 @@ public sealed record ReviewThreadSyncResult(int Threads, int Imported, int Repli
     internal DateTime? LatestChangeAt { get; init; }
     internal bool HasUntimedChange { get; init; }
 
-    public string Describe() => $"{Threads} PR threads read: {Imported} imported from other reviewers, {Replies} replies recorded, {Resolved} marked resolved";
+    /// <summary>GitHub #262: other reviewers' threads on a defect an open Antiphon finding already holds, linked to it instead of imported.</summary>
+    public int Linked { get; init; }
+
+    public string Describe() => $"{Threads} PR threads read: {Imported} imported from other reviewers, {Replies} replies recorded, {Resolved} marked resolved"
+        + (Linked > 0 ? $", {Linked} linked to Antiphon's finding on the same defect" : "");
 }
 
 /// <summary>
@@ -47,12 +51,17 @@ public static class ReviewThreadSync
     /// GitHub #228: <c>Review:Policy:Disputes</c>, for the PR author's own accepted-risk reply (<see cref="ReviewDisputes.ApplyAuthorPolicy"/>);
     /// null applies no author policy.
     /// </param>
+    /// <param name="dedupe">
+    /// GitHub #262: the repo's policy, for the cross-check near rule. Another reviewer's thread on a defect an open Antiphon finding holds
+    /// (same file, close, similar title) is linked to that finding (an event naming the thread, flag <see cref="ReviewExternalTwins.AlsoRaisedFlag"/>)
+    /// instead of imported as a second open finding. Null imports every such thread, as before.
+    /// </param>
     public static ReviewThreadSyncResult Apply(ReviewRun run, List<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads, DateTime now,
         Action<ReviewFinding> addFinding, Action<ReviewFindingEvent> addEvent, string? postingLogin = null, bool trustAuthor = false,
         IReadOnlyDictionary<string, ReviewReplyClassification>? classified = null, Action<ReviewLearnSignal>? addSignal = null,
-        ReviewDisputeSettings? disputes = null)
+        ReviewDisputeSettings? disputes = null, ReviewPolicySettings? dedupe = null)
     {
-        int imported = 0, replies = 0, resolved = 0;
+        int imported = 0, replies = 0, resolved = 0, linked = 0;
         DateTime? latestChange = null;
         var untimed = false;
 
@@ -132,6 +141,34 @@ public static class ReviewThreadSync
             if (IsPostingIdentity(first.AuthorLogin, postingLogin))
                 continue;
             var title = FirstLine(first.Body);
+            // GitHub #262: a thread linked to Antiphon's finding by an earlier sync stays linked, never imported later.
+            if (findings.Any(f => f.Events.Any(e => e.ImportedCommentId == first.CommentId)))
+                continue;
+            if (dedupe is not null && thread.Path is { Length: > 0 } threadPath && thread.Line is { } threadLine
+                && ReviewCrossCheckDedupe.OpenTwin(ReviewExternalTwins.AsCandidate(
+                        new ReviewExternalThread(thread.ThreadId, first.CommentId, first.AuthorLogin, threadPath, threadLine, title, first.Body.Trim(), first.Url), 0),
+                    findings.Where(f => !IsExternal(f) && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)), dedupe.CrossCheckDedupeLines,
+                    dedupe.CrossCheckDedupeTitleOverlap, dedupe.CrossCheckDedupeWideLines, dedupe.CrossCheckDedupeWideTitleOverlap) is { } own)
+            {
+                addEvent(new ReviewFindingEvent
+                {
+                    Id = Guid.NewGuid(),
+                    FindingId = own.Id,
+                    Action = ReviewFindingAction.Reply,
+                    ImportedCommentId = first.CommentId,
+                    ActorLogin = first.AuthorLogin,
+                    Text = $"Also raised by {first.AuthorLogin} in a thread of their own{(first.Url is null ? "" : $" ({first.Url})")}: {title}\n\n{Marker(first.CommentId)}",
+                    SyncState = ReviewSyncState.NotApplicable,
+                    CreatedAt = first.CreatedAt == DateTime.MinValue ? now : first.CreatedAt,
+                });
+                if (!own.Flags.Contains(ReviewExternalTwins.AlsoRaisedFlag, StringComparer.Ordinal))
+                    own.Flags = [.. own.Flags, ReviewExternalTwins.AlsoRaisedFlag];
+                own.UpdatedAt = now;
+                linked++;
+                MarkChange(first.CreatedAt);
+                continue;
+            }
+
             var importedFinding = new ReviewFinding
             {
                 Id = Guid.NewGuid(),
@@ -164,7 +201,10 @@ public static class ReviewThreadSync
             MarkChange(first.CreatedAt);
         }
 
-        return new ReviewThreadSyncResult(threads.Count, imported, replies, resolved) { LatestChangeAt = latestChange, HasUntimedChange = untimed };
+        return new ReviewThreadSyncResult(threads.Count, imported, replies, resolved)
+        {
+            LatestChangeAt = latestChange, HasUntimedChange = untimed, Linked = linked,
+        };
     }
 
     /// <summary>
@@ -202,7 +242,8 @@ public static class ReviewThreadSync
 
     /// <summary>How many of the run's findings came from other reviewers (the "found by others" count).</summary>
     public static int FoundByOthers(IEnumerable<ReviewFinding> findings) =>
-        findings.Count(f => f.Flags.Contains(ExternalFlag, StringComparer.OrdinalIgnoreCase));
+        findings.Count(f => f.Flags.Contains(ExternalFlag, StringComparer.OrdinalIgnoreCase)
+            || f.Flags.Contains(ReviewExternalTwins.AlsoRaisedFlag, StringComparer.OrdinalIgnoreCase));
 
     public static string Marker(string commentId) => $"(code host comment {commentId})";
 
