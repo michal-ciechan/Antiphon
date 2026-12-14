@@ -249,4 +249,15 @@ describe('byoa prompt', () => {
     expect(text).toContain('- address: https://antiphon.example/hosts')
     expect(text).toContain('This page contributes no BYOA context yet')
   })
+
+  it('lists the view state the address carries, the deck slide included (GitHub #265)', () => {
+    const run = mergeByoaContext(null, [], { pathname: '/reviews/run-1', search: '?tab=trace&sessions=1&layout=cost', hash: '#/3' },
+      'https://antiphon.example')
+    expect(run.urlState).toEqual({ tab: 'trace', sessions: '1', layout: 'cost', '#': '/3' })
+    const text = buildByoaPrompt(run, options())
+    expect(text).toContain('- address: https://antiphon.example/reviews/run-1?tab=trace&sessions=1&layout=cost#/3')
+    expect(text).toContain('- view state in the address: tab=trace; sessions=1; layout=cost; #=/3')
+    expect(buildByoaPrompt(mergeByoaContext(null, [], { pathname: '/hosts', search: '' }, 'https://antiphon.example'), options()))
+      .not.toContain('view state in the address')
+  })
 })

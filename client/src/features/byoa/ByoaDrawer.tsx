@@ -49,8 +49,8 @@ export function ByoaDrawer({ opened, onClose }: { opened: boolean; onClose: () =
   const origin = typeof window === 'undefined' ? '' : window.location.origin
   const baseUrl = auth.data?.baseUrl ?? origin
   const context = useMemo(
-    () => mergeByoaContext(page, Object.values(selectionMap), { pathname: location.pathname, search: location.search }, origin),
-    [page, selectionMap, location.pathname, location.search, origin],
+    () => mergeByoaContext(page, Object.values(selectionMap), { pathname: location.pathname, search: location.search, hash: location.hash }, origin),
+    [page, selectionMap, location.pathname, location.search, location.hash, origin],
   )
   const options = {
     includeBodies,

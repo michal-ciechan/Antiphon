@@ -1,7 +1,8 @@
 import { Alert, Anchor, Group, SegmentedControl, Skeleton, Stack, Switch, Text } from '@mantine/core'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { TbDownload } from 'react-icons/tb'
 import { useSearchParams } from 'react-router'
+import { useUrlEnum, useUrlFlag } from '../../../../shared/useUrlState'
 import type { ReviewRunDetailDto } from '../../../../api/reviewEngine'
 import { reviewRunTraceUrl } from '../../../../api/reviewTrace'
 import type { TraceLayout } from '../../../trace-viewer/traceCost'
@@ -18,6 +19,7 @@ import { callArtifactLink, jsonlAxisSpans } from './traceModel'
 import { TraceWaterfall } from './TraceWaterfall'
 
 type TraceView = 'tree' | 'waterfall'
+const TRACE_VIEWS: readonly TraceView[] = ['tree', 'waterfall']
 
 /** GitHub #215: `?tab=trace&waits=hide` opens the Trace tab with gate and wait time collapsed. */
 const WAITS_PARAM = 'waits'
@@ -36,9 +38,11 @@ const LAYOUT_PARAM = 'layout'
  * (`layout=cost`) sizes and orders both views' bars by cost and adds the per-node, per-reviewer and per-round roll-up.
  */
 export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
-  const [sessions, setSessions] = useState(false)
-  const [view, setView] = useState<TraceView>('tree')
-  const [content, setContent] = useState(false)
+  // GitHub #265: "Include sessions" (`sessions=1`), the view (`view=waterfall`) and "Show content" (`content=1`) live in the URL too,
+  // so a reload or a shared link opens the same trace.
+  const [sessions, setSessions] = useUrlFlag('sessions')
+  const [view, setView] = useUrlEnum<TraceView>('view', TRACE_VIEWS, 'tree')
+  const [content, setContent] = useUrlFlag('content')
   // GitHub #215: "Hide waits" lives in the URL (`waits=hide`), so a shared link opens the same view; both views read it
   const [params, setParams] = useSearchParams()
   const hideWaits = params.get(WAITS_PARAM) === 'hide'

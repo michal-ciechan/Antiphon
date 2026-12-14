@@ -207,6 +207,9 @@ export function buildByoaPrompt(context: ByoaPageContext, options: ByoaPromptOpt
   lines.push('## What I am looking at', '')
   lines.push(`- page: ${c.page.title} (${c.page.area})`, `- route: ${c.page.route}`, `- address: ${c.page.url}`)
   if (c.tab) lines.push(`- tab: ${c.tab}`)
+  // GitHub #265: the view state the address carries, which the link reproduces.
+  const urlState = Object.entries(c.urlState ?? {})
+  if (urlState.length > 0) lines.push(`- view state in the address: ${urlState.map(([k, v]) => `${k}=${v}`).join('; ')}`)
   const filters = Object.entries(c.filters).filter(([, v]) => v !== null && !(Array.isArray(v) && v.length === 0) && v !== '' && v !== false)
   if (filters.length > 0) lines.push(`- filters: ${filters.map(([k, v]) => `${k}=${value(v)}`).join('; ')}`)
   if (c.sort) lines.push(`- sort: ${c.sort.by}${c.sort.direction ? ` ${c.sort.direction}` : ''}`)

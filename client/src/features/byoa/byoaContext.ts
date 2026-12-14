@@ -99,6 +99,11 @@ export interface ByoaPageContext {
   guide: ByoaGuideArea | null
   tab: string | null
   filters: Record<string, ByoaFieldValue>
+  /**
+   * GitHub #265: every view-state parameter the address carries (tab, selection, toggles, filters; `#` for a hash such as a deck
+   * slide), so the prompt lists exactly the state a copied link reproduces.
+   */
+  urlState: Record<string, string>
   sort: { by: string; direction?: 'asc' | 'desc' } | null
   timeRange: { from?: string | null; to?: string | null; label?: string | null } | null
   ids: Record<string, string>
@@ -203,11 +208,13 @@ function dedupeBy<T>(values: T[], key: (value: T) => string): T[] {
 export function mergeByoaContext(
   page: ByoaPageContribution | null,
   selections: ByoaSelectionContribution[],
-  location: { pathname: string; search: string },
+  location: { pathname: string; search: string; hash?: string },
   origin: string,
 ): ByoaPageContext {
   const p = page ?? FALLBACK_PAGE
-  const path = `${location.pathname}${location.search}`
+  const path = `${location.pathname}${location.search}${location.hash ?? ''}`
+  const urlState = Object.fromEntries(new URLSearchParams(location.search))
+  if (location.hash && location.hash !== '#') urlState['#'] = location.hash.slice(1)
   const selection = dedupeBy([...(p.selection ?? []), ...selections.flatMap((s) => s.items)], (i) => `${i.kind}:${i.id}`)
   return {
     schema: BYOA_CONTEXT_SCHEMA,
@@ -215,6 +222,7 @@ export function mergeByoaContext(
     guide: p.guide ?? null,
     tab: p.tab ?? null,
     filters: p.filters ?? {},
+    urlState,
     sort: p.sort ?? null,
     timeRange: p.timeRange ?? null,
     ids: p.ids ?? {},

@@ -44,6 +44,34 @@ describe("the Trace tab opens a span's transcript in a new tab (GitHub #199)", (
     await userEvent.click(within(tree).getByRole('treeitem', { name: 'review octo/repo#7' }))
     expect(within(screen.getByTestId('trace-details')).queryByRole('link', { name: 'Open transcript in a new tab' })).not.toBeInTheDocument()
   })
+
+  test('Include sessions and Show content live in the URL: a reload restores them and turning one off removes it (GitHub #265)', async () => {
+    const asked: string[] = []
+    server.use(http.get('/api/review-runs/:id/trace', ({ request }) => {
+      asked.push(new URL(request.url).search)
+      return HttpResponse.json(otlpDocument(spans))
+    }))
+    window.history.replaceState(null, '', '/reviews/x?tab=trace')
+    const first = renderWithProviders(<TraceTab run={run} />)
+    await settleQueries(first.queryClient)
+    await userEvent.click(screen.getByRole('switch', { name: /Include sessions/ }))
+    await userEvent.click(screen.getByRole('switch', { name: /Show content/ }))
+    expect(new URLSearchParams(window.location.search).get('sessions')).toBe('1')
+    expect(new URLSearchParams(window.location.search).get('content')).toBe('1')
+    first.unmount()
+
+    // A reload of the same address (or the link opened elsewhere) shows the same trace.
+    const second = renderWithProviders(<TraceTab run={run} />)
+    await settleQueries(second.queryClient)
+    expect(screen.getByRole('switch', { name: /Include sessions/ })).toBeChecked()
+    expect(screen.getByRole('switch', { name: /Show content/ })).toBeChecked()
+    expect(asked.at(-1)).toContain('sessions=true')
+    expect(asked.at(-1)).toContain('content=true')
+
+    await userEvent.click(screen.getByRole('switch', { name: /Include sessions/ }))
+    expect(window.location.search).not.toContain('sessions=')
+    expect(window.location.search).toContain('tab=trace')
+  })
 })
 
 /** The fixture as the JSONL export (the Waterfall's form). */

@@ -15,6 +15,8 @@ import { useReviewLiveUpdates } from './reviewApi'
 import { displayedRunStatus, GATE_KIND_META, RUN_STATUS_META, modelShort } from './reviewMeta'
 import { FINISHED_STATUSES, IN_REVIEW_STATUSES, STATUS_ORDER, anyClientFilter, applyRunFilters, hasAllStatuses, toggleStatuses } from './runs/runFilters'
 import { useShowFinished } from './runs/showFinished'
+import { useRunsFiltersInUrl } from './runs/runsUrlState'
+import { readUrlEnum, useSetUrlParam } from '../../shared/useUrlState'
 import { NewReviewModal } from './runs/NewReviewModal'
 import { ReviewExtensionsModal } from './runs/ReviewExtensionsModal'
 import { PublishDryRunsModal } from './runs/PublishDryRunsModal'
@@ -122,6 +124,8 @@ function RunsSkeleton() {
 /** /reviews — every review run: KPI filter cards, a dense table (default) or a board, search. */
 export function ReviewRunsPage() {
   useReviewLiveUpdates()
+  // GitHub #265: filters, search and view in the URL, in step with the store.
+  useRunsFiltersInUrl()
   const now = useNow()
   const filters = useReviewUiStore((s) => s.runsFilters)
   const patch = useReviewUiStore((s) => s.patchRunsFilters)
@@ -432,7 +436,12 @@ function RunsList({
     if (login) storeSectionsPrefs(login, next)
   }
   const sections = useMemo(() => (me ? sectionRuns(rows, { login: me.login, teams: me.teams ?? [] }) : null), [rows, me])
-  const sectioned = !!sections && !!prefs && !prefs.flat
+  // GitHub #265: `group=flat` or `group=sections` in the URL beats the stored choice, so a shared link shows the same layout.
+  const [urlParams] = useSearchParams()
+  const setUrlParam = useSetUrlParam()
+  const group = readUrlEnum(urlParams, 'group', ['flat', 'sections', ''] as const, '')
+  const flat = group === '' ? !!prefs?.flat : group === 'flat'
+  const sectioned = !!sections && !!prefs && !flat
   useEffect(() => {
     if (!sections) return
     const previous = document.title
@@ -481,8 +490,11 @@ function RunsList({
         {sections && prefs && (
           <SegmentedControl
             size="xs"
-            value={prefs.flat ? 'flat' : 'sections'}
-            onChange={(v) => updatePrefs({ ...prefs, flat: v === 'flat' })}
+            value={flat ? 'flat' : 'sections'}
+            onChange={(v) => {
+              updatePrefs({ ...prefs, flat: v === 'flat' })
+              setUrlParam('group', v === 'flat' ? 'flat' : null)
+            }}
             data={[
               { value: 'sections', label: `Sections${sections.me.length > 0 ? ` · ${sections.me.length} for me` : ''}` },
               { value: 'flat', label: 'Flat list' },
