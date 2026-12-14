@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Diagnostics;
 using System.IO.Pipes;
@@ -285,9 +286,10 @@ internal static class CodexStartupDeliveryWorker
         SessionId: sessionId,
         AcceptedStartedAt: generation);
 
-    private sealed class HangCutInterceptor(string cut, string readyPath) : SaveChangesInterceptor
+    private sealed class HangCutInterceptor(string cut, string readyPath) : SaveChangesInterceptor, IDbTransactionInterceptor
     {
         private bool _afterSave;
+        private bool _afterCommit;
 
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData data, InterceptionResult<int> result, CancellationToken ct = default)
@@ -300,9 +302,13 @@ internal static class CodexStartupDeliveryWorker
                 && entries.Entries<AgentTaskLandNotification>().Any(e => e.State == EntityState.Added
                     && e.Entity.Kind == LandNotificationKind.DeliveryFailure))
                 await HangAsync(ct);
+            // db4359f271 (CARD-2145): the never-started Failed write is a conditional ExecuteUpdate,
+            // so this save carries only its Failed event; the old tracked Modified row still counts.
             if (cut == "failed-committed"
-                && entries.Entries<AgentTask>().Any(e => e.State == EntityState.Modified
-                    && e.Entity.Status == AgentTaskStatus.Failed))
+                && (entries.Entries<AgentTask>().Any(e => e.State == EntityState.Modified
+                        && e.Entity.Status == AgentTaskStatus.Failed)
+                    || entries.Entries<AgentTaskEvent>().Any(e => e.State == EntityState.Added
+                        && e.Entity.Type == AgentTaskEventType.Failed)))
                 _afterSave = true;
             if (cut == "note-committed"
                 && entries.Entries<SessionQueuedMessage>().Any(e => e.State == EntityState.Added
@@ -326,6 +332,13 @@ internal static class CodexStartupDeliveryWorker
         public override async ValueTask<int> SavedChangesAsync(
             SaveChangesCompletedEventData data, int result, CancellationToken ct = default)
         {
+            // Inside that write's transaction the Failed row is not durable until the commit.
+            if (_afterSave && cut == "failed-committed" && data.Context!.Database.CurrentTransaction is not null)
+            {
+                _afterSave = false;
+                _afterCommit = true;
+            }
+
             if (_afterSave)
             {
                 _afterSave = false;
@@ -333,6 +346,16 @@ internal static class CodexStartupDeliveryWorker
             }
 
             return result;
+        }
+
+        public async Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken ct = default)
+        {
+            if (_afterCommit)
+            {
+                _afterCommit = false;
+                await HangAsync(ct);
+            }
         }
 
         private async Task HangAsync(CancellationToken ct)

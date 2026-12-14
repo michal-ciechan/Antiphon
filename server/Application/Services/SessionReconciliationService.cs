@@ -390,7 +390,7 @@ public sealed class SessionReconciliationService
             return;
 
         var runnerById = runnerSessions.ToDictionary(s => s.SessionId);
-        foreach (var session in rows)
+        foreach (var (session, hasDispatchedCheck) in rows)
         {
             if (!runnerById.TryGetValue(session.Id, out var runnerSession))
                 continue;
@@ -421,7 +421,9 @@ public sealed class SessionReconciliationService
                     session.Id, owner ?? "local");
             }
 
-            if (await _store.CancelSettledSubjectCheckAsync(session.Id, now, ct))
+            // Only a session with a Dispatched Check can hold a settled-subject Check (CARD-2400, 77caaa92a);
+            // every other interrupted session skips that lookup, as the dispatcher watchdog does by role.
+            if (hasDispatchedCheck && await _store.CancelSettledSubjectCheckAsync(session.Id, now, ct))
             {
                 _logger.LogInformation(
                     "Interrupted brief: session {SessionId} check subject is already settled; not resuming",

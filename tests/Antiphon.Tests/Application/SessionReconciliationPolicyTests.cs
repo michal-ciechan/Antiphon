@@ -161,7 +161,7 @@ public sealed class SessionReconciliationPolicyTests
 
         public bool HasChanges() => false;
 
-        public Task<List<AgentSession>> ListInterruptedLaunchCandidatesAsync(string? owner, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<InterruptedLaunchCandidate>> ListInterruptedLaunchCandidatesAsync(string? owner, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<bool> BlocksLaunchResumeAsync(Guid sessionId, DateTime generation, CancellationToken ct) => throw new NotSupportedException();
 

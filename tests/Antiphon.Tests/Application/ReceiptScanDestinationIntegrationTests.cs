@@ -158,7 +158,9 @@ public sealed class ReceiptScanDestinationIntegrationTests
         // attempt. Account for exactly that lookup as well as the existing receipt scan.
         passes[0].Roster.Split('\n').Count(sql => sql.Contains("FROM \"AgentTasks\"", StringComparison.Ordinal)
             && sql.Contains("\"Attempt\"", StringComparison.Ordinal)).ShouldBe(1, roster);
-        passes.Select(p => p.Commands).ShouldBe([11, 1, 1], roster);
+        // 4170e7165a (compaction facts) reads the session's SessionCompactionFacts row once to fold
+        // the new transcript rows into it in the same save: 11 + 1.
+        passes.Select(p => p.Commands).ShouldBe([12, 1, 1], roster);
         passes[0].PullsB.ShouldBe(1);
         passes[0].PullsA.ShouldBe(0);
         passes.Select(p => p.ReceiptSelects).ShouldBe([1, 0, 0]);

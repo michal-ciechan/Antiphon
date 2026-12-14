@@ -717,25 +717,44 @@ public class BootStallDetectionTests
         session.FailureReason.ShouldBe(before.FailureReason, shape);
     }
 
-    /// <summary>Refuses the delivery watchdog's Failed write with a concurrency fault, once.</summary>
-    private sealed class FailedWriteRefusal(bool armed) : SaveChangesInterceptor
+    /// <summary>
+    /// Refuses the delivery watchdog's Failed write with a concurrency fault, once. Since db4359f271
+    /// (CARD-2145) that write is a conditional ExecuteUpdate of the task row, so the refusal sits on that
+    /// UPDATE command; a tracked Modified Failed row reaching a save is refused the same way.
+    /// </summary>
+    private sealed class FailedWriteRefusal(bool armed) : DbCommandInterceptor, ISaveChangesInterceptor
     {
         public bool Armed { get; } = armed;
 
         public bool Fired { get; private set; }
 
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Armed && !Fired
+                && command.CommandText.StartsWith("UPDATE \"AgentTasks\"", StringComparison.Ordinal)
+                && command.CommandText.Contains("\"FailureReason\" =", StringComparison.Ordinal))
+                Refuse();
+
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
             if (Armed && !Fired && eventData.Context is { } context
                 && context.ChangeTracker.Entries<AgentTask>().Any(e =>
                     e.State == EntityState.Modified && e.Entity.Status == AgentTaskStatus.Failed))
-            {
-                Fired = true;
-                throw new DbUpdateConcurrencyException("C1151 injected refusal of the Failed write");
-            }
+                Refuse();
 
-            return base.SavingChangesAsync(eventData, result, cancellationToken);
+            return ValueTask.FromResult(result);
+        }
+
+        private void Refuse()
+        {
+            Fired = true;
+            throw new DbUpdateConcurrencyException("C1151 injected refusal of the Failed write");
         }
     }
 

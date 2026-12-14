@@ -9,6 +9,7 @@ using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Shouldly;
@@ -471,25 +472,31 @@ public class ReceiptFailureDeliveryTests
         }
     }
 
-    private sealed class CallerFailureFault(Guid taskId, string cut) : SaveChangesInterceptor
+    private sealed class CallerFailureFault(Guid taskId, string cut) : SaveChangesInterceptor, IDbTransactionInterceptor
     {
         public int Throws;
         public bool AtomicPairObserved;
         private bool _afterSave;
+        private bool _afterCommit;
 
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData data, InterceptionResult<int> result, CancellationToken ct = default)
         {
-            if (Throws != 0) return ValueTask.FromResult(result);
+            if (Throws != 0) return result;
             var entries = data.Context!.ChangeTracker;
             var obligation = entries.Entries<AgentTaskLandNotification>().Any(e => e.State == EntityState.Added
                 && e.Entity.TaskId == taskId && e.Entity.Kind == LandNotificationKind.DeliveryFailure);
             if (obligation)
             {
-                AtomicPairObserved = entries.Entries<AgentTask>().Any(e => e.Entity.Id == taskId
-                    && e.State == EntityState.Modified && e.Entity.Status == AgentTaskStatus.Failed)
-                    && entries.Entries<AgentTaskEvent>().Any(e => e.Entity.AgentTaskId == taskId
-                        && e.State == EntityState.Added && e.Entity.Type == AgentTaskEventType.Failed);
+                // db4359f271 (CARD-2145) writes Failed with a conditional ExecuteUpdate inside the
+                // transaction this save runs in, so the task is no longer a tracked Modified row here.
+                // The pair is still one write when that transaction already holds the Failed row.
+                var failedEvent = entries.Entries<AgentTaskEvent>().Any(e => e.Entity.AgentTaskId == taskId
+                    && e.State == EntityState.Added && e.Entity.Type == AgentTaskEventType.Failed);
+                var trackedFailed = entries.Entries<AgentTask>().Any(e => e.Entity.Id == taskId
+                    && e.State == EntityState.Modified && e.Entity.Status == AgentTaskStatus.Failed);
+                AtomicPairObserved = failedEvent
+                    && (trackedFailed || await FailedInCurrentTransactionAsync(data.Context, ct));
                 if (cut == "obligation-insert") Throw();
                 if (cut == "failed-committed") _afterSave = true;
             }
@@ -502,14 +509,41 @@ public class ReceiptFailureDeliveryTests
                     || (cut == "attempt-committed" && queue.State == EntityState.Modified
                         && queue.Entity.Status == QueuedMessageStatus.Sent && queue.Entity.DeliveryVerdict is null);
             }
-            return ValueTask.FromResult(result);
+            return result;
         }
 
         public override ValueTask<int> SavedChangesAsync(
             SaveChangesCompletedEventData data, int result, CancellationToken ct = default)
         {
+            // Since db4359f271 the Failed write commits with the transaction, not this save. A cut
+            // inside that transaction would roll it back, so failed-committed waits for the commit.
+            if (_afterSave && cut == "failed-committed" && data.Context!.Database.CurrentTransaction is not null)
+            {
+                _afterSave = false;
+                _afterCommit = true;
+            }
             if (_afterSave) { _afterSave = false; Throw(); }
             return ValueTask.FromResult(result);
+        }
+
+        public Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken ct = default)
+        {
+            if (_afterCommit) { _afterCommit = false; Throw(); }
+            return Task.CompletedTask;
+        }
+
+        private async Task<bool> FailedInCurrentTransactionAsync(DbContext db, CancellationToken ct)
+        {
+            if (db.Database.CurrentTransaction is not { } tx) return false;
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.Transaction = tx.GetDbTransaction();
+            command.CommandText = "SELECT \"Status\" FROM \"AgentTasks\" WHERE \"Id\" = @id";
+            var id = command.CreateParameter();
+            id.ParameterName = "id";
+            id.Value = taskId;
+            command.Parameters.Add(id);
+            return await command.ExecuteScalarAsync(ct) is int status && status == (int)AgentTaskStatus.Failed;
         }
 
         private void Throw()

@@ -47,7 +47,7 @@ public sealed class SessionReconciliationStore(AppDbContext db) : ISessionReconc
     public bool HasChanges() =>
         db.ChangeTracker.HasChanges();
 
-    public Task<List<AgentSession>> ListInterruptedLaunchCandidatesAsync(string? owner, CancellationToken ct)
+    public Task<List<InterruptedLaunchCandidate>> ListInterruptedLaunchCandidatesAsync(string? owner, CancellationToken ct)
     {
         var query = db.AgentSessions.Where(s =>
             s.Status == SessionStatus.Starting
@@ -79,7 +79,13 @@ public sealed class SessionReconciliationStore(AppDbContext db) : ISessionReconc
         var candidates = owner is null
             ? query.Where(s => s.RunnerId == null)
             : query.Where(s => s.RunnerId == owner);
-        return candidates.ToListAsync(ct);
+        // The settled-check gate matches SettledSubjectCheck.TryCancelAsync's own first filter.
+        return candidates
+            .Select(s => new InterruptedLaunchCandidate(s, db.AgentTasks.Any(t =>
+                t.AgentSessionId == s.Id
+                && t.Status == AgentTaskStatus.Dispatched
+                && t.Role == StandingSpecialistSeats.Role)))
+            .ToListAsync(ct);
     }
 
     public Task<bool> BlocksLaunchResumeAsync(Guid sessionId, DateTime generation, CancellationToken ct) =>
