@@ -57,6 +57,12 @@ public sealed record ReviewerOutput(
     /// mode); null for other transports, cache hits and older outputs.
     /// </summary>
     public ReviewToolLoopChoice? ToolLoop { get; init; }
+
+    /// <summary>
+    /// GitHub #247: how many times this reviewer's call was started again because the server no longer knew its handle (a restart
+    /// while it ran); null when it never was, and in older outputs.
+    /// </summary>
+    public int? LostRestarts { get; init; }
 }
 
 /// <summary>
@@ -284,6 +290,12 @@ public static class ReviewReviewSteps
     /// <summary>A reviewer answer that does not parse is asked for once more, then the reviewer fails (design 4.7).</summary>
     public const int MaxReviewerAttempts = 2;
 
+    /// <summary>
+    /// GitHub #247: a reviewer call the server lost (a restart while it ran) is started again this many times before the reviewer
+    /// fails. The call is idempotent: the same pack and the same model-cache key.
+    /// </summary>
+    public const int MaxLostRestarts = 1;
+
     internal static string CollatedFanOutId(WorkflowNode node) => node.StringParam("from") ?? "review";
 
     /// <summary>
@@ -354,21 +366,36 @@ public static class ReviewReviewSteps
             // GitHub #162 follow-up: the first turn against the prompt cache and the prefix hit, from the latest attempt that reported it.
             var prefixCache = previous?.PrefixCache;
             var toolLoop = previous?.ToolLoop;
+            var lostRestarts = previous?.LostRestarts ?? 0;
             try
             {
                 while (true)
                 {
-                    var outcome = await runner.RunTracedAsync(new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
-                        pack.Content, pack.Hash, group.CheckIds, subject.Repo, subject.PrNumber, walk.Iteration.HeadSha ?? walk.HeadSha, attempt,
-                        previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
-                        ReviewArtifactLocation.For(walk.Run, child),
-                        packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
-                        group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches, coverage, runToolLoop)
-                        {
-                            OriginalGroupKey = group.OriginalGroupKey,
-                            PackageCheckouts = packageCheckouts.Count == 0 ? null : packageCheckouts,
-                        },
-                        resumeFallback: model.ChainFallback is not null, ct);
+                    ChainReviewOutcome outcome;
+                    try
+                    {
+                        outcome = await runner.RunTracedAsync(new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
+                            pack.Content, pack.Hash, group.CheckIds, subject.Repo, subject.PrNumber, walk.Iteration.HeadSha ?? walk.HeadSha, attempt,
+                            previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
+                            ReviewArtifactLocation.For(walk.Run, child),
+                            packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
+                            group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches, coverage, runToolLoop)
+                            {
+                                OriginalGroupKey = group.OriginalGroupKey,
+                                PackageCheckouts = packageCheckouts.Count == 0 ? null : packageCheckouts,
+                            },
+                            resumeFallback: model.ChainFallback is not null, ct);
+                    }
+                    catch (ReviewAgentRunnerException ex) when (ex.Lost && previous?.Handle is not null && lostRestarts < MaxLostRestarts)
+                    {
+                        // GitHub #247: a restart dropped the running call. It did not fail, so it is started again under a new handle.
+                        lostRestarts++;
+                        logger.LogWarning("Review run {RunId} reviewer {Group}: call {Handle} was lost (most likely a server restart); starting it again",
+                            walk.Run.Id, group.Key, previous?.Handle);
+                        previous = null;
+                        continue;
+                    }
+
                     var result = outcome.Result;
                     if (outcome.Trace is { } trace)
                     {
@@ -396,6 +423,7 @@ public static class ReviewReviewSteps
                         child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt)
                         {
                             Model = model, DecisionAnswers = answers, Activity = activity, PrefixCache = prefixCache, ToolLoop = toolLoop,
+                            LostRestarts = lostRestarts == 0 ? null : lostRestarts,
                         });
                         break;
                     }
@@ -412,6 +440,7 @@ public static class ReviewReviewSteps
                             Activity = activity,
                             PrefixCache = prefixCache,
                             ToolLoop = toolLoop,
+                            LostRestarts = lostRestarts == 0 ? null : lostRestarts,
                         });
                         break;
                     }
@@ -440,6 +469,7 @@ public static class ReviewReviewSteps
                                 Activity = activity,
                                 PrefixCache = prefixCache,
                                 ToolLoop = toolLoop,
+                                LostRestarts = lostRestarts == 0 ? null : lostRestarts,
                             });
                         break;
                     }
@@ -479,6 +509,7 @@ public static class ReviewReviewSteps
                             Activity = activity,
                             PrefixCache = prefixCache,
                             ToolLoop = toolLoop,
+                            LostRestarts = lostRestarts == 0 ? null : lostRestarts,
                         });
                     break;
                 }

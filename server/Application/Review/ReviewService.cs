@@ -663,7 +663,8 @@ public sealed class ReviewService(
     /// head starts a new iteration (trigger <c>push</c>, the next round); a failed run whose head has
     /// not moved is retried (trigger <c>recheck</c>, same round). An another-round iteration still
     /// waiting for intake is handed to the executor. A run never resolved through a code host (the
-    /// demo data) or already finished is only re-announced.
+    /// demo data) or already finished is only re-announced. GitHub #247: a run pinned by an eval case
+    /// re-reads its pinned range and is not ended by the PR being merged or closed.
     /// </summary>
     public Task RefreshAsync(Guid id, CancellationToken ct) => RefreshAsync(id, null, ct);
 
@@ -703,8 +704,9 @@ public sealed class ReviewService(
                 onSync?.Invoke(pr, now, sync);
         }
 
-        // Merged or closed on the code host: the run ends wherever it stands (design 8.5).
-        if (pr.State is CodeHostPullRequestState.Merged or CodeHostPullRequestState.Closed)
+        // Merged or closed on the code host: the run ends wherever it stands (design 8.5). GitHub #247: not a run pinned by an eval
+        // case. It reviews its pinned range whatever the PR's state, as intake does, so a failed one is rechecked below.
+        if (pr.State is CodeHostPullRequestState.Merged or CodeHostPullRequestState.Closed && ReviewIntake.Pin(run.Nodes) is null)
         {
             var merged = pr.State == CodeHostPullRequestState.Merged;
             if (Parked(run, current) is { } parked)

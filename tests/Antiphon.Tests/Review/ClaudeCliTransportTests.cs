@@ -94,6 +94,23 @@ public class ClaudeCliTransportTests
     /// scaled by its PriceMultiplier. Literal expectations, so a revert to "api-equivalent" or the unscaled cost goes red.
     /// </summary>
     [Test]
+    public void A_handle_this_server_never_issued_is_lost_not_failed()
+    {
+        // GitHub #247: after a restart the fan-out polls a handle the new process does not hold. The call did not fail, so the error says
+        // it was lost and the fan-out starts it again.
+        var cli = new FakeClaudeCli(_ => throw new InvalidOperationException("a poll starts no reviewer"));
+        using var runner = new CliReviewAgentRunner(cli, new FakeCheckout(), Options.Create(new ReviewAgentSettings()), TimeProvider.System,
+            NullLogger<CliReviewAgentRunner>.Instance, NewRoot());
+
+        var lost = Should.Throw<ReviewAgentRunnerException>(() =>
+            runner.RunAsync(Request("pack") with { Handle = CliReviewAgentRunner.HandlePrefix + "from-before-the-restart" }, CancellationToken.None));
+
+        lost.Lost.ShouldBeTrue();
+        lost.Message.ShouldContain("is not known to this server");
+        cli.Requests.ShouldBeEmpty();
+    }
+
+    [Test]
     public async Task A_completion_records_the_configured_cost_basis_and_the_scaled_price()
     {
         var cli = new FakeClaudeCli(_ => Task.FromResult(new ClaudeCliResult("done", "claude-haiku-5-5", 900, 40, 0.42m)));

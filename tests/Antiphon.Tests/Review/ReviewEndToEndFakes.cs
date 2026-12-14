@@ -802,6 +802,7 @@ public sealed class ScriptedReviewer : IReviewAgentRunner
         Requests.Clear();
         BeforeRun = null;
         Answer = null;
+        Respond = null;
     }
 
     public void Script(int pr, int round, string group, params ScriptedFinding[] findings) => _scripts[(pr, round, group)] = findings;
@@ -812,11 +813,16 @@ public sealed class ScriptedReviewer : IReviewAgentRunner
     /// <summary>GitHub #192: answers a request from what it was sent (its pack) when it returns non-null; else the script for its PR, round and group.</summary>
     public Func<ReviewAgentRequest, ScriptedFinding[]?>? Answer { get; set; }
 
+    /// <summary>GitHub #247: the whole result for a request when it returns non-null (a pending handle, or a throw); else the scripted answer.</summary>
+    public Func<ReviewAgentRequest, ReviewAgentResult?>? Respond { get; set; }
+
     public async Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
     {
         Requests.Enqueue(request);
         if (BeforeRun is { } before)
             await before(request, ct);
+        if (Respond?.Invoke(request) is { } responded)
+            return responded;
         var findings = Answer?.Invoke(request) ?? _scripts.GetValueOrDefault((request.PrNumber ?? 0, request.Round, request.GroupKey)) ?? [];
         return ReviewAgentResult.Completed(Document(request.AssignedChecks, findings),
             new ReviewAgentUsage("scripted-reviewer", "claude-scripted", ReviewTransport.Seat, 2000, 300, 0.02m, "api-equivalent"));
