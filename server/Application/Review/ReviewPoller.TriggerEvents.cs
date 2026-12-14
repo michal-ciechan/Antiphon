@@ -341,10 +341,28 @@ public sealed partial class ReviewPoller
 
         return Refresh(service, ct, round);
 
+        // CARD-2479 (GitHub #277): an update-only refresh while a debounced NewRound refresh for this head is queued tells the
+        // service the round is coming, so it posts no "comment /antiphon recheck" notice.
         Task Refresh(ReviewService current, CancellationToken token, bool startRound) =>
             current.RefreshAsync(id, latest => ObserveChange(tally, number, latest), token,
                 (_, started, sync) => tally.ObserveSync(number, new DateTimeOffset(started), sync),
-                fresh: pr, updateOnly: !startRound, baseMoved: evt == ReviewTriggerEvent.BaseMoved);
+                fresh: pr, updateOnly: !startRound, baseMoved: evt == ReviewTriggerEvent.BaseMoved,
+                roundStartsIn: startRound ? null : PendingRoundStartsIn(id, pr.HeadSha));
+    }
+
+    /// <summary>
+    /// CARD-2479: the time left before the queued debounced refresh for <paramref name="head"/> runs, or null when none is queued.
+    /// Only a push that resolved <c>NewRound</c> queues one, so a queued refresh for the same head is a decided round.
+    /// </summary>
+    private TimeSpan? PendingRoundStartsIn(Guid id, string head)
+    {
+        lock (_debounceGate)
+        {
+            if (!_pendingRefreshes.TryGetValue(id, out var pending) || !SameHead(pending.Head, head))
+                return null;
+            var left = pending.Due - time.GetUtcNow();
+            return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+        }
     }
 
     private void QueueRefresh(Guid id, string head, int seconds, bool fromEvent, Func<CancellationToken, Task> refresh)
