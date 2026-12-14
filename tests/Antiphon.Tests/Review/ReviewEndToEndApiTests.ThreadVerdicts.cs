@@ -20,7 +20,7 @@ public partial class ReviewEndToEndApiTests
     public async Task Reconcile_judges_other_reviewers_threads_and_resolves_an_addressed_one()
     {
         const int number = 127;
-        factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.1);
         Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
         factory.Reviewer.Script(number, 1, "correctness",
@@ -46,6 +46,7 @@ public partial class ReviewEndToEndApiTests
             factory.Host.FileContents[(HeadSha, "src/Lease.cs")] = "namespace Leasing;\n\nawait _db.SaveChangesAsync(ct).WaitAsync(TimeSpan.FromSeconds(30));\n";
             factory.Decisions.Yes($"addressed_{key.ToLowerInvariant()}", 0.9);
             policy.ResolveOthersThreads = true;
+            policy.OthersReplyAudience = ReviewOthersReplyAudience.All;
 
             using var reconciled = await client.PostAsync($"/api/review-runs/{id}/reconcile", null);
             reconciled.StatusCode.ShouldBe(HttpStatusCode.OK, await reconciled.Content.ReadAsStringAsync());
@@ -57,10 +58,17 @@ public partial class ReviewEndToEndApiTests
             run.GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("nodeId").GetString() == "review-run-reconcile")
                 .GetProperty("summary").GetString()!.ShouldContain("Other reviewers' threads (GitHub #66): 1 addressed, 0 not addressed, 0 unclear");
             factory.Decisions.Requests.ShouldContain(r => r.State.Contains("The save has no timeout.") && r.State.Contains("WaitAsync"));
+
+            // CARD-2154: the recipient record. Finding sync posts the cited reply on comment 950 and resolves thread T9.
+            await WaitForFindingAsync(client, id, key, BotFixedSynced);
+            pr.Read(p => p.Replies.ToList())
+                .ShouldContain(r => r.CommentId == "950" && r.Body.StartsWith("Looks addressed at bbbbbbb at src/Lease.cs:3 ", StringComparison.Ordinal));
+            pr.Read(p => p.Resolved.ToList()).ShouldContain("T9");
         }
         finally
         {
             policy.ResolveOthersThreads = false;
+            policy.OthersReplyAudience = ReviewOthersReplyAudience.Bots;
             factory.Host.Capabilities = capabilities;
         }
     }

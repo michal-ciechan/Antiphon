@@ -285,6 +285,13 @@ public sealed class ReviewPolicySettings
     /// <summary>GitHub #66: reconcile replies on other reviewers' threads with its verdict (addressed or still open).</summary>
     public bool ReplyToOthersThreads { get; set; } = true;
 
+    /// <summary>
+    /// CARD-2154 (GitHub #66): whose threads get a verdict reply while <see cref="ReplyToOthersThreads"/> is on: <c>off</c> (no
+    /// one), <c>bots</c> (a login ending in <c>[bot]</c>, or Antiphon's own; the default) or <c>all</c>. A thread whose author is not
+    /// known (no <c>external:</c> check) is a person's. Instance-only, like the other thread-verdict settings.
+    /// </summary>
+    public string OthersReplyAudience { get; set; } = ReviewOthersReplyAudience.Bots;
+
     /// <summary>GitHub #66: reconcile resolves another reviewer's thread it finds addressed. Off: it only replies.</summary>
     public bool ResolveOthersThreads { get; set; }
 
@@ -1502,4 +1509,14 @@ public static class ReviewBaseMovedScope
 
     /// <summary>The canonical value, matched exactly; null for an unknown one.</summary>
     public static string? Parse(string? value) => All.FirstOrDefault(v => string.Equals(v, value, StringComparison.Ordinal));
+}
+
+/// <summary>CARD-2154: the values of <see cref="ReviewPolicySettings.OthersReplyAudience"/>.</summary>
+public static class ReviewOthersReplyAudience
+{
+    public const string Off = "off";
+    public const string Bots = "bots";
+    public const string All = "all";
+
+    public static readonly IReadOnlyList<string> Values = [Off, Bots, All];
 }

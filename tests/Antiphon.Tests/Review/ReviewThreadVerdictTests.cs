@@ -147,6 +147,35 @@ public class ReviewThreadVerdictTests
         report.Summary().ShouldContain("Other reviewers' threads (GitHub #66): 1 addressed, 1 not addressed, 1 unclear");
     }
 
+    [Test]
+    public async Task Off_audience_posts_no_reply_even_when_replies_are_on()
+    {
+        var policy = new ReviewPolicySettings
+        {
+            OthersReplyAudience = ReviewOthersReplyAudience.Off, ReplyToOthersThreads = true, ResolveOthersThreads = false,
+        };
+
+        var stillOpen = External(Bot, line: 3);
+        await Apply(stillOpen, 0.1, policy);
+        Replies(stillOpen).ShouldBeEmpty("audience off posts no still-open reply");
+
+        var unclear = External(Bot, line: 3);
+        await Apply(unclear, 0.5, policy);
+        Replies(unclear).ShouldBeEmpty("audience off posts no unclear reply");
+    }
+
+    [Test]
+    public void Validator_refuses_an_unknown_or_empty_reply_audience()
+    {
+        ReviewPolicySettingsValidator.Problems(new ReviewPolicySettings { OthersReplyAudience = "everyone" })
+            .ShouldContain(p => p.Contains("OthersReplyAudience", StringComparison.Ordinal), "an unknown audience refuses");
+        ReviewPolicySettingsValidator.Problems(new ReviewPolicySettings { OthersReplyAudience = "" })
+            .ShouldContain(p => p.Contains("OthersReplyAudience", StringComparison.Ordinal), "an empty audience refuses");
+        foreach (var audience in new[] { "off", "bots", "all" })
+            ReviewPolicySettingsValidator.Problems(new ReviewPolicySettings { OthersReplyAudience = audience })
+                .ShouldNotContain(p => p.Contains("OthersReplyAudience", StringComparison.Ordinal), audience);
+    }
+
     private static int _next;
 
     /// <summary>

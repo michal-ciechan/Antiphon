@@ -11,9 +11,11 @@ namespace Antiphon.Server.Application.Review;
 /// <summary>
 /// GitHub #66: a verdict on each open thread another reviewer opened (imported by #64). One batched decision call asks, per
 /// thread, whether the comment is addressed in the code at the head, given the comment and the code around its line. A
-/// confident yes replies "looks addressed" and, when <c>Review:Policy:ResolveOthersThreads</c> allows, resolves the thread; a
-/// confident no replies "still open" when <c>ReplyToOthersThreads</c> allows; anything else is left unclear and unanswered.
-/// Replies are once per head.
+/// confident yes replies "looks addressed" and, when <c>Review:Policy:ResolveOthersThreads</c> allows and the thread's line is in
+/// its file at the head (CARD-2154 D-3), resolves the thread; a confident no replies "still open"; a mid-band answer replies
+/// "could not decide" and never resolves. Replies cite the file and line when the line is there, and go only to authors
+/// <c>OthersReplyAudience</c> allows while <c>ReplyToOthersThreads</c> is on (D-1). No chain, no answer or a refused answer posts
+/// nothing. Replies are once per head.
 /// </summary>
 public static class ReviewThreadVerdicts
 {
@@ -43,6 +45,7 @@ public static class ReviewThreadVerdicts
             return external.Select(f => new ReviewFinishVerdict(f.Key, "unclear", "no decision chain")).ToList();
 
         var state = new StringBuilder().Append("Review comments by other reviewers, and the code at ").Append(ReviewIntake.Short(head)).AppendLine(".");
+        var citations = new Dictionary<Guid, string?>();
         foreach (var finding in external)
         {
             string? text;
@@ -54,6 +57,8 @@ public static class ReviewThreadVerdicts
             {
                 text = null;
             }
+
+            citations[finding.Id] = Citation(finding, text);
 
             state.AppendLine().Append("### ").Append(finding.Key).Append(" on ").Append(finding.FilePath)
                 .Append(finding.LineStart is { } l ? $":{l}" : "").AppendLine().AppendLine(finding.Body.Trim()).AppendLine("Code now:").AppendLine("```")
@@ -82,27 +87,32 @@ public static class ReviewThreadVerdicts
             }
 
             var p = ReviewIntakeSteps.YesProbability(answer);
+            var cited = citations[finding.Id];
+            var at = $"{ReviewIntake.Short(head)}{(cited is null ? "" : $" at {cited}")}";
+            var replies = Replies(policy, finding);
             if (p >= AddressedAt)
             {
-                var resolve = policy.ResolveOthersThreads;
+                // D-3: resolve only with a citation; a confident yes on probability alone replies and leaves the thread open.
+                var resolve = policy.ResolveOthersThreads && cited is not null;
                 Event(finding, resolve ? ReviewFindingAction.Fixed : ReviewFindingAction.Reply,
-                    $"Looks addressed at {ReviewIntake.Short(head)} (Antiphon's check, p={p:0.00}).", reply: resolve || policy.ReplyToOthersThreads);
+                    $"Looks addressed at {at} (Antiphon's check, p={p:0.00}).", reply: resolve || replies);
                 if (resolve)
                 {
                     finding.Status = ReviewFindingStatus.Fixed;
                     finding.UpdatedAt = now;
                 }
 
-                verdicts.Add(new(finding.Key, "addressed", $"p={p:0.00}{(resolve ? ", resolved" : "")}"));
+                verdicts.Add(new(finding.Key, "addressed", $"{(cited is null ? "" : $"{cited} ")}p={p:0.00}{(resolve ? ", resolved" : "")}"));
             }
             else if (p <= OpenAt)
             {
-                Event(finding, ReviewFindingAction.Reply, $"Still open at {ReviewIntake.Short(head)} (Antiphon's check, p={p:0.00}).",
-                    reply: policy.ReplyToOthersThreads);
+                Event(finding, ReviewFindingAction.Reply, $"Still open at {at} (Antiphon's check, p={p:0.00}).", reply: replies);
                 verdicts.Add(new(finding.Key, "not-addressed", $"{finding.FilePath}:{finding.LineStart} p={p:0.00}"));
             }
             else
             {
+                // D-2: a mid-band answer is answered as unclear and never resolves.
+                Event(finding, ReviewFindingAction.Reply, $"Could not decide at {at} (Antiphon's check, p={p:0.00}).", reply: replies);
                 verdicts.Add(new(finding.Key, "unclear", $"p={p:0.00}"));
             }
         }
@@ -126,6 +136,44 @@ public static class ReviewThreadVerdicts
             finding.Events.Add(evt);
             addEvent(evt);
         }
+    }
+
+    /// <summary>
+    /// D-1: whether a verdict reply goes to <paramref name="finding"/>'s author. <c>ReplyToOthersThreads</c> must be on and
+    /// <c>OthersReplyAudience</c> must allow the author: <c>all</c> anyone, <c>bots</c> a bot login (ending in <c>[bot]</c>, or
+    /// Antiphon's own), <c>off</c> and any unknown value no one. A finding with no <c>external:</c> check is a person's.
+    /// </summary>
+    public static bool Replies(ReviewPolicySettings policy, ReviewFinding finding)
+    {
+        if (!policy.ReplyToOthersThreads)
+            return false;
+        return policy.OthersReplyAudience switch
+        {
+            ReviewOthersReplyAudience.All => true,
+            ReviewOthersReplyAudience.Bots => Author(finding) is { } login && IsBot(login),
+            _ => false,
+        };
+    }
+
+    /// <summary>The login after <c>external:</c> on the finding's check, or null when the check has no such prefix.</summary>
+    public static string? Author(ReviewFinding finding) =>
+        finding.CheckId is { } check && check.StartsWith(ReviewThreadSync.ExternalCheckPrefix, StringComparison.Ordinal)
+            ? check[ReviewThreadSync.ExternalCheckPrefix.Length..]
+            : null;
+
+    private static bool IsBot(string login) => login == ReviewWalk.BotLogin || login.EndsWith("[bot]", StringComparison.Ordinal);
+
+    /// <summary>
+    /// D-3: <c>file:line</c> when the finding names a line and that line is in the file at the head (1 to the line count after
+    /// normalising line endings, a final newline ending the last line); null when the line, or the file, is missing.
+    /// </summary>
+    private static string? Citation(ReviewFinding finding, string? text)
+    {
+        if (finding.FilePath.Length == 0 || finding.LineStart is not { } line || text is null)
+            return null;
+        var normal = text.ReplaceLineEndings("\n");
+        var count = normal.Length == 0 ? 0 : normal.Split('\n').Length - (normal.EndsWith('\n') ? 1 : 0);
+        return line >= 1 && line <= count ? $"{finding.FilePath}:{line}" : null;
     }
 
     private static string Snippet(string? text, int? line)
