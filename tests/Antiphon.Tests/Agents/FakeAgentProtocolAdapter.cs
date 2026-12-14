@@ -412,9 +412,16 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
     public bool DialogInputUncertain { get; set; }
     private readonly Guid _dialogEpoch = Guid.NewGuid();
     private long _dialogInputRevision;
+    /// <summary>
+    /// CARD-2488. Called once per dialog read, before the read. A returned exception fails that
+    /// read, as a limiter-refused or timed-out runner snapshot GET does.
+    /// </summary>
+    public Func<Exception?>? DialogReadFault { get; set; }
+
     public Task<ProviderDialogObservation?> ObserveDialogAsync(Guid sessionId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        if (DialogReadFault?.Invoke() is { } fault) return Task.FromException<ProviderDialogObservation?>(fault);
         if (!DialogGuardEnabled) return Task.FromResult<ProviderDialogObservation?>(null);
         var observed = ClaudeDialogObservation.Observe(SnapshotRenderedScreen());
         var classified = observed.State switch
