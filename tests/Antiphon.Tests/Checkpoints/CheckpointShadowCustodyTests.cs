@@ -41,11 +41,10 @@ public sealed class CheckpointShadowCustodyTests : CheckpointTestBase
     [Arguments("replaced")]
     public async Task separate_wait_retains_unproven_copy_and_outside_bytes(string variant)
     {
-        // The real cross-process control must clear the same cleanup path first.
-        var control = await CompletedRun(0);
-        var accepted = Wait(control);
-        accepted.Exit.ShouldBe(0, accepted.Stdout + accepted.Stderr);
-        Directory.Exists(Path.Combine(control, "tool")).ShouldBeFalse();
+        // The real cross-process control must clear the same cleanup path first. Group-110 round 12: the control is
+        // the same fixture and the same separate wait for every variant, so it runs once per test session and every
+        // variant awaits its verdict (it was one extra dotnet child per variant).
+        await EnsureAcceptedControlAsync();
 
         var run = await CompletedRun(0);
         var tool = Path.Combine(run, "tool");
@@ -101,6 +100,26 @@ public sealed class CheckpointShadowCustodyTests : CheckpointTestBase
             if (variant == "changed") File.ReadAllText(Path.Combine(tool, "sentinel.txt")).ShouldBe("evil-tool-source");
         }
         finally { if (variant is "linked" or "hardlinked") File.Delete(user); }
+    }
+
+    private static readonly SemaphoreSlim ControlGate = new(1, 1);
+    private static bool _controlAccepted;
+
+    // The first variant runs the control in its own scope; a failed control is not recorded, so every later variant
+    // runs it again and fails on it too.
+    private async Task EnsureAcceptedControlAsync()
+    {
+        await ControlGate.WaitAsync();
+        try
+        {
+            if (_controlAccepted) return;
+            var control = await CompletedRun(0);
+            var accepted = Wait(control);
+            accepted.Exit.ShouldBe(0, accepted.Stdout + accepted.Stderr);
+            Directory.Exists(Path.Combine(control, "tool")).ShouldBeFalse();
+            _controlAccepted = true;
+        }
+        finally { ControlGate.Release(); }
     }
 
     private async Task<string> CompletedRun(int exit)
