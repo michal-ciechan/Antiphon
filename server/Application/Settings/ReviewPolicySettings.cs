@@ -782,6 +782,14 @@ public sealed class ReviewRiskTierDefinition
 {
     public string Name { get; set; } = "";
 
+    /// <summary>
+    /// GitHub #248: other names for the tier (<c>[cat-d, catd, scripts]</c>), matched case-insensitively wherever a tier is named: a
+    /// path declaration, a label or fact rule, <c>DefaultTier</c>. Each resolves to <see cref="Name"/>. Two tiers sharing an alias, or
+    /// an alias that is another tier's name, is a configuration error. Null keeps the built-in tier's (none).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Aliases { get; set; }
+
     /// <summary>Higher is riskier; a mixed change takes the tier of highest rank. Required for a tier that is not built in.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? Rank { get; set; }
@@ -1383,7 +1391,10 @@ public sealed class ReviewSizeExcludeSettings
 /// <summary>GitHub #91: which open findings stop bot approval.</summary>
 public sealed class ReviewApprovalSettings
 {
-    /// <summary>The lowest severity that blocks approval: nit, minor, major or blocker.</summary>
+    /// <summary>
+    /// The lowest severity that blocks approval: nit, minor, major or blocker. GitHub #249: <c>none</c> means no open finding blocks
+    /// bot approval, blockers included; findings are still raised, posted and fix-checked, and the human gates still apply.
+    /// </summary>
     public string? BlockAtLeast { get; set; }
 
     /// <summary>The lowest confidence that blocks approval; null takes any.</summary>

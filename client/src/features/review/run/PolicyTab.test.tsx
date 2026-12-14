@@ -121,6 +121,44 @@ describe('Policy tab', () => {
     expect(within(screen.getByTestId('policy-value-approval.blockAtLeast')).getByText('tier')).toBeInTheDocument()
   })
 
+  it('names a tier by its canonical name and the alias that named it, with a none bar (GitHub #248, #249)', async () => {
+    const label = { name: 'tooling', reason: 'Cat D: scripts and tooling, never deployed to production' }
+    server.use(
+      http.get(`/api/review-runs/${RUN}/policy`, () =>
+        HttpResponse.json(
+          runPolicy({
+            values: [{ path: 'approval.blockAtLeast', value: 'none', source: 'tier', detail: "risk tier 'tooling'", label }],
+            layers: [{ layer: 'tier', key: 'riskTier:tooling', applied: true, detail: "risk tier 'tooling'", label }],
+            warnings: [],
+            riskTier: {
+              tier: 'tooling',
+              rank: 5,
+              label,
+              decidedBy: 'paths',
+              isDefault: false,
+              defaultTier: 'standard',
+              files: ['scripts/build.ps1'],
+              fileCount: 1,
+              countedFiles: 1,
+              mix: [],
+              namedAs: ['cat-d'],
+              declarations: [{ match: ['scripts/**'], tier: 'tooling', alias: 'cat-d', source: 'repo', detail: 'repo riskTiers[0] (scripts/**)', rank: 5 }],
+              guarded: true,
+              applied: true,
+              effect: 'no finding blocks approval (every finding is advice)',
+            },
+          }),
+        ),
+      ),
+    )
+    renderWithProviders(<PolicyTab runId={RUN} />)
+
+    const tier = await screen.findByTestId('policy-risk-tier')
+    expect(within(tier).getByText('risk tier tooling (alias cat-d) (applied)')).toBeInTheDocument()
+    expect(within(tier).getByText('no finding blocks approval (every finding is advice)')).toBeInTheDocument()
+    expect(tier).toHaveTextContent('Declared: tooling (as cat-d) ← repo riskTiers[0] (scripts/**)')
+  })
+
   it('shows no risk tier when none was declared', async () => {
     server.use(http.get(`/api/review-runs/${RUN}/policy`, () => HttpResponse.json(runPolicy())))
     renderWithProviders(<PolicyTab runId={RUN} />)

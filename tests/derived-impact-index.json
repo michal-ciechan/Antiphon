@@ -9519,21 +9519,21 @@
       "reason": "cap",
       "owed": 35,
       "first": [
+        "ReviewCategoriseSamplingTests",
         "ReviewDisputesTests",
         "ReviewPackageSourcesTests",
         "ReviewRoutedGroupingTests",
         "ReviewSummaryDetailsTests",
         "ConfigCheckTests",
-        "ReviewApprovalBarTests",
         "ReviewGuardTests",
         "ReviewShippedRangeSelectionTests"
       ],
       "owedClasses": [
         "ConfigCheckTests",
         "ReviewActivationEvalTests",
-        "ReviewApprovalBarTests",
         "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
+        "ReviewCategoriseSamplingTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewContextPlanTests",
         "ReviewDeckTests",
@@ -40666,11 +40666,11 @@
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
       "classes": [
+        "ReviewApprovalBarTests",
         "ReviewApprovalDetailTests",
         "ReviewApprovalRationaleTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCarryForwardTests",
-        "ReviewCategoriseSamplingTests",
         "ReviewConversationRepliesTests",
         "ReviewCostFooterTests",
         "ReviewCostSummaryTests",

@@ -9,9 +9,12 @@ import { LayerLabelText } from './LayerLabelText'
  */
 export function RiskTierPanel({ tier, compact = false }: { tier?: RiskTier | null; compact?: boolean }) {
   if (!tier) return null
+  // GitHub #248: the canonical name, then the aliases that named it.
+  const aliases = tier.namedAs?.length ? ` (${tier.namedAs.length === 1 ? 'alias' : 'aliases'} ${tier.namedAs.join(', ')})` : ''
   const badge = (
     <Badge size="sm" variant={tier.applied ? 'filled' : 'light'} color={tier.isDefault ? 'gray' : 'lime'} style={{ textTransform: 'none' }}>
       risk tier {tier.tier}
+      {aliases}
       {tier.applied ? ' (applied)' : ''}
     </Badge>
   )
@@ -62,7 +65,7 @@ export function RiskTierPanel({ tier, compact = false }: { tier?: RiskTier | nul
       )}
       {tier.declarations.length > 0 && (
         <Text size="xs" c="dimmed">
-          Declared: {tier.declarations.map((d) => `${d.tier} ← ${d.detail}`).join('; ')}
+          Declared: {tier.declarations.map((d) => `${d.tier}${d.alias ? ` (as ${d.alias})` : ''} ← ${d.detail}`).join('; ')}
         </Text>
       )}
     </Stack>

@@ -97,6 +97,7 @@ public static class ReviewDecideSteps
             + (blocking.Count > 0 ? $" ({string.Join(", ", blocking.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"))})" : "")
             + (factsHeld.Count > 0 ? $"; shown but not blocking: {string.Join("; ", factsHeld)}" : "")
             + (ReviewCarriedFindings.Describe(carried) is { } text ? $"; {text}" : "")
+            + (NoBlockNote(run.EffectivePolicy, policy) is { } noBlock ? $"; {noBlock}" : "")
             + $"; bot-only rounds {run.BotOnlyRounds}/{policy.HumanGateAfterBotOnlyRounds}";
         return NodeResult.Ok(outcome, summary,
             new RouteOutput(blocking.Count, blocking.Select(f => f.Key).ToList(), run.BotOnlyRounds, policy.HumanGateAfterBotOnlyRounds)
@@ -270,7 +271,22 @@ public static class ReviewDecideSteps
     }
 
     /// <summary>
-    /// Bot approval (design 4.10): only with no open blocker (D-21), no open finding above the bar,
+    /// GitHub #249: with <c>approval.blockAtLeast: none</c>, that no finding blocks approval, and the risk tier that set it when one did
+    /// (<c>no finding blocks approval (approval.blockAtLeast: none, from risk tier 'tooling')</c>); null for any other bar.
+    /// </summary>
+    internal static string? NoBlockNote(string? stampJson, ReviewPolicySettings policy)
+    {
+        if (!ReviewRoundsPolicy.NoFindingBlocks(policy))
+            return null;
+        var tier = ReviewPolicyLayering.RiskTierOf(stampJson) is { Applied: true } applied
+            && applied.Effect?.StartsWith(ReviewRiskTiers.BarEffect(ReviewRiskTiers.NoBlock), StringComparison.Ordinal) == true
+            ? $", from risk tier '{applied.Tier}'"
+            : "";
+        return $"no finding blocks approval (approval.blockAtLeast: none{tier})";
+    }
+
+    /// <summary>
+    /// Bot approval (design 4.10): only with no open blocker (D-21; GitHub #249: unless approval.blockAtLeast is none), no open finding above the bar,
     /// every assigned check accounted for (the reviewer parse enforces it) and the head still the
     /// reviewed SHA. Posts the approval and <c>antiphon/approval</c> success. CI status and open human
     /// threads are not read from the code host yet; they are recorded as not checked.
@@ -283,7 +299,9 @@ public static class ReviewDecideSteps
         if (extensions.Blocked || extensions.Reasons.Count > 0)
             return NodeResult.Fail($"Bot approval refused: {string.Join("; ", extensions.Reasons)}.");
         var findings = await walk.Store.TrackedFindingsAsync(run, ct);
-        if (findings.FirstOrDefault(f => f.Severity == ReviewSeverity.Blocker && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)) is { } blocker)
+        // GitHub #249: approval.blockAtLeast none makes every open finding advice, blockers too.
+        if (!ReviewRoundsPolicy.NoFindingBlocks(policy)
+            && findings.FirstOrDefault(f => f.Severity == ReviewSeverity.Blocker && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)) is { } blocker)
             return NodeResult.Fail($"Bot approval refused: blocker {blocker.Key} is open (D-21).");
         if (findings.FirstOrDefault(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)) is { } open)
             return NodeResult.Fail($"Bot approval refused: finding {open.Key} is open above the bar.");
@@ -318,13 +336,16 @@ public static class ReviewDecideSteps
             var policyPaths = ReviewSummaryRenderer.PolicyPaths(run.EffectivePolicy, "\n");
             var detail = ReviewApprovalDetail.Render(ReviewApprovalDetail.Gather(walk, verdict, advice, adviceWhy),
                 ReviewApprovalDetail.Parse(policy.Approval?.RationaleDetail), walk.CheckLinks());
-            var body = ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval"), policyPaths, detail, adviceWhy);
+            var noBlock = ReviewRoundsPolicy.NoFindingBlocks(policy);
+            var body = ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval"), policyPaths, detail, adviceWhy,
+                noBlock);
             if (node.Params.TryGetValue(ReviewGateSummary.TemplateField, out var template))
             {
                 var subject = run.Subject.PrNumber is { } number ? $"{run.Subject.Repo} #{number}" : run.Subject.Repo;
                 var url = ReviewRunUrl.Create(walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, run.Id);
                 body = ReviewGateSummary.RenderApproval(template, run.Round, walk.Iteration.Iteration, run.Subject.Title, subject, url,
-                    ApprovalBody(run.Round, advice, policyPaths: policyPaths, detail: detail, adviceWhy: adviceWhy), rationale, walk.Warnings) ?? body;
+                    ApprovalBody(run.Round, advice, policyPaths: policyPaths, detail: detail, adviceWhy: adviceWhy, noBlock: noBlock), rationale,
+                    walk.Warnings) ?? body;
             }
 
             await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha, body, ct);
@@ -405,10 +426,11 @@ public static class ReviewDecideSteps
     /// body; with none (ShowCost off or summary) the body is unchanged. GitHub #197: <paramref name="policyPaths"/> (the named
     /// policyPaths entries that applied) follows the rationale; with none the body is unchanged. GitHub #198: <paramref name="detail"/>
     /// (the folded structured rationale, <see cref="ReviewApprovalDetail"/>) follows the configured rationale; with none (RationaleDetail
-    /// minimal) the body is unchanged.
+    /// minimal) the body is unchanged. GitHub #249: with <paramref name="noBlock"/> (<c>approval.blockAtLeast: none</c>) the open findings
+    /// it approved over are listed under a line saying no finding blocks approval here.
     /// </summary>
     public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice, string? rationale = null, string? costFooter = null,
-        string? policyPaths = null, string? detail = null, IReadOnlyDictionary<string, string>? adviceWhy = null)
+        string? policyPaths = null, string? detail = null, IReadOnlyDictionary<string, string>? adviceWhy = null, bool noBlock = false)
     {
         var body = $"Approved by Antiphon: round {round} is clean and no rule needs a human.";
         if (!string.IsNullOrWhiteSpace(rationale))
@@ -420,7 +442,8 @@ public static class ReviewDecideSteps
         // GitHub #155 follow-up: advice the round row's FactsBlock rule held back (shown on its facts score, not blocking) says why.
         var held = adviceWhy is { Count: > 0 } && advice.Any(f => adviceWhy.ContainsKey(f.Key));
         if (advice.Count > 0)
-            body += (held ? "\n\nApproved over these open findings, which do not block (advice):\n"
+            body += (noBlock ? "\n\nNo finding blocks approval here (approval.blockAtLeast: none). Approved over these open findings (advice):\n"
+                    : held ? "\n\nApproved over these open findings, which do not block (advice):\n"
                     : "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n")
                 + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{f.FilePath}:{f.LineStart}`: {f.Title}"
                     + (adviceWhy?.GetValueOrDefault(f.Key) is { } why ? $" ({why})" : "")));
