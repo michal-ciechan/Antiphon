@@ -47,6 +47,33 @@ public class ReviewShippedDeltaDetectionTests
         world.Host.ChangedFileListings.GetValueOrDefault(PrNumber).ShouldBe(listings, "the later caller reuses delta's detect");
     }
 
+    [Test]
+    [Timeout(20_000)]
+    public async Task Delta_with_no_shipped_sources_leaves_the_summary(CancellationToken ct)
+    {
+        using (var none = new World(sources: false))
+        {
+            var walk = none.Walk();
+            var delta = await ReviewIntakeSteps.DeltaAsync(walk, walk.Workflow.Node("delta")!, new ReviewNodeExecution(), ct);
+
+            delta.Summary.ShouldNotContain("Shipped bumps detected");
+            delta.Outcome.ShouldBe("incremental");
+        }
+
+        // A file-list failure during detect still returns the delta, without the sentence, and leaves the detect for a later caller.
+        using var failing = new World(sources: true);
+        var retried = failing.Walk();
+        await retried.ScopeAsync(ct);
+        failing.Host.ListChangedFilesFailure = _ => new CodeHostException(CodeHostFailureKind.Unavailable, "the file list timed out");
+
+        var failed = await ReviewIntakeSteps.DeltaAsync(retried, retried.Workflow.Node("delta")!, new ReviewNodeExecution(), ct);
+
+        failed.Outcome.ShouldBe("incremental");
+        failed.Summary.ShouldNotContain("Shipped bumps detected");
+        failing.Host.ListChangedFilesFailure = null;
+        (await retried.TemplateBumpsAsync(ct)).ShouldHaveSingleItem().ToRef.ShouldBe("v1.2.150", "a failed list leaves the detect unset");
+    }
+
     /// <summary>
     /// A deployment PR at round 2: the previous round reviewed <see cref="PreviousHead"/>, and the change since then is only
     /// README.md, while the whole pull request changes the values file whose image tag moved from 1.2.100 to 1.2.150.

@@ -2611,6 +2611,10 @@ new tag ships. `ShippedSources` tells the engine where a version points:
 }
 ```
 
+Detection runs at delta: the delta step reads the bumps over the whole pull request and its summary
+says `Shipped bumps detected: 1.` (nothing when there are none or the file list cannot be read).
+Resolving a bump, the compare and the diff in `SourceRepo`, stays with the later step that needs it.
+
 When building packs, the engine reads each changed file that matches `Files` at the base and at the
 head. A value under one of the `Keys` that changed is a bump. `RefTemplate` turns the old and new
 values into refs in `SourceRepo`, and the code host compares those refs. Every reviewer's pack then
