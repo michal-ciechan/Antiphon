@@ -62,7 +62,7 @@ public partial class ReviewEndToEndApiTests
             // CARD-2154: the recipient record. Finding sync posts the cited reply on comment 950 and resolves thread T9.
             await WaitForFindingAsync(client, id, key, BotFixedSynced);
             pr.Read(p => p.Replies.ToList())
-                .ShouldContain(r => r.CommentId == "950" && r.Body.StartsWith("Looks addressed at bbbbbbb at src/Lease.cs:3 ", StringComparison.Ordinal));
+                .ShouldContain(r => r.CommentId == "950" && r.Body.StartsWith("Fixed.\n\nLooks addressed at bbbbbbb at src/Lease.cs:3 ", StringComparison.Ordinal));
             pr.Read(p => p.Resolved.ToList()).ShouldContain("T9");
         }
         finally
