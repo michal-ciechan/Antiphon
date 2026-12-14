@@ -282,7 +282,7 @@ public sealed class LandConflictResolverSpawnTests
 
     private static void TryDelete(string path)
     {
-        try { Directory.Delete(path, recursive: true); }
+        try { ReadOnlyDirectory.Delete(path); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
