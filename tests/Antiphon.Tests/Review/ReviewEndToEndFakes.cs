@@ -563,11 +563,14 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>CARD-2412: submitted review bodies, in the order they were scripted.</summary>
     public Task<IReadOnlyList<CodeHostSubmittedReview>> ListSubmittedReviewsAsync(CodeHostTarget target, CancellationToken ct)
     {
-        _ = (target, ct);
+        _ = ct;
         if (ListSubmittedReviewsFailure is { } failure)
             throw failure;
+        // GitHub lists one pull request's reviews (pulls/{n}/reviews); listing every PR's let a test that ran earlier on the same host
+        // add its reviews to another PR's sync, so ReviewConversationReplySyncTests failed whenever its tests ran in the other order.
         lock (_reviews)
-            return Task.FromResult<IReadOnlyList<CodeHostSubmittedReview>>(_reviews.ToList());
+            return Task.FromResult<IReadOnlyList<CodeHostSubmittedReview>>(
+                _reviews.Where(r => target.PrNumber is not { } number || r.PrNumber == number).ToList());
     }
 
     /// <summary>CARD-2154 (D-7): the scripted approvals, in the order they were scripted.</summary>

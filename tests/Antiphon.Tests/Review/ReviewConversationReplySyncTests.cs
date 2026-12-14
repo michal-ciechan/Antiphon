@@ -31,7 +31,7 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
     {
         var empty = await Sync(241210, Stamp, host =>
             host.Comment(241210, "c-empty", "author", "OWNER", Body, Stamp.AddMinutes(5)));
-        empty.Count.ShouldBe(1);
+        empty.Count.ShouldBe(1, string.Join(" | ", empty.Select(e => $"{e.ActorLogin} {e.Action} {e.ImportedCommentId} {e.CreatedAt:O}: {e.Text}")));
         empty[0].ActorLogin.ShouldBe("author");
         empty[0].Text.ShouldContain("F8: fixed in abc1234");
         empty[0].Text.ShouldContain("(pr comment ");
