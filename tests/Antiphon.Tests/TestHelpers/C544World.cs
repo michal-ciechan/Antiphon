@@ -343,7 +343,7 @@ internal sealed class C544World : IAsyncDisposable
     public VerificationSelectionReference Selection() => new(SelectionPath, SelectionSha, Section);
 
     public CreateAgentTaskRequest FinalReview(string goal = "Review the owner.") => new(
-        goal, Title: "CARD-0544 final review", Kind: AgentTaskKind.Worker, Role: AgentTaskRole.Review,
+        DeclareFixtureRound(goal), Title: "CARD-0544 final review", Kind: AgentTaskKind.Worker, Role: AgentTaskRole.Review,
         Workspace: WorkspaceMode.ReadOnly, WorkingDirectory: RepositoryPath, Card: Card.Id.ToString());
 
     public CreateAgentTaskRequest InterimCode(Guid baselineId) => new(
@@ -354,10 +354,20 @@ internal sealed class C544World : IAsyncDisposable
         VerificationSelection: Selection());
 
     public CreateAgentTaskRequest InterimReview(Guid baselineId) => new(
-        "Review the repair.", Title: "CARD-0544 interim review", Kind: AgentTaskKind.Worker, Role: AgentTaskRole.Review,
+        DeclareFixtureRound("Review the repair."), Title: "CARD-0544 interim review", Kind: AgentTaskKind.Worker, Role: AgentTaskRole.Review,
         Workspace: WorkspaceMode.ReadOnly, WorkingDirectory: RepositoryPath, Card: Card.Id.ToString(),
         VerificationRound: VerificationRound.Interim, VerificationSubjectTaskId: Owner.Id,
         VerificationBaselineOutcomeId: baselineId, VerificationSelection: Selection());
+
+    /// <summary>
+    /// CARD-2152 refuses an undeclared Review once this card has three Succeeded Reviews.
+    /// The fixture stacks independent Reviews on one card, so each goal declares round 1.
+    /// Round 1 stays on the role ceiling; rounds 2 and 3 would take the short ceiling.
+    /// </summary>
+    private static string DeclareFixtureRound(string goal) =>
+        ReviewRoundGuard.DeclaredRound(goal) is null
+            ? goal.ReplaceLineEndings("\n").TrimEnd('\n') + "\nround: 1 of 3"
+            : goal;
 
     /// <summary>
     /// A real Final Review settlement: create through the API service, bind a delegate session,
