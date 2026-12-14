@@ -3794,9 +3794,9 @@
     },
     {
       "path": "server/Application/Review/Workflows/ReviewWorkflowYaml.cs",
-      "classes": 37,
+      "classes": 38,
       "reason": "cap",
-      "owed": 12,
+      "owed": 13,
       "first": [
         "ReviewPolicyLayeringTests",
         "ReviewPromptInputTests",
@@ -3805,8 +3805,7 @@
         "ReviewShippedDeltaDetectionTests",
         "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests",
-        "ReviewStateTemplateTests",
-        "ReviewSummaryDetailsTests"
+        "ReviewStateTemplateTests"
       ],
       "owedClasses": [
         "ReviewPolicyLayeringTests",
@@ -9554,9 +9553,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 63,
+      "classes": 64,
       "reason": "cap",
-      "owed": 38,
+      "owed": 39,
       "first": [
         "ReviewRepoPolicyTests",
         "ReviewReviewerActivityTests",
