@@ -9,9 +9,14 @@ namespace Antiphon.Tests.Checkpoints;
 
 // Detect only: the build's resulting bytes and index must survive the row verb (scripts/run-checkpoint.ps1's body since
 // unit 20). Each row guards against automatic restore/delete or a false preservation claim.
+// Group-110 (2026-12-14): the build is scripted below ProcessDriver (ScriptedBuildProcessFactory), so the confinement,
+// settlement and receipts still run; the shape's mutation, once a classic target's Exec (sh, or mutate-shape.ps1 on
+// Windows), is the same operations in C#, with index changes through the fixture's isolated git CLI. No dotnet child
+// remains, only fixture and tool git, hence the git lane. The real strict SDK row is
+// CheckpointTrackedBaselineTests.fresh_checkout_run_executes_a_test.
 [Category("Unit")]
 [Category("Slow")]
-[ParallelLimiter<CheckpointToolSpawnLimit>]
+[ParallelLimiter<CheckpointGitSpawnLimit>]
 public sealed class CheckpointShapeConflictTests : CheckpointTestBase
 {
     private const string OutputPath = "bin-probe/";
@@ -404,27 +409,14 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
         }
         else if (shape == "file-on-directory")
         {
-            WriteProject(root, "rm -rf -- dir && mv -- payload.dat dir && git --git-dir=.git --work-tree=. add -A -- dir");
+            WriteProject(root);
             Write(root, "dir/a.txt", TrackedBytes);
         }
         else
         {
-            var command = shape switch
-            {
-                "directory-on-file" => "rm -f -- tracked.txt && mv -- user-dir tracked.txt && git --git-dir=.git --work-tree=. add -A -- tracked.txt && git --git-dir=.git --work-tree=. restore --staged -- tracked.txt/unstaged.txt",
-                "symlink-on-file" => "ln -sfn -- link-target.txt tracked.txt && git --git-dir=.git --work-tree=. add -- tracked.txt",
-                "untracked-descendant" => "rm -f -- tracked.txt && mv -- user-dir tracked.txt",
-                "ignored-descendant" => "rm -f -- tracked.txt && mv -- user-dir tracked.txt",
-                "staged-untracked" => "git --git-dir=.git --work-tree=. add -- user-keep.txt",
-                "modified-tracked" => "printf '%s' MUTATED > tracked.txt",
-                "deleted-tracked" => "rm -f -- tracked.txt",
-                "regular-user-move" => "mv -f -- user-move.txt tracked.txt",
-                "deleted-untracked" => "rm -f -- user-move.txt && printf %s MUTATED > tracked.txt",
-                "changed-untracked" => "printf %s CHANGED-USER > user-move.txt && printf %s MUTATED > tracked.txt",
-                "existing-stamp" or "existing-output-file" or "existing-output-directory" or "existing-output-symlink" => "printf %s MUTATED > tracked.txt",
-                _ => throw new InvalidOperationException(shape),
-            };
-            WriteProject(root, command);
+            if (!Mutations.Contains(shape))
+                throw new InvalidOperationException(shape);
+            WriteProject(root);
             Write(root, "tracked.txt", TrackedBytes);
         }
 
@@ -480,24 +472,28 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
         }
     }
 
-    private void WriteProject(string root, string command)
+    private static readonly HashSet<string> Mutations =
+    [
+        "directory-on-file", "symlink-on-file", "untracked-descendant", "ignored-descendant", "staged-untracked",
+        "modified-tracked", "deleted-tracked", "regular-user-move", "deleted-untracked", "changed-untracked",
+        "existing-stamp", "existing-output-file", "existing-output-directory", "existing-output-symlink",
+    ];
+
+    private void WriteProject(string root)
     {
-        if (CheckpointShapeWindowsFixture.Use())
-            command = CheckpointShapeWindowsFixture.Write(root, command);
-        // The mutation is the build. A classic project runs that target without importing
-        // Microsoft.NET.Sdk. clean-build stays on the SDK because it executes a test.
+        // The mutation is the build. A classic project, without the Microsoft.NET.Sdk import; the scripted build
+        // (MutateAsBuild) performs its target: the reached marker, then the shape's mutation that the Exec ran.
+        // clean-build stays on the SDK because it executes a test.
         var xml = """
             <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
               <Target Name="Restore" />
               <Target Name="Build">
                 <MakeDir Directories="__ROOT__/.antiphon" />
                 <WriteLinesToFile File="__ROOT__/.antiphon/c1199-mutation-reached.txt" Lines="reached" Overwrite="true" />
-                <Exec WorkingDirectory="__ROOT__" Command="__CMD__" />
               </Target>
             </Project>
             """;
-        xml = xml.Replace("__ROOT__", XmlAttr(root), StringComparison.Ordinal)
-            .Replace("__CMD__", XmlAttr(command), StringComparison.Ordinal);
+        xml = xml.Replace("__ROOT__", XmlAttr(root), StringComparison.Ordinal);
         Write(root, "App/App.csproj", xml);
         Write(root, "App/Marker.cs", "namespace App; public static class Marker { public static int Value => 1; }\n");
     }
@@ -520,15 +516,125 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
         var filter = shape == "clean-build" ? "/*/*/ShapeCleanProbe/*" : "/*/*/Unused/*";
         var min = shape == "clean-build" ? "1" : "1";
         var output = new StringWriter();
+        var factory = new ScriptedBuildProcessFactory
+        {
+            Build = child => shape == "clean-build" ? child.StandardBuild() : MutateAsBuild(child, root, shape),
+            Run = ScriptedBuildProcessFactory.Passing("ShapeCleanProbe.one"),
+        };
         var exit = await Antiphon.Checkpoints.Program.RunAsync(
         [
             "row", "--repo-root", root, "--slots", "off", "--strict-source",
             "--name", name, "--project", "App/App.csproj",
             "--output-path", OutputPath, "--filter", filter,
             "--results-root", ".antiphon/tool-results", "--min-executed", min,
-        ], CheckpointWarmCompiler.ToolRuntime(_git, output));
+        ], factory.ToolRuntime(_git, output));
         cancellationToken.ThrowIfCancellationRequested();
         return new RunResult(exit, output.ToString());
+    }
+
+    // The classic Build target: MakeDir and WriteLinesToFile of the reached marker, then the Exec, reproduced from
+    // the Windows mutate-shape.ps1 (with its precondition checks) and the POSIX command it stood for. A failed
+    // precondition or operation fails the build (exit 1), as the throwing script failed the Exec.
+    private int MutateAsBuild(ScriptedChild child, string root, string shape)
+    {
+        var tracked = Path.Combine(root, "tracked.txt");
+        var userDir = Path.Combine(root, "user-dir");
+        var userMove = Path.Combine(root, "user-move.txt");
+        void Require(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+        }
+        void Git(params string[] args) => ScriptedBuildProcessFactory.FixtureGitCli(_git, root, args);
+        void Ascii(string path, string text) => File.WriteAllBytes(path, Encoding.ASCII.GetBytes(text));
+        void ReplaceTrackedWithUserDir()
+        {
+            Require(File.Exists(tracked), "tracked.txt missing");
+            File.Delete(tracked);
+            Require(Directory.Exists(userDir), "user-dir missing");
+            Directory.Move(userDir, tracked);
+        }
+
+        Directory.CreateDirectory(Path.Combine(root, ".antiphon"));
+        child.Write(Path.Combine(root, ".antiphon", "c1199-mutation-reached.txt"), "reached" + Environment.NewLine);
+        try
+        {
+            switch (shape)
+            {
+                case "directory-on-file":
+                    ReplaceTrackedWithUserDir();
+                    Git("add", "-A", "--", "tracked.txt");
+                    Git("restore", "--staged", "--", "tracked.txt/unstaged.txt");
+                    break;
+                case "file-on-directory":
+                {
+                    var directory = Path.Combine(root, "dir");
+                    var payload = Path.Combine(root, "payload.dat");
+                    Require(Directory.Exists(directory), "fixture dir missing");
+                    Require(File.Exists(payload), "payload.dat missing");
+                    Directory.Delete(directory, recursive: true);
+                    File.Move(payload, directory);
+                    Require(!File.Exists(payload), "move left payload.dat");
+                    Git("add", "-A", "--", "dir");
+                    break;
+                }
+                case "symlink-on-file":
+                {
+                    Require(File.Exists(tracked), "tracked.txt missing before link");
+                    File.Delete(tracked);
+                    FileSystemInfo link;
+                    try { link = File.CreateSymbolicLink(tracked, "link-target.txt"); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        throw new InvalidOperationException("file-symlink-prerequisite: native file-link creation required; on Windows enable"
+                            + " Developer Mode or grant symbolic-link privilege: " + ex.Message, ex);
+                    }
+                    Require(link.LinkTarget == "link-target.txt", "file-symlink-prerequisite: real file link missing");
+                    Git("add", "--", "tracked.txt");
+                    break;
+                }
+                case "untracked-descendant":
+                case "ignored-descendant":
+                    ReplaceTrackedWithUserDir();
+                    break;
+                case "staged-untracked":
+                    Git("add", "--", "user-keep.txt");
+                    break;
+                case "modified-tracked":
+                case "existing-stamp":
+                case "existing-output-file":
+                case "existing-output-directory":
+                case "existing-output-symlink":
+                    Ascii(tracked, "MUTATED");
+                    break;
+                case "deleted-tracked":
+                    Require(File.Exists(tracked), "tracked.txt missing before delete");
+                    File.Delete(tracked);
+                    Require(!File.Exists(tracked), "tracked.txt still exists");
+                    break;
+                case "regular-user-move":
+                    Require(File.Exists(userMove), "user-move.txt missing");
+                    File.Move(userMove, tracked, overwrite: true);
+                    Require(!File.Exists(userMove), "move left the source");
+                    break;
+                case "deleted-untracked":
+                    Require(File.Exists(userMove), "user-move.txt missing");
+                    File.Delete(userMove);
+                    Require(!File.Exists(userMove), "user-move.txt still exists");
+                    Ascii(tracked, "MUTATED");
+                    break;
+                case "changed-untracked":
+                    Ascii(userMove, "CHANGED-USER");
+                    Ascii(tracked, "MUTATED");
+                    break;
+                default:
+                    throw new InvalidOperationException("Unknown shape: " + shape);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return child.Failed("MSB3073: the shape mutation exited 1: " + ex.Message);
+        }
+        return child.Succeeded();
     }
 
     private static async Task<RunResult> ValidateReceiptAsync(string receipt, string head)
