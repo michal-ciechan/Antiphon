@@ -649,14 +649,14 @@ public sealed class DerivedImpactIndexTests
             WholeClasses(json.RootElement, "windowsFilters").ShouldContain("RepositoryLeaseWindowsBoundaryTests");
             // LandNonCodeSkipTests subclasses LandingGit and leads the capped remainder.
             // The messaging migration witness adds one indirect reader through TestTrace; CARD-1729 Phase 9's
-            // worktree ports add one more.
-            OwedCount(json.RootElement, LandingGitPath).ShouldBe(51);
+            // worktree ports add one more. The CARD-2338 S5 regen adds ReviewLayerReviewerCountTests.
+            OwedCount(json.RootElement, LandingGitPath).ShouldBe(52);
         }
 
         var leaseText = await SelectAsync(root, "--path", LandingGitPath);
         leaseText.Exit.ShouldBe(0, leaseText.Text);
         leaseText.Stdout.Replace("\r\n", "\n").Split('\n').ShouldContain(
-            "owed/capped server/Infrastructure/Git/LandingGit.cs count=51 first=LandNonCodeSkipTests,"
+            "owed/capped server/Infrastructure/Git/LandingGit.cs count=52 first=LandNonCodeSkipTests,"
             + "LibGit2VsGitInspectionTests,RunnerSettlementSyncTests,AgentTaskLandVerifierTests,"
             + "InProcessGitRepositoryContractTests,PhoneHomeTaskDispatchProjectionTests,"
             + "RepairSourceDispatchTests,RepositoryMutationLeaseDescribeTests");
