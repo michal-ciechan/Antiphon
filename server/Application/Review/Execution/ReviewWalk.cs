@@ -642,12 +642,15 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     {
         if (_templateBumps is not null)
             return _templateBumps;
-        var sources = Policy.ForRepo(Run.Subject.Repo).Policy.ShippedSources;
-        if (sources is not { Count: > 0 })
+        var policy = Policy.ForRepo(Run.Subject.Repo).Policy;
+        IReadOnlyList<ReviewShippedSource> sources = policy.ShippedSources ?? [];
+        // CARD-2418 (D-5): Chart.yaml dependencies and kustomize images map each entry name to its own source repo.
+        IReadOnlyList<ReviewShippedNamedSource> named = policy.ShippedNamedSources ?? [];
+        if (sources.Count == 0 && named.Count == 0)
             return _templateBumps = [];
         IReadOnlyList<ShippedBump> detected = Host.Capabilities.CanReadFiles
             ? await ReviewShippedChanges.DetectAsync(Host, Binding.Target,
-                WholeRange, await Host.ListChangedFilesAsync(Binding.Target, WholeRange, ct), sources, ct)
+                WholeRange, await Host.ListChangedFilesAsync(Binding.Target, WholeRange, ct), sources, named, ct)
             : [];
         // CARD-2418 (D-3): a compare link in the body the walk already read is a bump too; the link is never requested.
         var links = ReviewShippedLinks.LinkBumps(await PullRequestDescriptionAsync(ct));

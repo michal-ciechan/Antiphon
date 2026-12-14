@@ -1,9 +1,11 @@
 using System.Text;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.FileSystemGlobbing;
 using YamlDotNet.Core;
+using YamlDotNet.RepresentationModel;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -54,7 +56,7 @@ public static class ReviewShippedChanges
         foreach (var file in files.Where(f => f.Status == CodeHostFileStatus.Modified))
         {
             var matching = sources.Where(s => s.Files.Count > 0 && Matches(s.Files, file.Path) && !string.IsNullOrWhiteSpace(s.SourceRepo)).ToList();
-            var named = namedSources.Where(s => s.Files.Count > 0 && Matches(s.Files, file.Path) && s.Repos.Count > 0).ToList();
+            var named = namedSources.Where(s => s is { Files.Count: > 0, Repos.Count: > 0 } && Matches(s.Files, file.Path)).ToList();
             if (matching.Count == 0 && named.Count == 0)
                 continue;
 
@@ -106,9 +108,112 @@ public static class ReviewShippedChanges
 
     /// <summary>
     /// CARD-2418 (D-5): the mapped entries of <paramref name="source"/>'s sequence whose version text changed between
-    /// <paramref name="before"/> and <paramref name="after"/>. Not built yet: returns none.
+    /// <paramref name="before"/> and <paramref name="after"/>. An entry is keyed by its pair field when that scalar is non-empty,
+    /// otherwise by its name field; a key absent from <c>Repos</c>, present on one side only, or listed twice on a side gives no
+    /// bump, and neither does a version that is not a plain ref. Throws <see cref="YamlException"/> for text that is not YAML or
+    /// passes the walk's depth or node cap.
     /// </summary>
-    internal static IReadOnlyList<ShippedBump> NamedBumps(string file, string before, string after, ReviewShippedNamedSource source) => [];
+    internal static IReadOnlyList<ShippedBump> NamedBumps(string file, string before, string after, ReviewShippedNamedSource source)
+    {
+        if (!IsFieldName(source.Sequence) || !IsFieldName(source.NameField) || !IsFieldName(source.VersionField)
+            || source.PairField is { Length: > 0 } pair && !IsFieldName(pair))
+            return [];
+        var repos = new Dictionary<string, ReviewShippedNamedRepo>(source.Repos, StringComparer.Ordinal);
+        var from = NamedVersions(before, source);
+        var to = NamedVersions(after, source);
+        var bumps = new List<ShippedBump>();
+        foreach (var (key, oldVersion) in from)
+        {
+            if (oldVersion is null || !to.TryGetValue(key, out var newVersion) || newVersion is null
+                || string.Equals(oldVersion, newVersion, StringComparison.Ordinal)
+                || !repos.TryGetValue(key, out var repo) || string.IsNullOrWhiteSpace(repo?.SourceRepo))
+                continue;
+            var template = string.IsNullOrWhiteSpace(repo!.RefTemplate) ? "{version}" : repo.RefTemplate;
+            bumps.Add(new ShippedBump(file, $"{source.Sequence}[{key}].{source.VersionField}", oldVersion, newVersion, repo.SourceRepo.Trim(),
+                template.Replace("{version}", oldVersion, StringComparison.Ordinal), template.Replace("{version}", newVersion, StringComparison.Ordinal)));
+        }
+
+        return bumps;
+    }
+
+    /// <summary>Most entries one named sequence is read for; a longer sequence is not a deployment manifest and gives no bump.</summary>
+    private const int MaxNamedEntries = 1_000;
+
+    /// <summary>Longest entry key read: anything longer is not a chart or image name.</summary>
+    private const int MaxNamedText = 256;
+
+    /// <summary>
+    /// Each entry key's version in the top-level <see cref="ReviewShippedNamedSource.Sequence"/> of every document, or null for a key
+    /// that is ambiguous (listed twice) or whose version is not a plain ref. Only the root mapping, the sequence and each entry's
+    /// direct scalar fields are read; nothing is walked recursively.
+    /// </summary>
+    private static Dictionary<string, string?> NamedVersions(string text, ReviewShippedNamedSource source)
+    {
+        var versions = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var stream = SafeYaml.Load(text, NamedMaxDepth, NamedMaxNodes);
+        foreach (var document in stream.Documents)
+        {
+            if (document.RootNode is not YamlMappingNode root || Child(root, source.Sequence) is not YamlSequenceNode sequence
+                || sequence.Children.Count > MaxNamedEntries)
+                continue;
+            foreach (var item in sequence.Children)
+            {
+                if (item is not YamlMappingNode entry)
+                    continue;
+                var key = Field(entry, source.PairField) is { Length: > 0 } paired ? paired : Field(entry, source.NameField);
+                if (key is not { Length: > 0 and <= MaxNamedText })
+                    continue;
+                var version = Field(entry, source.VersionField);
+                versions[key] = versions.ContainsKey(key) || !IsRefText(version) ? null : version;
+            }
+        }
+
+        return versions;
+    }
+
+    /// <summary>The same caps <see cref="ReviewSimpleChange.ChangedValues"/> refuses a values file at.</summary>
+    private const int NamedMaxDepth = 64;
+
+    private const int NamedMaxNodes = 20_000;
+
+    /// <summary>The value under the first scalar key equal (ordinally) to <paramref name="name"/>; a linear scan, no node hashing.</summary>
+    private static YamlNode? Child(YamlMappingNode map, string name)
+    {
+        foreach (var (key, value) in map.Children)
+        {
+            if (key is YamlScalarNode { Value: { } text } && string.Equals(text, name, StringComparison.Ordinal))
+                return value;
+        }
+
+        return null;
+    }
+
+    /// <summary>An entry's direct scalar field, trimmed; null when the field is absent, not a scalar, or the name is unset.</summary>
+    private static string? Field(YamlMappingNode entry, string? name) =>
+        name is { Length: > 0 } && Child(entry, name) is YamlScalarNode scalar ? scalar.Value?.Trim() : null;
+
+    /// <summary>Longest version text read: an OCI tag is at most 128 characters.</summary>
+    private const int MaxNamedVersion = 128;
+
+    /// <summary>
+    /// A version text that can stand in a ref: 1 to 128 ASCII letters, digits, <c>.</c>, <c>_</c>, <c>-</c> or <c>+</c> (an OCI
+    /// tag or a semantic version with build metadata), not starting with <c>.</c> or <c>-</c>, and with no <c>..</c>.
+    /// </summary>
+    private static bool IsRefText(string? text)
+    {
+        if (text is not { Length: > 0 and <= MaxNamedVersion } || text[0] is '.' or '-' || text.Contains("..", StringComparison.Ordinal))
+            return false;
+        foreach (var c in text)
+        {
+            if (c is not (>= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '.' or '_' or '-' or '+'))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>A configured field or sequence name: one plain YAML key, bounded, with no whitespace or control characters.</summary>
+    private static bool IsFieldName(string? name) => name is { Length: > 0 and <= 64 } && name.All(c => !char.IsWhiteSpace(c) && !char.IsControl(c));
 
     /// <summary>CARD-2418 (D-4): the <see cref="ShippedBump.Key"/> of a submodule gitlink bump.</summary>
     public const string GitLinkKey = "gitlink";

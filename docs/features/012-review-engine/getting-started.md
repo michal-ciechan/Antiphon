@@ -2661,8 +2661,28 @@ simple-change rule simple. The packs summary line is unchanged. A
 also a bump, never requested. A submodule gitlink at a path that matches `Files` is a bump between
 the two commits its GitHub patch names (`Subproject commit {40 hex}`, removed and added); `Keys`
 and `RefTemplate` do not apply, and an added or removed submodule, or a host that sends no patch,
-gives none. Not built yet: resolvers from OCI image labels or a CI build lookup, other non-YAML
-bump detection, and deployment-specific checks.
+gives none.
+
+A Helm `Chart.yaml` or a kustomization names several artefacts in one list, so one `SourceRepo`
+cannot describe it. `ShippedNamedSources` maps each entry by name:
+
+```json
+"ShippedNamedSources": [
+  { "Files": ["charts/*/Chart.yaml"], "Repos": { "redis": { "SourceRepo": "owner/redis", "RefTemplate": "v{version}" } } },
+  { "Files": ["deploy/**/kustomization.yaml"], "Sequence": "images", "VersionField": "newTag", "PairField": "newName",
+    "Repos": { "ghcr.io/owner/orders": { "SourceRepo": "owner/orders", "RefTemplate": "v{version}" } } }
+]
+```
+
+`Sequence` (default `dependencies`), `NameField` (default `name`) and `VersionField` (default
+`version`) name the top-level list and the fields of each entry. An entry is keyed by `PairField`
+when that value is set, otherwise by `NameField`. An entry whose key is in `Repos` and whose version
+text changed between the base and the head is a bump, whatever its position in the list. An added
+or removed entry, a key listed twice, a quoting-only change, a version that is not 1 to 128 letters,
+digits, `.`, `_`, `-` or `+`, and a key absent from `Repos` give none. Nothing in the file, a
+chart's `repository:` URL included, is requested; the bump resolves through the same compare. A key
+that contains `:` (a registry port) cannot be written as a configuration key. Not built yet:
+resolvers from OCI image labels or a CI build lookup, and deployment-specific checks.
 
 ### Dependency graph (GitHub #222)
 
