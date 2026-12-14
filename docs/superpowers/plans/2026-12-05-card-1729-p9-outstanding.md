@@ -64,7 +64,7 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Review/ReviewIntakeResolutionService.cs` | done: 9382bad8f0 (bottom z16) |
 | `server/Application/Review/ReviewModelCacheReadService.cs` | done: 21dce1d76f (bottom z16) |
 | `server/Application/Review/ReviewPromptChangeService.cs` | done: 1052f2d8c3 (bottom z18) |
-| `server/Application/Review/ReviewService.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
+| `server/Application/Review/ReviewService.cs` | done: fcd03e04b2 (top p9-land) |
 | `server/Application/Review/ReviewSignIn.cs` | done: 6e2a178bf0 (bottom z15) |
 | `server/Application/Review/ReviewTaskGateway.cs` | done: ebd585fd7c (bottom z16) |
 | `server/Application/Review/ReviewTriggerDispatcher.cs` | n/a: EF removed by 479d6d3345 (bottom z16) |
@@ -82,33 +82,33 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/AgentService.cs` | done: 4ac8e778df (grok g03) |
 | `server/Application/Services/AgentSessionLaunchComposer.cs` | done: 49cc830551 (bottom z18) |
 | `server/Application/Services/AgentSessionLaunchQueue.cs` | done: c22b847c01 (bottom z18) |
-| `server/Application/Services/AgentSessionRuntime.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
-| `server/Application/Services/AgentSessionRuntime.ReceiptReadiness.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
-| `server/Application/Services/AgentSessionService.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
+| `server/Application/Services/AgentSessionRuntime.cs` | done: fcd03e04b2 (top p9-land) |
+| `server/Application/Services/AgentSessionRuntime.ReceiptReadiness.cs` | done: fcd03e04b2 (top p9-land) |
+| `server/Application/Services/AgentSessionService.cs` | done: fcd03e04b2 (top p9-land) |
 | `server/Application/Services/AgentSupervisorService.cs` | done: 1d61b46b0c (grok g01) |
 | `server/Application/Services/AgentTaskCardBinder.cs` | done: 1fdefe5edb (bottom z14) |
 | `server/Application/Services/AgentTaskCheckService.cs` | done: e5c945d049 (bottom z15) |
-| `server/Application/Services/AgentTaskDispatcher.Admission.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
+| `server/Application/Services/AgentTaskDispatcher.Admission.cs` | done: fcd03e04b2 (top p9-land) |
 | `server/Application/Services/AgentTaskDispatcher.AdmissionFaults.cs` | done: aad66e79f6 (bottom z20) |
 | `server/Application/Services/AgentTaskDispatcher.BootStall.cs` | done: aad66e79f6 (bottom z20) |
 | `server/Application/Services/AgentTaskDispatcher.CeilingHold.cs` | done: aad66e79f6 (bottom z20) |
-| `server/Application/Services/AgentTaskDispatcher.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
+| `server/Application/Services/AgentTaskDispatcher.cs` | done: fcd03e04b2 (top p9-land) |
 | `server/Application/Services/AgentTaskDispatcher.DesktopMemory.cs` | done: aad66e79f6 (bottom z20) |
 | `server/Application/Services/AgentTaskDispatcher.PermissionWait.cs` | done: aad66e79f6 (bottom z20) |
-| `server/Application/Services/AgentTaskDispatcher.PoolSupervision.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
+| `server/Application/Services/AgentTaskDispatcher.PoolSupervision.cs` | done: fcd03e04b2 (top p9-land) |
 | `server/Application/Services/AgentTaskInputService.cs` | done: 89a1776b98 (bottom z14) |
-| `server/Application/Services/AgentTaskLandService.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
+| `server/Application/Services/AgentTaskLandService.cs` | done: fcd03e04b2 (top p9-land) |
 | `server/Application/Services/AgentTaskLandSourceResolver.cs` | done: 4c3113b763 (bottom z15) |
 | `server/Application/Services/AgentTaskPipelineStatusService.cs` | done: 18432c50b9 (bottom z15) |
 | `server/Application/Services/AgentTaskReplyService.CeilingHold.cs` | done: aad66e79f6 (bottom z20) |
-| `server/Application/Services/AgentTaskReplyService.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
-| `server/Application/Services/AgentTaskService.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
+| `server/Application/Services/AgentTaskReplyService.cs` | done: fcd03e04b2 (top p9-land) |
+| `server/Application/Services/AgentTaskService.cs` | done: fcd03e04b2 (top p9-land) |
 | `server/Application/Services/AgentTaskWorktreeBaseResolver.cs` | done: 2ecf7c67fd (bottom z14) |
 | `server/Application/Services/AgentTuiMetrics.cs` | done: 6043688301 (bottom z13) |
 | `server/Application/Services/ApiErrorStubText.cs` | done: 9c06273589 (bottom z13) |
 | `server/Application/Services/AppHostWatchdogStateAttentionService.cs` | done: 22966031d9 (bottom z13) |
 | `server/Application/Services/AttentionService.ChannelOutbound.cs` | done: f20c1f90ab (bottom z13) |
-| `server/Application/Services/AttentionService.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
+| `server/Application/Services/AttentionService.cs` | done: fcd03e04b2 (top p9-land) |
 | `server/Application/Services/AttentionService.Leaks.cs` | done: f20c1f90ab (bottom z13) |
 | `server/Application/Services/AttentionService.Seats.cs` | done: f20c1f90ab (bottom z13) |
 | `server/Application/Services/AttentionService.Supervision.cs` | done: f20c1f90ab (bottom z13) |
@@ -211,15 +211,15 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/SessionContextUsage.cs` | done: 3163a5a6c1 (bottom z04) |
 | `server/Application/Services/SessionDeliveryProfile.cs` | done: c46b8021fb (bottom z03) |
 | `server/Application/Services/SessionHealthService.cs` | done: c46b8021fb (bottom z03) |
-| `server/Application/Services/SessionMessageQueueService.Abandon.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
-| `server/Application/Services/SessionMessageQueueService.CheckPublication.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
-| `server/Application/Services/SessionMessageQueueService.CodexPointers.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
-| `server/Application/Services/SessionMessageQueueService.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
-| `server/Application/Services/SessionMessageQueueService.DialogAdmission.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
-| `server/Application/Services/SessionMessageQueueService.DispatchBrief.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
-| `server/Application/Services/SessionMessageQueueService.Expectations.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
-| `server/Application/Services/SessionMessageQueueService.ResumeReceipt.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
-| `server/Application/Services/SessionMessageQueueService.Supervision.cs` | claimed: top p9-land (wt-e, ported on wip/card-1729-p9-land, landing) |
+| `server/Application/Services/SessionMessageQueueService.Abandon.cs` | done: fcd03e04b2 (top p9-land) |
+| `server/Application/Services/SessionMessageQueueService.CheckPublication.cs` | done: fcd03e04b2 (top p9-land) |
+| `server/Application/Services/SessionMessageQueueService.CodexPointers.cs` | done: fcd03e04b2 (top p9-land) |
+| `server/Application/Services/SessionMessageQueueService.cs` | done: fcd03e04b2 (top p9-land) |
+| `server/Application/Services/SessionMessageQueueService.DialogAdmission.cs` | done: fcd03e04b2 (top p9-land) |
+| `server/Application/Services/SessionMessageQueueService.DispatchBrief.cs` | done: fcd03e04b2 (top p9-land) |
+| `server/Application/Services/SessionMessageQueueService.Expectations.cs` | done: fcd03e04b2 (top p9-land) |
+| `server/Application/Services/SessionMessageQueueService.ResumeReceipt.cs` | done: fcd03e04b2 (top p9-land) |
+| `server/Application/Services/SessionMessageQueueService.Supervision.cs` | done: fcd03e04b2 (top p9-land) |
 | `server/Application/Services/SessionOwnerLookup.cs` | done: c46b8021fb (bottom z03) |
 | `server/Application/Services/SessionRunnerCatalogue.cs` | done: c46b8021fb (bottom z03) |
 | `server/Application/Services/SessionStateDeletion.cs` | done: b6c16412aa (top d48) |
