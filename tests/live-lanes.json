@@ -157,6 +157,36 @@
       "project": "Antiphon.Agents.Codex.Tests",
       "namespace": "Antiphon.Agents.Codex.Tests",
       "class": "CodexComposerContractTests",
+      "method": "Composer_is_drawn_between_full_width_rules",
+      "arguments": [
+        "fake"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
+      "method": "Composer_is_drawn_between_full_width_rules",
+      "arguments": [
+        "real"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite."
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Codex.Tests",
+      "class": "CodexComposerContractTests",
       "method": "Enter_on_an_empty_composer_submits_nothing",
       "arguments": [
         "fake"
