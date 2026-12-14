@@ -2653,9 +2653,10 @@ pack); the rest are listed by name under "Not resolved: over the cap", and the s
 A change that keeps the value's text (only its quoting or tag) is not a bump. A resolved migration
 or schema path takes the normal review, and that range's paths enter check selection. An unresolved
 range does not: a missing compare and a bump past the cap add no paths and leave a matching
-simple-change rule simple. The packs summary line is unchanged. Not built yet: resolvers from OCI
-image labels or a CI build lookup, a release-notes link, non-YAML bump detection, and
-deployment-specific checks.
+simple-change rule simple. The packs summary line is unchanged. A
+`https://github.com/{owner}/{repo}/compare/{from}...{to}` link in the PR body (the first five) is
+also a bump, never requested; not built yet: resolvers from OCI image labels or a CI build
+lookup, non-YAML bump detection, and deployment-specific checks.
 
 ### Dependency graph (GitHub #222)
 
