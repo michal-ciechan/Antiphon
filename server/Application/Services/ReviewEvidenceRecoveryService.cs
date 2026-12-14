@@ -2,6 +2,7 @@ using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -56,6 +57,13 @@ public sealed class ReviewEvidenceRecoveryService(
         if (!DelegationReportFormatter.TryReadFindingLine(reviewId, review.Result!, out var finding, out var findingDetail)
             || finding != StageOutcomeKind.Clean) throw Refuse("finding_not_clean");
         var sync = TaskProgressJson.TryReadEvidence(review.CompletionProgressEvidenceJson)?.RemoteSync;
+        // CARD-2441. A settlement under lease contention stores Pending and mints a sync debt.
+        // Pending alone stays no witness (CARD-1082); the sweep's later Ready confirmation of that
+        // same settlement, at the observed tip, stands in for the confirmation settlement could not take.
+        var debt = sync is { State: RemoteSettlementSyncState.Pending }
+            ? await LaterConfirmationAsync(review, sync, ct) : null;
+        if (debt is not null)
+            sync = sync! with { State = RemoteSettlementSyncState.Synchronized, ConfirmedSha = debt.ConfirmedSha };
         // Historical sync is required even when fresh refs match. It is not a substitute for them.
         if (sync is null || sync.State is not (RemoteSettlementSyncState.Synchronized or RemoteSettlementSyncState.NoPushedProgress)
             || sync.ConfirmedSha is null || sync.MirrorDirty != false
@@ -80,6 +88,7 @@ public sealed class ReviewEvidenceRecoveryService(
             || !string.Equals(observation.EndpointFingerprint, fingerprint, StringComparison.OrdinalIgnoreCase))
             throw Refuse("review_ref_mismatch");
         var sourceEvent = await SourceEventAsync(review, ct);
+        if (debt is not null && debt.SettlementEventId != sourceEvent) throw Refuse("stored_sync_unconfirmed");
         var provenance = new ReviewRebindProvenance("recovery", digest, sourceEvent,
             clock.GetUtcNow().UtcDateTime, sync.ConfirmedSha.ToLowerInvariant(), candidate.ObservedSubjectSha!, actor).Serialize();
         await boundary.ReachedAsync("review-recovery-prepared", reviewId, old!.Id, ct);
@@ -136,6 +145,22 @@ public sealed class ReviewEvidenceRecoveryService(
     {
         foreach (var id in ids.Distinct().Order())
             await rowLocks.LockAsync<AgentTask>(id, ct);
+    }
+
+    /// <summary>
+    /// CARD-2441. The Ready debt of this settled attempt that confirmed exactly the tip the Pending
+    /// sync observed on the Review's own ref; null otherwise. The mirror was inspected before the
+    /// lease, so the stored MirrorDirty still decides cleanliness; the settlement event is matched later.
+    /// </summary>
+    private async Task<AgentTaskSyncDebt?> LaterConfirmationAsync(AgentTask review, RemoteSyncEvidence sync, CancellationToken ct)
+    {
+        if (sync.Attempt != review.Attempt || !GitObjectId.IsFull(sync.ObservedSha)) return null;
+        var debt = await store.FindSyncDebtAsync(review.Id, review.Attempt, ct);
+        return debt is { State: AgentTaskSyncDebtState.Ready } && debt.TaskId == review.Id && debt.Attempt == review.Attempt
+            && debt.FullRef == sync.FullRef
+            && string.Equals(debt.SourceSha, sync.ObservedSha, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(debt.ConfirmedSha, debt.SourceSha, StringComparison.OrdinalIgnoreCase)
+            ? debt : null;
     }
 
     private static void RequireEligible(AgentTask review)
