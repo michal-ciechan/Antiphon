@@ -79,9 +79,7 @@ public class Card1761RunnerReadPollTests
     public async Task Card1761_Pty_output_wait_snapshots_only_when_the_sequence_moves()
     {
         var client = new CountingRunner { Backend = SessionBackends.PtyHost, Sequence = 4, Raw = "idle" };
-        var terminal = PollTerminal(client);
-        await terminal.StartAsync(Spec(), CancellationToken.None);
-        client.Reset();
+        var terminal = await StartedPollTerminal(client);
 
         var matched = await terminal.WaitForOutputAsync(_ => false, TimeSpan.FromMilliseconds(250), CancellationToken.None);
 
@@ -232,9 +230,7 @@ public class Card1761RunnerReadPollTests
     public async Task Card1761_Pty_output_wait_refreshes_the_frame_when_the_sequence_moves()
     {
         var client = new CountingRunner { Backend = SessionBackends.PtyHost, Sequence = 4, Raw = "old" };
-        var terminal = PollTerminal(client);
-        await terminal.StartAsync(Spec(), CancellationToken.None);
-        client.Reset();
+        var terminal = await StartedPollTerminal(client);
         client.OnSessionGet = runner =>
         {
             if (runner.SessionGets == 3)
@@ -258,10 +254,7 @@ public class Card1761RunnerReadPollTests
     public async Task Card1761_Pty_output_wait_reaches_the_moved_frame_when_a_poll_stalls_past_the_deadline()
     {
         var client = new CountingRunner { Backend = SessionBackends.PtyHost, Sequence = 4, Raw = "old" };
-        var terminal = PollTerminal(client);
-        await terminal.StartAsync(Spec(), CancellationToken.None);
-        terminal.StopWatching();
-        client.Reset();
+        var terminal = await StartedPollTerminal(client);
         client.OnSessionGet = runner =>
         {
             if (runner.SessionGets == 1)
@@ -404,6 +397,22 @@ public class Card1761RunnerReadPollTests
 
     private static RunnerTerminalSession PollTerminal(CountingRunner client) =>
         new(client, new PollStepTimeProvider());
+
+    /// <summary>
+    /// CARD-2453: since CARD-2400 the exit watcher delays on the injected clock. On
+    /// <see cref="PollStepTimeProvider"/> every watcher delay fires at once and advances
+    /// logical time, so a live watcher spins, moves the output-wait deadline and adds its
+    /// own session reads. Stop it and wait for it to finish before counting reads.
+    /// </summary>
+    private static async Task<RunnerTerminalSession> StartedPollTerminal(CountingRunner client)
+    {
+        var terminal = PollTerminal(client);
+        await terminal.StartAsync(Spec(), CancellationToken.None);
+        terminal.StopWatching();
+        (await terminal.Exited).ShouldBe(-1);
+        client.Reset();
+        return terminal;
+    }
 
     private static async Task<RunnerTerminalSession> Started(CountingRunner client, TimeProvider? time = null)
     {
