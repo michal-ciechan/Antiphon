@@ -975,6 +975,8 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
             {
                 manifest.Builds.Add(new BuildSpec { Id = build, Project = Project, OutputPath = build + "/" });
                 var row = CheckpointFixtures.Row("CP-" + manifest.Builds.Count, build);
+                // CARD-2378 aliases a same-project, same-After row onto the first bin; bin-second needs its own group.
+                row.After = ["S" + manifest.Builds.Count];
                 row.Expect = [];
                 manifest.Checkpoints.Add(row);
             }
