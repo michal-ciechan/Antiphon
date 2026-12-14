@@ -32675,6 +32675,7 @@
     {
       "path": "server/Application/Review/ReviewProxyAnchor.cs",
       "classes": [
+        "ReviewEndToEndApiTests",
         "ReviewProxyAnchorTests"
       ]
     },
@@ -52390,6 +52391,7 @@
       "classes": [
         "HerdrClientTests",
         "HerdrNamedTabResolverTests",
+        "HerdrPaneProcessCensusTests",
         "HerdrWireContractTests"
       ]
     },
@@ -52547,6 +52549,12 @@
       "classes": [
         "AdvisoryChangePolicyTests",
         "ReviewEvidenceRecoveryUnitTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Herdr/HerdrPaneProcessCensus.cs",
+      "classes": [
+        "HerdrPaneProcessCensusTests"
       ]
     },
     {
@@ -54883,6 +54891,13 @@
       "path": "tests/Antiphon.Herdr.Tests/HerdrPaneDisposalStopRegressionTests.cs",
       "classes": [
         "HerdrProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrPaneProcessCensusTests.cs",
+      "classes": [
+        "PtyHostReaperTests",
+        "ReviewEngineRouteDocumentationTests"
       ]
     },
     {

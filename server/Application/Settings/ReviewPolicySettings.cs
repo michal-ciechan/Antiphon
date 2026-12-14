@@ -208,6 +208,14 @@ public sealed class ReviewPolicySettings
     public string ProxyAnchor { get; set; } = "off";
 
     /// <summary>
+    /// GitHub #93: who picks a proxy thread's host line. <c>rules</c> (the default): the fixed rules (a blank line, then a comment
+    /// or closing bracket, then the file's first diff line). <c>model</c>: one cheap-tier completion per publish picks, for every
+    /// proxied finding, the candidate line where a reader best sees the connection; an invalid, refused or low-probability answer
+    /// (or no configured chain, or a failed call) falls back to the rules for that finding.
+    /// </summary>
+    public string ProxyAnchorPicker { get; set; } = "rules";
+
+    /// <summary>
     /// GitHub #92: post a summary-only finding at minor or above in full (the reason it is not inline, its body and suggested
     /// change, folded) instead of its title alone. On by default (operator decision 2026-12-01): a major outside the diff
     /// posted as a title only was the bug. False restores the one-line legacy summary.
@@ -435,6 +443,7 @@ public sealed class ReviewPolicySettings
         policy.ShippedSources = entry.ShippedSources ?? ShippedSources;
         policy.PackageSources = entry.PackageSources ?? PackageSources;
         policy.ProxyAnchor = entry.ProxyAnchor ?? ProxyAnchor;
+        policy.ProxyAnchorPicker = entry.ProxyAnchorPicker ?? ProxyAnchorPicker;
         policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
         policy.Approval = entry.Approval ?? Approval;
         policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
@@ -544,6 +553,9 @@ public sealed class ReviewRepoPolicySettings
     public List<ReviewPackageSource>? PackageSources { get; set; }
 
     public string? ProxyAnchor { get; set; }
+
+    /// <summary>GitHub #93: this repo's <see cref="ReviewPolicySettings.ProxyAnchorPicker"/>.</summary>
+    public string? ProxyAnchorPicker { get; set; }
 
     public bool? SummaryOnlyDetails { get; set; }
 

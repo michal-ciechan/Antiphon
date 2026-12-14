@@ -1401,10 +1401,12 @@ public static class ReviewReviewSteps
         // GitHub #93: a finding anchored outside the diff gets a thread on an innocent diff line, with a note saying so,
         // instead of a summary-only mention. Nits keep the summary (round 1 posts nits there anyway).
         var proxyHosts = new Dictionary<ReviewFinding, ReviewProxyHost>();
-        var proxyMode = policy.ForRepo(run.Subject.Repo).Policy.ProxyAnchor;
+        var repoPolicy = policy.ForRepo(run.Subject.Repo).Policy;
+        var proxyMode = repoPolicy.ProxyAnchor;
+        NodeUsage? proxyUsage = null;
         if (canPost && summaryOnly.Count > 0 && !string.Equals(proxyMode?.Trim(), ReviewProxyAnchor.Off, StringComparison.OrdinalIgnoreCase))
         {
-            var diff = await WholeDiffAsync();
+            var right = ReviewProxyAnchor.RightSideLines(await WholeDiffAsync());
             // Never a line that already hosts one of this run's threads: this publish's inline lines, earlier rounds' inline
             // findings, and the proxy hosts earlier publishes recorded.
             var taken = inline.Select(i => (i.Finding.FilePath, i.Candidate.Line)).ToHashSet();
@@ -1416,12 +1418,22 @@ public static class ReviewReviewSteps
                     taken.Add((host.Path, host.Line));
             }
 
-            foreach (var finding in summaryOnly.ToList())
+            var wanting = summaryOnly.Where(finding => !created.First(c => c.Finding == finding).Candidate.InDiff
+                && finding.Severity != ReviewSeverity.Nit && !verifierSummaryOnly.Contains(finding.Key)).ToList();
+            // GitHub #93: ProxyAnchorPicker model asks the cheap tier once for every proxied finding's line; the rules are the fallback.
+            var modelPicks = new Dictionary<ReviewFinding, (ReviewProxyCandidate Line, double Probability, string? Reason)>();
+            if (wanting.Count > 0 && string.Equals(repoPolicy.ProxyAnchorPicker?.Trim(), ReviewProxyAnchor.ModelPicker, StringComparison.OrdinalIgnoreCase))
+                (modelPicks, proxyUsage) = await ModelProxyPicksAsync(walk, wanting, f => created.First(c => c.Finding == f).Candidate.Line,
+                    right, proxyMode ?? ReviewProxyAnchor.SameFile, taken, ct);
+            foreach (var finding in wanting)
             {
                 var candidate = created.First(c => c.Finding == finding).Candidate;
-                if (candidate.InDiff || finding.Severity == ReviewSeverity.Nit || verifierSummaryOnly.Contains(finding.Key))
-                    continue;
-                if (ReviewProxyAnchor.Pick(diff, finding.FilePath, proxyMode ?? ReviewProxyAnchor.SameFile, taken) is not { } host)
+                var host = modelPicks.TryGetValue(finding, out var pick) && !taken.Contains((pick.Line.Path, pick.Line.Line))
+                    ? new ReviewProxyHost(pick.Line.Path, pick.Line.Line,
+                        "model, probability " + pick.Probability.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture),
+                        ReviewProxyAnchor.ModelPicker, pick.Probability, pick.Reason)
+                    : ReviewProxyAnchor.Pick(right, finding.FilePath, proxyMode ?? ReviewProxyAnchor.SameFile, taken);
+                if (host is null)
                     continue;
                 taken.Add((host.Path, host.Line));
                 proxyHosts[finding] = host;
@@ -1481,7 +1493,7 @@ public static class ReviewReviewSteps
             var checkLinks = walk.CheckLinks();
             var comments = inline.Select(i => proxyHosts.TryGetValue(i.Finding, out var host)
                 ? new CodeHostReviewComment(host.Path, host.Line,
-                    ReviewProxyAnchor.Header(i.Finding.FilePath, i.Candidate.Line, blobRoot, headSha)
+                    ReviewProxyAnchor.Header(i.Finding.FilePath, i.Candidate.Line, blobRoot, headSha, ReviewProxyAnchor.Reason(host))
                     + CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key), checkLinks: checkLinks))
                 : new CodeHostReviewComment(i.Finding.FilePath, i.Candidate.Line,
                     CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key), advice.GetValueOrDefault(i.Finding), checkLinks))).ToList();
@@ -1513,7 +1525,8 @@ public static class ReviewReviewSteps
                         finding.ExternalThreadUrl = comment.Url;
                         // CARD-2184 (GitHub #93): the host is stored only for a proxy thread the code host gave a comment id.
                         if (proxyHost is not null)
-                            finding.HostAnchorJson = ReviewProxyAnchor.Write(new ReviewHostAnchor(proxyHost.Path, proxyHost.Line, proxyHost.Rule));
+                            finding.HostAnchorJson = ReviewProxyAnchor.Write(new ReviewHostAnchor(proxyHost.Path, proxyHost.Line, proxyHost.Rule,
+                                Picker: proxyHost.Picker, Probability: proxyHost.Probability));
                     }
 
                     finding.Posted = true;
@@ -1589,7 +1602,49 @@ public static class ReviewReviewSteps
             summary += "\nNoted the real line is now in the diff: " + string.Join(", ", noted);
         return NodeResult.Ok(null, summary, new PublishOutput(inline.Select(i => i.Finding.Key).ToList(), summaryOnly.Select(f => f.Key).ToList(),
             belowBar.Select(f => f.Key).ToList(), reviewId, reviewUrl)
-            { Proxied = proxied, ProxyHosts = proxyHosts.Values.ToList(), VerificationByFinding = verificationByFinding });
+            { Proxied = proxied, ProxyHosts = proxyHosts.Values.ToList(), VerificationByFinding = verificationByFinding }, proxyUsage);
+    }
+
+    /// <summary>
+    /// GitHub #93: one cheap completion picks a host line for every proxied finding that has candidates (<see cref="ReviewProxyModelPicker"/>).
+    /// No configured chain, no candidate, or a failed call is no pick; the caller then uses the rules. Never a reason to fail publish.
+    /// </summary>
+    private static async Task<(Dictionary<ReviewFinding, (ReviewProxyCandidate Line, double Probability, string? Reason)> Picks, NodeUsage? Usage)>
+        ModelProxyPicksAsync(ReviewWalk walk, IReadOnlyList<ReviewFinding> findings, Func<ReviewFinding, int?> realLine,
+            IReadOnlyDictionary<string, IReadOnlyList<(int Line, string Text)>> right, string mode, IReadOnlySet<(string Path, int Line)> taken,
+            CancellationToken ct)
+    {
+        var picks = new Dictionary<ReviewFinding, (ReviewProxyCandidate Line, double Probability, string? Reason)>();
+        var completions = walk.Services.GetService<CompletionChain>();
+        if (completions is null || !completions.IsConfigured(ReviewCompletionSettings.DefaultChain))
+            return (picks, null);
+        var ids = new Dictionary<(string Path, int Line), string>();
+        var asks = findings.Select(f => (Finding: f,
+                Ask: new ReviewProxyAsk(f.Key, f.Severity.ToString(), f.Title, f.FilePath, realLine(f), f.Body),
+                Candidates: ReviewProxyModelPicker.Candidates(right, f.FilePath, mode, taken, ids)))
+            .Where(a => a.Candidates.Count > 0).ToList();
+        if (asks.Count == 0)
+            return (picks, null);
+
+        var asked = asks.Select(a => (a.Ask, a.Candidates)).ToList();
+        var request = new CompletionRequest(ReviewProxyModelPicker.Instructions(asked),
+            [new CompletionInput("findings", ReviewProxyModelPicker.Input(asked)) { ArtifactSource = "model-evidence" }], "decision-response/1.0")
+        {
+            HasArtifactSources = true,
+            CorrelationId = $"proxy-line-{walk.Run.Id:N}-{walk.Iteration.Iteration}",
+        };
+        try
+        {
+            var answered = await completions.CompleteAsync(ReviewCompletionSettings.DefaultChain, request, ct);
+            foreach (var (index, pick) in ReviewProxyModelPicker.Read(answered.Text, asked))
+                picks[asks[index].Finding] = pick;
+            return (picks, NodeUsage.From(answered.Calls, answered.CostUsd));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            walk.Warnings.Add($"The proxy line pick failed ({ex.GetType().Name}), so the rules chose every proxy line.");
+            return (picks, null);
+        }
     }
 
     public static string VerifyOutcome(ReviewSeverity severity, bool bypass, ReviewVerification assessment, ReviewPolicySettings policy)

@@ -4,14 +4,20 @@ using System.Text.RegularExpressions;
 
 namespace Antiphon.Server.Application.Review;
 
-/// <summary>A diff line that hosts the thread of a finding anchored outside the diff, and the rule that chose it (GitHub #93).</summary>
-public sealed record ReviewProxyHost(string Path, int Line, string Rule);
+/// <summary>
+/// A diff line that hosts the thread of a finding anchored outside the diff, and what chose it (GitHub #93): <see cref="Picker"/>
+/// <c>rules</c> with the rule, or <c>model</c> with the model's probability and one-line reason.
+/// </summary>
+public sealed record ReviewProxyHost(string Path, int Line, string Rule, string Picker = ReviewProxyAnchor.RulesPicker,
+    double? Probability = null, string? Reason = null);
 
 /// <summary>
 /// The proxy host stored on a finding (<c>ReviewFinding.HostAnchorJson</c>, GitHub #93): the line its thread sits on, the rule that
-/// chose it, and, once the real line has entered the diff, the head and line the one note named.
+/// chose it, whether the rules or the model picked it (null in hosts stored before the picker existed: the rules) with the model's
+/// probability, and, once the real line has entered the diff, the head and line the one note named.
 /// </summary>
-public sealed record ReviewHostAnchor(string Path, int Line, string Rule, string? NotedHeadSha = null, int? NotedLine = null);
+public sealed record ReviewHostAnchor(string Path, int Line, string Rule, string? NotedHeadSha = null, int? NotedLine = null,
+    string? Picker = null, double? Probability = null);
 
 /// <summary>
 /// GitHub #93: GitHub takes inline comments only on lines in the PR diff, so a finding anchored elsewhere (an unchanged
@@ -26,6 +32,10 @@ public static partial class ReviewProxyAnchor
     public const string Off = "off";
     public const string SameFile = "same-file";
     public const string AnyFile = "any-file";
+
+    /// <summary><c>ProxyAnchorPicker</c> values (GitHub #93).</summary>
+    public const string RulesPicker = "rules";
+    public const string ModelPicker = "model";
 
     [GeneratedRegex(@"^@@ -\d+(?:,\d+)? \+(?<start>\d+)(?:,(?<count>\d+))? @@", RegexOptions.CultureInvariant)]
     private static partial Regex HunkHeader();
@@ -72,25 +82,41 @@ public static partial class ReviewProxyAnchor
         return lines;
     }
 
-    public static ReviewProxyHost? Pick(string? diff, string findingFile, string mode, IReadOnlySet<(string Path, int Line)> taken)
+    public static ReviewProxyHost? Pick(string? diff, string findingFile, string mode, IReadOnlySet<(string Path, int Line)> taken) =>
+        Pick(RightSideLines(diff), findingFile, mode, taken);
+
+    /// <summary><see cref="Pick(string?, string, string, IReadOnlySet{ValueTuple{string, int}})"/> over lines already read.</summary>
+    public static ReviewProxyHost? Pick(IReadOnlyDictionary<string, IReadOnlyList<(int Line, string Text)>> right, string findingFile, string mode,
+        IReadOnlySet<(string Path, int Line)> taken)
     {
         mode = (mode ?? SameFile).Trim().ToLowerInvariant();
         if (mode == Off)
             return null;
-        var right = RightSideLines(diff);
         if (right.TryGetValue(findingFile, out var own) && Best(own, findingFile, taken) is { } inFile)
             return inFile with { Rule = "same file, " + inFile.Rule };
         if (mode != AnyFile)
             return null;
 
         var folder = Folder(findingFile);
-        foreach (var (path, list) in right.Where(r => Folder(r.Key) == folder).Concat(right.Where(r => Folder(r.Key) != folder)))
+        foreach (var (path, list) in OtherFiles(right, findingFile))
         {
             if (Best(list, path, taken) is { } host)
                 return host with { Rule = (Folder(path) == folder ? "same folder, " : "another changed file, ") + host.Rule };
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// GitHub #93: the files a proxy host may come from besides the finding's own, in the rules' order: the same folder first, then
+    /// any other changed file, each in diff order.
+    /// </summary>
+    internal static IEnumerable<(string Path, IReadOnlyList<(int Line, string Text)> Lines)> OtherFiles(
+        IReadOnlyDictionary<string, IReadOnlyList<(int Line, string Text)>> right, string findingFile)
+    {
+        var folder = Folder(findingFile);
+        var others = right.Where(r => r.Key != findingFile).ToList();
+        return others.Where(r => Folder(r.Key) == folder).Concat(others.Where(r => Folder(r.Key) != folder)).Select(r => (r.Key, r.Value));
     }
 
     private static ReviewProxyHost? Best(IReadOnlyList<(int Line, string Text)> lines, string path, IReadOnlySet<(string, int)> taken)
@@ -116,14 +142,53 @@ public static partial class ReviewProxyAnchor
         return first ? (2, "first line in the diff") : (3, "a line of the diff");
     }
 
-    private static string Folder(string path) => path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
+    internal static string Folder(string path) => path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
 
-    /// <summary>The note above a proxied finding: what it is really about, with a permalink at the reviewed head when known.</summary>
-    public static string Header(string path, int? line, string? blobRoot, string headSha)
+    /// <summary>
+    /// The note above a proxied finding (GitHub #93): what it is really about, with a permalink at the reviewed head when known, and why
+    /// it sits on this line (<see cref="Reason"/>).
+    /// </summary>
+    public static string Header(string path, int? line, string? blobRoot, string headSha, string reason)
     {
         var where = line is { } l ? $"{path}:{l}" : path;
         var link = blobRoot is null ? "" : $" ([view]({blobRoot}/blob/{headSha}/{path}{(line is { } n ? $"#L{n}" : "")}))";
-        return $"ℹ️ This thread is about `{where}`{link}, outside this PR's diff. It is attached to this line only so the item has its own conversation; this line is not the subject.\n\n";
+        return $"ℹ️ This finding is about `{where}`{link}, which is outside the diff; it is posted here because {reason}.\n\n";
+    }
+
+    /// <summary>
+    /// GitHub #93: the short reason the header gives. A model pick gives its own one-line reason; a rule pick says what kind of line
+    /// it is and where (<c>it is a blank line in the same file, unlikely to be read as the subject</c>).
+    /// </summary>
+    public static string Reason(ReviewProxyHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (host.Picker == ModelPicker)
+        {
+            if (string.IsNullOrWhiteSpace(host.Reason))
+                return "the review model judged it the line most related to the finding";
+            var said = string.Join(' ', host.Reason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).TrimEnd('.', ' ');
+            if (said.Length > 160)
+                said = said[..157].TrimEnd() + "...";
+            return said.Length > 1 && char.IsUpper(said[0]) && !char.IsUpper(said[1]) ? char.ToLowerInvariant(said[0]) + said[1..] : said;
+        }
+
+        var parts = host.Rule.Split(", ", 2);
+        var where = parts[0] switch
+        {
+            "same file" => "in the same file",
+            "same folder" => "in a file in the same folder",
+            "another changed file" => "in another changed file",
+            _ => null,
+        };
+        var kind = (parts.Length > 1 ? parts[1] : parts[0]) switch
+        {
+            "blank line" => "a blank line",
+            "comment line" => "a comment line",
+            "closing bracket" => "a closing bracket",
+            "first line in the diff" => "the file's first line in the diff",
+            _ => "a line of the diff",
+        };
+        return where is null ? $"it is {kind}, unlikely to be read as the subject" : $"it is {kind} {where}, unlikely to be read as the subject";
     }
 
     private static readonly JsonSerializerOptions HostJson = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };

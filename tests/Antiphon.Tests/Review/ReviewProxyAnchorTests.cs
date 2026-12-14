@@ -62,9 +62,107 @@ public class ReviewProxyAnchorTests
     {
         var root = ReviewProxyAnchor.BlobRoot("https://github.com/acme/widgets/pull/7");
         root.ShouldBe("https://github.com/acme/widgets");
-        ReviewProxyAnchor.Header("deploy/config.yaml", 31, root, "abc123").ShouldStartWith(
-            "ℹ️ This thread is about `deploy/config.yaml:31` ([view](https://github.com/acme/widgets/blob/abc123/deploy/config.yaml#L31)), outside this PR's diff.");
+        ReviewProxyAnchor.Header("deploy/config.yaml", 31, root, "abc123", "it is a blank line in the same file").ShouldBe(
+            "ℹ️ This finding is about `deploy/config.yaml:31` ([view](https://github.com/acme/widgets/blob/abc123/deploy/config.yaml#L31)), "
+            + "which is outside the diff; it is posted here because it is a blank line in the same file.\n\n");
         ReviewProxyAnchor.BlobRoot(null).ShouldBeNull();
+    }
+
+    /// <summary>GitHub #93: the header's reason says what kind of line a rule picked and where, or gives the model's own reason.</summary>
+    [Test]
+    public void The_header_reason_names_the_rule_or_carries_the_models_reason()
+    {
+        ReviewProxyAnchor.Reason(new ReviewProxyHost("a.cs", 3, "same file, blank line"))
+            .ShouldBe("it is a blank line in the same file, unlikely to be read as the subject");
+        ReviewProxyAnchor.Reason(new ReviewProxyHost("a.cs", 3, "same folder, closing bracket"))
+            .ShouldBe("it is a closing bracket in a file in the same folder, unlikely to be read as the subject");
+        ReviewProxyAnchor.Reason(new ReviewProxyHost("a.cs", 3, "another changed file, first line in the diff"))
+            .ShouldBe("it is the file's first line in the diff in another changed file, unlikely to be read as the subject");
+        ReviewProxyAnchor.Reason(new ReviewProxyHost("a.cs", 3, "model, probability 0.8", ReviewProxyAnchor.ModelPicker, 0.8,
+            "This is the call site of\nLeaseStore.Release.")).ShouldBe("this is the call site of LeaseStore.Release");
+        ReviewProxyAnchor.Reason(new ReviewProxyHost("a.cs", 3, "model, probability 0.8", ReviewProxyAnchor.ModelPicker, 0.8, " "))
+            .ShouldBe("the review model judged it the line most related to the finding");
+    }
+
+    /// <summary>
+    /// GitHub #93: the model is offered the finding's own file first, then (any-file) the same folder and any changed file, never a
+    /// taken line, with one id per line across the publish.
+    /// </summary>
+    [Test]
+    public void Model_candidates_follow_the_rules_file_order_skip_taken_lines_and_share_ids()
+    {
+        var right = ReviewProxyAnchor.RightSideLines(Diff);
+        var ids = new Dictionary<(string Path, int Line), string>();
+        var taken = new HashSet<(string, int)> { ("deploy/values.yaml", 11) };
+
+        var sameFile = ReviewProxyModelPicker.Candidates(right, "deploy/values.yaml", "same-file", taken, ids);
+        sameFile.Select(c => $"{c.Id} {c.Path}:{c.Line}").ShouldBe(["l1 deploy/values.yaml:10", "l2 deploy/values.yaml:12", "l3 deploy/values.yaml:13"]);
+        var anyFile = ReviewProxyModelPicker.Candidates(right, "deploy/values.yaml", "any-file", taken, ids);
+        // The same line keeps its id.
+        string.Join(",", anyFile.Select(c => c.Id)).ShouldBe("l1,l2,l3,l4,l5");
+        anyFile[3].Path.ShouldBe("deploy/other.yaml");
+        ReviewProxyModelPicker.Candidates(right, "src/Untouched.cs", "same-file", taken, ids).ShouldBeEmpty();
+        ReviewProxyModelPicker.Candidates(right, "deploy/values.yaml", "off", taken, ids).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// GitHub #93: a pick is used only for one of that finding's candidates, not refused, and at or above the probability floor, the
+    /// option's probability held to the stated confidence.
+    /// </summary>
+    [Test]
+    public void Model_answers_are_read_against_each_findings_candidates_and_the_probability_floor()
+    {
+        var right = ReviewProxyAnchor.RightSideLines(Diff);
+        var ids = new Dictionary<(string Path, int Line), string>();
+        var none = new HashSet<(string, int)>();
+        IReadOnlyList<(ReviewProxyAsk, IReadOnlyList<ReviewProxyCandidate>)> asks =
+        [
+            (new ReviewProxyAsk("F-1", "Major", "Tag never read", "deploy/values.yaml", 40, "The tag is not read."),
+                ReviewProxyModelPicker.Candidates(right, "deploy/values.yaml", "same-file", none, ids)),
+            (new ReviewProxyAsk("F-2", "Minor", "Other", "deploy/other.yaml", 9, "Body"),
+                ReviewProxyModelPicker.Candidates(right, "deploy/other.yaml", "same-file", none, ids)),
+            (new ReviewProxyAsk("F-3", "Minor", "Third", "deploy/values.yaml", 50, "Body"),
+                ReviewProxyModelPicker.Candidates(right, "deploy/values.yaml", "same-file", none, ids)),
+            (new ReviewProxyAsk("F-4", "Minor", "Fourth", "deploy/values.yaml", 60, "Body"),
+                ReviewProxyModelPicker.Candidates(right, "deploy/values.yaml", "same-file", none, ids)),
+        ];
+        var text = """
+            @abf 1 decision-response/1.0
+            === response proxy-line-pick
+            === answer host_f1
+            value: l2
+            confidence: 0.9
+            reason: The tag line feeds the out-of-diff read.
+            l2 0.8
+            l1 0.2
+            === answer host_f2
+            value: l1
+            confidence: 0.9
+            reason: Not this finding's file.
+            l1 1
+            === answer host_f3
+            value: l3
+            confidence: 0.4
+            reason: Unsure.
+            l3 0.9
+            l1 0.1
+            === answer host_f4
+            refused: true
+            reason: No related line.
+            === end
+            """;
+
+        var picks = ReviewProxyModelPicker.Read(text, asks);
+
+        picks.Keys.ShouldBe([0], "f2 named another file's line, f3 is below the floor once held to its confidence, f4 refused");
+        var (line, probability, reason) = picks[0];
+        (line.Path, line.Line, probability, reason).ShouldBe(("deploy/values.yaml", 11, 0.8, "The tag line feeds the out-of-diff read."));
+        ReviewProxyModelPicker.Read("not abf", asks).ShouldBeEmpty();
+        ReviewProxyModelPicker.Read(null, asks).ShouldBeEmpty();
+        var input = ReviewProxyModelPicker.Input(asks);
+        input.ShouldContain("host_f1: F-1 [Major] Tag never read\nAbout deploy/values.yaml:40 (outside the diff)");
+        input.ShouldContain("l2 deploy/values.yaml:11 |   tag: 1.0.1");
+        ReviewProxyModelPicker.Instructions(asks).ShouldContain("host_f1 (F-1), host_f2 (F-2), host_f3 (F-3), host_f4 (F-4)");
     }
 
     /// <summary>A blank context line whose leading space a diff source stripped still counts, as in <see cref="ReviewDiffAnchors"/>.</summary>
@@ -117,6 +215,11 @@ public class ReviewProxyAnchorTests
     [Test]
     public void Host_anchor_json_round_trips_path_line_and_rule()
     {
+        var picked = new ReviewHostAnchor("src/Lease.cs", 15, "model, probability 0.8", Picker: "model", Probability: 0.8);
+        ReviewProxyAnchor.Write(picked).ShouldBe(
+            """{"path":"src/Lease.cs","line":15,"rule":"model, probability 0.8","picker":"model","probability":0.8}""");
+        ReviewProxyAnchor.Read(ReviewProxyAnchor.Write(picked)).ShouldBe(picked);
+
         var host = new ReviewHostAnchor("src/Lease.cs", 15, "same file, closing bracket");
 
         var json = ReviewProxyAnchor.Write(host).ShouldNotBeNull();
