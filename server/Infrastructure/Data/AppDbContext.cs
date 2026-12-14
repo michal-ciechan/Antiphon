@@ -244,6 +244,7 @@ public partial class AppDbContext : DbContext
         ConfigureHostLoadModel(modelBuilder);
         ConfigureReviewEngineModel(modelBuilder);
         ConfigureByoaModel(modelBuilder);
+        ConfigureSettingsModel(modelBuilder);
         CardGrillModel.Configure(modelBuilder);
         AskModel.Configure(modelBuilder);
         TeamHomeModel.Configure(modelBuilder);

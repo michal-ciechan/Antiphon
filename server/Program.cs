@@ -268,6 +268,12 @@ try
             migrateTiming.Complete();
         }
     }
+    // GitHub #264: the database setting overrides, read once the schema is current and before any service reads its options.
+    // The settings catalog then records this configuration as the one the process starts with, so it can tell a restart-only
+    // key changed since.
+    await app.Services.GetRequiredService<Antiphon.Server.Infrastructure.Configuration.DatabaseSettingsReloadService>()
+        .ReloadAsync(app.Lifetime.ApplicationStopping);
+    app.Services.GetRequiredService<Antiphon.Server.Infrastructure.Configuration.SettingsCatalog>();
     using (var scope = app.Services.CreateScope())
     {
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -446,6 +452,7 @@ try
     app.MapRolePolicyEndpoints();
     app.MapRunnerDefaultEndpoints();
     app.MapDispatchConcurrencyEndpoints();
+    app.MapSettingOverrideEndpoints();
     app.MapOrchestratorInstructionsEndpoints();
     app.MapKeepSixEndpoints();
     app.MapStandingSpecialistRoutingEndpoints();

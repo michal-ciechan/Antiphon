@@ -13864,6 +13864,86 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("SessionTranscriptSummaries", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.SettingOverride", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Scope", "Key")
+                        .IsUnique();
+
+                    b.ToTable("SettingOverrides", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.SettingOverrideRevision", b =>
+                {
+                    b.Property<Guid>("OverrideId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.HasKey("OverrideId", "Revision");
+
+                    b.ToTable("SettingOverrideRevisions", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.ShippedChange", b =>
                 {
                     b.Property<Guid>("Id")
@@ -18142,6 +18222,15 @@ namespace Antiphon.Server.Migrations
                     b.HasOne("Antiphon.Server.Domain.Entities.AgentSession", null)
                         .WithMany()
                         .HasForeignKey("AgentSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.SettingOverrideRevision", b =>
+                {
+                    b.HasOne("Antiphon.Server.Domain.Entities.SettingOverride", null)
+                        .WithMany()
+                        .HasForeignKey("OverrideId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

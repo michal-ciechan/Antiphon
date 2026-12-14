@@ -344,9 +344,7 @@ public static class ReviewTriggerEndpoints
     private static ReviewTriggerOutcome Resolve(IEnumerable<ReviewTriggerRule> rules) =>
         ReviewTriggerResolver.Decide(false, ReviewTrackedState.None, new("", false, "", [], ""), ReviewTriggerEvent.Other, rules);
 
-    private static bool IsOperator(ReviewReadScope reads, ReviewViewer viewer) =>
-        reads.HasInstanceScope(viewer) && reads.IsWorkflowEditor(viewer)
-        && (viewer.ByoaKeyId is null || viewer.RepositoryKeys is null);
+    private static bool IsOperator(ReviewReadScope reads, ReviewViewer viewer) => reads.IsOperator(viewer);
 
     private static async Task RequireRuleWriteAsync(ReviewTriggerScope scope, string key, ReviewTriggerSnapshot policy,
         ReviewReadScope reads, ReviewViewer viewer, ReviewSettings settings, IReviewRepoAccess access, CancellationToken ct)

@@ -59,6 +59,8 @@ internal static class AntiphonComposition
     public static (PostgresConnection Application, PostgresConnection Admin, HangfirePostgresConnections? Hangfire) AddAntiphonServices(
         this WebApplicationBuilder builder, string? rawConnectionString, PostgresConnectionSettings postgresConnectionSettings)
     {
+        // GitHub #264: database overrides of configuration keys, the last configuration source, added before any section is bound.
+        builder.AddAntiphonSettingOverrides();
         var (applicationPostgres, adminPostgres) = builder.AddAntiphonPersistence(rawConnectionString, postgresConnectionSettings);
         builder.AddAntiphonCore();
         builder.AddAntiphonRunners();

@@ -3390,9 +3390,9 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 67,
+      "classes": 68,
       "reason": "cap",
-      "owed": 42,
+      "owed": 43,
       "first": [
         "ReviewReplyIntentsTests",
         "ReviewSourceConversionTests",
@@ -3401,7 +3401,7 @@
         "ReviewBaseMovedScopeTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewCodeOwnersTests",
-        "ReviewLayerReMergeTests"
+        "ReviewExternalTwinsTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -3420,6 +3420,7 @@
         "ReviewEvalPinnedHeadTests",
         "ReviewEvalsTests",
         "ReviewExecutionSummaryApiTests",
+        "ReviewExternalTwinsTests",
         "ReviewFinalPromptTests",
         "ReviewGuardTests",
         "ReviewLayerReMergeTests",
@@ -3679,9 +3680,9 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewReviewSteps.cs",
-      "classes": 37,
+      "classes": 38,
       "reason": "cap",
-      "owed": 12,
+      "owed": 13,
       "first": [
         "ReviewTraceSessionSpansTests",
         "ReviewTranscriptTraceApiTests",
@@ -3697,6 +3698,7 @@
         "ReviewCallCapWorkflowTests",
         "ReviewCrossCheckDedupeTests",
         "ReviewDiffWindowTests",
+        "ReviewExternalTwinsTests",
         "ReviewFileConventionsTests",
         "ReviewLayerReviewerCountTests",
         "ReviewPackageSourcesTests",
@@ -9554,18 +9556,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 64,
+      "classes": 65,
       "reason": "cap",
-      "owed": 39,
+      "owed": 40,
       "first": [
         "ReviewRepoPolicyTests",
         "ReviewReviewerActivityTests",
         "ReviewApprovalDetailTests",
         "ReviewCategoriseSamplingTests",
         "ReviewDisputesTests",
+        "ReviewExternalTwinsTests",
         "ReviewRoutedGroupingTests",
-        "ReviewSummaryDetailsTests",
-        "ConfigCheckTests"
+        "ReviewSummaryDetailsTests"
       ],
       "owedClasses": [
         "ConfigCheckTests",
@@ -9580,6 +9582,7 @@
         "ReviewDeckTests",
         "ReviewDisputesTests",
         "ReviewExtensionTests",
+        "ReviewExternalTwinsTests",
         "ReviewFindingSyncUnitTests",
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
@@ -12101,9 +12104,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 172,
+      "classes": 173,
       "reason": "cap",
-      "owed": 147,
+      "owed": 148,
       "first": [
         "ReviewWorkflowApiTests",
         "Phase9ReviewEvalScoreStoreTests",
@@ -12186,6 +12189,7 @@
         "ReviewExecutionArtifactApiTests",
         "ReviewExecutionSummaryApiTests",
         "ReviewExecutionTraceBuilderTests",
+        "ReviewExternalTwinsTests",
         "ReviewFactsBlockTests",
         "ReviewFileConventionsTests",
         "ReviewFinalPromptCacheHitTests",
@@ -32323,6 +32327,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewExternalTwins.cs",
+      "classes": [
+        "ReviewExternalTwinsTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewFacts.cs",
       "classes": [
         "ReviewApprovalDetailTests",
@@ -33014,6 +33024,7 @@
       "path": "server/Application/Review/ReviewThreadSync.cs",
       "classes": [
         "ReviewEndToEndApiTests",
+        "ReviewExternalTwinsTests",
         "ReviewFindingPlacementViewTests",
         "ReviewFindingSyncUnitTests",
         "ReviewFixVerifierTests",

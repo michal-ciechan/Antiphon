@@ -1,0 +1,115 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Api;
+
+/// <summary>
+/// GitHub #264: an operator sets, reads and clears a database override through the API; the server applies it at once
+/// (configuration and options monitors), the catalog shows its source and that the key needs a restart, and the history
+/// keeps who, when and why. The test host shares its database with the assembly, so the test only touches keys under
+/// <see cref="Section"/>, which nothing else reads, and clears them.
+/// </summary>
+[NotInParallel]
+[ClassDataSource<SettingOverridesApiTests.Factory>(Shared = SharedType.PerClass)]
+[Category("Integration")]
+public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory factory)
+{
+    private const string Section = "SettingsOverride264";
+    private const string Mode = Section + ":Mode";
+
+    [Test]
+    public async Task An_operator_sets_and_clears_an_override_and_the_server_applies_it_at_once()
+    {
+        using var client = factory.CreateClient();
+        var monitor = factory.Services.GetRequiredService<IOptionsMonitor<Probe>>();
+        var configuration = factory.Services.GetRequiredService<IConfiguration>();
+        monitor.CurrentValue.Mode.ShouldBe("");
+
+        var set = await client.PutAsJsonAsync("/api/settings/overrides", new { key = Mode, value = "fast", reason = "trial" });
+        set.StatusCode.ShouldBe(HttpStatusCode.OK, await set.Content.ReadAsStringAsync());
+        var entry = await Json(set);
+        (Text(entry, "value"), Text(entry, "source"), entry.GetProperty("live").GetBoolean(), entry.GetProperty("pendingRestart").GetBoolean())
+            .ShouldBe(("fast", "database", false, true), entry.ToString());
+        Text(entry.GetProperty("override"), "reason").ShouldBe("trial");
+        Text(entry.GetProperty("override"), "updatedBy").ShouldNotBeNullOrWhiteSpace();
+        configuration[Mode].ShouldBe("fast");
+        monitor.CurrentValue.Mode.ShouldBe("fast", "the reload token reached the options monitor");
+
+        var catalog = await Json(await client.GetAsync("/api/settings/catalog"));
+        catalog.GetProperty("overridesEnabled").GetBoolean().ShouldBeTrue();
+        catalog.GetProperty("error").ValueKind.ShouldBe(JsonValueKind.Null);
+        var entries = catalog.GetProperty("entries").EnumerateArray().ToList();
+        Text(entries.Single(e => Text(e, "key") == Mode), "source").ShouldBe("database");
+        var connection = entries.Single(e => Text(e, "key") == "ConnectionStrings:DefaultConnection");
+        (connection.GetProperty("secret").GetBoolean(), connection.GetProperty("value").ValueKind).ShouldBe((true, JsonValueKind.Null));
+        entries.ShouldNotContain(e => Text(e, "key") == "PATH", "the process environment's own variables are not settings");
+
+        var cleared = await client.DeleteAsync($"/api/settings/overrides?key={Uri.EscapeDataString(Mode)}&reason=done");
+        cleared.StatusCode.ShouldBe(HttpStatusCode.OK, await cleared.Content.ReadAsStringAsync());
+        var after = await Json(cleared);
+        (after.GetProperty("value").ValueKind, Text(after, "source"), after.GetProperty("override").ValueKind)
+            .ShouldBe((JsonValueKind.Null, "default", JsonValueKind.Null), after.ToString());
+        configuration[Mode].ShouldBeNull();
+        monitor.CurrentValue.Mode.ShouldBe("");
+        (await client.DeleteAsync($"/api/settings/overrides?key={Uri.EscapeDataString(Mode)}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        var history = (await Json(await client.GetAsync($"/api/settings/overrides/history?key={Uri.EscapeDataString(Mode)}")))
+            .EnumerateArray().ToList();
+        history.Take(2).Select(r => (r.GetProperty("cleared").GetBoolean(), Text(r, "reason"))).ShouldBe([(true, "done"), (false, "trial")]);
+        (history[0].GetProperty("revision").GetInt32() - history[1].GetProperty("revision").GetInt32()).ShouldBe(1, "newest first");
+        Text(history[1], "value").ShouldBe("fast");
+    }
+
+    [Test]
+    public async Task A_secret_a_misspelled_key_and_a_value_of_the_wrong_kind_are_refused()
+    {
+        using var client = factory.CreateClient();
+
+        var secret = await client.PutAsJsonAsync("/api/settings/overrides", new { key = Section + ":ApiToken", value = "x" });
+        secret.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await secret.Content.ReadAsStringAsync()).ShouldContain("secrets are never stored in the database");
+
+        var kind = await client.PutAsJsonAsync("/api/settings/overrides", new { key = Section + ":Enabled", value = "maybe" });
+        kind.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await kind.Content.ReadAsStringAsync()).ShouldContain("is a flag (now true)");
+
+        var spelling = await client.PutAsJsonAsync("/api/settings/overrides", new { key = Section.ToLowerInvariant() + ":enabled", value = "false" });
+        spelling.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await spelling.Content.ReadAsStringAsync()).ShouldContain($"Configuration spells this key {Section}:Enabled");
+
+        var history = await Json(await client.GetAsync($"/api/settings/overrides/history?key={Uri.EscapeDataString(Section + ":ApiToken")}"));
+        history.GetArrayLength().ShouldBe(0, "nothing was stored");
+    }
+
+    private static async Task<JsonElement> Json(HttpResponseMessage response) =>
+        JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
+
+    private static string? Text(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    public sealed class Probe
+    {
+        public string Mode { get; set; } = "";
+    }
+
+    public sealed class Factory : AntiphonWebAppFactory
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [Section + ":Enabled"] = "true",
+            }));
+            builder.ConfigureServices((context, services) => services.Configure<Probe>(context.Configuration.GetSection(Section)));
+        }
+    }
+}

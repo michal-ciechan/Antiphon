@@ -18,6 +18,13 @@ public sealed class ReviewReadScope(IReviewStore store, IOptions<ReviewSettings>
     public bool IsWorkflowEditor(ReviewViewer viewer) => settings.Value.WorkflowEditors is not { Count: > 0 } editors
         || editors.Any(login => string.Equals(login?.Trim(), viewer.Login, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// An operator of this instance: instance scope, a workflow editor, and no repository-scoped BYOA key. Instance and org
+    /// trigger rules and the server's settings (GitHub #264) need one.
+    /// </summary>
+    public bool IsOperator(ReviewViewer viewer) =>
+        HasInstanceScope(viewer) && IsWorkflowEditor(viewer) && (viewer.ByoaKeyId is null || viewer.RepositoryKeys is null);
+
     public async Task<string?> GrantedRepositoryKeyAsync(ReviewViewer viewer, ReviewHost host, string repo, CancellationToken ct)
     {
         if (host != ReviewHost.GitHub || viewer.RepositoryKeys is not { Count: > 0 } grants)

@@ -77,12 +77,18 @@ public sealed class ScheduleCommandHostedService(
         }
     }
 
-    internal async Task<RepoCommandRun> FollowAsync(ScheduleCommandJob job, CancellationToken ct)
+    internal Task<RepoCommandRun> FollowAsync(ScheduleCommandJob job, CancellationToken ct) => FollowRunAsync(job.RunId, job, ct);
+
+    /// <summary>
+    /// Follows the run <paramref name="runId"/> of a fire this host started: work it already holds, so the runner it describes is the
+    /// one the fire names, never a poll of the runner list (ReviewOnlyStartupCompositionTests; a review-only host holds no runner fire).
+    /// </summary>
+    private async Task<RepoCommandRun> FollowRunAsync(Guid runId, ScheduleCommandJob job, CancellationToken ct)
     {
         var target = await hosts.DescribeAsync(job.Where, ct);
         if (target is null)
             return RepoCommandRun.NotRun(job.Repo, job.Sha, job.Name, job.Where, $"No runner is called '{job.Where}'.");
-        var progress = await hosts.StartAsync(target, job.RunId, job.Repo, job.Sha, job.Name, ct);
+        var progress = await hosts.StartAsync(target, runId, job.Repo, job.Sha, job.Name, ct);
         var deadline = time.GetUtcNow() + job.Limit;
         while (progress.Running)
         {
@@ -93,7 +99,7 @@ public sealed class ScheduleCommandHostedService(
             }
 
             await Task.Delay(PollInterval, time, ct);
-            progress = await hosts.ProgressAsync(target, job.RunId, job.Repo, job.Sha, job.Name, ct);
+            progress = await hosts.ProgressAsync(target, runId, job.Repo, job.Sha, job.Name, ct);
         }
 
         return progress.Run ?? RepoCommandRun.NotRun(job.Repo, job.Sha, job.Name, job.Where, "The run ended without a result.");

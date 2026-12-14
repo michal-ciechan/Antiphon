@@ -1759,6 +1759,10 @@ GET/POST/PUT/DELETE /api/settings/templates | /template-groups | /providers
 GET    /api/settings/templates/{id}/stages
 POST   /api/settings/providers/{id}/test
 GET/POST /api/settings/providers/{id}/model-routing   PUT|DELETE /api/settings/model-routing/{routingId}
+GET    /api/settings/catalog                 GitHub #264: every configuration key with its value, source, live or restart-only, pending restart and database override; secrets carry no value; operators only
+PUT    /api/settings/overrides               {key, value, reason}: store a database override and apply it now; refuses secrets, bootstrap keys, another spelling or another kind of value (400)
+DELETE /api/settings/overrides?key=&reason=  clear an override (404 when there is none)
+GET    /api/settings/overrides/history?key=  the key's revisions, newest first: value, cleared, who, when, why
 GET    /health                               liveness + PostgreSQL
 GET    /metrics                              Prometheus scrape of the server's meters (GitHub #203; Observability:Metrics:Prometheus:Enabled, default true)
 GET    /api/diagnostics/startup              bounded live startup timings, run identity and build SHA (CARD-1564)
