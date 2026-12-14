@@ -59,6 +59,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     private readonly SemaphoreSlim _slots;
     private readonly CancellationTokenSource _stopping = new();
     private readonly ConcurrentDictionary<string, Run> _runs = new(StringComparer.Ordinal);
+
+    /// <summary>GitHub #270: per shared session, the totals its last call reported and when, so a resumed call records only its own share.</summary>
+    private readonly ConcurrentDictionary<string, (ClaudeCliResult Totals, DateTimeOffset At)> _sessions = new(StringComparer.Ordinal);
     private readonly string _root;
     private readonly IReviewArtifactStore? _artifacts;
     private readonly IOptions<ReviewTracePropagationSettings>? _propagation;
@@ -254,6 +257,12 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     && sharedEnd > 0 && sharedEnd < prompt.Length)
                     systemFile = await WriteSystemPromptAsync(request, shared, stopping);
                 var stdin = systemFile is null ? prompt : prompt[sharedEnd..];
+                // GitHub #270: a shared reviewer session (claude-code only). The first group keeps the session; a later one resumes it and sends
+                // only its own part of the pack, after a short preface: the brief, the pack and the files it read are already in context. The
+                // same shared prefix goes as system text again, so the whole conversation so far is read from the prompt cache.
+                var session = profile.Name == ReviewCliProfiles.ClaudeCodeName ? request.Session : null;
+                if (session is { Resume: true })
+                    stdin = ReviewReviewerSessions.FollowUpPreface + (sharedEnd > 0 && sharedEnd < prompt.Length ? prompt[sharedEnd..] : prompt);
                 // GitHub #162 follow-up: the cache affinity key a load-balancing gateway can route on (ANTHROPIC_CUSTOM_HEADERS).
                 var affinity = ReviewPromptPrefix.AffinityHeader(_reviewers?.Value, request, shared);
                 var headers = affinity is { } header
@@ -283,8 +292,23 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     {
                         LaunchEnvironment = environment, MaxTurns = caps.MaxTurns, MaxBudgetUsd = caps.MaxCostUsd, Stop = capStop.Token,
                         AppendSystemPromptFile = systemFile, CustomHeaders = headers,
+                        SessionId = session?.Id, ResumeSession = session?.Resume == true,
                     }, prompt, systemFile is null ? null : shared, packStart!.Value, profile, run, stopping);
                     capLimit = answer.CapReason;
+                    if (session is not null)
+                    {
+                        // GitHub #270: what this call added, should the CLI report the session's totals so far on a resume.
+                        var reported = answer with { Text = "" };
+                        if (session.Resume)
+                        {
+                            long streamed;
+                            lock (run)
+                                streamed = run.LiveUsage.InputTokens;
+                            answer = ReviewReviewerSessions.ThisCall(answer,
+                                _sessions.TryGetValue(session.Id, out var earlier) ? earlier.Totals : null, streamed);
+                        }
+                        _sessions[session.Id] = (reported, _time.GetUtcNow());
+                    }
                 }
                 catch (ClaudeCliException ex) when (ex.Kind == ClaudeCliFailureKind.Capped)
                 {
@@ -742,6 +766,11 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
 
         _warmups.Forget(cutoff);
+        foreach (var (id, totals) in _sessions)
+        {
+            if (totals.At < cutoff)
+                _sessions.TryRemove(id, out _);
+        }
     }
 
     private static void TryDelete(string directory)

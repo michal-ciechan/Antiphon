@@ -79,6 +79,16 @@ public sealed record ClaudeCliRequest(string Prompt, string Model, IReadOnlyList
     /// <see cref="ClaudeCliFailureKind.Capped"/> (its output so far still goes to <see cref="CaptureOutput"/>).
     /// </summary>
     public CancellationToken Stop { get; init; }
+
+    /// <summary>
+    /// GitHub #270: the Claude Code session this call keeps (<c>--session-id</c>, a UUID) or, with <see cref="ResumeSession"/>, continues
+    /// (<c>--resume</c>), so a later reviewer group of the run is a follow-up prompt with the pack and the files already read in context.
+    /// Null: <c>--no-session-persistence</c>, the one-shot call as before. Claude Code only.
+    /// </summary>
+    public string? SessionId { get; init; }
+
+    /// <summary>GitHub #270: <see cref="SessionId"/> names a session an earlier call kept, which this call resumes.</summary>
+    public bool ResumeSession { get; init; }
 }
 
 public sealed record ClaudeCliRawOutput(int ExitCode, string Stdout, string Stderr);

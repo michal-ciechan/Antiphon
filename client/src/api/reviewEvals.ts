@@ -369,6 +369,8 @@ export interface ReviewEvalVariantDto {
   reviewerTransport?: string | null
   /** GitHub #173 follow-up: the api reviewers' tool loop for the case runs (off: single shot, plan: when the context plan says the pack is insufficient, on) */
   reviewerToolLoop?: string | null
+  /** GitHub #270: `per-group` (one CLI call per reviewer group) or `shared` (the groups as follow-ups in one resumed session). */
+  reviewerSession?: string | null
 }
 
 /** GitHub #173 follow-up: one run's reviewer calls for the CLI-vs-API A/B (tokens split; turns and tool-loop calls from the fan-out). */

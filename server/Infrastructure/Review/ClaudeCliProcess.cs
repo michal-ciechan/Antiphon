@@ -231,7 +231,13 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
         arguments.AddRange(["--tools", tools]);
         if (tools.Length > 0)
             arguments.AddRange(["--allowedTools", tools]);
-        arguments.AddRange(["--setting-sources", "", "--no-session-persistence", "--strict-mcp-config"]);
+        arguments.AddRange(["--setting-sources", ""]);
+        // GitHub #270: a shared reviewer session keeps (or resumes) its session; every other call persists none.
+        if (request.SessionId is { Length: > 0 } session)
+            arguments.AddRange([request.ResumeSession ? "--resume" : "--session-id", session]);
+        else
+            arguments.Add("--no-session-persistence");
+        arguments.Add("--strict-mcp-config");
         // GitHub #164: the per-call caps the CLI enforces itself; it then ends with an error_max_turns / error_max_budget_usd result.
         if (request.MaxTurns is > 0 and var turns)
             arguments.AddRange(["--max-turns", turns.ToString(CultureInfo.InvariantCulture)]);

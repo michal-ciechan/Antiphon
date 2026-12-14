@@ -3512,24 +3512,25 @@
     },
     {
       "path": "server/Application/Interfaces/IReviewAgentRunner.cs",
-      "classes": 38,
+      "classes": 39,
       "reason": "cap",
-      "owed": 13,
+      "owed": 14,
       "first": [
+        "ReviewLearnProposalTests",
         "ReviewPackDispatchApiTests",
         "ReviewPromptPatchTests",
         "ReviewVerifyUnitsTests",
         "DelegationReviewAgentRunnerUnitTests",
         "ReviewTraceCostTests",
         "C2272HistoricalLocalEvalTests",
-        "ReviewCostFooterTests",
-        "ReviewLayerReviewerCountTests"
+        "ReviewCostFooterTests"
       ],
       "owedClasses": [
         "C2272HistoricalLocalEvalTests",
         "DelegationReviewAgentRunnerUnitTests",
         "ReviewCostFooterTests",
         "ReviewLayerReviewerCountTests",
+        "ReviewLearnProposalTests",
         "ReviewMirrorCheckoutTests",
         "ReviewPackComparisonTests",
         "ReviewPackDiffTests",
@@ -9367,20 +9368,21 @@
     },
     {
       "path": "server/Application/Settings/ReviewAgentSettings.cs",
-      "classes": 38,
+      "classes": 39,
       "reason": "cap",
-      "owed": 13,
+      "owed": 14,
       "first": [
+        "ClaudeCliFailureTests",
         "ClaudeCliLiveTests",
         "ReviewCommandNodeTests",
         "ReviewFinalPromptServiceUnitTests",
         "ReviewFinalPromptTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
-        "ReviewReviewerActivityTests",
-        "ReviewSignInServiceUnitTests"
+        "ReviewReviewerActivityTests"
       ],
       "owedClasses": [
+        "ClaudeCliFailureTests",
         "ClaudeCliLiveTests",
         "ProductionRunnerIsolationTests",
         "ReviewCliFailureWorkflowTests",
@@ -23323,9 +23325,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 794,
+      "classes": 795,
       "reason": "cap",
-      "owed": 769,
+      "owed": 770,
       "first": [
         "DelegationWorktreeTests",
         "PtyHostAdoptionTests",
@@ -23929,6 +23931,7 @@
         "ReviewReplyIntentsTests",
         "ReviewRepoLockTests",
         "ReviewReviewerActivityTests",
+        "ReviewReviewerSessionTests",
         "ReviewRiskTierTests",
         "ReviewRoutedGroupingTests",
         "ReviewRunIntakeApiTests",
@@ -30973,6 +30976,7 @@
         "ReviewModelPricingTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewReviewerActivityTests",
+        "ReviewReviewerSessionTests",
         "ReviewTracePropagationTests",
         "ReviewVerifyUnitsTests"
       ]
@@ -31412,7 +31416,6 @@
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptTests",
         "ReviewLayerBundleTests",
-        "ReviewLearnProposalTests",
         "ReviewModelCacheApiTests",
         "ReviewModelCacheExplainerUnitTests",
         "ReviewModelCacheManifestTests",
@@ -31421,6 +31424,7 @@
         "ReviewModelRoutingTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewReviewerActivityTests",
+        "ReviewReviewerSessionTests",
         "ReviewRoutedGroupingTests",
         "ReviewSignInApiTests"
       ]
@@ -31948,7 +31952,8 @@
         "ReviewCredentialProfileTests",
         "ReviewLayerBundleTests",
         "ReviewModelPricingTests",
-        "ReviewModelRoutingTests"
+        "ReviewModelRoutingTests",
+        "ReviewReviewerSessionTests"
       ]
     },
     {
@@ -32108,6 +32113,7 @@
         "ReviewPackageSourcesTests",
         "ReviewPromptPatchTests",
         "ReviewRegexCheckTests",
+        "ReviewReviewerSessionTests",
         "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
         "ReviewShadowCheckTests",
@@ -32202,6 +32208,7 @@
         "ReviewModelPricingTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewReviewerActivityTests",
+        "ReviewReviewerSessionTests",
         "ReviewTracePropagationTests",
         "StartupEndpointTests"
       ]
@@ -33475,6 +33482,7 @@
         "ReviewFinalPromptTests",
         "ReviewModelRoutingTests",
         "ReviewPackDiffTests",
+        "ReviewReviewerSessionTests",
         "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
         "ReviewShadowCheckTests",
@@ -33574,6 +33582,7 @@
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
         "ReviewModelRoutingTests",
+        "ReviewReviewerSessionTests",
         "ReviewRoutedGroupingTests"
       ]
     },
@@ -33815,6 +33824,13 @@
         "ReviewLayerDriftTests",
         "ReviewPromptPatchTests",
         "ReviewReviewerInstructionsTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewReviewerSessions.cs",
+      "classes": [
+        "ReviewReviewerSessionTests",
+        "ReviewShippedLinksTests"
       ]
     },
     {
@@ -41694,7 +41710,6 @@
       "path": "server/Application/Settings/ReviewAgentSettings.cs",
       "classes": [
         "ApiReviewAgentRunnerTests",
-        "ClaudeCliFailureTests",
         "ClaudeCliTransportTests",
         "DelegationReviewAgentRunnerUnitTests",
         "ReviewCallCapTests",
@@ -41715,6 +41730,7 @@
         "ReviewPromptPatchTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewReviewerInstructionsTests",
+        "ReviewReviewerSessionTests",
         "ReviewRoutedGroupingTests",
         "ReviewSignInApiTests",
         "ReviewTracePropagationTests"
@@ -42031,12 +42047,14 @@
         "ReviewCallCapWorkflowTests",
         "ReviewCheckLinksTests",
         "ReviewEffectiveConfigTests",
+        "ReviewEndToEndApiTests",
         "ReviewEvalVariantTests",
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
         "ReviewLayerReviewerCountTests",
         "ReviewModelRoutingTests",
         "ReviewPromptPrefixCacheTests",
+        "ReviewReviewerSessionTests",
         "ReviewRoutedGroupingTests",
         "ReviewTracePropagationTests",
         "SettingOverridesApiTests"
@@ -49808,6 +49826,7 @@
         "ReviewMirrorCheckoutTests",
         "ReviewModelPricingTests",
         "ReviewPromptPrefixCacheTests",
+        "ReviewReviewerSessionTests",
         "ReviewTracePropagationTests"
       ]
     },

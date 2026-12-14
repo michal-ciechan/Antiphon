@@ -75,7 +75,20 @@ public sealed record ReviewAgentRequest(
     /// group of the iteration, since the folder is shared); a transport without a checkout ignores them. Null: none.
     /// </summary>
     public IReadOnlyList<ReviewPackageCheckout>? PackageCheckouts { get; init; }
+
+    /// <summary>
+    /// GitHub #270: the shared reviewer session this group runs in (<c>Review:Reviewers:Session</c> <c>shared</c>): the first group of a
+    /// session keeps it, a later one resumes it and is sent only its own part of the pack. Null: a fresh one-shot call, as before. Only the
+    /// <c>claude-code</c> CLI profile keeps a session; other transports ignore it.
+    /// </summary>
+    public ReviewAgentSession? Session { get; init; }
 }
+
+/// <summary>
+/// GitHub #270: a reviewer group's place in a shared CLI session: the session's id (a UUID the fan-out chose) and whether this call
+/// resumes it (a follow-up prompt) or starts it.
+/// </summary>
+public sealed record ReviewAgentSession(string Id, bool Resume);
 
 /// <summary>GitHub #232: a read-only checkout a reviewer's working folder gets: <see cref="Repo"/> at <see cref="Sha"/> in <see cref="Folder"/>.</summary>
 public sealed record ReviewPackageCheckout(string Repo, string Sha, string Folder);

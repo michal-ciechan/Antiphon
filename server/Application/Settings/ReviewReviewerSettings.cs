@@ -26,6 +26,36 @@ public sealed class ReviewReviewerSettings
     /// </summary>
     public string? ChainFallback { get; set; }
 
+    public const string SessionPerGroup = "per-group";
+    public const string SessionShared = "shared";
+
+    /// <summary>
+    /// GitHub #270: <c>per-group</c> (the default): every reviewer group is its own one-shot CLI call, all started at once.
+    /// <c>shared</c>: the groups that run on the same <c>claude-code</c> CLI profile and model run one after the other as follow-up prompts in
+    /// one resumed Claude Code session, bin-packed groups first, then <c>own</c> groups, then bypass groups. The first sends the pack; each
+    /// later one only its own checks, with the pack, the files already read and the earlier turns still in context and in the prompt cache.
+    /// Each follow-up still answers in <c>review-findings/1</c> for its own checks and records its own cost, turns and cache use. Groups on a
+    /// completion chain, the <c>api</c> transport, another CLI profile or a shadow replica keep their own call. An eval variant's
+    /// <c>reviewerSession</c> overrides it per run.
+    /// </summary>
+    public string Session { get; set; } = SessionPerGroup;
+
+    /// <summary>
+    /// GitHub #270: with <see cref="Session"/> <c>shared</c>, each <c>own</c> group (<c>group: own</c>, <c>Review:Policy:OwnGroupChecks</c>)
+    /// gets a fresh context of its own instead of following the shared session, for checks that a long shared context may dilute.
+    /// </summary>
+    public bool FreshSessionForOwn { get; set; }
+
+    /// <summary>GitHub #270: <c>per-group</c> or <c>shared</c> (no value is the default, <c>per-group</c>); null for an unknown value.</summary>
+    public static string? ParseSession(string? value) => string.IsNullOrWhiteSpace(value)
+        ? SessionPerGroup
+        : value.Trim().ToLowerInvariant() switch
+        {
+            SessionPerGroup => SessionPerGroup,
+            SessionShared => SessionShared,
+            _ => null,
+        };
+
     public const string PrefixWarmupAuto = "auto";
     public const string PrefixWarmupOff = "off";
 
@@ -263,6 +293,10 @@ public sealed class ReviewReviewerSettingsValidator(IOptions<ReviewAgentSettings
         else if (affinity != ReviewReviewerSettings.CacheAffinityOff && !ReviewReviewerSettings.IsHeaderName(options.CacheAffinityHeader))
             problems.Add($"{ReviewReviewerSettings.SectionName}:CacheAffinityHeader '{options.CacheAffinityHeader?.Trim()}' is not a valid header name " +
                 $"(for example '{ReviewReviewerSettings.DefaultCacheAffinityHeader}').");
+        // GitHub #270: the reviewer session mode is per-group or shared.
+        if (ReviewReviewerSettings.ParseSession(options.Session) is null)
+            problems.Add($"{ReviewReviewerSettings.SectionName}:Session '{options.Session!.Trim()}' is not known; use " +
+                $"'{ReviewReviewerSettings.SessionPerGroup}' (the default) or '{ReviewReviewerSettings.SessionShared}'.");
         // GitHub #164: no negative per-call cap.
         if (options.Limits is { } limits)
             problems.AddRange(limits.Problems(ReviewReviewerSettings.SectionName));

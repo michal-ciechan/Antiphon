@@ -59,6 +59,12 @@ public record ReviewEvalVariantDefinition
     public string? ReviewerToolLoop { get; init; }
 
     /// <summary>
+    /// GitHub #270: the reviewer session mode for the case runs: <c>per-group</c> (one CLI call per group) or <c>shared</c> (the groups as
+    /// follow-up prompts in one resumed Claude Code session), over <c>Review:Reviewers:Session</c>; two variants that differ only here A/B it.
+    /// </summary>
+    public string? ReviewerSession { get; init; }
+
+    /// <summary>
     /// GitHub #174 (point 8): candidate layer bundles: an org, team or facet layer read from another ref, sha, repo or folder for each
     /// case run, so a suite runs with the candidate layer against a variant (or none) with the current one.
     /// </summary>
@@ -86,6 +92,7 @@ public record ReviewEvalVariantDefinition
         WorkflowRevisionId = WorkflowRevisionId is { } revision && revision != Guid.Empty ? revision : null,
         CliProfile = Blank(CliProfile), CredentialProfile = Blank(CredentialProfile), ModelCache = Blank(ModelCache),
         ContextPlanMode = Blank(ContextPlanMode), ReviewerTransport = Transport(ReviewerTransport), ReviewerToolLoop = ToolLoop(ReviewerToolLoop),
+        ReviewerSession = Session(ReviewerSession),
         Bundles = Bundles is { Count: > 0 } bundles ? bundles.Where(b => !b.IsEmpty).ToList() : null,
         LayerSelection = LayerSelection?.Normalized(),
         Files = Files is { Count: > 0 } files ? files.ToList() : null,
@@ -97,6 +104,7 @@ public record ReviewEvalVariantDefinition
         ChecksFolder = Blank(ChecksFolder), CheckIds = CheckIds is { Count: > 0 } ids ? ids : null,
         DecisionChain = Blank(DecisionChain), CompletionChain = Blank(CompletionChain), Reviewers = Reviewers,
         ContextPlanMode = Blank(ContextPlanMode), ReviewerTransport = Transport(ReviewerTransport), ReviewerToolLoop = ToolLoop(ReviewerToolLoop),
+        ReviewerSession = Session(ReviewerSession),
         Bundles = Bundles is { Count: > 0 } bundles ? bundles.Where(b => !b.IsEmpty).ToList() : null,
         LayerSelection = LayerSelection?.Normalized(),
         Files = Files is { Count: > 0 } files ? files : null,
@@ -114,6 +122,9 @@ public record ReviewEvalVariantDefinition
 
     /// <summary>GitHub #173 follow-up: a known tool-loop mode in its canonical spelling; an unknown one is kept as written, so validation names it.</summary>
     private static string? ToolLoop(string? value) => ReviewApiToolLoops.Normalize(value) ?? Blank(value);
+
+    /// <summary>GitHub #270: a known session mode in its canonical spelling; an unknown one is kept as written, so validation names it.</summary>
+    private static string? Session(string? value) => string.IsNullOrWhiteSpace(value) ? null : ReviewReviewerSettings.ParseSession(value) ?? value.Trim();
 }
 
 /// <summary>GitHub #165: <c>POST /api/review-evals/variants</c> (create or replace by name) and <c>PUT .../variants/{name}</c>.</summary>
@@ -154,7 +165,7 @@ public sealed record ReviewEvalVariantDto : ReviewEvalVariantDefinition
             ChecksFolder = d.ChecksFolder, CheckIds = d.CheckIds, PolicyOverrides = d.PolicyOverrides, DecisionChain = d.DecisionChain,
             CompletionChain = d.CompletionChain, Reviewers = d.Reviewers, WorkflowRevisionId = d.WorkflowRevisionId, CliProfile = d.CliProfile,
             CredentialProfile = d.CredentialProfile, ModelCache = d.ModelCache, ContextPlanMode = d.ContextPlanMode,
-            ReviewerTransport = d.ReviewerTransport, ReviewerToolLoop = d.ReviewerToolLoop, Bundles = d.Bundles, LayerSelection = d.LayerSelection, Files = d.Files,
+            ReviewerTransport = d.ReviewerTransport, ReviewerToolLoop = d.ReviewerToolLoop, ReviewerSession = d.ReviewerSession, Bundles = d.Bundles, LayerSelection = d.LayerSelection, Files = d.Files,
         };
     }
 }

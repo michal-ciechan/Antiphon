@@ -1,0 +1,193 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Checks;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Review;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+/// <summary>
+/// GitHub #270: the shared reviewer session (<c>Review:Reviewers:Session</c> <c>shared</c>): which groups chain and in what order, the CLI
+/// flags that keep and resume the session, the follow-up prompt that sends only a group's own part, and a resumed call's own share of
+/// the totals the CLI reports. The CLI is a fake: no process starts and no model is called.
+/// </summary>
+[Category("Unit")]
+public class ReviewReviewerSessionTests
+{
+    private const string Findings = "@abf 1 review-findings/1.0\n=== checks\nSEED-0001 pass\n=== end\n";
+    private const string SessionId = "6f3c2a10-8d1e-4f5b-9c7a-2e4d6b8f0a12";
+    private static readonly Guid RunId = Guid.Parse("c2700000-4c38-4d0e-9a51-6f1f7c2e9d10");
+
+    private static readonly string SharedPack = "## Pull request\nLease fix\n\n## Diff\n"
+        + string.Join("\n", Enumerable.Range(0, 200).Select(i => $"+ shared diff line {i}")) + "\n\n";
+
+    private static ReviewGroup G(string key, bool bypass = false, bool own = false, bool shadow = false) =>
+        new(key, [key.ToUpperInvariant()], bypass, "standard", 100) { Own = own, Shadow = shadow };
+
+    [Test]
+    public void C270_a_shared_session_chains_the_bin_packed_groups_then_own_then_bypass()
+    {
+        // The grouping emits bypass groups first, then own groups, then the bin.
+        ReviewGroup[] groups = [G("security", bypass: true), G("seed-0004", own: true), G("seed-0007", own: true), G("correctness"), G("style")];
+        var plan = ReviewReviewerSessions.For(groups, "shared", freshOwn: false, _ => "claude-code opus");
+        plan.Order.Select(g => g.Key).ShouldBe(["correctness", "style", "seed-0004", "seed-0007", "security"]);
+        plan.Order.Select(g => plan.Links[g.Key].After).ShouldBe([null, "correctness", "style", "seed-0004", "seed-0007"]);
+
+        // FreshSessionForOwn: each own group keeps a context of its own, visited first.
+        var fresh = ReviewReviewerSessions.For(groups, "Shared", freshOwn: true, _ => "claude-code opus");
+        fresh.Order.Select(g => g.Key).ShouldBe(["seed-0004", "seed-0007", "correctness", "style", "security"]);
+        fresh.Links.Keys.Order(StringComparer.Ordinal).ShouldBe(["correctness", "security", "style"]);
+
+        // per-group (the default): no chain, the grouping's order.
+        ReviewReviewerSessions.For(groups, null, false, _ => "claude-code opus").Links.ShouldBeEmpty();
+        ReviewReviewerSessions.For(groups, "per-group", false, _ => "claude-code opus").Order.ShouldBe(groups);
+
+        // A shadow replica, a group that cannot share and a chain of one keep their own call; chains split by profile and model.
+        ReviewGroup[] mixed = [G("a"), G("b"), G("shadow-a", shadow: true), G("c"), G("d")];
+        var split = ReviewReviewerSessions.For(mixed, "shared", false,
+            g => g.Key switch { "a" or "b" or "shadow-a" => "claude-code opus", "c" => "claude-code haiku", _ => null });
+        split.Links.Keys.Order(StringComparer.Ordinal).ShouldBe(["a", "b"]);
+        split.Order.Select(g => g.Key).ShouldBe(["shadow-a", "c", "d", "a", "b"]);
+    }
+
+    [Test]
+    public void C270_only_a_group_on_the_claude_code_cli_profile_can_share_a_session()
+    {
+        var cli = new ReviewAgentSettings { Transport = ReviewAgentTransports.Cli };
+        var group = G("correctness");
+        ReviewReviewerSessions.ChainKey(group, cli, null, "acme/widgets", null).ShouldNotBeNull().ShouldStartWith("claude-code ");
+        ReviewReviewerSessions.ChainKey(group, cli, null, "acme/widgets", ReviewAgentTransports.Api).ShouldBeNull("the api transport keeps no session");
+        ReviewReviewerSessions.ChainKey(group, new ReviewAgentSettings(), null, "acme/widgets", null).ShouldBeNull("delegation, the default transport");
+        ReviewReviewerSessions.ChainKey(group, cli, ReviewCliProfiles.CodexName, "acme/widgets", null).ShouldBeNull("only claude-code resumes a session");
+        ReviewReviewerSessions.ChainKey(group with { Route = new ReviewModelRoute(ReviewModelChoice.ChainKind, "fast", ReviewModelRoute.CheckSource) },
+            cli, null, "acme/widgets", null).ShouldBeNull("a completion chain answers on its own");
+
+        ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings { Session = "both" }, new ReviewAgentSettings())
+            .ShouldBe(["Review:Reviewers:Session 'both' is not known; use 'per-group' (the default) or 'shared'."]);
+        ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings { Session = " Shared " }, new ReviewAgentSettings()).ShouldBeEmpty();
+    }
+
+    [Test]
+    public void C270_a_shared_session_call_keeps_or_resumes_its_session_instead_of_persisting_none()
+    {
+        var request = new ClaudeCliRequest("prompt", "opus", [], Path.GetTempPath(), TimeSpan.FromMinutes(1));
+        ClaudeCliProcess.Arguments(request).ShouldContain("--no-session-persistence");
+
+        var start = ClaudeCliProcess.Arguments(request with { SessionId = SessionId });
+        start.ShouldNotContain("--no-session-persistence");
+        start.ShouldNotContain("--resume");
+        string.Join(' ', start).ShouldContain($"--session-id {SessionId} --strict-mcp-config");
+
+        var resume = ClaudeCliProcess.Arguments(request with { SessionId = SessionId, ResumeSession = true });
+        resume.ShouldNotContain("--no-session-persistence");
+        resume.ShouldNotContain("--session-id");
+        string.Join(' ', resume).ShouldContain($"--resume {SessionId} --strict-mcp-config");
+    }
+
+    [Test]
+    public void C270_a_resumed_call_records_only_what_it_added_when_the_cli_reports_the_sessions_totals()
+    {
+        var before = new ClaudeCliResult("", "opus", 10_000, 500, 0.50m) { Turns = 4, Models = [new("opus", 1_000, 500, 8_000, 1_000, 0.50m)] };
+        var totals = new ClaudeCliResult(Findings, "opus", 13_000, 800, 0.70m) { Turns = 6, Models = [new("opus", 1_200, 800, 10_500, 1_300, 0.70m)] };
+        var mine = ReviewReviewerSessions.ThisCall(totals, before, streamedInput: 3_000);
+        (mine.InputTokens, mine.OutputTokens, mine.CostUsd, mine.Turns, mine.Text).ShouldBe((3_000L, 300L, 0.20m, (int?)2, Findings));
+        mine.Models.ShouldNotBeNull().Single().ShouldBe(new ClaudeCliModelUsage("opus", 200, 300, 2_500, 300, 0.20m));
+
+        // A result that counts no more than the call's own stream is the call's alone.
+        var own = new ClaudeCliResult(Findings, "opus", 3_000, 300, 0.20m);
+        ReviewReviewerSessions.ThisCall(own, before, streamedInput: 3_000).ShouldBeSameAs(own);
+        ReviewReviewerSessions.ThisCall(totals, null, streamedInput: 3_000).ShouldBeSameAs(totals, "nothing earlier to take off");
+        ReviewReviewerSessions.ThisCall(totals, before, streamedInput: 0).ShouldBeSameAs(totals, "no stream to compare with");
+    }
+
+    [Test]
+    public async Task C270_a_follow_up_resumes_the_session_with_only_its_own_checks_and_records_its_own_share()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "antiphon-review-cli-tests", Guid.NewGuid().ToString("N"));
+        var cli = new SessionCli();
+        using var runner = new CliReviewAgentRunner(cli, new NoCheckout(), Options.Create(new ReviewAgentSettings { Cli = { CostBasis = "actual" } }),
+            TimeProvider.System, NullLogger<CliReviewAgentRunner>.Instance, root,
+            reviewers: Options.Create(new ReviewReviewerSettings { PrefixWarmup = "off" }));
+        try
+        {
+            var first = await RunToEndAsync(runner, Group("correctness", "SEED-0001") with { Session = new ReviewAgentSession(SessionId, Resume: false) });
+            var second = await RunToEndAsync(runner, Group("seed-0002", "SEED-0002") with { Session = new ReviewAgentSession(SessionId, Resume: true) });
+
+            var (start, followUp) = (cli.Calls[0], cli.Calls[1]);
+            (start.Request.SessionId, start.Request.ResumeSession).ShouldBe((SessionId, false));
+            (followUp.Request.SessionId, followUp.Request.ResumeSession).ShouldBe((SessionId, true));
+            followUp.Request.WorkingDirectory.ShouldBe(start.Request.WorkingDirectory, "a session resumes from the folder it was kept in");
+            // The first call sends the shared prefix as system text and its group's part on stdin, as a one-shot call does.
+            start.Request.Prompt.ShouldStartWith("## Checks\n### SEED-0001");
+            // The follow-up: the same system text (so the conversation is read from the prompt cache), the preface, then its own checks only.
+            followUp.Appended.ShouldNotBeNull().ShouldBe(start.Appended);
+            followUp.Request.Prompt.ShouldStartWith(ReviewReviewerSessions.FollowUpPreface
+                + "## Checks\n### SEED-0002\nLook for seed-0002 problems in the diff.\n");
+            followUp.Request.Prompt.ShouldContain("Assigned checks (each gets one row in the checks record): SEED-0002",
+                Case.Sensitive, "the brief's own trailer for the group: who it is and which checks it answers");
+            followUp.Request.Prompt.ShouldNotContain("shared diff line");
+            followUp.Request.Prompt.ShouldNotContain("SEED-0001");
+
+            // The fake reports the session's totals so far; each call records what it added.
+            (first.InputTokens, first.OutputTokens, first.CostUsd).ShouldBe((3_000L, 300L, 0.20m));
+            (second.InputTokens, second.OutputTokens, second.CostUsd).ShouldBe((3_000L, 300L, 0.20m));
+        }
+        finally
+        {
+            await runner.DisposeAsync();
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static async Task<ReviewAgentUsage> RunToEndAsync(CliReviewAgentRunner runner, ReviewAgentRequest request)
+    {
+        var started = await runner.RunAsync(request, CancellationToken.None);
+        await runner.Completion(started.Handle!)!.WaitAsync(TimeSpan.FromSeconds(30));
+        var done = await runner.RunAsync(request with { Handle = started.Handle }, CancellationToken.None);
+        done.Status.ShouldBe(ReviewAgentStatus.Completed);
+        return done.Usage.ShouldNotBeNull();
+    }
+
+    /// <summary>One reviewer group: the shared pack prefix, then the group's own checks (the pack spans say where they start).</summary>
+    private static ReviewAgentRequest Group(string group, string check)
+    {
+        var checks = $"## Checks\n### {check}\nLook for {group} problems in the diff.\n";
+        return new ReviewAgentRequest(RunId, 1, 1, group, SharedPack + checks, $"{group}-pack-hash", [check], "acme/widgets", 7, new string('c', 40), 1,
+            Tier: "deep", PackSpans: [new("diff", 0, SharedPack.Length), new("checks", SharedPack.Length, checks.Length)]);
+    }
+
+    /// <summary>A CLI whose calls each make one model call of 3,000 input tokens, and whose result reports the session's totals so far.</summary>
+    private sealed class SessionCli : IClaudeCli
+    {
+        public List<(ClaudeCliRequest Request, string? Appended)> Calls { get; } = [];
+
+        public async Task<ClaudeCliResult> RunAsync(ClaudeCliRequest request, CancellationToken ct)
+        {
+            var appended = request.AppendSystemPromptFile is { } file ? await File.ReadAllTextAsync(file, ct) : null;
+            int index;
+            lock (Calls)
+            {
+                index = Calls.Count;
+                Calls.Add((request, appended));
+            }
+
+            await request.CaptureEventLineAsync!("""{"type":"system","subtype":"init"}""");
+            await request.CaptureEventLineAsync("{\"type\":\"assistant\",\"message\":{\"id\":\"m" + index + "\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3000,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0,\"output_tokens\":300}}}");
+            var calls = index + 1;
+            return new ClaudeCliResult(Findings, "claude-opus-5-5", 3_000L * calls, 300L * calls, 0.20m * calls);
+        }
+    }
+
+    private sealed class NoCheckout : IReviewCheckout
+    {
+        public Task AddAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string headSha, string directory, CancellationToken ct) =>
+            throw new InvalidOperationException("no repo row, no checkout");
+
+        public Task RemoveAsync(string repoPath, string directory, CancellationToken ct) => Task.CompletedTask;
+    }
+}

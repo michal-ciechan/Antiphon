@@ -63,6 +63,21 @@ public sealed record ReviewerOutput(
     /// while it ran); null when it never was, and in older outputs.
     /// </summary>
     public int? LostRestarts { get; init; }
+
+    /// <summary>GitHub #270: the shared reviewer session this group ran in; null for a group on its own one-shot call, and in older outputs.</summary>
+    public ReviewerSessionUse? Session { get; init; }
+}
+
+/// <summary>
+/// GitHub #270: a reviewer group's part in a shared CLI session (<c>Review:Reviewers:Session</c> <c>shared</c>): the session's
+/// <see cref="Id"/>, whether this group <see cref="Resumed"/> it after group <see cref="After"/> (a follow-up prompt with only its own
+/// checks) or started it with the whole pack, and why it started a new one when it was meant to resume (<see cref="Note"/>).
+/// </summary>
+public sealed record ReviewerSessionUse(string Id, bool Resumed, string? After = null)
+{
+    public string? Note { get; init; }
+
+    public static ReviewerSessionUse Start(string? note = null) => new(Guid.NewGuid().ToString(), Resumed: false) { Note = note };
 }
 
 /// <summary>
@@ -105,6 +120,15 @@ public sealed record ReviewGroupRecord(string Key, int Checks, IReadOnlyList<str
 
     /// <inheritdoc cref="ReviewerOutput.ToolLoop"/>
     public ReviewToolLoopChoice? ToolLoop { get; init; }
+
+    /// <inheritdoc cref="ReviewerOutput.Session"/>
+    public ReviewerSessionUse? Session { get; init; }
+
+    /// <summary>GitHub #270: the provider prompt cache's tokens the group's reviewer read and wrote (its execution's); null when not reported.</summary>
+    public long? PromptCacheRead { get; init; }
+
+    /// <inheritdoc cref="PromptCacheRead"/>
+    public long? PromptCacheWrite { get; init; }
 }
 
 /// <summary>GitHub #153: the fan-out's output: one record per reviewer group, in group order.</summary>
@@ -343,7 +367,13 @@ public static class ReviewReviewSteps
         // GitHub #232: the offered first-party package sources, checked out read-only into the reviewers' working folder.
         var packageCheckouts = ReviewPackageSources.Checkouts(packsOutput?.PackageSources);
         var runToolLoop = walk.Overrides?.ReviewerToolLoop;
-        foreach (var group in groups)
+        // GitHub #270: with a shared reviewer session (the run's mode, else the instance's), the groups on one claude-code profile and model
+        // run one after the other in one resumed CLI session; the plan visits the groups on their own first, then each chain in order.
+        var reviewerSettings = walk.Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value;
+        var sessionPlan = ReviewReviewerSessions.For(groups, walk.Overrides?.ReviewerSession ?? reviewerSettings?.Session,
+            reviewerSettings?.FreshSessionForOwn ?? false,
+            g => ReviewReviewerSessions.ChainKey(g, agentSettings, walk.Run.CliProfile, subject.Repo, runTransport));
+        foreach (var group in sessionPlan.Order)
         {
             var child = walk.Latest(childNodeId, group.Key) ?? walk.NewExecution(childNodeId, childKind, group.Key);
             if (child.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
@@ -352,6 +382,34 @@ public static class ReviewReviewSteps
             {
                 Complete(walk, child, ReviewNodeStatus.Failed, $"No context pack for group {group.Key}", null);
                 continue;
+            }
+
+            // GitHub #270: a chained group waits for the group before it, then resumes that group's session; the first starts one. A group
+            // already started keeps its session across passes.
+            var sessionUse = ReviewWalk.Output<ReviewerOutput>(child)?.Session;
+            if (sessionUse is null && sessionPlan.Links.TryGetValue(group.Key, out var link))
+            {
+                if (link.After is { } after)
+                {
+                    var before = walk.Latest(childNodeId, after);
+                    if (before?.Status is not (ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed))
+                    {
+                        var waiting = $"waiting for reviewer {after} (shared reviewer session)";
+                        if (child.Status == ReviewNodeStatus.Waiting && child.Summary == waiting)
+                            continue;
+                        child.Status = ReviewNodeStatus.Waiting;
+                        child.Summary = waiting;
+                        if (!await walk.SaveReviewerIfCurrentAsync(ct))
+                            return NodeResult.Poll("The reviewer iteration ended.");
+                        continue;
+                    }
+
+                    sessionUse = ResumeAfter(after, before);
+                }
+                else
+                {
+                    sessionUse = ReviewerSessionUse.Start();
+                }
             }
 
             child.Status = ReviewNodeStatus.Running;
@@ -392,6 +450,7 @@ public static class ReviewReviewSteps
                             {
                                 OriginalGroupKey = group.OriginalGroupKey,
                                 PackageCheckouts = packageCheckouts.Count == 0 ? null : packageCheckouts,
+                                Session = sessionUse is null ? null : new ReviewAgentSession(sessionUse.Id, sessionUse.Resumed),
                             },
                             resumeFallback: model.ChainFallback is not null, ct);
                     }
@@ -401,6 +460,18 @@ public static class ReviewReviewSteps
                         lostRestarts++;
                         logger.LogWarning("Review run {RunId} reviewer {Group}: call {Handle} was lost (most likely a server restart); starting it again",
                             walk.Run.Id, group.Key, previous?.Handle);
+                        previous = null;
+                        if (sessionUse is not null)
+                            sessionUse = ReviewerSessionUse.Start("the call was lost, so it started again in a new session");
+                        continue;
+                    }
+                    catch (ReviewAgentRunnerException ex) when (!ex.Lost && sessionUse is { Resumed: true })
+                    {
+                        // GitHub #270: a session that cannot be resumed (gone, or the CLI refused it) is not a failed review: this group
+                        // starts a new session with the whole pack, once.
+                        logger.LogWarning("Review run {RunId} reviewer {Group}: resuming session {Session} failed ({Reason}); starting a new one",
+                            walk.Run.Id, group.Key, sessionUse.Id, ex.Message);
+                        sessionUse = ReviewerSessionUse.Start($"resuming reviewer {sessionUse.After}'s session failed, so this group started a new one");
                         previous = null;
                         continue;
                     }
@@ -433,6 +504,7 @@ public static class ReviewReviewSteps
                         {
                             Model = model, DecisionAnswers = answers, Activity = activity, PrefixCache = prefixCache, ToolLoop = toolLoop,
                             LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                            Session = sessionUse,
                         });
                         break;
                     }
@@ -450,6 +522,7 @@ public static class ReviewReviewSteps
                             PrefixCache = prefixCache,
                             ToolLoop = toolLoop,
                             LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                            Session = sessionUse,
                         });
                         break;
                     }
@@ -479,6 +552,7 @@ public static class ReviewReviewSteps
                                 PrefixCache = prefixCache,
                                 ToolLoop = toolLoop,
                                 LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                                Session = sessionUse,
                             });
                         break;
                     }
@@ -495,6 +569,9 @@ public static class ReviewReviewSteps
                                 walk.Run.Id, group.Key, errors);
                             attempt++;
                             previous = null;
+                            // GitHub #270: the session holds the answer that did not parse; ask again in a new one with the whole pack.
+                            if (sessionUse is not null)
+                                sessionUse = ReviewerSessionUse.Start("asked again in a new session after an answer that did not parse");
                             continue;
                         }
 
@@ -519,6 +596,7 @@ public static class ReviewReviewSteps
                             PrefixCache = prefixCache,
                             ToolLoop = toolLoop,
                             LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                            Session = sessionUse,
                         });
                     break;
                 }
@@ -557,6 +635,28 @@ public static class ReviewReviewSteps
             + string.Join(", ", children.Select(c => $"{c.Group.Key} {ReviewWalk.Output<ReviewerOutput>(c.Child)?.Findings.Count ?? 0}")), record);
     }
 
+    /// <summary>
+    /// GitHub #270: the session a chained group runs in once reviewer <paramref name="after"/> is done: that group's session, resumed, when it
+    /// finished with one; else a new session (with why), since a failed or capped call may have left the session mid-turn.
+    /// </summary>
+    private static ReviewerSessionUse ResumeAfter(string after, ReviewNodeExecution before)
+    {
+        ReviewerSessionUse? had = null;
+        try
+        {
+            had = ReviewWalk.Output<ReviewerOutput>(before)?.Session;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+
+        if (before.Status == ReviewNodeStatus.Succeeded && before.Outcome != ReviewNodeExecution.CappedOutcome && had is { Id: { Length: > 0 } id })
+            return new ReviewerSessionUse(id, Resumed: true, After: after);
+        var why = before.Status == ReviewNodeStatus.Failed ? "failed"
+            : before.Outcome == ReviewNodeExecution.CappedOutcome ? "was capped" : "kept no session";
+        return ReviewerSessionUse.Start($"reviewer {after} {why}, so this group started a new session");
+    }
+
     /// <summary>GitHub #153: what <paramref name="group"/>'s latest reviewer execution recorded: its model, its cost and any chain fallback.</summary>
     internal static ReviewGroupRecord GroupRecord(ReviewGroup group, ReviewNodeExecution child, ReviewAgentSettings settings, string? runProfile, string repo,
         string? runTransport = null)
@@ -578,6 +678,9 @@ public static class ReviewReviewSteps
             Capped = child.Outcome == ReviewNodeExecution.CappedOutcome ? output?.Cap?.Describe() ?? "capped" : null,
             Activity = output?.Activity,
             ToolLoop = output?.ToolLoop,
+            Session = output?.Session,
+            PromptCacheRead = child.PromptCacheReadTokens,
+            PromptCacheWrite = child.PromptCacheWriteTokens,
         };
     }
 

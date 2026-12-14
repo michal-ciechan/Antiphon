@@ -63,6 +63,12 @@ public sealed record ReviewRunOverrides
     public string? ReviewerToolLoop { get; init; }
 
     /// <summary>
+    /// GitHub #270: this run's reviewer session mode (<c>per-group</c> or <c>shared</c>), over <c>Review:Reviewers:Session</c>, so an eval
+    /// can A/B one resumed CLI session for the groups against one call per group.
+    /// </summary>
+    public string? ReviewerSession { get; init; }
+
+    /// <summary>
     /// GitHub #174: candidate layer bundles for this run: an org, team or facet layer read from another ref, commit, repo or folder,
     /// so an eval compares a layer change with the current layer before it is merged.
     /// </summary>
@@ -86,7 +92,7 @@ public sealed record ReviewRunOverrides
 
     public bool IsEmpty => !ActivationEval && ActivationSourcePin is null && string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
         && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false } && string.IsNullOrWhiteSpace(ContextPlanMode)
-        && string.IsNullOrWhiteSpace(ReviewerTransport) && string.IsNullOrWhiteSpace(ReviewerToolLoop) && Bundles is not { Count: > 0 }
+        && string.IsNullOrWhiteSpace(ReviewerTransport) && string.IsNullOrWhiteSpace(ReviewerToolLoop) && string.IsNullOrWhiteSpace(ReviewerSession) && Bundles is not { Count: > 0 }
         && LayerSelection is not { IsEmpty: false }
         && Files is not { Count: > 0 } && EnableChecks is not { Count: > 0 };
 
@@ -178,6 +184,8 @@ public sealed record ReviewRunOverrides
             CacheAffinity = instance.CacheAffinity,
             CacheAffinityHeader = instance.CacheAffinityHeader,
             Limits = instance.Limits,
+            Session = instance.Session,
+            FreshSessionForOwn = instance.FreshSessionForOwn,
         };
         foreach (var (key, route) in own.Categories)
             merged.Categories[key] = route;

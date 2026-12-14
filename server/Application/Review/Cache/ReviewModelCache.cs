@@ -434,7 +434,9 @@ internal sealed class CachingReviewAgentRunner(IReviewAgentRunner inner, ReviewM
     {
         if (cache.Active() is not { } context)
             return await inner.RunAsync(request, ct);
-        var keyed = context.Directive == ReviewModelCacheDirectives.Bypass ? null : await cache.ReviewerKeyAsync(request, ct);
+        // GitHub #270: a call in a shared reviewer session answers from the turns before it as well, so it is never read from or written to
+        // the cache (a replayed answer would also leave no session for the next group to resume).
+        var keyed = context.Directive == ReviewModelCacheDirectives.Bypass || request.Session is not null ? null : await cache.ReviewerKeyAsync(request, ct);
         var key = keyed?.Key;
         if (keyed is not null && request.Handle is null && await cache.LookupAsync(context, keyed.Key, ct) is { } entry && Read(entry) is { } text)
         {

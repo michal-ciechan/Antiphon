@@ -47,6 +47,13 @@ public sealed record ReviewGroup(string Key, IReadOnlyList<string> CheckIds, boo
     /// </summary>
     public bool Shadow { get; init; }
 
+    /// <summary>
+    /// GitHub #270: a group of one <c>own</c> check (<c>group: own</c> or <c>Review:Policy:OwnGroupChecks</c>). A shared reviewer session
+    /// runs these after the bin-packed groups, or gives each a fresh context (<c>Review:Reviewers:FreshSessionForOwn</c>). False in outputs
+    /// stored before it existed.
+    /// </summary>
+    public bool Own { get; init; }
+
     /// <summary>GitHub #210: the key prefix of a shadow group.</summary>
     public const string ShadowPrefix = "shadow-";
 }
@@ -165,7 +172,7 @@ public static class ReviewGrouping
             return (need, new ReviewModelRoute(ReviewModelChoice.TierKind, need, string.Join('+', sources)));
         }
 
-        void EmitGroup(string key, List<ReviewCheck> members, bool bypass, ReviewModelRoute? route)
+        void EmitGroup(string key, List<ReviewCheck> members, bool bypass, ReviewModelRoute? route, bool own = false)
         {
             if (members.Count == 0)
                 return;
@@ -179,6 +186,7 @@ public static class ReviewGrouping
             {
                 Route = groupRoute,
                 RoutedFrom = routedFrom.Count > 0 ? routedFrom : null,
+                Own = own,
             });
         }
 
@@ -192,7 +200,7 @@ public static class ReviewGrouping
 
         void GroupPartition(IReadOnlyList<ReviewCheck> part, ReviewModelRoute? route)
         {
-            void Emit(string key, List<ReviewCheck> members, bool bypass) => EmitGroup(key, members, bypass, route);
+            void Emit(string key, List<ReviewCheck> members, bool bypass, bool own = false) => EmitGroup(key, members, bypass, route, own);
 
             var bypassOf = part.ToDictionary(c => c.Id,
                 c => bypassCategories.FirstOrDefault(b => c.Flags.Contains(b, StringComparer.OrdinalIgnoreCase)), StringComparer.OrdinalIgnoreCase);
@@ -209,7 +217,7 @@ public static class ReviewGrouping
                     && (c.OwnGroup || ownGroupChecks?.Contains(c.Id, StringComparer.OrdinalIgnoreCase) == true))
                 .OrderBy(c => c.Id, StringComparer.Ordinal).ToList();
             foreach (var check in own)
-                Emit(check.Id.ToLowerInvariant(), [check], bypass: false);
+                Emit(check.Id.ToLowerInvariant(), [check], bypass: false, own: true);
 
             var bin = new List<ReviewCheck>();
             var binCategories = new List<string>();

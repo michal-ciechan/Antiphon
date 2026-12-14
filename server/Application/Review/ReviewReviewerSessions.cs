@@ -1,0 +1,99 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>
+/// GitHub #270: the shared reviewer session (<c>Review:Reviewers:Session</c> <c>shared</c>, or an eval variant's <c>reviewerSession</c>). The
+/// groups that run on the same <c>claude-code</c> CLI profile and model form one chain: they run one after the other in one Claude Code
+/// session, bin-packed groups first, then <c>own</c> groups, then bypass groups. The first group starts the session with the whole pack;
+/// each later group resumes it with only its own part. Groups on a completion chain, another transport or CLI profile, a shadow replica,
+/// an <c>own</c> group with <c>FreshSessionForOwn</c>, and a chain of one group keep their own one-shot call.
+/// </summary>
+public static class ReviewReviewerSessions
+{
+    /// <summary>A group's place in a chain: the chain's key (CLI profile and model) and the group it follows (null for the first).</summary>
+    public sealed record Link(string Chain, string? After);
+
+    /// <summary>
+    /// The plan: each chained group's <see cref="Link"/> (a group not in it runs on its own), and the order the fan-out visits the groups
+    /// in: the groups on their own first, then each chain in its order, so a group whose predecessor just finished starts in the same pass.
+    /// </summary>
+    public sealed record Plan(IReadOnlyDictionary<string, Link> Links, IReadOnlyList<ReviewGroup> Order)
+    {
+        public static Plan PerGroup(IReadOnlyList<ReviewGroup> groups) => new(new Dictionary<string, Link>(), groups);
+    }
+
+    /// <summary>The plan for <paramref name="groups"/> under <paramref name="mode"/>; <paramref name="chainKey"/> is null for a group that cannot share.</summary>
+    public static Plan For(IReadOnlyList<ReviewGroup> groups, string? mode, bool freshOwn, Func<ReviewGroup, string?> chainKey)
+    {
+        if (ReviewReviewerSettings.ParseSession(mode) != ReviewReviewerSettings.SessionShared)
+            return Plan.PerGroup(groups);
+        var keyed = groups.Where(g => !g.Shadow && !(freshOwn && g.Own)).Select(g => (Group: g, Chain: chainKey(g)))
+            .Where(x => x.Chain is not null).ToList();
+        var links = new Dictionary<string, Link>(StringComparer.Ordinal);
+        var chained = new List<ReviewGroup>();
+        foreach (var chain in keyed.GroupBy(x => x.Chain!, StringComparer.Ordinal))
+        {
+            // OrderBy is stable: within each kind the groups keep the grouping's order.
+            var members = chain.Select(x => x.Group).OrderBy(g => g.Bypass ? 2 : g.Own ? 1 : 0).ToList();
+            if (members.Count < 2)
+                continue;
+            for (var i = 0; i < members.Count; i++)
+                links[members[i].Key] = new Link(chain.Key, i == 0 ? null : members[i - 1].Key);
+            chained.AddRange(members);
+        }
+
+        return new Plan(links, [.. groups.Where(g => !links.ContainsKey(g.Key)), .. chained]);
+    }
+
+    /// <summary>
+    /// The chain a group can share: its <c>claude-code</c> CLI profile and model on the <c>cli</c> transport (as the fan-out resolves them for
+    /// <see cref="Execution.ReviewerModel"/>); null for a completion chain, another transport or another CLI profile, which keep no session.
+    /// </summary>
+    public static string? ChainKey(ReviewGroup group, ReviewAgentSettings settings, string? runProfile, string repo, string? runTransport)
+    {
+        if (group.Chain is not null
+            || settings.TransportFor(runTransport, group.SettingsGroupKey, repo, group.Tier).Transport != ReviewAgentTransports.Cli)
+            return null;
+        var (name, _) = settings.CliProfileFor(runProfile, group.SettingsGroupKey, repo, group.Profile);
+        var profile = ReviewCliProfiles.Find(name) ?? ReviewCliProfiles.Default;
+        return profile.Name == ReviewCliProfiles.ClaudeCodeName ? $"{profile.Name} {settings.CliModelFor(profile, group.Tier).Value}" : null;
+    }
+
+    /// <summary>What a follow-up prompt says before the group's own part of the pack.</summary>
+    public const string FollowUpPreface =
+        "This is a follow-up prompt in the same review session. The brief and the context pack you were given at the start still apply, " +
+        "and the files you read are still in context: read a file again only for lines you have not seen. Review only the checks below, " +
+        "and answer with a new review-findings/1 document for these checks alone; your findings for the earlier checks are already " +
+        "recorded.\n\n";
+
+    /// <summary>
+    /// This call's share of a resumed call's result. A resumed session may report the session's totals so far: when the result counts more
+    /// input than this call's own stream did (<paramref name="streamedInput"/>, the input of the model calls it made), and at least the earlier
+    /// call's totals (<paramref name="before"/>), the earlier totals are taken off. Otherwise the result is this call's alone, as is.
+    /// </summary>
+    public static ClaudeCliResult ThisCall(ClaudeCliResult answer, ClaudeCliResult? before, long streamedInput)
+    {
+        if (before is null || streamedInput <= 0 || answer.InputTokens <= streamedInput + streamedInput / 10
+            || answer.InputTokens < before.InputTokens || answer.OutputTokens < before.OutputTokens || answer.CostUsd < before.CostUsd)
+            return answer;
+        var earlier = (before.Models ?? []).ToDictionary(m => m.Model, StringComparer.Ordinal);
+        return answer with
+        {
+            InputTokens = answer.InputTokens - before.InputTokens,
+            OutputTokens = answer.OutputTokens - before.OutputTokens,
+            CostUsd = answer.CostUsd - before.CostUsd,
+            Turns = answer.Turns is { } turns && before.Turns is { } had && turns >= had ? turns - had : answer.Turns,
+            Models = answer.Models?.Select(m => earlier.TryGetValue(m.Model, out var e)
+                ? m with
+                {
+                    InputTokens = Math.Max(0, m.InputTokens - e.InputTokens), OutputTokens = Math.Max(0, m.OutputTokens - e.OutputTokens),
+                    CacheReadTokens = Math.Max(0, m.CacheReadTokens - e.CacheReadTokens),
+                    CacheWriteTokens = Math.Max(0, m.CacheWriteTokens - e.CacheWriteTokens),
+                    CostUsd = m.CostUsd is { } cost && e.CostUsd is { } had2 ? Math.Max(0m, cost - had2) : m.CostUsd,
+                }
+                : m).ToList(),
+        };
+    }
+}
