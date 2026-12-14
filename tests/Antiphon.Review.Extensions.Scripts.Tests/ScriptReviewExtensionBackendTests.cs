@@ -60,6 +60,8 @@ public sealed class ScriptReviewExtensionBackendTests
         Directory.CreateDirectory(worktree);
         await File.WriteAllTextAsync(Path.Combine(worktree, "nonce.txt"), "nonce", ct);
         var marker = Path.Combine(root, "started");
+        if (OperatingSystem.IsWindows())
+            marker = Path.Combine(LowIntegrityWritableDirectory(root), "started");
         var previousToken = Environment.GetEnvironmentVariable("GH_TOKEN");
         Environment.SetEnvironmentVariable("GH_TOKEN", "canary");
         try
@@ -185,6 +187,43 @@ public sealed class ScriptReviewExtensionBackendTests
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
             }
+        }
+    }
+
+    /// <summary>
+    /// The Windows sandbox child runs with a low-integrity token, which cannot write into the medium-integrity temp root, so the
+    /// start marker lives in its own subdirectory labelled low (inside the root, deleted with it). Only that subdirectory is
+    /// labelled: the worktree stays medium, so the child still cannot write to the checkout. The label is checked here, so a
+    /// refused run's absent marker means nothing started, not that the child could not write it.
+    /// </summary>
+    private static string LowIntegrityWritableDirectory(string root)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(root, "marker")).FullName;
+        var saved = Path.Combine(root, "marker.acl");
+        Icacls(directory, "/setintegritylevel", "low");
+        Icacls(directory, "/save", saved);
+        // /save writes the SDDL (UTF-16), which names the label by its SDDL alias rather than a localized display name.
+        var sddl = File.ReadAllText(saved, System.Text.Encoding.Unicode);
+        sddl.ShouldContain(";LW)", Case.Sensitive, $"the marker directory carries a low mandatory label: {sddl}");
+        sddl.ShouldContain("(ML;", Case.Sensitive, $"the marker directory carries a low mandatory label: {sddl}");
+        return directory;
+
+        static void Icacls(params string[] arguments)
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "icacls.exe"))
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            foreach (var argument in arguments)
+                start.ArgumentList.Add(argument);
+            using var process = System.Diagnostics.Process.Start(start)!;
+            var error = process.StandardError.ReadToEndAsync();
+            var output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit();
+            process.ExitCode.ShouldBe(0, output + error.Result);
         }
     }
 
