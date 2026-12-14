@@ -23,7 +23,14 @@ public sealed class C2441ReviewRebindAfterLeaseBusyTests
 {
     private const string Unconfirmed = "review_evidence_rebind_stored_sync_unconfirmed";
 
-    private static async Task<int> LeaseBusySettlementAsync(ReviewRecoveryWorld w, bool mirrorDirty = false)
+    private const string Mirrored = "mirrored";
+
+    /// <param name="mirror">
+    /// The Review checkout's inspected tip. <see cref="Mirrored"/> stores the observed tip itself, the
+    /// legitimate lease-busy shape; null stores an uninspected mirror; anything else is that tip.
+    /// </param>
+    private static async Task<int> LeaseBusySettlementAsync(ReviewRecoveryWorld w, bool mirrorDirty = false,
+        string? mirror = Mirrored, string? mirrorInspection = null)
     {
         var attempt = 0;
         await w.ChangeAsync(t =>
@@ -35,13 +42,15 @@ public sealed class C2441ReviewRebindAfterLeaseBusyTests
                 // The shape settlement stores when the lease was busy: observed, never confirmed.
                 RemoteSync = new RemoteSyncEvidence(t.Attempt, RemoteSettlementSyncState.Pending,
                     "refs/heads/" + w.World.Git.Branch, ObservedSha: w.World.Git.Baseline, ConfirmedSha: null,
-                    Reason: RemoteSettlementSyncReasons.LeaseBusy, MirrorDirty: mirrorDirty),
+                    Reason: RemoteSettlementSyncReasons.LeaseBusy,
+                    MirrorSha: mirror == Mirrored ? w.World.Git.Baseline : mirror, MirrorDirty: mirrorDirty,
+                    MirrorPushed: true, MirrorInspection: mirrorInspection),
             });
         });
         return attempt;
     }
 
-    private static async Task DebtAsync(ReviewRecoveryWorld w, int attempt, Action<AgentTaskSyncDebt>? change = null)
+    private static async Task<Guid> DebtAsync(ReviewRecoveryWorld w, int attempt, Action<AgentTaskSyncDebt>? change = null)
     {
         var now = DateTime.UtcNow;
         var debt = new AgentTaskSyncDebt
@@ -56,6 +65,7 @@ public sealed class C2441ReviewRebindAfterLeaseBusyTests
         await using var db = w.Db();
         db.AgentTaskSyncDebts.Add(debt);
         await db.SaveChangesAsync();
+        return debt.Id;
     }
 
     [Test]
@@ -78,6 +88,20 @@ public sealed class C2441ReviewRebindAfterLeaseBusyTests
     }
 
     [Test]
+    public async Task C2441_Bind_audit_names_the_standing_in_debt()
+    {
+        await using var w = await ReviewRecoveryWorld.CreateAsync();
+        var attempt = await LeaseBusySettlementAsync(w);
+        var debtId = await DebtAsync(w, attempt);
+
+        var receipt = await w.RecoverAsync();
+
+        receipt.Disposition.ShouldBe("bound");
+        using var audit = System.Text.Json.JsonDocument.Parse((await w.AuditsAsync()).ShouldHaveSingleItem().Detail!);
+        audit.RootElement.GetProperty("syncDebtId").GetGuid().ShouldBe(debtId);
+    }
+
+    [Test]
     public async Task C2441_Pending_without_ready_debt_still_refuses()
     {
         await using var w = await ReviewRecoveryWorld.CreateAsync();
@@ -95,11 +119,23 @@ public sealed class C2441ReviewRebindAfterLeaseBusyTests
     [Arguments("confirmed-elsewhere")]
     [Arguments("source-elsewhere")]
     [Arguments("mirror-dirty")]
+    // Review D-1: the Review checkout must have been at the observed tip the debt confirms. A mirror
+    // pushed at X while the re-read saw Y (RemoteWorkspaceService lease-busy Pending) never binds Y.
+    [Arguments("mirror-elsewhere")]
+    [Arguments("mirror-uninspected")]
+    [Arguments("mirror-inspection-refused")]
     public async Task C2441_Ready_debt_must_confirm_this_settlement(string invalid)
     {
         await using var w = await ReviewRecoveryWorld.CreateAsync();
-        var attempt = await LeaseBusySettlementAsync(w, mirrorDirty: invalid == "mirror-dirty");
         var other = new string('a', 40);
+        var attempt = await LeaseBusySettlementAsync(w, mirrorDirty: invalid == "mirror-dirty",
+            mirror: invalid switch { "mirror-elsewhere" => new string('b', 40), "mirror-uninspected" => null, _ => Mirrored },
+            mirrorInspection: invalid switch
+            {
+                "mirror-uninspected" => RemoteSettlementSyncReasons.InspectionUnavailable,
+                "mirror-inspection-refused" => RemoteSettlementSyncReasons.MirrorUnavailable,
+                _ => null,
+            });
         await DebtAsync(w, invalid == "other-attempt" ? attempt + 1 : attempt, d =>
         {
             switch (invalid)
