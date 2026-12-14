@@ -493,6 +493,27 @@ public partial class SessionRuntimeActionRoutingTests
         await reviews.DispatchAsync(second.Id, default);
         f.H.Adapter.OnSubmitted = body => { f.Runner.Produce(f.Entry("UserPrompt", body)); return Task.CompletedTask; };
         await f.H.Queue.FlushIfIdleAsync(f.H.SessionId, default);
+        await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+        {
+            await using var db = f.H.CreateObserverContext();
+            return await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == f.H.SessionId
+                && t.Kind == TranscriptKinds.UserPrompt && t.Text != null
+                && t.Text.Contains(TypedBodySpill.PointerHeadline));
+        });
+        // The comment transaction below already updated this queue row. Discharge the spill
+        // receipt first, while the session is still mid-turn, so the overlapping flush does
+        // not write that same row.
+        await f.H.Queue.FlushIfIdleAsync(f.H.SessionId, default);
+        await using (var mid = f.H.CreateObserverContext())
+        {
+            var discharged = await mid.SessionQueuedMessages.AsNoTracking()
+                .SingleAsync(m => m.ReviewThreadId == first.Id);
+            discharged.DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+            discharged.RemoteSpillBody.ShouldBeNull();
+            (await mid.SessionQueuedMessages.AsNoTracking()
+                .SingleAsync(m => m.ReviewThreadId == second.Id)).Status
+                .ShouldBe(QueuedMessageStatus.Pending);
+        }
         await f.StreamAsync(f.Entry("AssistantText", "answer for first thread"), f.Entry("TurnEnd"));
         hold.Armed = true;
         var draining = f.Actions.DrainPageAsync(f.H.SessionId, default);
@@ -510,7 +531,16 @@ public partial class SessionRuntimeActionRoutingTests
         comments.Single(c => c.ThreadId == first.Id).Body.ShouldBe("answer for first thread");
         comments.Single(c => c.ThreadId == second.Id).Body.ShouldBe("answer for second thread");
         (await verify.SessionQueuedMessages.Where(m => m.ReviewThreadId != null).ToListAsync())
-            .ShouldAllBe(m => m.ReviewReplyConsumedAt != null && m.DeliveryVerdict == DeliveryVerdict.Delivered && m.ChannelReplySettledAt == null);
+            .ShouldAllBe(m => m.ReviewReplyConsumedAt != null
+                && (m.DeliveryVerdict == DeliveryVerdict.Delivered
+                    || m.DeliveryVerdict == DeliveryVerdict.LateConfirmed)
+                && m.ChannelReplySettledAt == null);
+        var cwd = await verify.AgentSessions.Where(s => s.Id == f.H.SessionId).Select(s => s.Cwd).SingleAsync();
+        foreach (var (thread, question) in new[] { (first, "First question"), (second, "Second question") })
+        {
+            var row = await verify.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.ReviewThreadId == thread.Id);
+            File.ReadAllText(TypedBodySpill.InboxAbsolutePath(cwd!, row.Id.ToString("D"))).ShouldContain(question);
+        }
         f.H.Adapter.SubmittedBodies.Count.ShouldBe(2);
     }
 
