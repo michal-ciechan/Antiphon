@@ -140,6 +140,8 @@ Antiphon.Tests.Application.ReviewLoopTests
 Antiphon.Tests.Application.SessionMessageQueueDeliveryVerificationTests
 # CARD-0501: first harness starts/migrates PostgreSQL (28.372s measured); failed-submit confirmation uses real timers.
 Antiphon.Tests.Application.SessionMessageQueueWedgedHeadTests
+# CARD-2488: shares the MessageQueue bridge harness (PostgreSQL migration) and real requeue timers with WedgedHead.
+Antiphon.Tests.Application.SessionMessageQueueUnreadableDialogTests
 # CARD-0501 review F2: first harness starts/migrates PostgreSQL (35.236s measured); real check production plus two real delivery attempts.
 Antiphon.Tests.Application.CheckNoteDeliveryHandoffTests
 # CARD-0079: owned crash workers for compaction stop/resume and legacy-note recovery.
