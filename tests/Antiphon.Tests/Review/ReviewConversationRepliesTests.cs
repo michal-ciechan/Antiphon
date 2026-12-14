@@ -187,24 +187,37 @@ public sealed class ReviewConversationRepliesTests
         events.Count.ShouldBe(1);
     }
 
+    /// <summary>
+    /// CARD-2470 (GitHub #261): the answer hint's example key is the first summary-only finding of the same run, never a fixed
+    /// key the run may not have; zero summary-only findings (a proxy thread counts as inline) leave the line out.
+    /// </summary>
     [Test]
     public void Summary_list_tells_the_author_to_answer_with_the_finding_key()
     {
         var policy = new ReviewPolicySettings { SummaryOnlyDetails = true };
-        var one = Render(policy, [], [Summary("F4")]);
-        var hint = "Answer a finding with no inline thread in a PR comment as `F4: <answer>`.";
-        var at = one.IndexOf(hint, StringComparison.Ordinal);
-        at.ShouldBeGreaterThanOrEqualTo(0);
-        one[(at + hint.Length)..].TrimStart('\n').ShouldStartWith("Listed here only:");
+        string Hint(string key) => $"Answer a finding with no inline thread in a PR comment as `{key}: <answer>`.";
+        void ShouldHint(string body, string key)
+        {
+            var at = body.IndexOf(Hint(key), StringComparison.Ordinal);
+            at.ShouldBeGreaterThanOrEqualTo(0, body);
+            body[(at + Hint(key).Length)..].TrimStart('\n').ShouldStartWith("Listed here only:");
+            body.Split("Answer a finding with no inline thread").Length.ShouldBe(2, body);
+        }
 
-        var several = Render(policy, [], [Summary("F1"), Summary("F2")]);
-        var literal = "Answer a finding with no inline thread in a PR comment as `F8: <answer>`.";
-        var severalAt = several.IndexOf(literal, StringComparison.Ordinal);
-        severalAt.ShouldBeGreaterThanOrEqualTo(0);
-        several[(severalAt + literal.Length)..].TrimStart('\n').ShouldStartWith("Listed here only:");
+        ShouldHint(Render(policy, [], [Summary("F4")]), "F4");
+
+        // Seen on #261: four findings with F2 and F3 summary-only, and five with F2 and F4; the hint said F8 on both.
+        var fourRun = Render(policy, [Summary("F1"), Summary("F4")], [Summary("F2"), Summary("F3")]);
+        ShouldHint(fourRun, "F2");
+        fourRun.ShouldNotContain("F8");
+        var fiveRun = Render(policy, [Summary("F1"), Summary("F3"), Summary("F5")], [Summary("F2"), Summary("F4")]);
+        ShouldHint(fiveRun, "F2");
+        fiveRun.ShouldNotContain("F8");
+        ShouldHint(Render(policy, [], [Summary("F3"), Summary("F1"), Summary("F2")]), "F3");
 
         var inline = Render(policy, [Summary("F1")], []);
         inline.ShouldNotContain("Answer a finding with no inline thread");
+        Render(policy, [], []).ShouldNotContain("Answer a finding with no inline thread");
     }
 
     [Test]
