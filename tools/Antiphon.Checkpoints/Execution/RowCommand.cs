@@ -386,7 +386,9 @@ internal static class RowCommand
 
         CheckpointIntermediateCache? OpenProducingCache()
         {
-            if (input.NoBuild)
+            // A clean-source row builds in a disposable checkout that is removed after the row. The cache would
+            // write its generated props into that checkout, and the clean-source import preflight refuses them.
+            if (input.NoBuild || input.DetachedSource)
                 return null;
             IReadOnlyList<string> layout;
             try
