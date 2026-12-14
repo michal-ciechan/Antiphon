@@ -55,6 +55,10 @@ public sealed class SettingOverridesTests
         SettingKeys.IsLive("Review:Credentials:Profiles:0:Name").ShouldBeTrue();
         SettingKeys.IsLive("ResilienceExtra:X").ShouldBeFalse("a section prefix is matched on a whole segment");
         SettingKeys.IsLive("Review:MaxOutputTokens").ShouldBeFalse();
+        // Slice 4: the review policy and schedules are live, except the command worker count read once at startup.
+        SettingKeys.IsLive("Review:Policy:FixVerify:Threshold").ShouldBeTrue();
+        SettingKeys.IsLive("Schedules:SweepSeconds").ShouldBeTrue();
+        SettingKeys.IsLive("Schedules:CommandWorkers").ShouldBeFalse();
     }
 
     [Test]
@@ -81,6 +85,35 @@ public sealed class SettingOverridesTests
 
         source.Provider.Apply([]).ShouldBeTrue();
         monitor.CurrentValue.Mode.ShouldBe("file", "a cleared override falls back to the earlier source");
+    }
+
+    [Test]
+    public void C264_live_options_serve_each_override_at_once_and_keep_the_last_valid_value_when_a_reload_fails_validation()
+    {
+        var (configuration, source) = Configuration(new() { ["Probe:Mode"] = "file" });
+        var services = new ServiceCollection().AddLogging();
+        services.AddOptions<Probe>().Bind(configuration.GetSection("Probe")).Validate(p => p.Mode != "broken", "Mode cannot be broken.");
+        services.AddOptions<Other>().Bind(configuration.GetSection("Probe"));
+        services.AddLiveOptions<Probe>();
+        using var provider = services.BuildServiceProvider();
+        var live = provider.GetRequiredService<IOptions<Probe>>();
+        var frozen = provider.GetRequiredService<IOptions<Other>>();
+        live.Value.Mode.ShouldBe("file");
+        frozen.Value.Mode.ShouldBe("file");
+
+        source.Provider.Apply([new SettingOverrideRow("Probe:Mode", "database")]).ShouldBeTrue();
+        live.Value.Mode.ShouldBe("database", "IOptions<T>.Value follows the monitor");
+        frozen.Value.Mode.ShouldBe("file", "a section not registered live keeps its startup value");
+
+        // A row that never passed the API's check (written straight to the table): applied, never thrown out of the reload.
+        source.Provider.Apply([new SettingOverrideRow("Probe:Mode", "broken")]).ShouldBeTrue();
+        source.Provider.ListenerError.ShouldBe("Mode cannot be broken.");
+        live.Value.Mode.ShouldBe("database", "a reload that fails validation keeps the last valid value");
+        live.Value.Mode.ShouldBe("database");
+
+        source.Provider.Apply([]).ShouldBeTrue();
+        source.Provider.ListenerError.ShouldBeNull();
+        live.Value.Mode.ShouldBe("file", "and the next valid one applies");
     }
 
     [Test]

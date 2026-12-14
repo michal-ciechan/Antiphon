@@ -15,7 +15,7 @@ public sealed class ScheduleSweepHostedService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ScheduleFireQueue _queue;
-    private readonly ScheduleSettings _settings;
+    private readonly IOptions<ScheduleSettings> _settings;
     private readonly ILogger<ScheduleSweepHostedService> _logger;
 
     public ScheduleSweepHostedService(
@@ -26,22 +26,32 @@ public sealed class ScheduleSweepHostedService : BackgroundService
     {
         _scopeFactory = scopeFactory;
         _queue = queue;
-        _settings = settings.Value;
+        _settings = settings;
         _logger = logger;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_settings.Enabled)
+        // GitHub #264 slice 4: Enabled and SweepSeconds are read every tick (the settings follow the options monitor), so turning
+        // schedules off or on, or changing the cadence, needs no restart.
+        bool? enabled = null;
+        while (!stoppingToken.IsCancellationRequested)
         {
-            _logger.LogInformation("Schedules are disabled; the sweep will not run.");
-            return;
-        }
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, _settings.Value.SweepSeconds)), stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
 
-        var interval = TimeSpan.FromSeconds(Math.Max(1, _settings.SweepSeconds));
-        using var timer = new PeriodicTimer(interval);
-        while (await timer.WaitForNextTickAsync(stoppingToken))
-        {
+            var now = _settings.Value.Enabled;
+            if (now != enabled)
+                _logger.LogInformation(now ? "Schedules are enabled; the sweep runs." : "Schedules are disabled; the sweep is idle.");
+            enabled = now;
+            if (!now)
+                continue;
             try
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();

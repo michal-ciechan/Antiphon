@@ -72,6 +72,9 @@ public sealed class DatabaseSettingsReloadService(
             if (changed)
                 logger.LogInformation("Applied {Count} database setting overrides: {Keys}", rows.Count,
                     string.Join(", ", rows.Select(row => row.Key)));
+            if (changed && source.Provider.ListenerError is { } listener)
+                logger.LogError("Database setting overrides were applied, but a settings section now fails its validation and keeps its last "
+                    + "valid value where it is read live: {Error}", listener);
             var refusedKeys = string.Join("\n", source.Provider.Refused.Select(refused => refused.Key));
             if (refusedKeys != lastRefused)
                 foreach (var refused in source.Provider.Refused)

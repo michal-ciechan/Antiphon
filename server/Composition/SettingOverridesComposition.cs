@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Configuration;
 using Antiphon.Server.Infrastructure.Data;
 
@@ -24,6 +25,9 @@ internal static class SettingOverridesComposition
         // Slice 3: runner-scope overrides pushed to connected phone-home runners (not started on a review-only host: no runners).
         builder.Services.AddSingleton<RunnerSettingsPushService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<RunnerSettingsPushService>());
+        // Slice 4: sections whose every reader takes IOptions<T>.Value per use apply an override at once (SettingKeys.LiveSections).
+        builder.Services.AddLiveOptions<ReviewPolicySettings>();
+        builder.Services.AddLiveOptions<ScheduleSettings>();
         builder.Services.AddScoped<ISettingOverrideStore>(sp =>
             sp.GetService<AppDbContext>() is { } db ? new SettingOverrideStore(db) : null!);
     }

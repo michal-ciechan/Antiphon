@@ -35,6 +35,13 @@ public sealed class DatabaseSettingsProvider : ConfigurationProvider
 
     public IReadOnlyList<RefusedSettingOverride> Refused { get; private set; } = [];
 
+    /// <summary>
+    /// GitHub #264 slice 4: what the reload listeners threw on the last change (an options monitor whose section now fails its
+    /// validation rebuilds it inside the reload), or null. The rows are applied and every listener ran; the section keeps its last
+    /// valid value where it is read live (<c>LiveOptions</c>).
+    /// </summary>
+    public string? ListenerError { get; private set; }
+
     /// <summary>Nothing to load while the configuration is built: the database is read once the host exists.</summary>
     public override void Load()
     {
@@ -65,7 +72,19 @@ public sealed class DatabaseSettingsProvider : ConfigurationProvider
         }
 
         if (changed)
-            OnReload();
+        {
+            // Every reload callback runs before the token throws, as one AggregateException: the change is applied either way.
+            try
+            {
+                OnReload();
+                ListenerError = null;
+            }
+            catch (AggregateException e)
+            {
+                ListenerError = string.Join("; ", e.Flatten().InnerExceptions.Select(inner => inner.Message).Distinct(StringComparer.Ordinal));
+            }
+        }
+
         return changed;
     }
 

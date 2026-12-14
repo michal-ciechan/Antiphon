@@ -23,10 +23,14 @@ public static class SettingKeys
     private static readonly string[] BootstrapSections = ["ConnectionStrings", "Postgres", "Settings:DatabaseOverrides"];
 
     /// <summary>
-    /// Sections whose every reader takes the value per use from an options monitor, so an override applies at once.
-    /// Each entry was checked reader by reader; every other key needs a restart until it is converted (#264 slice 4).
+    /// Sections whose every reader takes the value per use from an options monitor (or from <c>IOptions&lt;T&gt;.Value</c> served by
+    /// the monitor, <c>LiveOptions</c>), so an override applies at once. Each entry was checked reader by reader; every other key
+    /// needs a restart until it is converted (#264 slice 4).
     /// </summary>
-    public static readonly IReadOnlyList<string> LiveSections = ["Resilience", "Review:Credentials"];
+    public static readonly IReadOnlyList<string> LiveSections = ["Resilience", "Review:Credentials", "Review:Policy", "Schedules"];
+
+    /// <summary>Keys inside a <see cref="LiveSections"/> section that are still read once at startup (a worker count).</summary>
+    public static readonly IReadOnlyList<string> RestartKeys = ["Schedules:CommandWorkers"];
 
     /// <summary>
     /// A secret (<see cref="SettingOverrideRules.IsSecret"/>): never stored as an override and never shown; the catalog reports only that
@@ -36,7 +40,8 @@ public static class SettingKeys
 
     public static bool IsBootstrap(string key) => BootstrapSections.Any(section => InSection(key, section));
 
-    public static bool IsLive(string key) => LiveSections.Any(section => InSection(key, section));
+    public static bool IsLive(string key) =>
+        LiveSections.Any(section => InSection(key, section)) && !RestartKeys.Any(restart => InSection(key, restart));
 
     /// <summary>Why an override of <paramref name="key"/> cannot apply, or null when it can.</summary>
     public static string? Refusal(string key) =>

@@ -22,9 +22,24 @@ environment variables.
 ## Live or restart
 
 A key is **live** when every reader takes it per use from an options monitor; the catalog lists these sections in
-`SettingKeys.LiveSections` (today `Resilience` and `Review:Credentials`, each checked reader by reader). Every other key
-applies at the next restart: the catalog marks it `pendingRestart` when its value now differs from the value the process
-started with (`runningValue`). Sections move to the live list as their readers are converted.
+`SettingKeys.LiveSections` (today `Resilience`, `Review:Credentials`, `Review:Policy` and `Schedules`, each checked reader by
+reader). Every other key applies at the next restart: the catalog marks it `pendingRestart` when its value now differs from
+the value the process started with (`runningValue`). Sections move to the live list as their readers are converted.
+
+Slice 4 converts a section without touching its readers when they already read `IOptions<T>.Value` per use:
+`AddLiveOptions<T>()` (in `SettingOverridesComposition`) serves `IOptions<T>.Value` from the options monitor
+(`LiveOptions<T>`). A reload that fails the section's validation keeps the last valid value and logs the failure once; the
+API refuses such an override before storing it, so only a row written straight to the table or a hand-edited settings file
+meets this. Such a row never throws out of the reload (an options monitor rebuilds its value inside the reload callback):
+the rows stay applied, every listener runs, and the reload service logs the error (`DatabaseSettingsProvider.ListenerError`). A key inside a live section
+that is still read once is listed in `SettingKeys.RestartKeys`:
+
+- `Review:Policy`: every reader reads the policy per use (the run's stored layered policy still wins for a run that has one).
+- `Schedules`: the sweep reads `Enabled` and `SweepSeconds` every tick, the fire and command workers always run (nothing is
+  claimed while schedules are off), and the schedule service is built per request. `Schedules:CommandWorkers` needs a
+  restart: the worker count is fixed when the command worker starts.
+- Not yet: the review engine section `Review` (its sign-in and cookie settings are read at startup, and its hosted services
+  read their intervals once) and every other section.
 
 ## Runner overrides
 

@@ -26,8 +26,8 @@ public sealed class ScheduleCommandHostedService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!settings.Value.Enabled)
-            return;
+        // GitHub #264 slice 4: always running, so turning Schedules:Enabled on needs no restart; while it is off no command fire is
+        // queued. CommandWorkers is read once here: a changed worker count needs a restart (SettingKeys.RestartKeys).
         try
         {
             await using (var scope = scopes.CreateAsyncScope())
