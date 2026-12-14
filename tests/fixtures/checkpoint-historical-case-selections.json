@@ -596,7 +596,7 @@
         "Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests.1.1.receipt_row_and_build_identities_refuse_blank_without_writing(System.String).3.1.0",
         "Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests.1.1.receipt_row_and_build_identities_refuse_blank_without_writing(System.String).4.1.0",
         "Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests.1.1.reused_receipt_fixture_matches_a_fresh_fixture_refusal.1.1.0",
-        "Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests.1.1.reused_state_fixture_matches_a_fresh_child_refusal.1.1.0",
+        "Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests.1.1.reused_state_fixture_matches_a_fresh_fixture_refusal.1.1.0",
         "Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests.1.1.symlink_and_directory_receipts_refuse_within_four_seconds.1.1.0",
         "Antiphon.Tests.Checkpoints.CheckpointReceiptStallBudgetTests.1.1.blocked_inline_read_is_refused_without_waiting_for_the_syscall.1.1.0",
         "Antiphon.Tests.Checkpoints.CheckpointReceiptStallBudgetTests.1.1.healthy_receipts_complete_with_every_pool_worker_occupied.1.1.0",
