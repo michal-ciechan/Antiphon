@@ -369,7 +369,7 @@ public sealed class CheckpointSourceStateTests
             File.WriteAllText(full, value);
         }
 
-        public string Git(params string[] args) => Run("git", Root, args);
+        public string Git(params string[] args) => Run(CheckpointFixtureProcess.GitExecutable, Root, args);
 
         public static string Run(string fileName, string cwd, params string[] args)
         {

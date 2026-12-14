@@ -340,7 +340,7 @@ public sealed class CheckpointHeadSourceInProcessTests
     private static string Run(string cwd, bool check, params string[] args)
     {
         using var process = new Process();
-        process.StartInfo = new ProcessStartInfo("git")
+        process.StartInfo = new ProcessStartInfo(CheckpointFixtureProcess.GitExecutable)
         {
             WorkingDirectory = cwd, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
         };

@@ -171,7 +171,7 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
     private string RunGit(string repository, params string[] args)
     {
         Interlocked.Increment(ref _gitChildren);
-        var start = Command("git", repository);
+        var start = Command(CheckpointFixtureProcess.GitExecutable, repository);
         // Round 8a: a fixture commit starts no background `git maintenance run --auto` child.
         start.ArgumentList.Add("-c");
         start.ArgumentList.Add("maintenance.auto=false");
