@@ -778,7 +778,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 419,
+      "classes": 420,
       "reason": "allowlist"
     },
     {
@@ -3785,20 +3785,21 @@
     },
     {
       "path": "server/Application/Review/Workflows/ReviewWorkflowYaml.cs",
-      "classes": 36,
+      "classes": 37,
       "reason": "cap",
-      "owed": 11,
+      "owed": 12,
       "first": [
+        "ReviewPolicyLayeringTests",
         "ReviewPromptInputTests",
         "ReviewRegexCheckTests",
         "ReviewReviewerActivityTests",
         "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewStateTemplateTests",
-        "ReviewSummaryDetailsTests",
-        "ReviewThreadVerdictTests"
+        "ReviewSummaryDetailsTests"
       ],
       "owedClasses": [
+        "ReviewPolicyLayeringTests",
         "ReviewPromptInputTests",
         "ReviewRegexCheckTests",
         "ReviewReviewerActivityTests",
@@ -9538,9 +9539,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 62,
+      "classes": 63,
       "reason": "cap",
-      "owed": 37,
+      "owed": 38,
       "first": [
         "ReviewRepoPolicyTests",
         "ReviewReviewerActivityTests",
@@ -9559,6 +9560,7 @@
         "ReviewCallCapWorkflowTests",
         "ReviewCategoriseSamplingTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewCommandAdmissionTests",
         "ReviewContextPlanTests",
         "ReviewDeckTests",
         "ReviewDisputesTests",
@@ -33310,6 +33312,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Workflows/ReviewWorkflowPolicy.cs",
+      "classes": [
+        "ReviewCommandAdmissionTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Workflows/ReviewWorkflowRouting.cs",
       "classes": [
         "ReviewWorkflowRoutingTests"
@@ -33331,6 +33339,7 @@
     {
       "path": "server/Application/Review/Workflows/ReviewWorkflowValidator.cs",
       "classes": [
+        "ReviewCommandAdmissionTests",
         "ReviewCostSummaryTests",
         "ReviewEndToEndApiTests",
         "ReviewExtensionTests",
@@ -33348,6 +33357,7 @@
         "DbWorkflowOverlayLedgerUnitTests",
         "ReviewBaseMovedScopeTests",
         "ReviewBotRoundLimitGateHoldTests",
+        "ReviewCommandAdmissionTests",
         "ReviewContextPlanTests",
         "ReviewConversationRepliesTests",
         "ReviewCostFooterTests",
@@ -33363,7 +33373,6 @@
         "ReviewLayerReviewerCountTests",
         "ReviewPackDiffTests",
         "ReviewParsedDataProducerTests",
-        "ReviewPolicyLayeringTests",
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
         "ReviewWorkflowApiTests",
@@ -59038,6 +59047,12 @@
       "path": "tests/Antiphon.Tests/Review/ReviewArtifactPrunerTests.cs",
       "classes": [
         "ReviewArtifactPrunerLinkTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Review/ReviewCommandAdmissionTests.cs",
+      "classes": [
+        "ReviewWorkflowOverlayReMergeTests"
       ]
     },
     {
