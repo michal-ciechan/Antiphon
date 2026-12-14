@@ -24561,9 +24561,9 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
         "C1818GcOwnerRobustnessTests",
         "C487ReadOnlyCleanupWitnessTests",
@@ -24588,6 +24588,7 @@
         "FlowApiTests",
         "GitDiffSpikeTests",
         "GitServiceTests",
+        "LandConflictResolverSpawnTests",
         "LandingFixtureGitInProcessTests",
         "LibGit2FetchVsGitTests",
         "LibGit2PushVsGitTests",
