@@ -70,6 +70,10 @@ internal sealed class ReviewAuditedCodeHost(
     public Task<IReadOnlyList<CodeHostSubmittedReview>> ListSubmittedReviewsAsync(CodeHostTarget target, CancellationToken ct) =>
         inner.ListSubmittedReviewsAsync(target, ct);
 
+    /// <summary>CARD-2154 (D-7): forwarded; a default empty list here would hide the inner host's approvals.</summary>
+    public Task<IReadOnlyList<CodeHostApproval>> ListApprovalsAsync(CodeHostTarget target, CancellationToken ct) =>
+        inner.ListApprovalsAsync(target, ct);
+
     public Task<IReadOnlyList<string>?> ReadTemplateEvidenceAsync(CodeHostTarget target, CodeHostTemplateEvidence kind,
         string sha, CancellationToken ct) => inner.ReadTemplateEvidenceAsync(target, kind, sha, ct);
 

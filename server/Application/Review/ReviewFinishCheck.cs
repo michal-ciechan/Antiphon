@@ -25,15 +25,22 @@ public sealed record ReviewFinishReport(string Outcome, string ReviewedHead, str
             + $": {fixedCount} fixed, {open.Count} still open, {outdated} outdated";
         if (open.Count > 0)
             text += "\nStill open: " + string.Join("; ", open.Select(v => $"{v.Key} {v.Detail}"));
+        text += KeyLines("fixed", "outdated");
         var addressed = Verdicts.Count(v => v.Verdict == "addressed");
         var notAddressed = Verdicts.Count(v => v.Verdict == "not-addressed");
         var unclear = Verdicts.Count(v => v.Verdict == "unclear");
         if (addressed + notAddressed + unclear > 0)
             text += $"\nOther reviewers' threads (GitHub #66): {addressed} addressed, {notAddressed} not addressed, {unclear} unclear";
+        text += KeyLines("addressed", "not-addressed", "unclear");
         if (ExternalOpen > 0)
             text += $"\n{ExternalOpen} threads from other reviewers are still unresolved";
         return text;
     }
+
+    /// <summary>CARD-2154: one line per finding whose verdict is one of <paramref name="kinds"/>: its key, its verdict and the detail.</summary>
+    private string KeyLines(params string[] kinds) =>
+        string.Concat(Verdicts.Where(v => kinds.Contains(v.Verdict, StringComparer.Ordinal))
+            .Select(v => $"\n{v.Key} {v.Verdict}{(string.IsNullOrWhiteSpace(v.Detail) ? "" : $": {v.Detail}")}"));
 }
 
 /// <summary>

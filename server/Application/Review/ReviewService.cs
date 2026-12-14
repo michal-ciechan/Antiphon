@@ -713,7 +713,10 @@ public sealed class ReviewService(
                 Complete(parked, merged ? "merge" : "close", merged ? "merged on the code host" : "closed on the code host", now);
             await SupersedeGatesAsync(run, merged ? "the PR was merged" : "the PR was closed", now, ct);
             // GitHub #65: check the open findings against the final head, and record what is left, before the run ends.
-            var finished = await FinishCheckAsync(run, current.HeadSha ?? run.Subject.HeadSha, pr.HeadSha, merged ? "Merged" : "Closed", now, ct);
+            // CARD-2154 (D-5): other reviewers' threads are judged here too when AutoThreadVerdicts is on (never in a dry run);
+            // Antiphon's own still-present replies stay reconcile-only.
+            var finished = await FinishCheckAsync(run, current.HeadSha ?? run.Subject.HeadSha, pr.HeadSha, merged ? "Merged" : "Closed", now, ct,
+                threadVerdicts: PolicyFor(run).ForRepo(run.Subject.Repo).Policy.AutoThreadVerdicts && !run.DryRun);
             ReviewWorkflowExecutor.Finish(run, merged ? ReviewRunStatus.Merged : ReviewRunStatus.Closed, now);
             // CARD-2220: claim, then act. The finish saves only while the run is still unfinished under its write lock, so an
             // overlapping Refresh (the Kafka close event, the poller, a click) that read the same open run saves and posts
@@ -1899,8 +1902,9 @@ public sealed class ReviewService(
         // GitHub #66: a verdict on each open thread another reviewer opened.
         if (threadVerdicts)
         {
+            // CARD-2154 (D-4): the approvals are read only when the approval rule needs them.
             var verdicts = await ReviewThreadVerdicts.ApplyAsync(findings, finalHead, PolicyFor(run).ForRepo(run.Subject.Repo).Policy, decisions, ReadAsync,
-                now, e => work.AddFindingEvent(e), ct);
+                now, e => work.AddFindingEvent(e), ct, binding is { } bound ? token => bound.Host.ListApprovalsAsync(bound.Target, token) : null);
             report = report with { Verdicts = report.Verdicts.Concat(verdicts).ToList() };
         }
 

@@ -33,6 +33,9 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         RationaleDetail(problems, root, options.Approval);
         RoutedGrouping(problems, root, options.RoutedGrouping);
         BaseMovedScope(problems, root, options.BaseMovedScope);
+        // CARD-2154: the reply audience is one of the known values; an empty or unknown one refuses startup.
+        if (!ReviewOthersReplyAudience.Values.Contains(options.OthersReplyAudience ?? "", StringComparer.Ordinal))
+            problems.Add($"{root}:OthersReplyAudience '{options.OthersReplyAudience}' is not {string.Join(", ", ReviewOthersReplyAudience.Values)}.");
         // GitHub #155: each round row's PlacementScore must be one of the known scores.
         for (var i = 0; i < (options.Post?.Count ?? 0); i++)
         {

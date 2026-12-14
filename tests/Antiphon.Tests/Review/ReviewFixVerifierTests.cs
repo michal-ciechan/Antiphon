@@ -873,5 +873,8 @@ public class ReviewFixVerifierTests
 
         public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
             throw new CodeHostException(CodeHostFailureKind.Unsupported, "list conversation comments");
+
+        /// <summary>CARD-2154 (D-7): forwarded, so the wrapper does not hide the scripted approvals.</summary>
+        public Task<IReadOnlyList<CodeHostApproval>> ListApprovalsAsync(CodeHostTarget target, CancellationToken ct) => inner.ListApprovalsAsync(target, ct);
     }
 }

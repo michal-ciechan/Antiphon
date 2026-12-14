@@ -134,6 +134,9 @@ public partial class ReviewEndToEndApiTests
         factory.Reviewer.Script(number, 1, "correctness",
             new ScriptedFinding("SEED-0001", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Released before the save", "The lease is released early."));
         var capabilities = factory.Host.Capabilities;
+        // CARD-2154: erin is a person, and the bots default gives a person no reply; this test counts replies, so it asks for all.
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        policy.OthersReplyAudience = ReviewOthersReplyAudience.All;
         using var client = factory.CreateClient();
         try
         {
@@ -170,6 +173,7 @@ public partial class ReviewEndToEndApiTests
         }
         finally
         {
+            policy.OthersReplyAudience = ReviewOthersReplyAudience.Bots;
             factory.Host.BeforeGetPullRequest = null;
             factory.Host.Capabilities = capabilities;
         }

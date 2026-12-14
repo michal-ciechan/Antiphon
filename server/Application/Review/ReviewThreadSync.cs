@@ -231,7 +231,8 @@ public static class ReviewThreadSync
     public static bool IsPostingIdentity(string login, string? postingLogin) =>
         string.Equals(Bare(login), Bare(string.IsNullOrWhiteSpace(postingLogin) ? ReviewWalk.BotLogin : postingLogin), StringComparison.OrdinalIgnoreCase);
 
-    private static string Bare(string login)
+    /// <summary>A login without a trailing <c>[bot]</c>, trimmed (CARD-2154 D-4 compares approval logins the same way).</summary>
+    internal static string Bare(string login)
     {
         var trimmed = login.Trim();
         return trimmed.EndsWith("[bot]", StringComparison.OrdinalIgnoreCase) ? trimmed[..^"[bot]".Length] : trimmed;
