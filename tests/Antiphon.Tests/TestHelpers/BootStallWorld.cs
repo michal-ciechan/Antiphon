@@ -92,8 +92,8 @@ internal sealed class BootStallWorld : IAsyncDisposable
         if (UseTelemetryFactory)
         {
             var interceptors = TelemetryInterceptors;
-            dispatcher.BootStallContextFactory = () =>
-                new AppDbContext(TestDbFixture.CreateDbContextOptions(ConnectionString, interceptors));
+            dispatcher.BootStallWarningStoreFactory = read => AgentTaskDispatcherPartialsStore.WarningStoreOver(
+                new AppDbContext(TestDbFixture.CreateDbContextOptions(ConnectionString, interceptors)), read);
         }
 
         return dispatcher;

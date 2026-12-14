@@ -1,8 +1,6 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -29,22 +27,7 @@ public sealed partial class AgentTaskDispatcher
         // marked delegation row on this session since dispatch.
         var marker = DelegationReportFormatter.TaskMarker(task.Id);
         var dispatched = task.DispatchedAt;
-        var row = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => new
-            {
-                s.Status,
-                s.EndedAt,
-                Brief = _db.SessionQueuedMessages
-                    .Where(m => m.AgentSessionId == sessionId
-                        && m.Origin == QueuedMessageOrigin.Delegation
-                        && (dispatched == null || m.CreatedAt >= dispatched)
-                        && m.Body.Contains(marker))
-                    .OrderBy(m => m.Sequence)
-                    .Select(m => (QueuedMessageStatus?)m.Status)
-                    .FirstOrDefault(),
-            })
-            .FirstOrDefaultAsync(ct);
+        var row = await _partials.BootStallOwnershipAsync(sessionId, dispatched, marker, ct);
         if (row is null)
             return new(SessionTerminal: null, BriefPending: null);
 
@@ -67,25 +50,26 @@ public sealed partial class AgentTaskDispatcher
             UtcNow()));
 
     /// <summary>
-    /// CARD-1151 test seam: the context the warning writer opens per write. Production leaves it
-    /// null and builds a fresh context over this dispatcher's own options, so every interceptor
-    /// registered on them sees the telemetry statements too.
+    /// CARD-1151 test seam: the store the warning writer opens per write, given the boot-turn read.
+    /// Production leaves it null and opens the partials store's fresh context over this
+    /// dispatcher's own options, so every interceptor registered on them sees the telemetry
+    /// statements too.
     /// </summary>
-    internal Func<AppDbContext>? BootStallContextFactory { get; set; }
+    internal Func<BootTurnReader, IBootStallWarningStore>? BootStallWarningStoreFactory { get; set; }
 
     private BootStallWarningWriter? _bootStallWarnings;
 
     private BootStallWarningWriter BootStallWarnings => _bootStallWarnings ??= new(
-        () => OpenBootStallWarningStore(BootStallContextFactory?.Invoke() ?? new AppDbContext(
-            (DbContextOptions<AppDbContext>)_db.GetService<IDbContextOptions>())),
+        () => BootStallWarningStoreFactory?.Invoke(ReadBootTurnAsync) ?? _partials.OpenBootStallWarningStore(ReadBootTurnAsync),
         _eventBus, _logger);
 
-    internal static BootStallWarningStore OpenBootStallWarningStore(AppDbContext db) =>
-        new(db, async (sessionId, clock, ct) =>
-        {
-            var turn = await BootReplyWatch.LoadBootTurnAsync(new BootReplyStore(db), sessionId, clock, ct);
-            return turn is null ? null : (turn.AcceptedSequence, turn.AcceptedAt);
-        });
+    /// <summary>The boot warning writer's accepted boot prompt read, over the writer's own context.</summary>
+    internal static async Task<(long? Sequence, DateTime? At)?> ReadBootTurnAsync(
+        IBootReplyStore replies, Guid sessionId, DateTime clock, CancellationToken ct)
+    {
+        var turn = await BootReplyWatch.LoadBootTurnAsync(replies, sessionId, clock, ct);
+        return turn is null ? null : (turn.AcceptedSequence, turn.AcceptedAt);
+    }
 
     private static BootStallWarningWriter.Episode BootStallEpisode(AgentTask task, Guid sessionId, BootStallFacts boot) =>
         new(task.Id, task.RootTaskId, task.Attempt, sessionId, task.DispatchedAt, boot,

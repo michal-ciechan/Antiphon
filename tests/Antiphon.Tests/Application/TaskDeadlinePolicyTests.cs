@@ -764,7 +764,7 @@ public class TaskDeadlinePolicyTests
             AgentTask task, BootStallFacts boot, BootStallPolicy.Stage stage)
         {
             var writer = new BootStallWarningWriter(
-                () => AgentTaskDispatcher.OpenBootStallWarningStore(CreateContext()),
+                () => AgentTaskDispatcherPartialsStore.WarningStoreOver(CreateContext(), AgentTaskDispatcher.ReadBootTurnAsync),
                 new MockEventBus(), NullLogger.Instance);
             var key = BootStallPolicy.EpisodeKey(task.Id, task.Attempt, _sessionId, boot);
             var episode = new BootStallWarningWriter.Episode(task.Id, task.RootTaskId, task.Attempt, _sessionId,

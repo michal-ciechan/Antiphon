@@ -534,6 +534,7 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
             Shop.Bus,
             Shop.Clock,
             NullLogger<AgentTaskDispatcher>.Instance,
+            new Antiphon.Server.Infrastructure.Data.AgentTaskDispatcherPartialsStore(db),
             runtime: Runtime,
             runners: Runners,
             taskLaunchSink: launches ?? Launches,

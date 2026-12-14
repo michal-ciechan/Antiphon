@@ -60,6 +60,8 @@ internal static class DelegationTestServices
         services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.TryAddScoped<IRowLocks, EfRowLocks>();
         services.TryAddScoped<AgentTaskLandNotificationService>();
+        // CARD-1729 Phase 9: AgentTaskReplyService resolves its ceiling-decision store from the decision's own scope.
+        services.TryAddScoped<IAgentTaskCeilingDecisionStore, AgentTaskCeilingDecisionStore>();
         services.AddOptions<DelegationSettings>();
         services.TryAddSingleton<IAgentReportStore, Antiphon.Server.Infrastructure.Files.AgentReportStore>();
         return services;
@@ -144,6 +146,9 @@ internal static class DelegationTestServices
         services.TryAddScoped<ITaskWorktreeRetirementStore, TaskWorktreeRetirementStore>();
         services.TryAddScoped<ITaskWorkspaceContextReader, TaskWorkspaceContextResolver>();
         services.TryAddScoped<TaskWorktreeRetirementService>();
+        // CARD-1729 Phase 9: every dispatcher harness comes through here (DelegationHarnessCensusTests RuleB), and the
+        // dispatcher takes its partial files' store over the same scoped context.
+        services.TryAddScoped<IAgentTaskDispatcherPartialsStore, AgentTaskDispatcherPartialsStore>();
         return services;
     }
 

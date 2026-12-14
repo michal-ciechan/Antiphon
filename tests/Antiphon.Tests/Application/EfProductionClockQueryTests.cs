@@ -33,7 +33,7 @@ public sealed class EfProductionClockQueryTests(EfClockQueryStore store)
         var clock = Clock();
         var dispatcher = new AgentTaskDispatcher(db, null!, null!, null!, null!, null!, null!,
             Options.Create(new DelegationSettings { Enabled = true, MaxConcurrentTasks = 512 }),
-            new MockEventBus(), clock, NullLogger<AgentTaskDispatcher>.Instance);
+            new MockEventBus(), clock, NullLogger<AgentTaskDispatcher>.Instance, new AgentTaskDispatcherPartialsStore(db));
         var first = clock.GetUtcNow().UtcDateTime;
         (await dispatcher.DispatchQueuedAsync(CancellationToken.None)).Dispatched.ShouldBe(0);
         clock.Advance(TimeSpan.FromMinutes(7));

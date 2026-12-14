@@ -294,6 +294,7 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
                         sp.GetRequiredService<DelegationWorktreeService>(), sp.GetRequiredService<AgentTaskService>(),
                         sp.GetRequiredService<IDelegateSessionStopper>(), sp.GetRequiredService<IOptions<DelegationSettings>>(),
                         sp.GetRequiredService<IEventBus>(), clock, sp.GetRequiredService<ILogger<AgentTaskDispatcher>>(),
+                        new AgentTaskDispatcherPartialsStore(sp.GetRequiredService<AppDbContext>()),
                         modelAvailability: sp.GetRequiredService<ModelAvailability>(),
                         phoneHome: launchPolicy,
                         dispatchWarnings: sp.GetRequiredService<DispatchBaseWarningIntentService>(),

@@ -1,7 +1,5 @@
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -45,7 +43,7 @@ public sealed partial class AgentTaskDispatcher
 
         if (task.AgentId is Guid pinnedId)
         {
-            var pinned = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == pinnedId, ct);
+            var pinned = await _partials.PinnedAgentAsync(pinnedId, ct);
             if (pinned is null)
                 return false;
             if (pinned.IsPoolDelegate && !PoolDelegateRelease.MayWarmPool(task.RequestedModelAlias))
@@ -60,16 +58,7 @@ public sealed partial class AgentTaskDispatcher
 
         var reservationCutoff = UtcNow().AddMinutes(-Math.Max(0, _settings.PoolReservedForCallerMinutes));
         var projectEndpoints = await ProjectProviderEndpointsAsync(task.ProjectId, ct);
-        var warm = await _db.Agents.AsNoTracking()
-            .Where(a => a.IsPoolDelegate
-                && a.Status == AgentStatus.Idle
-                && a.PoolIdleSince != null
-                && !PoolDelegateReleaseQueries.WithRequestedAlias(_db).Any(t => t.AgentId == a.Id)
-                && a.ModelLevel == task.ModelLevel
-                && a.PoolProjectId == task.ProjectId
-                && a.Kind == task.AgentKind
-                && a.RunnerId == task.RunnerId)
-            .ToListAsync(ct);
+        var warm = await _partials.WarmPoolCandidatesAsync(task, ct);
         foreach (var candidate in warm)
         {
             if (!SameDirectory(candidate.WorkingDirectory, task.WorkingDirectory))

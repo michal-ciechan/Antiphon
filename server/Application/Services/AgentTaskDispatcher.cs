@@ -33,6 +33,7 @@ public sealed partial class AgentTaskDispatcher
     private DispatchDecision? _refusedParallel;
     private readonly int _answerReceiptClockToleranceSeconds;
     private readonly AppDbContext _db;
+    private readonly IAgentTaskDispatcherPartialsStore _partials;
     private readonly AgentRegistry _agentRegistry;
     private readonly AgentSessionLaunchQueue _launchQueue;
     private readonly DispatchBriefRecoveryAdmission? _admission;
@@ -166,6 +167,8 @@ public sealed partial class AgentTaskDispatcher
         IEventBus eventBus,
         TimeProvider timeProvider,
         ILogger<AgentTaskDispatcher> logger,
+        // CARD-1729 Phase 9: the partial files' persistence, over the same scoped context as db.
+        IAgentTaskDispatcherPartialsStore partials,
         PtyDeliveryProfile? ptyProfile = null,
         // Optional so every harness that predates CARD-0046 keeps constructing this; where it is
         // absent the deferred-settlement sweep is simply not armed.
@@ -298,6 +301,7 @@ public sealed partial class AgentTaskDispatcher
         _bindRefusalRecovery = bindRefusalRecovery;
         _ptyProfile = ptyProfile;
         _db = db;
+        _partials = partials;
         _agentRegistry = agentRegistry;
         _launchQueue = launchQueue;
         _queue = queue;

@@ -1,6 +1,5 @@
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -62,33 +61,12 @@ public sealed partial class AgentTaskDispatcher
         var next = now.AddSeconds(AdmissionDatabaseBackoffSeconds);
         var attempts = transient ? 1 : 0;
         var terminal = transient ? null : reason;
-        // MVCC can read the task's old revision even while a different transaction holds its row
-        // lock. The receipt has its own key and no FK to that row. Only a due failure spends an
-        // attempt, including when two replicas saw the same queued snapshot before either failed.
-        await _db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "AgentTaskAdmissionRetries" AS retry
-                ("TaskId", "Revision", "Attempts", "FirstFaultAt", "NextAttemptAt", "TerminalReason",
-                 "WaitId", "ActionKey", "GrantVersion")
-            SELECT "Id", "ConcurrencyToken", {attempts}, {now}, {next}, {terminal},
-                {reservation?.WaitId}, {reservation?.ActionKey}, {reservation?.GrantVersion}
-            FROM "AgentTasks"
-            WHERE "Id" = {task.Id} AND "ConcurrencyToken" = {revision}
-                AND "Status" = {(int)AgentTaskStatus.Queued}
-            ON CONFLICT ("TaskId", "Revision") DO UPDATE SET
-                "Attempts" = retry."Attempts" + EXCLUDED."Attempts",
-                "NextAttemptAt" = {now} + make_interval(secs => {AdmissionDatabaseBackoffSeconds} * (retry."Attempts" + 1)),
-                "TerminalReason" = CASE
-                    WHEN NOT {transient} THEN {reason}
-                    WHEN retry."Attempts" + 1 >= {AdmissionDatabaseAttemptLimit} THEN {exhausted}
-                END,
-                "WaitId" = COALESCE(EXCLUDED."WaitId", retry."WaitId"),
-                "ActionKey" = COALESCE(EXCLUDED."ActionKey", retry."ActionKey"),
-                "GrantVersion" = COALESCE(EXCLUDED."GrantVersion", retry."GrantVersion")
-            WHERE retry."TerminalReason" IS NULL AND (NOT {transient} OR retry."NextAttemptAt" <= {now})
-            """, ct);
+        // The receipt upsert keyed by (task, revision); the store explains why only a due failure spends an attempt.
+        await _partials.UpsertAdmissionRetryAsync(task.Id, revision, attempts, now, next, terminal,
+            reservation?.WaitId, reservation?.ActionKey, reservation?.GrantVersion, transient, reason, exhausted,
+            AdmissionDatabaseBackoffSeconds, AdmissionDatabaseAttemptLimit, ct);
 
-        var stored = await _db.AgentTaskAdmissionRetries.AsNoTracking()
-            .SingleOrDefaultAsync(r => r.TaskId == task.Id && r.Revision == revision, ct);
+        var stored = await _partials.AdmissionRetryAsync(task.Id, revision, ct);
         if (stored?.TerminalReason is not null)
         {
             await SettleAdmissionDatabaseFaultAsync(task.Id, stored, ct);
@@ -98,17 +76,16 @@ public sealed partial class AgentTaskDispatcher
         if (reservation is not null && AdmissionPostgresFailure(failure) is { } postgres
             && postgres.SqlState is "40P01" or "40001")
         {
-            await using var tx = await _db.Database.BeginTransactionAsync(ct);
-            if (await IsQueuedRevisionUnlockedAsync(task.Id, revision, ct))
+            await using var tx = await _partials.BeginTransactionAsync(ct);
+            if (await _partials.IsQueuedRevisionUnlockedAsync(task.Id, revision, ct))
                 await WarnCapacityConsumeRefusedAsync(task, postgres.SqlState, ct);
             await tx.CommitAsync(ct);
         }
     }
 
+    // The main dispatcher file's commit-fault diagnostics take the same lock on the same context.
     private Task<bool> IsQueuedRevisionUnlockedAsync(Guid taskId, Guid revision, CancellationToken ct) =>
-        _db.AgentTasks.FromSqlInterpolated(
-            $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE SKIP LOCKED")
-            .AsNoTracking().AnyAsync(t => t.ConcurrencyToken == revision && t.Status == AgentTaskStatus.Queued, ct);
+        _partials.IsQueuedRevisionUnlockedAsync(taskId, revision, ct);
 
     private async Task SettleAdmissionDatabaseFaultAsync(Guid taskId, AgentTaskAdmissionRetry fault, CancellationToken ct)
     {

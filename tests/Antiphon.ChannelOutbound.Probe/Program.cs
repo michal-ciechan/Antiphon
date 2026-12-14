@@ -118,6 +118,7 @@ try
         services.AddScoped<IDelegationWorktreeStore, DelegationWorktreeStore>();
         services.AddScoped<DelegationWorktreeService>();
         services.AddScoped<AgentTaskService>();
+        services.TryAddScoped<IAgentTaskDispatcherPartialsStore, AgentTaskDispatcherPartialsStore>();
         services.AddScoped<AgentTaskDispatcher>();
         services.AddSingleton<IAgentTaskLaunchSink>(config.Mode == "dispatch-running"
             ? new CapturingTaskLaunchSink(config.LaunchSpecPath!) : new RefusingTaskLaunchSink(config.ExpectedSourceSha is null ? null : config));
