@@ -578,6 +578,61 @@ public class GitHubCodeHostTests
         return Task.CompletedTask;
     }
 
+    [Test]
+    [Timeout(20_000)]
+    public async Task A_workflow_runs_page_maps_the_version_to_head_sha(CancellationToken ct)
+    {
+        // CARD-2418 S6 (GitHub #95, D-6): one GET of the workflow's newest 30 runs, with the host's token and timeout. The first run
+        // whose display_title or name is the version, or whose head_branch is the version's ref, supplies head_sha. Nothing else
+        // (no artifact, no log) is requested, and a head_sha that is not a full commit SHA is not one.
+        const string byTitle = "1111111111111111111111111111111111111111", byName = "2222222222222222222222222222222222222222";
+        const string byBranch = "3333333333333333333333333333333333333333", older = "4444444444444444444444444444444444444444";
+        var page = $$"""
+            {"total_count": 5, "workflow_runs": [
+              {"display_title": "1.2.300", "name": "Release", "head_branch": "v1.2.300", "head_sha": "{{byTitle.ToUpperInvariant()}}"},
+              {"display_title": "1.2.150", "name": "Release", "head_branch": "main", "head_sha": "{{byTitle}}"},
+              {"display_title": "Bump things", "name": "1.2.140", "head_branch": "main", "head_sha": "{{byName}}"},
+              {"display_title": "Bump", "name": "Release", "head_branch": "v1.2.130", "head_sha": "{{byBranch}}"},
+              {"display_title": "1.2.150", "name": "Release", "head_branch": "main", "head_sha": "{{older}}"},
+              {"display_title": 7, "name": null, "head_branch": ["v1.2.120"], "head_sha": "{{older}}"}
+            ]}
+            """;
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repos/acme/orders/actions/workflows/release.yml/runs?per_page=30" => Json(HttpStatusCode.OK, page),
+            "/api/v3/repos/acme/orders/actions/workflows/12345/runs?per_page=30" => Json(HttpStatusCode.OK, page),
+            "/api/v3/repos/acme/orders/actions/workflows/gone.yml/runs?per_page=30" => Json(HttpStatusCode.NotFound, """{"message":"Not Found"}"""),
+            "/api/v3/repos/acme/orders/actions/workflows/odd.yml/runs?per_page=30" => Json(HttpStatusCode.OK, """[{"head_sha":"x"}]"""),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+        ICodeHost host = Host(handler);
+        var repo = Target with { Repo = "acme/orders", PrNumber = null };
+
+        (await host.WorkflowHeadShaAsync(repo, "release.yml", "1.2.150", "v1.2.150", ct)).ShouldBe(byTitle,
+            "the first run titled for the version; the later run with the same title is older");
+        (await host.WorkflowHeadShaAsync(repo, "release.yml", "1.2.140", "v1.2.140", ct)).ShouldBe(byName);
+        (await host.WorkflowHeadShaAsync(repo, "release.yml", "1.2.130", "v1.2.130", ct)).ShouldBe(byBranch, "the run on the version's ref branch");
+        (await host.WorkflowHeadShaAsync(repo, "12345", "1.2.150", "v1.2.150", ct)).ShouldBe(byTitle, "a numeric workflow id is one path segment too");
+        (await host.WorkflowHeadShaAsync(repo, "release.yml", "1.2.300", "v1.2.300", ct)).ShouldBeNull("an uppercase head_sha is not a commit SHA");
+        (await host.WorkflowHeadShaAsync(repo, "release.yml", "1.2.120", "v1.2.120", ct)).ShouldBeNull("fields that are not strings match nothing");
+        (await host.WorkflowHeadShaAsync(repo, "release.yml", "1.2.999", "v1.2.999", ct)).ShouldBeNull("no run on the page names the version");
+        handler.Requests.Count.ShouldBe(7, "one request per lookup: one page, no paging, no artifact or log");
+        handler.Requests.ShouldAllBe(q => q.Authorization == "Bearer tok-ghe");
+
+        (await Should.ThrowAsync<CodeHostException>(() => host.WorkflowHeadShaAsync(repo, "gone.yml", "1.2.150", "v1.2.150", ct)))
+            .Message.ShouldNotContain("tok-ghe");
+        (await Should.ThrowAsync<CodeHostException>(() => host.WorkflowHeadShaAsync(repo, "odd.yml", "1.2.150", "v1.2.150", ct)))
+            .Kind.ShouldBe(CodeHostFailureKind.Unavailable, "a runs page that is not an object is an unavailable host");
+        var sent = handler.Requests.Count;
+        foreach (var bad in new[] { "..", ".", "a/b", "release.yml?per_page=100", "release%2Eyml", "", new string('a', 300) })
+        {
+            (await Should.ThrowAsync<CodeHostException>(() => host.WorkflowHeadShaAsync(repo, bad, "1.2.150", "v1.2.150", ct)))
+                .Kind.ShouldBe(CodeHostFailureKind.InvalidRequest, bad);
+        }
+
+        handler.Requests.Count.ShouldBe(sent, "a workflow that is not one file name or id is never requested");
+    }
+
     /// <summary>
     /// GitHub #177 follow-up: a floating bundle <c>Ref</c> is resolved by comparing the ref with itself. GitHub lists no commits for
     /// <c>master...master</c>, so the head used to be the ref's name and runs were stamped <c>sha: master</c>; the head is the merge base

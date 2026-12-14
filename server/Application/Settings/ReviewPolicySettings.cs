@@ -1120,6 +1120,15 @@ public sealed class ReviewShippedSource
 
     /// <summary>The ref for a version: <c>{version}</c> (the default) or, for example, <c>v{version}</c> or <c>release/{version}</c>.</summary>
     public string RefTemplate { get; set; } = "{version}";
+
+    /// <summary>
+    /// CARD-2418 (D-6): the CI workflow that builds each version, as one file name (<c>release.yml</c>: letters, digits, <c>.</c>,
+    /// <c>_</c>, <c>-</c>) or a numeric workflow id. Set: each version maps to the head SHA of that workflow's newest run named for it
+    /// (or run on its <see cref="RefTemplate"/> branch), with the code host's token and timeout, and a version with no run leaves the
+    /// range unresolved instead of comparing <see cref="RefTemplate"/> refs. Empty (the default): the refs come from
+    /// <see cref="RefTemplate"/>.
+    /// </summary>
+    public string? Workflow { get; set; }
 }
 
 /// <summary>

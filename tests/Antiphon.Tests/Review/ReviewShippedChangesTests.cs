@@ -415,4 +415,84 @@ public class ReviewShippedChangesTests
         (await DetectNamed(new CodeHostChangedFile(edge, CodeHostFileStatus.Added, 1, 0), new CodeHostChangedFile(edge, CodeHostFileStatus.Modified, 1, 1)))
             .ShouldBeEmpty("an added file and a file that is not YAML yield none");
     }
+
+    [Test]
+    [Timeout(20_000)]
+    public async Task A_workflow_hit_compares_shas_and_a_miss_does_not_compare_the_template(CancellationToken ct)
+    {
+        // CARD-2418 S6 (GitHub #95, D-6): with Workflow set, each version maps to the head SHA of the workflow run that built it,
+        // and the range is those two SHAs. A version with no run, or a lookup that fails, leaves the range unresolved: the
+        // RefTemplate refs are not compared in its place, even when the host could compare them.
+        const string fromSha = "1010101010101010101010101010101010101010", toSha = "2020202020202020202020202020202020202020";
+        const string path = "tenants/orders/prod/values.yaml";
+        var source = new ReviewShippedSource
+        {
+            Files = ["tenants/**/values.yaml"], Keys = ["**.image.tag"], SourceRepo = "acme/orders", RefTemplate = "v{version}", Workflow = "release.yml",
+        };
+        var host = ReadingHost();
+        host.FileContents[(Base, path)] = "image:\n  tag: 1.2.100\n";
+        host.FileContents[(Head, path)] = "image:\n  tag: 1.2.150\n";
+        host.WorkflowRuns[("acme/orders", "release.yml", "1.2.100")] = fromSha;
+        host.WorkflowRuns[("acme/orders", "release.yml", "1.2.150")] = toSha;
+        host.SourceComparisons[("acme/orders", fromSha, toSha)] =
+            new CodeHostComparison(fromSha, toSha, "", 3, 0, [new("src/Orders/Outbox.cs", CodeHostFileStatus.Modified, 4, 1)]);
+        host.SourceDiffs[("acme/orders", fromSha, toSha)] = "diff --git a/src/Orders/Outbox.cs b/src/Orders/Outbox.cs\n";
+        foreach (var (from, to) in new[] { ("v1.2.100", "v1.2.150"), ("v1.2.150", "v1.2.200") })
+            host.SourceComparisons[("acme/orders", from, to)] = new CodeHostComparison(from, to, "", 9, 0, [new("src/Template.cs", CodeHostFileStatus.Modified, 1, 1)]);
+
+        var bump = (await ReviewShippedChanges.DetectAsync(host, Deployments, new CodeHostRange(Base, Head),
+            [new(path, CodeHostFileStatus.Modified, 1, 1)], [source], ct)).ShouldHaveSingleItem();
+        var hit = (await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub, [bump], ct)).ShouldHaveSingleItem();
+
+        host.SourceReads.ShouldContain(("compare", "acme/orders", fromSha, toSha), "the workflow runs' head SHAs are the compared range");
+        hit.Failure.ShouldBeNull();
+        host.SourceReads.ShouldNotContain(r => r.From.StartsWith('v') || r.To.StartsWith('v'), "a workflow hit does not compare the template refs");
+        host.WorkflowReads.ToList().ShouldBe([("acme/orders", "release.yml", "1.2.100", "v1.2.100"), ("acme/orders", "release.yml", "1.2.150", "v1.2.150")],
+            "one lookup per version, with the RefTemplate branch for a run that names the branch");
+        var hitSection = ReviewShippedChanges.Section([hit], 24_000);
+        hitSection.ShouldContain($"acme/orders {fromSha}..{toSha}: 3 commits, 1 files.", Case.Sensitive);
+        hitSection.ShouldContain($"Built by workflow release.yml: 1.2.100 at {fromSha}, 1.2.150 at {toSha}.", Case.Sensitive);
+        hitSection.ShouldContain("M src/Orders/Outbox.cs", Case.Sensitive);
+        hitSection.ShouldNotContain("src/Template.cs", Case.Sensitive);
+
+        // The newer version has no run: unresolved, and the template refs v1.2.150..v1.2.200 (scripted above) are not compared.
+        var reads = host.SourceReads.Count;
+        var miss = (await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub,
+            [Bump("1.2.150", "1.2.200", "v{version}") with { Workflow = "release.yml" }], ct)).ShouldHaveSingleItem();
+        miss.Failure.ShouldNotBeNull().ShouldContain("no workflow run named 1.2.200");
+        miss.Comparison.ShouldBeNull();
+        host.SourceReads.Count.ShouldBe(reads, "a version with no workflow run compares nothing, the template refs included");
+        var missSection = ReviewShippedChanges.Section([hit, miss], 24_000);
+        missSection.ShouldContain("Source range not resolved: no workflow run named 1.2.200 in release.yml", Case.Sensitive);
+        foreach (var leak in new[] { "Bearer", "Authorization", "actions/workflows", "https://" })
+            missSection.ShouldNotContain(leak, Case.Insensitive, "the section names the workflow and the SHAs, never a credential or the request");
+
+        // A failed lookup is unresolved too, and its message (which carries the request path) stays out of the section.
+        host.WorkflowFailure = _ => new CodeHostException(CodeHostFailureKind.Rejected,
+            "GitHub GET repos/acme/orders/actions/workflows/release.yml/runs?per_page=30: 401 Bearer tok-leak", 401);
+        var failed = (await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub, [bump], ct)).ShouldHaveSingleItem();
+        failed.Failure.ShouldNotBeNull().ShouldContain("release.yml");
+        failed.Failure.ShouldNotContain("tok-leak");
+        failed.Failure.ShouldNotContain("actions/workflows");
+        host.SourceReads.Count.ShouldBe(reads, "a failed lookup compares nothing");
+        host.WorkflowFailure = null;
+
+        // A workflow that is not one file name or id is never looked up.
+        var lookups = host.WorkflowReads.Count;
+        foreach (var bad in new[] { "..", ".", "a/b", "release.yml?x=1", "release yml", new string('a', 300) })
+        {
+            var refused = (await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub, [bump with { Workflow = bad }], ct)).ShouldHaveSingleItem();
+            refused.Failure.ShouldNotBeNull(bad);
+        }
+
+        host.WorkflowReads.Count.ShouldBe(lookups, "an invalid workflow name makes no request");
+        host.SourceReads.Count.ShouldBe(reads);
+
+        // R-6: Workflow null keeps the RefTemplate compare.
+        var plain = (await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub, [Bump("1.2.150", "1.2.200", "v{version}")], ct))
+            .ShouldHaveSingleItem();
+        plain.Failure.ShouldBeNull();
+        host.SourceReads.ShouldContain(("compare", "acme/orders", "v1.2.150", "v1.2.200"));
+        host.WorkflowReads.Count.ShouldBe(lookups, "no workflow configured, no lookup");
+    }
 }
