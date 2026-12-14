@@ -4397,8 +4397,10 @@ public sealed class AgentTaskService
             RoutingPinId = routing.RoutingPinId,
             // CARD-2448 D-2: a land child is a fresh Worktree on the owner runner (null stays local),
             // started at the goal start SHA; the merge-back child keeps the checkout holding the conflict.
+            // The column is NOT NULL, so a land child names the repository it is cut from, as a
+            // Worktree continuation does, and never the owner checkout.
             Workspace = landChild ? WorkspaceMode.Worktree : WorkspaceMode.Shared,
-            WorkingDirectory = landChild ? null : worktree,
+            WorkingDirectory = landChild ? conflicted.RepoPath ?? worktree : worktree,
             RunnerId = landChild ? conflicted.RunnerId : null,
             RequestedWorktreeBaseMode = landChild ? RequestedWorktreeBaseMode.Target : RequestedWorktreeBaseMode.Auto,
             WorktreeBaseRequestedRef = landChild ? startRef : null,

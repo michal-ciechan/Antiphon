@@ -38,10 +38,11 @@ public sealed class LandConflictResolverSpawnTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var owned = Directory.CreateTempSubdirectory("c2448-owned").FullName;
+        var repository = Directory.CreateTempSubdirectory("c2448-repo").FullName;
         try
         {
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-            var parent = await SeedOwnerAsync(db, owned);
+            var parent = await SeedOwnerAsync(db, owned, repository);
             var startSha = new string('c', 40);
 
             var child = await CreateTaskService(db).CreateMergeTaskAsync(parent, ["conflicted.cs"], CancellationToken.None,
@@ -53,16 +54,18 @@ public sealed class LandConflictResolverSpawnTests
             stored.Role.ShouldBe(AgentTaskRole.Merge);
             stored.RunnerId.ShouldBe(FixtureRunner, "the land child copies the owner's stored RunnerId");
             stored.Workspace.ShouldBe(WorkspaceMode.Worktree);
-            stored.WorkingDirectory.ShouldBeNull("the child gets its own worktree on the owner's runner");
+            // AgentTasks.WorkingDirectory is NOT NULL: a Worktree child names the repository it is cut from.
+            stored.WorkingDirectory.ShouldBe(repository, "the child gets its own worktree, never the owner checkout");
             stored.RequestedWorktreeBaseMode.ShouldBe(RequestedWorktreeBaseMode.Target);
             stored.WorktreeBaseRequestedRef.ShouldBe(startSha);
             stored.WorktreeBasePreviewJson.ShouldBeNull();
             stored.MergeTargetRef.ShouldBe("master");
-            stored.RepoPath.ShouldBe(owned);
+            stored.RepoPath.ShouldBe(repository);
         }
         finally
         {
             TryDelete(owned);
+            TryDelete(repository);
         }
     }
 
@@ -104,7 +107,8 @@ public sealed class LandConflictResolverSpawnTests
         child.Role.ShouldBe(AgentTaskRole.Merge);
         child.RunnerId.ShouldBe(FixtureRunner);
         child.Workspace.ShouldBe(WorkspaceMode.Worktree);
-        child.WorkingDirectory.ShouldBeNull();
+        child.WorkingDirectory.ShouldBe(repo.Path);
+        child.WorkingDirectory.ShouldNotBe(task.WorktreePath);
         child.Goal.ShouldNotContain(OwnersWorktreeSentence);
         child.WorktreeBaseRequestedRef.ShouldBe(operation.ReviewedSourceSha,
             "a linear resolver starts at the reviewed SHA, not at the target");
@@ -142,6 +146,7 @@ public sealed class LandConflictResolverSpawnTests
             child.Goal.ShouldContain("git push origin HEAD:refs/heads/master");
             child.RunnerId.ShouldBe(FixtureRunner);
             child.Workspace.ShouldBe(WorkspaceMode.Worktree);
+            child.WorkingDirectory.ShouldBe(repo.Path);
             (await RequiredGitAsync(remote.Path, "rev-parse", "master")).Trim().ShouldBe(arranged.TargetSha);
         }
 
@@ -166,10 +171,11 @@ public sealed class LandConflictResolverSpawnTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var owned = Directory.CreateTempSubdirectory("c2448-owned").FullName;
+        var repository = Directory.CreateTempSubdirectory("c2448-repo").FullName;
         try
         {
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-            var parent = await SeedOwnerAsync(db, owned);
+            var parent = await SeedOwnerAsync(db, owned, repository);
 
             var child = await CreateTaskService(db).CreateMergeTaskAsync(parent, ["conflicted.cs"], CancellationToken.None);
             child.ShouldNotBeNull();
@@ -185,6 +191,7 @@ public sealed class LandConflictResolverSpawnTests
         finally
         {
             TryDelete(owned);
+            TryDelete(repository);
         }
     }
 
@@ -238,7 +245,7 @@ public sealed class LandConflictResolverSpawnTests
         return new MergeCarryingLand(task, request.RequestId, sourceSha, sourceFullRef, targetSha);
     }
 
-    private static async Task<AgentTask> SeedOwnerAsync(AppDbContext db, string owned)
+    private static async Task<AgentTask> SeedOwnerAsync(AppDbContext db, string owned, string repository)
     {
         var id = Guid.NewGuid();
         db.AgentTasks.Add(new AgentTask
@@ -252,11 +259,11 @@ public sealed class LandConflictResolverSpawnTests
             ModelLevel = AgentModelLevel.High,
             Workspace = WorkspaceMode.Worktree,
             RunnerId = FixtureRunner,
-            WorkingDirectory = owned,
+            WorkingDirectory = repository,
             WorktreePath = owned,
             WorktreeBranch = "feat/card-task-owned",
             MergeTargetRef = "master",
-            RepoPath = owned,
+            RepoPath = repository,
             Status = AgentTaskStatus.Blocked,
             CreatedAt = DateTime.UtcNow,
         });

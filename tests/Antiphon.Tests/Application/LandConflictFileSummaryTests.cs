@@ -141,16 +141,18 @@ public class LandConflictFileSummaryTests
     [Test]
     public void The_merge_role_hard_cut_never_splits_a_surrogate_pair()
     {
-        // "refs/heads/" + 3388 characters puts the high surrogate at index 3399, the last kept one.
+        // CARD-2448: the spawn sentence follows the cut, so the cut boundary is MergeRoleDetailMaxLength minus
+        // that sentence. "refs/heads/" + (boundary - 12) characters puts the high surrogate at the last kept index.
+        var boundary = AgentTaskLandingProtocol.MergeRoleDetailMaxLength - AgentTaskLandingProtocol.MergeRoleSpawnTail.Length;
         var op = new AgentTaskLanding
         {
-            SourceFullRef = "refs/heads/" + new string('s', AgentTaskLandingProtocol.MergeRoleDetailMaxLength - 12) + Emoji
+            SourceFullRef = "refs/heads/" + new string('s', boundary - 12) + Emoji
                 + new string('s', 2000),
             TargetFullRef = "refs/heads/master",
             OriginalSourceSha = new string('a', 64),
             TargetBeforeSha = new string('b', 64),
         };
-        char.IsHighSurrogate(op.SourceFullRef[AgentTaskLandingProtocol.MergeRoleDetailMaxLength - 1]).ShouldBeTrue();
+        char.IsHighSurrogate(op.SourceFullRef[boundary - 1]).ShouldBeTrue();
 
         var detail = AgentTaskLandingProtocol.MergeRoleDetail(op, true, [Emoji + "/a.cs"]);
 
