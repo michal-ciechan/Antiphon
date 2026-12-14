@@ -285,10 +285,7 @@ public class ReviewThreadRulesTests
         settings.Providers["cheap"] = new ReviewDecisionProvider { Dialect = "test", Model = "cheap-model" };
         settings.Chains["decisions-default"] = [new ReviewDecisionChainEntry { Provider = "cheap" }];
         var chain = new DecisionChain([model], Options.Create(settings), TimeProvider.System, NullLogger<DecisionChain>.Instance);
-        Func<string, Task<string?>> readAtHead = _ => Task.FromResult<string?>("namespace Leasing;
-
-await _db.SaveChangesAsync(ct);
-");
+        Func<string, Task<string?>> readAtHead = _ => Task.FromResult<string?>("namespace Leasing;\n\nawait _db.SaveChangesAsync(ct);\n");
         await ReviewThreadVerdicts.ApplyAsync([bot, person], Head, new ReviewPolicySettings(), chain, readAtHead, Now, events.Add, CancellationToken.None);
 
         bot.Events.Where(Pending).ShouldHaveSingleItem().Text!.ShouldStartWith($"Outdated at {ReviewIntake.Short(Head)}");
