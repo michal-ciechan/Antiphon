@@ -2140,6 +2140,24 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var session = await store.FindSessionAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
 
+        if (session.Status is SessionStatus.Stopped or SessionStatus.Failed)
+        {
+            // CARD-2438: a finished row stays finished. Reopening it as Stopping left a row on a
+            // retired runner that nothing could settle. A process the runtime may still hold is
+            // reaped best-effort; the row, its exit evidence and its reason are not rewritten.
+            try
+            {
+                if (await _runtime.KillAsync(sessionId, TimeSpan.FromMilliseconds(Math.Max(100, _settings.KillGraceMs)), ct))
+                    await _runtime.DisposeSessionAsync(sessionId);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Kill of finished session {SessionId} ({Status}) reached no process; the row stays terminal",
+                    sessionId, session.Status);
+            }
+            return;
+        }
+
         // Persist the request source BEFORE asking the runner to kill so an exit-event race
         // cannot record ProcessExit and erase operator/system intent (CARD-0256).
         if (session.Status is SessionStatus.Created or SessionStatus.Starting

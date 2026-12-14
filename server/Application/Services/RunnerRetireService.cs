@@ -98,11 +98,40 @@ public sealed class RunnerRetireService(
         if (row is not { Draining: true })
             throw new ConflictException($"Runner '{runnerId}' is not draining.",
                 PhoneHomeProblemTypes.RunnerNotDraining);
-        if (row.RetiredAt is not null)
-            return;
 
         var now = clock.GetUtcNow();
         var sessions = await store.ListBoundSessionsAsync(runnerId, ct);
+        if (row.RetiredAt is not null)
+        {
+            // CARD-2438: a retired runner can never confirm a kill, so a row still bound to it (a
+            // Stopping row a late kill left behind) would count as bound work forever. Settle it;
+            // the original retirement stamp stands.
+            if (sessions.Count > 0)
+                await FailBoundSessionsAsync(runnerId, reason, sessions, now, ct);
+            return;
+        }
+
+        await FailBoundSessionsAsync(runnerId, reason, sessions, now, ct);
+
+        if (directory is IPhoneHomeRunnerDirectory phoneHome
+            && phoneHome.Status(runnerId).Available
+            && phoneHome.TryGetLiveClient(runnerId) is { } client)
+        {
+            try
+            {
+                await client.RetireAsync(true, reason, ct);
+            }
+            catch (ServiceUnavailableException ex)
+            {
+                logger.LogWarning(ex, "Runner {RunnerId} disconnected during forced retirement", runnerId);
+            }
+        }
+        await StampAsync(row, clock.GetUtcNow(), $"forced:{reason}", ct);
+    }
+
+    private async Task FailBoundSessionsAsync(
+        string runnerId, string reason, List<AgentSession> sessions, DateTimeOffset now, CancellationToken ct)
+    {
         foreach (var session in sessions)
         {
             session.Status = SessionStatus.Failed;
@@ -120,21 +149,6 @@ public sealed class RunnerRetireService(
             CreatedAt = now.UtcDateTime,
         });
         await unitOfWork.SaveAsync(ct);
-
-        if (directory is IPhoneHomeRunnerDirectory phoneHome
-            && phoneHome.Status(runnerId).Available
-            && phoneHome.TryGetLiveClient(runnerId) is { } client)
-        {
-            try
-            {
-                await client.RetireAsync(true, reason, ct);
-            }
-            catch (ServiceUnavailableException ex)
-            {
-                logger.LogWarning(ex, "Runner {RunnerId} disconnected during forced retirement", runnerId);
-            }
-        }
-        await StampAsync(row, clock.GetUtcNow(), $"forced:{reason}", ct);
     }
 
     private async Task<bool> ClearIdleAsync(SessionRunnerState row, DateTimeOffset now, CancellationToken ct)

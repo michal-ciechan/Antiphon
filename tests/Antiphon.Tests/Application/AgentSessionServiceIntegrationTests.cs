@@ -1142,7 +1142,7 @@ public class AgentSessionServiceIntegrationTests
     [Test]
     [Arguments(SessionStatus.Stopped)]
     [Arguments(SessionStatus.Failed)]
-    public async Task C2438_kill_of_a_terminal_row_leaves_it_terminal_and_never_calls_the_runner(SessionStatus terminal)
+    public async Task C2438_kill_of_a_terminal_row_leaves_it_terminal_even_when_the_runner_is_gone(SessionStatus terminal)
     {
         await using var db = CreateContext();
         var workspace = Directory.CreateTempSubdirectory("c2438-kill-");
@@ -1170,7 +1170,8 @@ public class AgentSessionServiceIntegrationTests
 
             await service.KillAsync(session.Id, SessionTerminationSource.OperatorRequest, CancellationToken.None);
 
-            adapter.Killed.ShouldBeFalse("a finished session has no process to kill");
+            adapter.Killed.ShouldBeTrue("a process the runtime may still hold is still reaped best-effort");
+            adapter.Disposed.ShouldBeFalse("the failed kill confirmed no exit");
             await using var verify = CreateContext();
             var stored = await verify.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id);
             stored.Status.ShouldBe(terminal, "a kill must never move a finished row back to Stopping");
