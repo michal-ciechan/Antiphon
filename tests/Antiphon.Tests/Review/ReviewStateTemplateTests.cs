@@ -31,13 +31,15 @@ public sealed class ReviewStateTemplateTests
         var lines = JsonSerializer.Deserialize<string>(rendered["Untrusted data (JSON string): ".Length..])!;
 
         lines.ShouldContain("M src/Lease.cs csharp (+3 -1)");
-        lines.ShouldBe("""
+        // The raw string keeps the source file's newlines. A Windows checkout is CRLF;
+        // files.changed() joins with \n.
+        lines.ReplaceLineEndings("\n").ShouldBe("""
             M src/Lease.cs csharp (+3 -1)
             M Src/Lease.CS csharp (+1 -0)
             A data.bin (+4 -0)
             D src/Gone.cs csharp (+0 -12)
             R old/Widget.cs -> docs/Widget.md markdown (+2 -2)
-            """);
+            """.ReplaceLineEndings("\n"));
 
         ReviewIntake.FileLine(files[0]).ShouldBe("M src/Lease.cs (+3 -1)");
         var categorise = ReviewCategorisation.BuildState("Title", "body", "full", files, (string?)null, null);
