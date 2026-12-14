@@ -1023,9 +1023,9 @@
     },
     {
       "path": "README.md",
-      "classes": 156,
+      "classes": 157,
       "reason": "cap",
-      "owed": 131,
+      "owed": 132,
       "first": [
         "AgentContextContractTests",
         "AgentSessionServiceIntegrationTests",
@@ -1136,6 +1136,7 @@
         "ReviewLayerSelectionTests",
         "ReviewPollingPathMatchTests",
         "ReviewShippedChangesTests",
+        "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSourceWatcherTests",
         "ReviewStateTemplateTests",
@@ -3383,18 +3384,18 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 64,
+      "classes": 65,
       "reason": "cap",
-      "owed": 39,
+      "owed": 40,
       "first": [
+        "ReviewSourceConversionTests",
         "ScreensApiTests",
         "AfterMergeApiTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewCodeOwnersTests",
         "ReviewLayerReMergeTests",
-        "ReviewLayerSelectionTests",
-        "ReviewRegexCheckTests"
+        "ReviewLayerSelectionTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -3432,6 +3433,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewSignInServiceUnitTests",
+        "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests",
         "ReviewStateTemplateTests",
         "ReviewWorkflowScopedSaveApiTests",
@@ -3619,9 +3621,9 @@
     },
     {
       "path": "server/Application/Review/CodeHostRouter.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
         "ReviewPackDiffTests",
         "ReviewParsedDataProducerTests",
@@ -3650,6 +3652,7 @@
         "ReviewReadScopeTests",
         "ReviewRiskTierTests",
         "ReviewRunIntakeApiTests",
+        "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSignInApiTests",
         "ReviewSourceConversionTests",
@@ -3693,18 +3696,18 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
-      "classes": 59,
+      "classes": 60,
       "reason": "cap",
-      "owed": 34,
+      "owed": 35,
       "first": [
+        "ReviewLayerReviewerCountTests",
         "ReviewWorkflowApiTests",
         "ReviewCheckLinksTests",
         "ReviewPromptInputTests",
         "ReviewPublishSummaryTests",
         "ReviewPackComparisonTests",
         "ReviewDeckKindsTests",
-        "ReviewGateReasonsTests",
-        "ReviewRoutedGroupingTests"
+        "ReviewGateReasonsTests"
       ],
       "owedClasses": [
         "ByoaKeyApiTests",
@@ -3720,6 +3723,7 @@
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptTests",
         "ReviewGateReasonsTests",
+        "ReviewLayerReviewerCountTests",
         "ReviewLearnSelfLearningTests",
         "ReviewModelPricingTests",
         "ReviewModelRoutingTests",
@@ -3776,23 +3780,24 @@
     },
     {
       "path": "server/Application/Review/Workflows/ReviewWorkflowYaml.cs",
-      "classes": 35,
+      "classes": 36,
       "reason": "cap",
-      "owed": 10,
+      "owed": 11,
       "first": [
         "ReviewPromptInputTests",
         "ReviewRegexCheckTests",
         "ReviewReviewerActivityTests",
+        "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewStateTemplateTests",
         "ReviewSummaryDetailsTests",
-        "ReviewThreadVerdictTests",
-        "ReviewVerifyUnitsTests"
+        "ReviewThreadVerdictTests"
       ],
       "owedClasses": [
         "ReviewPromptInputTests",
         "ReviewRegexCheckTests",
         "ReviewReviewerActivityTests",
+        "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewStateTemplateTests",
         "ReviewSummaryDetailsTests",
@@ -9355,9 +9360,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
-      "classes": 64,
+      "classes": 65,
       "reason": "cap",
-      "owed": 39,
+      "owed": 40,
       "first": [
         "ReviewEvalBudgetTests",
         "ReviewFileConventionsTests",
@@ -9397,6 +9402,7 @@
         "ReviewRiskTierTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
+        "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSignInApiTests",
         "ReviewSignInServiceUnitTests",
@@ -9525,9 +9531,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 60,
+      "classes": 61,
       "reason": "cap",
-      "owed": 35,
+      "owed": 36,
       "first": [
         "ReviewCategoriseSamplingTests",
         "ReviewDisputesTests",
@@ -9566,6 +9572,7 @@
         "ReviewSarifTests",
         "ReviewShadowCheckTests",
         "ReviewShippedChangesTests",
+        "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSummaryDetailsTests",
         "ReviewThreadRulesTests",
@@ -12062,9 +12069,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 170,
+      "classes": 171,
       "reason": "cap",
-      "owed": 145,
+      "owed": 146,
       "first": [
         "Phase9ReviewEvalScoreStoreTests",
         "ReviewBotRoundLimitGateHoldTests",
@@ -12198,6 +12205,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
+        "ReviewShippedDeltaDetectionTests",
         "ReviewSizeTests",
         "ReviewSourceConversionTests",
         "ReviewSourcePinEventMergeSchemaTests",
@@ -21349,9 +21357,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
         "ReviewShippedRangeSelectionTests",
         "ReviewSourceWatcherTests",
@@ -21388,6 +21396,7 @@
         "ReviewRegexCheckTests",
         "ReviewRepoLockTests",
         "ReviewRunIntakeApiTests",
+        "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSignInApiTests",
         "ReviewSourceWatcherTests",
@@ -22846,6 +22855,7 @@
         "ReviewRoutedGroupingTests",
         "ReviewRunIntakeApiTests",
         "ReviewShippedChangesTests",
+        "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSignInServiceUnitTests",
         "ReviewSourceConversionTests",
@@ -29859,9 +29869,9 @@
         "ReviewPollingApiTests",
         "ReviewReplyIntentsTests",
         "ReviewShippedChangesTests",
+        "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSizeTests",
-        "ReviewSourceConversionTests",
         "ReviewThreadRulesTests",
         "ReviewThreadVerdictTests",
         "ReviewTriggerPolicyApiTests"
@@ -31361,6 +31371,7 @@
         "ReviewBaseMovedScopeTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewRegexCheckTests",
+        "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests"
       ]
     },
@@ -31519,12 +31530,12 @@
         "ReviewExtensionTests",
         "ReviewFactsBlockTests",
         "ReviewFileConventionsTests",
-        "ReviewLayerReviewerCountTests",
         "ReviewPackDiffTests",
         "ReviewParsedDataProducerTests",
         "ReviewPromptNodeTests",
         "ReviewRegexCheckTests",
         "ReviewReviewerActivityTests",
+        "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewStateTemplateTests",
         "ReviewSummaryDetailsTests",
