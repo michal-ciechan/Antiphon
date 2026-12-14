@@ -59,7 +59,7 @@ R = reduced to a real graph evaluation with no build. K = kept as a real build.
 | CleanSource.C2274_head_row_does_not_read_... | real | K | the head-mode SDK contract |
 | CleanSource.C2274_deprecated_alias_... | real | C | standard build, passing CustodyWitness.Passes |
 | CleanSource.C2274_head_validator_refuses_a_green_row_with_tracked_edits | real | C | as above |
-| CleanSource.C2122_real_row_refuses_hard_link_in_active_output | real (Linux only) | C | LinkedBuildOutput wraps the fake; not run on Windows |
+| CleanSource.C2122_real_row_refuses_hard_link_in_active_output | real (Linux only) | C | LinkedBuildOutput wraps the fake; now runs on every platform (expected-platform-skips row removed) |
 | OutputConfinement.imported_props/directory_build_props/conditional_import_build_preserves_... | seed, real build, run | R | strict Prepare with the real evaluator: EvaluatedProjects = [App, Lib] |
 | OutputConfinement.transitive_import_build_preserves_the_tracked_dependency | real | K | multi-hop redirect contract |
 | OutputConfinement.unevaluable_import_is_refused_before_the_build | real eval | K | |
@@ -88,7 +88,8 @@ MSBuild fact for every graph shape. The transitive K case still proves that fact
 
 ## Spawn limiters
 
-- ShapeConflict: CheckpointToolSpawnLimit changed to CheckpointGitSpawnLimit. It has no dotnet child left.
+- ShapeConflict: CheckpointToolSpawnLimit changed to CheckpointGitSpawnLimit. It has no dotnet child left, so it is also no
+  longer Slow (its slow-tests-allowlist entry is removed).
 - Unchanged: TrackedBaseline, CleanSource, OutputConfinement, WarmBuild and ColdBuild still hold a kept real build, so
   they stay on the tool lane. The contracts were not moved into one class: their class/method names are pinned by
   `tests/fixtures/checkpoint-historical-case-selections.json` and `ReleaseGatePlatformTests`. LargeStamp and
@@ -103,7 +104,6 @@ MSBuild fact for every graph shape. The transitive K case still proves that fact
   off. An SDK that changes what it writes fails the fidelity contract, which is intended.
 - Classic-project mutations reproduce the Windows mutate-shape.ps1. The POSIX `sh` semantics (for example `mv` of a
   directory over a deleted file) are now the .NET calls on every platform.
-- The C2122 hard-link case is Linux only and was not run in this change.
 
 ## Times
 

@@ -128,8 +128,6 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
         var rostered = new (string Identity, string Reason)[]
         {
             ("Antiphon.Tests.Application.CardWorktreeMirrorCleanupTests.CardDoneTakesCardRowBeforeWorkspaceAdmission", s7),
-            ("Antiphon.Tests.Checkpoints.CheckpointCleanSourceTests.C2122_real_row_refuses_hard_link_in_active_output",
-                "the MSBuild hard-link fixture uses ln"),
             ("Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests.C665_EmptyUnlistedJunctionTargetSurvivesRemoval",
                 "This host's Git lists the empty directory link; the unlisted-junction boundary requires Windows review."),
             (paste + "Envelope_sized_pastes_arrive_whole_and_marked_on_current_windows", olderInbox),

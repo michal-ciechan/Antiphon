@@ -15,7 +15,6 @@ namespace Antiphon.Tests.Checkpoints;
 // remains, only fixture and tool git, hence the git lane. The real strict SDK row is
 // CheckpointTrackedBaselineTests.fresh_checkout_run_executes_a_test.
 [Category("Unit")]
-[Category("Slow")]
 [ParallelLimiter<CheckpointGitSpawnLimit>]
 public sealed class CheckpointShapeConflictTests : CheckpointTestBase
 {

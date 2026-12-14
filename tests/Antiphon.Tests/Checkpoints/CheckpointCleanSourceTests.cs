@@ -75,6 +75,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     public async Task C2274_deprecated_alias_runs_project_with_ordinary_msbuild_construct_and_cleans_when_requested()
     {
         var (repo, _) = CreateRepository();
+        // Inert under the scripted build (no MSBuild runs); kept so the fixture still names the construct the test is named for.
         WriteSdkProject(repo, """
             <Target Name="FixtureHook" BeforeTargets="BeforeBuild">
               <CallTarget Targets="FixtureInner" />
@@ -267,7 +268,6 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     [Test]
     public async Task C2122_real_row_refuses_hard_link_in_active_output()
     {
-        if (!OperatingSystem.IsLinux()) Skip.Test("the MSBuild hard-link fixture uses ln");
         var (repo, _) = CreateRepository();
         var outside = Path.Combine(TempDir(), "caller-bytes");
         File.WriteAllText(outside, "external bytes");

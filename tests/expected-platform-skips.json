@@ -329,11 +329,6 @@
     },
     {
       "platform": "windows",
-      "test": "Antiphon.Tests.Checkpoints.CheckpointCleanSourceTests.C2122_real_row_refuses_hard_link_in_active_output",
-      "reasonPrefix": "the MSBuild hard-link fixture uses ln"
-    },
-    {
-      "platform": "windows",
       "test": "Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests.C665_EmptyUnlistedJunctionTargetSurvivesRemoval",
       "reasonPrefix": "This host's Git lists the empty directory link; the unlisted-junction boundary requires Windows review."
     },
