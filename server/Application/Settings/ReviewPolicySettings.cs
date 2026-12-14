@@ -319,6 +319,13 @@ public sealed class ReviewPolicySettings
     public bool AutoThreadVerdicts { get; set; }
 
     /// <summary>
+    /// CARD-2469 (GitHub #262): a candidate that matches another reviewer's open thread (the cross-check near rule) is never posted
+    /// as a second thread. Off (the default): it is dropped and recorded as a duplicate of that thread. On: Antiphon's evidence
+    /// (severity, check, title, body and suggestion) also goes on that thread as a reply when the round publishes. Instance-only.
+    /// </summary>
+    public bool ExternalTwinReply { get; set; }
+
+    /// <summary>
     /// GitHub #65: when a run ends on merge or close after an unreviewed push, findings the anchor rule kept open are asked
     /// <c>still_present</c> on the change since the last review (the thread-verdict chain); a confident no fixes them.
     /// </summary>
