@@ -193,6 +193,13 @@ public interface ICodeHost
         Task.FromResult<IReadOnlyList<CodeHostSubmittedReview>>([]);
 
     /// <summary>
+    /// CARD-2154 (D-7): the <c>APPROVED</c> reviews on this PR, empty bodies included, with who approved and when. A host that
+    /// cannot list them returns none, and a wrapper that holds an inner host forwards it.
+    /// </summary>
+    Task<IReadOnlyList<CodeHostApproval>> ListApprovalsAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostApproval>>([]);
+
+    /// <summary>
     /// Posts a comment on the conversation of the PR <see cref="CodeHostTarget.PrNumber"/>. Needs
     /// <see cref="CodeHostCapabilities.CanPostConversation"/>.
     /// </summary>
@@ -424,6 +431,9 @@ public sealed record CodeHostSubmittedReview(
     string State,
     DateTime SubmittedAt,
     string? Url = null);
+
+/// <summary>CARD-2154 (D-7): one <c>APPROVED</c> review: who approved, and when it was submitted.</summary>
+public sealed record CodeHostApproval(string Login, DateTime SubmittedAt);
 
 /// <summary><c>from...to</c>: the resolved ends, their merge base, the ahead and behind counts, and the changed files.</summary>
 public sealed record CodeHostComparison(

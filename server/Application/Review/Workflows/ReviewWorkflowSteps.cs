@@ -70,6 +70,8 @@ internal static class ReviewWorkflowSteps
         ["Intake"] = new(new(ReviewNodeKind.Code, []), ReviewIntakeSteps.IntakeAsync),
         ["Delta"] = new(new(ReviewNodeKind.Code, ["incremental", "full"], Decision), ReviewIntakeSteps.DeltaAsync),
         [ReviewFixVerifySteps.Step] = new(new(ReviewNodeKind.Code, [], Decision), ReviewFixVerifySteps.FixVerifyAsync),
+        // CARD-2154: other reviewers' threads judged on a reviewed push (Review:Policy:AutoThreadVerdicts, off by default).
+        [ReviewThreadVerdictSteps.Step] = new(new(ReviewNodeKind.Code, []), ReviewThreadVerdictSteps.ThreadVerdictsAsync),
         ["SimpleChange"] = new(new(ReviewNodeKind.Code, ["simple", "normal"]), ReviewIntakeSteps.SimpleChangeAsync),
         ["Categorise"] = new(new(ReviewNodeKind.Decision, ReviewCategorisation.ChangeKinds, DecisionWithEmptyDefault), ReviewIntakeSteps.CategoriseAsync),
         [SelectChecks] = new(new(ReviewNodeKind.Decision, [], DecisionWithEmptyDefault), ReviewSelectionSteps.SelectChecksAsync),

@@ -34,8 +34,13 @@ public static class ReviewThreadVerdicts
     /// </summary>
     public static string RepeatKey(string? text) => text is null ? "" : Probability.Replace(text, "p=?");
 
+    /// <param name="listApprovals">
+    /// CARD-2154 (D-4): the PR's approvals, read once per pass when <c>ResolveOthersOnAuthorApproval</c> is on; null reads none.
+    /// S3 stub: not read yet.
+    /// </param>
     public static async Task<IReadOnlyList<ReviewFinishVerdict>> ApplyAsync(IReadOnlyList<ReviewFinding> findings, string head, ReviewPolicySettings policy,
-        DecisionChain? chain, Func<string, Task<string?>> readAtHead, DateTime now, Action<ReviewFindingEvent> addEvent, CancellationToken ct)
+        DecisionChain? chain, Func<string, Task<string?>> readAtHead, DateTime now, Action<ReviewFindingEvent> addEvent, CancellationToken ct,
+        Func<CancellationToken, Task<IReadOnlyList<CodeHostApproval>>>? listApprovals = null)
     {
         var external = findings.Where(f => f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)
             && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) && f.FilePath.Length > 0).ToList();

@@ -299,6 +299,18 @@ public sealed class ReviewPolicySettings
     public string ThreadVerdictChain { get; set; } = "decisions-default";
 
     /// <summary>
+    /// CARD-2154 (D-4): resolve another reviewer's thread judged addressed (with a citation) when its author has approved the PR
+    /// since the thread was opened, even with <see cref="ResolveOthersThreads"/> off. Off by default. Instance-only.
+    /// </summary>
+    public bool ResolveOthersOnAuthorApproval { get; set; }
+
+    /// <summary>
+    /// CARD-2154 (D-5): judge other reviewers' threads on each reviewed push after the first (the <c>thread-verdicts</c> node) and
+    /// when a run ends on merge or close, not only on reconcile. Off by default: no decision call beyond reconcile. Instance-only.
+    /// </summary>
+    public bool AutoThreadVerdicts { get; set; }
+
+    /// <summary>
     /// GitHub #65: when a run ends on merge or close after an unreviewed push, findings the anchor rule kept open are asked
     /// <c>still_present</c> on the change since the last review (the thread-verdict chain); a confident no fixes them.
     /// </summary>

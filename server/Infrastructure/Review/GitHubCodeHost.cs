@@ -1152,6 +1152,10 @@ public sealed class GitHubCodeHost(
         return reviews;
     }
 
+    /// <summary>CARD-2154 (D-7): the PR's <c>APPROVED</c> reviews. S3 stub: none until S4 pages <c>GET pulls/{n}/reviews</c>.</summary>
+    public Task<IReadOnlyList<CodeHostApproval>> ListApprovalsAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostApproval>>([]);
+
     /// <summary><c>POST issues/{n}/comments</c>: a PR's conversation is its issue; the Pull requests permission is enough.</summary>
     public async Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct)
     {
@@ -1249,6 +1253,12 @@ public sealed class GitHubCodeHost(
             Time(review, "submitted_at") ?? Time(review, "created_at") ?? DateTime.MinValue,
             Text(review, "html_url"));
     }
+
+    /// <summary>
+    /// CARD-2154 (D-7): an <c>APPROVED</c> review with a login and a submitted (else created) time, whatever its body; null for
+    /// anything else. S3 stub: null for every input until S4.
+    /// </summary>
+    public static CodeHostApproval? ParseApproval(JsonElement review) => null;
 
     private static bool IsSubmittedReviewState(string? state) =>
         state is not null && (state.Equals("COMMENTED", StringComparison.OrdinalIgnoreCase)

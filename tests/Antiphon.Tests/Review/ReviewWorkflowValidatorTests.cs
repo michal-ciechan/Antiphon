@@ -175,13 +175,15 @@ public partial class ReviewWorkflowValidatorTests
         var workflow = ReviewWorkflowYaml.LoadDefault();
 
         workflow.Name.ShouldBe("pr-review");
-        workflow.Nodes.Count.ShouldBe(29);
+        workflow.Nodes.Count.ShouldBe(30);
         workflow.Edges.ShouldContain(e => e.From == "delta" && e.To == "fix-verify");
         // GitHub #172: the context plan runs after select and before grouping and the packs.
         workflow.Edges.ShouldContain(e => e.From == "select" && e.To == "context-plan");
         workflow.Edges.ShouldContain(e => e.From == "context-plan" && e.To == "group");
+        // CARD-2154: thread-verdicts sits between fix-verify and conventions.
+        workflow.Edges.ShouldContain(e => e.From == "fix-verify" && e.To == "thread-verdicts");
         // GitHub #142: the deterministic conventions node runs before simple-change, so it runs on every path.
-        workflow.Edges.ShouldContain(e => e.From == "fix-verify" && e.To == "conventions");
+        workflow.Edges.ShouldContain(e => e.From == "thread-verdicts" && e.To == "conventions");
         workflow.Edges.ShouldContain(e => e.From == "conventions" && e.To == "regex-checks");
         workflow.Edges.ShouldContain(e => e.From == "regex-checks" && e.To == "simple-change");
         workflow.Edges.ShouldContain(e => e.From == "simple-change" && e.To == "needs-human-approval" && e.Label == "simple");

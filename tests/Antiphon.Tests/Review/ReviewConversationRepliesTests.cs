@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
@@ -221,6 +223,74 @@ public sealed class ReviewConversationRepliesTests
         Parse(ReviewJson("PENDING", "still writing")).ShouldBeNull();
         Parse(ReviewJson("COMMENTED", "  ")).ShouldBeNull();
         Parse(ReviewJson("DISMISSED", "no longer")).ShouldBeNull();
+    }
+
+    /// <summary>
+    /// CARD-2154 (D-7): an APPROVED review is kept with its login and submitted time whatever its body (an approval usually has
+    /// none); any other state, a missing time or an empty login is not an approval.
+    /// </summary>
+    [Test]
+    public void ParseApproval_keeps_an_empty_approved_review_and_its_submitted_time()
+    {
+        var empty = ParseApproval("""{"id":90,"user":{"login":"octocat"},"body":"","state":"APPROVED","submitted_at":"2026-12-10T12:00:00Z"}""");
+        empty.ShouldNotBeNull("an approval with an empty body is still an approval");
+        (empty.Login, empty.SubmittedAt).ShouldBe(("octocat", new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc)));
+
+        ParseApproval("""{"id":91,"user":{"login":"erin"},"body":"","state":"CHANGES_REQUESTED","submitted_at":"2026-12-10T12:00:00Z"}""").ShouldBeNull();
+        ParseApproval("""{"id":92,"user":{"login":"erin"},"body":"a note","state":"COMMENTED","submitted_at":"2026-12-10T12:00:00Z"}""").ShouldBeNull();
+        ParseApproval("""{"id":93,"user":{"login":"octocat"},"body":"","state":"APPROVED"}""").ShouldBeNull("no time is not an approval time");
+        ParseApproval("""{"id":94,"user":{"login":""},"body":"","state":"APPROVED","submitted_at":"2026-12-10T12:00:00Z"}""").ShouldBeNull("no login");
+        ParseApproval("""{"id":95,"user":{"login":"octocat"},"body":"","state":"APPROVED","created_at":"2026-12-09T08:30:00Z"}""")
+            .ShouldNotBeNull().SubmittedAt.ShouldBe(new DateTime(2026, 12, 9, 8, 30, 0, DateTimeKind.Utc));
+    }
+
+    /// <summary>CARD-2154 (D-7): the approval list pages <c>pulls/{n}/reviews</c> and keeps only the APPROVED reviews, empty bodies included.</summary>
+    [Test]
+    public async Task ListApprovalsAsync_keeps_only_approved_reviews()
+    {
+        const string page = """
+            [
+              {"id":1,"user":{"login":"octocat"},"body":"","state":"APPROVED","submitted_at":"2026-12-10T12:00:00Z"},
+              {"id":2,"user":{"login":"erin"},"body":"please change","state":"CHANGES_REQUESTED","submitted_at":"2026-12-10T12:01:00Z"},
+              {"id":3,"user":{"login":"erin"},"body":"a note","state":"COMMENTED","submitted_at":"2026-12-10T12:02:00Z"},
+              {"id":4,"user":{"login":"dana"},"body":"ship it","state":"APPROVED","submitted_at":"2026-12-10T12:03:00Z"}
+            ]
+            """;
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(page, Encoding.UTF8, "application/json") });
+        var settings = new ReviewCodeHostSettings();
+        settings.Hosts["ghe"] = new ReviewCodeHost { Kind = ReviewHost.GitHub, BaseUrl = "https://ghe.example/api/v3/", Token = "tok-ghe" };
+        var host = new GitHubCodeHost(new HttpClient(handler), Options.Create(settings), new CodeHostResponseCache());
+        var target = new CodeHostTarget("ghe", ReviewHost.GitHub, "acme/widgets", 42)
+        {
+            Repository = new CodeHostRepositoryIdentity(new Uri("https://ghe.example/api/v3/"), 501),
+        };
+
+        var approvals = await host.ListApprovalsAsync(target, CancellationToken.None);
+
+        approvals.Select(a => a.Login).ShouldBe(["octocat", "dana"]);
+        var request = handler.Requests.ShouldHaveSingleItem();
+        request.AbsolutePath.ShouldEndWith("/pulls/42/reviews");
+        request.Query.ShouldStartWith("?per_page=");
+        request.Query.ShouldEndWith("&page=1");
+    }
+
+    private static CodeHostApproval? ParseApproval(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return GitHubCodeHost.ParseApproval(doc.RootElement);
+    }
+
+    private sealed class RecordingHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public List<Uri> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request.RequestUri!);
+            var response = respond(request);
+            response.RequestMessage ??= request;
+            return Task.FromResult(response);
+        }
     }
 
     private static CodeHostSubmittedReview? Parse(string json)

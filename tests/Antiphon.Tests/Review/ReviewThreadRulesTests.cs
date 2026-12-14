@@ -1,7 +1,12 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -253,6 +258,81 @@ public class ReviewThreadRulesTests
     }
 
     /// <summary>GitHub #146: a person marks <paramref name="finding"/> Fixed in Antiphon.</summary>
+    /// <summary>
+    /// CARD-2154 (D-6): an outdated thread another reviewer opened stays quiet on the sync path; a verdict pass replies once per
+    /// head on a bot's outdated thread, asks the model nothing about it, resolves nothing under the defaults, and stays quiet on a
+    /// person's.
+    /// </summary>
+    [Test]
+    public async Task Outdated_external_thread_is_replied_and_not_resolved_under_the_default()
+    {
+        var run = Run();
+        var bot = External(run, "F1", "coderabbit[bot]", "961");
+        var person = External(run, "F2", "erin", "962");
+        var events = new List<ReviewFindingEvent>();
+        var threads = new[]
+        {
+            new CodeHostReviewThread("T61", IsResolved: false, IsOutdated: true, "src/Lease.cs", 4, [Comment("961", "coderabbit[bot]", "Release after the save.")]),
+            new CodeHostReviewThread("T62", IsResolved: false, IsOutdated: true, "src/Lease.cs", 4, [Comment("962", "erin", "The save has no timeout.")]),
+        };
+
+        ReviewThreadSync.Apply(run, [bot, person], threads, Now, _ => { }, events.Add);
+        (bot.Status, person.Status).ShouldBe((ReviewFindingStatus.Outdated, ReviewFindingStatus.Outdated));
+        events.ShouldBeEmpty("the sync path posts nothing for an outdated thread");
+
+        var model = new ScriptedDecisions();
+        var settings = new ReviewDecisionSettings();
+        settings.Providers["cheap"] = new ReviewDecisionProvider { Dialect = "test", Model = "cheap-model" };
+        settings.Chains["decisions-default"] = [new ReviewDecisionChainEntry { Provider = "cheap" }];
+        var chain = new DecisionChain([model], Options.Create(settings), TimeProvider.System, NullLogger<DecisionChain>.Instance);
+        Func<string, Task<string?>> readAtHead = _ => Task.FromResult<string?>("namespace Leasing;
+
+await _db.SaveChangesAsync(ct);
+");
+        await ReviewThreadVerdicts.ApplyAsync([bot, person], Head, new ReviewPolicySettings(), chain, readAtHead, Now, events.Add, CancellationToken.None);
+
+        bot.Events.Where(Pending).ShouldHaveSingleItem().Text!.ShouldStartWith($"Outdated at {ReviewIntake.Short(Head)}");
+        foreach (var finding in new[] { bot, person })
+        {
+            finding.Status.ShouldNotBe(ReviewFindingStatus.Fixed, "an outdated thread is not resolved under the defaults");
+            finding.Events.ShouldNotContain(e => e.Action == ReviewFindingAction.Fixed);
+        }
+
+        model.Requests.ShouldBeEmpty("an outdated thread is not put to the model");
+        person.Events.Where(Pending).ShouldBeEmpty("a person's outdated thread gets no reply under the bots default");
+
+        var before = events.Count;
+        await ReviewThreadVerdicts.ApplyAsync([bot, person], Head, new ReviewPolicySettings(), chain, readAtHead, Now.AddMinutes(1), events.Add,
+            CancellationToken.None);
+        events.Count.ShouldBe(before, "the outdated reply is once per head");
+
+        static bool Pending(ReviewFindingEvent e) => e.ActorLogin == ReviewWalk.BotLogin && e.SyncState == ReviewSyncState.Pending;
+    }
+
+    /// <summary>An open thread imported from another reviewer (GitHub #64), with its comment and thread ids.</summary>
+    private static ReviewFinding External(ReviewRun run, string key, string login, string commentId) => new()
+    {
+        Id = Guid.NewGuid(),
+        RunId = run.Id,
+        Key = key,
+        CheckId = ReviewThreadSync.ExternalCheckPrefix + login,
+        Severity = ReviewSeverity.Minor,
+        Flags = [ReviewThreadSync.ExternalFlag],
+        FilePath = "src/Lease.cs",
+        LineStart = 4,
+        Anchor = "(code host thread)",
+        Title = "Raised on the PR",
+        Body = $"Raised by {login} on the PR.",
+        Status = ReviewFindingStatus.Open,
+        Posted = true,
+        PostingMode = "external_thread",
+        ExternalCommentId = commentId,
+        ExternalThreadId = "T" + commentId[1..],
+        SyncState = ReviewSyncState.NotApplicable,
+        CreatedAt = Now.AddMinutes(-5),
+        UpdatedAt = Now.AddMinutes(-5),
+    };
+
     private static ReviewFinding Claimed(ReviewFinding finding)
     {
         finding.Status = ReviewFindingStatus.Fixed;
