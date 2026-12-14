@@ -1137,6 +1137,56 @@ public class AgentSessionServiceIntegrationTests
         intent.Message.ShouldContain("runner unreachable (c691)");
     }
 
+    // ---- CARD-2438: a kill of a finished session must not reopen it as Stopping ---------------
+
+    [Test]
+    [Arguments(SessionStatus.Stopped)]
+    [Arguments(SessionStatus.Failed)]
+    public async Task C2438_kill_of_a_terminal_row_leaves_it_terminal_and_never_calls_the_runner(SessionStatus terminal)
+    {
+        await using var db = CreateContext();
+        var workspace = Directory.CreateTempSubdirectory("c2438-kill-");
+        try
+        {
+            var startedAt = DateTime.UtcNow.AddMinutes(-10);
+            var endedAt = startedAt.AddMinutes(5);
+            var session = new AgentSession
+            {
+                Id = Guid.NewGuid(), DefinitionName = "fake", AgentKind = AgentKind.ClaudeCode,
+                Status = terminal, Cwd = workspace.FullName, Cols = 120, Rows = 30,
+                CreatedAt = startedAt, StartedAt = startedAt, LastSeenAt = endedAt, EndedAt = endedAt,
+                FailureReason = terminal == SessionStatus.Failed ? "exited before the kill (c2438)" : null,
+                TerminationSource = SessionTerminationSource.ProcessExit,
+                RunnerId = $"c2438-{Guid.NewGuid():N}"[..14], RunnerStoreId = Guid.NewGuid(), RunnerCwd = "/work",
+            };
+            db.AgentSessions.Add(session);
+            await db.SaveChangesAsync();
+            // The runner that owned the session is gone: any kill call would fail, as on a retired runner.
+            var adapter = new FakeAgentProtocolAdapter { ThrowOnKill = new HttpRequestException("runner retired (c2438)") };
+            await using var provider = BuildProvider();
+            var (service, runtime) = BuildServiceWithFakes(db, new MockEventBus(), provider, adapter,
+                workspace.FullName, CreateSessionSettings(workspace.FullName));
+            runtime.Register(session.Id, adapter);
+
+            await service.KillAsync(session.Id, SessionTerminationSource.OperatorRequest, CancellationToken.None);
+
+            adapter.Killed.ShouldBeFalse("a finished session has no process to kill");
+            await using var verify = CreateContext();
+            var stored = await verify.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id);
+            stored.Status.ShouldBe(terminal, "a kill must never move a finished row back to Stopping");
+            stored.EndedAt.ShouldBe(endedAt, TimeSpan.FromMilliseconds(1));
+            stored.LastSeenAt.ShouldBe(endedAt, TimeSpan.FromMilliseconds(1));
+            stored.FailureReason.ShouldBe(session.FailureReason);
+            stored.TerminationSource.ShouldBe(SessionTerminationSource.ProcessExit);
+            (await verify.AgentIncidents.AnyAsync(i => i.SessionId == session.Id))
+                .ShouldBeFalse("no deferred kill is recorded for a finished session");
+        }
+        finally
+        {
+            DeleteDirectoryBestEffort(workspace.FullName);
+        }
+    }
+
     private static async Task<(Guid SessionId, List<AgentIncident> Incidents)> KillWithThrowingRunnerAsync(string? runnerId)
     {
         await using var db = CreateContext();

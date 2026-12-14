@@ -68,6 +68,39 @@ public sealed class RunnerRetireServiceUnitTests
     }
 
     [Test]
+    public async Task C2438_force_on_an_already_retired_runner_settles_its_stuck_Stopping_row_and_keeps_the_stamp()
+    {
+        var store = new Store();
+        var work = new Work();
+        var clock = new FakeTimeProvider(T0.AddHours(1));
+        var stuck = new AgentSession { Id = Guid.NewGuid(), RunnerId = "server2-temp", Status = SessionStatus.Stopping };
+        var finished = new AgentSession
+        {
+            Id = Guid.NewGuid(), RunnerId = "server2-temp", Status = SessionStatus.Stopped, EndedAt = T0.UtcDateTime,
+        };
+        store.Sessions.AddRange([stuck, finished]);
+        store.States.Add(new SessionRunnerState
+        {
+            RunnerId = "server2-temp", Draining = true, DrainedAt = T0, RetiredAt = T0, RetireReason = "idle_disconnected",
+        });
+
+        await Build(store, work, clock).ForceAsync("server2-temp", "container exited", default);
+
+        stuck.Status.ShouldBe(SessionStatus.Failed, "the retired runner can never confirm the kill");
+        stuck.FailureReason.ShouldBe("runner server2-temp retired by operator: container exited");
+        stuck.TerminationSource.ShouldBe(SessionTerminationSource.SystemRequest);
+        stuck.EndedAt.ShouldBe(T0.AddHours(1).UtcDateTime);
+        (await store.HasBoundSessionAsync("server2-temp", default)).ShouldBeFalse("no bound work is left to count");
+        finished.Status.ShouldBe(SessionStatus.Stopped);
+        finished.EndedAt.ShouldBe(T0.UtcDateTime);
+        var incident = store.Incidents.ShouldHaveSingleItem();
+        (incident.Kind, incident.SessionId).ShouldBe((AgentIncidentKind.RunnerForceRetired, (Guid?)stuck.Id));
+        store.States[0].RetiredAt.ShouldBe(T0, "the original retirement stamp stands");
+        store.States[0].RetireReason.ShouldBe("idle_disconnected");
+        work.Saves.ShouldBe(1, "the settled session and its incident only");
+    }
+
+    [Test]
     public async Task An_idle_retire_waits_for_the_minimum_drain_and_a_bound_session_clears_the_idle_observation()
     {
         var store = new Store();
