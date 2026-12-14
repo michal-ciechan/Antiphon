@@ -126,6 +126,15 @@ public interface ICodeHost
         Task.FromResult<IReadOnlyList<CodeHostDeployment>?>(null);
 
     /// <summary>
+    /// CARD-2418 (D-6): the commit the CI workflow <paramref name="workflow"/> (one file name such as <c>release.yml</c>, or a numeric
+    /// id, from configuration) built <paramref name="version"/> from: the head SHA of the first of its newest runs whose title or name
+    /// is <paramref name="version"/>, or whose branch is <paramref name="refName"/>. Null when no listed run matches, or the host has no
+    /// workflow runs. Read only; no artifact or log is fetched.
+    /// </summary>
+    Task<string?> WorkflowHeadShaAsync(CodeHostTarget target, string workflow, string version, string refName, CancellationToken ct) =>
+        Task.FromResult<string?>(null);
+
+    /// <summary>
     /// CARD-2219: the login reviews are posted as on this host (a GitHub App's <c>&lt;slug&gt;[bot]</c> or the token owner), so a
     /// thread Antiphon opened is never taken for another reviewer's. Null when the host cannot tell.
     /// </summary>

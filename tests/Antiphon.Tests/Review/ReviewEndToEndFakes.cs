@@ -358,6 +358,23 @@ public sealed class ScriptedCodeHost : ICodeHost
     public Task<IReadOnlyList<CodeHostRelease>?> ListReleasesAsync(CodeHostTarget target, CancellationToken ct) =>
         Task.FromResult(Releases.TryGetValue(target.Repo, out var releases) ? releases : null);
 
+    /// <summary>CARD-2418 (D-6): the head SHA a workflow's run built each version from, by (repo, workflow, version); a missing one has no run.</summary>
+    public ConcurrentDictionary<(string Repo, string Workflow, string Version), string> WorkflowRuns { get; } = new();
+
+    /// <summary>CARD-2418 (D-6): every workflow run lookup, as (repo, workflow, version, ref), in call order.</summary>
+    public ConcurrentQueue<(string Repo, string Workflow, string Version, string Ref)> WorkflowReads { get; } = new();
+
+    /// <summary>CARD-2418 (D-6): a failure to throw for a workflow run lookup instead of answering it (null: none).</summary>
+    public Func<string, CodeHostException?>? WorkflowFailure { get; set; }
+
+    public Task<string?> WorkflowHeadShaAsync(CodeHostTarget target, string workflow, string version, string refName, CancellationToken ct)
+    {
+        WorkflowReads.Enqueue((target.Repo, workflow, version, refName));
+        if (WorkflowFailure?.Invoke(version) is { } failure)
+            throw failure;
+        return Task.FromResult(WorkflowRuns.TryGetValue((target.Repo, workflow, version), out var sha) ? sha : null);
+    }
+
     /// <summary>File contents by (sha, path); any other read is refused as unsupported.</summary>
     public ConcurrentDictionary<(string Sha, string Path), string> FileContents { get; } = new();
 

@@ -11,7 +11,14 @@ using YamlDotNet.RepresentationModel;
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>A version bump in a deployment file, and the refs it maps to in its source repo (GitHub #95).</summary>
-public sealed record ShippedBump(string File, string Key, string From, string To, string SourceRepo, string FromRef, string ToRef);
+public sealed record ShippedBump(string File, string Key, string From, string To, string SourceRepo, string FromRef, string ToRef)
+{
+    /// <summary>
+    /// CARD-2418 (D-6): the configured CI workflow (<see cref="ReviewShippedSource.Workflow"/>) whose runs map each version to the
+    /// commit it was built from; null resolves <see cref="FromRef"/>..<see cref="ToRef"/>.
+    /// </summary>
+    public string? Workflow { get; init; }
+}
 
 /// <summary>What the shipped-changes step read for one bump: the comparison and diff, or why the range was not resolved.</summary>
 public sealed record ShippedRange(ShippedBump Bump, CodeHostComparison? Comparison, string? Diff, string? Failure)
@@ -99,7 +106,10 @@ public static class ReviewShippedChanges
                 {
                     var template = string.IsNullOrWhiteSpace(source.RefTemplate) ? "{version}" : source.RefTemplate;
                     bumps.Add(new ShippedBump(file.Path, path, from, to, source.SourceRepo.Trim(),
-                        template.Replace("{version}", from, StringComparison.Ordinal), template.Replace("{version}", to, StringComparison.Ordinal)));
+                        template.Replace("{version}", from, StringComparison.Ordinal), template.Replace("{version}", to, StringComparison.Ordinal))
+                    {
+                        Workflow = string.IsNullOrWhiteSpace(source.Workflow) ? null : source.Workflow.Trim(),
+                    });
                 }
             }
         }
