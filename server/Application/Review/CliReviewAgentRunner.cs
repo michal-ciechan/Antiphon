@@ -708,19 +708,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         : request.Host == ReviewHost.GitHub ? MirrorPath(options.MirrorRoot, request.Repo)
         : null;
 
-    /// <summary>
-    /// <c>{root}/{owner}/{name}.git</c>, lower-cased (GitHub names are case-insensitive); null without a root
-    /// or for a repo that is not a plain <c>owner/name</c> of letters, digits, <c>-</c>, <c>_</c> and <c>.</c>.
-    /// </summary>
-    public static string? MirrorPath(string? root, string repo)
-    {
-        if (string.IsNullOrWhiteSpace(root))
-            return null;
-        var parts = repo.Trim().ToLowerInvariant().Split('/');
-        if (parts.Length != 2 || parts.Any(p => p.Length == 0 || p is "." or ".." || !p.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
-            return null;
-        return Path.Combine(root.Trim(), parts[0], parts[1] + ".git");
-    }
+    /// <summary>The bare mirror path; see <see cref="ReviewAgentSettings.MirrorPath"/>.</summary>
+    public static string? MirrorPath(string? root, string repo) => ReviewAgentSettings.MirrorPath(root, repo);
 
     private void Finish(Run run, string? text, ReviewAgentUsage? usage, string? error)
     {
