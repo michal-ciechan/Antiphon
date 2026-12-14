@@ -269,13 +269,16 @@ public static class ReviewConversationReplies
         }
     }
 
-    /// <summary>The publish-summary line that tells the author how to answer a finding that has no inline thread.</summary>
+    /// <summary>
+    /// The publish-summary line that tells the author how to answer a finding that has no inline thread. CARD-2470 (GitHub #261):
+    /// the example key is the first listed summary-only finding of this run, never a fixed key the run may not have; null when
+    /// no finding is summary-only (a proxy thread counts as inline).
+    /// </summary>
     public static string? AnswerHint(IReadOnlyList<ReviewFinding> summaryOnly)
     {
         if (summaryOnly.Count == 0)
             return null;
-        var key = summaryOnly.Count == 1 ? summaryOnly[0].Key : "F8";
-        return $"Answer a finding with no inline thread in a PR comment as `{key}: <answer>`.";
+        return $"Answer a finding with no inline thread in a PR comment as `{summaryOnly[0].Key}: <answer>`.";
     }
 
     private static void Take(List<ReplySource> direct, List<ReplySource> ambiguous, List<ReviewFinding> own, string kind, string hostId,
