@@ -2619,32 +2619,65 @@ public sealed partial class AgentTaskReplyService
             && await db.LandRequestRecoversAsync(currentId, ct))
             return;
 
+        // CARD-2448 D-4/D-5: a pending NeedsResolution request is superseded only when the fetched destination
+        // contains the reviewed SHA as a Preserved publication. Otherwise the owner stays Blocked and says why.
+        AgentTaskLandRequest? request = null;
+        MergeHelperContainment.Result? containment = null;
+        if (conflicted.CurrentLandRequestId is Guid requestId
+            && await db.FindLandRequestTrackedAsync(requestId, ct) is { IsPending: true, State: LandRequestState.NeedsResolution } open)
+        {
+            request = open;
+            containment = await MergeHelperContainment.ReadAsync(services.GetService<ILandingGit>(),
+                services.GetService<IRepositoryMutationLease>(), conflicted, open, ct);
+            if (containment.Verdict != MergeHelperContainment.Verdict.Supersede)
+            {
+                RecordHelperNotPublished(db, conflicted, open, merge, containment, now);
+                return;
+            }
+        }
+
         conflicted.Status = AgentTaskStatus.Succeeded;
         conflicted.FailureReason = null;
         conflicted.LandRequestedAt = null;
         conflicted.LandVerifyFilter = null;
         conflicted.LandStartedAt = null;
         conflicted.ConcurrencyToken = Guid.NewGuid();
+        var resolved = $"Conflict resolved by merge task {DelegationReportFormatter.Short(merge.Id)}.";
         var mergedEvent = NewEvent(
             conflicted.Id, AgentTaskEventType.Merged,
-            $"Conflict resolved by merge task {DelegationReportFormatter.Short(merge.Id)}.", now);
-        if (conflicted.CurrentLandRequestId is Guid requestId)
+            containment is null ? resolved
+                : $"{resolved} {containment.Target} {containment.TargetTip} contains reviewed {request!.ExpectedSourceSha} "
+                    + $"(published as {containment.Pushed}).", now);
+        if (request is not null)
         {
-            var request = await db.FindLandRequestTrackedAsync(requestId, ct);
-            if (request is { IsPending: true, State: LandRequestState.NeedsResolution })
-            {
-                request.State = LandRequestState.Superseded;
-                request.IsPending = false;
-                request.TerminalEventId = mergedEvent.Id;
-                LandRequestWriteProvenance.Stamp(request, "merge-supersession", _timeProvider);
-                mergedEvent.LandRequestId = request.Id;
-                mergedEvent.IsLandTerminal = true;
-            }
+            request.State = LandRequestState.Superseded;
+            request.IsPending = false;
+            request.TerminalEventId = mergedEvent.Id;
+            LandRequestWriteProvenance.Stamp(request, "merge-supersession", _timeProvider);
+            mergedEvent.LandRequestId = request.Id;
+            mergedEvent.IsLandTerminal = true;
         }
         db.AddEvent(mergedEvent);
         await StageOutcomeService.AttachMergeResolutionAsync(db.StageOutcomes, merge, ct);
         await ReleaseDelegateAsync(services, db, conflicted, now, ct);
         await PublishAsync(conflicted, ct);
+    }
+
+    /// <summary>
+    /// CARD-2448 D-4: the helper succeeded and the request stays open. An unconfirmed check writes one Warning;
+    /// an uncontained destination writes one Warning and one Conflicted event with its land notification.
+    /// </summary>
+    private static void RecordHelperNotPublished(IAgentTaskReplyStore db, AgentTask owner, AgentTaskLandRequest request,
+        AgentTask helper, MergeHelperContainment.Result containment, DateTime now)
+    {
+        var detail = ColumnText.Cut(MergeHelperContainment.Describe(containment, helper, owner, request), 3600);
+        db.AddEvent(NewEvent(owner.Id, AgentTaskEventType.Warning, detail, now));
+        if (containment.Verdict == MergeHelperContainment.Verdict.Unconfirmed)
+            return;
+        var conflict = NewEvent(owner.Id, AgentTaskEventType.Conflicted, detail, now);
+        conflict.LandRequestId = request.Id;
+        db.AddEvent(conflict);
+        db.MergeHelpers.AddLandNotification(LandNotificationPayload.Create(request, conflict, LandNotificationKind.Conflict));
     }
 
     /// <summary>
