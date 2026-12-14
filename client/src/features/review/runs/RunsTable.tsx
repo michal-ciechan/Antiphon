@@ -10,6 +10,7 @@ import { RunActivity } from '../components/RunActivity'
 import { BOT_ROUND_LIMIT, displayedRunStatus, WAITING_ON_META } from '../reviewMeta'
 import { fmtAgo, prRef, runCostSplit } from '../reviewFormat'
 import { FINISHED_STATUSES } from './runFilters'
+import { nonBlockingText } from './openCounts'
 
 export function OpenFindingsCell({ run }: { run: ReviewRunSummaryDto }) {
   if (run.openFindings === 0)
@@ -18,6 +19,7 @@ export function OpenFindingsCell({ run }: { run: ReviewRunSummaryDto }) {
         none open
       </Text>
     )
+  const nonBlocking = nonBlockingText(run)
   return (
     <Group gap={4} wrap="nowrap">
       <Text size="sm" fw={700} c={run.openBlockers > 0 ? 'danger.4' : undefined}>
@@ -26,6 +28,13 @@ export function OpenFindingsCell({ run }: { run: ReviewRunSummaryDto }) {
       <Text size="xs" c="dimmed">
         open
       </Text>
+      {nonBlocking && (
+        <Tooltip label="Open findings that do not block: placed below their round's bar, or rated advice by the verifier (WorthAdviceBelow)">
+          <Text size="xs" c="dimmed" data-testid="review-runs-open-nonblocking">
+            ({nonBlocking})
+          </Text>
+        </Tooltip>
+      )}
       {run.openBlockers > 0 && (
         <Badge size="xs" color="danger" variant="light">
           {run.openBlockers} blocker{run.openBlockers === 1 ? '' : 's'}

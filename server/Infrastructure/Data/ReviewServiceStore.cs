@@ -303,9 +303,14 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
         var rows = await db.ReviewFindings.AsNoTracking()
             .Where(f => runIds.Contains(f.RunId) && open.Contains(f.Status))
             .GroupBy(f => f.RunId)
-            .Select(g => new { RunId = g.Key, Open = g.Count(), Blockers = g.Count(f => f.Severity == ReviewSeverity.Blocker) })
+            .Select(g => new
+            {
+                RunId = g.Key, Open = g.Count(), Blockers = g.Count(f => f.Severity == ReviewSeverity.Blocker),
+                BelowBar = g.Count(f => f.Placement == ReviewOpenFindingCounts.BelowBarPlacement),
+                Advice = g.Count(f => f.Flags.Contains(ReviewOpenFindingCounts.WorthAdviceFlag)),
+            })
             .ToListAsync(ct);
-        return rows.Select(r => new ReviewOpenFindingCounts(r.RunId, r.Open, r.Blockers)).ToList();
+        return rows.Select(r => new ReviewOpenFindingCounts(r.RunId, r.Open, r.Blockers, r.BelowBar, r.Advice)).ToList();
     }
 
     public async Task<List<ReviewRunCostPart>> RunCostsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct)

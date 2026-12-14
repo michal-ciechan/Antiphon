@@ -93,6 +93,15 @@ public sealed class ReviewPolicySettings
     public double WorthSummaryBelow { get; set; } = 0.5;
 
     /// <summary>
+    /// GitHub #267, opt-in: a verified major (not a bypass finding) the verifier rates worth below this is advice. It is placed like a
+    /// minor the worth rule demotes (the summary, or inline as advice with <see cref="WorthDemotedInline"/>), flagged
+    /// <c>worth-advice</c>, never blocks bot approval or the human gate, and is counted apart from the run's open findings
+    /// (<c>openAdvice</c>). Null (the default) keeps GitHub #108's rule: a major whose facts hold is kept whatever its worth.
+    /// Blockers are never demoted.
+    /// </summary>
+    public double? WorthAdviceBelow { get; set; }
+
+    /// <summary>
     /// GitHub #193: when true, a finding whose line is in the diff and that the worth rule (<see cref="WorthSummaryBelow"/>) would
     /// list in the summary only is posted inline instead, as advice: its comment opens with the verifier's worth score. Off (the
     /// default) keeps the summary-only placement. Out-of-diff findings the worth rule demoted still stay in the summary.
@@ -452,6 +461,7 @@ public sealed class ReviewPolicySettings
         policy.HumanRequiredWhenUnverifiedHighSeverity = entry.HumanRequiredWhenUnverifiedHighSeverity ?? HumanRequiredWhenUnverifiedHighSeverity;
         policy.FactsDropBelow = entry.FactsDropBelow ?? FactsDropBelow;
         policy.WorthSummaryBelow = entry.WorthSummaryBelow ?? WorthSummaryBelow;
+        policy.WorthAdviceBelow = entry.WorthAdviceBelow ?? WorthAdviceBelow;
         policy.WorthDemotedInline = entry.WorthDemotedInline ?? WorthDemotedInline;
         policy.SimpleChange = entry.SimpleChange ?? SimpleChange;
         policy.ShippedSources = entry.ShippedSources ?? ShippedSources;
@@ -557,6 +567,9 @@ public sealed class ReviewRepoPolicySettings
     public double? FactsDropBelow { get; set; }
 
     public double? WorthSummaryBelow { get; set; }
+
+    /// <summary>GitHub #267: this repo's <see cref="ReviewPolicySettings.WorthAdviceBelow"/>.</summary>
+    public double? WorthAdviceBelow { get; set; }
 
     /// <summary>GitHub #193: this repo's <see cref="ReviewPolicySettings.WorthDemotedInline"/>.</summary>
     public bool? WorthDemotedInline { get; set; }

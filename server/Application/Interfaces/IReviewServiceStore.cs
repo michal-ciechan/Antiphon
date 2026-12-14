@@ -28,8 +28,18 @@ public sealed record ReviewRevisionHash(Guid Id, string Hash);
 /// <summary>A run's pinned revision, stamped policy and repository, for the findings list.</summary>
 public sealed record ReviewRunPolicyHeader(Guid? WorkflowRevisionId, string? EffectivePolicy, string Repo);
 
-/// <summary>Open findings and open blockers of one run.</summary>
-public sealed record ReviewOpenFindingCounts(Guid RunId, int Open, int Blockers);
+/// <summary>
+/// Open findings and open blockers of one run, and (GitHub #267) how many of the open ones were placed below the bar or are
+/// worth-advice majors: neither blocks, so a run with only those shows them apart from its open problems.
+/// </summary>
+public sealed record ReviewOpenFindingCounts(Guid RunId, int Open, int Blockers, int BelowBar = 0, int Advice = 0)
+{
+    /// <summary>The stored placement of a finding below its round's bar (<c>ReviewPlacementNames.BelowBar</c>).</summary>
+    public const string BelowBarPlacement = "below-bar";
+
+    /// <summary>The flag on a worth-advice major (<c>ReviewRoundsPolicy.WorthAdviceFlag</c>).</summary>
+    public const string WorthAdviceFlag = "worth-advice";
+}
 
 /// <summary>One run's actual or estimated node cost.</summary>
 public sealed record ReviewRunCostPart(Guid RunId, bool Estimated, decimal Cost);

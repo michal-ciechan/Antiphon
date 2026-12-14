@@ -63,6 +63,12 @@ public class ReviewRunSummaryDto
     public required bool? NeedsHumanApproval { get; init; }
     public required int OpenFindings { get; init; }
     public required int OpenBlockers { get; init; }
+
+    /// <summary>GitHub #267: the open findings placed below their round's bar (stored, not posted, not blocking); part of <see cref="OpenFindings"/>.</summary>
+    public int OpenBelowBar { get; init; }
+
+    /// <summary>GitHub #267: the open worth-advice majors (<c>WorthAdviceBelow</c>): advice, not blocking; part of <see cref="OpenFindings"/>.</summary>
+    public int OpenAdvice { get; init; }
     public required IReadOnlyList<string> Models { get; init; }
 
     /// <summary>Actual plus estimated.</summary>

@@ -77,6 +77,8 @@ interface ReviewRunSummaryDto {
   id: string; subject: ReviewSubjectDto; status: ReviewRunStatus; stage: ReviewStage
   round: number; botOnlyRounds: number; needsHumanApproval: boolean | null
   openFindings: number; openBlockers: number
+  openBelowBar: number /* GitHub #267: open findings placed below their round's bar; part of openFindings, none blocks */
+  openAdvice: number /* GitHub #267: open worth-advice majors (WorthAdviceBelow); part of openFindings, none blocks */
   models: string[] /* distinct resolved models used, e.g. 'jev-1.14.0', 'gpt-5.6-luna' */
   costUsd: number /* actual + estimated */; costActualUsd: number /* API calls */; costEstimatedUsd: number /* seat API-equivalent */
   blastRadius: BlastRadiusDto | null

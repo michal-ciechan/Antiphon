@@ -129,6 +129,10 @@ export interface ReviewRunSummaryDto {
   needsHumanApproval: boolean | null
   openFindings: number
   openBlockers: number
+  /** GitHub #267: open findings placed below their round's bar (not posted, not blocking); part of openFindings. Absent from an older server. */
+  openBelowBar?: number
+  /** GitHub #267: open worth-advice majors (WorthAdviceBelow), not blocking; part of openFindings. Absent from an older server. */
+  openAdvice?: number
   /** distinct resolved models used, e.g. 'jev-1.14.0', 'gpt-5.6-luna' */
   models: string[]
   /** actual + estimated */

@@ -23,7 +23,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         var problems = new List<string>();
         var root = ReviewPolicySettings.SectionName;
         Check(problems, root, options.SimpleChange, options.Facts, options.NoHuman);
-        VerifyThresholds(problems, root, options.FactsDropBelow, options.WorthSummaryBelow);
+        VerifyThresholds(problems, root, options.FactsDropBelow, options.WorthSummaryBelow, options.WorthAdviceBelow);
         if (options.FixVerify is { } fixVerify && (double.IsNaN(fixVerify.Threshold) || fixVerify.Threshold is < 0 or > 1))
             problems.Add($"{root}:FixVerify:Threshold must be between 0 and 1.");
         ReplyMinConfidence(problems, root, options.FixVerify?.ReplyMinConfidence);
@@ -77,7 +77,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         {
             problems.AddRange(ReviewRiskTiers.Problems($"{root}:Repos:{repo}:RiskTiers", entry.RiskTiers));
             Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
-            VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow);
+            VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow, entry.WorthAdviceBelow);
             CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout, entry.CostTurnsWarnAt);
             RationaleDetail(problems, $"{root}:Repos:{repo}", entry.Approval);
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);
@@ -188,12 +188,14 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         problems.AddRange(ReviewSize.Problems($"{prefix}:SizeExclude", sizeExclude));
     }
 
-    private static void VerifyThresholds(List<string> problems, string prefix, double? facts, double? worth)
+    private static void VerifyThresholds(List<string> problems, string prefix, double? facts, double? worth, double? advice)
     {
         if (facts is { } f && (double.IsNaN(f) || f is < 0 or > 1))
             problems.Add($"{prefix}:FactsDropBelow must be between 0 and 1.");
         if (worth is { } w && (double.IsNaN(w) || w is < 0 or > 1))
             problems.Add($"{prefix}:WorthSummaryBelow must be between 0 and 1.");
+        if (advice is { } a && (double.IsNaN(a) || a is < 0 or > 1))
+            problems.Add($"{prefix}:WorthAdviceBelow must be between 0 and 1.");
     }
 
     /// <summary>GitHub #198: Approval:RationaleDetail is minimal, standard or full; null (the default, standard) passes.</summary>

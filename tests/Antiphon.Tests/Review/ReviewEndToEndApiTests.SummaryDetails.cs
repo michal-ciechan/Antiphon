@@ -137,4 +137,46 @@ public partial class ReviewEndToEndApiTests
             factory.Completions.Probability = _ => 0.9;
         }
     }
+
+    /// <summary>
+    /// GitHub #267: with WorthAdviceBelow 0.30, a major whose facts hold but that the verifier rated worth 0.10 (a stated design choice)
+    /// is listed as advice: in the summary, flagged worth-advice, not blocking, so the round is clean and the bot approves; the run
+    /// counts it in openAdvice, apart from its open problems.
+    /// </summary>
+    [Test]
+    public async Task C267_a_major_below_the_worth_advice_floor_is_advice_that_does_not_block_and_is_counted_apart()
+    {
+        const int number = 2372;
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.1);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
+        factory.Reviewer.Script(number, 1, "correctness",
+            new ScriptedFinding("SEED-0001", "major", 0.9, "src/Lease.cs", LeaseAnchor, "The release can run twice", "A second release throws."));
+        factory.Completions.Probability = name => name.StartsWith("worth_", StringComparison.Ordinal) ? 0.1 : 0.9;
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        var (details, floor) = (policy.SummaryOnlyDetails, policy.WorthAdviceBelow);
+        using var client = factory.CreateClient();
+        try
+        {
+            policy.SummaryOnlyDetails = true;
+            policy.WorthAdviceBelow = 0.3;
+            var id = await StartAsync(client, "acme/widgets", number);
+            var run = await WaitForGateAsync(client, id, "MergeGate");
+
+            var finding = (await FindingsAsync(client, id))["F1"];
+            finding.GetProperty("status").GetString().ShouldBe("Open");
+            finding.GetProperty("flags").EnumerateArray().Select(f => f.GetString()).ShouldContain("worth-advice");
+            (run.GetProperty("openFindings").GetInt32(), run.GetProperty("openBlockers").GetInt32(), run.GetProperty("openAdvice").GetInt32(),
+                run.GetProperty("openBelowBar").GetInt32()).ShouldBe((1, 0, 1, 0));
+            pr.Read(p => p.Approvals.ToList()).ShouldBe([HeadSha], "advice never blocks bot approval");
+            var review = pr.Read(p => p.Reviews.ShouldHaveSingleItem());
+            review.Comments.ShouldBeEmpty("advice is placed like a demoted minor: the summary");
+            review.Body.ShouldContain("<details><summary>Not inline: the verifier rated it worth 0.10, below 0.30</summary>");
+        }
+        finally
+        {
+            (policy.SummaryOnlyDetails, policy.WorthAdviceBelow) = (details, floor);
+            factory.Completions.Probability = _ => 0.9;
+        }
+    }
 }

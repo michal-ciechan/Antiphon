@@ -3377,12 +3377,12 @@ public sealed class ReviewService(
 
     // ---- Mapping ----
 
-    private readonly record struct FindingCounts(int Open, int Blockers);
+    private readonly record struct FindingCounts(int Open, int Blockers, int BelowBar = 0, int Advice = 0);
 
     private async Task<Dictionary<Guid, FindingCounts>> FindingCountsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct)
     {
         var rows = await work.OpenFindingCountsAsync(runIds, OpenStatuses, ct);
-        return rows.ToDictionary(r => r.RunId, r => new FindingCounts(r.Open, r.Blockers));
+        return rows.ToDictionary(r => r.RunId, r => new FindingCounts(r.Open, r.Blockers, r.BelowBar, r.Advice));
     }
 
     /// <summary>Actual (API calls) and estimated (seat API-equivalent, D-20) cost per run, from its node executions.</summary>
@@ -3526,6 +3526,8 @@ public sealed class ReviewService(
         NeedsHumanApproval = run.NeedsHumanApproval,
         OpenFindings = counts.Open,
         OpenBlockers = counts.Blockers,
+        OpenBelowBar = counts.BelowBar,
+        OpenAdvice = counts.Advice,
         Models = models,
         CostUsd = costs.Actual + costs.Estimated,
         CostActualUsd = costs.Actual,
@@ -3566,6 +3568,8 @@ public sealed class ReviewService(
             NeedsHumanApproval = summary.NeedsHumanApproval,
             OpenFindings = summary.OpenFindings,
             OpenBlockers = summary.OpenBlockers,
+            OpenBelowBar = summary.OpenBelowBar,
+            OpenAdvice = summary.OpenAdvice,
             Models = summary.Models,
             CostUsd = summary.CostUsd,
             CostActualUsd = summary.CostActualUsd,

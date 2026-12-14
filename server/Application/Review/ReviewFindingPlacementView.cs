@@ -103,7 +103,7 @@ public static class ReviewFindingPlacementView
         if (bar is not null && f.Severity == ReviewSeverity.Nit && !f.BypassesRoundBar && !bar.NitsInline)
             return (SummaryCause.Nit, 0);
         if (WorthDemoted(f, policy, verification) is { } worth)
-            return (SummaryCause.Worth, worth);
+            return (SummaryCause.Worth, worth.Worth);
         // GitHub #80: SARIF findings carry the static-analysis flag and are only kept on diff lines, so with Sarif:Placement
         // summary that, not the diff, is why one is in the summary.
         if (string.Equals(policy?.Sarif?.Placement, "summary", StringComparison.OrdinalIgnoreCase)
@@ -113,14 +113,20 @@ public static class ReviewFindingPlacementView
     }
 
     /// <summary>
-    /// The verifier's worth score when the worth rule (GitHub #108, <see cref="ReviewPolicySettings.WorthSummaryBelow"/>) demotes
-    /// the finding: a verified minor or nit outside the bypass categories rated below the threshold. Null when it does not.
+    /// The verifier's worth score and the threshold it fell below when the worth rule demotes the finding: a verified minor or nit
+    /// outside the bypass categories rated below <see cref="ReviewPolicySettings.WorthSummaryBelow"/> (GitHub #108), or a verified
+    /// major below the opt-in <see cref="ReviewPolicySettings.WorthAdviceBelow"/> (GitHub #267). Null when it does not.
     /// </summary>
-    internal static double? WorthDemoted(ReviewFinding f, ReviewPolicySettings? policy, ReviewVerification? verification) =>
-        policy is not null && verification is { Facts: not null, Worth: { } worth } && worth < policy.WorthSummaryBelow
-            && f.Severity < ReviewSeverity.Major && !f.BypassesRoundBar
-            ? worth
-            : null;
+    internal static (double Worth, double Below)? WorthDemoted(ReviewFinding f, ReviewPolicySettings? policy, ReviewVerification? verification)
+    {
+        if (policy is null || verification is not { Facts: not null, Worth: { } worth } || f.BypassesRoundBar)
+            return null;
+        if (f.Severity < ReviewSeverity.Major && worth < policy.WorthSummaryBelow)
+            return (worth, policy.WorthSummaryBelow);
+        if (f.Severity == ReviewSeverity.Major && policy.WorthAdviceBelow is { } floor && worth < floor)
+            return (worth, floor);
+        return null;
+    }
 
     private static string SummaryReason(ReviewFinding f, ReviewRoundBarSettings? bar, ReviewPolicySettings? policy, ReviewVerification? verification)
     {
@@ -130,7 +136,8 @@ public static class ReviewFindingPlacementView
         {
             SummaryCause.Nit => $"A nit that cleared round {round}'s bar; the round lists nits in the summary (nitsInline: false).",
             SummaryCause.Worth =>
-                $"Cleared round {round}'s bar, but the verifier rated it worth {Number(worth)}, below {Number(policy!.WorthSummaryBelow)}: listed in the summary only.",
+                $"Cleared round {round}'s bar, but the verifier rated it worth {Number(worth)}, below {Number(Below(f, policy, verification))}: listed in the summary only"
+                + (f.Severity == ReviewSeverity.Major ? ", as advice that does not block (WorthAdviceBelow)." : "."),
             SummaryCause.Analyzer =>
                 $"Cleared round {round}'s bar, but analyzer findings are set to the summary (Sarif:Placement summary): listed in the summary only.",
             _ => $"Cleared round {round}'s bar, but its line is not in the diff and no proxy line took it: listed in the summary only.",
@@ -149,7 +156,7 @@ public static class ReviewFindingPlacementView
         return cause switch
         {
             SummaryCause.Nit => "this round lists nits in the summary",
-            SummaryCause.Worth => $"the verifier rated it worth {Number(worth)}, below {Number(policy!.WorthSummaryBelow)}",
+            SummaryCause.Worth => $"the verifier rated it worth {Number(worth)}, below {Number(Below(f, policy, verification))}",
             SummaryCause.Analyzer => "analyzer findings are listed in the summary",
             _ => $"{location} is outside this PR's diff",
         };
@@ -161,13 +168,16 @@ public static class ReviewFindingPlacementView
     /// </summary>
     internal static string? AdviceNote(ReviewFinding f, ReviewPolicySettings policy, ReviewVerification? verification) =>
         policy.WorthDemotedInline && WorthDemoted(f, policy, verification) is { } worth
-            ? $"Advice: the verifier rated it worth {Number(worth)}, below {Number(policy.WorthSummaryBelow)}."
+            ? $"Advice: the verifier rated it worth {Number(worth.Worth)}, below {Number(worth.Below)}."
             : null;
 
     private static string AdviceReason(ReviewFinding f, ReviewPolicySettings? policy, ReviewVerification? verification, bool proxied) =>
         !proxied && policy is not null && AdviceNote(f, policy, verification) is not null
-            ? $" Posted as advice: the verifier rated it worth {Number(verification!.Worth!.Value)}, below {Number(policy.WorthSummaryBelow)} (WorthDemotedInline)."
+            ? $" Posted as advice: the verifier rated it worth {Number(verification!.Worth!.Value)}, below {Number(Below(f, policy, verification))} (WorthDemotedInline)."
             : "";
+
+    private static double Below(ReviewFinding f, ReviewPolicySettings? policy, ReviewVerification? verification) =>
+        WorthDemoted(f, policy, verification)?.Below ?? policy?.WorthSummaryBelow ?? 0;
 
     private static string InlineReason(ReviewFinding f, ReviewRoundBarSettings? bar, ReviewRoundBarDto? applied, bool proxied)
     {

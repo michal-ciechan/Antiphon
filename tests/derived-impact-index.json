@@ -9562,14 +9562,14 @@
       "reason": "cap",
       "owed": 40,
       "first": [
+        "ReviewPolicyBundleEditTests",
         "ReviewRepoPolicyTests",
         "ReviewReviewerActivityTests",
         "ReviewApprovalDetailTests",
         "ReviewCategoriseSamplingTests",
         "ReviewDisputesTests",
         "ReviewExternalTwinsTests",
-        "ReviewRoutedGroupingTests",
-        "ReviewShippedChangesTests"
+        "ReviewRoutedGroupingTests"
       ],
       "owedClasses": [
         "ConfigCheckTests",
@@ -9593,6 +9593,7 @@
         "ReviewLiveGitHubTests",
         "ReviewPackDiffTests",
         "ReviewParsedDataProducerTests",
+        "ReviewPolicyBundleEditTests",
         "ReviewPolicyPathLabelTests",
         "ReviewPromptNodeTests",
         "ReviewPromptPrefixCacheTests",
@@ -9607,7 +9608,6 @@
         "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSummaryDetailsTests",
-        "ReviewVerificationTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowOverlayTests",
@@ -12106,9 +12106,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 173,
+      "classes": 174,
       "reason": "cap",
-      "owed": 148,
+      "owed": 149,
       "first": [
         "ReviewWorkflowApiTests",
         "Phase9ReviewEvalScoreStoreTests",
@@ -12261,6 +12261,7 @@
         "ReviewTranscriptTraceApiTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerStoreTests",
+        "ReviewVerificationTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowExecutorUnitTests",
@@ -12294,9 +12295,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 210,
+      "classes": 211,
       "reason": "cap",
-      "owed": 185,
+      "owed": 186,
       "first": [
         "StandingRestartEscalationTests",
         "AgentSessionLaunchQueueOwnershipTests",
@@ -12470,6 +12471,7 @@
         "SessionMessageQueuePhoneHomeDropTests",
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSupervisionTests",
+        "SessionMessageQueueUnreadableDialogTests",
         "SessionMessageQueueWedgedHeadTests",
         "SessionQueueReceiptPlumbingTests",
         "SessionReconciliationServiceTests",
@@ -13106,9 +13108,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 933,
+      "classes": 934,
       "reason": "cap",
-      "owed": 908,
+      "owed": 909,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13942,6 +13944,7 @@
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
+        "SessionMessageQueueUnreadableDialogTests",
         "SessionMessageQueueWedgedHeadTests",
         "SessionQueueAbandonTests",
         "SessionQueueReceiptPlumbingTests",
@@ -14110,9 +14113,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 932,
+      "classes": 933,
       "reason": "cap",
-      "owed": 907,
+      "owed": 908,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14945,6 +14948,7 @@
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
+        "SessionMessageQueueUnreadableDialogTests",
         "SessionMessageQueueWedgedHeadTests",
         "SessionQueueAbandonTests",
         "SessionQueueReceiptPlumbingTests",
@@ -15499,9 +15503,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 932,
+      "classes": 933,
       "reason": "cap",
-      "owed": 907,
+      "owed": 908,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16334,6 +16338,7 @@
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
+        "SessionMessageQueueUnreadableDialogTests",
         "SessionMessageQueueWedgedHeadTests",
         "SessionQueueAbandonTests",
         "SessionQueueReceiptPlumbingTests",
@@ -16469,9 +16474,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 933,
+      "classes": 934,
       "reason": "cap",
-      "owed": 908,
+      "owed": 909,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -17305,6 +17310,7 @@
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
+        "SessionMessageQueueUnreadableDialogTests",
         "SessionMessageQueueWedgedHeadTests",
         "SessionQueueAbandonTests",
         "SessionQueueReceiptPlumbingTests",
@@ -17395,9 +17401,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 932,
+      "classes": 933,
       "reason": "cap",
-      "owed": 907,
+      "owed": 908,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -18230,6 +18236,7 @@
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
+        "SessionMessageQueueUnreadableDialogTests",
         "SessionMessageQueueWedgedHeadTests",
         "SessionQueueAbandonTests",
         "SessionQueueReceiptPlumbingTests",
@@ -18644,9 +18651,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 932,
+      "classes": 933,
       "reason": "cap",
-      "owed": 907,
+      "owed": 908,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -19479,6 +19486,7 @@
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
+        "SessionMessageQueueUnreadableDialogTests",
         "SessionMessageQueueWedgedHeadTests",
         "SessionQueueAbandonTests",
         "SessionQueueReceiptPlumbingTests",
@@ -20001,9 +20009,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/ConditionalInput.cs",
-      "classes": 40,
+      "classes": 41,
       "reason": "cap",
-      "owed": 15,
+      "owed": 16,
       "first": [
         "RunnerClaudeAdapterTrustPromptTests",
         "AgentSessionLaunchFailureTests",
@@ -20029,6 +20037,7 @@
         "RunnerClaudeAdapterTrustPromptTests",
         "RunnerClaudeAdapterVerifiedPromptTests",
         "RunnerWorkspaceBindingTests",
+        "SessionMessageQueueUnreadableDialogTests",
         "StandingRunnerCwdTests"
       ]
     },
@@ -20355,9 +20364,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
-      "classes": 115,
+      "classes": 116,
       "reason": "cap",
-      "owed": 90,
+      "owed": 91,
       "first": [
         "DataRetentionServiceTests",
         "CheckNoteDeliveryHandoffTests",
@@ -20446,6 +20455,7 @@
         "SessionLivenessTests",
         "SessionMessageQueueCodexPointerTests",
         "SessionMessageQueueDeliveryVerificationTests",
+        "SessionMessageQueueUnreadableDialogTests",
         "SessionMessageQueueWedgedHeadTests",
         "SessionRunnerAbsenceEvidenceClientTests",
         "SessionRunnerCapabilityCacheTests",
@@ -22803,9 +22813,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/BridgeQueueHarness.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "ChannelOutboundTrailingRecoveryTests",
@@ -22928,6 +22938,7 @@
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
+        "SessionMessageQueueUnreadableDialogTests",
         "SessionMessageQueueWedgedHeadTests",
         "SessionQueueReceiptPlumbingTests",
         "SessionRunnerEventPumpTests",
@@ -23012,9 +23023,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/ClaudeDialogFixture.cs",
-      "classes": 96,
+      "classes": 97,
       "reason": "cap",
-      "owed": 71,
+      "owed": 72,
       "first": [
         "DispatcherSiblingInspectionSchedulingTests",
         "PendingSettlementDeliveryTests",
@@ -23085,6 +23096,7 @@
         "SessionMessageQueueBootWedgeTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
+        "SessionMessageQueueUnreadableDialogTests",
         "SessionQueueReceiptPlumbingTests",
         "SessionRunnerEventPumpTests",
         "SessionRuntimeActionLogVolumeTests",
@@ -33325,7 +33337,8 @@
       "classes": [
         "ReviewFactsBlockTests",
         "ReviewFindingPlacementViewTests",
-        "ReviewSummaryDetailsTests"
+        "ReviewSummaryDetailsTests",
+        "ReviewVerificationTests"
       ]
     },
     {
@@ -33750,7 +33763,8 @@
         "ReviewFindingPlacementViewTests",
         "ReviewFixVerifierTests",
         "ReviewRoundsPolicyTests",
-        "ReviewSummaryDetailsTests"
+        "ReviewSummaryDetailsTests",
+        "ReviewVerificationTests"
       ]
     },
     {
@@ -37396,6 +37410,7 @@
         "DialogDeliveryAdmissionTests",
         "KeepSixReminderTests",
         "PendingNoteWithholdTests",
+        "SessionMessageQueueUnreadableDialogTests",
         "StandingSessionQueueSwitchTests"
       ]
     },
@@ -41877,7 +41892,6 @@
         "ReviewFindingPlacementViewTests",
         "ReviewFixVerifierTests",
         "ReviewPackageSourcesTests",
-        "ReviewPolicyBundleEditTests",
         "ReviewPolicyLayeringTests",
         "ReviewReplyDeferralTests",
         "ReviewRiskTierTests",
@@ -41885,7 +41899,8 @@
         "ReviewSimpleChangeTests",
         "ReviewSizeTests",
         "ReviewThreadRulesTests",
-        "ReviewThreadVerdictTests"
+        "ReviewThreadVerdictTests",
+        "ReviewVerificationTests"
       ]
     },
     {

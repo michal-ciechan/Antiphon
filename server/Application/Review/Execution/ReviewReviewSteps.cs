@@ -1430,8 +1430,12 @@ public static class ReviewReviewSteps
                 // GitHub #155 follow-up: so is the worth score, for the round row's FactsBlock rule.
                 finding.VerifierWorth = assessment.Worth;
             }
-            if (VerifyOutcome(finding.Severity, finding.BypassesRoundBar, assessment, policy) == "summary-only")
+            var outcome = VerifyOutcome(finding.Severity, finding.BypassesRoundBar, assessment, policy);
+            if (outcome is "summary-only" or "advice")
                 verifierSummaryOnly.Add(finding.Key);
+            // GitHub #267: the advice decision stays with the finding, so later rounds' blocking and the run's counts see it.
+            if (outcome == "advice" && !finding.Posted && !ReviewRoundsPolicy.IsWorthAdvice(finding))
+                finding.Flags = [.. finding.Flags, ReviewRoundsPolicy.WorthAdviceFlag];
         }
 
         var nits = 0;
@@ -1766,6 +1770,9 @@ public static class ReviewReviewSteps
             return "dropped";
         if (assessment.Worth < policy.WorthSummaryBelow && severity < ReviewSeverity.Major)
             return "summary-only";
+        // GitHub #267, opt-in: a major the verifier rates below WorthAdviceBelow is advice (placed like a demoted minor, never blocking).
+        if (policy.WorthAdviceBelow is { } floor && assessment.Worth < floor && severity == ReviewSeverity.Major)
+            return "advice";
         return "kept";
     }
 

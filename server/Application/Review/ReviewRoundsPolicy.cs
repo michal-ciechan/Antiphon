@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -22,7 +23,7 @@ public static class ReviewPlacementNames
 {
     public const string Inline = "inline";
     public const string Summary = "summary";
-    public const string BelowBar = "below-bar";
+    public const string BelowBar = ReviewOpenFindingCounts.BelowBarPlacement;
 
     /// <summary>An eval expectation only: inline or in the summary.</summary>
     public const string Posted = "posted";
@@ -55,6 +56,15 @@ public static class ReviewRoundsPolicy
     /// <summary>Statuses a finding is still open in: it can block a round.</summary>
     public static readonly IReadOnlyList<ReviewFindingStatus> OpenStatuses =
         [ReviewFindingStatus.Open, ReviewFindingStatus.WillFix, ReviewFindingStatus.Disputed];
+
+    /// <summary>
+    /// GitHub #267: the flag on a major the verifier rated below <see cref="ReviewPolicySettings.WorthAdviceBelow"/> when it was
+    /// raised: advice, never blocking (<see cref="IsBlocking"/>), and counted apart from the run's open findings.
+    /// </summary>
+    public const string WorthAdviceFlag = ReviewOpenFindingCounts.WorthAdviceFlag;
+
+    /// <summary>GitHub #267: the finding carries <see cref="WorthAdviceFlag"/>.</summary>
+    public static bool IsWorthAdvice(ReviewFinding finding) => finding.Flags.Contains(WorthAdviceFlag, StringComparer.Ordinal);
 
     /// <summary>
     /// GitHub #146: a person marked the finding <c>Fixed</c> and nothing has confirmed it since: its status is <c>Fixed</c>, its
@@ -182,6 +192,9 @@ public static class ReviewRoundsPolicy
             return false;
         if (finding.Severity == ReviewSeverity.Blocker || finding.BypassesRoundBar)
             return true;
+        // GitHub #267: a major the verifier rated below WorthAdviceBelow is advice, whatever bar it clears.
+        if (IsWorthAdvice(finding))
+            return false;
         var held = Held(finding, round, policy);
         if (held.Carried && finding.Placement == ReviewPlacementNames.BelowBar)
             return false;

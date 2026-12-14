@@ -1,4 +1,4 @@
-import { Anchor, Badge, Button, Group, Paper, Skeleton, Stack, Tabs, Text } from '@mantine/core'
+import { Anchor, Badge, Button, Group, Paper, Skeleton, Stack, Tabs, Text, Tooltip } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
 import { TbAdjustments, TbArrowLeft, TbGitPullRequest, TbHierarchy3, TbListTree, TbPresentation, TbTimeline } from 'react-icons/tb'
@@ -9,6 +9,7 @@ import { reviewRunContribution } from '../byoa/pageContexts'
 import { FakeApiBanner } from './components/FakeApiBanner'
 import { GateKindBadge } from './components/ReviewBadges'
 import { QueryErrorAlert } from './components/ReviewProblem'
+import { nonBlockingText } from './runs/openCounts'
 import { useReviewLiveUpdates } from './reviewApi'
 import { FindingsTab } from './run/findings/FindingsTab'
 import { CloseRunModal } from './run/CloseRunModal'
@@ -133,6 +134,13 @@ export function ReviewRunPage() {
   const gate = openGate(r)
   const items = findings.data?.items ?? []
   const open = items.filter((f) => f.status === 'Open' || f.status === 'Disputed' || f.status === 'WillFix').length
+  // GitHub #267: open findings that do not block (below the bar, or worth advice) are named apart, so "2" is not read as 2 problems.
+  const nonBlocking = nonBlockingText(r)
+  const openBadge = (
+    <Badge size="xs" variant="light" color={r.openBlockers > 0 ? 'danger' : 'gray'} data-testid="review-run-open-badge">
+      {open}
+    </Badge>
+  )
 
   return (
     <Stack gap="sm" p="md">
@@ -164,7 +172,7 @@ export function ReviewRunPage() {
       )}
       <Tabs value={tab} onChange={setTab} keepMounted>
         <Tabs.List>
-          <Tabs.Tab value="findings" leftSection={<TbGitPullRequest size={14} />} rightSection={<Badge size="xs" variant="light" color={r.openBlockers > 0 ? 'danger' : 'gray'}>{open}</Badge>}>
+          <Tabs.Tab value="findings" leftSection={<TbGitPullRequest size={14} />} rightSection={nonBlocking ? <Tooltip label={`${open} open, of which ${nonBlocking}: these do not block`}>{openBadge}</Tooltip> : openBadge}>
             Findings
           </Tabs.Tab>
           <Tabs.Tab value="workflow" leftSection={<TbHierarchy3 size={14} />}>
