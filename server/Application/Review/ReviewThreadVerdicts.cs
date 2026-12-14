@@ -17,7 +17,10 @@ namespace Antiphon.Server.Application.Review;
 /// <c>OthersReplyAudience</c> allows while <c>ReplyToOthersThreads</c> is on (D-1). No chain, no answer or a refused answer posts
 /// nothing. Replies are once per head. CARD-2154: a confident yes with a citation also resolves when
 /// <c>ResolveOthersOnAuthorApproval</c> is on and the thread's author approved the PR strictly after the thread (D-4); a thread
-/// already outdated gets one outdated reply on a verdict pass, with no model call and no resolve (D-6).
+/// already outdated gets one outdated reply on a verdict pass, with no model call (D-6). CARD-2452: that outdated thread is also
+/// resolved, with no citation needed, when <c>ResolveOthersThreads</c> is on or when <c>ResolveOthersOnAuthorApproval</c> is on and
+/// its author approved strictly after it; the resolve is posted even to an author the audience excludes, and finding sync then
+/// resolves the thread without a reply.
 /// </summary>
 public static class ReviewThreadVerdicts
 {
@@ -41,7 +44,7 @@ public static class ReviewThreadVerdicts
 
     /// <param name="listApprovals">
     /// CARD-2154 (D-4): the PR's approvals, read at most once per pass, and only when <c>ResolveOthersOnAuthorApproval</c> is on and
-    /// a cited, confident yes is not already resolved by <c>ResolveOthersThreads</c>; null reads none. A
+    /// a cited, confident yes or an outdated thread (CARD-2452) is not already resolved by <c>ResolveOthersThreads</c>; null reads none. A
     /// <see cref="CodeHostException"/> from it skips only the approval rule.
     /// </param>
     public static async Task<IReadOnlyList<ReviewFinishVerdict>> ApplyAsync(IReadOnlyList<ReviewFinding> findings, string head, ReviewPolicySettings policy,
@@ -49,7 +52,8 @@ public static class ReviewThreadVerdicts
         Func<CancellationToken, Task<IReadOnlyList<CodeHostApproval>>>? listApprovals = null)
     {
         var external = findings.Where(f => IsExternal(f) && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) && f.FilePath.Length > 0).ToList();
-        // D-6: threads already outdated, never given an outdated reply; they are not put to the model and never resolved here.
+        // D-6: threads already outdated, never given an outdated reply; they are not put to the model. CARD-2452: they resolve here
+        // under either resolve rule, once per thread.
         var outdated = findings.Where(f => IsExternal(f) && f.Status == ReviewFindingStatus.Outdated && f.FilePath.Length > 0
             && !f.Events.Any(IsOutdatedReply)).ToList();
         if (external.Count == 0 && outdated.Count == 0)
@@ -60,10 +64,18 @@ public static class ReviewThreadVerdicts
         foreach (var finding in outdated)
         {
             var cited = Citation(finding, await ReadAsync(finding.FilePath));
-            Event(finding, ReviewFindingAction.Reply,
+            // CARD-2452 (D-1, D-3): no citation is needed; the thread is outdated because its code is gone.
+            var resolve = policy.ResolveOthersThreads || policy.ResolveOthersOnAuthorApproval && await ApprovedSinceAsync(finding);
+            Event(finding, resolve ? ReviewFindingAction.Fixed : ReviewFindingAction.Reply,
                 $"{OutdatedPrefix}{ReviewIntake.Short(head)}{(cited is null ? "" : $" at {cited}")}: the thread's code is gone at the head (Antiphon's check).",
-                reply: Replies(policy, finding));
-            verdicts.Add(new(finding.Key, "outdated", $"another reviewer's thread{(cited is null ? "" : $" at {cited}")}"));
+                reply: resolve || Replies(policy, finding));
+            if (resolve)
+            {
+                finding.Status = ReviewFindingStatus.Fixed;
+                finding.UpdatedAt = now;
+            }
+
+            verdicts.Add(new(finding.Key, "outdated", $"another reviewer's thread{(cited is null ? "" : $" at {cited}")}{(resolve ? ", resolved" : "")}"));
         }
 
         if (external.Count == 0)
