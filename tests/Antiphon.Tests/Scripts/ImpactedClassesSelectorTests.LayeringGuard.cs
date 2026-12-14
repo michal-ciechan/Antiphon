@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.Nightly;
 using Shouldly;
 using TUnit.Core;
 
@@ -49,15 +50,39 @@ public sealed partial class ImpactedClassesSelectorTests
         Names(selected, "classes").ShouldContain(LayeringGuardClass, selected.RootElement.GetRawText());
     }
 
-    // The row stays scoped to what the guard reads: a client or docs-only path does not pay for it.
+    // The row stays scoped to what the guard reads: a client, docs or migration path (the census skips server/Migrations)
+    // does not pay for it.
     [Test]
     [Arguments("client/src/main.tsx")]
     [Arguments("docs/testing-and-build.md")]
+    [Arguments("server/Migrations/C2422SyntheticMigration.cs")]
     public async Task C2422_paths_outside_the_layer_roots_do_not_select_the_layering_row(string path)
     {
         var ran = await RunAsync(Root(), "--path", path, "--json");
         ran.Exit.ShouldBe(0, ran.Text);
         using var json = JsonDocument.Parse(ran.Stdout);
         Strings(json.RootElement, "kinds").ShouldNotContain("layering-guard", path + "\n" + ran.Stdout);
+    }
+
+    // The row covers the whole census, today and after a new server top-level directory: every tracked server file the
+    // guard reads (C1729LayeringRepository: git ls-files -- server, *.cs, not server/Migrations, no bin/obj) matches one
+    // of its globs, and so do the two files it reads beside the test.
+    [Test]
+    public async Task C2422_layering_row_globs_cover_every_file_the_guard_reads()
+    {
+        var root = Root();
+        using var table = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root, "tests", "impacted-classes.json")));
+        var row = table.RootElement.GetProperty("kinds").EnumerateArray()
+            .Single(kind => kind.GetProperty("id").GetString() == "layering-guard");
+        Strings(row, "classes").ShouldBe([LayeringGuardClass]);
+        var globs = Strings(row, "globs").Select(ImpactedGlob.Regex).ToArray();
+        var census = Git(root, "-c", "core.fsmonitor=false", "ls-files", "--", "server")
+            .Where(p => p.EndsWith(".cs", StringComparison.Ordinal))
+            .Where(p => !p.StartsWith("server/Migrations/", StringComparison.Ordinal)
+                && !p.Split('/').Any(s => s is "bin" or "obj" || s.StartsWith("bin-", StringComparison.Ordinal)))
+            .Concat(["tests/Antiphon.Tests/Layering/layers.txt", "tests/Antiphon.Tests/Layering/allowlist.txt"])
+            .ToArray();
+        census.Length.ShouldBeGreaterThan(1000, "nonempty-census");
+        census.Where(path => !globs.Any(glob => glob.IsMatch(path))).ShouldBeEmpty("guard-read files the layering row misses");
     }
 }
