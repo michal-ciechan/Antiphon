@@ -3,8 +3,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Learn;
@@ -28,7 +26,8 @@ public sealed record ReviewLearnBackfillDto(int Replies, int Classified, int Sig
 /// threads are not learn input. Idempotent: a reply with a signal is never read again. Statuses are not changed (the import applied them).
 /// </summary>
 public sealed class ReviewLearnBackfillService(
-    AppDbContext db,
+    IReviewLearnBackfillStore store,
+    IUnitOfWork work,
     ReviewReadScope reads,
     ReviewViewer viewer,
     IOptions<ReviewPolicySettings> policy,
@@ -37,7 +36,7 @@ public sealed class ReviewLearnBackfillService(
     CompletionChain? completions = null)
 {
     /// <summary>The most replies one call reads (oldest first); <see cref="ReviewLearnBackfillDto.Remaining"/> says how many wait for the next.</summary>
-    public const int MaxReplies = 200;
+    public const int MaxReplies = IReviewLearnBackfillStore.MaxReplies;
 
     public async Task<ReviewLearnBackfillDto> BackfillAsync(ReviewLearnBackfillRequest request, CancellationToken ct)
     {
@@ -50,22 +49,15 @@ public sealed class ReviewLearnBackfillService(
         // Imported replies carry their code-host comment's marker; on another reviewer's thread (an external finding) they are not learn input.
         var marker = ReviewThreadSync.Marker("");
         var markerPrefix = marker[..^1];
-        var query = db.ReviewFindingEvents.Where(e => e.Text != null && e.Text.Contains(markerPrefix)
-            && !db.ReviewLearnSignals.Any(s => s.FindingEventId == e.Id)
-            && db.ReviewFindings.Any(f => f.Id == e.FindingId && !f.Flags.Contains(ReviewThreadSync.ExternalFlag)
-                && (repo == null || db.ReviewRuns.Any(r => r.Id == f.RunId && r.Subject.Repo == repo))));
-        if (since is { } from)
-            query = query.Where(e => e.CreatedAt >= from);
-        var total = await query.CountAsync(ct);
-        var events = await query.OrderBy(e => e.CreatedAt).ThenBy(e => e.Id).Take(MaxReplies).ToListAsync(ct);
+        var (total, events) = await store.UnsignalledRepliesAsync(markerPrefix, repo, since, ct);
         var problems = new List<string>();
         if (events.Count == 0)
             return new ReviewLearnBackfillDto(0, 0, 0, 0, problems);
 
         var findingIds = events.Select(e => e.FindingId).Distinct().ToList();
-        var findings = await db.ReviewFindings.AsNoTracking().Where(f => findingIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, ct);
+        var findings = await store.FindingsByIdAsync(findingIds, ct);
         var runIds = findings.Values.Select(f => f.RunId).Distinct().ToList();
-        var runs = await db.ReviewRuns.AsNoTracking().Include(r => r.Subject).Where(r => runIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        var runs = await store.RunsWithSubjectAsync(runIds, ct);
         var now = time.GetUtcNow().UtcDateTime;
         int classifiedNow = 0, signals = 0;
         foreach (var group in events.Where(e => findings.ContainsKey(e.FindingId)).GroupBy(e => findings[e.FindingId].RunId))
@@ -109,12 +101,12 @@ public sealed class ReviewLearnBackfillService(
                     classifiedNow++;
                 }
 
-                db.ReviewLearnSignals.Add(ReviewReplyIntents.Signal(run, reply.Finding, evt, reply.Comment, classification, now));
+                store.AddSignal(ReviewReplyIntents.Signal(run, reply.Finding, evt, reply.Comment, classification, now));
                 signals++;
             }
         }
 
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
         return new ReviewLearnBackfillDto(events.Count, classifiedNow, signals, Math.Max(0, total - events.Count), problems);
     }
 }

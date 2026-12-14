@@ -6,8 +6,6 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using YamlDotNet.RepresentationModel;
 
@@ -113,8 +111,12 @@ internal interface IWorkflowOverlayLedger
     Task<ReviewSourcePinEvent?> PendingForToShaAsync(string toSha, CancellationToken ct);
 }
 
-/// <summary>The production ledger over the request's <see cref="AppDbContext"/>.</summary>
-internal sealed class DbWorkflowOverlayLedger(AppDbContext db, ReviewWorkflowService workflows) : IWorkflowOverlayLedger
+/// <summary>
+/// The production ledger: the request's <see cref="IReviewWorkflowOverlayStore"/> for the rows and its <see cref="IUnitOfWork"/> for the
+/// pin saves (CARD-1729 Phase 9).
+/// </summary>
+internal sealed class DbWorkflowOverlayLedger(IReviewWorkflowOverlayStore store, IUnitOfWork work, ReviewWorkflowService workflows)
+    : IWorkflowOverlayLedger
 {
     public string CurrentDefaultHash => workflows.DefaultHash;
 
@@ -122,62 +124,47 @@ internal sealed class DbWorkflowOverlayLedger(AppDbContext db, ReviewWorkflowSer
 
     public async Task<IReadOnlyList<StoredWorkflowDefault>> StoredDefaultsAsync(CancellationToken ct)
     {
-        var name = workflows.Default.Name;
-        var rows = await db.ReviewWorkflowRevisions.AsNoTracking()
-            .Where(row => row.Scope == null && row.Name == name)
-            .Select(row => new { row.Name, row.Hash, row.GraphJson })
-            .ToListAsync(ct);
+        var rows = await store.UnscopedRevisionsNamedAsync(workflows.Default.Name, ct);
         return rows.Select(row => new StoredWorkflowDefault(row.Name, row.Hash, ReviewWorkflowService.FromStoredGraph(row.GraphJson))).ToList();
     }
 
     public Task<ReviewSourcePinEvent?> FindPinAsync(string configSha, string fromSha, string toSha, CancellationToken ct) =>
-        db.ReviewSourcePinEvents
-            .Where(row => row.SourceName == ReviewWorkflowOverlayReMerge.SourceName && row.ConfigSha == configSha && row.FromSha == fromSha && row.ToSha == toSha)
-            .OrderByDescending(row => row.At).ThenByDescending(row => row.Id)
-            .FirstOrDefaultAsync(ct);
+        store.FindPinAsync(configSha, fromSha, toSha, ct);
 
     public async Task<WorkflowDefinition?> FindGraphByHashAsync(string hash, CancellationToken ct)
     {
-        var json = await db.ReviewWorkflowRevisions.AsNoTracking()
-            .Where(row => row.Scope == null && row.Hash == hash)
-            .Select(row => row.GraphJson)
-            .FirstOrDefaultAsync(ct);
+        var json = await store.UnscopedGraphJsonAsync(hash, ct);
         return json is null ? null : ReviewWorkflowService.FromStoredGraph(json);
     }
 
     public async Task AddPinAsync(ReviewSourcePinEvent pin, CancellationToken ct)
     {
-        db.ReviewSourcePinEvents.Add(pin);
+        store.AddPin(pin);
         RecordAccepted(pin);
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
     }
 
-    public Task SaveRejectedAsync(ReviewSourcePinEvent pin, CancellationToken ct) => db.SaveChangesAsync(ct);
+    public Task SaveRejectedAsync(ReviewSourcePinEvent pin, CancellationToken ct) => work.SaveAsync(ct);
 
     public async Task ReplacePendingAsync(ReviewSourcePinEvent pending, ReviewSourcePinEvent accepted, CancellationToken ct)
     {
-        db.ReviewSourcePinEvents.Remove(pending);
-        db.ReviewSourcePinEvents.Add(accepted);
+        store.RemovePin(pending);
+        store.AddPin(accepted);
         RecordAccepted(accepted);
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
     }
 
-    // The save interceptor that owns this arm is registered only when review Kafka events are on.
-    // Enqueue is that arm, and it dedupes when the interceptor also runs on the same save.
     private void RecordAccepted(ReviewSourcePinEvent pin)
     {
         if (pin.Action != ReviewSourcePins.Accepted)
             return;
-        ReviewOutboxCapture.Enqueue(db, Guid.Empty, "review.source.pin_moved",
-            new { pin.Id, pin.SourceName, pin.FromSha, pin.ToSha, pin.ConfigSha, pin.Actor },
-            "review:source:" + pin.SourceName);
+        store.EnqueuePinMoved(pin);
     }
 
     public async Task RememberAsync(WorkflowDefinition graph, string name, CancellationToken ct)
     {
         var hash = graph.Hash();
-        var existing = await db.ReviewWorkflowRevisions.Where(row => row.Scope == null && row.Hash == hash)
-            .Select(row => (Guid?)row.Id).SingleOrDefaultAsync(ct);
+        var existing = await store.UnscopedRevisionIdAsync(hash, ct);
         if (existing is not null)
             return;
         var revision = new ReviewWorkflowRevision
@@ -188,28 +175,12 @@ internal sealed class DbWorkflowOverlayLedger(AppDbContext db, ReviewWorkflowSer
             GraphJson = JsonSerializer.Serialize(ReviewWorkflowService.ToDto(graph, null), ReviewWorkflowService.GraphJsonOptions),
             CreatedAt = DateTime.UtcNow,
         };
-        db.ReviewWorkflowRevisions.Add(revision);
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException)
-        {
-            db.Entry(revision).State = EntityState.Detached;
-        }
+        await store.AddRevisionOrForgetAsync(revision, ct);
     }
 
-    public Task<ReviewSourcePinEvent?> NewestPendingAsync(CancellationToken ct) =>
-        db.ReviewSourcePinEvents
-            .Where(row => row.SourceName == ReviewWorkflowOverlayReMerge.SourceName && row.Action == ReviewWorkflowOverlayReMerge.Pending)
-            .OrderByDescending(row => row.At).ThenByDescending(row => row.Id)
-            .FirstOrDefaultAsync(ct);
+    public Task<ReviewSourcePinEvent?> NewestPendingAsync(CancellationToken ct) => store.NewestPendingAsync(ct);
 
-    public Task<ReviewSourcePinEvent?> PendingForToShaAsync(string toSha, CancellationToken ct) =>
-        db.ReviewSourcePinEvents
-            .Where(row => row.SourceName == ReviewWorkflowOverlayReMerge.SourceName && row.Action == ReviewWorkflowOverlayReMerge.Pending && row.ToSha == toSha)
-            .OrderByDescending(row => row.At).ThenByDescending(row => row.Id)
-            .FirstOrDefaultAsync(ct);
+    public Task<ReviewSourcePinEvent?> PendingForToShaAsync(string toSha, CancellationToken ct) => store.PendingForToShaAsync(toSha, ct);
 }
 
 /// <summary>
@@ -218,10 +189,10 @@ internal sealed class DbWorkflowOverlayLedger(AppDbContext db, ReviewWorkflowSer
 /// </summary>
 public sealed class ReviewWorkflowOverlayReMerge
 {
-    public const string SourceName = "workflow-overlay";
+    public const string SourceName = IReviewWorkflowOverlayStore.SourceName;
     public const string MechanicalActor = "antiphon:workflow-overlay";
     public const string MechanicalMethod = "mechanical";
-    public const string Pending = "Pending";
+    public const string Pending = IReviewWorkflowOverlayStore.Pending;
     public const string ProposalFile = "workflow-overlay.yaml";
     public const string DefaultCopy = "pr-review.yaml";
     public const string ProposalMustBeOverlay = "the proposal must be an overlay, not a copy of the default";

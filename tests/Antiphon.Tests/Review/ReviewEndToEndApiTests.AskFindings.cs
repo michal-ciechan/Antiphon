@@ -281,7 +281,7 @@ public partial class ReviewEndToEndApiTests
             var posted = await adapter.SendAsync(delivered, CancellationToken.None);
             posted.Ok.ShouldBeTrue(posted.Error);
             var card = teams.SentActivities.ShouldHaveSingleItem().Body["attachments"]![0]!["content"]!;
-            card["actions"]!.AsArray().Select(a => (string?)a!["title"]).ShouldBe(["Fixed", "Won't fix", "Dispute", "Explain"]);
+            card["actions"]!.AsArray().Select(a => (string?)a!["title"]).ShouldBe(["Fixed", "Won't fix", "Dispute", "Send agent to fix", "Explain"]);
             card["body"]!.AsArray().ShouldContain(b => (string?)b!["type"] == "Input.Text", "wontfix and dispute need a reason");
 
             // Its delivery receipt: dropped from an untrusted gateway, recorded from the trusted one.

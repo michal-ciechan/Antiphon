@@ -493,6 +493,27 @@ public partial class SessionRuntimeActionRoutingTests
         await reviews.DispatchAsync(second.Id, default);
         f.H.Adapter.OnSubmitted = body => { f.Runner.Produce(f.Entry("UserPrompt", body)); return Task.CompletedTask; };
         await f.H.Queue.FlushIfIdleAsync(f.H.SessionId, default);
+        await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+        {
+            await using var db = f.H.CreateObserverContext();
+            return await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == f.H.SessionId
+                && t.Kind == TranscriptKinds.UserPrompt && t.Text != null
+                && t.Text.Contains(TypedBodySpill.PointerHeadline));
+        });
+        // The comment transaction below already updated this queue row. Discharge the spill
+        // receipt first, while the session is still mid-turn, so the overlapping flush does
+        // not write that same row.
+        await f.H.Queue.FlushIfIdleAsync(f.H.SessionId, default);
+        await using (var mid = f.H.CreateObserverContext())
+        {
+            var discharged = await mid.SessionQueuedMessages.AsNoTracking()
+                .SingleAsync(m => m.ReviewThreadId == first.Id);
+            discharged.DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+            discharged.RemoteSpillBody.ShouldBeNull();
+            (await mid.SessionQueuedMessages.AsNoTracking()
+                .SingleAsync(m => m.ReviewThreadId == second.Id)).Status
+                .ShouldBe(QueuedMessageStatus.Pending);
+        }
         await f.StreamAsync(f.Entry("AssistantText", "answer for first thread"), f.Entry("TurnEnd"));
         hold.Armed = true;
         var draining = f.Actions.DrainPageAsync(f.H.SessionId, default);
@@ -510,7 +531,16 @@ public partial class SessionRuntimeActionRoutingTests
         comments.Single(c => c.ThreadId == first.Id).Body.ShouldBe("answer for first thread");
         comments.Single(c => c.ThreadId == second.Id).Body.ShouldBe("answer for second thread");
         (await verify.SessionQueuedMessages.Where(m => m.ReviewThreadId != null).ToListAsync())
-            .ShouldAllBe(m => m.ReviewReplyConsumedAt != null && m.DeliveryVerdict == DeliveryVerdict.Delivered && m.ChannelReplySettledAt == null);
+            .ShouldAllBe(m => m.ReviewReplyConsumedAt != null
+                && (m.DeliveryVerdict == DeliveryVerdict.Delivered
+                    || m.DeliveryVerdict == DeliveryVerdict.LateConfirmed)
+                && m.ChannelReplySettledAt == null);
+        var cwd = await verify.AgentSessions.Where(s => s.Id == f.H.SessionId).Select(s => s.Cwd).SingleAsync();
+        foreach (var (thread, question) in new[] { (first, "First question"), (second, "Second question") })
+        {
+            var row = await verify.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.ReviewThreadId == thread.Id);
+            File.ReadAllText(TypedBodySpill.InboxAbsolutePath(cwd!, row.Id.ToString("D"))).ShouldContain(question);
+        }
         f.H.Adapter.SubmittedBodies.Count.ShouldBe(2);
     }
 
@@ -828,6 +858,7 @@ public partial class SessionRuntimeActionRoutingTests
                 reviewActionId = (await db.SessionRuntimeActions.SingleAsync(a =>
                     a.TriggerKind == "review:" + sourceId.ToString("N"))).Id;
             }
+            var pointer = TypedBodySpill.ClaudeChannelReference(sourceId);
             if (cut == 2) await f.RestartAsync();
             if (busy)
             {
@@ -843,7 +874,7 @@ public partial class SessionRuntimeActionRoutingTests
             const string answer = "Recovered original review answer with the complete source.";
             f.H.Adapter.OnSubmitted = async sent =>
             {
-                sent.ShouldBe(body, label); accepted.Add(sent);
+                sent.ShouldBe(pointer, label); accepted.Add(sent);
                 await f.StreamAsync(f.Entry("UserPrompt", sent));
                 if (cut is 3 or 4)
                 {
@@ -863,7 +894,7 @@ public partial class SessionRuntimeActionRoutingTests
                         stop.IsCompleted.ShouldBeFalse(label + " must join the held submission");
                         release.TrySetResult(); await stop;
                         await using var db = f.H.CreateObserverContext();
-                        (await db.TranscriptEntries.CountAsync(t => t.Kind == "UserPrompt" && t.Text == body)).ShouldBe(1, label);
+                        (await db.TranscriptEntries.CountAsync(t => t.Kind == "UserPrompt" && t.Text == pointer)).ShouldBe(1, label);
                         (await db.SessionRuntimeActions.AnyAsync(a => a.Id == reviewActionId && a.Phase == 8))
                             .ShouldBeTrue(label + " the original review queue action ack is still owed");
                     }
@@ -905,15 +936,18 @@ public partial class SessionRuntimeActionRoutingTests
                 }
                 finally { await restarted.StopAsync(default); }
             }
-            accepted.ShouldBe([body], label + " original queue identity permits exactly one submitted body");
+            accepted.ShouldBe([pointer], label + " original queue identity permits exactly one submitted body");
             await using (var verify = f.H.CreateObserverContext())
             {
                 var row = await verify.SessionQueuedMessages.SingleAsync(m => m.ReviewThreadId == threadId);
                 row.Id.ShouldBe(sourceId, label); row.ReviewReplyConsumedAt.ShouldNotBeNull(label);
+                row.Body.ShouldBe(pointer, label);
                 row.ChannelReplySettledAt.ShouldBeNull(label);
                 (await verify.ReviewComments.Where(c => c.ThreadId == threadId && c.Author == ReviewCommentAuthor.Agent)
                     .Select(c => c.Body).ToListAsync()).ShouldBe([answer], label);
-                (await verify.TranscriptEntries.CountAsync(t => t.Kind == "UserPrompt" && t.Text == body)).ShouldBe(1, label);
+                (await verify.TranscriptEntries.CountAsync(t => t.Kind == "UserPrompt" && t.Text == pointer)).ShouldBe(1, label);
+                var cwd = await verify.AgentSessions.Where(s => s.Id == f.H.SessionId).Select(s => s.Cwd).SingleAsync();
+                File.ReadAllText(TypedBodySpill.InboxAbsolutePath(cwd!, sourceId.ToString("D"))).ShouldBe(body, label);
             }
             Console.WriteLine(label + ": same queue/target, one complete prompt, one comment");
 
@@ -1132,10 +1166,11 @@ public partial class SessionRuntimeActionRoutingTests
             var source = await db.SessionQueuedMessages.SingleAsync();
             body = source.Body; queueId = source.Id;
         }
+        var pointer = TypedBodySpill.ClaudeChannelReference(queueId);
         var submissions = new List<string>();
         f.H.Adapter.OnSubmitted = async sent =>
         {
-            sent.ShouldBe(body); submissions.Add(sent);
+            sent.ShouldBe(pointer); submissions.Add(sent);
             await f.StreamAsync(f.Entry("UserPrompt", sent), f.Entry("AssistantText", answer), f.Entry("TurnEnd"));
         };
         using (var worker = new SessionRuntimeActionHostedService(f.Actions))
@@ -1179,8 +1214,10 @@ public partial class SessionRuntimeActionRoutingTests
             .Select(c => c.Body).ToListAsync()).ShouldBe([answer], "restart must observe the atomic consume stamp");
         var queued = await verify.SessionQueuedMessages.SingleAsync(m => m.Id == queueId);
         queued.ReviewReplyConsumedAt.ShouldNotBeNull(); queued.ChannelReplySettledAt.ShouldBeNull();
-        (await verify.TranscriptEntries.CountAsync(t => t.Kind == "UserPrompt" && t.Text == body)).ShouldBe(1);
-        submissions.ShouldBe([body]); fault.Hits.ShouldBe(1);
+        (await verify.TranscriptEntries.CountAsync(t => t.Kind == "UserPrompt" && t.Text == pointer)).ShouldBe(1);
+        submissions.ShouldBe([pointer]); fault.Hits.ShouldBe(1);
+        var cwd = await verify.AgentSessions.Where(s => s.Id == f.H.SessionId).Select(s => s.Cwd).SingleAsync();
+        File.ReadAllText(TypedBodySpill.InboxAbsolutePath(cwd!, queueId.ToString("D"))).ShouldBe(body);
         Console.WriteLine("V-11 comment committed before action ack: one fault, same queue/comment after cold DI recovery");
     }
 

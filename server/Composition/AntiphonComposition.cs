@@ -844,8 +844,10 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<StageOutcomeService>();
         // CARD-0140 S3: AgentTuiLaunchResolver is already AddScoped below; the dispatcher's optional
         // constructor parameter picks it up so a pinned standing agent launches from its own profile.
+        builder.Services.AddScoped<IAgentTaskDispatcherPartialsStore, AgentTaskDispatcherPartialsStore>();
         builder.Services.AddScoped<AgentTaskDispatcher>();
         builder.Services.AddScoped<IPoolDelegateReleaseStore, PoolDelegateReleaseStore>();
+        builder.Services.AddScoped<IAgentTaskCeilingDecisionStore, AgentTaskCeilingDecisionStore>();
         builder.Services.AddSingleton<AgentTaskReplyService>();
         builder.Services.AddScoped<IAgentTaskSnapshotReader, AgentTaskSnapshotReader>();
         builder.Services.AddScoped<ReviewEvidenceBindingService>();
@@ -1298,6 +1300,7 @@ internal static class AntiphonComposition
         // CARD-0082 S3: idle auto-compact sweep. Singleton because the in-memory per-session attempt
         // stamp has to survive the supervisor hosted service's per-tick scope.
         builder.Services.AddScoped<IContextCompactionStore, ContextCompactionStore>();
+        builder.Services.AddScoped<ISessionCompactionFactsStore, SessionCompactionFactsStore>();
         builder.Services.AddSingleton<ContextCompactionService>();
         // CARD-0334 S2: idle-boundary relaunch when standing instructions drifted. Singleton for
         // the same reason as compaction — the in-memory per-agent cooldown stamp has to survive
@@ -1679,9 +1682,11 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewSignInStore, ReviewSignInStore>();
         builder.Services.AddScoped<ReviewSignInService>();
         builder.Services.AddScoped<ReviewService>();
+        builder.Services.AddScoped<IReviewWorkflowOverlayStore, ReviewWorkflowOverlayStore>();
         // CARD-2164: the route gate. ReviewService builds its own from the same process lock (no admission is passed).
         builder.Services.AddScoped(sp => new ReviewWorkflowOverlayReMerge(
-            new DbWorkflowOverlayLedger(sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<ReviewWorkflowService>()),
+            new DbWorkflowOverlayLedger(sp.GetRequiredService<IReviewWorkflowOverlayStore>(), sp.GetRequiredService<IUnitOfWork>(),
+                sp.GetRequiredService<ReviewWorkflowService>()),
             sp.GetService<IReviewLayerMergeAgent>(),
             sp.GetRequiredService<IOptions<ReviewSettings>>().Value.Layers,
             sp.GetRequiredService<ReviewViewer>(),
@@ -1729,13 +1734,17 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewPromptChangeAgent, Antiphon.Server.Application.Review.Layers.CompletionReviewPromptChangeAgent>();
         // GitHub #191: the learn workflow: learn signals to check and prompt change proposals on the narrowest layer, one pull request per
         // layer; scheduled every Review:Learn:IntervalMinutes (GitHub #204: 60 by default; a missing prerequisite skips it, logged once).
+        builder.Services.AddScoped<IReviewLearnStore, ReviewLearnStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnService>();
         builder.Services.AddScoped<IReviewLearnAgent, Antiphon.Server.Application.Review.Learn.CompletionReviewLearnAgent>();
         builder.Services.AddHostedService<Antiphon.Server.Application.Review.Learn.ReviewLearnScheduler>();
         // GitHub #192: the A/B eval gate on learn proposals (Review:Learn:Eval, on by default since GitHub #204) and the learn cases it replays.
+        builder.Services.AddScoped<IReviewLearnCaseReadStore, ReviewLearnCaseReadStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnCaseStore>();
+        builder.Services.AddScoped<IReviewLearnEvalStore, ReviewLearnEvalStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnEvalService>();
         // GitHub #204: the learn signal backfill of replies recorded before #190 (POST /api/review-learn/backfill).
+        builder.Services.AddScoped<IReviewLearnBackfillStore, ReviewLearnBackfillStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnBackfillService>();
         // GitHub #174: layered configuration bundles (Review:Layers): the resolver each new run stamps its bundles with, the facet
         // selection (GitHub #175: a facet applies when the PR's production files match its selectors; with no facet configured

@@ -1,9 +1,7 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -163,31 +161,26 @@ internal static class SessionCompactionTracker
     }
 
     /// <summary>
-    /// Stages the facts row for the transcript inserts already tracked on <paramref name="db"/>, in the same
-    /// save. A missing snapshot is backfilled from the three narrow reads of committed rows, then the pending
-    /// rows are folded on top. The sweep never writes this row.
+    /// Stages the facts row for the transcript inserts already tracked on the context behind <paramref name="store"/>,
+    /// in the same save. A missing snapshot is backfilled from the three narrow reads of committed rows, then the
+    /// pending rows are folded on top. The sweep never writes this row.
     /// </summary>
-    internal static async Task StageAsync(AppDbContext db, Guid sessionId, CancellationToken ct)
+    internal static async Task StageAsync(ISessionCompactionFactsStore store, Guid sessionId, CancellationToken ct)
     {
-        var added = db.ChangeTracker.Entries<TranscriptEntry>()
-            .Where(e => e.State == EntityState.Added && e.Entity.AgentSessionId == sessionId)
-            .Select(e => e.Entity)
-            .OrderBy(e => e.Sequence)
-            .ToList();
+        var added = store.PendingTranscriptInserts(sessionId);
         if (added.Count == 0)
             return;
 
-        var facts = await db.SessionCompactionFacts
-            .FirstOrDefaultAsync(f => f.AgentSessionId == sessionId, ct);
+        var facts = await store.FindTrackedFactsAsync(sessionId, ct);
         if (facts is null)
         {
-            var store = new ContextCompactionStore(db);
+            var reads = store.Reads;
             facts = FromReads(
                 sessionId,
-                await store.ReadNewestActivityAsync(sessionId, ct),
-                await store.ReadCompactSignalsAsync(sessionId, ct),
-                await store.ReadUsageInputsAsync(sessionId, ct));
-            db.SessionCompactionFacts.Add(facts);
+                await reads.ReadNewestActivityAsync(sessionId, ct),
+                await reads.ReadCompactSignalsAsync(sessionId, ct),
+                await reads.ReadUsageInputsAsync(sessionId, ct));
+            store.AddFacts(facts);
         }
 
         foreach (var row in added)

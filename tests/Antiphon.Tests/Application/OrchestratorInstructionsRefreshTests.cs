@@ -999,7 +999,8 @@ public class OrchestratorInstructionsRefreshTests
             services.GetRequiredService<IOptions<DelegationSettings>>(),
             h.EventBus,
             h.Clock,
-            NullLogger<AgentTaskDispatcher>.Instance);
+            NullLogger<AgentTaskDispatcher>.Instance,
+            new AgentTaskDispatcherPartialsStore(services.GetRequiredService<AppDbContext>()));
 
     private static AgentTask TaskOf(AgentTaskKind kind)
     {

@@ -77,7 +77,7 @@ public sealed class ReviewService(
     private readonly IReviewStore store = new ReviewStore(db);
 
     private readonly ReviewWorkflowOverlayReMerge _overlayRemerge = new(
-        new DbWorkflowOverlayLedger(db, workflows),
+        new DbWorkflowOverlayLedger(new ReviewWorkflowOverlayStore(db), new EfUnitOfWork(db), workflows),
         overlayMergeAgent,
         overlayLayers?.Value ?? settings.Value.Layers,
         viewer,
@@ -3299,7 +3299,7 @@ public sealed class ReviewService(
         (tracked.Status, tracked.Decision, tracked.DecidedAt, tracked.DecidedBy, tracked.DecidedViaByoaKeyId) =
             (ReviewQueueItemStatus.Done, request.Decision, now, viewer.Login, viewer.ByoaKeyId);
         tracked.SteerPrompt = string.IsNullOrWhiteSpace(request.SteerPrompt) ? null : request.SteerPrompt.Trim();
-        await Learn.ReviewLearnMerges.DecideAsync(db, router, settings.Value, tracked, request.Decision,
+        await Learn.ReviewLearnMerges.DecideAsync(new ReviewLearnMergeStore(db), router, settings.Value, tracked, request.Decision,
             viewer.Login, now, ct);
         await db.SaveChangesAsync(ct);
         await PublishAsync(gate.RunId, ct);

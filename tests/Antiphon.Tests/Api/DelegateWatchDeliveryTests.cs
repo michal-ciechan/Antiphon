@@ -231,6 +231,9 @@ public sealed class DelegateWatchDeliveryTests
             sp.GetRequiredService<IOptions<DelegationSettings>>(), sp.GetRequiredService<IEventBus>(),
             sp.GetRequiredService<IDelegateSessionStopper>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<AgentTaskService>>()));
+        // POST /api/agent-tasks takes ICurrentUser. Route metadata is inferred for every mapped
+        // endpoint, including ones these tests never call.
+        builder.Services.AddScoped<ICurrentUser>(_ => new RegisteredCurrentUser());
         var app = builder.Build();
         try
         {
@@ -244,5 +247,12 @@ public sealed class DelegateWatchDeliveryTests
             await app.DisposeAsync();
             throw;
         }
+    }
+
+    private sealed class RegisteredCurrentUser : ICurrentUser
+    {
+        public Guid UserId => CurrentUserMiddleware.DefaultAdminId;
+        public string UserName => CurrentUserMiddleware.DefaultAdminUserName;
+        public string IpAddress => "127.0.0.1";
     }
 }

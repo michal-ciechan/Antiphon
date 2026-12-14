@@ -1,8 +1,6 @@
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Services;
@@ -42,15 +40,15 @@ public sealed partial class AgentTaskDispatcher
         await gate.WaitAsync(ct);
         try
         {
-            await _db.Entry(task).ReloadAsync(ct);
+            await _partials.ReloadAsync(task, ct);
             if (task.Attempt != attempt || task.DispatchedAt != dispatch || task.AgentSessionId != sessionId
                 || task.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working)) return false;
-            var session = await _db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+            var session = await _partials.CeilingSessionAsync(sessionId, ct);
             // An uncertain observation cannot establish either a new hold or an idle failure.
             if (session is null || generation == default || session.StartedAt != generation
                 || session.Status != SessionStatus.Running || session.EndedAt is not null
                 || _runtime?.RemoteInventoryPending(session.RunnerId) == true) return false;
-            var verdict = await TaskDeadlinePolicy.EvaluateAsync(new TaskDeadlineStore(_db), task, UtcNow(), _settings, ct);
+            var verdict = await TaskDeadlinePolicy.EvaluateAsync(_partials.Deadlines, task, UtcNow(), _settings, ct);
             if (verdict is not { Breached: true, Kind: TaskDeadlinePolicy.DeadlineKind.Ceiling, Boot: null, Working: true })
                 return false;
             if (!CeilingHoldFacts.CanHold(task.Status, generation, session.StartedAt,
@@ -72,30 +70,24 @@ public sealed partial class AgentTaskDispatcher
                 Type = AgentTaskEventType.Held, At = now,
                 Detail = $"ceiling-hold episode={task.CeilingHoldEpisodeId:D}; attempt={attempt}; session={sessionId:D}; generation={generation:O}. "
                     + "The delegate continues, stays Working and counted. next=decide" };
-            _db.AgentTaskEvents.Add(held);
-            var facts = await CeilingHoldFacts.DescribeAsync(new CeilingHoldFactsStore(_db), task, now, _settings, ct);
-            var parent = task.ParentSessionId is { } parentId ? await _db.AgentSessions.AsNoTracking()
-                .SingleOrDefaultAsync(s => s.Id == parentId, ct) : null;
+            _partials.AddTaskEvent(held);
+            var facts = await CeilingHoldFacts.DescribeAsync(_partials.CeilingFacts, task, now, _settings, ct);
+            var parent = task.ParentSessionId is { } parentId ? await _partials.ParentSessionAsync(parentId, ct) : null;
             var id = Guid.NewGuid();
             var body = $"[task {DelegationReportFormatter.Short(task.Id)} held] task={task.Id:D} attempt={attempt} "
                 + $"episode={task.CeilingHoldEpisodeId:D} session={sessionId:D} generation={generation:O}\n{facts!.Question}";
-            _db.TaskSupervisionNotices.Add(new TaskSupervisionNotice { Id = id, TaskId = task.Id, Attempt = attempt,
+            _partials.AddSupervisionNotice(new TaskSupervisionNotice { Id = id, TaskId = task.Id, Attempt = attempt,
                 SourceEventId = held.Id, Purpose = TaskSupervisionNoticePurpose.CeilingParent,
                 EpisodeId = task.CeilingHoldEpisodeId, SessionId = sessionId, SessionStartedAt = generation,
                 DispatchedAt = dispatch, ParentSessionId = task.ParentSessionId, ParentStartedAt = parent?.StartedAt,
                 RecipientSessionId = task.ReplyTo == AgentTaskReplyTo.Session ? task.ParentSessionId : null,
                 RecipientStartedAt = parent?.StartedAt,
-                RecipientFloor = parent is null ? 0 : await _db.TranscriptEntries.Where(t => t.AgentSessionId == parent.Id)
-                    .MaxAsync(t => (long?)t.Sequence, ct) ?? 0,
+                RecipientFloor = parent is null ? 0 : await _partials.TranscriptFloorAsync(parent, ct) ?? 0,
                 Body = body, Digest = DelegationNoteDigest.Compute(body), CreatedAt = now, NextAttemptAt = now,
                 State = task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null
                     ? TaskSupervisionNoticeState.Pending : TaskSupervisionNoticeState.NotApplicable,
                 ReasonCode = task.ParentSessionId is null ? "no_parent" : null });
-            var previousFence = _db.RuntimeActionTaskFence;
-            _db.RuntimeActionTaskFence = new(task.Id, attempt, sessionId, generation);
-            try { await _db.SaveChangesAsync(ct); }
-            catch (DbUpdateConcurrencyException) { _db.ChangeTracker.Clear(); return false; }
-            finally { _db.RuntimeActionTaskFence = previousFence; }
+            if (!await _partials.TrySaveFencedAsync(task.Id, attempt, sessionId, generation, ct)) return false;
             await _eventBus.PublishToAllAsync("AgentTaskChanged", new { taskId = task.Id, rootId = task.RootTaskId }, ct);
             _queue.SupervisionChanged(task.Id);
             return true;
@@ -116,15 +108,7 @@ public sealed partial class AgentTaskDispatcher
             && task.CardId is Guid cardId
             && ReviewRoundGuard.DeclaredRound(task.Goal) is 2 or 3)
         {
-            prior = await StageOutcomeStore.ActiveQuery(_db.StageOutcomes.AsNoTracking(), _db)
-                .Where(outcome => outcome.CardId == cardId
-                    && outcome.Stage == OrchestrationStage.Review
-                    && outcome.StageTaskId != null
-                    && outcome.StageTaskId != task.Id
-                    && (outcome.Outcome == StageOutcomeKind.Found || outcome.Outcome == StageOutcomeKind.Clean))
-                .OrderByDescending(outcome => outcome.RecordedAt)
-                .ThenByDescending(outcome => outcome.Id)
-                .FirstOrDefaultAsync(ct);
+            prior = await _partials.PriorReviewOutcomeAsync(cardId, task, ct);
         }
 
         CeilingHoldFacts.Resolve(task, _settings, prior);

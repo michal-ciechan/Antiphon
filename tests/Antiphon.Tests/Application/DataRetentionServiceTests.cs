@@ -456,6 +456,15 @@ public class DataRetentionServiceTests
                     ownerId.ToString("D"));
                 File.Exists(spillPath).ShouldBeTrue();
             }
+            else if (ChannelPromptCorrelation.IsSpillPointer(body))
+            {
+                // A three-member batch has more than two newlines, so the short members spill too.
+                spillPath = TypedBodySpill.InboxAbsolutePath(Path.Combine(h.TempRoot, "workspace"),
+                    ownerId.ToString("D"));
+                File.Exists(spillPath).ShouldBeTrue();
+                var held = File.ReadAllText(spillPath);
+                foreach (var n in Enumerable.Range(0, 3)) held.ShouldContain($"DISTINCT TAIL {n}");
+            }
             else
                 foreach (var n in Enumerable.Range(0, 3)) body.ShouldContain($"DISTINCT TAIL {n}");
             var receiptAt = f.Clock.GetUtcNow().UtcDateTime.AddHours(-24).AddMilliseconds(1);

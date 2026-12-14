@@ -1264,19 +1264,23 @@ public sealed partial class ChannelInboundRecoveryTests
                 && (t.Text == firstOwner.Body || t.Text == laterOwner.Body))
             .OrderBy(t => t.Sequence).Select(t => t.Text).ToListAsync();
         prompts.ShouldBe(new[] { firstOwner.Body, laterOwner.Body });
-        var previous = -1;
-        for (var index = 0; index < 64; index++)
+        var cwd = await delivered.AgentSessions.AsNoTracking()
+            .Where(s => s.Id == h.SessionId).Select(s => s.Cwd).SingleAsync();
+        AssertMemberOrder(firstOwner, cwd!, 0, 64);
+        AssertMemberOrder(laterOwner, cwd!, 64, 70);
+
+        static void AssertMemberOrder(SessionQueuedMessage owner, string cwd, int from, int to)
         {
-            var position = prompts[0].IndexOf($"m{index:D2}", StringComparison.Ordinal);
-            position.ShouldBeGreaterThan(previous, $"complete first UserPrompt must contain member {index} in order");
-            previous = position;
-        }
-        previous = -1;
-        for (var index = 64; index < 70; index++)
-        {
-            var position = prompts[1].IndexOf($"m{index:D2}", StringComparison.Ordinal);
-            position.ShouldBeGreaterThan(previous, $"complete later UserPrompt must contain member {index} in order");
-            previous = position;
+            var text = ChannelPromptCorrelation.IsSpillPointer(owner.Body)
+                ? File.ReadAllText(TypedBodySpill.InboxAbsolutePath(cwd, owner.Id.ToString("D")))
+                : owner.Body;
+            var previous = -1;
+            for (var index = from; index < to; index++)
+            {
+                var position = text.IndexOf($"m{index:D2}", StringComparison.Ordinal);
+                position.ShouldBeGreaterThan(previous, $"complete page must contain member {index} in order");
+                previous = position;
+            }
         }
     }
 
