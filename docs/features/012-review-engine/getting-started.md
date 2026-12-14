@@ -216,6 +216,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `WorkflowEditors:<n>` (empty) | Logins allowed to save the workflow for all repositories (section 10). Empty: anyone with instance-wide access. Repository saves keep the repository grant rule. |
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
 | `RunsList:FailedActiveDays` (7) | GitHub #116. How many days after its last update a failed run stays on the runs page's default view; after that it counts as finished, like `Merged` and `Closed`. 0: a failed run is finished at once. A negative value refuses to start, naming the key. |
+| `DependencyGraph:DotnetPath` (none: `dotnet` on PATH) | GitHub #246. The dotnet host the dependency graph's sandboxed restore runs (an SDK's `dotnet`, such as a mounted SDK). With no SDK there, the graph says once that the restore is unavailable and shows declared versions; see "Dependency graph". |
 
 **The runs page hides finished runs** (GitHub #116). By default `/reviews` lists only active runs: `Queued`,
 `Running`, `AwaitingFixes`, `AtGate`, `Approved`, `AwaitingMerge`, and `Failed` within `RunsList:FailedActiveDays`.
@@ -1514,8 +1515,12 @@ span dumps. A request to an unknown server route is one information line with it
 (GitHub #203).
 
 **The image on its own.** `docker build -t antiphon-server .` builds the server without the CLI; add
-`--build-arg INSTALL_CLAUDE_CODE=true` to include it. `docker-compose.yml` is the full Antiphon stack
-with a session runner, and it has no review settings.
+`--build-arg INSTALL_CLAUDE_CODE=true` to include it. The default image has the .NET runtime only, so
+the dependency graph's restore (see "Dependency graph") cannot run in it; add
+`--build-arg RUNTIME_BASE=mcr.microsoft.com/dotnet/sdk:9.0` for an image that has the SDK (GitHub #246;
+several hundred MB larger). `docker-compose.review.yml` builds on the SDK base by default; set
+`RUNTIME_BASE=mcr.microsoft.com/dotnet/aspnet:9.0` for the smaller image. `docker-compose.yml` is the
+full Antiphon stack with a session runner, and it has no review settings.
 
 **One startup warning is expected.** The log shows `Data protection key ring ... is not ready`
 once at startup. That is the server's own key ring, which protects stored agent API keys. A
@@ -2626,7 +2631,16 @@ Every pack then gets a "Dependency graph" section, and the verifier gets the sam
 
 The packs summary counts projects, major jumps, diamond splits and framework gaps. A project the
 graph could not resolve is named in the section and the review continues on the diff. At most eight
-projects and four restores are read; the rest are counted. A pull request that changes no dependency
+projects and four restores are read; the rest are counted.
+
+**The restore needs a .NET SDK** (GitHub #246). The server runs `dotnet restore` with the `dotnet` on
+its PATH, or the one `Review:DependencyGraph:DotnetPath` names (for example a mounted SDK). The server
+checks once whether that host has an SDK (`dotnet --list-sdks`, checked again after ten minutes when it
+had none). With no SDK, or none that matches the repository's `global.json`, the section says once
+"Restore unavailable: ..." at the top, every .NET project without a lock file shows its declared
+versions, the summary ends with "restore unavailable", and no restore is attempted or counted against the
+cap. The SDK runs restores for the frameworks it supports: `sdk:9.0` restores projects up to `net9.0`.
+A repository with `packages.lock.json` needs no restore. A pull request that changes no dependency
 manifest gets no section, so its packs stay as they were. Not in this cut: sandboxed `npm`, `pip`
 and `go mod graph` restores when those ecosystems have no lock file, and `pnpm-lock.yaml`,
 `yarn.lock` and `Pipfile.lock` parsers. A change to one of those locks is named as unread.
