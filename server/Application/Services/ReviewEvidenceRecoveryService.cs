@@ -127,7 +127,7 @@ public sealed class ReviewEvidenceRecoveryService(
         var audit = JsonSerializer.Serialize(new { previousEvidenceId = old.Id, reviewEvidenceId = row.Id,
             reportSha256 = digest, actor, reason = request.Reason, sourceEventId = sourceEvent,
             observedAt = row.RecordedAt, confirmedReviewSha = sync.ConfirmedSha,
-            observedSubjectSha = candidate.ObservedSubjectSha });
+            observedSubjectSha = candidate.ObservedSubjectSha, syncDebtId = debt?.Id });
         if (audit.Length > 4000) throw new ValidationException("reason", "Encoded recovery audit exceeds event capacity.");
         store.AddAudit(new AgentTaskEvent
         {
@@ -151,10 +151,15 @@ public sealed class ReviewEvidenceRecoveryService(
     /// CARD-2441. The Ready debt of this settled attempt that confirmed exactly the tip the Pending
     /// sync observed on the Review's own ref; null otherwise. The mirror was inspected before the
     /// lease, so the stored MirrorDirty still decides cleanliness; the settlement event is matched later.
+    /// Review D-1: the inspected mirror must itself have been at that observed tip. A mirror pushed at X
+    /// whose re-read saw Y also stores Pending; Synchronized refuses that shape as ChangedDuringValidation,
+    /// and an uninspected mirror (no tip, or an inspection refusal) is no witness either.
     /// </summary>
     private async Task<AgentTaskSyncDebt?> LaterConfirmationAsync(AgentTask review, RemoteSyncEvidence sync, CancellationToken ct)
     {
-        if (sync.Attempt != review.Attempt || !GitObjectId.IsFull(sync.ObservedSha)) return null;
+        if (sync.Attempt != review.Attempt || !GitObjectId.IsFull(sync.ObservedSha)
+            || !GitObjectId.IsFull(sync.MirrorSha) || sync.MirrorInspection is not null
+            || !string.Equals(sync.MirrorSha, sync.ObservedSha, StringComparison.OrdinalIgnoreCase)) return null;
         var debt = await store.FindSyncDebtAsync(review.Id, review.Attempt, ct);
         return debt is { State: AgentTaskSyncDebtState.Ready } && debt.TaskId == review.Id && debt.Attempt == review.Attempt
             && debt.FullRef == sync.FullRef
