@@ -71,6 +71,38 @@ public class ReviewDependencyRestoreTests
         }
     }
 
+    /// <summary>
+    /// GitHub #251: a restore that runs out of time (as one stuck on a feed this host cannot reach does) is unavailable for the rest
+    /// of the change, so the next projects do not each wait as long. A local folder feed and a timeout too short for any restore.
+    /// </summary>
+    [Test]
+    [Timeout(120_000)]
+    public async Task A_restore_that_times_out_is_unavailable_and_names_its_feed()
+    {
+        var feed = Path.Combine(Path.GetTempPath(), "antiphon-depgraph-feed-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(feed);
+        try
+        {
+            var result = await new NuGetSandboxRestore { Timeout = TimeSpan.FromMilliseconds(50) }.RestoreAsync(new DependencyRestoreRequest(
+                "src/Api/Api.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup></Project>",
+                new Dictionary<string, string>(), feed, false, null), CancellationToken.None);
+
+            result.AssetsJson.ShouldBeNull();
+            result.Unavailable.ShouldBeTrue(result.Failure);
+            result.Failure.ShouldBe(NuGetSandboxRestore.TimedOut(TimeSpan.FromMilliseconds(50), [feed]));
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(feed, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
     private static void WritePackage(string feed, string id, string version, string tfm, params (string Id, string Range)[] dependencies)
     {
         var deps = new StringBuilder();

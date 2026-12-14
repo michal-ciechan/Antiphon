@@ -217,6 +217,8 @@ user-secrets, and are JSON arrays in appsettings.
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
 | `RunsList:FailedActiveDays` (7) | GitHub #116. How many days after its last update a failed run stays on the runs page's default view; after that it counts as finished, like `Merged` and `Closed`. 0: a failed run is finished at once. A negative value refuses to start, naming the key. |
 | `DependencyGraph:DotnetPath` (none: `dotnet` on PATH) | GitHub #246. The dotnet host the dependency graph's sandboxed restore runs (an SDK's `dotnet`, such as a mounted SDK). With no SDK there, the graph says once that the restore is unavailable and shows declared versions; see "Dependency graph". |
+| `DependencyGraph:FallbackSources:<n>` (none: nuget.org) | GitHub #251. The feeds (http(s) URLs or absolute folders) the restore uses when the repository's nuget.config names none, in place of nuget.org: list the internal feed a build agent normally supplies. An empty or relative entry refuses to start. |
+| `DependencyGraph:NuGetOrgMirror` (none) | GitHub #251. A feed that stands in for nuget.org wherever the restore would use it, the repository's own nuget.config included, for a deployment with no route to nuget.org. |
 
 **The runs page hides finished runs** (GitHub #116). By default `/reviews` lists only active runs: `Queued`,
 `Running`, `AwaitingFixes`, `AtGate`, `Approved`, `AwaitingMerge`, and `Failed` within `RunsList:FailedActiveDays`.
@@ -2659,6 +2661,17 @@ had none). With no SDK, or none that matches the repository's `global.json`, the
 "Restore unavailable: ..." at the top, every .NET project without a lock file shows its declared
 versions, the summary ends with "restore unavailable", and no restore is attempted or counted against the
 cap. The SDK runs restores for the frameworks it supports: `sdk:9.0` restores projects up to `net9.0`.
+
+**Read-only root filesystems and private feeds** (GitHub #251). The restore runs with `HOME`,
+`DOTNET_CLI_HOME`, the XDG directories and every NuGet cache inside its private directory, so it works
+with `readOnlyRootFilesystem: true` as long as the temp directory is writable. Only the restore process
+gets that environment; the server's own `HOME`, which the CLI reviewers and git use, is unchanged. Its
+feeds are the repository's nuget.config sources, else `Review:DependencyGraph:FallbackSources`, else
+nuget.org, and `Review:DependencyGraph:NuGetOrgMirror` replaces nuget.org in all of them. Two more cases
+are stated once at the top as "Restore unavailable" instead of per project: a dotnet CLI that dies before
+it restores anything (named by its exception, and believed for ten minutes like a missing SDK), and a
+restore that times out, which usually means a feed this host cannot reach (named, with the settings
+that choose the feeds); the rest of that change is not restored.
 A repository with `packages.lock.json` needs no restore. A pull request that changes no dependency
 manifest gets no section, so its packs stay as they were. Not in this cut: sandboxed `npm`, `pip`
 and `go mod graph` restores when those ecosystems have no lock file, and `pnpm-lock.yaml`,

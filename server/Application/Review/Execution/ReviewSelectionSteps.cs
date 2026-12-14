@@ -723,7 +723,7 @@ public static class ReviewSelectionSteps
         {
             var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, walk.WholeRange, ct);
             var restore = walk.Services.GetService<IDependencyGraphRestore>()
-                ?? NuGetSandboxRestore.For(walk.Services.GetService<IOptions<ReviewSettings>>()?.Value.DependencyGraph.DotnetPath);
+                ?? NuGetSandboxRestore.From(walk.Services.GetService<IOptions<ReviewSettings>>()?.Value.DependencyGraph);
             return await ReviewDependencyGraph.CollectAsync(walk.Host, walk.Binding.Target, walk.WholeRange, files, restore, ct);
         }
         catch (OperationCanceledException)
