@@ -589,7 +589,7 @@ public class GitHubCodeHostTests
         const string byBranch = "3333333333333333333333333333333333333333", older = "4444444444444444444444444444444444444444";
         var page = $$"""
             {"total_count": 5, "workflow_runs": [
-              {"display_title": "1.2.300", "name": "Release", "head_branch": "v1.2.300", "head_sha": "{{byTitle.ToUpperInvariant()}}"},
+              {"display_title": "1.2.300", "name": "Release", "head_branch": "v1.2.300", "head_sha": "ABCDEF0123456789ABCDEF0123456789ABCDEF01"},
               {"display_title": "1.2.150", "name": "Release", "head_branch": "main", "head_sha": "{{byTitle}}"},
               {"display_title": "Bump things", "name": "1.2.140", "head_branch": "main", "head_sha": "{{byName}}"},
               {"display_title": "Bump", "name": "Release", "head_branch": "v1.2.130", "head_sha": "{{byBranch}}"},
