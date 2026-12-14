@@ -358,6 +358,70 @@ public sealed class GitHubCodeHost(
         return deployments;
     }
 
+    /// <summary>
+    /// CARD-2418 (D-6): one <c>GET actions/workflows/{workflow}/runs?per_page=30</c> with the host's token and timeout: the
+    /// <c>head_sha</c> of the first listed run (newest first) whose <c>display_title</c> or <c>name</c> is <paramref name="version"/> or
+    /// whose <c>head_branch</c> is <paramref name="refName"/>, ordinal. A <c>head_sha</c> that is not 40 lowercase hex is not a commit.
+    /// One page; no artifact or log. A <paramref name="workflow"/> that is not one file name or numeric id is refused unrequested.
+    /// </summary>
+    public async Task<string?> WorkflowHeadShaAsync(CodeHostTarget target, string workflow, string version, string refName, CancellationToken ct)
+    {
+        if (!IsWorkflowSegment(workflow))
+            throw new CodeHostException(CodeHostFailureKind.InvalidRequest, "The workflow is not one file name or numeric workflow id.");
+        using var doc = Parse(await GetAsync(target,
+            $"{RepoPath(target)}/actions/workflows/{Uri.EscapeDataString(workflow)}/runs?per_page={WorkflowRunsPage}", JsonMediaType, ct), "workflow run list");
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub returned a workflow run list that is not a JSON object.");
+        if (!doc.RootElement.TryGetProperty("workflow_runs", out var runs) || runs.ValueKind != JsonValueKind.Array)
+            return null;
+        foreach (var run in runs.EnumerateArray().Take(WorkflowRunsPage))
+        {
+            if (run.ValueKind != JsonValueKind.Object)
+                continue;
+            var named = string.Equals(Text(run, "display_title"), version, StringComparison.Ordinal)
+                || string.Equals(Text(run, "name"), version, StringComparison.Ordinal)
+                || string.Equals(Text(run, "head_branch"), refName, StringComparison.Ordinal);
+            if (named && Text(run, "head_sha") is { } sha && IsFullSha(sha))
+                return sha;
+        }
+
+        return null;
+    }
+
+    /// <summary>CARD-2418 (D-6): the one page of workflow runs read per lookup.</summary>
+    private const int WorkflowRunsPage = 30;
+
+    /// <summary>
+    /// One URL path segment naming a workflow: 1 to 100 letters, digits, <c>.</c>, <c>_</c> or <c>-</c>, and not <c>.</c> or <c>..</c>
+    /// (which a URL resolves into another path).
+    /// </summary>
+    private static bool IsWorkflowSegment(string? workflow)
+    {
+        if (workflow is not { Length: > 0 and <= 100 } || workflow is "." or "..")
+            return false;
+        foreach (var c in workflow)
+        {
+            if (c is not (>= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '.' or '_' or '-'))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>A full commit SHA as GitHub writes one: exactly 40 lowercase hex characters.</summary>
+    private static bool IsFullSha(string sha)
+    {
+        if (sha.Length != 40)
+            return false;
+        foreach (var c in sha)
+        {
+            if (c is not (>= '0' and <= '9' or >= 'a' and <= 'f'))
+                return false;
+        }
+
+        return true;
+    }
+
     /// <summary>GitHub #232: <c>GET releases</c>, the newest 30, drafts left out.</summary>
     public async Task<IReadOnlyList<CodeHostRelease>?> ListReleasesAsync(CodeHostTarget target, CancellationToken ct)
     {

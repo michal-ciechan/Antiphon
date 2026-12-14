@@ -2704,7 +2704,22 @@ or removed entry, a key listed twice, a quoting-only change, a version that is n
 digits, `.`, `_`, `-` or `+`, and a key absent from `Repos` give none. Nothing in the file, a
 chart's `repository:` URL included, is requested; the bump resolves through the same compare. A key
 that contains `:` (a registry port) cannot be written as a configuration key. Not built yet:
-resolvers from OCI image labels or a CI build lookup, and deployment-specific checks.
+resolvers from OCI image labels, and deployment-specific checks.
+
+When the tag is a build number rather than a ref, `Workflow` on a `ShippedSources` entry names the
+CI workflow that builds it, as its file name (`release.yml`) or numeric id:
+
+```json
+{ "Files": ["tenants/**/values.yaml"], "Keys": ["**.image.tag"], "SourceRepo": "owner/orders", "RefTemplate": "v{version}", "Workflow": "release.yml" }
+```
+
+Each version then maps to the commit that workflow built it from: one read of its newest 30 runs on
+the source repo's code host (its token and timeout), and the first run whose title or name is the
+version, or whose branch is the `RefTemplate` ref, gives its head SHA. The range compares those two
+SHAs, and the section names the workflow and both SHAs. A version with no such run, or a lookup that
+fails, leaves the range unresolved (`no workflow run named 1.2.150 in release.yml`); the
+`RefTemplate` refs are not compared instead. No artifact or log is downloaded, and a host other than
+GitHub has no workflow runs, so every range of such an entry stays unresolved there.
 
 ### Dependency graph (GitHub #222)
 

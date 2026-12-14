@@ -35,8 +35,23 @@ public sealed record ShippedRange(ShippedBump Bump, CodeHostComparison? Comparis
     /// <summary>CARD-2418 (D-1): why the commit list failed. The comparison, file list and diff stay.</summary>
     public string? CommitListFailure { get; init; }
 
+    /// <summary>
+    /// CARD-2418 (D-6): the head SHAs <see cref="ShippedBump.Workflow"/>'s runs built <see cref="ShippedBump.From"/> and
+    /// <see cref="ShippedBump.To"/> from, which the range compared instead of the template refs; null without a workflow.
+    /// </summary>
+    public string? FromSha { get; init; }
+
+    /// <inheritdoc cref="FromSha"/>
+    public string? ToSha { get; init; }
+
+    /// <summary>The refs the range compared: the workflow SHAs when there are both, else the bump's template refs.</summary>
+    public string ComparedFrom => FromSha is not null && ToSha is not null ? FromSha : Bump.FromRef;
+
+    /// <inheritdoc cref="ComparedFrom"/>
+    public string ComparedTo => FromSha is not null && ToSha is not null ? ToSha : Bump.ToRef;
+
     public string Note => Failure is null
-        ? $"reviewed bump {Bump.From} -> {Bump.To} = {Bump.SourceRepo} {Bump.FromRef}..{Bump.ToRef} ({Comparison!.AheadBy} commits, {Comparison.Files.Count} files)"
+        ? $"reviewed bump {Bump.From} -> {Bump.To} = {Bump.SourceRepo} {ComparedFrom}..{ComparedTo} ({Comparison!.AheadBy} commits, {Comparison.Files.Count} files)"
         : $"bump {Bump.From} -> {Bump.To} in {Bump.File}: source range not resolved ({Failure})";
 }
 
@@ -240,6 +255,27 @@ public static class ReviewShippedChanges
     /// <summary>Most over-cap bumps the section lists one per line.</summary>
     private const int MaxListedOverCap = 50;
 
+    /// <summary>Longest workflow file name or id accepted.</summary>
+    private const int MaxWorkflowName = 100;
+
+    /// <summary>
+    /// CARD-2418 (D-6): one path segment of letters, digits, <c>.</c>, <c>_</c> or <c>-</c> (a workflow file name such as
+    /// <c>release.yml</c>, or a decimal id), at most <see cref="MaxWorkflowName"/> characters, and not <c>.</c> or <c>..</c>
+    /// (a URL would collapse those into another path).
+    /// </summary>
+    internal static bool IsWorkflowName(string name)
+    {
+        if (name.Length is 0 or > MaxWorkflowName || name is "." or "..")
+            return false;
+        foreach (var c in name)
+        {
+            if (c is not (>= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '.' or '_' or '-'))
+                return false;
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// The compare range and diff of each bump, through the code host the source repo is bound to. Bumps past
     /// <see cref="MaxResolvedBumps"/> are not read: each comes back <see cref="ShippedRange.OverCap"/>.
@@ -259,11 +295,49 @@ public static class ReviewShippedChanges
             try
             {
                 var binding = router.Resolve(hostKind, bump.SourceRepo, null, null, null);
-                var comparison = await binding.Host.CompareAsync(binding.Target, bump.FromRef, bump.ToRef, ct);
+                var (fromRef, toRef) = (bump.FromRef, bump.ToRef);
+                string? fromSha = null, toSha = null;
+                if (bump.Workflow is { } configured && !string.IsNullOrWhiteSpace(configured))
+                {
+                    // CARD-2418 (D-6): the versions map to the commits the workflow's runs built. A miss or a failed lookup is an
+                    // unresolved range; it never falls back to the template refs.
+                    var workflow = configured.Trim();
+                    var failure = !IsWorkflowName(workflow)
+                        ? "the configured workflow is not one file name or numeric workflow id"
+                        : null;
+                    if (failure is null)
+                    {
+                        try
+                        {
+                            fromSha = await binding.Host.WorkflowHeadShaAsync(binding.Target, workflow, bump.From, bump.FromRef, ct);
+                            failure = fromSha is null ? $"no workflow run named {bump.From} in {workflow}" : null;
+                            if (failure is null)
+                            {
+                                toSha = await binding.Host.WorkflowHeadShaAsync(binding.Target, workflow, bump.To, bump.ToRef, ct);
+                                failure = toSha is null ? $"no workflow run named {bump.To} in {workflow}" : null;
+                            }
+                        }
+                        catch (CodeHostException ex)
+                        {
+                            // The host's message names the request path; the kind and status are enough.
+                            failure = $"workflow {workflow} runs were not read ({ex.Kind}{(ex.StatusCode is { } status ? $", HTTP {status}" : "")})";
+                        }
+                    }
+
+                    if (failure is not null)
+                    {
+                        ranges.Add(new ShippedRange(bump, null, null, failure));
+                        continue;
+                    }
+
+                    (fromRef, toRef) = (fromSha!, toSha!);
+                }
+
+                var comparison = await binding.Host.CompareAsync(binding.Target, fromRef, toRef, ct);
                 string? diff = null;
                 try
                 {
-                    diff = await binding.Host.GetDiffAsync(binding.Target, new CodeHostRange(bump.FromRef, bump.ToRef), ct);
+                    diff = await binding.Host.GetDiffAsync(binding.Target, new CodeHostRange(fromRef, toRef), ct);
                 }
                 catch (CodeHostException)
                 {
@@ -274,7 +348,7 @@ public static class ReviewShippedChanges
                 string? commitListFailure = null;
                 try
                 {
-                    commits = await binding.Host.ListCommitsAsync(binding.Target, bump.FromRef, bump.ToRef, ct);
+                    commits = await binding.Host.ListCommitsAsync(binding.Target, fromRef, toRef, ct);
                 }
                 catch (CodeHostException ex)
                 {
@@ -282,7 +356,10 @@ public static class ReviewShippedChanges
                     commitListFailure = ex.Message;
                 }
 
-                ranges.Add(new ShippedRange(bump, comparison, diff, null) { Commits = commits, CommitListFailure = commitListFailure });
+                ranges.Add(new ShippedRange(bump, comparison, diff, null)
+                {
+                    Commits = commits, CommitListFailure = commitListFailure, FromSha = fromSha, ToSha = toSha,
+                });
             }
             catch (Exception ex) when (ex is CodeHostException or InvalidOperationException or ArgumentException)
             {
@@ -315,8 +392,13 @@ public static class ReviewShippedChanges
             }
 
             var comparison = range.Comparison!;
-            text.Append(bump.SourceRepo).Append(' ').Append(bump.FromRef).Append("..").Append(bump.ToRef).Append(": ")
+            text.Append(bump.SourceRepo).Append(' ').Append(range.ComparedFrom).Append("..").Append(range.ComparedTo).Append(": ")
                 .Append(comparison.AheadBy).Append(" commits, ").Append(comparison.Files.Count).AppendLine(" files.");
+            if (bump.Workflow is { } workflow && range.FromSha is { } fromSha && range.ToSha is { } toSha)
+            {
+                text.Append("Built by workflow ").Append(workflow).Append(": ").Append(bump.From).Append(" at ").Append(fromSha).Append(", ")
+                    .Append(bump.To).Append(" at ").Append(toSha).AppendLine(".");
+            }
             AppendCommits(text, range, comparison.AheadBy);
             var risky = comparison.Files.Where(f => IsSchemaOrMigration(f.Path)).ToList();
             if (risky.Count > 0)
