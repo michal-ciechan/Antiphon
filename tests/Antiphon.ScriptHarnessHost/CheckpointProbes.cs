@@ -78,10 +78,10 @@ internal static class CheckpointProbes
             }
             case "tool-eval":
             {
-                // A null cleanSdk keeps dotnet resolution on the fixture's PATH.
+                // A null environment keeps dotnet resolution on the fixture's PATH.
                 var result = confinement.GetMethod("Evaluate", Private)!.Invoke(null,
                     [Path.Combine(fixture, "fixture.csproj"), Path.Combine(fixture, "bin-out"), Path.Combine(fixture, "artifacts"),
-                        Array.Empty<string>(), fixture, null, CancellationToken.None, null])!;
+                        Array.Empty<string>(), fixture, null, CancellationToken.None])!;
                 var error = (string?)Field(result, "Error");
                 if (held ? error != "msbuild evaluation timed out"
                     : error is not null || ((System.Collections.ICollection)Field(result, "References")!).Count != 0)
