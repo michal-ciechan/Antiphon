@@ -10,7 +10,7 @@ public enum HostStatsFailureKind { Transient, Offline, Unsupported }
 public sealed record HostStatsSample(RunnerHostStatsDto Snapshot, DateTimeOffset ObservedAt);
 internal sealed record HostDiskStatsSample(RunnerHostDiskDto Disk, DateTimeOffset ObservedAt);
 
-public sealed class HostStatsCache(HostStatsSettings settings, TimeProvider time)
+public sealed class HostStatsCache(HostStatsSettings settings, TimeProvider time) : IHostStatsRecorder
 {
     private sealed record Entry(RunnerHostStatsDto? Snapshot, DateTimeOffset? ObservedAt, HostStatsFailureKind? Failure);
     private readonly object _gate = new();
