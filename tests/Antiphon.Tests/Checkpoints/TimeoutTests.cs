@@ -71,7 +71,10 @@ public sealed class TimeoutTests : CheckpointTestBase
         manifest.Builds.Add(new BuildSpec { Id = "bin-a", Project = "tests/Antiphon.Tests", OutputPath = "bin-a/" });
         manifest.Builds.Add(new BuildSpec { Id = "bin-b", Project = "tests/Antiphon.Tests", OutputPath = "bin-b/" });
         manifest.Checkpoints.Add(CheckpointFixtures.Row("CP-1", "bin-a"));
-        manifest.Checkpoints.Add(CheckpointFixtures.Row("CP-2", "bin-b"));
+        // CARD-2378 aliases a same-project, same-After row onto the first bin; a second After keeps bin-b queued.
+        var queued = CheckpointFixtures.Row("CP-2", "bin-b");
+        queued.After = ["S2"];
+        manifest.Checkpoints.Add(queued);
         var workingDirectory = ProjectDirectories(manifest);
         var result = await new RunScheduler(driver, new FakePlatform()).RunAsync(new SchedulerRequest
         {

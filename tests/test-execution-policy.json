@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "09f7fc357f905ce7d4de718b9b592fd9ac44055c5072aaf3d7193e9c5b21d1e3",
+  "policyHash": "7f939f3e76be6f94297c3210d883b1e5009ccb438e90616f7d7d76ccae214c01",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1176,6 +1176,22 @@
           ],
           "platform": "windows",
           "reason": "Linux-only by construction: Linux runner evidence custody and native .NET diagnostic IPC fixtures remain required on Linux.",
+          "owner": "CARD-2126"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C2126CloneFamilySweepTests",
+          "methods": [
+            "a_clone_younger_than_48_hours_is_kept",
+            "a_live_owner_prefix_is_kept_in_execute",
+            "a_null_live_owner_list_keeps_the_clone",
+            "an_open_holder_is_kept",
+            "denied_symlink_and_unknown_names_are_not_removed",
+            "dry_run_would_remove_an_old_unheld_clone_and_leaves_the_directory",
+            "two_live_prefixes_and_card_wt_follow_the_owner_rule"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: each sweep sends an evidence policy (live owners), which RunnerTempSweep refuses off Linux as request_invalid. The cases remain required on Linux.",
           "owner": "CARD-2126"
         },
         {

@@ -444,7 +444,13 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         {
             Build = new BuildDefaults { AdmissionHash = "strict" },
             Builds = ids.Select(id => new BuildSpec { Id = "bin-" + id, Project = "App/App.csproj", OutputPath = "bin-" + id + "/" }).ToList(),
-            Checkpoints = ids.Select(id => CheckpointFixtures.Row("CP-" + id, "bin-" + id, serial: true)).ToList(),
+            // CARD-2378 aliases same-project rows in one After group onto the first bin; one group per row keeps each build.
+            Checkpoints = ids.Select((id, index) =>
+            {
+                var row = CheckpointFixtures.Row("CP-" + id, "bin-" + id, serial: true);
+                row.After = ["S" + (index + 1)];
+                return row;
+            }).ToList(),
         };
         var run = CheckpointApp.CreateRun(manifest, new RunRequest { Commit = source.Commit!, Branch = "fixture", KeepOutputs = true, Slots = "off" }, root,
             new CheckpointApp.Runtime { SourceCapture = _ => source });
