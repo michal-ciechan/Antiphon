@@ -9,7 +9,10 @@ namespace Antiphon.Tests.Checkpoints;
 
 // Real dotnet builds through the row verb (scripts/run-checkpoint.ps1 launches it since unit 20, so the script leg these
 // cases once ran is the same code). Each preservation case reaches Lib through a graph the static project-XML scan does
-// not see, then requires the tracked Lib bytes to survive and the build output to land under App/bin-confined/.
+// not see. Group-110 (2026-12-14): the transitive case keeps the real build and requires the tracked Lib bytes to survive
+// and the build output to land under App/bin-confined/; that redirect is one fact for every graph shape, so the imported
+// props, Directory.Build.props and conditional import cases keep only their own MSBuild fact, that the real msbuild
+// evaluation walks to Lib (BuildConfinement.Prepare's EvaluatedProjects), without a build.
 [Category("Unit")]
 [Category("Slow")]
 [ParallelLimiter<CheckpointToolSpawnLimit>]
@@ -21,26 +24,26 @@ public sealed class CheckpointOutputConfinementTests : CheckpointTestBase
 
     [Test]
     [Timeout(300_000)]
-    public async Task imported_props_build_preserves_the_tracked_dependency(CancellationToken cancellationToken)
+    public void imported_props_build_preserves_the_tracked_dependency(CancellationToken cancellationToken)
     {
-        var fixture = CreateImportedProps();
-        await AssertPreservedAsync(fixture, "confine-import", cancellationToken);
+        var root = CreateImportedProps();
+        AssertWalkReachesLib(root, cancellationToken);
     }
 
     [Test]
     [Timeout(300_000)]
-    public async Task directory_build_props_build_preserves_the_tracked_dependency(CancellationToken cancellationToken)
+    public void directory_build_props_build_preserves_the_tracked_dependency(CancellationToken cancellationToken)
     {
-        var fixture = CreateDirectoryBuildProps();
-        await AssertPreservedAsync(fixture, "confine-dirprops", cancellationToken);
+        var root = CreateDirectoryBuildProps();
+        AssertWalkReachesLib(root, cancellationToken);
     }
 
     [Test]
     [Timeout(300_000)]
-    public async Task conditional_import_build_preserves_the_tracked_dependency(CancellationToken cancellationToken)
+    public void conditional_import_build_preserves_the_tracked_dependency(CancellationToken cancellationToken)
     {
-        var fixture = CreateConditionalImport();
-        await AssertPreservedAsync(fixture, "confine-conditional", cancellationToken);
+        var root = CreateConditionalImport();
+        AssertWalkReachesLib(root, cancellationToken);
     }
 
     [Test]
@@ -96,11 +99,13 @@ public sealed class CheckpointOutputConfinementTests : CheckpointTestBase
 
         try
         {
+            // The assertion is on the rewritten arguments; the graph answer is scripted (no references).
             var prepared = BuildConfinement.Prepare(
                 root,
                 ["build", "App/App.csproj", "--property:OutputPath=bin-c1310/"],
                 null,
-                cancellationToken);
+                cancellationToken,
+                graphEvaluator: new ScriptedGraphEvaluator());
             prepared.Refusal.ShouldBeNull(prepared.Detail);
             prepared.Arguments.Any(arg => arg.Contains("UseAppHost", StringComparison.OrdinalIgnoreCase))
                 .ShouldBeFalse(string.Join("\n", prepared.Arguments));
@@ -109,7 +114,8 @@ public sealed class CheckpointOutputConfinementTests : CheckpointTestBase
                 root,
                 ["build", "App/App.csproj", "--property:OutputPath=bin-c1310/", "--property:UseAppHost=true"],
                 null,
-                cancellationToken);
+                cancellationToken,
+                graphEvaluator: new ScriptedGraphEvaluator());
             explicitHost.Refusal.ShouldBeNull(explicitHost.Detail);
             explicitHost.Arguments.ShouldContain("--property:UseAppHost=true");
             explicitHost.Arguments.Any(arg => arg.Contains("UseAppHost=false", StringComparison.OrdinalIgnoreCase))
@@ -126,6 +132,26 @@ public sealed class CheckpointOutputConfinementTests : CheckpointTestBase
     {
         var tool = await RunToolAsync(fixture.Root, name + "-tool", cancellationToken);
         AssertOwnedAndUnchanged(fixture, tool.Output);
+    }
+
+    // The real msbuild evaluation of the committed fixture (strict Prepare, no build) walks App -> Lib.
+    private static void AssertWalkReachesLib(string root, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var prepared = BuildConfinement.Prepare(root, ["build", "App/App.csproj", "--property:OutputPath=" + OutputPath], null, cancellationToken);
+            prepared.Refusal.ShouldBeNull(prepared.Detail);
+            var walked = prepared.EvaluatedProjects.Select(path => Path.GetFullPath(path)).ToArray();
+            string.Equals(walked.First(), Path.GetFullPath(Path.Combine(root, "App", "App.csproj")), StringComparison.OrdinalIgnoreCase)
+                .ShouldBeTrue(string.Join("\n", walked));
+            walked.ShouldContain(path => string.Equals(path, Path.GetFullPath(Path.Combine(root, "Lib", "Lib.csproj")),
+                StringComparison.OrdinalIgnoreCase), string.Join("\n", walked));
+            walked.Length.ShouldBe(2, string.Join("\n", walked));
+        }
+        finally
+        {
+            ClearReadOnly(root);
+        }
     }
 
     private static void AssertOwnedAndUnchanged(Fixture fixture, string output)
@@ -172,7 +198,7 @@ public sealed class CheckpointOutputConfinementTests : CheckpointTestBase
             entry.Attributes = FileAttributes.Normal;
     }
 
-    private Fixture CreateImportedProps()
+    private string CreateImportedProps()
     {
         var root = BeginRepo();
         Write(root, "App/References.props", """
@@ -189,10 +215,10 @@ public sealed class CheckpointOutputConfinementTests : CheckpointTestBase
             </Project>
             """);
         Write(root, "App/Marker.cs", "namespace App; public static class Marker { public static int Use() => Lib.Marker.Value; }\n");
-        return Finish(root);
+        return CommitOnly(root);
     }
 
-    private Fixture CreateDirectoryBuildProps()
+    private string CreateDirectoryBuildProps()
     {
         var root = BeginRepo();
         Write(root, "Directory.Build.props", """
@@ -208,10 +234,10 @@ public sealed class CheckpointOutputConfinementTests : CheckpointTestBase
             </Project>
             """);
         Write(root, "App/Marker.cs", "namespace App; public static class Marker { public static int Use() => Lib.Marker.Value; }\n");
-        return Finish(root);
+        return CommitOnly(root);
     }
 
-    private Fixture CreateConditionalImport()
+    private string CreateConditionalImport()
     {
         var root = BeginRepo();
         Write(root, "App/Refs.props", """
@@ -232,7 +258,7 @@ public sealed class CheckpointOutputConfinementTests : CheckpointTestBase
             </Project>
             """);
         Write(root, "App/Marker.cs", "namespace App; public static class Marker { public static int Use() => Lib.Marker.Value; }\n");
-        return Finish(root);
+        return CommitOnly(root);
     }
 
     private Fixture CreateTransitiveImport()
@@ -272,6 +298,13 @@ public sealed class CheckpointOutputConfinementTests : CheckpointTestBase
             </Project>
             """);
         Write(root, "Lib/Marker.cs", "namespace Lib; public static class Marker { public static int Value => 7; }\n");
+        return root;
+    }
+
+    private string CommitOnly(string root)
+    {
+        Git(root, "add", "-A");
+        CommitAll(root);
         return root;
     }
 
