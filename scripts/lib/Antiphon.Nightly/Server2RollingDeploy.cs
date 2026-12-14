@@ -383,6 +383,13 @@ namespace Antiphon.Nightly
                     throw new Server2RollingRefusal("RecycleContextInvalid");
                 expected.Add("expectedProofDigest");
             }
+            // CARD-2436: --accept-listed-loss rides on the temp context only, and only as true.
+            if (keys.Contains("acceptListedLoss", StringComparer.Ordinal))
+            {
+                if (!RollingPs.Ceq(P("project"), "antiphon-runner-temp") || !(P("acceptListedLoss") is bool) || !RollingPs.Eq(P("acceptListedLoss"), true))
+                    throw new Server2RollingRefusal("RecycleContextInvalid");
+                expected.Add("acceptListedLoss");
+            }
             if (keys.Length != expected.Count || keys.Any(k => !expected.Contains(k, StringComparer.Ordinal))) throw new Server2RollingRefusal("RecycleContextInvalid");
             var version = P("version");
             if (!RollingPs.Eq(version, 1) || !RollingPs.IsInt(version)
@@ -1512,6 +1519,8 @@ namespace Antiphon.Nightly
                     context.Add("expectedProofDigest", P(proof, "digest"));
                 }
                 if (cleanup != null) context.Add("cleanupOperationId", cleanup["operationId"]);
+                // CARD-2436: the operator's accept rides on this temp operation's preview and apply contexts and nowhere else.
+                if (_o.AcceptListedLoss) context.Add("acceptListedLoss", true);
                 // The host's dryRun mode performs the complete read-only content Preview. Normal retirement consumes that same operation's
                 // Ready record; Resume keeps its existing intent-reconciliation path.
                 if (!Resume && !Proof)
