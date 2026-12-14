@@ -1013,12 +1013,12 @@
     },
     {
       "path": "Directory.Build.props",
-      "classes": 36,
+      "classes": 37,
       "reason": "allowlist"
     },
     {
       "path": "Directory.Build.targets",
-      "classes": 21,
+      "classes": 22,
       "reason": "allowlist"
     },
     {
@@ -2197,7 +2197,7 @@
     },
     {
       "path": "global.json",
-      "classes": 49,
+      "classes": 50,
       "reason": "allowlist"
     },
     {
@@ -2698,10 +2698,11 @@
     },
     {
       "path": "server/Application/Dtos/AttentionDtos.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "StandingBootStatementBudgetTests",
         "TaskInputReadFailureTests",
         "TaskSupervisionVisibilityTests",
         "VerificationCleanupPostgresTests",
@@ -2711,6 +2712,7 @@
       "owedClasses": [
         "BootStallDocumentationTests",
         "StandingBootDocumentationTests",
+        "StandingBootStatementBudgetTests",
         "TaskInputReadFailureTests",
         "TaskSupervisionVisibilityTests",
         "VerificationCleanupPostgresTests"
@@ -5695,9 +5697,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskService.cs",
-      "classes": 221,
+      "classes": 220,
       "reason": "cap",
-      "owed": 196,
+      "owed": 195,
       "first": [
         "ChannelOutboundDeadlineTests",
         "DefaultRunnerRerouteTests",
@@ -5879,7 +5881,6 @@
         "RoutingPinCandidateCreateTests",
         "RoutingPinCreateTests",
         "RoutingPinDispatcherTests",
-        "RunnerBranchContractDocumentationTests",
         "RunnerGrokCredentialProbeDispatcherTests",
         "ScheduleCardActionTests",
         "ScopeDriftTests",
@@ -5909,9 +5910,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Alarms.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
         "DiagnosticsBundleServiceTests",
         "DispatchBaseInspectionDiagnosticsTests",
@@ -5937,6 +5938,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
         "RunnerTaskSettlementTests",
@@ -5953,9 +5955,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.ChannelOutbound.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
         "DiagnosticsBundleServiceTests",
         "DispatchBaseInspectionDiagnosticsTests",
@@ -5981,6 +5983,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
         "RunnerTaskSettlementTests",
@@ -5997,9 +6000,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Leaks.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
         "DiagnosticsBundleServiceTests",
         "DispatchBaseInspectionDiagnosticsTests",
@@ -6025,6 +6028,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
         "RunnerTaskSettlementTests",
@@ -6041,9 +6045,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Seats.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
         "DiagnosticsBundleServiceTests",
         "DispatchBaseInspectionDiagnosticsTests",
@@ -6069,6 +6073,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
         "RunnerTaskSettlementTests",
@@ -6085,9 +6090,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Supervision.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
         "DiagnosticsBundleServiceTests",
         "DispatchBaseInspectionDiagnosticsTests",
@@ -6113,6 +6118,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
         "RunnerTaskSettlementTests",
@@ -6129,9 +6135,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.TaskInputs.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
         "DiagnosticsBundleServiceTests",
         "DispatchBaseInspectionDiagnosticsTests",
@@ -6157,6 +6163,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
         "RunnerTaskSettlementTests",
@@ -6173,9 +6180,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.cs",
-      "classes": 55,
+      "classes": 56,
       "reason": "cap",
-      "owed": 30,
+      "owed": 31,
       "first": [
         "DispatchBaseInspectionDiagnosticsTests",
         "DispatchHeldAttentionTests",
@@ -6203,6 +6210,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
         "RunnerBranchContractDocumentationTests",
@@ -9404,18 +9412,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 118,
+      "classes": 120,
       "reason": "cap",
-      "owed": 93,
+      "owed": 95,
       "first": [
+        "ReviewActivationEvalTests",
         "ReviewCallCapWorkflowTests",
         "ReviewPromptNodeTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewFixVerifierTests",
         "ReviewLayerReMergeTests",
         "ReviewLayerSelectionTests",
-        "ReviewRunsListApiTests",
-        "ReviewSourceWatcherTests"
+        "ReviewRunsListApiTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -9433,6 +9441,7 @@
         "FlowApiTests",
         "GuidesApiTests",
         "OidcActivationModeTests",
+        "ReviewActivationEvalTests",
         "ReviewArtifactPrunerTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCallCapTests",
@@ -9475,6 +9484,7 @@
         "ReviewModelCacheApiTests",
         "ReviewModelRoutingTests",
         "ReviewOidcSignInApiTests",
+        "ReviewOnlyNeedsMeTests",
         "ReviewPackComparisonTests",
         "ReviewPackDispatchApiTests",
         "ReviewParsedDataProducerTests",
@@ -12910,9 +12920,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AgentTaskStore.cs",
-      "classes": 141,
+      "classes": 142,
       "reason": "cap",
-      "owed": 116,
+      "owed": 117,
       "first": [
         "AgentNamePinTests",
         "AgentTaskAgentKindTests",
@@ -13031,6 +13041,7 @@
         "RoutingPinCandidateCreateTests",
         "RoutingPinCreateTests",
         "RoutingPinDispatcherTests",
+        "RunnerBranchContractDocumentationTests",
         "RunnerGrokCredentialProbeDispatcherTests",
         "ScheduleCardActionTests",
         "SessionMessageQueueBootWedgeTests",
@@ -21657,9 +21668,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 108,
+      "classes": 109,
       "reason": "cap",
-      "owed": 83,
+      "owed": 84,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -21730,6 +21741,7 @@
         "ReviewLiveGitHubTests",
         "ReviewModelCacheApiTests",
         "ReviewOidcSignInApiTests",
+        "ReviewOnlyNeedsMeTests",
         "ReviewPackDispatchApiTests",
         "ReviewPollingApiTests",
         "ReviewPromptExecutionApiTests",
@@ -28209,11 +28221,11 @@
         "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
         "RemoteWorkspaceReadinessTests",
+        "ReviewOnlyNeedsMeTests",
         "RunnerAlarmAttentionTests",
         "SeatOccupancyAttentionTests",
         "StandingBootAttentionTests",
         "StandingBootQueueWitnessTests",
-        "StandingBootStatementBudgetTests",
         "TaskInputAttentionCostTests",
         "TaskInputWeakArmBoundaryTests"
       ]
@@ -28570,6 +28582,7 @@
         "AfterMergeApiTests",
         "ChangeApiTests",
         "FlowApiTests",
+        "ReviewOnlyNeedsMeTests",
         "ScreensApiTests",
         "TeamHomeApiTests"
       ]
@@ -31783,6 +31796,7 @@
       "path": "server/Application/Review/NuGetSandboxRestore.cs",
       "classes": [
         "ReviewDependencyGraphTests",
+        "ReviewDependencyRestoreSandboxTests",
         "ReviewDependencyRestoreTests"
       ]
     },
@@ -31985,6 +31999,7 @@
       "path": "server/Application/Review/ReviewDependencyGraph.cs",
       "classes": [
         "ReviewDependencyGraphTests",
+        "ReviewDependencyRestoreSandboxTests",
         "ReviewDependencyRestoreTests"
       ]
     },
@@ -38364,6 +38379,12 @@
       ]
     },
     {
+      "path": "server/Application/Services/ServerHostMode.cs",
+      "classes": [
+        "ReviewOnlyNeedsMeTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/SessionCompactionTracker.cs",
       "classes": [
         "ContextCompactionServiceUnitTests",
@@ -40572,11 +40593,11 @@
         "DecisionChainTests",
         "OidcActivationBoundaryTests",
         "OidcSignInCoreTests",
-        "ReviewActivationEvalTests",
         "ReviewCategoriseSamplingTests",
         "ReviewCliProfileTests",
         "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests",
+        "ReviewDependencyRestoreSandboxTests",
         "ReviewEndToEndApiTests",
         "ReviewGateAskIdentityTests",
         "ReviewIdentityMapperTests",
@@ -41272,6 +41293,7 @@
       "path": "server/Composition/ReviewOnlyComposition.cs",
       "classes": [
         "ReviewOnlyModeTests",
+        "ReviewOnlyNeedsMeTests",
         "ReviewOnlyStartupCompositionTests"
       ]
     },

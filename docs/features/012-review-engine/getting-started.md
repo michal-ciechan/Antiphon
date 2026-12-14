@@ -1488,8 +1488,11 @@ services that poll a runner: the watchdog, host stats, supervision and capacity 
 health and reconciliation, the orchestrator tick, the runner event pump, phone-home recovery, runner
 alarms, seat occupancy, host-load history (the pump that reads `{runner}/host-stats/history`, and
 the worker that folds it), the orchestrator instructions snapshot, the subscription usage monitor, the
-away digest and the agent task dispatcher. It never probes the desktop runner, and the runner
-directory hands no poller a desktop client. A startup test composes this host and fails on any
+away digest, the agent task dispatcher and the Needs me push. It never probes the desktop runner, and the runner
+directory hands no poller a desktop client. Requests do not ask a runner either (GitHub #252): Attention leaves the
+runner's session list out (its `runnerConsulted` is false), and Needs me (`/api/needs-me`, the
+`/api/needs-me/count` a browser tab polls) answers from review data only, with an empty Fleet group, instead of
+waiting about 8 seconds on the placeholder runner address. A startup test composes this host and fails on any
 hosted service left that reads the session runner or the runner directory without a session or task
 in hand. Messaging is off by default in this
 mode: `AntiphonMessaging__Enabled=false` builds no Kafka producer or consumer, and the channel

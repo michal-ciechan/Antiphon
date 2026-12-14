@@ -597,6 +597,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IRunnerAlarmExclusion, RunnerStateAlarmExclusion>();
         // GitHub #184: a review-only host has no session runner, so the desktop row is never probed.
         var desktopRunnerOff = ReviewOnlyComposition.IsReviewOnly(builder.Configuration);
+        // GitHub #252: and request paths (Attention, Needs me) do not ask it for its sessions.
+        builder.Services.AddSingleton(new ServerHostMode(desktopRunnerOff));
         builder.Services.AddSingleton<PhoneHomeRunnerDirectory>(sp => new PhoneHomeRunnerDirectory(
             sp.GetRequiredService<SessionRunnerHttpClient>(),
             sp.GetRequiredService<IOptions<PhoneHomeRunnerSettings>>(),
