@@ -21386,9 +21386,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
-      "classes": 59,
+      "classes": 60,
       "reason": "cap",
-      "owed": 34,
+      "owed": 35,
       "first": [
         "ReviewShippedRangeSelectionTests",
         "ReviewSourceWatcherTests",
@@ -22283,9 +22283,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 787,
+      "classes": 788,
       "reason": "cap",
-      "owed": 762,
+      "owed": 763,
       "first": [
         "DelegationWorktreeTests",
         "PtyHostAdoptionTests",
