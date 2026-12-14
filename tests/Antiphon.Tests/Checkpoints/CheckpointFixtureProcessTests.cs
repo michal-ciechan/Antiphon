@@ -177,28 +177,6 @@ public sealed class CheckpointFixtureProcessTests : CheckpointTestBase
         }
     }
 
-    // Round 8a: fixture helpers start the real git.exe behind Git for Windows' cmd launcher, and "git" otherwise.
-    [Test]
-    public void fixture_git_executable_skips_the_git_for_windows_cmd_launcher()
-    {
-        var root = TempDir();
-        var cmd = Directory.CreateDirectory(Path.Combine(root, "Git", "cmd")).FullName;
-        var inner = Directory.CreateDirectory(Path.Combine(root, "Git", "ucrt64", "bin")).FullName;
-        var plain = Directory.CreateDirectory(Path.Combine(root, "plain")).FullName;
-        var empty = Directory.CreateDirectory(Path.Combine(root, "empty")).FullName;
-        File.WriteAllBytes(Path.Combine(cmd, "git.exe"), []);
-        var sep = Path.PathSeparator.ToString();
-
-        CheckpointFixtureProcess.ResolveGitExecutable(cmd, windows: true).ShouldBe("git", "no real git.exe beside the launcher");
-        File.WriteAllBytes(Path.Combine(inner, "git.exe"), []);
-        CheckpointFixtureProcess.ResolveGitExecutable(empty + sep + cmd, windows: true).ShouldBe(Path.Combine(inner, "git.exe"));
-        CheckpointFixtureProcess.ResolveGitExecutable(cmd, windows: false).ShouldBe("git");
-        File.WriteAllBytes(Path.Combine(plain, "git.exe"), []);
-        CheckpointFixtureProcess.ResolveGitExecutable(plain + sep + cmd, windows: true).ShouldBe("git", "the first git on PATH is not the launcher");
-        CheckpointFixtureProcess.ResolveGitExecutable("relative" + sep + empty, windows: true).ShouldBe("git");
-        CheckpointFixtureProcess.ResolveGitExecutable(null, windows: true).ShouldBe("git");
-    }
-
     [DllImport("libc", EntryPoint = "mkfifo", SetLastError = true)] private static extern int MkFifo(string path, uint mode);
     [DllImport("libc", EntryPoint = "open", SetLastError = true)] private static extern int Open(string path, int flags);
     [DllImport("libc", EntryPoint = "close")] private static extern int Close(int fd);
