@@ -301,11 +301,15 @@ Our own Herdr code is tested against `FakeHerdrServer` (owner direction 2026-12-
 behaves like real herdr is one shared contract suite in `tests/Antiphon.Herdr.Tests`, `HerdrContractTests`
 (named-tab placement, label-follow getters) and `HerdrWireContractTests` (`pane_closed` replay, idle-stable and
 typed-changing visible text, the missing-pane codes production reads, the subscribe rejection of an unknown pane,
-`pane.process_info` shape). Every row runs the same body twice, `("fake")` and `("real")`, through
-`IHerdrContractTarget`, and asserts only what our production code depends on. The fake models these behaviours from
-its own state rather than per-row scripting: `pane.close` appends the closed pane's `pane_closed` to the replay
-buffer every new subscriber receives, and an `events.subscribe` entry naming a pane it does not hold fails with
-`pane_not_found`. The one scripted step is a foreground child in a pane (the fake has no shell), so that half of the
+`pane.process_info` shape). Every row runs the same body on `("fake")` and `("real")`, through
+`IHerdrContractTarget`, and asserts only what our production code depends on. Rows whose contract changed with
+herdr 0.9 also run on `("fake-0.9")`, the fake under `FakeHerdrProfile.V095` (GitHub #250), and branch on the
+target's protocol. The fake models these behaviours from its own state rather than per-row scripting: under the
+default 0.8.2 profile `pane.close` appends the closed pane's `pane_closed` to the replay buffer every new subscriber
+receives; under the 0.9 profile subscriptions start live and a close reaches an open subscription as a live event;
+and an `events.subscribe` entry naming a pane it does not hold fails with `pane_not_found`. The 0.9 profile does not
+yet model 0.9's narrower Windows `pane.process_info` ([Herdr versions](#herdr-versions-github-250)), so the
+`pane.process_info` rows have no `fake-0.9` case. The one scripted step is a foreground child in a pane (the fake has no shell), so that half of the
 `pane.process_info` row checks only the response shape on the fake; the real row is the meaningful one.
 
 The fake rows need no herdr and run with the rest of the manual `herdr` suite. The real rows start their own
@@ -316,7 +320,8 @@ not exist. On dispose a real target kills only the pane children it observed who
 recorded, then its own server process tree.
 
 Run the real rows rarely: on every herdr upgrade, before the new version reaches a runner, and when a fake-only
-Herdr test starts to look wrong. A red real row means the fake models a herdr that no longer exists: fix the fake
+Herdr test starts to look wrong. A green run against a new protocol is what adds it to `HerdrProtocols.Tested`
+(see [Herdr versions](#herdr-versions-github-250)). A red real row means the fake models a herdr that no longer exists: fix the fake
 first (and then whatever our code assumed), never the row.
 
 ```
@@ -397,7 +402,8 @@ this deployment's runner appsettings turns it on. Other settings:
 | `SocketPath` | null | instance-scoped native endpoint override; takes precedence over `Session` and environment discovery |
 | `ConnectTimeoutMs` | 5 000 | bound on opening the native local connection |
 | `PaneReadTimeoutMs` | 3 000 | bound on one snapshot `pane.read` (`GET /sessions/{id}/snapshot` and the phone-home `Snapshot` operation); floor 250; a deadline answers 503 `herdr_unreachable` (CARD-1365) |
-| `ExpectedProtocol` | 20 | the wire protocol this client was compiled and tested against |
+| `MinProtocol` | 20 | the oldest herdr `protocol` accepted (20 is herdr 0.8.2); an older herdr is refused with `HerdrProtocolMismatchException` (GitHub #250) |
+| `AllowUntestedProtocol` | false | a herdr at or above `MinProtocol` whose protocol is not in `HerdrProtocols.Tested` is refused; true accepts it with one warning per version, for trying a new herdr |
 | `EventsReconnectMinSeconds` / `MaxSeconds` | 1 / 30 | event-pump reconnect backoff, doubling |
 
 Endpoint resolution order: internal test override → `SessionRunner:Herdr:SocketPath` →
@@ -414,6 +420,43 @@ with its observed process start time. An unreadable peer identity remains unavai
 then refuses to close a pane. Enabling Herdr on Unix now reaches an already running Herdr daemon
 through its native socket. The pane launch path still requires a PowerShell shell; this transport
 change does not add a Unix shell launch policy.
+
+### Herdr versions (GitHub #250)
+
+herdr's `ping` answers `{type: "pong", version, protocol}`, and from 0.9 also `capabilities`.
+`protocol` versions herdr's private CLI/server wire format: 19 is 0.8.0, 20 is 0.8.2, 22 is every
+0.9.x release (21 never shipped). It moves while the JSON API Antiphon uses stays compatible: from
+0.8.2 to 0.9.5 the methods and events Antiphon calls only gained optional fields. So the client
+checks a range rather than one exact protocol: at least `MinProtocol`, and in
+`HerdrProtocols.Tested`, the protocols the real contract rows have passed against (today only 20).
+Behaviour can change without a schema change, so another protocol is refused unless
+`AllowUntestedProtocol` is true, which accepts it with one warning per version.
+`HerdrServerInfo` carries `Untested` and herdr 0.9's `ping.capabilities` (null from 0.8.x).
+
+**herdr 0.9.5 is not in `Tested` yet.** Its real contract run (2026-12-14, release zip checked
+against the asset's SHA-256) passed 14 of 16 rows: the event, subscribe-error, visible-text and
+missing-target rows are green. The two `pane.process_info` rows fail because on Windows 0.9.5 lists
+one foreground process only, the topmost process herdr recognises as an agent or else the pane
+shell, never another child (a nested shell, an editor, a build); 0.8.2 listed them. Named-tab
+placement treats a pane with no non-shell foreground process as idle, and launch captures the child
+PID from that list, so on 0.9.5 Antiphon could type into a busy pane. Those reads need their own OS
+process census (as disposal's inspector already does) before 22 joins `Tested`.
+
+What changed in 0.9 that Antiphon handles:
+
+- **No `pane_closed` replay** (0.9.0, upstream #1270): a subscription starts with live events
+  only. The event pump subscribes first and runs its baseline sweep once herdr acknowledges the
+  subscription, so nothing between the sweep and the subscription is missed on either version.
+- **`events_lost`** (0.9.2): a subscriber that falls behind herdr's retained history gets one
+  error line under its request id and the stream ends. The pump logs a warning, resubscribes at
+  once and sweeps every pane again; a second loss in a row waits out the reconnect backoff.
+  Any other API error that ends the stream (such as `server_unavailable`) reconnects with backoff.
+- **Subscribe errors keep the request id** (0.9.2, upstream #4344); 0.8.2 suffixed it
+  (`<id>:sub:N:probe`). The client accepts both.
+
+Explicit leftover-pane disposal stays limited to protocol 20 (`HerdrProtocols.DisposalVerified`):
+its best-effort guard was verified live only on stock 0.8.2, so on 0.9 inspection refuses with
+`GuardUnavailable` and nothing else changes.
 
 **The runner advertises `herdr` in `GET /capabilities` only when `Enabled` is true.** That is not
 cosmetic: the server's capability gate would otherwise green-light a launch that `HerdrClient` then
@@ -547,7 +590,7 @@ Records persisted before this policy was activated are not rewritten.
 The guard is **best effort**, `guardMode: antiphon-best-effort`, `atomicClose: false`.
 While holding Antiphon's pane lease, execution persists intent and freshly checks
 the pane incarnation, placement, claims and exact process identities immediately
-before stock Herdr 0.8.2 protocol-20 `pane.close` (only `pane_id`). Foreign work
+before stock Herdr 0.8.2 protocol-20 `pane.close` (only `pane_id`); any other protocol refuses with `GuardUnavailable` (GitHub #250). Foreign work
 present at that check refuses. External input, moves or process starts **after
 the final check can race close and be terminated**. This operator-accepted window
 is a known limitation; Antiphon's locks do not fence Herdr or external processes.
@@ -803,13 +846,15 @@ inside the sweep that must finish before the runner's HTTP API starts listening.
 ## 7. Events
 
 `HerdrEventPumpService` holds a long-lived `events.subscribe` stream (registered always, inert
-unless `Enabled`; reconnects with 1→30 s backoff; recycles when the live pane set changes).
+unless `Enabled`; reconnects with 1→30 s backoff; recycles when the live pane set changes). Each
+stream subscribes first and runs the baseline sweep once herdr acknowledges it; an `events_lost`
+end resubscribes and sweeps again at once (GitHub #250, [Herdr versions](#herdr-versions-github-250)).
 The measured `pane.agent_status_changed` stream event is **dotted** (CARD-0163 R9, 2026-08-26);
 the pump also accepts the schema's legacy `pane_agent_status_changed` spelling.
 
-**Every herdr event is a verification TRIGGER, never evidence.** Herdr **replays historical
-`pane_closed` events to every new subscriber** (measured, probe E5), so a pump that trusted the
-event would re-kill sessions on stale closes at every single reconnect. The pump therefore re-runs
+**Every herdr event is a verification TRIGGER, never evidence.** Herdr 0.8.2 **replays historical
+`pane_closed` events to every new subscriber** (measured, probe E5; 0.9 no longer does), so a pump
+that trusted the event would re-kill sessions on stale closes at every single reconnect. The pump therefore re-runs
 the full §6 adoption bar before recording any `Exited`.
 
 A `blocked` → not-blocked transition only admits a durable idle request (CARD-1259).
@@ -1010,7 +1055,7 @@ workspace/tab ids stay out of the database.
 
 ### Preserved Gotcha #64
 
-- **Herdr events are verification triggers, never evidence; disagreement is a Warning row only** (CARD-0162): herdr REPLAYS historical `pane_closed` to every new `events.subscribe` (measured E5), so a pump that trusted the event would re-kill on stale closes at every reconnect — `HerdrEventPumpService` re-runs the §6A bar (`pane.get` + `process_info` vs sidecar `ChildPid`) before any Exited. The measured status wire name is `pane.agent_status_changed` (dotted, CARD-0163 R9, 2026-08-26; legacy underscored schema spelling accepted); S4b pushes `state_labels` only, never `pane.report_agent`. `HerdrStatusDisagreement` (34) is Warning, timeline-only unless channel-bound, 10-minute hysteresis + pull-before-raise; it never kills, retypes, or escalates. Blocked-exit only admits a durable idle action; its worker re-checks stored working state and the S3 blocked gate before delivery (CARD-1259). The status badge is a corroboration hint, never a verdict.
+- **Herdr events are verification triggers, never evidence; disagreement is a Warning row only** (CARD-0162): herdr 0.8.2 REPLAYS historical `pane_closed` to every new `events.subscribe` (measured E5; 0.9 starts live and the pump subscribes before its sweep, GitHub #250), so a pump that trusted the event would re-kill on stale closes at every reconnect — `HerdrEventPumpService` re-runs the §6A bar (`pane.get` + `process_info` vs sidecar `ChildPid`) before any Exited. The measured status wire name is `pane.agent_status_changed` (dotted, CARD-0163 R9, 2026-08-26; legacy underscored schema spelling accepted); S4b pushes `state_labels` only, never `pane.report_agent`. `HerdrStatusDisagreement` (34) is Warning, timeline-only unless channel-bound, 10-minute hysteresis + pull-before-raise; it never kills, retypes, or escalates. Blocked-exit only admits a durable idle action; its worker re-checks stored working state and the S3 blocked gate before delivery (CARD-1259). The status badge is a corroboration hint, never a verdict.
 
 ### Preserved Gotcha #65
 

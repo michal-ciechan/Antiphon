@@ -20,16 +20,19 @@ public sealed class HerdrClient : IHerdrLabelReader
     private readonly HerdrSettings _settings;
     private readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string? _socketOverride;
+    private readonly ILogger? _logger;
+    private string? _warnedUntested;
 
-    public HerdrClient(IOptions<HerdrSettings> settings)
-        : this(settings.Value)
+    public HerdrClient(IOptions<HerdrSettings> settings, ILogger<HerdrClient>? logger = null)
+        : this(settings.Value, logger: logger)
     {
     }
 
-    internal HerdrClient(HerdrSettings settings, string? socketOverride = null)
+    internal HerdrClient(HerdrSettings settings, string? socketOverride = null, ILogger? logger = null)
     {
         _settings = settings;
         _socketOverride = socketOverride;
+        _logger = logger;
     }
 
     internal HerdrSettings Settings => _settings;
@@ -40,9 +43,12 @@ public sealed class HerdrClient : IHerdrLabelReader
         Environment.GetFolderPath, OperatingSystem.IsWindows(), Path.GetTempPath);
 
     /// <summary>
-    /// Connects and proves that the operator-run backend answers the expected protocol. A missing,
+    /// Connects and proves that the operator-run backend answers a supported protocol. A missing,
     /// stopped, unreachable, or incompatible Herdr is always an explicit exception — never a
-    /// fallback to an existing PTY backend.
+    /// fallback to an existing PTY backend. GitHub #250: supported is at least
+    /// <see cref="HerdrSettings.MinProtocol"/> and in <see cref="HerdrProtocols.Tested"/>; another protocol is refused
+    /// unless <see cref="HerdrSettings.AllowUntestedProtocol"/> is true, which accepts it with a warning
+    /// (<see cref="HerdrServerInfo.Untested"/>). herdr 0.9's <c>ping.capabilities</c> is kept on the result.
     /// </summary>
     public async Task<HerdrServerInfo> ConnectAndValidateAsync(CancellationToken cancellationToken)
     {
@@ -56,10 +62,24 @@ public sealed class HerdrClient : IHerdrLabelReader
             var protocol = result.GetProperty("protocol").GetInt32();
             if (!string.Equals(type, "pong", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(version))
                 throw new HerdrProtocolException("Herdr returned a malformed ping response.");
-            if (protocol != _settings.ExpectedProtocol)
-                throw new HerdrProtocolMismatchException(_settings.ExpectedProtocol, protocol, version);
+            if (protocol < _settings.MinProtocol)
+                throw HerdrProtocolMismatchException.TooOld(_settings.MinProtocol, protocol, version);
+            var untested = !HerdrProtocols.Tested.Contains(protocol);
+            if (untested && !_settings.AllowUntestedProtocol)
+                throw HerdrProtocolMismatchException.Untested(protocol, version);
+            if (untested && Interlocked.Exchange(ref _warnedUntested, $"{version}/{protocol}") != $"{version}/{protocol}")
+            {
+                _logger?.LogWarning(
+                    "Herdr {Version} reports protocol {Protocol}, which the herdr contract suite has not passed against (tested: {Tested}); "
+                    + "continuing because SessionRunner:Herdr:AllowUntestedProtocol is true. Run the real Herdr contract rows against it.",
+                    version, protocol, string.Join(", ", HerdrProtocols.Tested));
+            }
 
-            return new HerdrServerInfo(version, protocol, observed.InstanceId);
+            return new HerdrServerInfo(version, protocol, observed.InstanceId)
+            {
+                Untested = untested,
+                Capabilities = HerdrServerCapabilities.From(result),
+            };
         }
         catch (KeyNotFoundException ex)
         {
@@ -432,11 +452,14 @@ public sealed class HerdrClient : IHerdrLabelReader
 
     /// <summary>
     /// Opens Herdr's long-lived <c>events.subscribe</c> stream. The initial acknowledgement is
-    /// consumed internally; each subsequent event envelope is yielded intact.
+    /// consumed internally; each subsequent event envelope is yielded intact. <paramref name="afterSubscribed"/> runs
+    /// once the acknowledgement arrives, before any event is read (GitHub #250: take a snapshot there). An error line
+    /// on the stream (herdr 0.9's <c>events_lost</c>) throws <see cref="HerdrApiException"/>.
     /// </summary>
     public async IAsyncEnumerable<HerdrEvent> SubscribeEventsAsync(
         IReadOnlyCollection<HerdrSubscription> subscriptions,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+        [EnumeratorCancellation] CancellationToken cancellationToken,
+        Func<CancellationToken, Task>? afterSubscribed = null)
     {
         ArgumentNullException.ThrowIfNull(subscriptions);
         EnsureEnabled();
@@ -459,11 +482,19 @@ public sealed class HerdrClient : IHerdrLabelReader
             // Accept equality or a "{requestId}:" prefix so pane_not_found surfaces as
             // HerdrApiException instead of a protocol mismatch.
             _ = RequireResult(acknowledgement, requestId, allowSuffixedId: true);
+            // GitHub #250: herdr 0.9 subscriptions start with live events (no replayed history), so a caller's
+            // initial snapshot runs here, after the acknowledgement: events from now on wait in the pipe.
+            if (afterSubscribed is not null)
+                await afterSubscribed(cancellationToken);
 
             while (true)
             {
                 using var message = await ReadResponseAsync(reader, cancellationToken);
                 var root = message.RootElement;
+                // GitHub #250: herdr 0.9 ends a subscription with one error line under its request id: events_lost
+                // when this reader fell behind retained history, server_unavailable when history is gone.
+                if (root.TryGetProperty("error", out _) && !root.TryGetProperty("event", out _))
+                    _ = RequireResult(message, requestId, allowSuffixedId: true);
                 if (!root.TryGetProperty("event", out var eventName)
                     || !root.TryGetProperty("data", out var data)
                     || eventName.ValueKind != JsonValueKind.String)
@@ -569,7 +600,34 @@ public sealed class HerdrClient : IHerdrLabelReader
         [property: JsonPropertyName("params")] object? Parameters);
 }
 
-public sealed record HerdrServerInfo(string Version, int Protocol, string? InstanceId = null);
+public sealed record HerdrServerInfo(string Version, int Protocol, string? InstanceId = null)
+{
+    /// <summary>GitHub #250: the protocol is at or above the floor but not in <see cref="HerdrProtocols.Tested"/>.</summary>
+    public bool Untested { get; init; }
+
+    /// <summary>GitHub #250: herdr 0.9's <c>ping.capabilities</c>; null from herdr 0.8.x, which sends none.</summary>
+    public HerdrServerCapabilities? Capabilities { get; init; }
+}
+
+/// <summary>
+/// GitHub #250: herdr 0.9's <c>ping.capabilities</c> (its <c>ServerCapabilities</c>): server lifecycle features, each
+/// optional on the wire (a missing one reads false or null). New ones are added as optional fields upstream.
+/// </summary>
+public sealed record HerdrServerCapabilities(bool LiveHandoff, bool DetachedServerDaemon, int? EndpointProtocolGeneration,
+    bool SurfaceInterest, bool HealthCheck, bool SshAgentRegistration)
+{
+    internal static HerdrServerCapabilities? From(JsonElement pong)
+    {
+        if (!pong.TryGetProperty("capabilities", out var caps) || caps.ValueKind != JsonValueKind.Object)
+            return null;
+        return new(Flag("live_handoff"), Flag("detached_server_daemon"),
+            caps.TryGetProperty("endpoint_protocol_generation", out var generation) && generation.ValueKind == JsonValueKind.Number
+                && generation.TryGetInt32(out var value) ? value : null,
+            Flag("surface_interest"), Flag("health_check"), Flag("ssh_agent_registration"));
+
+        bool Flag(string name) => caps.TryGetProperty(name, out var flag) && flag.ValueKind == JsonValueKind.True;
+    }
+}
 
 /// <summary>
 /// One <c>events.subscribe</c> entry. Subscribe types are dotted (<c>pane.closed</c>); the wire
@@ -611,8 +669,16 @@ public class HerdrProtocolException : Exception
 
 public sealed class HerdrProtocolMismatchException : HerdrProtocolException
 {
-    public HerdrProtocolMismatchException(int expected, int actual, string version)
-        : base($"Herdr protocol mismatch: this runner requires {expected}, but Herdr {version} reports {actual}.") { }
+    private HerdrProtocolMismatchException(string message) : base(message) { }
+
+    /// <summary>GitHub #250: herdr is older than <see cref="HerdrSettings.MinProtocol"/>.</summary>
+    public static HerdrProtocolMismatchException TooOld(int minimum, int actual, string version) =>
+        new($"Herdr protocol mismatch: this runner requires protocol {minimum} or newer, but Herdr {version} reports {actual}. Upgrade herdr.");
+
+    /// <summary>GitHub #250: an untested protocol while <see cref="HerdrSettings.AllowUntestedProtocol"/> is false.</summary>
+    public static HerdrProtocolMismatchException Untested(int actual, string version) =>
+        new($"Herdr protocol mismatch: Herdr {version} reports protocol {actual}, which this runner has not been tested against "
+            + $"(tested: {string.Join(", ", HerdrProtocols.Tested)}). Use a tested herdr, or set SessionRunner:Herdr:AllowUntestedProtocol=true to try it.");
 }
 
 public sealed class HerdrApiException : Exception

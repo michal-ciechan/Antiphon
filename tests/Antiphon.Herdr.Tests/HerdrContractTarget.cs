@@ -21,10 +21,13 @@ namespace Antiphon.SessionRunner.Tests;
 /// </summary>
 internal interface IHerdrContractTarget : IAsyncDisposable
 {
-    /// <summary><see cref="HerdrContractTargets.Fake"/> or <see cref="HerdrContractTargets.Real"/>.</summary>
+    /// <summary><see cref="HerdrContractTargets.Fake"/>, <see cref="HerdrContractTargets.Fake09"/> or <see cref="HerdrContractTargets.Real"/>.</summary>
     string Name { get; }
 
     bool IsReal { get; }
+
+    /// <summary>GitHub #250: the protocol the target's <c>ping</c> reports, for rows whose contract differs by herdr version.</summary>
+    int Protocol { get; }
 
     /// <summary>A client bound to this target's endpoint only.</summary>
     HerdrClient Client { get; }
@@ -51,6 +54,10 @@ internal interface IHerdrContractTarget : IAsyncDisposable
 internal static class HerdrContractTargets
 {
     public const string Fake = "fake";
+
+    /// <summary>GitHub #250: the fake modelling herdr 0.9.5 (<see cref="FakeHerdrProfile.V095"/>).</summary>
+    public const string Fake09 = "fake-0.9";
+
     public const string Real = "real";
 
     /// <summary>
@@ -62,7 +69,7 @@ internal static class HerdrContractTargets
     /// </summary>
     public static void SkipIfNotEligible(string target)
     {
-        if (target == Fake)
+        if (target is Fake or Fake09)
             return;
         if (target != Real)
             throw new ArgumentOutOfRangeException(nameof(target), target, "unknown Herdr contract target");
@@ -82,7 +89,12 @@ internal static class HerdrContractTargets
     public static async Task<IHerdrContractTarget> StartAsync(string target, CancellationToken cancellationToken)
     {
         SkipIfNotEligible(target);
-        IHerdrContractTarget started = target == Real ? new RealHerdrContractTarget() : new FakeHerdrContractTarget();
+        IHerdrContractTarget started = target switch
+        {
+            Real => new RealHerdrContractTarget(),
+            Fake09 => new FakeHerdrContractTarget(FakeHerdrProfile.V095, Fake09),
+            _ => new FakeHerdrContractTarget(),
+        };
         try
         {
             await started.StartAsync(cancellationToken);
@@ -109,14 +121,20 @@ internal sealed class FakeHerdrContractTarget : IHerdrContractTarget
 {
     // pane.send_text reaches the visible screen as on real herdr (the revision row types a marker).
     public FakeHerdrServer Fake { get; } = new() { EchoSendTextToScreen = true };
-    public string Name => HerdrContractTargets.Fake;
+    public string Name { get; }
     public bool IsReal => false;
+    public int Protocol => Fake.PingProtocol;
     public HerdrClient Client { get; }
     public string Root { get; } = HerdrContractTargets.NewRoot();
     public IProcessLivenessProbe? ProcessProbe { get; } = new PowershellProcessProbe();
 
-    public FakeHerdrContractTarget() =>
-        Client = new HerdrClient(new HerdrSettings { Enabled = true, Session = Fake.Session, SocketPath = Fake.EndpointPath });
+    public FakeHerdrContractTarget(FakeHerdrProfile? profile = null, string name = HerdrContractTargets.Fake)
+    {
+        Name = name;
+        Fake.Profile = profile ?? FakeHerdrProfile.V082;
+        // A contract target reaches any herdr version: the suite is how a protocol earns HerdrProtocols.Tested.
+        Client = new HerdrClient(new HerdrSettings { Enabled = true, Session = Fake.Session, SocketPath = Fake.EndpointPath, AllowUntestedProtocol = true });
+    }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -173,6 +191,7 @@ internal sealed class RealHerdrContractTarget : IHerdrContractTarget
     public string Root { get; } = HerdrContractTargets.NewRoot();
     public IProcessLivenessProbe? ProcessProbe => null;
     public HerdrServerInfo? Info { get; private set; }
+    public int Protocol => Info.ShouldNotBeNull("the real target has not started").Protocol;
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -209,7 +228,7 @@ internal sealed class RealHerdrContractTarget : IHerdrContractTarget
         _stdout = _server.StandardOutput.ReadToEndAsync(CancellationToken.None);
         _stderr = _server.StandardError.ReadToEndAsync(CancellationToken.None);
         Client = new HerdrClient(
-            new HerdrSettings { Enabled = true, Session = _session, ConnectTimeoutMs = 100 },
+            new HerdrSettings { Enabled = true, Session = _session, ConnectTimeoutMs = 100, AllowUntestedProtocol = true },
             Path.Combine(Root, "herdr", "sessions", _session, "herdr.sock"));
         for (var i = 0; i < 100 && Info is null; i++)
         {
@@ -222,7 +241,8 @@ internal sealed class RealHerdrContractTarget : IHerdrContractTarget
         Info.ShouldNotBeNull("the owned isolated herdr never answered ping");
         Info.InstanceId.ShouldNotBeNull().ShouldStartWith(_server.Id + ":");
         Console.WriteLine(
-            $"Herdr contract real target {_session}: version={Info.Version} protocol={Info.Protocol} instance={Info.InstanceId} root={Root}");
+            $"Herdr contract real target {_session}: version={Info.Version} protocol={Info.Protocol} untested={Info.Untested} "
+            + $"capabilities={Info.Capabilities?.ToString() ?? "none"} instance={Info.InstanceId} root={Root}");
     }
 
     public async Task ArrangeForegroundChildAsync(string paneId, CancellationToken cancellationToken)
@@ -230,9 +250,10 @@ internal sealed class RealHerdrContractTarget : IHerdrContractTarget
         var shell = (await Client.PaneProcessInfoAsync(paneId, cancellationToken)).ShellPid;
         await Client.PaneSendTextAsync(paneId, "pwsh -NoLogo -NoProfile -NoExit", cancellationToken);
         await Client.PaneSendKeysAsync(paneId, ["Enter"], cancellationToken);
+        HerdrPaneProcessInfo? last = null;
         for (var i = 0; i < 200; i++)
         {
-            var info = await Client.PaneProcessInfoAsync(paneId, cancellationToken);
+            var info = last = await Client.PaneProcessInfoAsync(paneId, cancellationToken);
             var children = (info.ForegroundProcesses ?? []).Where(p => p.Pid != (info.ShellPid ?? shell)).ToList();
             if (children.Count > 0)
             {
@@ -244,7 +265,12 @@ internal sealed class RealHerdrContractTarget : IHerdrContractTarget
             await Task.Delay(50, cancellationToken);
         }
 
-        throw new InvalidOperationException($"The typed pwsh never became a foreground child of pane {paneId}.");
+        // The evidence tells a typed line that never ran (the screen) from a child process_info does not report.
+        var screen = (await Client.PaneReadAsync(paneId, "visible", stripAnsi: true, lines: null, cancellationToken)).Text;
+        var foreground = string.Join("; ", (last?.ForegroundProcesses ?? []).Select(p => $"{p.Pid} {p.Name}"));
+        throw new InvalidOperationException(
+            $"The typed pwsh never became a foreground child of pane {paneId}. Last foreground: [{foreground}] "
+            + $"(shell {last?.ShellPid}, group {last?.ForegroundProcessGroupId}). Visible screen:\n{screen}");
     }
 
     /// <summary>

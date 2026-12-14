@@ -19457,9 +19457,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 520,
+      "classes": 521,
       "reason": "cap",
-      "owed": 495,
+      "owed": 496,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -19700,6 +19700,7 @@
         "HerdrContractTests",
         "HerdrEventPumpCancellationTests",
         "HerdrEventPumpTests",
+        "HerdrEventPumpVersionTests",
         "HerdrGkpLaunchGuardTests",
         "HerdrGrokNativeSessionLiveTests",
         "HerdrLabelFollowTests",
@@ -20000,21 +20001,22 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrClient.cs",
-      "classes": 41,
+      "classes": 42,
       "reason": "cap",
-      "owed": 16,
+      "owed": 17,
       "first": [
+        "GrokRulesAdoptionTests",
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesRunnerRefusalTests",
         "GrokRulesStoreFailureTests",
         "HerdrEventPumpCancellationTests",
         "RunnerAbsenceEvidenceRuntimeTests",
         "UnixPtyArgvAdmissionTests",
-        "HerdrPaneDisposalServiceTests",
-        "HerdrGrokNativeSessionLiveTests"
+        "HerdrPaneDisposalServiceTests"
       ],
       "owedClasses": [
         "CodexRunnerBoundaryGuardTests",
+        "GrokRulesAdoptionTests",
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesRunnerRefusalTests",
         "GrokRulesStoreFailureTests",
@@ -20062,9 +20064,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrSettings.cs",
-      "classes": 36,
+      "classes": 37,
       "reason": "cap",
-      "owed": 11,
+      "owed": 12,
       "first": [
         "HerdrGrokNativeSessionLiveTests",
         "HerdrNamedTabPlacementTests",
@@ -20078,6 +20080,7 @@
       "owedClasses": [
         "BlockedParkWireTests",
         "DelegationDispatchRecoveryBoundaryTests",
+        "HerdrEventPumpVersionTests",
         "HerdrGrokNativeSessionLiveTests",
         "HerdrNamedTabPlacementTests",
         "HerdrPaneDisposalGuardedLiveTests",
@@ -20181,9 +20184,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.DecisionPaths.cs",
-      "classes": 83,
+      "classes": 84,
       "reason": "cap",
-      "owed": 58,
+      "owed": 59,
       "first": [
         "RunnerPlatformLaunchTests",
         "TranscriptSinceReadTests",
@@ -20219,6 +20222,7 @@
         "GrokRulesHttpAcceptanceTests",
         "GrokRulesStoreFailureTests",
         "HerdrContractTests",
+        "HerdrEventPumpVersionTests",
         "HerdrGrokNativeSessionLiveTests",
         "HerdrNamedTabPlacementTests",
         "HerdrPaneChildKillTests",
@@ -20257,9 +20261,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.HerdrHost.cs",
-      "classes": 83,
+      "classes": 84,
       "reason": "cap",
-      "owed": 58,
+      "owed": 59,
       "first": [
         "RunnerPlatformLaunchTests",
         "TranscriptSinceReadTests",
@@ -20295,6 +20299,7 @@
         "GrokRulesHttpAcceptanceTests",
         "GrokRulesStoreFailureTests",
         "HerdrContractTests",
+        "HerdrEventPumpVersionTests",
         "HerdrGrokNativeSessionLiveTests",
         "HerdrNamedTabPlacementTests",
         "HerdrPaneChildKillTests",
@@ -20333,9 +20338,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs",
-      "classes": 89,
+      "classes": 90,
       "reason": "cap",
-      "owed": 64,
+      "owed": 65,
       "first": [
         "C1022BackendLaunchTests",
         "GrokRulesRunnerRefusalTests",
@@ -20379,6 +20384,7 @@
         "GrokRulesStoreFailureTests",
         "HerdrAttachTests",
         "HerdrContractTests",
+        "HerdrEventPumpVersionTests",
         "HerdrGrokNativeSessionLiveTests",
         "HerdrNamedTabPlacementTests",
         "HerdrPaneChildKillTests",
@@ -20415,9 +20421,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.TempSweep.cs",
-      "classes": 83,
+      "classes": 84,
       "reason": "cap",
-      "owed": 58,
+      "owed": 59,
       "first": [
         "RunnerPlatformLaunchTests",
         "TranscriptSinceReadTests",
@@ -20453,6 +20459,7 @@
         "GrokRulesHttpAcceptanceTests",
         "GrokRulesStoreFailureTests",
         "HerdrContractTests",
+        "HerdrEventPumpVersionTests",
         "HerdrGrokNativeSessionLiveTests",
         "HerdrNamedTabPlacementTests",
         "HerdrPaneChildKillTests",
@@ -20491,9 +20498,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.cs",
-      "classes": 84,
+      "classes": 85,
       "reason": "cap",
-      "owed": 59,
+      "owed": 60,
       "first": [
         "RunnerPlatformLaunchTests",
         "TranscriptSinceReadTests",
@@ -20530,6 +20537,7 @@
         "GrokRulesHttpAcceptanceTests",
         "GrokRulesStoreFailureTests",
         "HerdrContractTests",
+        "HerdrEventPumpVersionTests",
         "HerdrGrokNativeSessionLiveTests",
         "HerdrNamedTabPlacementTests",
         "HerdrPaneChildKillTests",
@@ -20735,6 +20743,18 @@
         "SessionCompactionFactsReadTests",
         "TransactionPortsTests",
         "TranscriptUsageReaderTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.SessionRunner.Tests/FakeHerdrServer.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "HerdrPaneDisposalServiceTests"
+      ],
+      "owedClasses": [
+        "HerdrPaneDisposalServiceTests"
       ]
     },
     {
@@ -22211,9 +22231,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 782,
+      "classes": 783,
       "reason": "cap",
-      "owed": 757,
+      "owed": 758,
       "first": [
         "DelegationWorktreeTests",
         "PtyHostAdoptionTests",
@@ -22587,6 +22607,7 @@
         "HerdrContractTests",
         "HerdrEventPumpCancellationTests",
         "HerdrEventPumpTests",
+        "HerdrEventPumpVersionTests",
         "HerdrGrokNativeSessionLiveTests",
         "HerdrLabelFollowSchedulingTests",
         "HerdrLaunchShapeTests",
@@ -52163,13 +52184,13 @@
         "CompletedCardWorkspaceRemovalTests",
         "FakeHerdrServerListenerTests",
         "GrokHerdrRealCliStubProxyCanaryTests",
-        "GrokRulesAdoptionTests",
         "GrokRulesFileLaunchTests",
         "HerdrAdoptionSweepTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrAttachTests",
         "HerdrClientTests",
         "HerdrEventPumpTests",
+        "HerdrEventPumpVersionTests",
         "HerdrLabelFollowSchedulingTests",
         "HerdrLaunchShapeTests",
         "HerdrNamedTabPlacementTests",
@@ -52220,6 +52241,7 @@
         "HerdrAdoptionSweepTests",
         "HerdrEventPumpCancellationTests",
         "HerdrEventPumpTests",
+        "HerdrEventPumpVersionTests",
         "HerdrLabelFollowSchedulingTests"
       ]
     },
@@ -52348,6 +52370,12 @@
       "classes": [
         "HerdrAttachTests",
         "HerdrPlacementCheckRouteTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Herdr/HerdrProtocols.cs",
+      "classes": [
+        "HerdrWireContractTests"
       ]
     },
     {
@@ -55310,6 +55338,7 @@
         "HerdrAttachTests",
         "HerdrClientTests",
         "HerdrEventPumpTests",
+        "HerdrEventPumpVersionTests",
         "HerdrLaunchShapeTests",
         "HerdrNamedTabPlacementTests",
         "HerdrPaneChildKillTests",
@@ -55444,6 +55473,7 @@
         "HerdrAdoptionSweepTests",
         "HerdrAttachTests",
         "HerdrEventPumpTests",
+        "HerdrEventPumpVersionTests",
         "HerdrGrokNativeSessionLiveTests",
         "HerdrLaunchShapeTests",
         "HerdrNamedTabPlacementTests",
