@@ -12,6 +12,8 @@ public interface IReviewEvidenceRecoveryStore
     Task<bool> HasSuccessorAsync(Guid outcomeId, CancellationToken ct);
     Task<List<AgentTaskEvent>> FindCompletionEventsAsync(Guid taskId, DateTime? completedAt, CancellationToken ct);
     Task<List<AgentTaskLandNotification>> FindCompletionSnapshotsAsync(Guid taskId, CancellationToken ct);
+    /// <summary>CARD-2441. The settled attempt's sync debt, or null when settlement minted none.</summary>
+    Task<AgentTaskSyncDebt?> FindSyncDebtAsync(Guid taskId, int attempt, CancellationToken ct);
     void AddOutcome(StageOutcome outcome);
     void AddAudit(AgentTaskEvent audit);
 }

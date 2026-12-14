@@ -37,6 +37,9 @@ public sealed class ReviewEvidenceRecoveryStore(AppDbContext db) : IReviewEviden
         db.AgentTaskLandNotifications.AsNoTracking().Where(n => n.TaskId == taskId
             && n.Kind == LandNotificationKind.TaskCompletion && n.CompletionSnapshotJson != null).ToListAsync(ct);
 
+    public Task<AgentTaskSyncDebt?> FindSyncDebtAsync(Guid taskId, int attempt, CancellationToken ct) =>
+        db.AgentTaskSyncDebts.AsNoTracking().SingleOrDefaultAsync(d => d.TaskId == taskId && d.Attempt == attempt, ct);
+
     public void AddOutcome(StageOutcome outcome) => db.StageOutcomes.Add(outcome);
 
     public void AddAudit(AgentTaskEvent audit) => db.AgentTaskEvents.Add(audit);

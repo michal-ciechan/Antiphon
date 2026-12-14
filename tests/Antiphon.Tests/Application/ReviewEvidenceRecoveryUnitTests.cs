@@ -135,6 +135,8 @@ public sealed class ReviewEvidenceRecoveryUnitTests
             throw new NotSupportedException();
         public Task<List<AgentTaskLandNotification>> FindCompletionSnapshotsAsync(Guid taskId, CancellationToken ct) =>
             throw new NotSupportedException();
+        public Task<AgentTaskSyncDebt?> FindSyncDebtAsync(Guid taskId, int attempt, CancellationToken ct) =>
+            throw new NotSupportedException();
         public void AddOutcome(StageOutcome outcome) => throw new NotSupportedException();
         public void AddAudit(AgentTaskEvent audit) => throw new NotSupportedException();
     }
