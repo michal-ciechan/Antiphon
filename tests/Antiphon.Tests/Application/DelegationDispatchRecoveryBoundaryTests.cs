@@ -264,7 +264,9 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
                 services.AddSingleton<DelegationWorkspaceResolver>();
                 services.AddDelegationWorktreeGraph();
+                services.AddScoped<IAgentTaskStore, AgentTaskStore>();
                 services.AddScoped<AgentTaskService>();
+                services.AddPhase9DispatcherStore();
                 services.AddScoped<AgentTaskDispatcher>();
             },
         });

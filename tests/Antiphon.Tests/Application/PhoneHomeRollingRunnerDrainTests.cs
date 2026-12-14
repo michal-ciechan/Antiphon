@@ -288,7 +288,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
         {
             dispatcher.AfterQueuedSnapshotAsync = (db, _) =>
             {
-                db.ChangeTracker.Clear();
+                ((AppDbContext)db).ChangeTracker.Clear();
                 return Task.CompletedTask;
             };
         });

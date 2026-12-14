@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -417,6 +418,8 @@ public class ScheduleSweepTests
             services.AddSingleton(Options.Create(new ScheduleSettings()));
             services.AddSingleton(Options.Create(new DigestSettings { TimeZone = "Europe/London" }));
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<ScheduleFireQueue>();
             services.AddSingleton<OrchestratorControlState>();

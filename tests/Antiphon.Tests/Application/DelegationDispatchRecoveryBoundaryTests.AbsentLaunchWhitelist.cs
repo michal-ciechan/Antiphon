@@ -111,7 +111,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                     case "F2-prior-working":
                         Add(TranscriptKinds.AssistantText, 1);
                         await db.SaveChangesAsync();
-                        (await SessionMessageQueueService.IsWorkingAsync(db, seeded.SessionId, default))
+                        (await SessionMessageQueueStore.IsWorkingAsync(db, seeded.SessionId, default))
                             .ShouldBeTrue("the session really reported Working before its turn ended");
                         Add(TranscriptKinds.TurnEnd, 2);
                         break;
@@ -139,7 +139,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                     default: throw new ArgumentOutOfRangeException(nameof(condition));
                 }
                 await db.SaveChangesAsync();
-                (await SessionMessageQueueService.IsWorkingAsync(db, seeded.SessionId, default)).ShouldBeFalse(condition);
+                (await SessionMessageQueueStore.IsWorkingAsync(db, seeded.SessionId, default)).ShouldBeFalse(condition);
 
                 void Add(string kind, long sequence, DateTime? timestamp = null) => db.TranscriptEntries.Add(
                     new TranscriptEntry { Id = Guid.NewGuid(), AgentSessionId = seeded.SessionId,

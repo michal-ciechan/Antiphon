@@ -674,7 +674,7 @@ public class AgentTaskConcurrencyLimitTests
         var options = Options.Create(resolved);
         var concurrency = new DispatchConcurrencySettingsService(new DispatchConcurrencySettingsStore(db), new EfUnitOfWork(db), new EfAdvisoryLocks(db), options, TimeProvider.System, new MockEventBus());
         return new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             options,
             new MockEventBus(),

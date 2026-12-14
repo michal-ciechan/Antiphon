@@ -11,7 +11,7 @@ namespace Antiphon.Server.Infrastructure.Data;
 /// CARD-1729 Phase 9: the queries <c>AttentionService</c>'s partials ran on its context, moved unchanged. Each method's
 /// parameter keeps the name of the local the partial captured, so the SQL parameter names are the same too.
 /// </summary>
-public sealed class AttentionStore(AppDbContext db) : IAttentionStore
+public sealed partial class AttentionStore(AppDbContext db) : IAttentionStore
 {
     public IFailedTaskSessionOwnershipStore FailedOwnership { get; } = new FailedTaskSessionOwnershipStore(db);
 

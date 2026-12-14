@@ -83,7 +83,7 @@ public class TranscriptBindingIncidentTests
         (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == harness.SessionId))
             .ShouldBeFalse("precondition: this session has ingested nothing");
 
-        (await SessionMessageQueueService.IsWorkingAsync(db, harness.SessionId, CancellationToken.None))
+        (await SessionMessageQueueStore.IsWorkingAsync(db, harness.SessionId, CancellationToken.None))
             .ShouldBeFalse("no transcript must read idle, or every WhenIdle delivery strands");
     }
 

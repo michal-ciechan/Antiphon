@@ -1056,6 +1056,8 @@ public sealed class TaskSupervisionVisibilityTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(stopper);
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -1064,8 +1066,11 @@ public sealed class TaskSupervisionVisibilityTests
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c1610-wt"),
         });
         services.AddSingleton(new SeatOccupancyState());
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         services.AddSingleton<AgentTaskReplyService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         var provider = services.BuildServiceProvider();
         var scope = provider.CreateScope();
@@ -1088,8 +1093,7 @@ public sealed class TaskSupervisionVisibilityTests
         string connectionString, FakeTimeProvider clock, SeatOccupancyState? seats)
     {
         await using var db = Open(connectionString);
-        return await new AttentionService(
-            db, new AttentionStore(db),
+        return await new AttentionService(new AttentionStore(db),
             new AttentionServiceTests.FakeRunnerClient(),
             Options.Create(new SupervisionSettings()),
             Options.Create(Settings()),

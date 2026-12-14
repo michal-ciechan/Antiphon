@@ -55,7 +55,7 @@ public sealed class MatrixDefaultComplexityRoutingTests
             var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
             var routing = new ComplexityRoutingService(new ComplexityChainStore(db, new EfUnitOfWork(db)), options, TimeProvider.System, availability);
             var service = new AgentTaskService(
-                db,
+                new AgentTaskStore(db),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 options, new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,
                 NullLogger<AgentTaskService>.Instance,

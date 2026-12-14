@@ -471,11 +471,15 @@ public class ReceiptFailureDeliveryTests
         }
     }
 
-    private sealed class CallerFailureFault(Guid taskId, string cut) : SaveChangesInterceptor
+    // CARD-2145 writes the never-started failure as a conditional ExecuteUpdate and then saves the Failed event and
+    // obligation (task detached) in the same transaction. That transaction is the atomic unit, and failed-committed
+    // cuts after its commit.
+    private sealed class CallerFailureFault(Guid taskId, string cut) : SaveChangesInterceptor, IDbTransactionInterceptor
     {
         public int Throws;
         public bool AtomicPairObserved;
         private bool _afterSave;
+        private bool _afterCommit;
 
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData data, InterceptionResult<int> result, CancellationToken ct = default)
@@ -486,12 +490,17 @@ public class ReceiptFailureDeliveryTests
                 && e.Entity.TaskId == taskId && e.Entity.Kind == LandNotificationKind.DeliveryFailure);
             if (obligation)
             {
-                AtomicPairObserved = entries.Entries<AgentTask>().Any(e => e.Entity.Id == taskId
-                    && e.State == EntityState.Modified && e.Entity.Status == AgentTaskStatus.Failed)
+                var inTransaction = data.Context.Database.CurrentTransaction is not null;
+                AtomicPairObserved = (inTransaction || entries.Entries<AgentTask>().Any(e => e.Entity.Id == taskId
+                    && e.State == EntityState.Modified && e.Entity.Status == AgentTaskStatus.Failed))
                     && entries.Entries<AgentTaskEvent>().Any(e => e.Entity.AgentTaskId == taskId
                         && e.State == EntityState.Added && e.Entity.Type == AgentTaskEventType.Failed);
                 if (cut == "obligation-insert") Throw();
-                if (cut == "failed-committed") _afterSave = true;
+                if (cut == "failed-committed")
+                {
+                    if (inTransaction) _afterCommit = true;
+                    else _afterSave = true;
+                }
             }
             var queue = entries.Entries<SessionQueuedMessage>().SingleOrDefault(e => e.Entity.SourceTaskId == taskId);
             if (queue is not null)
@@ -510,6 +519,12 @@ public class ReceiptFailureDeliveryTests
         {
             if (_afterSave) { _afterSave = false; Throw(); }
             return ValueTask.FromResult(result);
+        }
+
+        public Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken ct = default)
+        {
+            if (_afterCommit) { _afterCommit = false; Throw(); }
+            return Task.CompletedTask;
         }
 
         private void Throw()

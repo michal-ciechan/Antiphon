@@ -254,6 +254,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         services.AddSingleton(Options.Create(new DelegationSettings { DeadSessionFailGraceMinutes = 3 }));
         services.AddOptions<AgentRegistrySettings>(); services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>(); services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         // The sweep shares the harness queue (system clock, live caller adapter). A queue built on the
@@ -261,8 +262,10 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         // and then wait on a transcript-confirm deadline that never arrives.
         services.AddSingleton(queue); services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>(); services.AddDelegationWorktreeGraph();
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>(); services.AddSingleton<ISessionRunnerClient>(runner);
         services.AddSingleton(new DeadSessionFirstSeenState()); services.AddSingleton(new BootWedgeRelaunchState());
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }

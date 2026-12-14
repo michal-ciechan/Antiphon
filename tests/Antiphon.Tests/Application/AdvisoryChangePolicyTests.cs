@@ -236,10 +236,10 @@ public partial class AdvisoryChangePolicyTests
             Options.Create(new GitSettings { WorktreeBasePath = Path.GetTempPath() }), clock, NullLogger<WorktreeManager>.Instance),
             new GitService(NullLogger<GitService>.Instance), NullLogger<DelegationWorktreeService>.Instance,
             new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance));
-        var tasks = new AgentTaskService(db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+        var tasks = new AgentTaskService(new AgentTaskStore(db), new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { MaxTasksPerRoot = 40, MaxDepth = 5 }), new MockEventBus(),
             new RecordingSessionStopper(), clock, NullLogger<AgentTaskService>.Instance);
-        return new(db, worktrees, tasks, queue, null!, new MockEventBus(), clock,
+        return new(new AgentTaskLandStore(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfSetBasedWriter(db), worktrees, tasks, queue, null!, new MockEventBus(), clock,
             Options.Create(new DelegationSettings()), NullLogger<AgentTaskLandService>.Instance);
     }
 }

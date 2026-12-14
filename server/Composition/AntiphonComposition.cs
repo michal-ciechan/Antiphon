@@ -659,6 +659,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IWorkflowTemplateStore, WorkflowTemplateStore>();
         builder.Services.AddScoped<WorkflowTemplateService>();
         builder.Services.AddScoped<WorkspaceHookService>();
+        builder.Services.AddScoped<IAgentSessionStore, AgentSessionStore>();
         builder.Services.AddScoped<AgentSessionService>();
         // GitHub #147: a session's stored transcript as an OTLP/JSONL trace.
         builder.Services.AddScoped<ISessionTranscriptTraceStore, SessionTranscriptTraceStore>();
@@ -718,6 +719,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ITaskReportTurnStore, TaskReportTurnStore>();
         builder.Services.AddScoped<IDispatchModelAliasStore, DispatchModelAliasStore>();
         builder.Services.AddScoped<ICommitRecoveryObligationsStore, CommitRecoveryObligationsStore>();
+        builder.Services.AddScoped<IAgentTaskStore, AgentTaskStore>();
         builder.Services.AddScoped<AgentTaskService>();
         builder.Services.Configure<TerminalRunnerSeatReleaseOptions>(
             builder.Configuration.GetSection(TerminalRunnerSeatReleaseOptions.SectionName));
@@ -813,6 +815,7 @@ internal static class AntiphonComposition
         // CARD-0672 D-2: the dispatch-first turnstile shared by the dispatcher and the land service.
         builder.Services.AddSingleton<RepositoryLeaseWaiters>();
         builder.Services.AddScoped<AgentTaskLandingState>();
+        builder.Services.AddScoped<IAgentTaskLandStore, AgentTaskLandStore>();
         builder.Services.AddScoped<AgentTaskLandService>();
         builder.Services.AddScoped<ILandNotificationStore, LandNotificationStore>();
         builder.Services.AddScoped<AgentTaskLandNotificationService>();
@@ -844,10 +847,12 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<StageOutcomeService>();
         // CARD-0140 S3: AgentTuiLaunchResolver is already AddScoped below; the dispatcher's optional
         // constructor parameter picks it up so a pinned standing agent launches from its own profile.
+        builder.Services.AddScoped<IAgentTaskDispatcherStore, AgentTaskDispatcherStore>();
         builder.Services.AddScoped<IAgentTaskDispatcherPartialsStore, AgentTaskDispatcherPartialsStore>();
         builder.Services.AddScoped<AgentTaskDispatcher>();
         builder.Services.AddScoped<IPoolDelegateReleaseStore, PoolDelegateReleaseStore>();
         builder.Services.AddScoped<IAgentTaskCeilingDecisionStore, AgentTaskCeilingDecisionStore>();
+        builder.Services.AddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         builder.Services.AddSingleton<AgentTaskReplyService>();
         builder.Services.AddScoped<IAgentTaskSnapshotReader, AgentTaskSnapshotReader>();
         builder.Services.AddScoped<ReviewEvidenceBindingService>();
@@ -1252,6 +1257,7 @@ internal static class AntiphonComposition
         // Startup barrier before any state-dependent hosted consumer.
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.SessionStateWarmupService>();
         builder.Services.AddSingleton<AgentSessionRuntime>();
+        builder.Services.AddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         builder.Services.AddSingleton<ProviderDialogObservationService>();
         builder.Services.AddScoped<ITaskProviderWaitStore, TaskProviderWaitStore>();
         builder.Services.AddSingleton<TaskProviderWaitReader>();
@@ -1268,6 +1274,7 @@ internal static class AntiphonComposition
         // CARD-0161: per-session ceilings (herdr vs pty). Composes PtyDeliveryProfile.
         builder.Services.AddScoped<ISessionDeliveryProfileStore, SessionDeliveryProfileStore>();
         builder.Services.AddSingleton<SessionDeliveryProfile>();
+        builder.Services.AddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         builder.Services.AddSingleton<SessionMessageQueueService>();
         builder.Services.AddSingleton<IExpectationPromptSender, SessionQueueExpectationPromptSender>();
         builder.Services.AddSingleton<IExpectationCatchUp, ExpectationTranscriptCatchUp>();
@@ -1579,6 +1586,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewWorkflowEditorStore, ReviewWorkflowEditorStore>();
         builder.Services.AddScoped<ReviewWorkflowEditorService>();
         builder.Services.AddScoped<IReviewStore, ReviewStore>();
+        builder.Services.AddScoped<IReviewServiceStore, ReviewServiceStore>();
         builder.Services.AddScoped<IReviewWalkStore, ReviewWalkStore>();
         builder.Services.AddScoped<IReviewWorkflowExecutorStore, ReviewWorkflowExecutorStore>();
         builder.Services.AddScoped<ReviewReadScope>();

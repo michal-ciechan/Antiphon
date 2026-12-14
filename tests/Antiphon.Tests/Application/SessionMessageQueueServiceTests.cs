@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -797,6 +798,8 @@ public class SessionMessageQueueServiceTests
             },
         }));
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddLogging();
         var provider = services.BuildServiceProvider();

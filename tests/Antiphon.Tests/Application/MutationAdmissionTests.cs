@@ -63,7 +63,7 @@ public class MutationAdmissionTests
         try { await chains.UpsertAsync(AgentTaskRole.Mutation, TaskComplexity.Hard, put, null, default); }
         catch (Exception ex) { error = ex; }
         error.ShouldBeNull("Mutation cell API must accept the role: " + error);
-        var service = new AgentTaskService(db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+        var service = new AgentTaskService(new AgentTaskStore(db), new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             options, new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System, NullLogger<AgentTaskService>.Instance,
             routingPins: pins, complexityRouting: routing);
         async Task AssertRouted(AgentKind kind, AgentModelLevel level)
@@ -313,7 +313,7 @@ public class MutationAdmissionTests
         };
         var options = Options.Create(resolved);
         return new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             options,
             new MockEventBus(),

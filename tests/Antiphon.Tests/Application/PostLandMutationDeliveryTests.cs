@@ -1694,7 +1694,9 @@ public sealed partial class PostLandMutationDeliveryTests
             services.AddScoped<VerificationExecutionService>();
             services.AddScoped<IVerificationExecutionStore, VerificationExecutionStore>();
             services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
+            services.AddPhase9DispatcherStore();
             services.AddScoped<AgentTaskDispatcher>();
             services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
             services.AddSingleton<IAgentProtocolAdapterFactory>(capture);

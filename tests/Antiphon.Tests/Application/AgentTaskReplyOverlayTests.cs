@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -676,7 +677,9 @@ public class AgentTaskReplyOverlayTests
             {
                 services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
                 services.AddSingleton<DelegationWorkspaceResolver>();
+                services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
                 services.AddSingleton<AgentTaskReplyService>();
+                services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                 services.AddScoped<AgentTaskService>();
                 configure?.Invoke(services);
             },

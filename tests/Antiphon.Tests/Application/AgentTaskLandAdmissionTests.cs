@@ -49,10 +49,14 @@ public sealed class AgentTaskLandAdmissionTests
             services.AddSingleton<AgentSessionLaunchQueue>(); // No worker consumes this fixture queue.
             services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
             services.AddSingleton<DelegationWorkspaceResolver>();
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
+            services.AddPhase9DispatcherStore();
             services.AddScoped<AgentTaskDispatcher>();
             services.TryAddScoped<IDispatchBaseWarningIntentStore, DispatchBaseWarningIntentStore>();
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();

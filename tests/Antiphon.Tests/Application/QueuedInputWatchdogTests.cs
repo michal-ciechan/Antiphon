@@ -64,7 +64,7 @@ public class QueuedInputWatchdogTests
         await scenario.SeedStuckEnqueueAsync(minutesAgo: 10);
 
         await using var db = CreateContext();
-        (await SessionMessageQueueService.IsWorkingAsync(db, scenario.SessionId, CancellationToken.None))
+        (await SessionMessageQueueStore.IsWorkingAsync(db, scenario.SessionId, CancellationToken.None))
             .ShouldBeTrue("a UserPrompt with no TurnEnd is the mid-turn shape");
 
         (await watchdog.SweepAsync(CancellationToken.None)).ShouldBe(0);

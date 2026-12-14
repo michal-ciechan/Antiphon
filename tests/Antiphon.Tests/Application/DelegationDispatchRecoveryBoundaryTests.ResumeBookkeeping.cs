@@ -273,7 +273,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         int resumedEvents;
         await using (var verify = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection)))
         {
-            working = await SessionMessageQueueService.IsWorkingAsync(verify, sessionId, CancellationToken.None);
+            working = await SessionMessageQueueStore.IsWorkingAsync(verify, sessionId, CancellationToken.None);
             status = (await verify.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId)).Status;
             task = await verify.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
             rows = await verify.SessionQueuedMessages.AsNoTracking()

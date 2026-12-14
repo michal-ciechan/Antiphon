@@ -32,6 +32,7 @@ using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -1845,6 +1846,7 @@ public class AgentSessionLaunchFailureTests
         await using var fixture = await LaunchFixture.CreateAsync(new QueueAdapterFactory([failed, retry]), services =>
         {
             services.AddSingleton<ILogger<AgentSessionLaunchQueue>>(queueLog);
+            services.TryAddScoped<IAgentSessionStore, AgentSessionStore>();
             services.AddScoped(sp => ActivatorUtilities.CreateInstance<AgentSessionService>(sp, launchClock));
             services.AddSingleton(Options.Create(new Antiphon.Server.Application.Settings.SessionRunnerSettings
             {

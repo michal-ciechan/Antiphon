@@ -740,7 +740,7 @@ public class WorkingTranscriptRecoveryTests
         public async Task<bool> WorkingAsync()
         {
             await using var db = F.Db();
-            return await SessionMessageQueueService.IsWorkingAsync(db, Id, default);
+            return await SessionMessageQueueStore.IsWorkingAsync(db, Id, default);
         }
         public async ValueTask DisposeAsync() { Handler.Release.TrySetResult(); Http.Dispose(); await F.DisposeAsync(); }
     }

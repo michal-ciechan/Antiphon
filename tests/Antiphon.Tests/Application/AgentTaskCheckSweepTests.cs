@@ -1068,6 +1068,8 @@ public class AgentTaskCheckSweepTests
             // assertion rather than a consequence of the fake doing nothing.
             services.AddSingleton<ISessionRunnerClient>(Runner);
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper());
             services.AddSingleton<DelegationWorkspaceResolver>();
@@ -1075,13 +1077,16 @@ public class AgentTaskCheckSweepTests
             {
                 WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-check-sweep-wt"),
             });
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
             services.AddSingleton<AgentTaskCheckQueue>();
             services.AddScoped<IDelegateCheckProbeStore, DelegateCheckProbeStore>();
             services.AddScoped<DelegateCheckProbe>();
             services.AddScoped<IAgentTaskCheckStore, AgentTaskCheckStore>();
             services.AddScoped<AgentTaskCheckService>();
+            services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             services.AddSingleton<AgentTaskReplyService>();
+            services.AddPhase9DispatcherStore();
             services.AddScoped<AgentTaskDispatcher>();
 
             _provider = services.BuildServiceProvider();

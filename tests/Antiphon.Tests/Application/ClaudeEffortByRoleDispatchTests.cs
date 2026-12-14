@@ -256,6 +256,8 @@ public sealed class ClaudeEffortByRoleDispatchTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper { StopsSessionsIn = TestDbFixture.ConnectionString });
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -263,7 +265,9 @@ public sealed class ClaudeEffortByRoleDispatchTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-effort-role-wt"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
 
         return services.BuildServiceProvider().CreateScope().ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
@@ -275,7 +279,7 @@ public sealed class ClaudeEffortByRoleDispatchTests
         foreach (var (role, effort) in claudeEffortByRole)
             settings.ClaudeEffortByRole[role] = effort;
         return new(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(settings),
             new MockEventBus(),

@@ -217,7 +217,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                         frozen.Attachments.ShouldHaveSingleItem().Content.ShouldBe(source);
                     if (shape is "manifest-zip" or "unrelated-zip")
                         frozen.Attachments.ShouldHaveSingleItem().Name.ShouldBe(Path.GetFileName(zip));
-                    var tasks = new AgentTaskService(db,
+                    var tasks = new AgentTaskService(new AgentTaskStore(db),
                         new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                         Options.Create(new DelegationSettings { AllowedRoots = [root] }),
                         new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,

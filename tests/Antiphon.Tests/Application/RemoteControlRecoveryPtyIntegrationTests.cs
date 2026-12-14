@@ -8,6 +8,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using TUnit.Core;
+using Antiphon.Server.Infrastructure.Data;
 
 namespace Antiphon.Tests.Application;
 
@@ -154,7 +155,7 @@ public class RemoteControlRecoveryPtyIntegrationTests
             await held.Task.WaitAsync(TimeSpan.FromSeconds(10));
             (await lane.PersistedUserPromptsAsync()).ShouldBe([bodies[0]]);
             await using (var db = lane.CreateDb())
-                (await SessionMessageQueueService.IsWorkingAsync(db, lane.SessionId, CancellationToken.None)).ShouldBeTrue();
+                (await SessionMessageQueueStore.IsWorkingAsync(db, lane.SessionId, CancellationToken.None)).ShouldBeTrue();
             foreach (var body in bodies.Skip(1))
                 await lane.Queue.EnqueueAsync(lane.SessionId, body, MessageSendMode.WhenIdle, CancellationToken.None);
             await lane.Queue.FlushSessionAsync(lane.SessionId, CancellationToken.None);

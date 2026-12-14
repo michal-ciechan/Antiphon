@@ -174,7 +174,7 @@ public sealed class CardSpawnModelArgumentTests
             session.DelegationTokenHash.ShouldBe(AgentTaskService.HashToken(adapter.StartedEnv["ANTIPHON_TASK_TOKEN"]));
             session.ComposedBundleStamp.ShouldNotBeNull();
             var caller = await new AgentTaskService(
-                db, null!, Options.Create(new DelegationSettings()), new MockEventBus(), null!,
+                new AgentTaskStore(db), null!, Options.Create(new DelegationSettings()), new MockEventBus(), null!,
                 TimeProvider.System, NullLogger<AgentTaskService>.Instance)
                 .AuthenticateAsync(adapter.StartedEnv["ANTIPHON_TASK_TOKEN"], CancellationToken.None);
             caller.Task.ShouldBeNull();

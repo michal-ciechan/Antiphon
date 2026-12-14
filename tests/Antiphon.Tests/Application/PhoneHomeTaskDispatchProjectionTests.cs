@@ -576,11 +576,13 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         if (spills is not null)
         {
             services.AddScoped<IRemoteSpillCourierStore, RemoteSpillCourierStore>();
             services.AddSingleton(spills);
         }
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -604,7 +606,9 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.AddPhase9DispatcherStore();
         if (dispatcherClock is null)
             services.AddScoped<AgentTaskDispatcher>();
         else

@@ -1228,6 +1228,8 @@ public class AgentTaskCheckInterpreterTests
             services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.AddSingleton<ISessionRunnerClient, BridgeQueueHarness.EmptyRunnerClient>();
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper());
             services.AddSingleton<DelegationWorkspaceResolver>();
@@ -1235,6 +1237,7 @@ public class AgentTaskCheckInterpreterTests
             {
                 WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-interp-wt"),
             });
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
             services.AddSingleton<AgentTaskCheckQueue>();
             services.AddScoped<IDelegateCheckProbeStore, DelegateCheckProbeStore>();
@@ -1264,7 +1267,9 @@ public class AgentTaskCheckInterpreterTests
             }
             services.AddScoped<IAgentTaskCheckStore, AgentTaskCheckStore>();
             services.AddScoped<AgentTaskCheckService>();
+            services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             services.AddSingleton<AgentTaskReplyService>();
+            services.AddPhase9DispatcherStore();
             services.AddScoped<AgentTaskDispatcher>();
 
             _provider = services.BuildServiceProvider();

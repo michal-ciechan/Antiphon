@@ -366,6 +366,8 @@ public sealed class PinnedProfileLaunchSpecTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper());
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -373,6 +375,7 @@ public sealed class PinnedProfileLaunchSpecTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-pin-profile-wt"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         services.AddSingleton<RecordingLaunchSecretProtector>();
         services.AddSingleton<IAgentTuiSecretProtector>(sp =>
@@ -381,6 +384,7 @@ public sealed class PinnedProfileLaunchSpecTests
         services.AddSingleton<AgentTuiRunnerCatalog>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IAgentTuiProfileReader, Antiphon.Server.Infrastructure.Data.AgentTuiProfileReader>();
         services.AddScoped<AgentTuiLaunchResolver>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider();
     }

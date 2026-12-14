@@ -169,7 +169,7 @@ public sealed class C0824RefOnlyConsumerTests
         Directory.Exists(f.Identity).ShouldBeFalse();
     }
 
-    private static AgentTaskService Service(RefOnlySyncFixture f) => new(f.Db,
+    private static AgentTaskService Service(RefOnlySyncFixture f) => new(new AgentTaskStore(f.Db),
         new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
         Options.Create(new DelegationSettings { MaxDepth = 5, MaxTasksPerRoot = 40 }),
         new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,

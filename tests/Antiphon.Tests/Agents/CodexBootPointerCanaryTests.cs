@@ -203,6 +203,8 @@ public sealed class CodexBootPointerCanaryTests
         services.AddSingleton<ISessionRunnerClient>(client);
         services.AddSingleton(queueLog);
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddLogging();
         return services.BuildServiceProvider();

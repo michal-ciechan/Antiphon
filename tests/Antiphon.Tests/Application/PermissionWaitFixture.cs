@@ -110,11 +110,14 @@ internal sealed class PermissionWaitFixture : IAsyncDisposable
                     services.AddSingleton<CompletionNoteFlushQueue>();
                     services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
                     services.AddSingleton<DelegationWorkspaceResolver>();
+                    services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                     services.AddScoped<AgentTaskService>();
+                    services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
                     services.AddSingleton<AgentTaskReplyService>();
                     services.AddScoped<AgentFilesService>();
                     services.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
                     services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+                    services.AddPhase9DispatcherStore();
                     services.AddScoped<AgentTaskDispatcher>();
                     services.AddScoped<IDelegateCheckProbeStore, DelegateCheckProbeStore>();
                     services.AddScoped<DelegateCheckProbe>();
@@ -290,7 +293,7 @@ internal sealed class PermissionWaitFixture : IAsyncDisposable
         ProviderDialogObservationService.Refusal(observation, SessionId, Generation)
             .ShouldBe(ConditionalInputOutcomes.ModalBlocked);
         await using var db = Db();
-        (await SessionMessageQueueService.IsWorkingAsync(db, SessionId, ct)).ShouldBeTrue();
+        (await SessionMessageQueueStore.IsWorkingAsync(db, SessionId, ct)).ShouldBeTrue();
         (await db.TranscriptEntries.CountAsync(t => t.AgentSessionId == SessionId, ct)).ShouldBe(1);
         await AssertCustodyAsync(AgentTaskStatus.Working, ct);
     }

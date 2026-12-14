@@ -7,12 +7,9 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -32,7 +29,7 @@ public sealed partial class AgentTaskDispatcher
     private readonly DispatchConcurrencySettingsService? _dispatchConcurrency;
     private DispatchDecision? _refusedParallel;
     private readonly int _answerReceiptClockToleranceSeconds;
-    private readonly AppDbContext _db;
+    private readonly IAgentTaskDispatcherStore _store;
     private readonly IAgentTaskDispatcherPartialsStore _partials;
     private readonly AgentRegistry _agentRegistry;
     private readonly AgentSessionLaunchQueue _launchQueue;
@@ -123,7 +120,7 @@ public sealed partial class AgentTaskDispatcher
     private IReadOnlyDictionary<string, HostLimit> _hostLimits = new Dictionary<string, HostLimit>();
 
     /// <summary>This instance's context, so a test can tell an owned-scope sweep's context apart.</summary>
-    internal AppDbContext Db => _db;
+    internal object Db => _store.PersistenceIdentity;
     internal CardSiblingInspectionQueue? SiblingInspections => _siblingInspections;
 
     /// <summary>CARD-1128: reports the dependencies received by this dispatcher; tests only.</summary>
@@ -156,7 +153,7 @@ public sealed partial class AgentTaskDispatcher
     private string? _desktopMemoryHoldDetail;
 
     public AgentTaskDispatcher(
-        AppDbContext db,
+        IAgentTaskDispatcherStore store,
         AgentRegistry agentRegistry,
         AgentSessionLaunchQueue launchQueue,
         SessionMessageQueueService queue,
@@ -167,7 +164,7 @@ public sealed partial class AgentTaskDispatcher
         IEventBus eventBus,
         TimeProvider timeProvider,
         ILogger<AgentTaskDispatcher> logger,
-        // CARD-1729 Phase 9: the partial files' persistence, over the same scoped context as db.
+        // CARD-1729 Phase 9: the partial files' persistence, over the same scoped context as store.
         IAgentTaskDispatcherPartialsStore partials,
         PtyDeliveryProfile? ptyProfile = null,
         // Optional so every harness that predates CARD-0046 keeps constructing this; where it is
@@ -300,7 +297,7 @@ public sealed partial class AgentTaskDispatcher
         _replies = replies;
         _bindRefusalRecovery = bindRefusalRecovery;
         _ptyProfile = ptyProfile;
-        _db = db;
+        _store = store;
         _partials = partials;
         _agentRegistry = agentRegistry;
         _launchQueue = launchQueue;
@@ -453,7 +450,7 @@ public sealed partial class AgentTaskDispatcher
         sweepFailures += await RunSweepAsync(
             "remap blocked check interpretations",
             (d, ct2) => AgentTaskCheckService.RemapBlockedInterpretationsAsync(
-                new AgentTaskCheckStore(d._db), new EfUnitOfWork(d._db), d._timeProvider, ct2),
+                d._store.Checks, d._store.UnitOfWork, d._timeProvider, ct2),
             ct);
 
         // Before dispatching new work, deal with running work that has gone quiet — IF any role
@@ -542,9 +539,7 @@ public sealed partial class AgentTaskDispatcher
         }
         if (ready is { Count: 0 })
         {
-            ready = await _db.AgentTasks.AsNoTracking()
-                .Where(t => t.Status == AgentTaskStatus.Queued && t.Workspace == WorkspaceMode.Worktree)
-                .OrderBy(t => t.CreatedAt).ThenBy(t => t.Id).Select(t => t.Id).Take(8).ToListAsync(ct);
+            ready = await _store.ListReadyWorktreeTaskIdsAsync(ct);
             if (ready.Count == 0)
                 return new TickResult(0, 0, 0, 0, 0);
         }
@@ -555,37 +550,14 @@ public sealed partial class AgentTaskDispatcher
             : (await _hostBudgets.ListAsync(ct)).ToDictionary(h => h.HostId, StringComparer.Ordinal);
         var localHost = _hostLimits.GetValueOrDefault("local");
         var localLimit = localHost?.Effective ?? _settings.MaxConcurrentTasks;
-        var active = await _db.AgentTasks
-            .Where(AgentTaskRoles.NotSpecialist)
-            .CountAsync(
-                t => (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-                    && !t.CapacityWaitRetained
-                    && (t.RunnerId == null || t.RunnerId == ""),
-                ct);
+        var active = await _store.CountLocalActiveTasksAsync(ct);
 
         // Deadline is durable: recovery does not depend on the optional caller surviving.
         // The injected clock is a local so EF parameters it. Guid.NewGuid() stays inline so
         // Npgsql emits gen_random_uuid() and each canceled row gets its own token.
         var expiredAt = UtcNow();
-        var expiring = _db.AgentTasks.FromSqlInterpolated($"""
-                SELECT * FROM "AgentTasks"
-                WHERE "Status" = {(int)AgentTaskStatus.Queued} AND "ExecutionDeadlineAt" <= {expiredAt}
-                FOR UPDATE SKIP LOCKED
-                """).Where(AgentTaskRoles.OptionalWork).Select(t => t.Id);
-        await _db.AgentTasks.Where(t => expiring.Contains(t.Id))
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled)
-                .SetProperty(t => t.CompletedAt, expiredAt)
-                .SetProperty(t => t.FailureReason, "Optional work expired before execution.")
-                .SetProperty(t => t.ConcurrencyToken, Guid.NewGuid()), ct);
-        var queueSnapshot = await (
-            from task in _db.AgentTasks
-            where task.Status == AgentTaskStatus.Queued
-            join retry in _db.AgentTaskAdmissionRetries
-                on new { TaskId = task.Id, Revision = task.ConcurrencyToken } equals new { retry.TaskId, retry.Revision }
-                into faults
-            from fault in faults.DefaultIfEmpty()
-            orderby task.CreatedAt
-            select new { Task = task, Fault = fault }).ToListAsync(ct);
+        await _store.ExpireOptionalWorkSkipLockedAsync(expiredAt, ct);
+        var queueSnapshot = await _store.ListAdmissionQueueAsync(ct);
         var queued = queueSnapshot.Select(row => row.Task).ToList();
         var admissionFaults = queueSnapshot.Where(row => row.Fault is not null)
             .ToDictionary(row => row.Task.Id, row => row.Fault!);
@@ -599,10 +571,8 @@ public sealed partial class AgentTaskDispatcher
         // The list above is this tick's snapshot. A mirror can commit after it and before the
         // row's hold check; tests finish that mirror here. Production leaves the hook null.
         if (AfterQueuedSnapshotAsync is { } afterQueued)
-            await afterQueued(_db, ct);
-        if (queued.Count == 0 && (_capacityRecovery is null || !await _db.AgentTasks.AnyAsync(
-                t => t.CapacityWaitRetained && t.Status == AgentTaskStatus.Working
-                    && t.CapacityWaitId != null, ct)))
+            await afterQueued(_store.PersistenceIdentity, ct);
+        if (queued.Count == 0 && (_capacityRecovery is null || !await _store.AnyRetainedCapacityWaitAsync(ct)))
         {
             _leaseWaiters?.ReconcileDispatch(new HashSet<Guid>(), ready);
             if (ready is null)
@@ -624,15 +594,7 @@ public sealed partial class AgentTaskDispatcher
         // write-capable task in one shared checkout is a collision REGARDLESS of scope. Check-role
         // tasks are outside the lease entirely: they are pinned to the standing interpreter, spawn
         // nothing, and write nothing.
-        var busyScopes = await _db.AgentTasks
-            .Where(t => (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-                && t.Workspace != WorkspaceMode.ReadOnly)
-            .Where(AgentTaskRoles.NotSpecialist)
-            .Select(t => new
-            {
-                t.Id, t.Title, t.WorkingDirectory, t.RepoPath, t.Scope, t.Workspace, t.WorktreeBranch,
-            })
-            .ToListAsync(ct);
+        var busyScopes = await _store.ListBusyScopeHoldersAsync(ct);
         var heldScopes = busyScopes
             .Select(s => SharedWriterLeaseProjection.Holder.From(
                 s.Id,
@@ -664,12 +626,7 @@ public sealed partial class AgentTaskDispatcher
         {
             var resumedRemote = new Dictionary<string, int>(StringComparer.Ordinal);
             var resumedAny = false;
-            var returning = await _db.AgentTasks
-                .Where(t => t.CapacityWaitRetained
-                    && t.Status == AgentTaskStatus.Working
-                    && t.CapacityWaitId != null)
-                .OrderBy(t => t.CreatedAt)
-                .ToListAsync(ct);
+            var returning = await _store.ListReturningCapacityTasksAsync(ct);
             foreach (var retained in returning)
             {
                 var runnerId = retained.RunnerId;
@@ -682,11 +639,7 @@ public sealed partial class AgentTaskDispatcher
                 {
                     var runnerLimit = _hostLimits.GetValueOrDefault(runnerId);
                     var limit = runnerLimit?.Effective ?? _runners?.DeclaredCapacity(runnerId);
-                    var countedTasks = await _db.AgentTasks
-                            .Where(AgentTaskRoles.NotSpecialist)
-                            .CountAsync(t => t.RunnerId == runnerId
-                                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-                                && !t.CapacityWaitRetained, ct);
+                    var countedTasks = await _store.CountRunnerCountedTasksAsync(runnerId, ct);
                     // A retained task already owns its process. Its session (and the sessions
                     // of other retained tasks) cannot consume a new launch seat on return.
                     var occupied = await CountRunnerOccupancyAsync(runnerId, retained.Id, ct,
@@ -700,7 +653,7 @@ public sealed partial class AgentTaskDispatcher
                     continue;
                 if (string.IsNullOrEmpty(runnerId)
                     && !await _capacityRecovery.TryClaimCountedSlotAsync(
-                        new CapacityRecoveryStore(_db), localLimit, retainedReturn: true, ct))
+                        _store.Tasks.CapacityRecovery, localLimit, retainedReturn: true, ct))
                     continue;
                 retained.CapacityWaitRetained = false;
                 resumedAny = true;
@@ -714,7 +667,7 @@ public sealed partial class AgentTaskDispatcher
                 }
             }
             if (resumedAny)
-                await _db.SaveChangesAsync(ct);
+                await _store.SaveAsync(ct);
         }
         var skippedConcurrency = 0;
         var skippedScope = 0;
@@ -748,10 +701,10 @@ public sealed partial class AgentTaskDispatcher
                     continue;
                 }
             }
-            if (_db.Entry(task).State == EntityState.Detached)
-                _db.Attach(task);
+            if (_store.IsDetached(task))
+                _store.Attach(task);
 
-            var candidate = new AdmissionCandidate(_db, task, stoppingToken);
+            var candidate = new AdmissionCandidate(_store.CaptureAdmissionTracking(task), task, stoppingToken);
             _activeAdmissionCandidate = candidate;
             var holdCount = heldThisTick.Count;
             var dispatchedBefore = pass.Dispatched;
@@ -766,7 +719,7 @@ public sealed partial class AgentTaskDispatcher
                 var databaseFailure = IsAdmissionStorageFailure(ex);
                 // Capacity deadlocks have historically counted as admission refusals. They now
                 // spend the same durable retry budget as every other transient database fault.
-                if (candidate.Reservation is null || AdmissionPostgresFailure(ex)?.SqlState is not ("40P01" or "40001"))
+                if (candidate.Reservation is null || _store.PostgresSqlState(ex) is not ("40P01" or "40001"))
                     pass.Failures++;
                 _siblingInspections?.Invalidate(task.Id);
                 if (candidate.ClaimCommitted && !candidate.LaunchAccepted && pass.Dispatched == dispatchedBefore)
@@ -774,7 +727,7 @@ public sealed partial class AgentTaskDispatcher
 
                 // A failed insert must not be re-sent by the next candidate or the held-age sweep.
                 heldThisTick.RemoveRange(holdCount, heldThisTick.Count - holdCount);
-                candidate.ResetTracking(_db);
+                candidate.ResetTracking();
                 if (databaseFailure)
                 {
                     pass.StorageFailures++;
@@ -828,7 +781,7 @@ public sealed partial class AgentTaskDispatcher
         }
         catch (Exception ex) when (!ct.IsCancellationRequested && IsAdmissionStorageFailure(ex))
         {
-            _db.ChangeTracker.Clear();
+            _store.Discard();
             _logger.LogWarning("Could not record aged dispatch holds ({ErrorType})", ex.GetBaseException().GetType().Name);
         }
 
@@ -886,7 +839,7 @@ public sealed partial class AgentTaskDispatcher
             {
                 task.RunnerId = null;
                 // DispatchOneAsync opens a fresh claim context and must read the same binding.
-                await _db.SaveChangesAsync(ct);
+                await _store.SaveAsync(ct);
             }
 
             var runnerBound = !string.IsNullOrEmpty(task.RunnerId);
@@ -991,7 +944,7 @@ public sealed partial class AgentTaskDispatcher
             // task Queued with a model-hold event.
             if (_modelAvailability is not null)
             {
-                var alias = await DispatchModelAlias.ForTaskAsync(new DispatchModelAliasStore(_db), task, task.ModelLevel, task.AgentId, ct);
+                var alias = await DispatchModelAlias.ForTaskAsync(_store.Tasks.ModelAlias, task, task.ModelLevel, task.AgentId, ct);
                 var modelHeld = await _modelAvailability.IsHeldAsync(task.AgentKind, alias, ct);
 
                 if (modelHeld)
@@ -1032,7 +985,7 @@ public sealed partial class AgentTaskDispatcher
                         if (_capacityRecovery is not null)
                         {
                             var hold = await _modelAvailability.GetActiveHoldAsync(task.AgentKind, alias, ct);
-                            await _capacityRecovery.EnsureWaitOnAsync(new CapacityRecoveryStore(_db), new CapacityWaitRegistration
+                            await _capacityRecovery.EnsureWaitOnAsync(_store.Tasks.CapacityRecovery, new CapacityWaitRegistration
                             {
                                 ConsumerKey = $"task:{task.Id:N}",
                                 ConsumerKind = CapacityWaitConsumerKind.QueuedTask,
@@ -1048,7 +1001,7 @@ public sealed partial class AgentTaskDispatcher
                             }, ct);
                             // A new attempt can hit the same reason already traced by an old one.
                             // Its fresh wait must persist even when TraceHeldAsync is silent.
-                            await _db.SaveChangesAsync(ct);
+                            await _store.SaveAsync(ct);
                         }
 
                         heldThisTick.Add((task.Id, HoldKind.ModelHeld));
@@ -1080,8 +1033,7 @@ public sealed partial class AgentTaskDispatcher
             // Otherwise dispatch with a warning so a superseded plan cannot block Execute.
             if (task.RepairSourceTaskId is Guid repairOwnerId && task.WorktreePath is null)
             {
-                var owner = await _db.AgentTasks.AsNoTracking()
-                    .FirstOrDefaultAsync(t => t.Id == repairOwnerId, ct);
+                var owner = await _store.Tasks.FindTaskUntrackedAsync(repairOwnerId, ct);
                 if (owner?.LandRequestedAt is not null)
                 {
                     heldThisTick.Add((task.Id, HoldKind.RepairSourceLanding));
@@ -1196,7 +1148,7 @@ public sealed partial class AgentTaskDispatcher
                 if (task.CapacityWaitId != wait.Id)
                 {
                     task.CapacityWaitId = wait.Id;
-                    await _db.SaveChangesAsync(ct);
+                    await _store.SaveAsync(ct);
                 }
                 var detail = $"waiting for {wait.ExecutionKind} capacity ({wait.RequestedAlias ?? "any alias"}); "
                     + $"capacity wait {DelegationReportFormatter.Short(wait.Id)} not yet granted.";
@@ -1297,10 +1249,7 @@ public sealed partial class AgentTaskDispatcher
             if (outcome == DispatchOneResult.HeldOnWorkspaceAdmission)
             {
                 var retryAt = UtcNow() + WorkspaceAdmissionBusyException.RetryDelay();
-                var updated = await _db.AgentTasks
-                    .Where(t => t.Id == task.Id && t.Status == AgentTaskStatus.Queued
-                        && t.ConcurrencyToken == task.ConcurrencyToken)
-                    .ExecuteUpdateAsync(s => s.SetProperty(t => t.DispatchNotBeforeAt, retryAt), ct);
+                var updated = await _store.DeferDispatchNotBeforeAsync(task.Id, task.ConcurrencyToken, retryAt, ct);
                 if (updated != 0)
                 {
                     heldThisTick.Add((task.Id, HoldKind.WorkspaceAdmission));
@@ -1322,7 +1271,7 @@ public sealed partial class AgentTaskDispatcher
                     var warnedAt = UtcNow();
                     foreach (var overlap in warned)
                     {
-                        _db.AgentTaskEvents.Add(new AgentTaskEvent
+                        _store.Tasks.AddTaskEvent(new AgentTaskEvent
                         {
                             Id = Guid.NewGuid(),
                             AgentTaskId = task.Id,
@@ -1332,7 +1281,7 @@ public sealed partial class AgentTaskDispatcher
                         });
                     }
 
-                    await _db.SaveChangesAsync(ct);
+                    await _store.SaveAsync(ct);
                 }
 
                 // The other half of the transition: a task that was held and now runs.
@@ -1393,7 +1342,7 @@ public sealed partial class AgentTaskDispatcher
             var residue = await _remoteWorkspace.RemoveMirrorAsync(task, ct, task.WorktreeBaseSha);
             if (residue is not null)
             {
-                _db.AgentTaskEvents.Add(new AgentTaskEvent
+                _store.Tasks.AddTaskEvent(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(),
                     AgentTaskId = task.Id,
@@ -1408,7 +1357,7 @@ public sealed partial class AgentTaskDispatcher
         task.RemoteWorktreePath = null;
         task.RemotePrepFailures = 0;
         task.DispatchNotBeforeAt = null;
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.Tasks.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
@@ -1416,7 +1365,7 @@ public sealed partial class AgentTaskDispatcher
             Detail = $"runner drain_redirect from={runnerId} to={target} reason={state.DrainReason}",
             At = UtcNow(),
         });
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         return (target, null);
     }
 
@@ -1445,18 +1394,13 @@ public sealed partial class AgentTaskDispatcher
             store = _runners?.GetLiveStoreId(runnerId);
             // Slot mirrors return their ledger tuple instead of a completed card-workspace
             // binding. Their pre-request preparation still records the authoritative store.
-            var owners = await _db.TaskWorktreeMirrorBindings.AsNoTracking().Where(b => b.TaskId == task.Id
-                    && b.Attempt == attempt && b.RunnerId == runnerId && b.PreparationId != Guid.Empty
-                    && b.SourceFullRef == "refs/heads/" + task.WorktreeBranch
-                    && b.CreationBaselineSha == task.WorktreeBaseSha
-                    && (b.BindingId != Guid.Empty && b.WorktreePath == path
-                        || b.BindingId == Guid.Empty && b.WorktreePath == ""))
-                .Select(b => b.RunnerStoreId).Take(2).ToListAsync(ct);
+            var owners = await _store.ListMirrorOwnerStoreIdsAsync(
+                task.Id, attempt, runnerId, task.WorktreeBranch, task.WorktreeBaseSha, path, ct);
             if (store is null || generation is null or <= 0 || owners.Count != 1
                 || !Guid.TryParse(owners[0], out var recordedStore) || recordedStore != store)
                 return SlotRelease.Pending;
         }
-        var releaseStore = new WorkspaceSlotReleaseStore(_db);
+        var releaseStore = _store.WorkspaceSlots;
         var unknown = await WorkspaceSlotReleaseService.UnknownAttemptsAsync(releaseStore, task, ct);
         if (unknown >= WorkspaceSlotReleaseService.UnknownSlotAttempts)
             return SlotRelease.Stuck;
@@ -1470,7 +1414,7 @@ public sealed partial class AgentTaskDispatcher
         catch (Exception ex) when (WorkspaceSlotReleaseService.IsUnknownSlot(ex))
         {
             var stuck = WorkspaceSlotReleaseService.RecordUnknown(releaseStore, task, unknown, UtcNow());
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
             _logger.LogWarning("Workspace slot {Slot} of task {Task} is unknown to draining runner {Runner} (attempt {Attempt})",
                 task.RemoteWorkspaceSlotId, task.Id, runnerId, unknown + 1);
             return stuck ? SlotRelease.Stuck : SlotRelease.Pending;
@@ -1494,7 +1438,7 @@ public sealed partial class AgentTaskDispatcher
             return SlotRelease.Pending;
         task.RemoteWorkspaceSlotReleasedAt = UtcNow();
         task.RemoteWorktreePath = null;
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.Tasks.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
@@ -1502,7 +1446,7 @@ public sealed partial class AgentTaskDispatcher
             Detail = $"workspace slot {task.RemoteWorkspaceSlotId} generation {task.RemoteWorkspaceSlotGeneration} {response.Outcome} on draining runner '{runnerId}' before the drain redirect.",
             At = UtcNow(),
         });
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         return SlotRelease.Released;
     }
 
@@ -1515,12 +1459,11 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     private async Task<bool> ReloadForDrainRebindAsync(AgentTask task, CancellationToken ct)
     {
-        if (!await _db.AgentTasks.AsNoTracking().AnyAsync(t => t.Id == task.Id, ct))
+        if (!await _store.TaskRowExistsAsync(task.Id, ct))
             return false;
-        var entry = _db.Entry(task);
-        if (entry.State == EntityState.Detached)
-            _db.Attach(task);
-        await entry.ReloadAsync(ct);
+        if (_store.IsDetached(task))
+            _store.Attach(task);
+        await _store.ReloadAsync(task, ct);
         return true;
     }
 
@@ -1614,23 +1557,8 @@ public sealed partial class AgentTaskDispatcher
     private async Task<int> CountRunnerOccupancyAsync(
         string runnerId, Guid exceptTaskId, CancellationToken ct, bool excludeRetainedSessions = false)
     {
-        var sessions = await _db.AgentSessions.CountAsync(
-            s => s.RunnerId == runnerId
-                && (!excludeRetainedSessions || !_db.AgentTasks.Any(t =>
-                    t.AgentSessionId == s.Id && t.RunnerId == runnerId
-                    && t.Status == AgentTaskStatus.Working && t.CapacityWaitRetained))
-                && (s.Status == SessionStatus.Created
-                    || s.Status == SessionStatus.Starting
-                    || s.Status == SessionStatus.Running
-                    || s.Status == SessionStatus.Stopping),
-            ct);
-        var pendingLaunch = await _db.AgentTasks.CountAsync(
-            t => t.Id != exceptTaskId
-                && t.RunnerId == runnerId
-                && t.Status == AgentTaskStatus.Queued
-                && t.AgentSessionId == null
-                && t.RemoteWorktreePath != null,
-            ct);
+        var sessions = await _store.CountRunnerSessionsAsync(runnerId, excludeRetainedSessions, ct);
+        var pendingLaunch = await _store.CountPendingLaunchTasksAsync(runnerId, exceptTaskId, ct);
         var inFlight = _remotePrep?.InFlightCount(runnerId, exceptTaskId) ?? 0;
         return sessions + pendingLaunch + inFlight;
     }
@@ -1664,31 +1592,29 @@ public sealed partial class AgentTaskDispatcher
         }
 
         var compatible = DelegationWorktreeService.IsOrdinaryPreflightTask(task)
-            && !await _db.AgentTaskParks.AnyAsync(p => p.TaskId == task.Id, ct);
+            && !await _store.TaskHasParkAsync(task.Id, ct);
         _leaseWaiters.Register(common, task.Id, RepositoryLeasePurposes.Dispatch, _timeProvider.GetUtcNow(), compatible);
     }
 
     internal async Task<bool> TraceHeldAsync(
         AgentTask task, string detail, Dictionary<Guid, string> lastHeld, CancellationToken ct)
     {
-        await using var readinessLock = RemoteWorkspaceReadiness.IsInFlight(detail) && _db.Database.CurrentTransaction is null
-            ? await _db.Database.BeginTransactionAsync(ct) : null;
+        await using var readinessLock = RemoteWorkspaceReadiness.IsInFlight(detail) && !_store.InTransaction
+            ? await _store.BeginAsync(ct) : null;
         if (RemoteWorkspaceReadiness.IsInFlight(detail))
         {
-            var current = await _db.AgentTasks.FromSqlInterpolated(
-                $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE SKIP LOCKED")
-                .AsNoTracking().SingleOrDefaultAsync(ct);
+            var current = await _store.ReadQueuedTaskSkipLockedAsync(task.Id, ct);
             if (current is null || current.Status != AgentTaskStatus.Queued
                 || !string.IsNullOrWhiteSpace(current.RemoteWorktreePath)) return false;
         }
         if (lastHeld.TryGetValue(task.Id, out var previous) && previous == detail)
             return false;
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.Tasks.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(), AgentTaskId = task.Id, Type = AgentTaskEventType.Held,
             Detail = detail, At = UtcNow(),
         });
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         if (readinessLock is not null) await readinessLock.CommitAsync(ct);
         lastHeld[task.Id] = detail;
         return true;
@@ -1706,13 +1632,7 @@ public sealed partial class AgentTaskDispatcher
         var index = new QueuedHoldIndex();
         if (queuedIds.Count == 0)
             return index;
-        var rows = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => queuedIds.Contains(e.AgentTaskId)
-                && (e.Type == AgentTaskEventType.Held
-                    || e.Type == AgentTaskEventType.HeldAged
-                    || e.Type == AgentTaskEventType.Dispatched))
-            .Select(e => new { e.AgentTaskId, e.At, e.Id, e.Type, e.Detail })
-            .ToListAsync(ct);
+        var rows = await _store.ListHoldEventsAsync(queuedIds, ct);
         foreach (var group in rows.GroupBy(e => e.AgentTaskId))
         {
             // Event ids are random guids, not insertion order. The last Dispatched row is
@@ -1818,17 +1738,13 @@ public sealed partial class AgentTaskDispatcher
     private async Task<RunningLandMatch?> FindRunningLandMatchAsync(AgentTask task, CancellationToken ct)
     {
         var taskKey = ScopeResolver.KeyFor(task.RepoPath, task.WorkingDirectory);
-        var running = await (
-            from request in _db.AgentTaskLandRequests.AsNoTracking()
-            join holder in _db.AgentTasks.AsNoTracking() on request.TaskId equals holder.Id
-            where request.IsPending && request.State == LandRequestState.Running
-            select new { request, holder }).ToListAsync(ct);
+        var running = await _store.ListRunningLandRequestsAsync(ct);
         var match = running
-            .Where(x => ScopeResolver.KeyFor(x.holder.RepoPath, x.holder.WorkingDirectory) == taskKey)
-            .OrderBy(x => x.request.StartedAt ?? DateTime.MaxValue)
-            .ThenBy(x => x.request.Id)
+            .Where(x => ScopeResolver.KeyFor(x.Holder.RepoPath, x.Holder.WorkingDirectory) == taskKey)
+            .OrderBy(x => x.Request.StartedAt ?? DateTime.MaxValue)
+            .ThenBy(x => x.Request.Id)
             .FirstOrDefault();
-        return match is null ? null : new RunningLandMatch(match.holder, match.request);
+        return match is null ? null : new RunningLandMatch(match.Holder, match.Request);
     }
 
     private sealed record RunningLandMatch(AgentTask Holder, AgentTaskLandRequest Request);
@@ -1838,21 +1754,13 @@ public sealed partial class AgentTaskDispatcher
         if (task.AgentId is not Guid pinId)
             return DispatchHoldDetails.PinnedAgentNoOpenTask("(none)", AgentStatus.Stopped);
 
-        var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == pinId, ct);
+        var agent = await _store.Tasks.FindAgentUntrackedAsync(pinId, ct);
         if (agent is null)
             return DispatchHoldDetails.PinnedAgentNoOpenTask("retired", AgentStatus.Stopped, pinId);
 
         if (agent.IsPoolDelegate)
         {
-            var parked = await _db.AgentTasks.AsNoTracking()
-                .Where(t => t.AgentId == agent.Id
-                    && t.Id != task.Id
-                    && (t.Status == AgentTaskStatus.Dispatched
-                        || t.Status == AgentTaskStatus.Working
-                        || t.Status == AgentTaskStatus.Blocked))
-                .OrderByDescending(t => t.DispatchedAt)
-                .ThenByDescending(t => t.CreatedAt)
-                .FirstOrDefaultAsync(ct);
+            var parked = await _store.FindParkedPinnedTaskAsync(agent.Id, task.Id, ct);
             if (parked is null)
                 return DispatchHoldDetails.PinnedAgentNoOpenTask(agent.Name, agent.Status, agent.Id);
 
@@ -1863,16 +1771,7 @@ public sealed partial class AgentTaskDispatcher
         if (await LiveSessionIdOfAsync(agent, ct) is not Guid session)
             return DispatchHoldDetails.StandingAgentNoSession(agent.Name);
 
-        var busy = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.AgentId == agent.Id
-                && t.Id != task.Id
-                && t.AgentSessionId == session
-                && (t.Status == AgentTaskStatus.Dispatched
-                    || t.Status == AgentTaskStatus.Working
-                    || t.Status == AgentTaskStatus.Blocked))
-            .OrderByDescending(t => t.DispatchedAt)
-            .ThenByDescending(t => t.CreatedAt)
-            .FirstOrDefaultAsync(ct);
+        var busy = await _store.FindBusyStandingTaskAsync(agent.Id, task.Id, session, ct);
         if (busy is null)
             return DispatchHoldDetails.StandingAgentNoSession(agent.Name);
 
@@ -1919,7 +1818,7 @@ public sealed partial class AgentTaskDispatcher
                 var detail = DispatchHoldDetails.Escalation(
                     DispatchHoldDetails.WarningPrefix, seconds, heldSince, task.CreatedAt, reason,
                     running, _settings.MaxConcurrentTasks, occupantShorts, ledger);
-                _db.AgentTaskEvents.Add(new AgentTaskEvent
+                _store.Tasks.AddTaskEvent(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(), AgentTaskId = taskId, Type = AgentTaskEventType.HeldAged,
                     Detail = detail, At = now,
@@ -1934,7 +1833,7 @@ public sealed partial class AgentTaskDispatcher
                 var detail = DispatchHoldDetails.Escalation(
                     DispatchHoldDetails.ErrorPrefix, seconds, heldSince, task.CreatedAt, reason,
                     running, _settings.MaxConcurrentTasks, occupantShorts, ledger);
-                _db.AgentTaskEvents.Add(new AgentTaskEvent
+                _store.Tasks.AddTaskEvent(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(), AgentTaskId = taskId, Type = AgentTaskEventType.HeldAged,
                     Detail = detail, At = now,
@@ -1947,7 +1846,7 @@ public sealed partial class AgentTaskDispatcher
 
         if (changed.Count == 0)
             return;
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         foreach (var taskId in changed)
         {
             var rootId = byId.TryGetValue(taskId, out var task) ? task.RootTaskId : taskId;
@@ -2000,21 +1899,21 @@ public sealed partial class AgentTaskDispatcher
         // model. Block for a human with no kind/level change and no Rerouted event. An ephemeral
         // agent is not this case: StandingAgentModelAsync returns null and the requeue retires it.
         if (_modelAvailability is not null
-            && await DispatchModelAlias.StandingAgentModelAsync(new DispatchModelAliasStore(_db), task, chosen.Kind, ct) is { } agentModel
+            && await DispatchModelAlias.StandingAgentModelAsync(_store.Tasks.ModelAlias, task, chosen.Kind, ct) is { } agentModel
             && await _modelAvailability.GetActiveHoldAsync(chosen.Kind, agentModel, ct) is { } hold)
         {
             await BlockHeldStandingAgentAsync(task, currentAlias, chosen, agentModel, hold, ct);
             return RewalkOutcome.BlockedStandingAgent;
         }
 
-        if (_db.Database.CurrentTransaction is not null)
+        if (_store.InTransaction)
             throw new InvalidOperationException("Queued reroute refuses an ambient transaction.");
         var token = task.ConcurrencyToken;
-        await using var reroute = await _db.Database.BeginTransactionAsync(ct);
-        await _db.Database.ExecuteSqlInterpolatedAsync($"""
+        await using var reroute = await _store.BeginAsync(ct);
+        await _store.ExecuteSqlAsync($"""
             SELECT "Id" FROM "AgentTasks" WHERE "Id" = {task.Id} FOR UPDATE
             """, ct);
-        await _db.Entry(task).ReloadAsync(ct);
+        await _store.ReloadAsync(task, ct);
         if (task.Status != AgentTaskStatus.Queued || task.ConcurrencyToken != token)
             return RewalkOutcome.ClaimLost;
 
@@ -2024,7 +1923,7 @@ public sealed partial class AgentTaskDispatcher
         task.RequestedModelAlias = null; // a kind/level move launches the new ladder slug
         if (_capacityRecovery is not null)
             await _capacityRecovery.SupersedeTaskWaitsOnAsync(
-                new CapacityRecoveryStore(_db), task.Id, "rerouted-at-dispatch", ct, (chosen.Kind, chosen.Alias));
+                _store.Tasks.CapacityRecovery, task.Id, "rerouted-at-dispatch", ct, (chosen.Kind, chosen.Alias));
         var index = 0;
         for (var i = 0; i < walk.Outcomes.Count; i++)
         {
@@ -2035,7 +1934,7 @@ public sealed partial class AgentTaskDispatcher
             }
         }
 
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.Tasks.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
@@ -2045,7 +1944,7 @@ public sealed partial class AgentTaskDispatcher
                 $"{from} held → {chosen.Alias} ({ComplexityRoutingService.ListEventLabel(walk)} {index}/{walk.Outcomes.Count}) at dispatch",
             At = UtcNow(),
         });
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         await reroute.CommitAsync(ct);
         _logger.LogInformation(
             "Task {ShortId} rerouted at dispatch: {From} → {To}",
@@ -2065,7 +1964,7 @@ public sealed partial class AgentTaskDispatcher
         task.FailureReason = reason;
         task.AgentSessionId = null;
         task.ConcurrencyToken = Guid.NewGuid();
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.Tasks.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
@@ -2074,7 +1973,7 @@ public sealed partial class AgentTaskDispatcher
             At = UtcNow(),
         });
         await _tasks.EnqueueBlockedParentNoteAsync(task, reason, ct);
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         _logger.LogInformation(
             "Task {ShortId} blocked: routing exhausted at dispatch",
             DelegationReportFormatter.Short(task.Id));
@@ -2085,15 +1984,7 @@ public sealed partial class AgentTaskDispatcher
     {
         if (_capacityRecovery is null)
             return null;
-        var key = $"task:{task.Id:N}";
-        return await _db.CapacityRecoveryWaits.AsNoTracking().FirstOrDefaultAsync(
-            w => (w.TaskId == task.Id || w.ConsumerKey == key)
-                && w.ExecutionKind == task.AgentKind
-                && w.State != CapacityRecoveryWaitState.Progressed
-                && w.State != CapacityRecoveryWaitState.Canceled
-                && w.State != CapacityRecoveryWaitState.Superseded
-                && w.State != CapacityRecoveryWaitState.Exhausted,
-            ct);
+        return await _store.FindUnfinishedCapacityWaitAsync(task.Id, task.AgentKind, ct);
     }
 
     private async Task<bool> TryRedeemCapacityWaitAsync(
@@ -2109,8 +2000,7 @@ public sealed partial class AgentTaskDispatcher
     {
         if (wait.State == CapacityRecoveryWaitState.WaitingForHold)
             return false;
-        var provider = await _db.Set<CapacityRecoveryProviderState>().AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Kind == wait.ExecutionKind, ct);
+        var provider = await _store.FindCapacityProviderAsync(wait.ExecutionKind, ct);
         if (provider is null
             || provider.GrantedWaitId != wait.Id
             || provider.GrantedActionKey != wait.ActionKey)
@@ -2137,21 +2027,9 @@ public sealed partial class AgentTaskDispatcher
         if (_complexityRouting is null)
             return 0;
 
-        var blocked = await _db.AgentTasks
-            .Where(t => t.Status == AgentTaskStatus.Blocked
-                && (t.Complexity != null || t.RoutingPinId != null)
-                && t.FailureReason != null
-                && t.FailureReason.StartsWith(ComplexityRoutingService.RoutingExhaustedPrefix))
-            .ToListAsync(ct);
+        var blocked = await _store.ListRoutingBlockedTasksAsync(ComplexityRoutingService.RoutingExhaustedPrefix, ct);
         var blockedIds = blocked.Select(t => t.Id).ToList();
-        var reroutedCounts = blockedIds.Count == 0
-            ? new Dictionary<Guid, int>()
-            : (await _db.AgentTaskEvents
-                .Where(e => blockedIds.Contains(e.AgentTaskId) && e.Type == AgentTaskEventType.Rerouted)
-                .GroupBy(e => e.AgentTaskId)
-                .Select(g => new { g.Key, Count = g.Count() })
-                .ToListAsync(ct))
-            .ToDictionary(x => x.Key, x => x.Count);
+        var reroutedCounts = await _store.CountReroutedEventsAsync(blockedIds, ct);
         var resumed = 0;
         foreach (var task in blocked)
         {
@@ -2176,19 +2054,19 @@ public sealed partial class AgentTaskDispatcher
                 continue;
             }
 
-            await using var resume = await _db.Database.BeginTransactionAsync(ct);
-            await _db.Database.ExecuteSqlInterpolatedAsync($"""
+            await using var resume = await _store.BeginAsync(ct);
+            await _store.ExecuteSqlAsync($"""
                 SELECT "Id" FROM "AgentTasks" WHERE "Id" = {task.Id} FOR UPDATE
                 """, ct);
-            await _db.Entry(task).ReloadAsync(ct);
+            await _store.ReloadAsync(task, ct);
             if (task.Status != AgentTaskStatus.Blocked)
                 continue;
 
             if (_capacityRecovery is not null)
             {
                 await _capacityRecovery.SupersedeTaskWaitsOnAsync(
-                    new CapacityRecoveryStore(_db), task.Id, "resumed-routing-blocked", ct, (chosen.Kind, chosen.Alias));
-                await _capacityRecovery.EnsureWaitOnAsync(new CapacityRecoveryStore(_db), new CapacityWaitRegistration
+                    _store.Tasks.CapacityRecovery, task.Id, "resumed-routing-blocked", ct, (chosen.Kind, chosen.Alias));
+                await _capacityRecovery.EnsureWaitOnAsync(_store.Tasks.CapacityRecovery, new CapacityWaitRegistration
                 {
                     ConsumerKey = $"task:{task.Id:N}",
                     ConsumerKind = CapacityWaitConsumerKind.RoutingBlockedTask,
@@ -2218,7 +2096,7 @@ public sealed partial class AgentTaskDispatcher
                 }
             }
 
-            _db.AgentTaskEvents.Add(new AgentTaskEvent
+            _store.Tasks.AddTaskEvent(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(),
                 AgentTaskId = task.Id,
@@ -2228,7 +2106,7 @@ public sealed partial class AgentTaskDispatcher
                     $"{ResumedRoutingQueueEventPrefix}{chosen.Alias} ({ComplexityRoutingService.ListEventLabel(walk)} {index}/{walk.Outcomes.Count})",
                 At = UtcNow(),
             });
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
             await resume.CommitAsync(ct);
             resumed++;
         }
@@ -2245,7 +2123,7 @@ public sealed partial class AgentTaskDispatcher
 
         Agent? owner = null;
         if (task.AgentId is Guid agentId)
-            owner = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+            owner = await _store.Tasks.FindAgentUntrackedAsync(agentId, ct);
 
         if (task.Complexity is { } complexity)
         {
@@ -2493,10 +2371,7 @@ public sealed partial class AgentTaskDispatcher
         if (escalatable.Count == 0)
             return 0;
 
-        var running = await _db.AgentTasks.AsNoTracking()
-            .Where(t => (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-                && t.DispatchedAt != null && t.AgentSessionId != null)
-            .ToListAsync(ct);
+        var running = await _store.ListEscalatableRunningTasksAsync(ct);
 
         var escalated = 0;
         var now = UtcNow();
@@ -2510,9 +2385,7 @@ public sealed partial class AgentTaskDispatcher
                 continue;
 
             var window = TimeSpan.FromMinutes(policy.EscalateAfterMinutes!.Value);
-            var lastProgress = await _db.TranscriptEntries.AsNoTracking()
-                .Where(e => e.AgentSessionId == task.AgentSessionId)
-                .MaxAsync(e => (DateTime?)e.CreatedAt, ct);
+            var lastProgress = await _store.Tasks.LatestTranscriptAtAsync(task.AgentSessionId!.Value, ct);
             var stalledSince = lastProgress is { } p && p > task.DispatchedAt!.Value
                 ? p
                 : task.DispatchedAt!.Value;
@@ -2523,14 +2396,14 @@ public sealed partial class AgentTaskDispatcher
             // behind the hold. Leave it running; the clock fires again once the hold clears.
             if (_modelAvailability is not null
                 && await _modelAvailability.IsHeldAsync(
-                    task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(new DispatchModelAliasStore(_db), task, policy.EscalateTo!.Value, ct), ct))
+                    task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(_store.Tasks.ModelAlias, task, policy.EscalateTo!.Value, ct), ct))
                 continue;
 
             try
             {
                 // The handoff (BuildBrief) carries FailureReason into the next attempt — say WHY
                 // this escalated so the bigger model starts from the stall, not from zero.
-                var tracked = await _db.AgentTasks.FirstAsync(t => t.Id == task.Id, ct);
+                var tracked = await _store.RequireTrackedTaskAsync(task.Id, ct);
                 tracked.FailureReason =
                     $"Stalled: no transcript progress for {(int)(now - stalledSince).TotalMinutes} minutes "
                     + $"at {ModelLevelAliases.For(task.AgentKind, task.ModelLevel)}.";
@@ -2581,28 +2454,11 @@ public sealed partial class AgentTaskDispatcher
             return 0;
 
         var cutoff = UtcNow() - timeout;
-        var suspects = await _db.AgentTasks
-            .Where(t => t.Status == AgentTaskStatus.Dispatched
-                && t.DispatchedAt != null && t.DispatchedAt < cutoff
-                && t.AgentSessionId != null)
-            .ToListAsync(ct);
+        var suspects = await _store.ListDeliverySuspectsAsync(cutoff, ct);
 
         var failed = 0;
         var sessionIds = suspects.Select(t => t.AgentSessionId!.Value).Distinct().ToList();
-        var sessionById = (await _db.AgentSessions.AsNoTracking()
-                .Where(s => sessionIds.Contains(s.Id))
-                .Select(s => new
-                {
-                    s.Id,
-                    s.Status,
-                    s.LaunchResumedAt,
-                    s.GrokRulesState,
-                    s.FailureReason,
-                    s.EndedAt,
-                    s.StartedAt,
-                    s.RunnerId,
-                })
-                .ToListAsync(ct))
+        var sessionById = (await _store.ListDeliverySessionSnapsAsync(sessionIds, ct))
             .ToDictionary(s => s.Id);
 
         IReadOnlyList<SessionRunnerSessionDto>? runnerList = null;
@@ -2678,7 +2534,7 @@ public sealed partial class AgentTaskDispatcher
             // HasTurnPromptSinceAsync stays for any other caller; this arm takes the Result so
             // a queued-only hit can be named in the log (CARD-0135 D6).
             var span = await TranscriptPromptSpan.LoadAsync(
-                new TranscriptPromptSpanStore(_db), new EfUnitOfWork(_db), sessionId, task.DispatchedAt, ct);
+                _store.Replies.PromptSpans, _store.UnitOfWork, sessionId, task.DispatchedAt, ct);
             var started = span.TurnPrompts.Count > 0;
             if (started
                 && span.TurnPrompts.All(p => p.Kind == TranscriptKinds.QueuedUserPrompt))
@@ -2693,32 +2549,14 @@ public sealed partial class AgentTaskDispatcher
             // direct, positive evidence about THIS task's own message; `started` is evidence about
             // some prompt, and the uncorrelated incident is evidence about some turn.
             var marker = DelegationReportFormatter.TaskMarker(task.Id);
-            var briefRow = await _db.SessionQueuedMessages
-                .AsNoTracking()
-                .Where(m => m.AgentSessionId == sessionId
-                    && m.Origin == QueuedMessageOrigin.Delegation
-                    && (task.DispatchedAt == null || m.CreatedAt >= task.DispatchedAt)
-                    && m.Body.Contains(marker))
-                .OrderBy(m => m.Sequence)
-                .Select(m => new
-                {
-                    m.Id,
-                    m.CreatedAt,
-                    m.Status,
-                    m.DeliveryAttempts,
-                    m.SentAt,
-                    m.CanceledAt,
-                    m.LastDeliveryStartedAt,
-                    m.DeliveryVerdict,
-                })
-                .FirstOrDefaultAsync(ct);
+            var briefRow = await _store.FindDeliveryBriefAsync(sessionId, task.DispatchedAt, marker, ct);
             var briefNeverTyped = briefRow is { Status: QueuedMessageStatus.Pending };
 
             // CARD-0117 D8: decline to judge a provably-untyped brief on a provably-working session.
             // The queue row is a different subsystem from the transcript, so this is not the pair
             // CARD-0055 forbids. Every later tick re-evaluates: Sent → the normal arms; idle with
             // the brief still Pending → arm 1 below; never-stops → TaskDeadlinePolicy (no kill).
-            if (briefNeverTyped && await SessionMessageQueueService.IsWorkingAsync(_db, sessionId, ct))
+            if (briefNeverTyped && await _store.IsWorkingAsync(sessionId, ct))
             {
                 _logger.LogInformation(
                     "Task {ShortId}: delivery watchdog deferring — the brief is still queued Pending "
@@ -2794,7 +2632,7 @@ public sealed partial class AgentTaskDispatcher
                 else if (!withholdKill)
                 {
                     var history = briefRow is null ? null : await BootPromptDeliveryHistory.DescribeAsync(
-                        new BootPromptDeliveryHistoryStore(_db), briefRow.Id, briefRow.CreatedAt, briefRow.DeliveryAttempts,
+                        _store.BootPrompts, briefRow.Id, briefRow.CreatedAt, briefRow.DeliveryAttempts,
                         briefRow.LastDeliveryStartedAt, briefRow.DeliveryVerdict, ct);
                     var evidence = DescribeBriefQueueEvidence(
                         briefRow?.Status, briefRow?.DeliveryAttempts ?? 0, history);
@@ -2814,11 +2652,7 @@ public sealed partial class AgentTaskDispatcher
             }
             else
             {
-                var uncorrelated = await _db.AgentIncidents.AsNoTracking()
-                    .Where(i => i.SessionId == sessionId
-                        && i.Kind == AgentIncidentKind.DelegateReportUncorrelated)
-                    .Select(i => new { i.SessionId, i.CreatedAt })
-                    .ToListAsync(ct);
+                var uncorrelated = await _store.ListUncorrelatedIncidentsAsync(sessionId, ct);
                 var eligibleIncident = uncorrelated.Any(i =>
                     UncorrelatedReportEvidence.IsEvidenceFor(task, i.SessionId, i.CreatedAt));
 
@@ -2885,7 +2719,7 @@ public sealed partial class AgentTaskDispatcher
             // to destroy the work on screen. The task still Fails; the session lives (CARD-0056
             // "unclaimed never implies kill" — RemoveEphemeralAgentAsync may leave it unclaimed).
             if (!withholdKill
-                && await SessionMessageQueueService.IsWorkingAsync(_db, sessionId, ct))
+                && await _store.IsWorkingAsync(sessionId, ct))
             {
                 withholdKill = true;
             }
@@ -2907,12 +2741,12 @@ public sealed partial class AgentTaskDispatcher
                     continue;
             }
             else
-                await _db.Entry(task).ReloadAsync(ct);
+                await _store.ReloadAsync(task, ct);
 
             if (BeforeNeverStartedCleanupAsync is { } beforeCleanup)
                 await beforeCleanup(task, sessionId, ct);
 
-            await _db.Entry(task).ReloadAsync(ct);
+            await _store.ReloadAsync(task, ct);
             if (task.Status != AgentTaskStatus.Failed
                 || task.AgentSessionId != sessionId
                 || task.Attempt != observedAttempt)
@@ -2941,20 +2775,19 @@ public sealed partial class AgentTaskDispatcher
 
                 // KillOnAsync writes FailureReason=null on a clean kill. The row is the only
                 // evidence left once RemoveEphemeralAgentAsync deletes the agent (CARD-0340).
-                var killedSession = await _db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+                var killedSession = await _store.FindTrackedSessionAsync(sessionId, ct);
                 if (killedSession is not null)
                     killedSession.FailureReason = "Killed by the delivery watchdog: " + reason;
             }
 
             await _tasks.RemoveEphemeralAgentAsync(task, task.AgentId, ct);
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
 
             // The caller must HEAR about the death, not discover it: same note path as a normal
             // completion, and the board sees the status flip.
             if (task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is Guid parentSession)
             {
-                var notification = await _db.AgentTaskLandNotifications.AsNoTracking()
-                    .SingleAsync(n => n.Id == notificationId, ct);
+                var notification = await _store.RequireLandNotificationAsync(notificationId, ct);
                 try
                 {
                     await _queue.EnqueueAsync(
@@ -2962,8 +2795,8 @@ public sealed partial class AgentTaskDispatcher
                         QueuedMessageOrigin.Delegation, $"task:{task.RootTaskId:N}",
                         task.Id, notification.ContentDigest, notification.Body.Split('\n')[0],
                         sourceLandNotificationId: notification.Id);
-                    await CompletionNoteStamp.ApplyAsync(
-                        _db, task.Id, notification.ContentDigest, UtcNow(), ct);
+                    await _store.Queue.ApplyCompletionStampAsync(
+                        task.Id, notification.ContentDigest, UtcNow(), ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -3053,7 +2886,7 @@ public sealed partial class AgentTaskDispatcher
         // A Working session with an unattempted or exhausted brief defers. Absent debt
         // defers only when this dispatch window itself has working activity. A previous
         // task's still-open prompt is not this task's missing brief, so today's failure stays.
-        if (await SessionMessageQueueService.IsWorkingAsync(_db, sessionId, ct))
+        if (await _store.IsWorkingAsync(sessionId, ct))
         {
             if (!absent)
                 return true;
@@ -3072,7 +2905,7 @@ public sealed partial class AgentTaskDispatcher
         if (listing == DispatchRecoveryListing.Eligible && recoverable && _launchResumeEnabled)
         {
             if (task.Role == StandingSpecialistSeats.Role
-                && await SettledSubjectCheck.TryCancelAsync(_db, sessionId, UtcNow(), ct))
+                && await _store.CancelSettledSubjectCheckAsync(sessionId, UtcNow(), ct))
             {
                 _logger.LogInformation(
                     "Task {ShortId}: delivery watchdog canceled the check; the subject is already settled",
@@ -3130,25 +2963,7 @@ public sealed partial class AgentTaskDispatcher
     /// row cannot qualify.
     /// </summary>
     private Task<bool> HasWorkingActivitySinceAsync(Guid sessionId, DateTime since, CancellationToken ct) =>
-        _db.TranscriptEntries.AsNoTracking().AnyAsync(t =>
-            t.AgentSessionId == sessionId
-            && t.Timestamp != null
-            && t.Timestamp >= since
-            && t.Kind != TranscriptKinds.TurnEnd
-            && t.Kind != TranscriptKinds.TurnTitle
-            && t.Kind != TranscriptKinds.SessionRestartBoundary
-            && t.Kind != TranscriptKinds.QueuedUserPrompt
-            && t.Kind != TranscriptKinds.QueueEnqueue
-            && t.Kind != TranscriptKinds.QueueDequeue
-            && t.Kind != TranscriptKinds.QueueRemove
-            && t.Kind != TranscriptKinds.CompactBoundary
-            && !(t.Kind == TranscriptKinds.UserPrompt
-                && t.Text != null
-                && (t.Text.StartsWith(TranscriptKinds.LocalCommandPrefix)
-                    || t.Text.StartsWith(TranscriptKinds.LocalCommandStdoutPrefix)
-                    || t.Text.StartsWith(TranscriptKinds.CompactionContinuationPromptPrefix)
-                    || t.Text.StartsWith(TranscriptKinds.InterruptedPromptPrefix))),
-            ct);
+        _store.HasWorkingActivitySinceAsync(sessionId, since, ct);
 
     private async Task<DispatchRecoveryListing> ReadDispatchRecoveryListingAsync(
         Guid sessionId,
@@ -3219,7 +3034,7 @@ public sealed partial class AgentTaskDispatcher
             || !string.Equals(listed.Status, "Running", StringComparison.OrdinalIgnoreCase)
             || !string.IsNullOrEmpty(listed.Pending))
             return DispatchRecoveryListing.Refused;
-        if (await CheckCompactionAdmission.BlocksGenericLaunchResumeAsync(_db, sessionId, startedAt, ct))
+        if (await _store.BlocksGenericLaunchResumeAsync(sessionId, startedAt, ct))
             return DispatchRecoveryListing.Refused;
         return DispatchRecoveryListing.Eligible;
     }
@@ -3239,20 +3054,14 @@ public sealed partial class AgentTaskDispatcher
         var held = false;
         try
         {
-            var addedBefore = _db.ChangeTracker.Entries()
-                .Where(e => e.State == EntityState.Added)
-                .Select(e => e.Entity)
-                .ToHashSet();
+            var addedBefore = _store.CaptureAddedEntities();
             try
             {
-                await using var tx = await _db.Database.BeginTransactionAsync(ct);
-                await _db.Database.ExecuteSqlInterpolatedAsync(
+                await using var tx = await _store.BeginAsync(ct);
+                await _store.ExecuteSqlAsync(
                     $"""SELECT 1 FROM "AgentTasks" WHERE "Id" = {task.Id} FOR UPDATE""", ct);
-                await _db.Entry(task).ReloadAsync(ct);
-                var session = await _db.AgentSessions.AsNoTracking()
-                    .Where(s => s.Id == sessionId)
-                    .Select(s => new { s.Status, s.StartedAt })
-                    .FirstOrDefaultAsync(ct);
+                await _store.ReloadAsync(task, ct);
+                var session = await _store.ReadSessionClockAsync(sessionId, ct);
                 if (task.Status != AgentTaskStatus.Dispatched
                     || task.Attempt != expectedAttempt
                     || task.AgentSessionId != sessionId
@@ -3260,14 +3069,14 @@ public sealed partial class AgentTaskDispatcher
                     || session is null
                     || session.Status != SessionStatus.Running
                     || session.StartedAt != startedAt
-                    || await SessionMessageQueueService.IsWorkingAsync(_db, sessionId, ct))
+                    || await _store.IsWorkingAsync(sessionId, ct))
                     return true;
 
                 task.CompletedAt = null;
                 StageBlocked(task, DispatchBriefRecoveryHeldReason);
                 if (task.ReplyTo == AgentTaskReplyTo.Session)
                     await _tasks.EnqueueBlockedParentNoteAsync(task, DispatchBriefRecoveryHeldReason, ct);
-                await _db.SaveChangesAsync(ct);
+                await _store.SaveAsync(ct);
                 await tx.CommitAsync(ct);
                 held = true;
             }
@@ -3314,13 +3123,10 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     private async Task<bool> CleanupPermittedAsync(Guid sessionId, CancellationToken ct)
     {
-        if (await SessionMessageQueueService.IsWorkingAsync(_db, sessionId, ct))
+        if (await _store.IsWorkingAsync(sessionId, ct))
             return false;
 
-        var runnerId = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => s.RunnerId)
-            .FirstOrDefaultAsync(ct);
+        var runnerId = await _store.SessionRunnerIdAsync(sessionId, ct);
         if (_runnerClient is null && _runners is null)
             return string.IsNullOrWhiteSpace(runnerId);
 
@@ -3383,18 +3189,17 @@ public sealed partial class AgentTaskDispatcher
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<IAgentTaskDispatcherStore>();
             // A watchdog runs every tick. One incident per session is the useful diagnostic; a
             // second identical row would only obscure that the runner was never restarted.
-            if (await db.AgentIncidents.AnyAsync(
-                    i => i.SessionId == sessionId && i.Kind == AgentIncidentKind.RunnerBuildStale, ct))
+            if (await store.HasRunnerBuildStaleIncidentAsync(sessionId, ct))
                 return;
 
             var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
             await supervisor.RecordIncidentAsync(
                 id, sessionId, AgentIncidentKind.RunnerBuildStale, AlertSeverity.Critical,
                 message, failureReason: message, ct: ct);
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -3453,16 +3258,7 @@ public sealed partial class AgentTaskDispatcher
         // CARD-1167. The same read also picks a Failed dead-session row whose caller note
         // never landed. FailAndNotifyAsync commits Failed before EnqueueAsync, and a throw
         // there used to be final because this sweep did not revisit Failed rows.
-        var candidates = await _db.AgentTasks
-            .Where(t => t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working
-                || (t.Status == AgentTaskStatus.Failed
-                    && t.ReplyTo == AgentTaskReplyTo.Session
-                    && t.ParentSessionId != null
-                    && t.CompletionNoteQueuedAt == null
-                    && t.FailureReason != null
-                    && t.FailureReason.StartsWith(AgentTaskLiveness.DeadSessionFailurePrefix)))
-            .OrderBy(t => t.Id)
-            .ToListAsync(ct);
+        var candidates = await _store.ListDeadSessionCandidatesAsync(AgentTaskLiveness.DeadSessionFailurePrefix, ct);
         if (candidates.Count == 0)
             return 0;
 
@@ -3485,10 +3281,7 @@ public sealed partial class AgentTaskDispatcher
             .Select(t => t.AgentSessionId!.Value)
             .Distinct()
             .ToList();
-        var sessionById = (await _db.AgentSessions.AsNoTracking()
-                .Where(s => sessionIds.Contains(s.Id))
-                .Select(s => new { s.Id, s.Status, s.EndedAt, s.FailureReason, s.TerminationSource, s.ExitCode, s.LaunchBlock, s.ExitSignal, s.ExitStopIntentJson })
-                .ToListAsync(ct))
+        var sessionById = (await _store.ListDeadSessionSnapshotsAsync(sessionIds, ct))
             .ToDictionary(
                 s => s.Id,
                 s => new AgentTaskLiveness.SessionSnapshot(
@@ -3570,7 +3363,7 @@ public sealed partial class AgentTaskDispatcher
             string? unreportedJsonlPath = null;
             if (task.AgentSessionId is Guid unbound)
             {
-                hasTranscript = await _db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == unbound, ct);
+                hasTranscript = await _store.SessionHasTranscriptAsync(unbound, ct);
                 if (!hasTranscript)
                 {
                     var recovery = await TryRecoverBindRefusalAsync(task, unbound, ct);
@@ -3591,7 +3384,7 @@ public sealed partial class AgentTaskDispatcher
             if (hasTranscript && _replies is not null && task.AgentSessionId is Guid settleSession)
             {
                 var admissionDeferred = await _replies.SettleTurnEndAndCheckAdmissionAsync(settleSession, ct);
-                await _db.Entry(task).ReloadAsync(ct);
+                await _store.ReloadAsync(task, ct);
                 if (task.Status is not AgentTaskStatus.Dispatched and not AgentTaskStatus.Working)
                 {
                     _logger.LogInformation(
@@ -3613,7 +3406,7 @@ public sealed partial class AgentTaskDispatcher
             // CARD-0547 D-3: settlement may still owe a gated commit its record. Hold within the
             // window, keeping the grace bookkeeping (the session is still dead); past it, fail
             // and abandon the obligation by name.
-            var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(_db), task.Id, ct);
+            var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(_store.Tasks.CommitRecovery, task.Id, ct);
             if (CommitRecoveryObligations.ShouldHold(pending, CommitRecoveryHold, now))
             {
                 _logger.LogDebug(
@@ -3656,16 +3449,10 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     private async Task RecoverLostDeadSessionFailureNoteAsync(AgentTask task, CancellationToken ct)
     {
-        var existing = await _db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.SourceTaskId == task.Id
-                && m.Origin == QueuedMessageOrigin.Delegation
-                && m.SourceLandNotificationId == null)
-            .OrderBy(m => m.CreatedAt)
-            .Select(m => new { m.CreatedAt, m.ContentDigest })
-            .FirstOrDefaultAsync(ct);
+        var existing = await _store.FindLostDeadSessionNoteAsync(task.Id, ct);
         if (existing is not null)
         {
-            await CompletionNoteStamp.ApplyAsync(_db, task.Id, existing.ContentDigest, existing.CreatedAt, ct);
+            await _store.Queue.ApplyCompletionStampAsync(task.Id, existing.ContentDigest, existing.CreatedAt, ct);
             return;
         }
 
@@ -3673,23 +3460,23 @@ public sealed partial class AgentTaskDispatcher
             return;
 
         var reason = task.FailureReason;
-        if (!await _db.AgentSessions.AsNoTracking().AnyAsync(s => s.Id == parentSession, ct))
+        if (!await _store.Sessions.SessionExistsAsync(parentSession, ct))
         {
             _logger.LogWarning(
                 "Could not deliver the dead-session failure of task {ShortId} to parent session {SessionId}",
                 DelegationReportFormatter.Short(task.Id), parentSession);
-            await CompletionNoteStamp.ApplyAsync(
-                _db, task.Id, DelegationNoteDigest.Compute(reason), UtcNow(), ct);
+            await _store.Queue.ApplyCompletionStampAsync(
+                task.Id, DelegationNoteDigest.Compute(reason), UtcNow(), ct);
             return;
         }
 
         // CARD-1186. After the existing-note and missing-parent returns. A failed event read
         // throws here, so the task stays unstamped and the next sweep can retry.
-        var proven = await CommitRecoveryObligations.LoadAbandonedForSavedFailureAsync(new CommitRecoveryObligationsStore(_db), task.Id, reason, ct);
+        var proven = await CommitRecoveryObligations.LoadAbandonedForSavedFailureAsync(_store.Tasks.CommitRecovery, task.Id, reason, ct);
         var guidance = CommitRecoveryObligations.FormatAbandonedGuidance(task.Id, proven);
         var note = DelegationReportFormatter.BuildCompletionNote(
             task, _settings, reason, warning: guidance.Warning, git: guidance.Git,
-            land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
+            land: await LandCompletionFacts.LoadAsync(_store.Tasks.LandCompletion, task, ct));
         try
         {
             await _queue.EnqueueAsync(
@@ -3702,8 +3489,8 @@ public sealed partial class AgentTaskDispatcher
             _logger.LogWarning(
                 ex, "Could not deliver the dead-session failure of task {ShortId} to parent session {SessionId}",
                 DelegationReportFormatter.Short(task.Id), parentSession);
-            await CompletionNoteStamp.ApplyAsync(
-                _db, task.Id, DelegationNoteDigest.Compute(reason), UtcNow(), ct);
+            await _store.Queue.ApplyCompletionStampAsync(
+                task.Id, DelegationNoteDigest.Compute(reason), UtcNow(), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -3755,7 +3542,7 @@ public sealed partial class AgentTaskDispatcher
         var expectedDispatchedAt = task.DispatchedAt;
 
         if (expectedStatus == AgentTaskStatus.Working
-            || await SessionMessageQueueService.IsWorkingAsync(_db, sessionId, ct))
+            || await _store.IsWorkingAsync(sessionId, ct))
         {
             _logger.LogDebug(
                 "Task {ShortId} is mid-turn on an absent-launch session; leaving it untouched",
@@ -3763,10 +3550,7 @@ public sealed partial class AgentTaskDispatcher
             return AbsentLaunchDecision.Withheld;
         }
 
-        var expected = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => new { s.StartedAt, s.RunnerStoreId })
-            .FirstOrDefaultAsync(ct);
+        var expected = await _store.ReadSessionStartAsync(sessionId, ct);
         if (expected is null)
             return AbsentLaunchDecision.Withheld;
 
@@ -3784,7 +3568,7 @@ public sealed partial class AgentTaskDispatcher
         {
             // Reading evidence can take time. An intervening live turn/process still wins
             // over the ordinary failure, including when the evidence read itself failed.
-            if (await SessionMessageQueueService.IsWorkingAsync(_db, sessionId, ct)
+            if (await _store.IsWorkingAsync(sessionId, ct)
                 || await ReadAbsenceAsync(sessionId, cachedLocal: null, ct) != RunnerAbsence.Positive)
                 return AbsentLaunchDecision.Withheld;
             return AbsentLaunchDecision.NotThisShape;
@@ -3892,36 +3676,17 @@ public sealed partial class AgentTaskDispatcher
         {
             var marker = DelegationReportFormatter.TaskMarker(task.Id);
             var correlationPrefix = $"task-input:{task.Id:D}:";
-            var related = _db.SessionQueuedMessages.AsNoTracking().Where(m =>
-                m.AgentSessionId == sessionId || m.ExecutionTaskId == task.Id || m.SourceTaskId == task.Id
-                || (m.ConversationKey != null && m.ConversationKey.StartsWith(correlationPrefix))
-                || m.Body.Contains(marker)
-                || (m.RemoteSpillBody != null && m.RemoteSpillBody.Contains(marker)));
-            // Count only as far as the refusal boundary. Include message-id custody links too.
-            var rows = await _db.SessionQueuedMessages.AsNoTracking().Where(m =>
-                    related.Select(r => r.Id).Contains(m.Id)
-                    || (m.RulesCoveredByMessageId != null && related.Select(r => r.Id).Contains(m.RulesCoveredByMessageId.Value)))
-                .Take(2).ToListAsync(ct);
-            var emptyTranscript = !await _db.TranscriptEntries.AsNoTracking()
-                .AnyAsync(t => t.AgentSessionId == sessionId, ct);
-            // Inspection writes advisory Held events before claiming any session. Those exact
-            // pre-dispatch events are not evidence of a turn; later or unknown history still is.
-            var neverWorking = task.RepliedAt is null && task.RepliedAtSequence is null
-                && !await _db.AgentTaskEvents.AsNoTracking().AnyAsync(e => e.AgentTaskId == task.Id
-                    && e.Type != AgentTaskEventType.Created && e.Type != AgentTaskEventType.Dispatched
-                    && e.Type != AgentTaskEventType.Warning
-                    && !(e.Type == AgentTaskEventType.Held && task.DispatchedAt != null
-                        && e.At <= task.DispatchedAt.Value
-                        && (e.Detail == DispatchHoldDetails.SiblingInspectionPending
-                            || e.Detail == DispatchHoldDetails.SiblingInspectionCapacity
-                            || e.Detail == DispatchHoldDetails.SiblingIntegrationUnknown)), ct);
-            var knownColumns = _db.Model.FindEntityType(typeof(SessionQueuedMessage))?.GetProperties()
-                .Select(p => p.Name).ToHashSet(StringComparer.Ordinal)
-                .SetEquals(AbsentLaunchPolicy.MessageColumns.Split(' '));
+            var facts = await _store.ReadAbsentLaunchFactsAsync(
+                task, sessionId, marker, correlationPrefix,
+                DispatchHoldDetails.SiblingInspectionPending,
+                DispatchHoldDetails.SiblingInspectionCapacity,
+                DispatchHoldDetails.SiblingIntegrationUnknown,
+                AbsentLaunchPolicy.MessageColumns.Split(' '), ct);
             // CARD-1153: no transcript read here. A 404 or an empty transcript is not a
             // never-created certificate; the caller supplies the native-empty fact.
             return new(task.Id, sessionId, task.Status, task.DispatchedAt, task.Goal, failureReason,
-                rows, knownColumns, neverWorking, emptyTranscript, EmptyNativeTranscript: null, RunnerAbsent: true);
+                facts.Messages, facts.KnownColumns, facts.NeverWorking, facts.EmptyTranscript,
+                EmptyNativeTranscript: null, RunnerAbsent: true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -3938,10 +3703,7 @@ public sealed partial class AgentTaskDispatcher
     private async Task<RunnerAbsence> ReadAbsenceAsync(
         Guid sessionId, IReadOnlyList<SessionRunnerSessionDto>? cachedLocal, CancellationToken ct)
     {
-        var runnerId = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => s.RunnerId)
-            .FirstOrDefaultAsync(ct);
+        var runnerId = await _store.SessionRunnerIdAsync(sessionId, ct);
         if (!string.IsNullOrWhiteSpace(runnerId))
         {
             if (_runners is null)
@@ -4053,26 +3815,20 @@ public sealed partial class AgentTaskDispatcher
         AbsenceCertificate certificate,
         CancellationToken ct)
     {
-        var addedBefore = _db.ChangeTracker.Entries()
-            .Where(e => e.State == EntityState.Added)
-            .Select(e => e.Entity)
-            .ToHashSet();
+        var addedBefore = _store.CaptureAddedEntities();
         try
         {
-            await using var tx = await _db.Database.BeginTransactionAsync(ct);
-            await _db.Database.ExecuteSqlInterpolatedAsync(
+            await using var tx = await _store.BeginAsync(ct);
+            await _store.ExecuteSqlAsync(
                 $"""SELECT 1 FROM "AgentTasks" WHERE "Id" = {task.Id} FOR UPDATE""", ct);
-            await _db.Entry(task).ReloadAsync(ct);
+            await _store.ReloadAsync(task, ct);
             if (task.Status != expectedStatus
                 || task.Attempt != expectedAttempt
                 || task.AgentSessionId != sessionId
                 || task.DispatchedAt != expectedDispatchedAt)
                 return AbsentLaunchDecision.Withheld;
 
-            var fresh = await _db.AgentSessions.AsNoTracking()
-                .Where(s => s.Id == sessionId)
-                .Select(s => new { s.Status, s.FailureReason, s.StartedAt, s.RunnerStoreId })
-                .FirstOrDefaultAsync(ct);
+            var fresh = await _store.ReadHoldSessionFreshAsync(sessionId, ct);
             if (fresh is null
                 || fresh.Status != SessionStatus.Failed
                 || fresh.StartedAt != expectedStartedAt
@@ -4086,7 +3842,7 @@ public sealed partial class AgentTaskDispatcher
             // started while waiting must be withheld, not routed to terminal failure.
             var facts = await ReadAbsentLaunchEvidenceAsync(task, sessionId, fresh.FailureReason, ct);
             if (task.Status == AgentTaskStatus.Working
-                || await SessionMessageQueueService.IsWorkingAsync(_db, sessionId, ct)
+                || await _store.IsWorkingAsync(sessionId, ct)
                 || await ReadAbsenceAsync(sessionId, cachedLocal: null, ct) != RunnerAbsence.Positive)
                 return AbsentLaunchDecision.Withheld;
             if (!AbsentLaunchPolicy.IsNeverAttempted(WithNativeEmpty(facts, nativeEmpty: true)))
@@ -4104,7 +3860,7 @@ public sealed partial class AgentTaskDispatcher
             StageBlocked(task, DispatchLaunchAbsentReason);
             if (task.ReplyTo == AgentTaskReplyTo.Session)
                 await _tasks.EnqueueBlockedParentNoteAsync(task, DispatchLaunchAbsentReason, ct);
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
             await tx.CommitAsync(ct);
             return AbsentLaunchDecision.Held;
         }
@@ -4123,26 +3879,8 @@ public sealed partial class AgentTaskDispatcher
         }
     }
 
-    private async Task DiscardUncommittedHoldAsync(AgentTask task, HashSet<object> addedBefore)
-    {
-        foreach (var entry in _db.ChangeTracker.Entries().ToList())
-        {
-            if (entry.State == EntityState.Added && !addedBefore.Contains(entry.Entity))
-                entry.State = EntityState.Detached;
-        }
-
-        var tracked = _db.Entry(task);
-        if (tracked.State == EntityState.Detached)
-            return;
-        try
-        {
-            await tracked.ReloadAsync(CancellationToken.None);
-        }
-        catch (Exception)
-        {
-            tracked.State = EntityState.Detached;
-        }
-    }
+    private Task DiscardUncommittedHoldAsync(AgentTask task, HashSet<object> addedBefore) =>
+        _store.DiscardUncommittedHoldAsync(task, addedBefore);
 
     /// <summary>
     /// The deadline on work that STARTED and never stops (CARD-0020 S2/S3). Two clocks, evaluated
@@ -4196,10 +3934,7 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     internal async Task<int> FailOverdueTasksAsync(CancellationToken ct)
     {
-        var open = await _db.AgentTasks
-            .Where(t => (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-                && t.DispatchedAt != null && t.AgentSessionId != null)
-            .ToListAsync(ct);
+        var open = await _store.ListOpenClockTasksAsync(ct);
         if (open.Count == 0)
             return 0;
 
@@ -4237,8 +3972,8 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     internal async Task<bool> FailAutoRefusedUnsafeDeleteAsync(Guid expectedTaskId, Guid sessionId, CancellationToken ct)
     {
-        _db.ChangeTracker.Clear();
-        var task = await _db.AgentTasks.FirstOrDefaultAsync(t => t.Id == expectedTaskId, ct);
+        _store.Discard();
+        var task = await _store.Tasks.FindTaskTrackedAsync(expectedTaskId, ct);
         if (task is null || task.AgentSessionId != sessionId
             || task.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working))
             return false;
@@ -4259,7 +3994,7 @@ public sealed partial class AgentTaskDispatcher
         // Typed decisions are saved in another scope. A long-lived sweep context must
         // observe acknowledgement/rearm before using its outstanding-hold shortcut.
         if (task.CeilingHoldEpisodeId is not null)
-            await _db.Entry(task).ReloadAsync(ct);
+            await _store.ReloadAsync(task, ct);
         if (task.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
             || task.AgentSessionId is null || task.DispatchedAt is null)
             return false;
@@ -4267,7 +4002,7 @@ public sealed partial class AgentTaskDispatcher
 
         // First pass on the stored rows alone. TaskDeadlinePolicy returns null in one
         // comparison for anything not yet near a limit, so the ordinary tick costs nothing.
-        var suspected = await TaskDeadlinePolicy.EvaluateAsync(new TaskDeadlineStore(_db), task, UtcNow(), _settings, ct);
+        var suspected = await TaskDeadlinePolicy.EvaluateAsync(_store.Deadlines, task, UtcNow(), _settings, ct);
         if (suspected is not { Breached: true })
             return false;
 
@@ -4277,8 +4012,7 @@ public sealed partial class AgentTaskDispatcher
             return false;
 
         // Gate 1 — CARD-0072 owns this session.
-        if (await _db.ApiErrorRecoveries.AsNoTracking()
-            .AnyAsync(r => r.AgentSessionId == sessionId && r.ResolvedAt == null, ct))
+        if (await _store.HasUnresolvedApiErrorRecoveryAsync(sessionId, ct))
         {
             _logger.LogDebug(
                 "Task {ShortId} is past its deadline but session {SessionId} has an unresolved "
@@ -4289,7 +4023,7 @@ public sealed partial class AgentTaskDispatcher
 
         // Gate 1b — CARD-0547 D-3. Settlement may still owe a gated commit its record. DB-only and
         // before the transcript pull, so a held task costs no runner round-trip per tick.
-        var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(_db), task.Id, ct);
+        var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(_store.Tasks.CommitRecovery, task.Id, ct);
         if (CommitRecoveryObligations.ShouldHold(pending, CommitRecoveryHold, UtcNow()))
         {
             _logger.LogDebug(
@@ -4316,8 +4050,7 @@ public sealed partial class AgentTaskDispatcher
         // its ownership fence. Keep the separate pre-pull observation for non-boot paths.
         var evaluatedGeneration = suspected.Boot?.SessionStartedAt;
         if (suspected.Boot is null)
-            evaluatedGeneration = await _db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId)
-                .Select(s => (DateTime?)s.StartedAt).FirstOrDefaultAsync(ct);
+            evaluatedGeneration = await _store.ReadSessionStartedAtAsync(sessionId, ct);
         var confirmedCeilingPull = false;
         if (suspected.Kind == TaskDeadlinePolicy.DeadlineKind.Ceiling
             && evaluatedGeneration is { } accepted && CatchUpOverride is null)
@@ -4329,10 +4062,10 @@ public sealed partial class AgentTaskDispatcher
             confirmedCeilingPull = suppliedObservation;
         }
         var wait = _providerWait is null ? null : await _providerWait.ReadAsync(task.Id, true, ct);
-        await _db.Entry(task).ReloadAsync(ct);
+        await _store.ReloadAsync(task, ct);
         if (task.AgentSessionId != sessionId || task.Attempt != evaluatedAttempt || task.DispatchedAt != evaluatedDispatch
             || task.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working)) return false;
-        var verdict = await TaskDeadlinePolicy.EvaluateAsync(new TaskDeadlineStore(_db), task, UtcNow(), _settings, ct, wait);
+        var verdict = await TaskDeadlinePolicy.EvaluateAsync(_store.Deadlines, task, UtcNow(), _settings, ct, wait);
         if (verdict is not { Breached: true })
         {
             _logger.LogInformation(
@@ -4359,7 +4092,7 @@ public sealed partial class AgentTaskDispatcher
         if (verdict.Kind == TaskDeadlinePolicy.DeadlineKind.Ceiling)
         {
             if (!confirmedCeilingPull) return false;
-            var session = await _db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+            var session = await _store.FindSessionUntrackedSingleAsync(sessionId, ct);
             if (session is null || evaluatedGeneration is not { } generation || generation == default
                 || session.StartedAt != generation || session.Status != SessionStatus.Running
                 || _runtime?.RemoteInventoryPending(session.RunnerId) == true
@@ -4377,10 +4110,10 @@ public sealed partial class AgentTaskDispatcher
         // judged by its rows (the report path settles it; this sweep fails it, non-destructively) —
         // CARD-0551 case (b): ten of eleven recoveries traced to this gate had a bound transcript.
         // Skipped when the task holds a commit-recovery obligation (CARD-0547).
-        var hasTranscript = await _db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == sessionId, ct);
+        var hasTranscript = await _store.SessionHasTranscriptAsync(sessionId, ct);
         if (hasTranscript)
         {
-            var ingested = await _db.TranscriptEntries.CountAsync(t => t.AgentSessionId == sessionId, ct);
+            var ingested = await _store.CountSessionTranscriptsAsync(sessionId, ct);
             _logger.LogInformation(
                 "Task {ShortId} is past its deadline with {Count} ingested row(s); bind-refusal recovery not attempted",
                 DelegationReportFormatter.Short(task.Id), ingested);
@@ -4434,7 +4167,7 @@ public sealed partial class AgentTaskDispatcher
     /// CARD-0727 test seam. Runs after this tick's Queued snapshot is loaded and before any row
     /// is claimed. Production leaves it null.
     /// </summary>
-    internal Func<AppDbContext, CancellationToken, Task>? AfterQueuedSnapshotAsync { get; set; }
+    internal Func<object, CancellationToken, Task>? AfterQueuedSnapshotAsync { get; set; }
 
     /// <summary>The reply singleton this dispatcher settles through. Tests share it with the watchdog.</summary>
     internal AgentTaskReplyService? Replies => _replies;
@@ -4531,10 +4264,7 @@ public sealed partial class AgentTaskDispatcher
         if (!stall.Enabled || stall.StallMinutes <= 0)
             return 0;
 
-        var open = await _db.AgentTasks
-            .Where(t => (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-                && t.DispatchedAt != null && t.AgentSessionId != null)
-            .ToListAsync(ct);
+        var open = await _store.ListOpenClockTasksAsync(ct);
         if (open.Count == 0)
             return 0;
 
@@ -4572,7 +4302,7 @@ public sealed partial class AgentTaskDispatcher
     {
         var workspace = await ProbeStalledProgressWorkspaceAsync(task, probedDirectories, ct);
         var suspected = await TaskProgressPolicy.EvaluateAsync(
-            new TaskProgressStore(_db), task, UtcNow(), _settings, ct, workspace.Arm, workspace.KnownWorking);
+            _store.Progress, task, UtcNow(), _settings, ct, workspace.Arm, workspace.KnownWorking);
         if (suspected is null)
             return false;
 
@@ -4580,7 +4310,7 @@ public sealed partial class AgentTaskDispatcher
         await CatchUpTranscriptAsync(sessionId, ct);
         workspace = await ProbeStalledProgressWorkspaceAsync(task, probedDirectories, ct);
         var verdict = await TaskProgressPolicy.EvaluateAsync(
-            new TaskProgressStore(_db), task, UtcNow(), _settings, ct, workspace.Arm, workspace.KnownWorking);
+            _store.Progress, task, UtcNow(), _settings, ct, workspace.Arm, workspace.KnownWorking);
         if (verdict is null)
         {
             _logger.LogInformation(
@@ -4589,11 +4319,7 @@ public sealed partial class AgentTaskDispatcher
             return false;
         }
 
-        var latest = await _db.AgentIncidents.AsNoTracking()
-            .Where(i => i.SessionId == sessionId && i.Kind == AgentIncidentKind.TaskProgressStalled)
-            .OrderByDescending(i => i.CreatedAt)
-            .Select(i => new { i.CreatedAt, i.Severity })
-            .FirstOrDefaultAsync(ct);
+        var latest = await _store.FindLatestProgressStallAsync(sessionId, ct);
 
         var severity = StallSeverity(
             verdict, await IsChannelBoundAsync(sessionId, ct), alreadyRaised: latest is not null);
@@ -4615,7 +4341,7 @@ public sealed partial class AgentTaskDispatcher
         var incident = new AgentIncident
         {
             Id = Guid.NewGuid(),
-            AgentId = await _db.Agents.AsNoTracking().AnyAsync(a => a.Id == agentId, ct) ? agentId : null,
+            AgentId = await _store.AgentExistsUntrackedAsync(agentId, ct) ? agentId : null,
             SessionId = sessionId,
             Kind = AgentIncidentKind.TaskProgressStalled,
             Severity = severity,
@@ -4624,14 +4350,14 @@ public sealed partial class AgentTaskDispatcher
             FailureReason = verdict.FailureReason,
             CreatedAt = UtcNow(),
         };
-        _db.AgentIncidents.Add(incident);
+        _store.Tasks.AddIncident(incident);
         try
         {
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
         }
         catch
         {
-            _db.Entry(incident).State = EntityState.Detached;
+            _store.Detach(incident);
             throw;
         }
         _logger.LogWarning(
@@ -4684,7 +4410,7 @@ public sealed partial class AgentTaskDispatcher
             return new StallWorkspaceRead(null, null);
         if (task.AgentSessionId is not Guid sessionId)
             return new StallWorkspaceRead(null, null);
-        if (!await SessionMessageQueueService.IsWorkingAsync(_db, sessionId, ct))
+        if (!await _store.IsWorkingAsync(sessionId, ct))
             return new StallWorkspaceRead(null, false);
 
         var shared = task.Workspace == WorkspaceMode.Shared;
@@ -4735,13 +4461,10 @@ public sealed partial class AgentTaskDispatcher
     private async Task<bool> IsChannelBoundAsync(Guid sessionId, CancellationToken ct)
     {
         var sessionIdText = sessionId.ToString("D");
-        var agentId = await _db.Agents
-            .Where(a => a.PersistentSessionId == sessionIdText)
-            .Select(a => (Guid?)a.Id)
-            .FirstOrDefaultAsync(ct);
+        var agentId = await _store.FindAgentIdByPersistentSessionAsync(sessionIdText, ct);
         if (agentId is not Guid id)
             return false;
-        return await _db.ChatChannels.AsNoTracking().AnyAsync(c => c.AgentId == id, ct);
+        return await _store.ChatChannelHasAgentAsync(id, ct);
     }
 
     /// <summary>
@@ -4778,16 +4501,16 @@ public sealed partial class AgentTaskDispatcher
                 supervisor = scope.ServiceProvider.GetService<AgentSupervisorService>();
                 if (supervisor is not null)
                 {
-                    var scopedDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                    var store = scope.ServiceProvider.GetRequiredService<IAgentTaskDispatcherStore>();
                     await GrokSignInIncident.RecordAsync(
-                        new ProviderSignInIncidentStore(scopedDb), supervisor, claimed.AgentId, sessionId: null, grokHome, reason, ct);
-                    await scopedDb.SaveChangesAsync(ct);
+                        store.Sessions.ProviderSignInIncidents, supervisor, claimed.AgentId, sessionId: null, grokHome, reason, ct);
+                    await store.SaveAsync(ct);
                 }
             }
 
             if (supervisor is null)
                 await GrokSignInIncident.RecordAsync(
-                    new ProviderSignInIncidentStore(_db), supervisor: null, claimed.AgentId, sessionId: null, grokHome, reason, ct);
+                    _store.Sessions.ProviderSignInIncidents, supervisor: null, claimed.AgentId, sessionId: null, grokHome, reason, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -4863,20 +4586,18 @@ public sealed partial class AgentTaskDispatcher
                 supervisor = scope.ServiceProvider.GetService<AgentSupervisorService>();
                 if (supervisor is not null)
                 {
-                    var scopedDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                    if (!await scopedDb.AgentIncidents.AsNoTracking().AnyAsync(i =>
-                        i.Kind == AgentIncidentKind.ProviderSignInRequired && i.FailureReason == episodeKey, ct))
+                    var store = scope.ServiceProvider.GetRequiredService<IAgentTaskDispatcherStore>();
+                    if (!await store.HasProviderSignInIncidentAsync(episodeKey, ct))
                     {
-                        await ProviderSignInIncident.RecordAsync(new ProviderSignInIncidentStore(scopedDb), supervisor,
+                        await ProviderSignInIncident.RecordAsync(store.Sessions.ProviderSignInIncidents, supervisor,
                             claimed.AgentId, sessionId: null, episodeKey, reason, ct);
-                        await scopedDb.SaveChangesAsync(ct);
+                        await store.SaveAsync(ct);
                     }
                 }
             }
 
-            if (supervisor is null && !await _db.AgentIncidents.AsNoTracking().AnyAsync(i =>
-                i.Kind == AgentIncidentKind.ProviderSignInRequired && i.FailureReason == episodeKey, ct))
-                await ProviderSignInIncident.RecordAsync(new ProviderSignInIncidentStore(_db), null, claimed.AgentId,
+            if (supervisor is null && !await _store.HasProviderSignInIncidentAsync(episodeKey, ct))
+                await ProviderSignInIncident.RecordAsync(_store.Sessions.ProviderSignInIncidents, null, claimed.AgentId,
                     sessionId: null, episodeKey, reason, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -4946,19 +4667,17 @@ public sealed partial class AgentTaskDispatcher
                 supervisor = scope.ServiceProvider.GetService<AgentSupervisorService>();
                 if (supervisor is not null)
                 {
-                    var scopedDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                    if (!await scopedDb.AgentIncidents.AsNoTracking().AnyAsync(i =>
-                        i.Kind == AgentIncidentKind.ProviderSignInRequired && i.FailureReason == episodeKey, ct))
+                    var store = scope.ServiceProvider.GetRequiredService<IAgentTaskDispatcherStore>();
+                    if (!await store.HasProviderSignInIncidentAsync(episodeKey, ct))
                     {
-                        await ProviderSignInIncident.RecordAsync(new ProviderSignInIncidentStore(scopedDb), supervisor,
+                        await ProviderSignInIncident.RecordAsync(store.Sessions.ProviderSignInIncidents, supervisor,
                             claimed.AgentId, sessionId: null, episodeKey, reason, ct);
-                        await scopedDb.SaveChangesAsync(ct);
+                        await store.SaveAsync(ct);
                     }
                 }
             }
-            if (supervisor is null && !await _db.AgentIncidents.AsNoTracking().AnyAsync(i =>
-                i.Kind == AgentIncidentKind.ProviderSignInRequired && i.FailureReason == episodeKey, ct))
-                await ProviderSignInIncident.RecordAsync(new ProviderSignInIncidentStore(_db), null, claimed.AgentId,
+            if (supervisor is null && !await _store.HasProviderSignInIncidentAsync(episodeKey, ct))
+                await ProviderSignInIncident.RecordAsync(_store.Sessions.ProviderSignInIncidents, null, claimed.AgentId,
                     sessionId: null, episodeKey, reason, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -5002,7 +4721,7 @@ public sealed partial class AgentTaskDispatcher
 
         if (claimed.AgentSessionId is Guid sessionId)
         {
-            var session = await _db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+            var session = await _store.FindTrackedSessionAsync(sessionId, ct);
             if (session is not null && session.Status != SessionStatus.Failed)
             {
                 session.Status = SessionStatus.Failed;
@@ -5042,11 +4761,11 @@ public sealed partial class AgentTaskDispatcher
             // Tracked before FailAsync so its SaveChangesAsync commits them with the Failed status.
             var abandonedAt = UtcNow();
             foreach (var p in ordered)
-                _db.AgentTaskEvents.Add(CommitRecoveryObligations.Abandon(p, sweep, reason, abandonedAt));
+                _store.Tasks.AddTaskEvent(CommitRecoveryObligations.Abandon(p, sweep, reason, abandonedAt));
         }
         var notification = await FailAsync(task, reason, ct, failureCode, warning: warning, git: git);
         await _tasks.RemoveEphemeralAgentAsync(task, task.AgentId, ct);
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         // A completion note uses a separate DbContext and stamps this task. Commit the
         // pre-flight claim first or its row lock blocks that stamp until command timeout.
         if (commitBeforeNotify is not null)
@@ -5069,7 +4788,7 @@ public sealed partial class AgentTaskDispatcher
             // and recovery must use that same event identity, including after a lost insert.
             var note = notification is null
                 ? DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, warning: warning, git: git,
-                    land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct))
+                    land: await LandCompletionFacts.LoadAsync(_store.Tasks.LandCompletion, task, ct))
                 : null;
             var body = notification?.Body ?? note!.Body;
             try
@@ -5080,7 +4799,7 @@ public sealed partial class AgentTaskDispatcher
                     task.Id, notification?.ContentDigest ?? DelegationNoteDigest.Compute(reason),
                     note?.Header ?? body.Split('\n')[0], sourceLandNotificationId: notification?.Id,
                     afterLandQueueInsert: notification is null ? null : (_, token) =>
-                        CompletionNoteStamp.ApplyAsync(_db, task.Id, notification.ContentDigest, UtcNow(), token));
+                        _store.Queue.ApplyCompletionStampAsync(task.Id, notification.ContentDigest, UtcNow(), token));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -5141,19 +4860,7 @@ public sealed partial class AgentTaskDispatcher
 
         var cutoff = UtcNow() - TimeSpan.FromSeconds(_settings.FinalMessageGraceSeconds);
         var subagentCutoff = UtcNow() - TimeSpan.FromMinutes(_settings.SubagentGraceMinutes);
-        var openTasks = await _db.AgentTasks.AsNoTracking()
-            .Where(t => (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-                && t.AgentSessionId != null)
-            .Select(t => new
-            {
-                t.Id,
-                SessionId = t.AgentSessionId!.Value,
-                t.Role,
-                t.ReportNudgedAt,
-                t.ReportNudgedSequence,
-                t.RepliedAtSequence,
-            })
-            .ToListAsync(ct);
+        var openTasks = await _store.ListDeferredOpenTasksAsync(ct);
         var sessions = openTasks.Select(t => t.SessionId).Distinct().ToList();
         var tasksBySession = openTasks
             .GroupBy(t => t.SessionId)
@@ -5172,14 +4879,14 @@ public sealed partial class AgentTaskDispatcher
             Guid? sweepTaskId = null;
             foreach (var open in openForSelection)
             {
-                var taskRow = await _db.AgentTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == open.Id, ct);
+                var taskRow = await _store.Tasks.FindTaskUntrackedAsync(open.Id, ct);
                 if (taskRow is null)
                     continue;
 
                 TaskReportSelection selection;
                 try
                 {
-                    selection = await TaskReportTurnSelector.SelectAsync(new TaskReportTurnStore(_db), sessionId, taskRow, ct);
+                    selection = await TaskReportTurnSelector.SelectAsync(_store.Replies.ReportTurns, sessionId, taskRow, ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -5201,10 +4908,7 @@ public sealed partial class AgentTaskDispatcher
                     || selection.BoundarySequence is not long boundarySequence)
                     continue;
 
-                var row = await _db.TranscriptEntries.AsNoTracking()
-                    .Where(e => e.AgentSessionId == sessionId && e.Sequence == boundarySequence)
-                    .Select(e => new { e.Sequence, e.ApiCallId, e.CreatedAt, e.Kind, e.StopReason })
-                    .FirstOrDefaultAsync(ct);
+                var row = await _store.FindBoundaryTranscriptAsync(sessionId, boundarySequence, ct);
                 // A cancelled task boundary is idle, never a report. Housekeeping cancels were
                 // already skipped by the selector.
                 if (row is null || !TranscriptKinds.IsReportBoundary(row.Kind, row.StopReason))
@@ -5236,7 +4940,7 @@ public sealed partial class AgentTaskDispatcher
             {
                 var markedTexts = sweepSelection.Kind == TaskReportSelectionKind.Selected
                     ? await TaskReportTurnSelector.LoadResponseTextsAsync(
-                        new TaskReportTurnStore(_db), sessionId, sweepSelection, boundary.ApiCallId, ct)
+                        _store.Replies.ReportTurns, sessionId, sweepSelection, boundary.ApiCallId, ct)
                     : [];
                 Guid? markedTaskId = null;
                 if (sweepTaskId is Guid selectedId)
@@ -5272,9 +4976,7 @@ public sealed partial class AgentTaskDispatcher
                     // double-deliver. Skip if the task left the open states, or a settle is in
                     // flight. Record the watermark BEFORE the await so a 5 s tick during a
                     // slow settle cannot pile another hand-off.
-                    var stillOpen = await _db.AgentTasks.AsNoTracking()
-                        .AnyAsync(t => t.Id == tid
-                            && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working), ct);
+                    var stillOpen = await _store.TaskIsOpenAsync(tid, ct);
                     if (!stillOpen)
                         continue;
 
@@ -5304,10 +5006,7 @@ public sealed partial class AgentTaskDispatcher
             // Timestamp: that one is backdated up to 30 s (CARD-0046).
             if (finalMessageArmed && boundary.ApiCallId is string apiCallId && boundary.CreatedAt <= cutoff)
             {
-                var landed = await _db.TranscriptEntries.AsNoTracking().AnyAsync(
-                    e => e.AgentSessionId == sessionId
-                        && e.Kind == TranscriptKinds.AssistantText
-                        && e.ApiCallId == apiCallId, ct);
+                var landed = await _store.HasAssistantTextAsync(sessionId, apiCallId, TranscriptKinds.AssistantText, ct);
                 if (!landed)
                 {
                     if (_sweepMarks is null
@@ -5344,7 +5043,7 @@ public sealed partial class AgentTaskDispatcher
                     if (candidate.ReportNudgedSequence is not long nudgedSeq
                         || boundary.Sequence != nudgedSeq)
                         continue;
-                    if (await SessionMessageQueueService.IsWorkingAsync(_db, sessionId, ct))
+                    if (await _store.IsWorkingAsync(sessionId, ct))
                         continue;
 
                     _logger.LogWarning(
@@ -5368,9 +5067,7 @@ public sealed partial class AgentTaskDispatcher
             // outstanding; this is only the clock, and a no-op in every other case.
             if (!subagentsArmed)
                 continue;
-            var lastEntryAt = await _db.TranscriptEntries.AsNoTracking()
-                .Where(e => e.AgentSessionId == sessionId)
-                .MaxAsync(e => (DateTime?)e.CreatedAt, ct);
+            var lastEntryAt = await _store.Tasks.LatestTranscriptAtAsync(sessionId, ct);
             if (lastEntryAt is DateTime quietSince && quietSince <= subagentCutoff)
             {
                 if (_sweepMarks is null
@@ -5417,18 +5114,10 @@ public sealed partial class AgentTaskDispatcher
             return 0;
 
         var now = UtcNow();
-        var due = await _db.AgentTasks.AsNoTracking()
-            .Where(t => (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-                && t.NextCheckAt != null
-                && t.NextCheckAt <= now
-                && t.ReplyTo == AgentTaskReplyTo.Session
-                && t.ParentSessionId != null)
-            // RECURSION GUARD, the other half of the one in ArmFirstCheck: nothing arms
-            // NextCheckAt on an interpretation task, and nothing selects one either. Checks
-            // that checked checks would create an interpretation per interpretation.
-            .Where(AgentTaskRoles.NotSpecialist)
-            .OrderBy(t => t.NextCheckAt)
-            .ToListAsync(ct);
+        // RECURSION GUARD, the other half of the one in ArmFirstCheck: nothing arms
+        // NextCheckAt on an interpretation task, and nothing selects one either. Checks
+        // that checked checks would create an interpretation per interpretation.
+        var due = await _store.ListDueScheduledChecksAsync(now, ct);
 
         var claimed = 0;
         foreach (var task in due)
@@ -5479,29 +5168,14 @@ public sealed partial class AgentTaskDispatcher
             return recovered;
 
         var now = UtcNow();
-        var due = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.Status == AgentTaskStatus.Failed
-                && t.DispatchedAt == null
-                && t.NextCheckAt != null
-                && t.NextCheckAt <= now
-                && t.ReplyTo == AgentTaskReplyTo.Session
-                && t.ParentSessionId != null)
-            .Where(AgentTaskRoles.NotSpecialist)
-            .OrderBy(t => t.NextCheckAt)
-            .ToListAsync(ct);
+        var due = await _store.ListDueFailureRemindersAsync(now, ct);
         if (due.Count == 0)
             return recovered;
 
         var ids = due.Select(t => t.Id).ToList();
-        var notes = await _db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.Origin == QueuedMessageOrigin.Delegation
-                && m.SourceTaskId != null
-                && m.SourceLandNotificationId == null
-                && ids.Contains(m.SourceTaskId.Value))
-            .Select(m => new { m.SourceTaskId, m.Status, m.DeliveryAttempts })
-            .ToListAsync(ct);
+        var notes = await _store.ListFailureReminderNotesAsync(ids, ct);
         var notesByTask = notes
-            .GroupBy(n => n.SourceTaskId!.Value)
+            .GroupBy(n => n.SourceTaskId)
             .ToDictionary(
                 g => g.Key,
                 g => g.Select(n => (n.Status, n.DeliveryAttempts)).ToList());
@@ -5532,13 +5206,7 @@ public sealed partial class AgentTaskDispatcher
         if (_scopeFactory is null)
             return 0;
         var now = UtcNow();
-        var ids = await _db.AgentTaskLandNotifications.AsNoTracking()
-            .Where(n => n.Kind == LandNotificationKind.DeliveryFailure
-                && n.State != LandNotificationState.Confirmed
-                && n.State != LandNotificationState.NotRequired
-                && n.NextAttemptAt <= now)
-            .OrderBy(n => n.NextAttemptAt).ThenBy(n => n.Id)
-            .Select(n => n.Id).Take(128).ToListAsync(ct);
+        var ids = await _store.ListDueDeliveryFailureIdsAsync(now, ct);
         foreach (var id in ids)
         {
             try
@@ -5618,7 +5286,7 @@ public sealed partial class AgentTaskDispatcher
 
         var reason = task.FailureReason ?? string.Empty;
         var note = DelegationReportFormatter.BuildCompletionNote(
-            task, _settings, reason, workspaceNote: workspaceNote, land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
+            task, _settings, reason, workspaceNote: workspaceNote, land: await LandCompletionFacts.LoadAsync(_store.Tasks.LandCompletion, task, ct));
         try
         {
             await _queue.EnqueueAsync(
@@ -5637,7 +5305,7 @@ public sealed partial class AgentTaskDispatcher
         var detail = $"Failure reminder #{checkNumber} queued: first note {firstNoteState}";
         if (budgetSpent)
             detail += $"; final reminder — the {max}-reminder budget is spent";
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.Tasks.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
@@ -5645,7 +5313,7 @@ public sealed partial class AgentTaskDispatcher
             Detail = detail,
             At = now,
         });
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         return true;
     }
 
@@ -5659,12 +5327,7 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     internal async Task<int> ReconcileSupersededChecksAsync(CancellationToken ct)
     {
-        var pending = await _db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.Status == QueuedMessageStatus.Pending
-                && m.Origin == QueuedMessageOrigin.Check
-                && m.DeliveryAttempts == 0)
-            .Select(m => new { m.Id, m.AgentSessionId, m.ConversationKey, m.CreatedAt, m.Body, m.SourceLandNotificationId })
-            .ToListAsync(ct);
+        var pending = await _store.ListPendingUntypedCheckNotesAsync(ct);
         if (pending.Count == 0)
             return 0;
 
@@ -5675,21 +5338,19 @@ public sealed partial class AgentTaskDispatcher
             ct.ThrowIfCancellationRequested();
 
             if (note.SourceLandNotificationId is Guid legacyNotification
-                && await _db.AgentTaskLandNotifications.AsNoTracking().AnyAsync(
-                    n => n.Id == legacyNotification && n.Kind == LandNotificationKind.LegacyCheckNote, ct))
+                && await _store.IsLegacyCheckNoteAsync(legacyNotification, ct))
                 continue;
             if (!AgentTaskCheckService.TryParseCheckConversationKey(note.ConversationKey, out var taskId))
                 continue;
-            var supersession = await AgentTaskCheckService.EvaluateAsync(new AgentTaskCheckStore(_db), taskId, ct);
+            var supersession = await AgentTaskCheckService.EvaluateAsync(_store.Checks, taskId, ct);
             if (supersession is not { Settled: true } settled)
                 continue;
             if (settled.SettledAt <= note.CreatedAt)
                 continue;
 
-            var task = await _db.AgentTasks.AsNoTracking().Where(t => t.Id == taskId)
-                .Select(t => new { t.ParentSessionId, t.RootTaskId }).FirstOrDefaultAsync(ct);
+            var task = await _store.ReadTaskParentRootAsync(taskId, ct);
             if (task?.ParentSessionId is not Guid parentSession
-                || !await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(_db), parentSession, task.RootTaskId, ct))
+                || !await AgentTaskCheckService.HasCompletionNoteAsync(_store.Checks, parentSession, task.RootTaskId, ct))
                 continue;
 
             var capturedAt = AgentTaskCheckService.TryReadCapturedAt(note.Body, out var parsed)
@@ -5699,7 +5360,7 @@ public sealed partial class AgentTaskDispatcher
                 settled.Status, settled.SettledAt, capturedAt);
             if (await _queue.CancelPendingIfUntypedAsync(note.AgentSessionId, note.Id, ct))
             {
-                _db.AgentTaskEvents.Add(new AgentTaskEvent
+                _store.Tasks.AddTaskEvent(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(),
                     AgentTaskId = taskId,
@@ -5707,7 +5368,7 @@ public sealed partial class AgentTaskDispatcher
                     Detail = $"{banner}\n\n{note.Body}",
                     At = UtcNow(),
                 });
-                await _db.SaveChangesAsync(ct);
+                await _store.SaveAsync(ct);
                 canceled++;
             }
         }
@@ -5724,14 +5385,8 @@ public sealed partial class AgentTaskDispatcher
     {
         var seenNextCheckAt = task.NextCheckAt;
         var seenCheckCount = task.CheckCount;
-        var rows = await _db.AgentTasks
-            .Where(t => t.Id == task.Id
-                && t.NextCheckAt == seenNextCheckAt
-                && t.CheckCount == seenCheckCount)
-            .ExecuteUpdateAsync(
-                s => s.SetProperty(t => t.NextCheckAt, nextCheckAt)
-                      .SetProperty(t => t.CheckCount, checkCount),
-                ct);
+        var rows = await _store.ClaimCheckScheduleAsync(
+            task.Id, seenNextCheckAt, seenCheckCount, nextCheckAt, checkCount, ct);
         return rows > 0;
     }
 
@@ -5740,12 +5395,7 @@ public sealed partial class AgentTaskDispatcher
     {
         if (task.ParentSessionId is not Guid parent)
             return false;
-        return await _db.AgentSessions.AsNoTracking().AnyAsync(
-            s => s.Id == parent
-                && (s.Status == SessionStatus.Created
-                    || s.Status == SessionStatus.Starting
-                    || s.Status == SessionStatus.Running),
-            ct);
+        return await _store.CallerSessionIsListeningAsync(parent, ct);
     }
 
     private async Task<bool> ExpireClaimedOptionalWorkAsync(AgentTask task, CancellationToken ct)
@@ -5760,7 +5410,7 @@ public sealed partial class AgentTaskDispatcher
         task.CompletedAt = UtcNow();
         task.FailureReason = "Optional work expired before execution.";
         task.ConcurrencyToken = Guid.NewGuid();
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         return true;
     }
 
@@ -5804,17 +5454,14 @@ public sealed partial class AgentTaskDispatcher
     /// task fields are the producer obligation; the normal queue owns typing and late receipts.</summary>
     internal async Task<int> RecoverReleasedSeatAnswersAsync(CancellationToken ct)
     {
-        var ids = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.ReleasedSeatAnswerId != null && t.ReleasedSeatAnswer != null)
-            .OrderBy(t => t.ReleasedSeatAnswerAcceptedAt).ThenBy(t => t.Id)
-            .Select(t => t.Id).ToListAsync(ct);
+        var ids = await _store.ListReleasedSeatAnswerTaskIdsAsync(ct);
         var recovered = 0;
         foreach (var id in ids)
         {
             try
             {
-                var task = await _db.AgentTasks.SingleAsync(t => t.Id == id, ct);
-                await _db.Entry(task).ReloadAsync(ct);
+                var task = await _store.RequireTrackedTaskSingleAsync(id, ct);
+                await _store.ReloadAsync(task, ct);
                 if (task.ReleasedSeatAnswerTargetAttempt == task.Attempt + 1
                     && task.Status == AgentTaskStatus.Blocked)
                 {
@@ -5830,10 +5477,10 @@ public sealed partial class AgentTaskDispatcher
                     || task.AgentSessionId is not Guid sessionId || task.DispatchedAt is null)
                     continue;
                 using var claim = await AcquireReleasedAnswerClaimAsync(task, ct);
-                await _db.Entry(task).ReloadAsync(ct);
+                await _store.ReloadAsync(task, ct);
                 if (task.AgentSessionId != sessionId || task.ReleasedSeatAnswerTargetAttempt != task.Attempt
                     || task.ReleasedSeatAnswerId is null || task.ReleasedSeatAnswer is null) continue;
-                var session = await _db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+                var session = await _store.FindSessionUntrackedSingleAsync(sessionId, ct);
                 if (session is null) continue;
                 var key = ReleasedAnswerDeliveryKey(task, session);
                 // Grok's rules owner queues the normal brief after its receipt. Share that
@@ -5841,24 +5488,21 @@ public sealed partial class AgentTaskDispatcher
                 if (session.GrokRulesState != GrokRulesState.None)
                 {
                     if (session.GrokRulesState != GrokRulesState.Ready) continue;
-                    await using var rulesTx = await _db.Database.BeginTransactionAsync(ct);
+                    await using var rulesTx = await _store.BeginAsync(ct);
                     var lockKey = $"grok-rules-brief:{session.Id:N}";
-                    await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
-                    var rulesBrief = await _db.SessionQueuedMessages.SingleOrDefaultAsync(m =>
-                        m.AgentSessionId == sessionId && m.SourceTaskId == task.Id
-                        && m.Origin == QueuedMessageOrigin.Delegation, ct);
+                    await _store.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
+                    var rulesBrief = await _store.FindRulesBriefTrackedAsync(sessionId, task.Id, ct);
                     if (rulesBrief is null)
                         await EnqueueReleasedSeatAnswerBriefAsync(task, session, ct);
                     else if (rulesBrief.ContentDigest is null)
                     {
                         rulesBrief.ContentDigest = key;
                         rulesBrief.ExecutionTaskId = task.Id;
-                        await _db.SaveChangesAsync(ct);
+                        await _store.SaveAsync(ct);
                     }
                     await rulesTx.CommitAsync(ct);
                 }
-                var row = await _db.SessionQueuedMessages.AsNoTracking().SingleOrDefaultAsync(m =>
-                    m.AgentSessionId == sessionId && m.ExecutionTaskId == task.Id && m.ContentDigest == key, ct);
+                var row = await _store.FindReleasedAnswerReceiptAsync(sessionId, task.Id, key, ct);
                 if (row is null)
                 {
                     if (task.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working
@@ -5869,21 +5513,18 @@ public sealed partial class AgentTaskDispatcher
                 if (row.LastDeliveryGeneration is not DateTime generation
                     || !SessionGeneration.Equal(generation, session.StartedAt) || row.DeliveryAttempts == 0)
                     continue;
-                var prompts = LandNoteReceipt.Prompts(_db.TranscriptEntries.AsNoTracking(), sessionId,
-                    isLegacy: true, LandNotificationKind.TaskCompletion, row.LastDeliveryBaselineSequence,
-                    row.LastDeliveryStartedAt, _answerReceiptClockToleranceSeconds);
-                if (prompts is null || !(await prompts.Select(p => p.Text!).ToListAsync(ct))
-                    .Any(text => LandNoteReceipt.IsReceipt(row.Body, text))) continue;
+                if (!await _store.AnswerReceiptMatchesAsync(
+                    sessionId, row.Body, row.LastDeliveryBaselineSequence, row.LastDeliveryStartedAt,
+                    _answerReceiptClockToleranceSeconds, ct)) continue;
 
                 // A queue status or a transport ack is never the consume marker. Clear only
                 // this exact obligation under a task lock after matching the complete prompt.
                 var answerId = task.ReleasedSeatAnswerId;
                 var attempt = task.Attempt;
-                await using var tx = await _db.Database.BeginTransactionAsync(ct);
-                await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE", ct);
-                await _db.Entry(task).ReloadAsync(ct);
-                var currentSession = await _db.AgentSessions.FromSqlInterpolated(
-                    $"SELECT * FROM \"AgentSessions\" WHERE \"Id\" = {sessionId} FOR UPDATE").AsNoTracking().SingleOrDefaultAsync(ct);
+                await using var tx = await _store.BeginAsync(ct);
+                await _store.ExecuteSqlAsync($"SELECT \"Id\" FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE", ct);
+                await _store.ReloadAsync(task, ct);
+                var currentSession = await _store.LockSessionForUpdateUntrackedAsync(sessionId, ct);
                 if (task.ReleasedSeatAnswerId != answerId || task.Attempt != attempt
                     || task.AgentSessionId != sessionId || task.ReleasedSeatAnswerTargetAttempt != attempt
                     || currentSession is null || !SessionGeneration.Equal(generation, currentSession.StartedAt)) continue;
@@ -5894,7 +5535,7 @@ public sealed partial class AgentTaskDispatcher
                 task.ReleasedSeatAnswerTargetAttempt = null;
                 task.ReleasedSeatAnswerAcceptedAt = null;
                 task.ConcurrencyToken = Guid.NewGuid();
-                await _db.SaveChangesAsync(ct);
+                await _store.SaveAsync(ct);
                 await tx.CommitAsync(ct);
                 recovered++;
             }
@@ -5902,7 +5543,7 @@ public sealed partial class AgentTaskDispatcher
             {
                 // Admission refusal or an interrupted persistence boundary leaves the original
                 // input owed. Never carry a failed tracked write into another candidate's save.
-                _db.ChangeTracker.Clear();
+                _store.Discard();
                 _logger.LogWarning(ex, "Released-seat answer recovery deferred for task {TaskId}", id);
             }
         }
@@ -5916,12 +5557,7 @@ public sealed partial class AgentTaskDispatcher
         Guid? parkedTranscript = null;
         if (task.ReleasedSeatAnswerReleaseId is Guid releaseId)
         {
-            var parked = await _db.AgentTaskParks.AsNoTracking()
-                .Where(p => p.TaskId == task.Id && p.Attempt == task.Attempt - 1
-                    && p.RunnerSeatReleaseId == releaseId && p.PublicationReceiptId != null
-                    && p.SourceSha != null && p.FullRef != null)
-                .Select(p => new { p.SourceSha, p.FullRef, p.SessionId })
-                .FirstOrDefaultAsync(ct);
+            var parked = await _store.FindParkedReleaseSnapshotAsync(task.Id, task.Attempt - 1, releaseId, ct);
             parkedSha = parked?.SourceSha;
             parkedRef = parked?.FullRef;
             parkedTranscript = parked?.SessionId;
@@ -5940,8 +5576,7 @@ public sealed partial class AgentTaskDispatcher
     private async Task<IDisposable?> AcquireReleasedAnswerClaimAsync(AgentTask task, CancellationToken ct)
     {
         if (task.ReleasedSeatAnswerId is null) return null;
-        var sessionId = await _db.RunnerSeatReleases.Where(r => r.Id == task.ReleasedSeatAnswerReleaseId)
-            .Select(r => (Guid?)r.SessionId).SingleOrDefaultAsync(ct);
+        var sessionId = await _store.ReadReleasedAnswerSessionIdAsync(task.ReleasedSeatAnswerReleaseId, ct);
         if (sessionId is null) return null;
         var gate = _queue.GetLock(sessionId.Value);
         await gate.WaitAsync(ct);
@@ -6027,25 +5662,18 @@ public sealed partial class AgentTaskDispatcher
         ct.ThrowIfCancellationRequested();
         ct = candidate?.ShutdownToken ?? ct;
         using var claimSpan = AntiphonTrace.Span("dispatch.claim");
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await _store.BeginAsync(ct);
         if (task.SpecialistInputPolicyJson is not null && task.AgentId is Guid physicalId)
         {
             // Same admission order as the specialized producer: counted-task lane, logical
             // owner, then task. Routing/identity edits cannot slip between claim and dispatch.
-            await _db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtext('antiphon.capacity.counted-tasks'))", ct);
-            var ownerId = await _db.Agents.AsNoTracking().Where(a => a.Id == physicalId)
-                .Select(a => a.StandingSpecialistOwnerId).SingleOrDefaultAsync(ct);
+            await _store.AdvisoryLocks.AcquireAsync("antiphon.capacity.counted-tasks", ct);
+            var ownerId = await _store.StandingSpecialistOwnerIdAsync(physicalId, ct);
             if (ownerId is Guid owner)
-                await _db.Agents.FromSqlInterpolated($"SELECT * FROM \"Agents\" WHERE \"Id\" = {owner} FOR UPDATE")
-                    .AsNoTracking().SingleOrDefaultAsync(ct);
+                await _store.LockAgentForUpdateAsync(owner, ct);
         }
         var claimTime = UtcNow();
-        var claimed = await _db.AgentTasks.FromSqlInterpolated(
-            $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE SKIP LOCKED")
-            .FirstOrDefaultAsync(t => t.Status == AgentTaskStatus.Queued
-                && t.ConcurrencyToken == task.ConcurrencyToken
-                && !_db.AgentTaskAdmissionRetries.Any(r => r.TaskId == t.Id && r.Revision == t.ConcurrencyToken
-                    && (r.TerminalReason != null || r.NextAttemptAt > claimTime)), ct);
+        var claimed = await _store.ClaimQueuedTaskSkipLockedAsync(task.Id, task.ConcurrencyToken, claimTime, ct);
         if (claimed is null)
         {
             claimSpan?.Dispose();
@@ -6056,7 +5684,7 @@ public sealed partial class AgentTaskDispatcher
 
         // FOR UPDATE reuses the tick's tracked instance; reload so Capture sees the locked row
         // (a pre-claim route edit) rather than the outer snapshot. PC-71.
-        await _db.Entry(claimed).ReloadAsync(ct);
+        await _store.ReloadAsync(claimed, ct);
         claimSpan?.Dispose();
         if (claimed.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly
             && (string.IsNullOrWhiteSpace(claimed.RunnerId) || RunnerRequestIntent.IsDesktopAlias(claimed.RunnerId)))
@@ -6082,7 +5710,7 @@ public sealed partial class AgentTaskDispatcher
                     && CardSiblingInspectionIntent.From(claimed, fallback) == siblingIntent;
                 if (valid)
                 {
-                    var inventory = await new CardSiblingInventory(new CardSiblingInventoryStore(_db)).ReadAsync(claimed, true, claimInspection, ct);
+                    var inventory = await new CardSiblingInventory(_store.SiblingInventory).ReadAsync(claimed, true, claimInspection, ct);
                     valid = CardSiblingInspectionService.MetadataOf(inventory) == siblingObservation.Metadata;
                 }
                 if (valid && siblingObservation.FrozenRefs is { } refs)
@@ -6104,9 +5732,8 @@ public sealed partial class AgentTaskDispatcher
 
         if (claimed.ReleasedSeatAnswerId is not null
             && (claimed.ReleasedSeatAnswerTargetAttempt != claimed.Attempt
-                || !await _db.RunnerSeatReleases.AnyAsync(r => r.Id == claimed.ReleasedSeatAnswerReleaseId
-                    && r.TaskId == claimed.Id && r.Attempt == claimed.Attempt - 1
-                    && r.State == RunnerSeatReleaseState.Confirmed && r.ConfirmedAt != null, ct)))
+                || !await _store.ReleasedAnswerReleaseConfirmedAsync(
+                    claimed.ReleasedSeatAnswerReleaseId, claimed.Id, claimed.Attempt - 1, ct)))
         {
             await transaction.RollbackAsync(ct);
             return DispatchOneResult.NotClaimed;
@@ -6126,8 +5753,7 @@ public sealed partial class AgentTaskDispatcher
                 return DispatchOneResult.NotClaimed;
             }
 
-            var pinnedAgent = await _db.Agents.AsNoTracking()
-                .FirstOrDefaultAsync(a => a.Id == pinnedAgentId, ct);
+            var pinnedAgent = await _store.Tasks.FindAgentUntrackedAsync(pinnedAgentId, ct);
             if (pinnedAgent is not null && !string.IsNullOrWhiteSpace(pinnedAgent.WorkingDirectory))
                 claimed.WorkingDirectory = pinnedAgent.WorkingDirectory;
         }
@@ -6194,12 +5820,12 @@ public sealed partial class AgentTaskDispatcher
         {
             Agent? owner = null;
             if (claimed.AgentId is Guid oid)
-                owner = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == oid, ct);
+                owner = await _store.Tasks.FindAgentUntrackedAsync(oid, ct);
             var quota = await _quotaGate.EvaluateAsync(
                 claimed.AgentKind, SubscriptionUsageKey.For(owner, claimed.AgentKind), ct);
             if (quota is not null)
             {
-                _db.AgentTaskEvents.Add(new AgentTaskEvent
+                _store.Tasks.AddTaskEvent(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(),
                     AgentTaskId = claimed.Id,
@@ -6246,7 +5872,7 @@ public sealed partial class AgentTaskDispatcher
                     LaunchCommit reuseLaunch;
                     try
                     {
-                        await _db.SaveChangesAsync(ct);
+                        await _store.SaveAsync(ct);
                         reuseLaunch = await ConsumeAndCommitLaunchAsync(
                             claimed, claimed.AgentSessionId!.Value, ct);
                         if (reuseLaunch == LaunchCommit.Refused)
@@ -6361,7 +5987,7 @@ public sealed partial class AgentTaskDispatcher
         string? previewChangeWarning = null;
         IReadOnlyList<string>? baseSelectionWarnings = null;
         if (claimed.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
-            await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).ResolveCurrentAsync(claimed, ct);
+            await new TaskWorkspaceContextResolver(_store.Tasks.TaskWorkspaceContexts, _store.UnitOfWork, _store.RowLocks).ResolveCurrentAsync(claimed, ct);
         if (claimed.Workspace == WorkspaceMode.Worktree && claimed.WorktreePath is null)
         {
             CardWorktreeBaseSelection? selected = null;
@@ -6433,7 +6059,7 @@ public sealed partial class AgentTaskDispatcher
                 && ShouldArmDenyHook(claimed, _settings)
                 && await _worktrees.ArmDenyHookAsync(claimed, ct);
 
-            _db.AgentTaskEvents.Add(new AgentTaskEvent
+            _store.Tasks.AddTaskEvent(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(),
                 AgentTaskId = claimed.Id,
@@ -6445,7 +6071,7 @@ public sealed partial class AgentTaskDispatcher
 
         if (claimed.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly && ShouldArmDenyHook(claimed, _settings))
         {
-            _db.AgentTaskEvents.Add(new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = claimed.Id,
+            _store.Tasks.AddTaskEvent(new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = claimed.Id,
                 Type = AgentTaskEventType.Held, Detail = "ref_only_remote_hook_unsupported", At = now });
             await CommitClaimWithoutLaunchAsync(claimed, ct);
             return DispatchOneResult.NotClaimed;
@@ -6516,7 +6142,7 @@ public sealed partial class AgentTaskDispatcher
         {
             foreach (var detail in repairWarnings)
             {
-                _db.AgentTaskEvents.Add(new AgentTaskEvent
+                _store.Tasks.AddTaskEvent(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(),
                     AgentTaskId = claimed.Id,
@@ -6580,7 +6206,7 @@ public sealed partial class AgentTaskDispatcher
                 && _remotePrep is not null && _remoteWorkspace is not null)
             {
                 claimed.ConcurrencyToken = Guid.NewGuid();
-                await _db.SaveChangesAsync(ct);
+                await _store.SaveAsync(ct);
                 await transaction.CommitAsync(ct);
                 _leaseWaiters?.Clear(claimed.Id);
                 if (repositoryLease is not null) await repositoryLease.DisposeAsync();
@@ -6663,8 +6289,8 @@ public sealed partial class AgentTaskDispatcher
         // persists an unbound agent, so the ready claim inserts the one row this save binds, and
         // every rollback/Clear path below drops the agent together with the session.
         if (freshAgent)
-            _db.Agents.Add(agent);
-        _db.AgentSessions.Add(session);
+            _store.Add(agent);
+        _store.Add(session);
 
         global::Antiphon.SessionRunner.Contracts.VerificationExecutionBinding? verificationBinding = null;
         if (claimed.SourceLandingOperationId is not null)
@@ -6682,12 +6308,7 @@ public sealed partial class AgentTaskDispatcher
             // recovery cancellation must be conditional again rather than saving a stale row.
             var expiredAt = UtcNow();
             var expiryToken = Guid.NewGuid();
-            var canceled = await _db.AgentTasks.Where(AgentTaskRoles.OptionalWork)
-                .Where(t => t.Id == claimed.Id && t.Status == AgentTaskStatus.Queued && t.ExecutionDeadlineAt <= expiredAt)
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled)
-                    .SetProperty(t => t.CompletedAt, expiredAt)
-                    .SetProperty(t => t.FailureReason, "Optional work expired before execution.")
-                    .SetProperty(t => t.ConcurrencyToken, expiryToken), ct);
+            var canceled = await _store.CancelExpiredOptionalWorkAsync(claimed.Id, expiredAt, expiryToken, ct);
             // CARD-0664 D-2: the admission committed on its own scope and survived the rollback. Release
             // only when this cancel won; a competing dispatcher that owns the task keeps its rows.
             if (canceled > 0)
@@ -6728,7 +6349,7 @@ public sealed partial class AgentTaskDispatcher
                     + $"({shippedModel}) in {claimed.WorkingDirectory}",
                 At = now,
             };
-            _db.AgentTaskEvents.Add(finalDispatch);
+            _store.Tasks.AddTaskEvent(finalDispatch);
 
             if (claimed.Workspace == WorkspaceMode.Worktree && claimed.SourceLandingOperationId is null)
             {
@@ -6745,16 +6366,11 @@ public sealed partial class AgentTaskDispatcher
             if (claimed.ReleasedSeatAnswerId is not null)
             {
                 var resumeSessionId = session.Id;
-                await _db.AgentTaskParks.Where(p => p.TaskId == claimed.Id
-                        && p.Attempt == claimed.Attempt - 1
-                        && p.RunnerSeatReleaseId == claimed.ReleasedSeatAnswerReleaseId
-                        && p.PublicationReceiptId != null
-                        && p.State == AgentTaskParkState.Resumed
-                        && p.ResumeSessionId == null)
-                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.ResumeSessionId, resumeSessionId), ct);
+                await _store.StampParkResumeSessionAsync(
+                    claimed.Id, claimed.Attempt - 1, claimed.ReleasedSeatAnswerReleaseId, resumeSessionId, ct);
             }
 
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
             launch = await ConsumeAndCommitLaunchAsync(claimed, session.Id, ct);
             if (launch == LaunchCommit.Refused)
                 return DispatchOneResult.NotClaimed;
@@ -6785,7 +6401,7 @@ public sealed partial class AgentTaskDispatcher
         // pool delegate has none — its row was created moments ago in this same transaction — so
         // this is a lookup that costs nothing in the common case and is the whole point in the
         // pinned one (CARD-0058 slice 6).
-        var attachedBundleKeys = await AgentBundleAttachments.LoadAsync(new AgentBundleAttachmentStore(_db), agent.Id, _logger, ct);
+        var attachedBundleKeys = await AgentBundleAttachments.LoadAsync(_store.Bundles, agent.Id, _logger, ct);
         var spec = await FinishDispatchedLaunchSpecAsync(
             claimed, agent, session, program, attachedBundleKeys, verificationBinding, remoteCwd,
             $"task {DelegationReportFormatter.Short(claimed.Id)} on agent '{agent.Name}'",
@@ -6810,13 +6426,13 @@ public sealed partial class AgentTaskDispatcher
             // interrupted-launch recovery used after a restart, and still persist the brief.
             _logger.LogWarning(ex, "Task {ShortId}: launch enqueue refused after the committed claim",
                 DelegationReportFormatter.Short(claimed.Id));
-            _db.AgentTaskEvents.Add(new AgentTaskEvent
+            _store.Tasks.AddTaskEvent(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(), AgentTaskId = claimed.Id, Type = AgentTaskEventType.Warning,
                 Detail = $"launch enqueue refused after the committed claim: {ex.Message}; the Starting session awaits interrupted-launch recovery",
                 At = UtcNow(),
             });
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
         }
         await MaybeWarnOrchestratorWorkspaceAsync(claimed, agent, session.Id, ct);
 
@@ -7004,7 +6620,7 @@ public sealed partial class AgentTaskDispatcher
     {
         if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
         {
-            var context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).ResolveCurrentAsync(task, ct);
+            var context = await new TaskWorkspaceContextResolver(_store.Tasks.TaskWorkspaceContexts, _store.UnitOfWork, _store.RowLocks).ResolveCurrentAsync(task, ct);
             if (!RefOnlyCommittedSource.BaselineMatches(task, context, TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson))
                 || string.IsNullOrWhiteSpace(remoteCwd) || remoteCwd != task.RemoteWorktreePath
                 || session.RunnerCwd != remoteCwd || session.RunnerId != task.RunnerId
@@ -7043,7 +6659,7 @@ public sealed partial class AgentTaskDispatcher
         {
             var (token, hash) = AgentTaskService.NewToken();
             task.TokenHash = hash;
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
             spec = spec with
             {
                 Env = new Dictionary<string, string>(spec.Env, StringComparer.Ordinal)
@@ -7113,7 +6729,7 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     internal async Task RelaunchWedgedAsync(Guid taskId, Guid oldSessionId, CancellationToken ct)
     {
-        var task = await _db.AgentTasks.FirstOrDefaultAsync(t => t.Id == taskId, ct);
+        var task = await _store.Tasks.FindTaskTrackedAsync(taskId, ct);
         if (task is null)
             return;
 
@@ -7125,7 +6741,7 @@ public sealed partial class AgentTaskDispatcher
             return;
         }
 
-        var agent = await _db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        var agent = await _store.Tasks.FindAgentTrackedAsync(agentId, ct);
         if (agent is null)
         {
             _logger.LogWarning(
@@ -7156,13 +6772,10 @@ public sealed partial class AgentTaskDispatcher
         // Review be0f8640: a runner-bound task's relaunch stays on its runner. The binding is the
         // old session's, all-or-none, exactly as dispatch committed it (G-20); a relaunch that
         // dropped it would re-run the brief on the desktop under a task routed to server2.
-        var previous = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == oldSessionId)
-            .Select(s => new { s.DefinitionName, s.RunnerId, s.RunnerStoreId, s.RunnerCwd })
-            .FirstOrDefaultAsync(ct);
+        var previous = await _store.ReadPreviousSessionBindingAsync(oldSessionId, ct);
         if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
         {
-            var context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).RequireRemoteExecutionAsync(task, ct);
+            var context = await new TaskWorkspaceContextResolver(_store.Tasks.TaskWorkspaceContexts, _store.UnitOfWork, _store.RowLocks).RequireRemoteExecutionAsync(task, ct);
             if (task.AgentSessionId != oldSessionId || previous is null
                 || previous.RunnerId != task.RunnerId || previous.RunnerCwd != context.ExecutionDirectory
                 || previous.RunnerStoreId is null || previous.RunnerStoreId == Guid.Empty
@@ -7192,7 +6805,7 @@ public sealed partial class AgentTaskDispatcher
             RunnerStoreId = previous?.RunnerStoreId,
             RunnerCwd = previous?.RunnerCwd,
         };
-        _db.AgentSessions.Add(session);
+        _store.Add(session);
 
         task.AgentSessionId = session.Id;
         task.DispatchedAt = now;
@@ -7213,7 +6826,7 @@ public sealed partial class AgentTaskDispatcher
         }
 
         var limit = Math.Max(1, _settings.BootWedgeRelaunchLimit);
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.Tasks.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
@@ -7225,7 +6838,7 @@ public sealed partial class AgentTaskDispatcher
         // CARD-0640. Commit the new session with the same reservation the first dispatch makes,
         // before any spec is built. An unresolved earlier execution must not launch unbound.
         VerificationExecutionBinding? verificationBinding = null;
-        await using (var transaction = await _db.Database.BeginTransactionAsync(ct))
+        await using (var transaction = await _store.BeginAsync(ct))
         {
             try
             {
@@ -7238,13 +6851,13 @@ public sealed partial class AgentTaskDispatcher
                     verificationBinding = await _verification.ReserveAsync(task, session, ct);
                 }
 
-                await _db.SaveChangesAsync(ct);
+                await _store.SaveAsync(ct);
                 await transaction.CommitAsync(ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 await transaction.RollbackAsync(CancellationToken.None);
-                _db.ChangeTracker.Clear();
+                _store.Discard();
                 if (ex is ConflictException)
                 {
                     _logger.LogWarning(
@@ -7252,7 +6865,7 @@ public sealed partial class AgentTaskDispatcher
                         DelegationReportFormatter.Short(task.Id), session.Id);
                     // The rollback also discarded the relaunch event, so record why the old
                     // session stays attached; its later dead-session failure is otherwise unexplained.
-                    _db.AgentTaskEvents.Add(new AgentTaskEvent
+                    _store.Tasks.AddTaskEvent(new AgentTaskEvent
                     {
                         Id = Guid.NewGuid(),
                         AgentTaskId = task.Id,
@@ -7260,7 +6873,7 @@ public sealed partial class AgentTaskDispatcher
                         Detail = $"boot-wedge relaunch refused: {ex.Message}",
                         At = now,
                     });
-                    await _db.SaveChangesAsync(ct);
+                    await _store.SaveAsync(ct);
                     return;
                 }
 
@@ -7273,7 +6886,7 @@ public sealed partial class AgentTaskDispatcher
         {
             try
             {
-                var attachedBundleKeys = await AgentBundleAttachments.LoadAsync(new AgentBundleAttachmentStore(_db), agent.Id, _logger, ct);
+                var attachedBundleKeys = await AgentBundleAttachments.LoadAsync(_store.Bundles, agent.Id, _logger, ct);
                 var spec = await FinishDispatchedLaunchSpecAsync(
                     task, agent, session, resolved, attachedBundleKeys, verificationBinding, session.RunnerCwd,
                     $"task {DelegationReportFormatter.Short(task.Id)} boot-wedge relaunch on agent '{agent.Name}'",
@@ -7327,7 +6940,7 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     internal async Task FailWedgedAtLimitAsync(Guid taskId, Guid sessionId, CancellationToken ct)
     {
-        var task = await _db.AgentTasks.FirstOrDefaultAsync(t => t.Id == taskId, ct);
+        var task = await _store.Tasks.FindTaskTrackedAsync(taskId, ct);
         if (task is null)
             return;
 
@@ -7541,24 +7154,10 @@ public sealed partial class AgentTaskDispatcher
     {
         if (task.AgentId is Guid pinnedId && _launchResolver is not null)
         {
-            var agent = await _db.Agents.AsNoTracking()
-                .FirstOrDefaultAsync(a => a.Id == pinnedId, ct);
+            var agent = await _store.Tasks.FindAgentUntrackedAsync(pinnedId, ct);
             if (agent is { IsPoolDelegate: false, TuiProfileId: Guid profileId })
             {
-                var profile = await _db.AgentTuiProfiles.AsNoTracking()
-                    .Where(p => p.Id == profileId)
-                    .Select(p => new
-                    {
-                        p.Kind,
-                        p.IsEnabled,
-                        p.ActiveRevisionId,
-                        p.SourceDefinitionName,
-                        p.DisplayName,
-                        ModelArgumentName = p.ActiveRevision != null
-                            ? p.ActiveRevision.ModelArgumentName
-                            : null,
-                    })
-                    .FirstOrDefaultAsync(ct);
+                var profile = await _store.ReadDelegateProfileAsync(profileId, ct);
                 if (profile is not null)
                 {
                     if (!profile.IsEnabled)
@@ -7704,7 +7303,7 @@ public sealed partial class AgentTaskDispatcher
                     endpoints,
                     agent.ProviderEndpointMode,
                     ProviderEndpoint.Parse(agent.ProviderEndpointJson));
-                await _db.SaveChangesAsync(ct);
+                await _store.SaveAsync(ct);
             }
 
             return spec;
@@ -7749,7 +7348,7 @@ public sealed partial class AgentTaskDispatcher
         // delegate ran under.
         session.TuiProfileRevisionId = resolved.ProfileRevisionId;
         session.EffectiveModelId = resolved.EffectiveModelId;
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         return resolved.Spec with { TaskLaunch = new(task.Id, task.Attempt) };
     }
 
@@ -7970,11 +7569,8 @@ public sealed partial class AgentTaskDispatcher
     private async Task<ParkedResumeRefusal?> RefuseParkedResumeAsync(AgentTask task, bool needsLease, CancellationToken ct)
     {
         if (task.ReleasedSeatAnswerId is null || _remoteWorkspace is null) return null;
-        var park = await _db.AgentTaskParks.AsNoTracking().FirstOrDefaultAsync(p =>
-            p.TaskId == task.Id && p.Attempt == task.Attempt - 1
-            && p.RunnerSeatReleaseId == task.ReleasedSeatAnswerReleaseId
-            && (p.State == AgentTaskParkState.Parked || p.State == AgentTaskParkState.ResumePending
-                || p.State == AgentTaskParkState.Resumed), ct);
+        var park = await _store.FindParkedResumeAsync(
+            task.Id, task.Attempt - 1, task.ReleasedSeatAnswerReleaseId, ct);
         if (park is null) return null;
 
         var holdParkLease = !needsLease && _repositoryLeases is not null && task.RepoPath is not null;
@@ -8001,14 +7597,7 @@ public sealed partial class AgentTaskDispatcher
         string? newest;
         try
         {
-            newest = await _db.AgentTaskEvents.AsNoTracking()
-                .Where(e => e.AgentTaskId == task.Id
-                    && e.Type == AgentTaskEventType.Warning
-                    && e.At >= refusal.EpisodeCreatedAt)
-                .OrderByDescending(e => e.At)
-                .ThenByDescending(e => e.Id)
-                .Select(e => e.Detail)
-                .FirstOrDefaultAsync(ct);
+            newest = await _store.NewestWarningDetailSinceAsync(task.Id, refusal.EpisodeCreatedAt, ct);
         }
         catch (Exception ex) when (IsBestEffortWarningFailure(ex, ct))
         {
@@ -8057,8 +7646,8 @@ public sealed partial class AgentTaskDispatcher
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            db.AgentTaskEvents.Add(new AgentTaskEvent
+            var store = scope.ServiceProvider.GetRequiredService<IAgentTaskDispatcherStore>();
+            store.Tasks.AddTaskEvent(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(),
                 AgentTaskId = claimed.Id,
@@ -8066,7 +7655,7 @@ public sealed partial class AgentTaskDispatcher
                 Detail = detail,
                 At = now,
             });
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -8085,7 +7674,7 @@ public sealed partial class AgentTaskDispatcher
     {
         if (task.AgentId is Guid pinned)
         {
-            var existing = await _db.Agents.FirstOrDefaultAsync(a => a.Id == pinned, ct);
+            var existing = await _store.Tasks.FindAgentTrackedAsync(pinned, ct);
             if (existing is not null)
             {
                 // Reaching here means the reuse path declined this pin and a NEW session is about
@@ -8136,21 +7725,11 @@ public sealed partial class AgentTaskDispatcher
     /// the persisted reason. Provider detail, statement parameters and connection strings are
     /// never copied; <see cref="TranscriptBindingIncidentStore.DescribeDbFailure"/> reads only the error identity.
     /// </summary>
-    private static string DispatchFailureDetail(Exception ex)
-    {
-        if (AdmissionPostgresFailure(ex) is { } postgres)
-        {
-            var update = new DbUpdateException("Database rejected dispatcher work.", postgres);
-            return $"{TranscriptBindingIncidentStore.DescribeDbFailure(update)} (SQLSTATE {postgres.SqlState})";
-        }
-        return IsAdmissionStorageFailure(ex) ? $"Storage operation failed ({ex.GetBaseException().GetType().Name})" : ex.Message;
-    }
+    private string DispatchFailureDetail(Exception ex) => _store.DispatchFailureDetail(ex);
 
     private async Task<bool> RootIsOverBudgetAsync(Guid rootId, CancellationToken ct)
     {
-        var spent = await _db.AgentTasks
-            .Where(t => t.RootTaskId == rootId)
-            .SumAsync(t => (decimal?)t.CostUsd, ct) ?? 0m;
+        var spent = await _store.SumRootCostUsdAsync(rootId, ct);
         return spent >= _settings.MaxCostUsdPerRoot;
     }
 
@@ -8162,7 +7741,7 @@ public sealed partial class AgentTaskDispatcher
             return refused;
         var admission = VerificationAdmission.TryRead(task.VerificationAdmissionJson);
         var owner = task.VerificationSubjectTaskId is Guid ownerId
-            ? await _db.AgentTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == ownerId, ct)
+            ? await _store.Tasks.FindTaskUntrackedAsync(ownerId, ct)
             : null;
         if (admission is null || owner?.WorktreeBranch is null || task.RepoPath is null || _progressGit is null)
             return InterimVerificationPolicy.BaselineInvalidCode
@@ -8182,8 +7761,8 @@ public sealed partial class AgentTaskDispatcher
     {
         if (task.Status == AgentTaskStatus.Blocked && task.FailureReason == reason) return;
         StageBlocked(task, reason);
-        await _db.SaveChangesAsync(ct);
-        if (_db.Database.CurrentTransaction is null) LogCommittedBlock(task);
+        await _store.SaveAsync(ct);
+        if (!_store.InTransaction) LogCommittedBlock(task);
     }
 
     private void LogCommittedBlock(AgentTask task, int? candidates = null, int? inspected = null, int? commands = null)
@@ -8200,7 +7779,7 @@ public sealed partial class AgentTaskDispatcher
         task.Status = AgentTaskStatus.Blocked;
         task.FailureReason = reason;
         task.ConcurrencyToken = Guid.NewGuid();
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.Tasks.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
@@ -8241,7 +7820,7 @@ public sealed partial class AgentTaskDispatcher
         task.AgentSessionId = null;
         StageBlocked(task, reason);
         await _tasks.EnqueueBlockedParentNoteAsync(task, reason, ct);
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         _logger.LogInformation(
             "Task {ShortId} blocked: held standing agent model at dispatch",
             DelegationReportFormatter.Short(task.Id));
@@ -8274,7 +7853,7 @@ public sealed partial class AgentTaskDispatcher
         task.AgentSessionId = null;
         StageBlocked(task, reason);
         await _tasks.EnqueueBlockedParentNoteAsync(task, reason, ct);
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         _logger.LogInformation(
             "Task {ShortId} blocked: runner {Runner} cannot run the chosen kind",
             DelegationReportFormatter.Short(task.Id), task.RunnerId);
@@ -8292,21 +7871,18 @@ public sealed partial class AgentTaskDispatcher
         if (_replies is null || _bindRefusalRecovery is null)
             return BindRefusalResult.None;
 
-        var session = await _db.AgentSessions.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == sessionId, ct);
-        var knownSessionIds = await _db.AgentSessions.AsNoTracking()
-            .Select(s => s.Id)
-            .ToHashSetAsync(ct);
+        var session = await _store.Tasks.FindSessionUntrackedAsync(sessionId, ct);
+        var knownSessionIds = await _store.ListAllSessionIdsAsync(ct);
         // CARD-0657: a runner task's work is on the runner; its own done report, as this server
         // received it, is the one evidence here that can name the pushed commit.
-        var heldReport = await DelegateBindRefusalRecovery.ReadHeldDoneReportAsync(new DelegateBindRefusalRecoveryStore(_db), task, sessionId, ct);
+        var heldReport = await DelegateBindRefusalRecovery.ReadHeldDoneReportAsync(_store.BindRefusals, task, sessionId, ct);
         var scan = await _bindRefusalRecovery.TryFindAsync(task, session, knownSessionIds, ct, heldReport);
         if (scan.Recovery is { } evidence)
         {
             await _replies.RecoverFromBindRefusalAsync(task.Id, evidence, ct);
             // Settlement ran on a different scope/DbContext. This tracker still holds the pre-recovery
             // Dispatched entity; detach so a later SaveChanges in this tick cannot clobber Succeeded.
-            _db.Entry(task).State = EntityState.Detached;
+            _store.Detach(task);
             _logger.LogWarning(
                 "Task {ShortId} recovered from an unbound session ({Evidence}); C1–C4 were not changed. "
                 + "Session {SessionId} was not killed.",
@@ -8332,7 +7908,7 @@ public sealed partial class AgentTaskDispatcher
         if (_progressGit is null || task.RepairSourceTaskId is not Guid ownerId || task.RepoPath is null)
             return new(null, warnings, "repair_source_identity_unavailable: progress git is not configured.");
 
-        var owner = await _db.AgentTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == ownerId, ct);
+        var owner = await _store.Tasks.FindTaskUntrackedAsync(ownerId, ct);
         if (owner is null || string.IsNullOrWhiteSpace(owner.WorktreeBranch))
             return new(null, warnings, "repair_source_identity_unavailable: owner is missing.");
 
@@ -8433,7 +8009,7 @@ public sealed partial class AgentTaskDispatcher
             var baseline = TaskProgressJson.TryReadBaseline(owner.ProgressBaselineJson);
             if (baseline is not { SchemaVersion: 2 })
                 throw new ConflictException("ref_only_baseline_identity_mismatch");
-            var strategy = new RefOnlyDesktopWorkspaceService(new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)),
+            var strategy = new RefOnlyDesktopWorkspaceService(new TaskWorkspaceContextResolver(_store.Tasks.TaskWorkspaceContexts, _store.UnitOfWork, _store.RowLocks),
                 _landingGit, _progressGit, _repositoryLeases);
             var source = await strategy.InspectAsync(owner, baseline.Primary, null, ct);
             var repo = await _progressGit.CanonicalDirectoryAsync(task.RepoPath!, ct);
@@ -8483,7 +8059,7 @@ public sealed partial class AgentTaskDispatcher
     {
         if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
         {
-            var context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).ResolveCurrentAsync(task, ct);
+            var context = await new TaskWorkspaceContextResolver(_store.Tasks.TaskWorkspaceContexts, _store.UnitOfWork, _store.RowLocks).ResolveCurrentAsync(task, ct);
             return RefOnlyCommittedSource.BaselineMatches(task, context, TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson))
                 ? new(task.ProgressBaselineJson, null, null)
                 : new(null, null, "ref_only_baseline_identity_mismatch");
@@ -8507,7 +8083,7 @@ public sealed partial class AgentTaskDispatcher
         var pinNotes = new List<string>();
         if (task.RepairSourceTaskId is Guid ownerId)
         {
-            var owner = await _db.AgentTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == ownerId, ct);
+            var owner = await _store.Tasks.FindTaskUntrackedAsync(ownerId, ct);
             if (owner?.WorktreeBranch is null)
                 return new(null, null, $"repair_source_identity_unavailable: {DelegationReportFormatter.Short(ownerId)}");
             var ownerRef = TaskCompletionProgressService.FullRef(owner.WorktreeBranch);
@@ -8569,22 +8145,10 @@ public sealed partial class AgentTaskDispatcher
         var now = UtcNow();
         var newToken = Guid.NewGuid();
         var release = false;
-        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+        await using (var tx = await _store.BeginAsync(ct))
         {
-            var updated = await _db.AgentTasks
-                .Where(t => t.Id == task.Id
-                    && t.Status == capturedStatus
-                    && t.ConcurrencyToken == capturedToken
-                    && t.AgentSessionId == capturedSessionId
-                    && t.Attempt == capturedAttempt)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(t => t.Status, AgentTaskStatus.Failed)
-                    .SetProperty(t => t.FailureReason, reason)
-                    .SetProperty(t => t.FailureCode, (AgentTaskFailureCode?)null)
-                    .SetProperty(t => t.CompletedAt, now)
-                    .SetProperty(t => t.ConcurrencyToken, newToken)
-                    .SetProperty(t => t.AgentSessionId, capturedSessionId)
-                    .SetProperty(t => t.Attempt, capturedAttempt), ct);
+            var updated = await _store.FailNeverStartedConditionalAsync(
+                task.Id, capturedStatus, capturedToken, capturedSessionId, capturedAttempt, reason, now, newToken, ct);
             if (updated != 1)
             {
                 await tx.RollbackAsync(ct);
@@ -8600,19 +8164,15 @@ public sealed partial class AgentTaskDispatcher
                 // detach it before SaveChanges so only the event and notification commit.
                 // In-memory Failed fields are assigned only while detached, so a tracked snapshot
                 // stays the attempt the sweep read.
-                _db.Entry(task).State = EntityState.Modified;
-                _db.Entry(task).State = EntityState.Detached;
-                if (_db.Entry(task).State == EntityState.Detached)
-                {
-                    task.Status = AgentTaskStatus.Failed;
-                    task.FailureReason = reason;
-                    task.FailureCode = null;
-                    task.CompletedAt = now;
-                    task.ConcurrencyToken = newToken;
-                }
+                _store.Detach(task);
+                task.Status = AgentTaskStatus.Failed;
+                task.FailureReason = reason;
+                task.FailureCode = null;
+                task.CompletedAt = now;
+                task.ConcurrencyToken = newToken;
 
                 await StageFailureAsync(task, reason, now, notificationId, warning: null, git: null, ct);
-                await _db.SaveChangesAsync(ct);
+                await _store.SaveAsync(ct);
                 await tx.CommitAsync(ct);
                 release = true;
             }
@@ -8620,8 +8180,7 @@ public sealed partial class AgentTaskDispatcher
 
         if (release)
         {
-            if (_db.Entry(task).State == EntityState.Detached)
-                _db.AgentTasks.Attach(task);
+            _store.AttachIfDetached(task);
             await ReleaseFailedTaskAsync(task);
         }
 
@@ -8638,19 +8197,10 @@ public sealed partial class AgentTaskDispatcher
     {
         var now = UtcNow();
         var newToken = Guid.NewGuid();
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-        var updated = await _db.AgentTasks
-            .Where(t => t.Id == observed.TaskId
-                && t.Status == AgentTaskStatus.Dispatched
-                && t.ConcurrencyToken == observed.Token
-                && t.AgentSessionId == observed.SessionId
-                && t.DispatchedAt == observed.DispatchedAt
-                && t.RepliedAtSequence == observed.RepliedAtSequence)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(t => t.Status, AgentTaskStatus.Failed)
-                .SetProperty(t => t.FailureReason, reason)
-                .SetProperty(t => t.CompletedAt, now)
-                .SetProperty(t => t.ConcurrencyToken, newToken), ct);
+        await using var tx = await _store.BeginAsync(ct);
+        var updated = await _store.FailArm2ConditionalAsync(
+            observed.TaskId, observed.Token, observed.SessionId, observed.DispatchedAt, observed.RepliedAtSequence,
+            reason, now, newToken, ct);
         if (updated != 1)
         {
             await tx.RollbackAsync(ct);
@@ -8660,7 +8210,7 @@ public sealed partial class AgentTaskDispatcher
             return false;
         }
 
-        _db.Entry(task).State = EntityState.Detached;
+        _store.Detach(task);
         task.Status = AgentTaskStatus.Failed;
         task.FailureReason = reason;
         task.CompletedAt = now;
@@ -8674,13 +8224,13 @@ public sealed partial class AgentTaskDispatcher
             Detail = reason.Length <= 4000 ? reason : reason[..4000],
             At = now,
         };
-        _db.AgentTaskEvents.Add(failedEvent);
-        await TaskSupervisionNoticeWriter.RecordFailureAsync(new TaskSupervisionNoticeWriterStore(_db), task, failedEvent, now, ct);
+        _store.Tasks.AddTaskEvent(failedEvent);
+        await TaskSupervisionNoticeWriter.RecordFailureAsync(_store.Replies.SupervisionNotices, task, failedEvent, now, ct);
         if (task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null)
         {
             var note = DelegationReportFormatter.BuildCompletionNote(
-                task, _settings, reason, land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
-            _db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification
+                task, _settings, reason, land: await LandCompletionFacts.LoadAsync(_store.Tasks.LandCompletion, task, ct));
+            _store.Add(new AgentTaskLandNotification
             {
                 Id = notificationId,
                 TaskId = task.Id,
@@ -8696,10 +8246,10 @@ public sealed partial class AgentTaskDispatcher
             });
         }
 
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         await tx.CommitAsync(ct);
         _queue.SupervisionChanged(task.Id);
-        _db.AgentTasks.Attach(task);
+        _store.Attach(task);
         await ReleaseTaskConsumersAsync(task);
         return true;
     }
@@ -8715,10 +8265,10 @@ public sealed partial class AgentTaskDispatcher
         task.CompletedAt = now;
         task.ConcurrencyToken = Guid.NewGuid();
         var notification = await StageFailureAsync(task, reason, now, deliveryFailureNotificationId, warning, git, ct);
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         // CARD-0664 D-2: outside a claim transaction the Failed status is committed now; inside
         // one, the claim path calls ReleaseTaskConsumersAsync after its own commit.
-        if (_db.Database.CurrentTransaction is null)
+        if (!_store.InTransaction)
             await ReleaseFailedTaskAsync(task);
         return notification;
     }
@@ -8735,14 +8285,14 @@ public sealed partial class AgentTaskDispatcher
             Detail = reason.Length <= 4000 ? reason : reason[..4000],
             At = now,
         };
-        _db.AgentTaskEvents.Add(failedEvent);
-        await TaskSupervisionNoticeWriter.RecordFailureAsync(new TaskSupervisionNoticeWriterStore(_db), task, failedEvent, now, ct);
+        _store.Tasks.AddTaskEvent(failedEvent);
+        await TaskSupervisionNoticeWriter.RecordFailureAsync(_store.Replies.SupervisionNotices, task, failedEvent, now, ct);
         AgentTaskLandNotification? notification = null;
         if ((deliveryFailureNotificationId is not null || task.DispatchedAt is null)
             && task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null)
         {
             var note = DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, warning: warning, git: git,
-                land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
+                land: await LandCompletionFacts.LoadAsync(_store.Tasks.LandCompletion, task, ct));
             notification = new AgentTaskLandNotification
             {
                 Id = deliveryFailureNotificationId ?? Guid.NewGuid(), TaskId = task.Id, SourceEventId = failedEvent.Id,
@@ -8751,7 +8301,7 @@ public sealed partial class AgentTaskDispatcher
                 ContentDigest = DelegationNoteDigest.Compute(reason),
                 CreatedAt = now, NextAttemptAt = now, State = LandNotificationState.Queued,
             };
-            _db.AgentTaskLandNotifications.Add(notification);
+            _store.Add(notification);
             // The outbox owns delivery independently of optional checks and their budget.
             // Do not leave a legacy reminder armed to submit this same failure again.
             if (task.DispatchedAt is null)
@@ -8764,7 +8314,7 @@ public sealed partial class AgentTaskDispatcher
     {
         await ReleaseTaskConsumersAsync(task);
         // CARD-1488/1497: a Failed task leaves no lease waiter, closing-line nudge or parent wait note.
-        await TerminalTaskResidue.RetireAsync(task, new TerminalTaskResidueStore(_db), _queue, _leaseWaiters, _logger, CancellationToken.None);
+        await TerminalTaskResidue.RetireAsync(task, _store.Tasks.TerminalResidue, _queue, _leaseWaiters, _logger, CancellationToken.None);
     }
 
     /// <summary>CARD-0664 D-2/D-3: best-effort release of a failed task's Launch rows after its commit.</summary>
@@ -8785,9 +8335,9 @@ public sealed partial class AgentTaskDispatcher
         _refusedParallel = null;
         if (_dispatchConcurrency is null || AgentTaskRoles.IsSpecialist(claimed.Role))
             return false;
-        if (_db.Database.CurrentTransaction is null)
+        if (!_store.InTransaction)
             throw new InvalidOperationException("Dispatch concurrency parallel admission requires the claim transaction.");
-        await _db.Database.ExecuteSqlInterpolatedAsync(
+        await _store.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtext({DispatchConcurrencyPolicy.ParallelAdvisoryKey}))", ct);
         var policy = await _dispatchConcurrency.ReadEffectiveAsync(claimed.ProjectId, ct);
         var population = DispatchConcurrencyPolicy.Count(await LoadDispatchPopulationAsync(ct), claimed.ProjectId);
@@ -8798,43 +8348,11 @@ public sealed partial class AgentTaskDispatcher
         return true;
     }
 
-    private async Task<List<TaskPopulationRow>> LoadDispatchPopulationAsync(CancellationToken ct)
-    {
-        var rows = await _db.AgentTasks.AsNoTracking()
-            .Select(t => new
-            {
-                t.Id,
-                t.ProjectId,
-                t.Role,
-                t.Status,
-                t.CreatedAt,
-                t.CapacityWaitRetained,
-                t.Title,
-            })
-            .ToListAsync(ct);
-        return rows.Select(row => new TaskPopulationRow(
-            row.Id,
-            row.ProjectId,
-            row.Role,
-            row.Status,
-            row.CreatedAt,
-            row.CapacityWaitRetained,
-            row.Title)).ToList();
-    }
+    private Task<List<TaskPopulationRow>> LoadDispatchPopulationAsync(CancellationToken ct) =>
+        _store.ListDispatchPopulationAsync(ct);
 
-    private async Task<AgentTask?> LockPreviousTokenOwnerAsync(AgentTask claimed, Guid sessionId, CancellationToken ct)
-    {
-        var previousId = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId && t.Id != claimed.Id && t.TokenHash != null)
-            .OrderByDescending(t => t.DispatchedAt)
-            .Select(t => (Guid?)t.Id)
-            .FirstOrDefaultAsync(ct);
-        if (previousId is not Guid id)
-            return null;
-        return await _db.AgentTasks
-            .FromSqlInterpolated($"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE")
-            .FirstOrDefaultAsync(ct);
-    }
+    private Task<AgentTask?> LockPreviousTokenOwnerAsync(AgentTask claimed, Guid sessionId, CancellationToken ct) =>
+        _store.LockPreviousTokenOwnerAsync(sessionId, claimed.Id, ct);
 
     private static string FormatParallelHold(DispatchDecision decision)
     {
@@ -8864,12 +8382,12 @@ public sealed partial class AgentTaskDispatcher
         && persisted == sessionId;
 
     private Task LockPhysicalAgentAsync(Guid agentId, CancellationToken ct) =>
-        _db.Database.ExecuteSqlInterpolatedAsync($"""
+        _store.ExecuteSqlAsync($"""
             SELECT "Id" FROM "Agents" WHERE "Id" = {agentId} FOR UPDATE
             """, ct);
 
     private Task LockSessionKeyShareAsync(Guid sessionId, CancellationToken ct) =>
-        _db.Database.ExecuteSqlInterpolatedAsync($"""
+        _store.ExecuteSqlAsync($"""
             SELECT "Id" FROM "AgentSessions" WHERE "Id" = {sessionId} FOR KEY SHARE
             """, ct);
 
@@ -8883,14 +8401,13 @@ public sealed partial class AgentTaskDispatcher
         // Direct callers can retain tracked entities. Admission owns a queue snapshot and
         // reattaches the following candidates as needed, without rereading the whole queue.
         var reload = candidate is null
-            ? _db.ChangeTracker.Entries().Where(e => e.State != EntityState.Added
-                && e.Entity is AgentTask or Agent or AgentSession).Select(e => e.Entity).ToArray()
+            ? _store.TrackedClaimReloadEntities()
             : [claimed];
-        if (_db.Database.CurrentTransaction is { } transaction)
+        if (_store.InTransaction)
         {
             try
             {
-                await transaction.RollbackAsync(ct);
+                await _store.RollbackCurrentAsync(ct);
             }
             catch (Exception ex)
             {
@@ -8899,7 +8416,7 @@ public sealed partial class AgentTaskDispatcher
 
             try
             {
-                await transaction.DisposeAsync();
+                await _store.DisposeCurrentAsync();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -8908,29 +8425,29 @@ public sealed partial class AgentTaskDispatcher
         }
 
         if (candidate is null)
-            _db.ChangeTracker.Clear();
+            _store.Discard();
         else
-            candidate.ResetTracking(_db);
+            candidate.ResetTracking();
         if (ct.IsCancellationRequested)
             return;
         foreach (var tracked in reload)
-            await _db.Entry(tracked).ReloadAsync(ct);
+            await _store.ReloadAsync(tracked, ct);
     }
 
     private async Task CommitClaimWithoutLaunchAsync(AgentTask claimed, CancellationToken ct)
     {
-        var transaction = _db.Database.CurrentTransaction
-            ?? throw new InvalidOperationException("A non-launch claim exit requires the claim transaction.");
-        await _db.SaveChangesAsync(ct);
+        if (!_store.InTransaction)
+            throw new InvalidOperationException("A non-launch claim exit requires the claim transaction.");
+        await _store.SaveAsync(ct);
         if (_capacityRecovery is { IsEnabled: true }
             && await FindUnfinishedCapacityWaitAsync(claimed, ct) is { } wait)
         {
             await _capacityRecovery.ReleaseClaimReservationOnAsync(
-                new CapacityRecoveryStore(_db), claimed.Id, wait.ExecutionKind, "claim-not-launched", ct,
+                _store.Tasks.CapacityRecovery, claimed.Id, wait.ExecutionKind, "claim-not-launched", ct,
                 _activeAdmissionCandidate?.Reservation);
         }
 
-        await transaction.CommitAsync(ct);
+        await _store.CommitCurrentAsync(ct);
     }
 
     /// <summary>
@@ -8950,13 +8467,13 @@ public sealed partial class AgentTaskDispatcher
             && await FindUnfinishedCapacityWaitAsync(claimed, ct) is { } wait)
         {
             var redemption = await _capacityRecovery.RedeemOnAsync(
-                new CapacityRecoveryStore(_db), wait.Id, wait.ActionKey, wait.ExecutionKind,
+                _store.Tasks.CapacityRecovery, wait.Id, wait.ActionKey, wait.ExecutionKind,
                 CapacityRedemptionPath.Dispatch, ct, consume: true, launchSessionId: sessionId,
                 expectedGrantVersion: _activeAdmissionCandidate?.Reservation?.GrantVersion);
             if (!redemption.Ok)
             {
                 await AbandonClaimAsync(claimed, ct);
-                await using var diagnostics = await _db.Database.BeginTransactionAsync(ct);
+                await using var diagnostics = await _store.BeginAsync(ct);
                 if (await IsQueuedRevisionUnlockedAsync(claimed.Id,
                         _activeAdmissionCandidate?.ClaimRevision ?? claimed.ConcurrencyToken, ct))
                     await WarnCapacityConsumeRefusedAsync(claimed, redemption.Reason ?? "refused", ct);
@@ -8965,11 +8482,11 @@ public sealed partial class AgentTaskDispatcher
             }
         }
 
-        var transaction = _db.Database.CurrentTransaction
-            ?? throw new InvalidOperationException("Capacity consume requires the claim transaction.");
+        if (!_store.InTransaction)
+            throw new InvalidOperationException("Capacity consume requires the claim transaction.");
         try
         {
-            await transaction.CommitAsync(ct);
+            await _store.CommitCurrentAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -8980,7 +8497,7 @@ public sealed partial class AgentTaskDispatcher
             try
             {
                 await AbandonClaimAsync(claimed, token);
-                stored = await _db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == claimed.Id, token);
+                stored = await _store.Tasks.FindTaskUntrackedSingleOrDefaultAsync(claimed.Id, token);
             }
             catch (Exception recoveryFailure) when (!ct.IsCancellationRequested)
             {
@@ -9002,7 +8519,7 @@ public sealed partial class AgentTaskDispatcher
                     >= NonPostgresCommitFaultBound)
                 throw;
 
-            await using var diagnostics = await _db.Database.BeginTransactionAsync(token);
+            await using var diagnostics = await _store.BeginAsync(token);
             if (await IsQueuedRevisionUnlockedAsync(claimed.Id, stored.ConcurrencyToken, token))
             {
                 await RecordNonPostgresCommitFaultAsync(claimed, token);
@@ -9020,15 +8537,14 @@ public sealed partial class AgentTaskDispatcher
     /// transition can release a still-queued task's reservation.
     /// </summary>
     private Task RollBackFailedLaunchAsync(AgentTask claimed, CancellationToken ct) =>
-        _db.Database.CurrentTransaction is null ? Task.CompletedTask : AbandonClaimAsync(claimed, ct);
+        !_store.InTransaction ? Task.CompletedTask : AbandonClaimAsync(claimed, ct);
 
     private async Task WarnCapacityConsumeRefusedAsync(AgentTask claimed, string reason, CancellationToken ct)
     {
         var detail = $"capacity consume refused: {reason}";
-        if (await _db.AgentTaskEvents.AsNoTracking().AnyAsync(e =>
-                e.AgentTaskId == claimed.Id && e.Type == AgentTaskEventType.Warning && e.Detail == detail, ct))
+        if (await _store.HasWarningDetailAsync(claimed.Id, detail, ct))
             return;
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.Tasks.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = claimed.Id,
@@ -9036,29 +8552,19 @@ public sealed partial class AgentTaskDispatcher
             Detail = detail,
             At = UtcNow(),
         });
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
     }
 
     private async Task<int> NonPostgresCommitFaultsSinceDispatchOrRetryAsync(Guid taskId, CancellationToken ct)
     {
         // Dispatched or Retried. There is no Reopened task event; a card reopen does not requeue.
-        var anchorAt = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.AgentTaskId == taskId
-                && (e.Type == AgentTaskEventType.Dispatched || e.Type == AgentTaskEventType.Retried))
-            .OrderByDescending(e => e.At)
-            .ThenByDescending(e => e.Id)
-            .Select(e => (DateTime?)e.At)
-            .FirstOrDefaultAsync(ct);
-        return await _db.AgentTaskEvents.AsNoTracking().CountAsync(e =>
-            e.AgentTaskId == taskId
-            && e.Type == AgentTaskEventType.Warning
-            && e.Detail == NonPostgresCommitFaultMarker
-            && (anchorAt == null || e.At > anchorAt), ct);
+        var anchorAt = await _store.LatestDispatchOrRetryAtAsync(taskId, ct);
+        return await _store.CountWarningsSinceAsync(taskId, NonPostgresCommitFaultMarker, anchorAt, ct);
     }
 
     private async Task RecordNonPostgresCommitFaultAsync(AgentTask claimed, CancellationToken ct)
     {
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.Tasks.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = claimed.Id,
@@ -9066,19 +8572,10 @@ public sealed partial class AgentTaskDispatcher
             Detail = NonPostgresCommitFaultMarker,
             At = UtcNow(),
         });
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
     }
 
-    private static string CapacityFailureLabel(Exception ex)
-    {
-        for (var current = ex; current is not null; current = current.InnerException)
-        {
-            if (current is PostgresException pg)
-                return pg.SqlState;
-        }
-
-        return ex.Message;
-    }
+    private string CapacityFailureLabel(Exception ex) => _store.CapacityFailureLabel(ex);
 
     private async Task<DispatchOneResult> FinishParallelHoldAsync(AgentTask claimed, CancellationToken ct)
     {
@@ -9088,15 +8585,10 @@ public sealed partial class AgentTaskDispatcher
         var detail = FormatParallelHold(decision);
         var taskId = claimed.Id;
         await AbandonClaimAsync(claimed, ct);
-        var previous = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Held)
-            .OrderByDescending(e => e.At)
-            .ThenByDescending(e => e.Id)
-            .Select(e => e.Detail)
-            .FirstOrDefaultAsync(ct);
+        var previous = await _store.NewestHeldDetailAsync(taskId, ct);
         if (!string.Equals(previous, detail, StringComparison.Ordinal))
         {
-            _db.AgentTaskEvents.Add(new AgentTaskEvent
+            _store.Tasks.AddTaskEvent(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(),
                 AgentTaskId = taskId,
@@ -9104,7 +8596,7 @@ public sealed partial class AgentTaskDispatcher
                 Detail = detail,
                 At = UtcNow(),
             });
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
         }
 
         return DispatchOneResult.HeldOnParallel;
@@ -9165,12 +8657,12 @@ public sealed partial class AgentTaskDispatcher
 
         if (claimed.AgentId is Guid pinnedId)
         {
-            var pinned = await _db.Agents.FirstOrDefaultAsync(a => a.Id == pinnedId, ct);
+            var pinned = await _store.Tasks.FindAgentTrackedAsync(pinnedId, ct);
             // Retired between create and dispatch — the spawn path falls back to a fresh delegate.
             if (pinned is null)
                 return ReuseOutcome.SpawnFresh;
 
-            if (await PoolDelegateReleaseQueries.Reservations(_db).AnyAsync(p => p.AgentId == pinnedId, ct))
+            if (await _store.HasOpenReservationAsync(pinnedId, ct))
                 return ReuseOutcome.WaitForAgent;
 
             // A STANDING agent (a user's own, or a supervised specialist) is not pool furniture and
@@ -9232,7 +8724,7 @@ public sealed partial class AgentTaskDispatcher
             // replaced by a second session mid-task (CARD-1481 repair). A requested alias is a
             // launch argument, on this claim or on any task this row already ran.
             if (!PoolDelegateRelease.MayWarmPool(claimed.RequestedModelAlias)
-                || await PoolDelegateReleaseQueries.WithRequestedAlias(_db).AnyAsync(t => t.AgentId == pinned.Id, ct))
+                || await _store.HasRequestedAliasTaskAsync(pinned.Id, ct))
             {
                 _logger.LogInformation(
                     "Task {ShortId} is pinned to pool delegate '{Agent}' with requested alias {Alias} — relaunching so --model matches the task",
@@ -9255,26 +8747,8 @@ public sealed partial class AgentTaskDispatcher
         else if (_settings.PoolEnabled)
         {
             var reservationCutoff = now.AddMinutes(-Math.Max(0, _settings.PoolReservedForCallerMinutes));
-            var warm = await _db.Agents
-                .Where(a => a.IsPoolDelegate
-                    && a.Status == AgentStatus.Idle
-                    && a.PoolIdleSince != null
-                    && !PoolDelegateReleaseQueries.Reservations(_db).Any(p => p.AgentId == a.Id)
-                    && !PoolDelegateReleaseQueries.WithRequestedAlias(_db).Any(t => t.AgentId == a.Id)
-                    && a.ModelLevel == claimed.ModelLevel
-                    // A warm process retains its launch environment. Scope equality includes
-                    // null == null: global-only delegates may serve global-only tasks, never a
-                    // task that needs project credentials (CARD-0115 S3).
-                    && a.PoolProjectId == claimed.ProjectId
-                    // Kind is as hard a match as the tier, and for a stronger reason: a tier
-                    // mismatch would merely run the work on the wrong model, a kind mismatch would
-                    // deliver the brief to a program that is not the one the caller chose.
-                    && a.Kind == claimed.AgentKind
-                    // CARD-0604 D-15: a warm delegate lives where its process lives. Reusing a
-                    // desktop delegate for a runner task (or the reverse) would run the work on
-                    // the wrong machine entirely, in a directory that does not exist there.
-                    && a.RunnerId == claimed.RunnerId)
-                .ToListAsync(ct);
+            var warm = await _store.ListWarmPoolAgentsAsync(
+                claimed.ModelLevel, claimed.ProjectId, claimed.AgentKind, claimed.RunnerId, ct);
 
             var candidates = warm
                 .Where(a => SameDirectory(a.WorkingDirectory, claimed.WorkingDirectory))
@@ -9290,13 +8764,12 @@ public sealed partial class AgentTaskDispatcher
                 .OfType<Guid>().Distinct().ToList();
             if (expectedWarmModel is not null && candidateSessions.Count != 0)
             {
-                candidateSessions = await _db.AgentSessions.AsNoTracking()
-                    .Where(s => candidateSessions.Contains(s.Id) && s.EffectiveModelId == expectedWarmModel)
-                    .Select(s => s.Id).ToListAsync(ct);
+                candidateSessions = await _store.ListSessionsWithEffectiveModelAsync(
+                    candidateSessions, expectedWarmModel, ct);
                 var matchingSessions = candidateSessions.ToHashSet();
                 candidates.RemoveAll(a => !Guid.TryParse(a.PersistentSessionId, out var id) || !matchingSessions.Contains(id));
             }
-            var working = await SessionMessageQueueService.IsWorkingBatchAsync(_db, candidateSessions, ct);
+            var working = await _store.IsWorkingBatchAsync(candidateSessions, ct);
             agent = candidates
                 .Where(a => !Guid.TryParse(a.PersistentSessionId, out var id)
                     || !working.GetValueOrDefault(id))
@@ -9316,9 +8789,9 @@ public sealed partial class AgentTaskDispatcher
 
         if (claimed.AgentKind == AgentKind.Grok)
         {
-            var installed = await _db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session, ct);
+            var installed = await _store.Sessions.RequireSessionUntrackedAsync(session, ct);
             var desired = InstructionBundleComposer.Compose(InstructionBundles.ForDelegate(claimed.Kind, claimed.Role,
-                await AgentBundleAttachments.LoadAsync(new AgentBundleAttachmentStore(_db), agent.Id, _logger, ct),
+                await AgentBundleAttachments.LoadAsync(_store.Bundles, agent.Id, _logger, ct),
                 InstructionBundles.ResolveRoleToolBundles(claimed.Role, _settings)));
             var receipt = GrokRulesRefreshService.Receipt(installed);
             if (!desired.IsEmpty && !GrokRulesRefreshService.CanReuse(installed, desired.Text))
@@ -9332,14 +8805,14 @@ public sealed partial class AgentTaskDispatcher
         await LockSessionKeyShareAsync(session, ct);
         if (!await SessionIsLiveAsync(session, ct))
         {
-            await _db.Entry(agent).ReloadAsync(ct);
+            await _store.ReloadAsync(agent, ct);
             if (claimed.AgentId == agent.Id && await LiveSessionIdOfAsync(agent, ct) is not null)
                 return ReuseOutcome.WaitForAgent;
             return ReuseOutcome.SpawnFresh;
         }
 
         await LockPhysicalAgentAsync(agent.Id, ct);
-        await _db.Entry(agent).ReloadAsync(ct);
+        await _store.ReloadAsync(agent, ct);
         if (!StillWarm(agent, session))
         {
             // A pin whose session is still live is busy, which is the base wait. A stop ends
@@ -9378,7 +8851,7 @@ public sealed partial class AgentTaskDispatcher
             previous.TokenHash = null;
         }
 
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.Tasks.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = claimed.Id,
@@ -9454,11 +8927,7 @@ public sealed partial class AgentTaskDispatcher
         if (projectId is not { } id)
             return ProviderEndpoint.NoEndpoints;
 
-        var json = await _db.Projects
-            .AsNoTracking()
-            .Where(p => p.Id == id)
-            .Select(p => p.ProviderEndpointsJson)
-            .FirstOrDefaultAsync(ct);
+        var json = await _store.ReadProjectProviderEndpointsJsonAsync(id, ct);
         return ProviderEndpoint.ParseMap(json);
     }
 
@@ -9481,7 +8950,7 @@ public sealed partial class AgentTaskDispatcher
         if (differing.Count == 0)
             return;
 
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.Tasks.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = claimed.Id,
@@ -9519,8 +8988,8 @@ public sealed partial class AgentTaskDispatcher
     private async Task<ReuseOutcome> PlaceOnStandingAgentAsync(
         AgentTask claimed, Agent standing, DateTime now, CancellationToken ct)
     {
-        if (claimed.SpecialistInputPolicyJson is not null) await _db.Entry(standing).ReloadAsync(ct);
-        if (await CheckCompactionAdmission.ClosesSeatAsync(_db, standing.Id, ct))
+        if (claimed.SpecialistInputPolicyJson is not null) await _store.ReloadAsync(standing, ct);
+        if (await _store.ClosesSeatAsync(standing.Id, ct))
             return ReuseOutcome.WaitForAgent;
 
         if (await LiveSessionIdOfAsync(standing, ct) is not Guid session)
@@ -9531,9 +9000,7 @@ public sealed partial class AgentTaskDispatcher
         // names the program that is actually running. Only when that session names a delegate
         // kind: a legacy or hand-seeded row carries the enum's zero (Raw), which is absence of
         // evidence and must not refuse a dispatch (CARD-0084 S3).
-        var live = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == session)
-            .FirstOrDefaultAsync(ct);
+        var live = await _store.Tasks.FindSessionUntrackedAsync(session, ct);
         var sessionKind = live?.AgentKind;
         if (sessionKind is { } running
             && running != claimed.AgentKind
@@ -9552,7 +9019,7 @@ public sealed partial class AgentTaskDispatcher
         if (claimed.SpecialistModelAlias is { } expectedAlias)
         {
             if (claimed.SpecialistInputPolicyJson is not null
-                && await StandingSpecialistSeatPolicy.StartRefusalAsync(new StandingSpecialistSeatPolicyStore(_db), standing, _settings, true, ct) is { } refusal)
+                && await StandingSpecialistSeatPolicy.StartRefusalAsync(_store.Sessions.SpecialistSeatPolicy, standing, _settings, true, ct) is { } refusal)
                 throw new SpecialistIdentityMismatchException(refusal);
             var currentAlias = DispatchModelAlias.Resolve(standing.Kind, standing.ModelLevel, standing.ModelId);
             if (standing.Kind != claimed.AgentKind || standing.ModelLevel != claimed.ModelLevel
@@ -9587,14 +9054,7 @@ public sealed partial class AgentTaskDispatcher
         // invariant the warm pool holds. Occupancy is that session, not "any Dispatched row on
         // this agent": a Dispatched task whose AgentSessionId is a previous AlwaysOn generation
         // (or a dead session) must not block. That is the CARD-0079 zombie.
-        var busy = await _db.AgentTasks.AnyAsync(
-            t => t.AgentId == standing.Id
-                && t.Id != claimed.Id
-                && t.AgentSessionId == session
-                && (t.Status == AgentTaskStatus.Dispatched
-                    || t.Status == AgentTaskStatus.Working
-                    || t.Status == AgentTaskStatus.Blocked),
-            ct);
+        var busy = await _store.SessionHasOtherOpenTaskAsync(standing.Id, claimed.Id, session, ct);
         if (busy)
             return ReuseOutcome.WaitForAgent;
 
@@ -9618,14 +9078,7 @@ public sealed partial class AgentTaskDispatcher
             return ReuseOutcome.WaitForAgent;
         // The unlocked occupancy read above can admit both placers. Recheck after the
         // locks and before the hash moves, so the loser sees the committed occupant.
-        if (await _db.AgentTasks.AnyAsync(
-            t => t.AgentId == standing.Id
-                && t.Id != claimed.Id
-                && t.AgentSessionId == session
-                && (t.Status == AgentTaskStatus.Dispatched
-                    || t.Status == AgentTaskStatus.Working
-                    || t.Status == AgentTaskStatus.Blocked),
-            ct))
+        if (await _store.SessionHasOtherOpenTaskAsync(standing.Id, claimed.Id, session, ct))
             return ReuseOutcome.WaitForAgent;
         WarnIfStandingInheritedEnvDiffers(claimed, standing, now);
 
@@ -9633,7 +9086,7 @@ public sealed partial class AgentTaskDispatcher
         claimed.AgentSessionId = session;
         if (adoptLegacyGeneration && claimed.SpecialistSessionId is { } oldSession)
         {
-            _db.AgentTaskEvents.Add(new AgentTaskEvent
+            _store.Tasks.AddTaskEvent(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(),
                 AgentTaskId = claimed.Id,
@@ -9661,7 +9114,7 @@ public sealed partial class AgentTaskDispatcher
             previous.TokenHash = null;
         }
 
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.Tasks.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = claimed.Id,
@@ -9708,23 +9161,13 @@ public sealed partial class AgentTaskDispatcher
         if (task.AgentSessionId is not Guid session)
             return;
 
-        var previousRoot = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.AgentSessionId == session
-                && t.Id != task.Id
-                && t.DispatchedAt != null
-                && t.DispatchedAt < task.DispatchedAt)
-            .OrderByDescending(t => t.DispatchedAt)
-            .Select(t => (Guid?)t.RootTaskId)
-            .FirstOrDefaultAsync(ct);
+        var previousRoot = await _store.PreviousSessionRootAsync(session, task.Id, task.DispatchedAt, ct);
 
         // The live session's own kind (CARD-0084 S1 / CARD-0117 S3). Looked up BEFORE the compact
         // so a kind that does not implement /compact as housekeeping never receives one. A missing
         // session row is not evidence and sends nothing; the brief's own rendering keeps the
         // existing ?? ClaudeCode default so no current rendering changes.
-        var sessionRow = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == session)
-            .Select(s => new { s.AgentKind, s.RunnerCwd, s.StartedAt, s.RunnerId })
-            .FirstOrDefaultAsync(ct);
+        var sessionRow = await _store.ReadReuseSessionColumnsAsync(session, ct);
         var sessionKind = sessionRow?.AgentKind;
 
         // A specialist task NEVER compacts its session. Every run is its own root, so the
@@ -9850,7 +9293,7 @@ public sealed partial class AgentTaskDispatcher
 
         var message =
             $"Reuse {what} was not queued for task {DelegationReportFormatter.Short(task.Id)}: {ex.Message}";
-        _db.AgentIncidents.Add(new AgentIncident
+        _store.Tasks.AddIncident(new AgentIncident
         {
             Id = Guid.NewGuid(),
             AgentId = agentId,
@@ -9861,7 +9304,7 @@ public sealed partial class AgentTaskDispatcher
             FailureReason = ex.GetType().Name,
             CreatedAt = UtcNow(),
         });
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
     }
 
     internal Task<int> RecoverBlockedTaskSyncAsync(CancellationToken ct) =>
@@ -9891,12 +9334,7 @@ public sealed partial class AgentTaskDispatcher
         if (_settings.PoolReleaseGraceSeconds <= 0)
             return 0;
 
-        var candidates = (await _db.Agents
-                .Where(a => a.IsPoolDelegate && !a.AlwaysOn && a.BoardId == null
-                    && a.StandingSpecialistRole == null && a.StandingSpecialistOwnerId == null
-                    && a.Status != AgentStatus.Stopped
-                    && a.PoolIdleSince == null && a.PersistentSessionId != null)
-                .ToListAsync(ct))
+        var candidates = (await _store.ListUnownedPoolCandidatesAsync(ct))
             .Select(a => (Agent: a, SessionId: Guid.TryParse(a.PersistentSessionId, out var sid) ? sid : (Guid?)null))
             .Where(c => c.SessionId.HasValue)
             .Select(c => (c.Agent, SessionId: c.SessionId!.Value))
@@ -9905,25 +9343,13 @@ public sealed partial class AgentTaskDispatcher
             return 0;
 
         var sessionIds = candidates.Select(c => c.SessionId).Distinct().ToList();
-        var liveStatus = await _db.AgentSessions.AsNoTracking()
-            .Where(s => sessionIds.Contains(s.Id)
-                && (s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running
-                    || s.Status == SessionStatus.Stopping))
-            .ToDictionaryAsync(s => s.Id, s => s.Status, ct);
+        var liveStatus = await _store.ListLiveSessionStatusesAsync(sessionIds, ct);
         candidates = candidates.Where(c => liveStatus.ContainsKey(c.SessionId)).ToList();
         if (candidates.Count == 0)
             return 0;
 
         var agentIds = candidates.Select(c => c.Agent.Id).ToList();
-        var owned = (await _db.AgentTasks.AsNoTracking()
-                .Where(t => t.AgentId != null && agentIds.Contains(t.AgentId.Value))
-                .Select(t => new
-                {
-                    AgentId = t.AgentId!.Value, t.Id, t.RootTaskId, t.Status, t.Workspace, t.CompletedAt,
-                    t.RequestedModelAlias,
-                    Sourced = t.SourceLandingOperationId != null,
-                })
-                .ToListAsync(ct))
+        var owned = (await _store.ListPoolReleaseTasksAsync(agentIds, ct))
             .GroupBy(t => t.AgentId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
@@ -9942,15 +9368,10 @@ public sealed partial class AgentTaskDispatcher
         if (due.Count == 0)
             return 0;
 
-        var working = await SessionMessageQueueService.IsWorkingBatchAsync(
-            _db, due.Select(d => d.SessionId).Distinct().ToList(), ct);
+        var working = await _store.IsWorkingBatchAsync(
+            due.Select(d => d.SessionId).Distinct().ToList(), ct);
         var dueIds = due.Select(d => d.Agent.Id).ToList();
-        var incidentAgentIds = (await _db.AgentIncidents.AsNoTracking()
-                .Where(i => i.AgentId != null && dueIds.Contains(i.AgentId.Value))
-                .Select(i => i.AgentId!.Value)
-                .Distinct()
-                .ToListAsync(ct))
-            .ToHashSet();
+        var incidentAgentIds = (await _store.ListIncidentAgentIdsAsync(dueIds, ct)).ToHashSet();
 
         var acted = 0;
         foreach (var (agent, sessionId, newest) in due)
@@ -9982,7 +9403,7 @@ public sealed partial class AgentTaskDispatcher
                 && await _terminalSeatRelease.TryHandleTaskAsync(newest.Id, ct)) continue;
 
             var outcome = await PoolDelegateRelease.KillAndVerifyAsync(
-                new PoolDelegateReleaseStore(_db), agent, sessionId, _sessions.KillAsync, _logger, _runtime, ct);
+                _store.Tasks.PoolRelease, agent, sessionId, _sessions.KillAsync, _logger, _runtime, ct);
             if (outcome == PoolDelegateRelease.KillOutcome.SessionTerminal)
             {
                 FinishPoolRetire(agent, incidentAgentIds.Contains(agent.Id), now);
@@ -9993,7 +9414,7 @@ public sealed partial class AgentTaskDispatcher
             else
             {
                 PoolDelegateRelease.MarkIdleForJanitor(agent, now);
-                await PoolDelegateRelease.RecordUnresolvedOnceAsync(new PoolDelegateReleaseStore(_db), agent.Id, sessionId,
+                await PoolDelegateRelease.RecordUnresolvedOnceAsync(_store.Tasks.PoolRelease, agent.Id, sessionId,
                     $"The pool-release sweep killed session {sessionId} of delegate {agent.Name} (task {settled} settled "
                     + $"{newest.Status}) and it is still live; the row is kept Idle for the janitor.", now, ct);
                 _logger.LogWarning(
@@ -10004,7 +9425,7 @@ public sealed partial class AgentTaskDispatcher
         }
 
         if (acted > 0)
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
         return acted;
     }
 
@@ -10025,12 +9446,7 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     internal async Task<int> RetireIdleWarmAgentsAsync(CancellationToken ct)
     {
-        var pool = await _db.Agents
-            .Where(a => a.IsPoolDelegate && !a.AlwaysOn && a.BoardId == null
-                    && !PoolDelegateReleaseQueries.Reservations(_db).Any(p => p.AgentId == a.Id)
-                    && a.StandingSpecialistRole == null && a.StandingSpecialistOwnerId == null
-                    && a.Status != AgentStatus.Stopped)
-            .ToListAsync(ct);
+        var pool = await _store.ListRetirablePoolAgentsAsync(ct);
         if (pool.Count == 0)
             return 0;
 
@@ -10039,9 +9455,7 @@ public sealed partial class AgentTaskDispatcher
         if (_terminalSeatRelease is not null)
         {
             var poolIds = pool.Select(a => a.Id).ToArray();
-            var remoteTasks = await _db.AgentTasks.AsNoTracking()
-                .Where(t => t.AgentId != null && poolIds.Contains(t.AgentId.Value))
-                .OrderByDescending(t => t.CreatedAt).ToListAsync(ct);
+            var remoteTasks = await _store.ListAgentTasksNewestFirstAsync(poolIds, ct);
             foreach (var task in remoteTasks.Where(_terminalSeatRelease.OwnsAutomaticPath)
                 .DistinctBy(t => t.AgentId))
             {
@@ -10091,12 +9505,7 @@ public sealed partial class AgentTaskDispatcher
         var sessionRunnerIds = new Dictionary<Guid, string?>();
         if (sessionIds.Count > 0)
         {
-            foreach (var row in await _db.AgentSessions.AsNoTracking()
-                .Where(s => sessionIds.Contains(s.Id)
-                    && (s.Status == SessionStatus.Created || s.Status == SessionStatus.Starting
-                        || s.Status == SessionStatus.Running || s.Status == SessionStatus.Stopping))
-                .Select(s => new { s.Id, s.Status, s.StartedAt, s.RunnerId })
-                .ToListAsync(ct))
+            foreach (var row in await _store.ListUnfinishedSessionsAsync(sessionIds, ct))
             {
                 unfinishedSessionIds.Add(row.Id);
                 sessionStartedAt[row.Id] = row.StartedAt;
@@ -10108,25 +9517,8 @@ public sealed partial class AgentTaskDispatcher
         }
 
         var agentIds = pool.Select(a => a.Id).ToList();
-        var busyAgentIds = (await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.AgentId != null
-                && agentIds.Contains(t.AgentId.Value)
-                && (t.Status == AgentTaskStatus.Queued
-                    || t.Status == AgentTaskStatus.Dispatched
-                    || t.Status == AgentTaskStatus.Working
-                    || t.Status == AgentTaskStatus.Blocked))
-            .Select(t => t.AgentId!.Value)
-            .Distinct()
-            .ToListAsync(ct))
-            .ToHashSet();
-        var sourcedOwnerIds = (await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.AgentId != null
-                && agentIds.Contains(t.AgentId.Value)
-                && t.SourceLandingOperationId != null)
-            .Select(t => t.AgentId!.Value)
-            .Distinct()
-            .ToListAsync(ct))
-            .ToHashSet();
+        var busyAgentIds = (await _store.ListBusyAgentIdsAsync(agentIds, ct)).ToHashSet();
+        var sourcedOwnerIds = (await _store.ListSourcedOwnerIdsAsync(agentIds, ct)).ToHashSet();
 
         // CARD-1610: Working is kept however old the transcript is. A Created/Stopping session, a
         // Running session with no proved generation, or a remote inventory that has not answered
@@ -10145,24 +9537,20 @@ public sealed partial class AgentTaskDispatcher
         var ownerSessions = new Dictionary<Guid, (SessionStatus Status, DateTime StartedAt)>(unfinishedSessionIds.Count);
         foreach (var sid in unfinishedSessionIds)
             ownerSessions[sid] = (sessionStatus[sid], sessionStartedAt[sid]);
-        var failedOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(new FailedTaskSessionOwnershipStore(_db), ownerSessions, ct);
+        var failedOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(_store.Tasks.FailedOwnership, ownerSessions, ct);
         var failedLiveSessionIds = failedOwners.Keys.ToHashSet();
 
         // Protect in both the TTL and cap arms. Query the whole warm set so a protected cap
         // member is replaced by the next oldest idle member, never another worker.
         var warmSessions = parsed.Where(p => warm.Contains(p.Agent) && p.SessionId.HasValue)
             .Select(p => p.SessionId!.Value).Distinct().ToList();
-        var workingSessions = await SessionMessageQueueService.IsWorkingBatchAsync(_db, warmSessions, ct);
+        var workingSessions = await _store.IsWorkingBatchAsync(warmSessions, ct);
         // Absent transcript evidence does not prove idle. Zero rows and rows with no turn
         // boundary are retained on this TTL pass, the cap pass, and the pre-kill recheck.
         var missingTurnBoundary = await SessionsWithoutTurnBoundaryAsync(warmSessions, ct);
         var lastTranscript = warmSessions.Count == 0
             ? new Dictionary<Guid, DateTime>()
-            : await _db.TranscriptEntries.AsNoTracking()
-                .Where(t => warmSessions.Contains(t.AgentSessionId))
-                .GroupBy(t => t.AgentSessionId)
-                .Select(g => new { SessionId = g.Key, At = g.Max(t => t.CreatedAt) })
-                .ToDictionaryAsync(t => t.SessionId, t => t.At, ct);
+            : await _store.LatestTranscriptAtBySessionAsync(warmSessions, ct);
         var protectedAgents = parsed.Where(p => p.SessionId is Guid sid
                 && ((liveSessionIds.Contains(sid) && workingSessions.GetValueOrDefault(sid))
                     || uncertainSessionIds.Contains(sid)
@@ -10224,7 +9612,7 @@ public sealed partial class AgentTaskDispatcher
                 continue;
             if (sourcedOwnerIds.Contains(row.Agent.Id))
                 continue;
-            if (!await PoolDelegateRelease.IsSessionTerminalAsync(new PoolDelegateReleaseStore(_db), row.SessionId, _runtime, ct))
+            if (!await PoolDelegateRelease.IsSessionTerminalAsync(_store.Tasks.PoolRelease, row.SessionId, _runtime, ct))
                 continue;
             stale.Add(row.Agent);
         }
@@ -10233,12 +9621,7 @@ public sealed partial class AgentTaskDispatcher
             pool, sessionStartedAt, liveSessionIds, workingSessions, busyAgentIds, failedLiveSessionIds,
             lastTranscript, now, ct);
 
-        var incidentAgentIds = (await _db.AgentIncidents.AsNoTracking()
-            .Where(i => i.AgentId != null && agentIds.Contains(i.AgentId.Value))
-            .Select(i => i.AgentId!.Value)
-            .Distinct()
-            .ToListAsync(ct))
-            .ToHashSet();
+        var incidentAgentIds = (await _store.ListIncidentAgentIdsAsync(agentIds, ct)).ToHashSet();
 
         var retireSessionIds = retire
             .Select(agent => Guid.TryParse(agent.PersistentSessionId, out var sid) ? sid : (Guid?)null)
@@ -10246,16 +9629,11 @@ public sealed partial class AgentTaskDispatcher
             .Select(sid => sid!.Value)
             .Distinct()
             .ToList();
-        var recheckWorking = await SessionMessageQueueService.IsWorkingBatchAsync(_db, retireSessionIds, ct);
+        var recheckWorking = await _store.IsWorkingBatchAsync(retireSessionIds, ct);
         var recheckRows = new List<(Guid Id, SessionStatus Status, DateTime StartedAt, string? RunnerId)>();
         if (retireSessionIds.Count > 0)
         {
-            foreach (var row in await _db.AgentSessions.AsNoTracking()
-                .Where(s => retireSessionIds.Contains(s.Id)
-                    && (s.Status == SessionStatus.Created || s.Status == SessionStatus.Starting
-                        || s.Status == SessionStatus.Running || s.Status == SessionStatus.Stopping))
-                .Select(s => new { s.Id, s.Status, s.StartedAt, s.RunnerId })
-                .ToListAsync(ct))
+            foreach (var row in await _store.ListUnfinishedSessionsAsync(retireSessionIds, ct))
             {
                 recheckRows.Add((row.Id, row.Status, row.StartedAt, row.RunnerId));
             }
@@ -10271,7 +9649,7 @@ public sealed partial class AgentTaskDispatcher
         var recheckSessions = recheckRows.ToDictionary(
             s => s.Id,
             s => (Status: s.Status, StartedAt: s.StartedAt));
-        var recheckFailed = (await FailedTaskSessionOwnership.CurrentOwnersAsync(new FailedTaskSessionOwnershipStore(_db), recheckSessions, ct))
+        var recheckFailed = (await FailedTaskSessionOwnership.CurrentOwnersAsync(_store.Tasks.FailedOwnership, recheckSessions, ct))
             .Keys.ToHashSet();
         var recheckMissingBoundary = await SessionsWithoutTurnBoundaryAsync(retireSessionIds, ct);
 
@@ -10312,7 +9690,7 @@ public sealed partial class AgentTaskDispatcher
             // Recheck immediately before removal: a Failed row may have been re-adopted, and a
             // remote runner may have lost its inventory since candidate selection.
             var sessionId = Guid.TryParse(agent.PersistentSessionId, out var parsedId) ? parsedId : (Guid?)null;
-            if (!await PoolDelegateRelease.IsSessionTerminalAsync(new PoolDelegateReleaseStore(_db), sessionId, _runtime, ct))
+            if (!await PoolDelegateRelease.IsSessionTerminalAsync(_store.Tasks.PoolRelease, sessionId, _runtime, ct))
                 continue;
             FinishPoolRetire(agent, incidentAgentIds.Contains(agent.Id), now);
             _logger.LogInformation(
@@ -10324,7 +9702,7 @@ public sealed partial class AgentTaskDispatcher
         acted += await ReconcileSourcedUnresolvedReleaseAsync(pool, sourcedOwnerIds, incidentAgentIds, now, ct);
 
         if (acted > 0)
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
         return acted;
     }
 
@@ -10339,14 +9717,7 @@ public sealed partial class AgentTaskDispatcher
     {
         if (sourcedOwnerIds.Count == 0)
             return 0;
-        var owned = await _db.AgentTasks
-            .Where(t => t.AgentId != null
-                && sourcedOwnerIds.Contains(t.AgentId.Value)
-                && t.SourceLandingOperationId != null
-                && (t.Status == AgentTaskStatus.Succeeded
-                    || t.Status == AgentTaskStatus.Failed
-                    || t.Status == AgentTaskStatus.Canceled))
-            .ToListAsync(ct);
+        var owned = await _store.ListTerminalSourcedTasksAsync(sourcedOwnerIds, ct);
         var acted = 0;
         foreach (var task in owned)
         {
@@ -10373,9 +9744,7 @@ public sealed partial class AgentTaskDispatcher
 
     private async Task<bool> SourcedReleaseIsAuthorizedAsync(AgentTask task, CancellationToken ct)
     {
-        var executions = await _db.VerificationExecutions.AsNoTracking()
-            .Where(e => e.TaskId == task.Id)
-            .ToListAsync(ct);
+        var executions = await _store.ListVerificationExecutionsUntrackedAsync(task.Id, ct);
         if (executions.Count == 0)
         {
             if (task.VerificationCleanupSealJson is null)
@@ -10407,9 +9776,9 @@ public sealed partial class AgentTaskDispatcher
         if (sessionIds.Count == 0)
             return missing;
         var ids = sessionIds as List<Guid> ?? sessionIds.ToList();
-        var entries = _db.TranscriptEntries.AsNoTracking();
-        var withAnyRow = (await SessionsWithAnyTranscriptRow(entries, ids).ToListAsync(ct)).ToHashSet();
-        var withBoundary = (await SessionsWithTurnBoundaryRow(entries, ids).ToListAsync(ct)).ToHashSet();
+        var entries = _store.UntrackedTranscripts();
+        var withAnyRow = (await _store.MaterializeIdsAsync(SessionsWithAnyTranscriptRow(entries, ids), ct)).ToHashSet();
+        var withBoundary = (await _store.MaterializeIdsAsync(SessionsWithTurnBoundaryRow(entries, ids), ct)).ToHashSet();
         foreach (var id in ids)
         {
             // Zero rows (!withAnyRow) and rows without a boundary are both absent evidence.
@@ -10463,7 +9832,7 @@ public sealed partial class AgentTaskDispatcher
     private async Task<bool> KillPooledSessionAsync(Agent agent, CancellationToken ct)
     {
         var sessionId = Guid.TryParse(agent.PersistentSessionId, out var sid) ? sid : (Guid?)null;
-        return await PoolDelegateRelease.KillAndVerifyAsync(new PoolDelegateReleaseStore(_db), agent, sessionId, _sessions.KillAsync, _logger, _runtime, ct)
+        return await PoolDelegateRelease.KillAndVerifyAsync(_store.Tasks.PoolRelease, agent, sessionId, _sessions.KillAsync, _logger, _runtime, ct)
             == PoolDelegateRelease.KillOutcome.SessionTerminal;
     }
 
@@ -10488,7 +9857,7 @@ public sealed partial class AgentTaskDispatcher
             return;
         }
 
-        await PoolDelegateRelease.RecordUnresolvedOnceAsync(new PoolDelegateReleaseStore(_db), agent.Id, sessionId,
+        await PoolDelegateRelease.RecordUnresolvedOnceAsync(_store.Tasks.PoolRelease, agent.Id, sessionId,
             $"The pool janitor killed session {sessionId} of delegate {agent.Name} {retries} times and it is still "
             + "live; the row is left Stopped with its session for an operator.", now, ct);
         agent.Status = AgentStatus.Stopped;
@@ -10511,7 +9880,7 @@ public sealed partial class AgentTaskDispatcher
             return;
         }
 
-        _db.Agents.Remove(agent);
+        _store.Remove(agent);
     }
 
     /// <summary>
@@ -10543,10 +9912,7 @@ public sealed partial class AgentTaskDispatcher
     }
 
     private Task<bool> SessionIsLiveAsync(Guid sessionId, CancellationToken ct, string? expectedModelId = null) =>
-        _db.AgentSessions.AsNoTracking().AnyAsync(
-            s => s.Id == sessionId
-                && (expectedModelId == null || s.EffectiveModelId == expectedModelId)
-                && (s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running), ct);
+        _store.SessionIsLiveAsync(sessionId, expectedModelId, ct);
 
     private static string PoolDirectoryKey(string path)
     {

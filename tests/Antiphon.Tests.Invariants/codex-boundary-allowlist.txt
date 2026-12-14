@@ -19,4 +19,4 @@ B delegation-review-credential-overlay | server/Application/Review/DelegationRev
 # F: delivery. The composerless-recovery filter is an EF Core query translated to SQL: the kinds
 # with their own composer reader (Claude, Codex) must stay constants in the expression tree, so
 # moving the Codex term behind the integration would change the generated SQL.
-F delivery-composerless-recovery | server/Application/Services/SessionMessageQueueService.cs | AgentKind.Codex@ComposerlessUnknownAttempts
+F delivery-composerless-recovery | server/Infrastructure/Data/SessionMessageQueueStore.Queue.cs | AgentKind.Codex@ComposerlessUnknownAttempts

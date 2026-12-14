@@ -59,12 +59,16 @@ public sealed partial class TaskLaunchTokenBoundaryTests
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<ISessionRunnerClient, BridgeQueueHarness.EmptyRunnerClient>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
         services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = directory });
         services.AddSingleton<IAgentTaskLaunchSink>(sink);
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider();
     }

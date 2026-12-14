@@ -65,7 +65,7 @@ public sealed class TaskCeilingControlTests
         for (var i = 0; i < 30; i++)
         {
             var timer = System.Diagnostics.Stopwatch.StartNew();
-            (await SessionMessageQueueService.IsWorkingAsync(db, h.SessionId, CancellationToken.None)).ShouldBeTrue();
+            (await SessionMessageQueueStore.IsWorkingAsync(db, h.SessionId, CancellationToken.None)).ShouldBeTrue();
             samples.Add(timer.Elapsed.TotalMilliseconds);
         }
         samples.Sort();

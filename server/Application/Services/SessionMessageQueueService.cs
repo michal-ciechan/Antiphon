@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -10,7 +9,6 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -82,11 +80,11 @@ public sealed partial class SessionMessageQueueService
 
     /// <summary>
     /// Test seam. Runs after the unlocked open-question read and before the
-    /// <see cref="LockAgentSessionRowAsync"/> re-read that decides the insert.
+    /// session-row re-read that decides the insert.
     /// Production leaves it null. The delegate may commit a question closure
     /// through transcript ingestion on another connection.
     /// </summary>
-    internal Func<AppDbContext, Guid, CancellationToken, Task>? OverlayQuestionInsertBoundary { get; set; }
+    internal Func<ISessionMessageQueueStore, Guid, CancellationToken, Task>? OverlayQuestionInsertBoundary { get; set; }
 
     public SessionMessageQueueService(
         IServiceScopeFactory scopeFactory,
@@ -163,11 +161,11 @@ public sealed partial class SessionMessageQueueService
 
     /// <summary>CARD-0161: per-session ceilings. Falls back to process-wide when no session profile.</summary>
     private async Task<PtyDeliveryCeilings> CeilingsForSessionAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct)
     {
         if (_sessionProfile is null)
             return Ceilings;
-        return await _sessionProfile.ForSessionAsync(new SessionDeliveryProfileStore(db), sessionId, ct);
+        return await _sessionProfile.ForSessionAsync(store.DeliveryProfiles, sessionId, ct);
     }
 
     private static void ValidateMentionIdentity(SessionQueuedMessage existing, Guid sessionId, string? digest)
@@ -250,23 +248,23 @@ public sealed partial class SessionMessageQueueService
     /// row is canceled. False means the pointer must not be typed.
     /// </summary>
     private async Task<bool> HoldSpillBodyForDeliveryAsync(
-        AppDbContext db, Guid sessionId, SessionQueuedMessage row, string wire, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, SessionQueuedMessage row, string wire, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(row.RemoteSpillBody) || !IsOwnedSpillPointer(wire, row.Id))
             return true;
-        if (await RemoteSpillCourier.HasCompleteMatchingUserPromptAsync(new RemoteSpillCourierStore(db), sessionId, wire, ct))
+        if (await RemoteSpillCourier.HasCompleteMatchingUserPromptAsync(store.Spills, sessionId, wire, ct))
             return true;
 
-        var frozen = await RemoteSpillCourier.TryComposeFrozenSpillAsync(new RemoteSpillCourierStore(db), row, ct);
+        var frozen = await RemoteSpillCourier.TryComposeFrozenSpillAsync(store.Spills, row, ct);
         if (frozen.Kind == FrozenSpillCompose.Composed)
         {
-            await PersistHeldSpillAsync(db, sessionId, row, frozen.Body!, ct);
+            await PersistHeldSpillAsync(store, sessionId, row, frozen.Body!, ct);
             return true;
         }
 
         if (frozen.Kind == FrozenSpillCompose.Incomplete)
         {
-            await RemoteSpillCourier.CancelUndeliverableAsync(new RemoteSpillCourierStore(db), new EfUnitOfWork(db), row, frozen.MemberIds, ct);
+            await RemoteSpillCourier.CancelUndeliverableAsync(store.Spills, store.UnitOfWork, row, frozen.MemberIds, ct);
             return false;
         }
 
@@ -276,19 +274,19 @@ public sealed partial class SessionMessageQueueService
         var repair = RemoteSpillCourier.Inspect(row, staged);
         if (repair.Kind == SpillBodyRepairKind.Recovered)
         {
-            await PersistHeldSpillAsync(db, sessionId, row, repair.Body!, ct);
+            await PersistHeldSpillAsync(store, sessionId, row, repair.Body!, ct);
             return true;
         }
 
         if (repair.Kind != SpillBodyRepairKind.Undeliverable)
             return true;
-        await RemoteSpillCourier.CancelUndeliverableAsync(new RemoteSpillCourierStore(db), new EfUnitOfWork(db), row, [], ct);
+        await RemoteSpillCourier.CancelUndeliverableAsync(store.Spills, store.UnitOfWork, row, [], ct);
         return false;
     }
 
     /// <summary>Replace only a first-attempt, event-owned input after a proven pre-input refusal.</summary>
     private async Task<bool> TryCommitTaskInputFallbackAsync(
-        AppDbContext db, Guid sessionId, SessionQueuedMessage row, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, SessionQueuedMessage row, CancellationToken ct)
     {
         if (row.Origin != QueuedMessageOrigin.Delegation || row.SourceTaskId is not null
             || row.DeliveryAttempts != 1 || row.DeliveryVerdict is not null
@@ -298,14 +296,9 @@ public sealed partial class SessionMessageQueueService
                 row.ConversationKey, out var taskId, out var eventId))
             return false;
 
-        var inputEvent = await db.AgentTaskEvents.AsNoTracking().SingleOrDefaultAsync(
-            e => e.Id == eventId && e.AgentTaskId == taskId && e.AgentSessionId == sessionId
-                && e.InputBody != null
-                && (e.Type == AgentTaskEventType.Refined || e.Type == AgentTaskEventType.Replied), ct);
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(
-            t => t.Id == taskId && t.AgentSessionId == sessionId, ct);
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(
-            s => s.Id == sessionId && s.RunnerId != null, ct);
+        var inputEvent = await store.FindTaskInputEventAsync(eventId, taskId, sessionId, ct);
+        var task = await store.FindTaskOnSessionUntrackedAsync(taskId, sessionId, ct);
+        var session = await store.FindSessionWithRunnerUntrackedAsync(sessionId, ct);
         if (inputEvent is null || task is null || session is null)
             return false;
 
@@ -316,12 +309,10 @@ public sealed partial class SessionMessageQueueService
             inputEvent.InputBody!.Length, session.AgentKind, limits.SingleWriteMaxBytes,
             reply: inputEvent.Type == AgentTaskEventType.Replied);
         var warningKey = $"input {eventId:D} queue {row.Id:D}";
-        await using var transaction = db.Database.CurrentTransaction is null
-            ? await db.Database.BeginTransactionAsync(ct) : null;
-        if (!await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == taskId
-            && e.Type == AgentTaskEventType.Warning && e.Detail.Contains(warningKey), ct))
+        await using var transaction = await store.BeginOrJoinAsync(ct);
+        if (!await store.TaskWarningContainsAsync(taskId, warningKey, ct))
         {
-            db.AgentTaskEvents.Add(new AgentTaskEvent
+            store.Add(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(), AgentTaskId = taskId, AgentSessionId = sessionId,
                 Type = AgentTaskEventType.Warning, At = UtcNow(),
@@ -340,16 +331,15 @@ public sealed partial class SessionMessageQueueService
         row.LastDeliveryGeneration = null;
         row.LastDeliveryBaselineSequence = null;
         ClearAttemptVerdict(row);
-        await db.SaveChangesAsync(ct);
-        if (transaction is not null)
-            await transaction.CommitAsync(ct);
+        await store.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
         if (_remoteSpills is not null && _remoteSpills.TryPeek(sessionId, oldWire, out var staged))
             _remoteSpills.Ack(sessionId, staged);
         return true;
     }
 
     private async Task PersistHeldSpillAsync(
-        AppDbContext db, Guid sessionId, SessionQueuedMessage row, string body, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, SessionQueuedMessage row, string body, CancellationToken ct)
     {
         var relative = row.RemoteSpillRelativePath
             ?? TypedBodySpill.InboxRelativePath(row.Id.ToString("D"));
@@ -357,10 +347,7 @@ public sealed partial class SessionMessageQueueService
         row.RemoteSpillRelativePath = relative;
         if (_remoteSpills is null)
             return;
-        var cwd = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => s.RunnerCwd)
-            .FirstOrDefaultAsync(ct);
+        var cwd = await store.FindRunnerCwdAsync(sessionId, ct);
         if (string.IsNullOrWhiteSpace(cwd))
             return;
         _remoteSpills.Stage(sessionId, cwd, new PhoneHomeInputSpill(relative, body, row.Id));
@@ -371,23 +358,19 @@ public sealed partial class SessionMessageQueueService
         && body.Contains(TypedBodySpill.InboxRelativePath(messageId.ToString("D")), StringComparison.Ordinal);
 
     private async Task<(string? Cwd, string? RunnerCwd, AgentKind Kind)> LoadSpillPlacementAsync(
-        Guid sessionId, AppDbContext? db, CancellationToken ct)
+        Guid sessionId, ISessionMessageQueueStore? store, CancellationToken ct)
     {
-        if (db is null)
+        if (store is null)
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            return await ReadPlacementAsync(db);
+            return await ReadPlacementAsync(scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>());
         }
 
-        return await ReadPlacementAsync(db);
+        return await ReadPlacementAsync(store);
 
-        async Task<(string? Cwd, string? RunnerCwd, AgentKind Kind)> ReadPlacementAsync(AppDbContext store)
+        async Task<(string? Cwd, string? RunnerCwd, AgentKind Kind)> ReadPlacementAsync(ISessionMessageQueueStore work)
         {
-            var session = await store.AgentSessions.AsNoTracking()
-                .Where(s => s.Id == sessionId)
-                .Select(s => new { s.Cwd, s.AgentKind, s.RunnerCwd })
-                .FirstOrDefaultAsync(ct);
+            var session = await work.FindSessionSpillContextAsync(sessionId, ct);
             return (session?.Cwd, session?.RunnerCwd, session?.AgentKind ?? AgentKind.ClaudeCode);
         }
     }
@@ -441,19 +424,19 @@ public sealed partial class SessionMessageQueueService
         string body,
         string fileStem,
         string? channelEnvelope,
-        AppDbContext? db,
+        ISessionMessageQueueStore? store,
         CancellationToken ct,
         PtyDeliveryCeilings? ceilings = null, string? specialistInputPolicyJson = null,
         string? channelMarker = null)
     {
-        ceilings ??= db is not null
-            ? await CeilingsForSessionAsync(db, sessionId, ct)
+        ceilings ??= store is not null
+            ? await CeilingsForSessionAsync(store, sessionId, ct)
             : Ceilings;
         if (SpecialistInputPolicy.Read(specialistInputPolicyJson) is { } inputPolicy)
         {
-            if (db is null)
+            if (store is null)
                 throw new SpecialistInputUnsupportedException("Specialist input requires a durable queue owner.");
-            var inputSession = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId, ct);
+            var inputSession = await store.RequireSessionUntrackedAsync(sessionId, ct);
             inputPolicy.RequireSession(inputSession);
             return inputPolicy.Fit(body, inputSession.AgentKind, ceilings.Backend);
         }
@@ -465,7 +448,7 @@ public sealed partial class SessionMessageQueueService
         var placementLoaded = false;
         if (TypedBodySpill.CarriesChannelMarker(body, channelMarker))
         {
-            (cwd, runnerCwd, kind) = await LoadSpillPlacementAsync(sessionId, db, ct);
+            (cwd, runnerCwd, kind) = await LoadSpillPlacementAsync(sessionId, store, ct);
             placementLoaded = true;
             // An existing pointer already names its file. Collapsing it again would
             // replace the held bytes. Over the ceiling it falls through to the refusal.
@@ -482,7 +465,7 @@ public sealed partial class SessionMessageQueueService
                 "The marked channel spill pointer exceeds this transport's single-write ceiling.");
 
         if (!placementLoaded)
-            (cwd, runnerCwd, kind) = await LoadSpillPlacementAsync(sessionId, db, ct);
+            (cwd, runnerCwd, kind) = await LoadSpillPlacementAsync(sessionId, store, ct);
 
         var relative = TypedBodySpill.InboxRelativePath(fileStem);
         channelMarker ??= ChannelPromptCorrelation.OpeningMarker(body);
@@ -575,7 +558,7 @@ public sealed partial class SessionMessageQueueService
     /// same SaveChanges as the pending input, then use the ordinary WhenIdle delivery path.
     /// </summary>
     internal Task<SessionQueueDto> EnqueueBlockedReplyLockedAsync(
-        AppDbContext replyContext, Guid sessionId, string body, string conversationKey, Action onCommitted, CancellationToken ct) =>
+        ISessionMessageQueueStore replyContext, Guid sessionId, string body, string conversationKey, Action onCommitted, CancellationToken ct) =>
         EnqueueCoreAsync(sessionId, body, MessageSendMode.WhenIdle, QueuedMessageOrigin.Delegation,
             conversationKey, onCreated: _ => onCommitted(), blockedReplyContext: replyContext, ct: ct);
 
@@ -618,7 +601,7 @@ public sealed partial class SessionMessageQueueService
         Guid? reviewThreadId = null, string? runtimeActionKey = null,
         Guid? sourceTaskSupervisionNoticeId = null,
         TimeSpan? lockWait = null,
-        AppDbContext? blockedReplyContext = null,
+        ISessionMessageQueueStore? blockedReplyContext = null,
         CancellationToken ct = default)
     {
         var trimmed = (body ?? string.Empty).Trim();
@@ -631,15 +614,15 @@ public sealed partial class SessionMessageQueueService
         if (executionTaskId is { } inputTaskId)
         {
             await using var inputScope = _scopeFactory.CreateAsyncScope();
-            var inputDb = inputScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var inputTask = await inputDb.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == inputTaskId, ct);
+            var inputStore = inputScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var inputTask = await inputStore.FindTaskUntrackedAsync(inputTaskId, ct);
             specialistInputPolicyJson = inputTask?.SpecialistInputPolicyJson;
             if (SpecialistInputPolicy.Read(specialistInputPolicyJson) is { } policy)
             {
                 if (mode != MessageSendMode.WhenIdle || !AgentTaskRoles.CarriesFullInlineInput(inputTask!.Role)
                     || policy.TaskId != inputTaskId || origin != QueuedMessageOrigin.Delegation)
                     throw new SpecialistInputUnsupportedException("Specialist input requires its durable Check brief queue.");
-                trimmed = await SpillQueueBodyAsync(sessionId, trimmed, "", null, inputDb, ct,
+                trimmed = await SpillQueueBodyAsync(sessionId, trimmed, "", null, inputStore, ct,
                     specialistInputPolicyJson: specialistInputPolicyJson);
             }
         }
@@ -653,8 +636,8 @@ public sealed partial class SessionMessageQueueService
             // CARD-0161: resolve ceilings + blocked defer for send-now (same as flush).
             await using (var preScope = _scopeFactory.CreateAsyncScope())
             {
-                var preDb = preScope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var nowCeilings = await CeilingsForSessionAsync(preDb, sessionId, ct);
+                var preStore = preScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+                var nowCeilings = await CeilingsForSessionAsync(preStore, sessionId, ct);
                 if (nowCeilings.Backend == DeliveryBackend.HerdrPane
                     && await _runtime.TryGetLiveMetadataAsync(sessionId, ct) is { } nowMeta
                     && string.Equals(nowMeta.AgentStatus, "blocked", StringComparison.OrdinalIgnoreCase))
@@ -689,7 +672,7 @@ public sealed partial class SessionMessageQueueService
                     origin == QueuedMessageOrigin.Channel
                         ? TypedBodySpill.TryReadChannelEnvelope(trimmed)
                         : null,
-                    db: null, ct);
+                    store: null, ct);
                 // CARD-0164: capture the floor BEFORE typing so Mode:Now's post-verdict grace uses the
                 // same baseline the confirm loop did (sequence when observable; wall-clock when not).
                 var nowBaseline = _verification.TranscriptConfirmEnabled
@@ -786,21 +769,20 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = blockedReplyContext ?? scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = blockedReplyContext ?? scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             var now = UtcNow();
 
             if (sourceTaskSupervisionNoticeId is { } supervisionId)
             {
-                var notice = await db.TaskSupervisionNotices.SingleAsync(n => n.Id == supervisionId, ct);
+                var notice = await store.RequireSupervisionNoticeAsync(supervisionId, ct);
                 if (notice.RecipientSessionId != sessionId || notice.Digest != contentDigest || notice.Body != trimmed)
                     throw new ConflictException("Supervision purpose has a different recipient or payload.");
-                if (!await TaskSupervisionNoticeService.CanSendAsync(new TaskSupervisionNoticeStore(db), notice, ct))
+                if (!await TaskSupervisionNoticeService.CanSendAsync(store.SupervisionNotices, notice, ct))
                 {
-                    await db.SaveChangesAsync(ct);
+                    await store.SaveAsync(ct);
                     return await GetQueueAsync(sessionId, ct);
                 }
-                var previous = await db.SessionQueuedMessages.AsNoTracking()
-                    .SingleOrDefaultAsync(m => m.SourceTaskSupervisionNoticeId == supervisionId, ct);
+                var previous = await store.FindQueuedBySupervisionUntrackedAsync(supervisionId, ct);
                 if (previous is not null)
                 {
                     if (previous.AgentSessionId != sessionId || previous.ContentDigest != contentDigest)
@@ -813,12 +795,12 @@ public sealed partial class SessionMessageQueueService
             // A recovery can be claimed just before the quota refusal is adopted. This check
             // runs under the same per-session lock as insertion and inline delivery.
             if (origin == QueuedMessageOrigin.Supervision
-                && await IsQuotaRetrySuppressedAsync(db, sessionId, trimmed, ct))
+                && await IsQuotaRetrySuppressedAsync(store, sessionId, trimmed, ct))
                 return await GetQueueAsync(sessionId, ct);
 
             if (mentionOccurrenceId is Guid occurrenceId)
             {
-                var existing = await db.SessionQueuedMessages.AsNoTracking().SingleOrDefaultAsync(m => m.Id == occurrenceId, ct);
+                var existing = await store.FindQueuedByIdUntrackedAsync(occurrenceId, ct);
                 if (existing is not null)
                 {
                     ValidateMentionIdentity(existing, sessionId, contentDigest);
@@ -829,8 +811,7 @@ public sealed partial class SessionMessageQueueService
 
             if (sourceLandNotificationId is Guid notificationId)
             {
-                var existing = await db.SessionQueuedMessages.AsNoTracking()
-                    .SingleOrDefaultAsync(m => m.SourceLandNotificationId == notificationId, ct);
+                var existing = await store.FindQueuedByLandNotificationUntrackedAsync(notificationId, ct);
                 if (existing is not null)
                 {
                     if (existing.AgentSessionId != sessionId || existing.ContentDigest != contentDigest)
@@ -859,26 +840,16 @@ public sealed partial class SessionMessageQueueService
                 && !string.IsNullOrEmpty(contentDigest))
             {
                 var completion = CompletionNoteStamp.IsCallerCompletionNote(origin, sourceLandNotificationId, sourced, conversationKey);
-                var existingQueuedAt = await db.SessionQueuedMessages.AsNoTracking()
-                    .Where(m => m.SourceTaskId == sourced && m.AgentSessionId == sessionId
-                        && (!completion || !db.AgentTasks.Any(t => t.Id == sourced && t.CompletedAt > m.CreatedAt))
-                        && m.SourceLandNotificationId == null
-                        && m.ContentDigest == contentDigest
-                        && m.Origin == QueuedMessageOrigin.Delegation)
-                    .OrderBy(m => m.CreatedAt)
-                    .Select(m => (DateTime?)m.CreatedAt)
-                    .FirstOrDefaultAsync(ct);
+                var existingQueuedAt = await store.FindDelegationNoteQueuedAtAsync(
+                    sessionId, sourced, contentDigest, completion, ct);
                 if (existingQueuedAt is not null
-                    || await db.AgentTasks.AsNoTracking().AnyAsync(
-                        t => t.Id == sourced && t.ParentSessionId == sessionId && t.CompletionNoteDigest == contentDigest
-                            && (!completion || t.CompletedAt == null || t.CompletionNoteQueuedAt >= t.CompletedAt), ct))
+                    || await store.DelegationStampCoversAsync(sessionId, sourced, contentDigest, completion, ct))
                 {
                     if (existingQueuedAt is not null
                         && CompletionNoteStamp.IsCallerCompletionNote(
                             origin, sourceLandNotificationId, sourced, conversationKey))
                     {
-                        await CompletionNoteStamp.ApplyAsync(
-                            db, sourced, contentDigest, existingQueuedAt.Value, ct);
+                        await store.ApplyCompletionStampAsync(sourced, contentDigest, existingQueuedAt.Value, ct);
                     }
 
                     _logger.LogWarning(
@@ -890,20 +861,17 @@ public sealed partial class SessionMessageQueueService
 
             if (!string.IsNullOrEmpty(capacityRecoveryActionKey))
             {
-                var existingKeyed = await db.SessionQueuedMessages
-                    .FirstOrDefaultAsync(m => m.CapacityRecoveryActionKey == capacityRecoveryActionKey, ct);
+                var existingKeyed = await store.FindByCapacityKeyAsync(capacityRecoveryActionKey, ct);
                 if (existingKeyed is not null)
                     return await GetQueueAsync(sessionId, ct);
             }
 
-            if (runtimeActionKey is not null && await db.SessionQueuedMessages.AnyAsync(m =>
-                m.AgentSessionId == sessionId && m.RuntimeActionKey == runtimeActionKey, ct))
+            if (runtimeActionKey is not null && await store.RuntimeActionKeyExistsAsync(sessionId, runtimeActionKey, ct))
                 return await GetQueueAsync(sessionId, ct);
 
             if (sourceChannelInboundId is Guid inboundId)
             {
-                var existingInbound = await db.SessionQueuedMessages.AsNoTracking()
-                    .SingleOrDefaultAsync(m => m.SourceChannelInboundId == inboundId, ct);
+                var existingInbound = await store.FindQueuedByInboundUntrackedAsync(inboundId, ct);
                 if (existingInbound is not null)
                 {
                     onCreated?.Invoke(existingInbound.Id);
@@ -911,9 +879,7 @@ public sealed partial class SessionMessageQueueService
                 }
             }
 
-            var nextSequence = (await db.SessionQueuedMessages
-                .Where(m => m.AgentSessionId == sessionId)
-                .MaxAsync(m => (long?)m.Sequence, ct) ?? 0) + 1;
+            var nextSequence = await store.NextQueueSequenceAsync(sessionId, ct);
 
             var row = new SessionQueuedMessage
             {
@@ -947,25 +913,24 @@ public sealed partial class SessionMessageQueueService
             var stagedBrief = BindStagedSpill(sessionId, row);
             if (origin == QueuedMessageOrigin.Channel)
                 row.Body = ChannelPromptCorrelation.Mark(row.Id, row.Body);
-            db.SessionQueuedMessages.Add(row);
+            store.Add(row);
             if (reviewThreadId is { } reviewTarget)
             {
                 if (origin != QueuedMessageOrigin.Channel || conversationKey != $"review:{reviewTarget}")
                     throw new ValidationException(nameof(reviewThreadId), "Review dispatch requires its authorized channel identity.");
-                var thread = await db.ReviewThreads.SingleAsync(t => t.Id == reviewTarget, ct);
+                var thread = await store.RequireReviewThreadAsync(reviewTarget, ct);
                 thread.Status = ReviewThreadStatus.AwaitingAgent;
                 thread.UpdatedAt = now;
-                var generation = await db.AgentSessions.Where(s => s.Id == sessionId).Select(s => s.StartedAt).SingleAsync(ct);
-                var frontier = await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId)
-                    .MaxAsync(t => (long?)t.Sequence, ct) ?? 0;
-                db.SessionRuntimeActions.Add(new SessionRuntimeAction { Id = Guid.NewGuid(), AgentSessionId = sessionId,
+                var generation = await store.RequireSessionStartedAtAsync(sessionId, ct);
+                var frontier = await store.MaxTranscriptSequenceAsync(sessionId, ct) ?? 0;
+                store.Add(new SessionRuntimeAction { Id = Guid.NewGuid(), AgentSessionId = sessionId,
                     AcceptedGeneration = generation, Sequence = frontier, TriggerKind = $"review:{row.Id:N}",
                     Phase = SessionRuntimeActionCoordinator.QueuePhase, CreatedAt = now, DueAt = now });
             }
             var stampCompletion = CompletionNoteStamp.IsCallerCompletionNote(
                 origin, sourceLandNotificationId, sourceTaskId, conversationKey);
             await using var completionTx = stampCompletion || sourceChannelInboundId is not null
-                ? await db.Database.BeginTransactionAsync(ct)
+                ? await store.BeginAsync(ct)
                 : null;
             if (sourceChannelInboundId is Guid ownerInboundId)
             {
@@ -973,8 +938,7 @@ public sealed partial class SessionMessageQueueService
                     || channelMemberInboundIds[0] != ownerInboundId
                     || channelMemberInboundIds.Distinct().Count() != channelMemberInboundIds.Count)
                     throw new ValidationException(nameof(channelMemberInboundIds), "Invalid channel batch membership.");
-                var members = await db.ChannelInbounds
-                    .Where(i => channelMemberInboundIds.Contains(i.Id)).ToListAsync(ct);
+                var members = await store.ListChannelInboundsAsync(channelMemberInboundIds, ct);
                 if (members.Count != channelMemberInboundIds.Count
                     || members.Any(i => i.AgentId is null || i.QueueMessageId is not null || i.EnvelopeJson is null))
                     throw new ConflictException("Channel inbound membership changed during queue handoff.");
@@ -987,56 +951,55 @@ public sealed partial class SessionMessageQueueService
             if (sourceLandNotificationId is not null
                 && scope.ServiceProvider.GetService<LandDeliveryBoundary>() is { } beforeCommit)
                 await beforeCommit.ReachedAsync("queue-before-commit", sourceTaskId ?? Guid.Empty, sourceLandNotificationId.Value, ct);
-            try { await db.SaveChangesAsync(ct); }
-            catch (DbUpdateException ex) when (sourceTaskSupervisionNoticeId is not null
-                && ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
+            if (!await store.TrySaveUniqueAsync(ct))
             {
-                db.Entry(row).State = EntityState.Detached;
-                var existing = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(
-                    m => m.SourceTaskSupervisionNoticeId == sourceTaskSupervisionNoticeId, ct);
-                if (existing.AgentSessionId != sessionId || existing.ContentDigest != contentDigest)
-                    throw new ConflictException("Supervision queue identity changed.");
-                onCreated?.Invoke(existing.Id);
-                return await GetQueueAsync(sessionId, ct);
-            }
-            catch (DbUpdateException ex) when (mentionOccurrenceId is not null
-                && ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
-            {
-                db.Entry(row).State = EntityState.Detached;
-                var existing = await db.SessionQueuedMessages.AsNoTracking().SingleOrDefaultAsync(m => m.Id == mentionOccurrenceId, ct);
-                if (existing is null) throw;
-                ValidateMentionIdentity(existing, sessionId, contentDigest);
-                onCreated?.Invoke(existing.Id);
-                return await GetQueueAsync(sessionId, ct);
-            }
-            catch (DbUpdateException ex) when (sourceLandNotificationId is not null
-                && ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
-            {
-                db.Entry(row).State = EntityState.Detached;
-                var existing = await db.SessionQueuedMessages.AsNoTracking()
-                    .SingleAsync(m => m.SourceLandNotificationId == sourceLandNotificationId, ct);
-                if (existing.AgentSessionId != sessionId || existing.ContentDigest != contentDigest)
-                    throw new ConflictException("Land notification identity has a different destination or payload.");
-                onCreated?.Invoke(existing.Id);
-                return await GetQueueAsync(sessionId, ct);
-            }
-            catch (DbUpdateException ex) when (sourceChannelInboundId is not null
-                && ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
-            {
-                await completionTx!.RollbackAsync(ct);
-                db.Entry(row).State = EntityState.Detached;
-                foreach (var member in db.ChangeTracker.Entries<ChannelInbound>().ToList())
-                    member.State = EntityState.Detached;
-                var existing = await db.SessionQueuedMessages.AsNoTracking()
-                    .SingleAsync(m => m.SourceChannelInboundId == sourceChannelInboundId, ct);
-                onCreated?.Invoke(existing.Id);
-                return await GetQueueAsync(existing.AgentSessionId, ct);
+                store.Detach(row);
+                if (sourceTaskSupervisionNoticeId is not null)
+                {
+                    var existing = await store.FindQueuedBySupervisionUntrackedAsync(sourceTaskSupervisionNoticeId.Value, ct)
+                        ?? throw new InvalidOperationException("Sequence contains no elements.");
+                    if (existing.AgentSessionId != sessionId || existing.ContentDigest != contentDigest)
+                        throw new ConflictException("Supervision queue identity changed.");
+                    onCreated?.Invoke(existing.Id);
+                    return await GetQueueAsync(sessionId, ct);
+                }
+
+                if (mentionOccurrenceId is not null)
+                {
+                    var existing = await store.FindQueuedByIdUntrackedAsync(mentionOccurrenceId.Value, ct);
+                    if (existing is null) store.RethrowUnique();
+                    ValidateMentionIdentity(existing!, sessionId, contentDigest);
+                    onCreated?.Invoke(existing!.Id);
+                    return await GetQueueAsync(sessionId, ct);
+                }
+
+                if (sourceLandNotificationId is not null)
+                {
+                    var existing = await store.FindQueuedByLandNotificationUntrackedAsync(sourceLandNotificationId.Value, ct)
+                        ?? throw new InvalidOperationException("Sequence contains no elements.");
+                    if (existing.AgentSessionId != sessionId || existing.ContentDigest != contentDigest)
+                        throw new ConflictException("Land notification identity has a different destination or payload.");
+                    onCreated?.Invoke(existing.Id);
+                    return await GetQueueAsync(sessionId, ct);
+                }
+
+                if (sourceChannelInboundId is not null)
+                {
+                    await completionTx!.RollbackAsync(ct);
+                    store.DetachTracked<ChannelInbound>();
+                    var existing = await store.FindQueuedByInboundUntrackedAsync(sourceChannelInboundId.Value, ct)
+                        ?? throw new InvalidOperationException("Sequence contains no elements.");
+                    onCreated?.Invoke(existing.Id);
+                    return await GetQueueAsync(existing.AgentSessionId, ct);
+                }
+
+                store.RethrowUnique();
             }
             if (stagedBrief is not null)
                 _remoteSpills?.Ack(sessionId, stagedBrief);
 
             if (stampCompletion && sourceTaskId is Guid completionTaskId)
-                await CompletionNoteStamp.ApplyAsync(db, completionTaskId, contentDigest, now, ct);
+                await store.ApplyCompletionStampAsync(completionTaskId, contentDigest, now, ct);
 
             if (completionTx is not null)
                 await completionTx.CommitAsync(ct);
@@ -1063,14 +1026,14 @@ public sealed partial class SessionMessageQueueService
             // Pending here; DeliverNextLockedAsync is the single automatic admission predicate
             // (CARD-0574 D-10). The launch path flushes the queue itself the moment boot completes
             // (FlushSessionAsync).
-            var resumeReady = !deliverIfIdle || await CanWriteResumeInputAsync(db, sessionId, ct);
-            var working = await ReadWorkingAsync(db, sessionId, ct);
+            var resumeReady = !deliverIfIdle || await CanWriteResumeInputAsync(store, sessionId, ct);
+            var working = await ReadWorkingAsync(store, sessionId, ct);
             if (deliverIfIdle
                 && resumeReady
                 && await _runtime.IsLiveOrUnknownAsync(session, ct)
                 && !working)
             {
-                await DeliverNextLockedAsync(db, sessionId, ct);
+                await DeliverNextLockedAsync(store, sessionId, ct);
             }
             else if (origin == QueuedMessageOrigin.Supervision && sourceTaskSupervisionNoticeId is null && working)
             {
@@ -1078,7 +1041,7 @@ public sealed partial class SessionMessageQueueService
                 // would compact a session that just became active. Drop it; a later sweep re-derives.
                 row.Status = QueuedMessageStatus.Canceled;
                 row.CanceledAt = UtcNow();
-                await db.SaveChangesAsync(ct);
+                await store.SaveAsync(ct);
                 _logger.LogInformation(
                     "Canceled Supervision compact {MessageId} on session {SessionId}: session is working",
                     row.Id, sessionId);
@@ -1106,7 +1069,7 @@ public sealed partial class SessionMessageQueueService
     /// 409 can late-confirm against the stored baseline. Throws the same
     /// <see cref="ConflictException"/>s Mode:Now does when verification fails.
     /// When <paramref name="expectedOpenQuestion"/> is set, the question is pulled, then read
-    /// once without a database lock. <see cref="LockAgentSessionRowAsync"/> is then held through
+    /// once without a database lock. The session-row id lock is then held through
     /// a second read and the insert commit. That second read is the one that decides.
     /// <see cref="OverlayQuestionClosedException"/> means the row was not inserted.
     /// The in-memory queue gate and the session-state lease do not serialize transcript ingestion.
@@ -1129,8 +1092,8 @@ public sealed partial class SessionMessageQueueService
 
         await using (var preScope = _scopeFactory.CreateAsyncScope())
         {
-            var preDb = preScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var nowCeilings = await CeilingsForSessionAsync(preDb, sessionId, ct);
+            var preStore = preScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var nowCeilings = await CeilingsForSessionAsync(preStore, sessionId, ct);
             if (nowCeilings.Backend == DeliveryBackend.HerdrPane
                 && await _runtime.TryGetLiveMetadataAsync(sessionId, ct) is { } nowMeta
                 && string.Equals(nowMeta.AgentStatus, "blocked", StringComparison.OrdinalIgnoreCase))
@@ -1170,10 +1133,10 @@ public sealed partial class SessionMessageQueueService
             }
 
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             var now = UtcNow();
             var guardTx = expectedOpenQuestion is not null
-                ? await db.Database.BeginTransactionAsync(ct)
+                ? await store.BeginAsync(ct)
                 : null;
             try
             {
@@ -1181,24 +1144,22 @@ public sealed partial class SessionMessageQueueService
                 {
                     // Unlocked. A closure can still commit after this returns true.
                     if (!await AgentTaskReplyService.StillExpectedOpenQuestionAsync(
-                            db, sessionId, expected, ct))
+                            store.Replies, sessionId, expected, ct))
                         throw new OverlayQuestionClosedException();
 
                     if (OverlayQuestionInsertBoundary is not null)
-                        await OverlayQuestionInsertBoundary(db, sessionId, ct);
+                        await OverlayQuestionInsertBoundary(store, sessionId, ct);
 
                     // Same AgentSessions row lock ingestion takes before it commits a closure.
                     // Sessions only: never Agents (CARD-1190 locks Sessions, then Agents).
                     // Held until this transaction commits or rolls back.
-                    await LockAgentSessionRowAsync(db, sessionId, ct);
+                    await store.LockSessionIdAsync(sessionId, ct);
                     if (!await AgentTaskReplyService.StillExpectedOpenQuestionAsync(
-                            db, sessionId, expected, ct))
+                            store.Replies, sessionId, expected, ct))
                         throw new OverlayQuestionClosedException();
                 }
 
-                var nextSequence = (await db.SessionQueuedMessages
-                    .Where(m => m.AgentSessionId == sessionId)
-                    .MaxAsync(m => (long?)m.Sequence, ct) ?? 0) + 1;
+                var nextSequence = await store.NextQueueSequenceAsync(sessionId, ct);
 
                 row = new SessionQueuedMessage
                 {
@@ -1213,8 +1174,8 @@ public sealed partial class SessionMessageQueueService
                 var staged = BindStagedSpill(sessionId, row);
                 if (origin == QueuedMessageOrigin.Channel)
                     row.Body = ChannelPromptCorrelation.Mark(row.Id, row.Body);
-                db.SessionQueuedMessages.Add(row);
-                await db.SaveChangesAsync(ct);
+                store.Add(row);
+                await store.SaveAsync(ct);
                 if (guardTx is not null)
                 {
                     await guardTx.CommitAsync(ct);
@@ -1236,16 +1197,16 @@ public sealed partial class SessionMessageQueueService
                 origin == QueuedMessageOrigin.Channel
                     ? TypedBodySpill.TryReadChannelEnvelope(row.Body)
                     : null,
-                db, ct);
+                store, ct);
             HoldGeneratedSpillBytes(row, row.Body, nowBody);
             if (!ReferenceEquals(nowBody, trimmed) && nowBody != trimmed)
                 row.Body = nowBody;
             BindGeneratedSpill(sessionId, row, nowBody);
-            if (!await HoldSpillBodyForDeliveryAsync(db, sessionId, row, nowBody, ct))
+            if (!await HoldSpillBodyForDeliveryAsync(store, sessionId, row, nowBody, ct))
                 throw new ConflictException(RemoteSpillUndeliverableException.MissingBodyReason);
 
             nowBaseline = _verification.TranscriptConfirmEnabled
-                ? await CaptureTranscriptBaselineAsync(db, sessionId, ct)
+                ? await CaptureTranscriptBaselineAsync(store, sessionId, ct)
                 : default;
             row.Status = QueuedMessageStatus.Sent;
             row.SentAt = now;
@@ -1254,17 +1215,17 @@ public sealed partial class SessionMessageQueueService
             row.LastDeliveryGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
             row.LastDeliveryBaselineSequence = nowBaseline.Observable ? nowBaseline.MaxSequence : null;
             ClearAttemptVerdict(row);
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
 
             var capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
             outcome = await DeliverAsync(sessionId, nowBody, ct, nowBaseline,
                 pointerAttempt: PointerFor(session.AgentKind, row, capturedGeneration),
-                taskLaunch: await TaskLaunchForAsync(db, row, ct));
+                taskLaunch: await TaskLaunchForAsync(store, row, ct));
             if (outcome.SpillWriteFailedBeforeInput)
             {
-                if (!await TryCommitTaskInputFallbackAsync(db, sessionId, row, ct))
+                if (!await TryCommitTaskInputFallbackAsync(store, sessionId, row, ct))
                 {
-                    await RevertRunAsync(db, [row]);
+                    await RevertRunAsync(store, [row]);
                     await RecordTransportFailureAsync(sessionId, new RunnerSpillWriteException(), ct);
                 }
                 throw new ConflictException(
@@ -1273,7 +1234,7 @@ public sealed partial class SessionMessageQueueService
             }
             if (outcome.Verdict == DeliveryVerdict.ForbiddenBody)
             {
-                await RevertRunAsync(db, [row]);
+                await RevertRunAsync(store, [row]);
                 await HandleForbiddenBodyAsync(sessionId, [row.Id], nowBody, outcome.RecordText, ct);
                 throw new ValidationException(
                     nameof(body),
@@ -1290,8 +1251,8 @@ public sealed partial class SessionMessageQueueService
 
             if (outcome.UnavailabilityCode is not null)
             {
-                db.SessionQueuedMessages.Remove(row);
-                await db.SaveChangesAsync(CancellationToken.None);
+                store.Remove(row);
+                await store.SaveAsync(CancellationToken.None);
                 throw PhoneHomeInputUnavailable();
             }
             if (outcome.Verdict == DeliveryVerdict.BackendUnreachable)
@@ -1303,7 +1264,7 @@ public sealed partial class SessionMessageQueueService
                 row.LastDeliveryGeneration = null;
                 row.LastDeliveryBaselineSequence = null;
                 ClearAttemptVerdict(row);
-                await db.SaveChangesAsync(ct);
+                await store.SaveAsync(ct);
                 throw new ConflictException(
                     $"Agent session '{sessionId}' cannot accept input because herdr is unreachable; try again when it is back.");
             }
@@ -1313,20 +1274,18 @@ public sealed partial class SessionMessageQueueService
             if (outcome.Verdict == DeliveryVerdict.Delivered)
             {
                 if (AcceptedByCompleteUserPrompt(outcome))
-                    await CompletionNoteStamp.RecordReceiptsAsync(db, [row], ct);
+                    await store.RecordCompletionReceiptsAsync([row], ct);
                 StampAttemptVerdict([row], DeliveryVerdict.Delivered, UtcNow(),
                     releaseSpillBody: AcceptedByCompleteUserPrompt(outcome));
-                await db.SaveChangesAsync(ct);
+                await store.SaveAsync(ct);
             }
             else
             {
                 await HandleDeliveryFailureAsync(sessionId, [row.Id], outcome.Verdict, ct, capturedGeneration, pointerConsumed: outcome.PointerConsumed);
                 await using var verifyScope = _scopeFactory.CreateAsyncScope();
-                var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var persisted = await verifyDb.SessionQueuedMessages
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(m => m.Id == row.Id, ct);
-                if (persisted?.Status == QueuedMessageStatus.Sent)
+                var verifyStore = verifyScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+                var persisted = await verifyStore.FindMessageStatusAsync(row.Id, ct);
+                if (persisted == QueuedMessageStatus.Sent)
                 {
                     _logger.LogInformation(
                         "Overlay Now delivery to session {SessionId} grace-confirmed after a {Verdict} verdict",
@@ -1357,8 +1316,8 @@ public sealed partial class SessionMessageQueueService
     public async Task<SessionQueueDto> GetQueueAsync(Guid sessionId, long since, int limit, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await BuildQueueDtoAsync(db, sessionId, Math.Max(1, _verification.MaxDeliveryAttempts), since, limit, ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        return await BuildQueueDtoAsync(store, sessionId, Math.Max(1, _verification.MaxDeliveryAttempts), since, limit, ct);
     }
 
     /// <summary>Remove a pending message before it is delivered.</summary>
@@ -1400,9 +1359,8 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var message = await db.SessionQueuedMessages
-                .FirstOrDefaultAsync(m => m.Id == messageId && m.AgentSessionId == sessionId, ct);
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var message = await store.FindMessageTrackedAsync(messageId, sessionId, ct);
             if (message is null)
                 return false;
 
@@ -1416,7 +1374,7 @@ public sealed partial class SessionMessageQueueService
                 return false;
 
             message.Body = PrependWithinCeiling(intro, message.Body, ceiling);
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
             applied = true;
         }
         finally
@@ -1458,7 +1416,7 @@ public sealed partial class SessionMessageQueueService
     /// and before the expiry write, so a witness can retry the source task or publish a land note in
     /// the gap the selection query already passed. Production leaves it null.
     /// </summary>
-    internal Func<AppDbContext, CancellationToken, Task>? BeforeAgedExpiryRecheck { get; set; }
+    internal Func<ISessionMessageQueueStore, CancellationToken, Task>? BeforeAgedExpiryRecheck { get; set; }
 
     /// <summary>
     /// One locked page of an aged-queue cancel: how many ids the lock covered, how long it was held,
@@ -1506,25 +1464,19 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             if (BeforeAgedExpiryRecheck is { } mutate)
-                await mutate(db, ct);
+                await mutate(store, ct);
             var now = UtcNow();
             var ids = page.ToList();
-            var eligibleIds = await AgedQueueRowQueries.Eligible(db, eligibilityCutoff, sessionId, ids, untypedOnly: true)
-                .Select(m => m.Id).ToListAsync(ct);
+            var eligibleIds = await store.ListAgedEligibleIdsAsync(eligibilityCutoff, sessionId, ids, ct);
             if (eligibleIds.Count > 0)
             {
-                var written = await AgedQueueRowQueries.Eligible(db, eligibilityCutoff, sessionId, eligibleIds, untypedOnly: true)
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(m => m.Status, QueuedMessageStatus.Canceled)
-                        .SetProperty(m => m.CanceledAt, now), ct);
+                var written = await store.CancelAgedEligibleAsync(eligibilityCutoff, sessionId, eligibleIds, now, ct);
                 if (written == eligibleIds.Count)
                     canceled.AddRange(eligibleIds);
                 else
-                    canceled.AddRange(await db.SessionQueuedMessages.AsNoTracking()
-                        .Where(m => eligibleIds.Contains(m.Id) && m.Status == QueuedMessageStatus.Canceled)
-                        .Select(m => m.Id).ToListAsync(ct));
+                    canceled.AddRange(await store.ListNowCanceledAsync(eligibleIds, ct));
             }
         }
         finally
@@ -1536,9 +1488,8 @@ public sealed partial class SessionMessageQueueService
         if (canceled.Count > 0)
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var pending = await db.SessionQueuedMessages.AsNoTracking()
-                .CountAsync(m => m.AgentSessionId == sessionId && m.Status == QueuedMessageStatus.Pending, ct);
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var pending = await store.CountPendingAsync(sessionId, ct);
             await PublishExpiryAsync(sessionId, canceled, pending, ct);
         }
         OnAgedExpiryBatch?.Invoke(new AgedExpiryBatch(page.Length, hold.ElapsedMilliseconds, canceled.Count));
@@ -1575,10 +1526,8 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var pending = await db.SessionQueuedMessages
-                .Where(m => m.AgentSessionId == sessionId && m.Status == QueuedMessageStatus.Pending)
-                .ToListAsync(ct);
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var pending = await store.ListPendingTrackedAsync(sessionId, ct);
             if (pending.Count == 0)
                 return 0;
 
@@ -1611,7 +1560,7 @@ public sealed partial class SessionMessageQueueService
             }
 
             if (canceled > 0)
-                await db.SaveChangesAsync(ct);
+                await store.SaveAsync(ct);
         }
         finally
         {
@@ -1639,13 +1588,9 @@ public sealed partial class SessionMessageQueueService
         List<(Guid SessionId, Guid MessageId)> pending;
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            pending = (await db.SessionQueuedMessages.AsNoTracking()
-                .Where(m => m.SourceScheduleId == sourceScheduleId
-                    && m.Status == QueuedMessageStatus.Pending)
-                .Select(m => new { m.AgentSessionId, m.Id })
-                .ToListAsync(ct))
-                .Select(m => (m.AgentSessionId, m.Id))
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            pending = (await store.ListPendingByScheduleAsync(sourceScheduleId, ct))
+                .Select(m => (m.SessionId, m.MessageId))
                 .ToList();
         }
 
@@ -1692,9 +1637,8 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var message = await db.SessionQueuedMessages
-                .FirstOrDefaultAsync(m => m.Id == messageId && m.AgentSessionId == sessionId, ct);
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var message = await store.FindMessageTrackedAsync(messageId, sessionId, ct);
             if (message is null)
                 return null;
 
@@ -1703,7 +1647,7 @@ public sealed partial class SessionMessageQueueService
 
             message.Status = QueuedMessageStatus.Canceled;
             message.CanceledAt = UtcNow();
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
             canceled = true;
         }
         finally
@@ -1740,9 +1684,8 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var message = await db.SessionQueuedMessages
-                .FirstOrDefaultAsync(m => m.Id == messageId && m.AgentSessionId == sessionId, ct)
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var message = await store.FindMessageTrackedAsync(messageId, sessionId, ct)
                 ?? throw new NotFoundException(nameof(SessionQueuedMessage), messageId);
 
             if (message.Status != QueuedMessageStatus.Pending)
@@ -1756,20 +1699,20 @@ public sealed partial class SessionMessageQueueService
             }
 
             await RequireImmediateAdmissionAsync(await RequireSessionAsync(sessionId, ct), ct);
-            if (!await CanWriteResumeInputAsync(db, sessionId, ct))
+            if (!await CanWriteResumeInputAsync(store, sessionId, ct))
                 return await GetQueueAsync(sessionId, ct);
             if (StandingResumeNote.IsNote(message)
                 && (await CaptureSessionGenerationAsync(sessionId, ct) is not { } noteGeneration
                     || message.RuntimeActionKey != StandingResumeNote.Key(noteGeneration)))
                 return await GetQueueAsync(sessionId, ct);
-            var beforeCall = db.Entry(message).CurrentValues.Clone();
+            var beforeCall = store.CaptureValues(message);
             await EnsureRulesAllowOrdinaryInputAsync(sessionId, ct);
             await EnsureNoUnconfirmedExpectationBodyAsync(sessionId, ct);
 
-            if (await ReadDialogWithholdAsync(db, sessionId, ct) is { } sendNowWithhold)
+            if (await ReadDialogWithholdAsync(store, sessionId, ct) is { } sendNowWithhold)
             {
                 if (sendNowWithhold.ChargeAttempt)
-                    await ChargeDurableWithholdAsync(db, sessionId, sendNowWithhold.Text, ct);
+                    await ChargeDurableWithholdAsync(store, sessionId, sendNowWithhold.Text, ct);
                 return await GetQueueAsync(sessionId, ct) with
                 {
                     ModalBlocked = true,
@@ -1780,38 +1723,38 @@ public sealed partial class SessionMessageQueueService
             // Same late-confirm as the automatic paths: a previously attempted message whose body
             // is already in the transcript went in, and re-typing it here would put it in twice.
             // Truncated is also "handled" — the body submitted, so re-typing would double-send.
-            if ((await LateConfirmAttemptedMessagesAsync(db, sessionId, [message], ct)).Handled > 0)
+            if ((await LateConfirmAttemptedMessagesAsync(store, sessionId, [message], ct)).Handled > 0)
             {
                 var confirmed = await GetQueueAsync(sessionId, ct);
                 await PublishQueueChangedAsync(confirmed, ct);
                 return confirmed;
             }
 
-            if (!await SupervisionInputCurrentAsync(db, message, ct))
+            if (!await SupervisionInputCurrentAsync(store, message, ct))
                 return await GetQueueAsync(sessionId, ct);
 
-            if (await RecoverPointerAsync(db, sessionId, [message],
-                await CeilingsForSessionAsync(db, sessionId, ct), ct) is not null)
+            if (await RecoverPointerAsync(store, sessionId, [message],
+                await CeilingsForSessionAsync(store, sessionId, ct), ct) is not null)
                 return await GetQueueAsync(sessionId, ct);
 
-            var baseline = await CaptureTranscriptBaselineAsync(db, sessionId, ct);
+            var baseline = await CaptureTranscriptBaselineAsync(store, sessionId, ct);
             ChannelPromptCorrelation.PrepareFirstAttempt(message);
             var sendNowBody = await SpillQueueBodyAsync(
                 sessionId, message.Body, message.Id.ToString("D"),
                 message.Origin == QueuedMessageOrigin.Channel
                     ? TypedBodySpill.TryReadChannelEnvelope(message.Body)
                     : null,
-                db, ct, specialistInputPolicyJson: message.SpecialistInputPolicyJson);
+                store, ct, specialistInputPolicyJson: message.SpecialistInputPolicyJson);
             HoldGeneratedSpillBytes(message, message.Body, sendNowBody);
             if (sendNowBody != message.Body)
                 message.Body = sendNowBody;
             BindGeneratedSpill(sessionId, message, sendNowBody);
-            if (!await HoldSpillBodyForDeliveryAsync(db, sessionId, message, sendNowBody, ct))
+            if (!await HoldSpillBodyForDeliveryAsync(store, sessionId, message, sendNowBody, ct))
                 throw new ConflictException(RemoteSpillUndeliverableException.MissingBodyReason);
-            if (await CancelExpiredBriefsAsync(db, [message], ct))
-                return await BuildQueueDtoAsync(db, sessionId, MaxAttempts, ct);
+            if (await CancelExpiredBriefsAsync(store, [message], ct))
+                return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, ct);
             var startedAt = UtcNow();
-            BootPromptDeliveryHistory.RecordAttempt(new BootPromptDeliveryHistoryStore(db), message, startedAt);
+            BootPromptDeliveryHistory.RecordAttempt(store.BootHistory, message, startedAt);
             message.Status = QueuedMessageStatus.Sent;
             message.SentAt = startedAt;
             message.DeliveryAttempts++;
@@ -1819,9 +1762,9 @@ public sealed partial class SessionMessageQueueService
             message.LastDeliveryGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
             message.LastDeliveryBaselineSequence = baseline.Observable ? baseline.MaxSequence : null;
             ClearAttemptVerdict(message);
-            await db.SaveChangesAsync(ct);
-            if (await CancelJustClaimedExpiredBriefsAsync(db, [message], ct))
-                return await BuildQueueDtoAsync(db, sessionId, MaxAttempts, ct);
+            await store.SaveAsync(ct);
+            if (await CancelJustClaimedExpiredBriefsAsync(store, [message], ct))
+                return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, ct);
             DeliveryOutcome outcome;
             var capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
             try
@@ -1830,18 +1773,18 @@ public sealed partial class SessionMessageQueueService
                     firstInputDeadlineAt: FirstInputDeadline([message]),
                     pointerAttempt: PointerFor(await TryGetSessionKindAsync(sessionId, ct), message),
                     resumeNote: StandingResumeNote.IsNote(message),
-                    taskLaunch: await TaskLaunchForAsync(db, message, ct));
+                    taskLaunch: await TaskLaunchForAsync(store, message, ct));
             }
             catch (OptionalBriefExpiredException)
             {
-                await CancelJustClaimedExpiredBriefsAsync(db, [message], ct);
-                return await BuildQueueDtoAsync(db, sessionId, MaxAttempts, ct);
+                await CancelJustClaimedExpiredBriefsAsync(store, [message], ct);
+                return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, ct);
             }
             if (outcome.SpillWriteFailedBeforeInput)
             {
-                if (!await TryCommitTaskInputFallbackAsync(db, sessionId, message, ct))
+                if (!await TryCommitTaskInputFallbackAsync(store, sessionId, message, ct))
                 {
-                    await RevertRunAsync(db, [message]);
+                    await RevertRunAsync(store, [message]);
                     await RecordTransportFailureAsync(sessionId, new RunnerSpillWriteException(), ct);
                 }
                 throw new ConflictException(
@@ -1852,9 +1795,9 @@ public sealed partial class SessionMessageQueueService
             {
                 // A pre-body refusal did not consume this attempt. Restore every scalar, including
                 // the OLD baseline/verdict and spill, rather than clearing prior delivery evidence.
-                BootPromptDeliveryHistory.DiscardUnwrittenAttempt(new BootPromptDeliveryHistoryStore(db), message);
-                db.Entry(message).CurrentValues.SetValues(beforeCall);
-                await db.SaveChangesAsync(CancellationToken.None);
+                BootPromptDeliveryHistory.DiscardUnwrittenAttempt(store.BootHistory, message);
+                store.RestoreValues(message, beforeCall);
+                await store.SaveAsync(CancellationToken.None);
                 throw PhoneHomeInputUnavailable();
             }
             if (outcome.Verdict == DeliveryVerdict.SpillBodyMissing)
@@ -1889,10 +1832,10 @@ public sealed partial class SessionMessageQueueService
             }
 
             if (AcceptedByCompleteUserPrompt(outcome))
-                await CompletionNoteStamp.RecordReceiptsAsync(db, [message], ct);
+                await store.RecordCompletionReceiptsAsync([message], ct);
             StampAttemptVerdict([message], DeliveryVerdict.Delivered, UtcNow(),
                 releaseSpillBody: AcceptedByCompleteUserPrompt(outcome));
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
         }
         finally
         {
@@ -1931,32 +1874,31 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            if (!await CanWriteResumeInputAsync(db, sessionId, ct))
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            if (!await CanWriteResumeInputAsync(store, sessionId, ct))
                 return lateConfirmed.ToResult() with { Deferred = true };
             // Cancel-not-strand: a Supervision /compact that sat through a turn must not fire now.
             if (action is not null)
             {
                 // Receipt verdicts and their exact publication obligation share SaveChanges.
-                await db.SessionRuntimeActions.SingleAsync(a => a.Id == action.Id, ct);
-                var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+                await store.RequireRuntimeActionAsync(action.Id, ct);
+                var session = await store.FindSessionUntrackedAsync(sessionId, ct);
                 if (session is null || session.StartedAt != action.AcceptedGeneration) return lateConfirmed.ToResult();
-                if (await db.SessionRuntimeActions.AnyAsync(a => a.AgentSessionId == sessionId
-                        && a.Id != action.Id && a.Phase < SessionRuntimeActionCoordinator.QueuePhase
-                        && a.TriggerKind != SessionRuntimeActionCoordinator.ChannelReplyDebt, ct)
+                if (await store.HasEarlierRuntimeActionAsync(
+                        sessionId, action.Id, SessionRuntimeActionCoordinator.QueuePhase,
+                        SessionRuntimeActionCoordinator.ChannelReplyDebt, ct)
                     || (session.Status == SessionStatus.Running && session.GrokRulesState != GrokRulesState.Failed
-                        && await ReadWorkingAsync(db, sessionId, ct)))
+                        && await ReadWorkingAsync(store, sessionId, ct)))
                     return lateConfirmed.ToResult() with { Deferred = true };
             }
-            var receipts = await ReconcileDeliveredSpillsLockedAsync(db, sessionId, ct);
+            var receipts = await ReconcileDeliveredSpillsLockedAsync(store, sessionId, ct);
             lateConfirmed.Record(receipts);
-            await CancelPendingSupervisionLockedAsync(db, sessionId, "turn-end", ct);
-            flush = await DeliverNextLockedAsync(db, sessionId, ct, lateConfirmed);
+            await CancelPendingSupervisionLockedAsync(store, sessionId, "turn-end", ct);
+            flush = await DeliverNextLockedAsync(store, sessionId, ct, lateConfirmed);
             if (flush == FlushResult.Nothing && receipts.Confirmed > 0)
                 flush = FlushResult.LateConfirmed;
             if (action is not null && flush == FlushResult.Nothing && lateConfirmed.TemporarilyBlocked
-                && await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == sessionId
-                    && m.Status == QueuedMessageStatus.Pending, ct))
+                && await store.AnyPendingAsync(sessionId, ct))
                 return lateConfirmed.ToResult() with { Deferred = true };
         }
         finally
@@ -1992,9 +1934,8 @@ public sealed partial class SessionMessageQueueService
         // and must not depend on an idle screen, a rules ACK, or an always-on owner.
         List<Guid> unknownSessions;
         await using (var scope = _scopeFactory.CreateAsyncScope())
-            unknownSessions = await ComposerlessUnknownAttempts(
-                    scope.ServiceProvider.GetRequiredService<AppDbContext>())
-                .Select(m => m.AgentSessionId).Distinct().ToListAsync(ct);
+            unknownSessions = await scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>()
+                .ListComposerlessUnknownSessionIdsAsync(ct);
         foreach (var sessionId in unknownSessions)
         {
             var sem = GetLock(sessionId);
@@ -2004,7 +1945,7 @@ public sealed partial class SessionMessageQueueService
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
                 result = await HoldComposerlessUnknownLockedAsync(
-                    scope.ServiceProvider.GetRequiredService<AppDbContext>(), sessionId, ct);
+                    scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>(), sessionId, ct);
             }
             finally
             {
@@ -2019,10 +1960,8 @@ public sealed partial class SessionMessageQueueService
         List<Guid> receiptSessions;
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            receiptSessions = await db.SessionQueuedMessages.AsNoTracking()
-                .Where(QueueAttention.DeliveredSpillAwaitingReceipt)
-                .Select(m => m.AgentSessionId).Distinct().ToListAsync(ct);
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            receiptSessions = await store.ListDistinctSessionIdsAsync(QueueAttention.DeliveredSpillAwaitingReceipt, ct);
         }
         foreach (var sessionId in receiptSessions)
         {
@@ -2032,8 +1971,8 @@ public sealed partial class SessionMessageQueueService
             try
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                receipts = await ReconcileDeliveredSpillsLockedAsync(db, sessionId, ct);
+                var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+                receipts = await ReconcileDeliveredSpillsLockedAsync(store, sessionId, ct);
             }
             finally
             {
@@ -2051,7 +1990,7 @@ public sealed partial class SessionMessageQueueService
         List<Guid> candidates;
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             // CARD-0501 re-review R2: discovery is <see cref="QueueAttention.NeedsAttention"/> and
             // nothing else. This query used to carry its own hand-written filter, and the hand-written
             // filter excluded rows at the attempts cap on EVERY arm — right for a Pending row (parking
@@ -2063,12 +2002,8 @@ public sealed partial class SessionMessageQueueService
             // all, and the row sat Sent forever — past this sweep, past ParkedMessageSweepService (which
             // reads Pending-at-the-cap), past everything but an unrelated direct flush.
             var maxAttempts = MaxAttempts;
-            var scopedSessionIds = await db.SessionQueuedMessages
-                .AsNoTracking()
-                .Where(QueueAttention.NeedsAttention(maxAttempts, cutoff, interruptedAge, interruptedFloor))
-                .Select(m => m.AgentSessionId)
-                .Distinct()
-                .ToListAsync(ct);
+            var scopedSessionIds = await store.ListDistinctSessionIdsAsync(
+                QueueAttention.NeedsAttention(maxAttempts, cutoff, interruptedAge, interruptedFloor), ct);
             if (scopedSessionIds.Count == 0)
                 return 0;
 
@@ -2080,19 +2015,10 @@ public sealed partial class SessionMessageQueueService
             // safe to re-type: a transport failure never reached the terminal, and a verification
             // failure withheld the submitting Enter.
             var keys = scopedSessionIds.Select(id => id.ToString("D")).ToList();
-            var alwaysOnKeys = await db.Agents
-                .AsNoTracking()
-                .Where(a => a.AlwaysOn && a.PersistentSessionId != null && keys.Contains(a.PersistentSessionId))
-                .Select(a => a.PersistentSessionId!)
-                .ToListAsync(ct);
-            var machineOriginSessionIds = await db.SessionQueuedMessages
-                .AsNoTracking()
-                .Where(m => scopedSessionIds.Contains(m.AgentSessionId))
-                .Where(QueueAttention.MachineOriginNeedsAttention(
-                    maxAttempts, cutoff, interruptedAge, interruptedFloor))
-                .Select(m => m.AgentSessionId)
-                .Distinct()
-                .ToListAsync(ct);
+            var alwaysOnKeys = await store.ListAlwaysOnPersistentSessionIdsAsync(keys, ct);
+            var machineOriginSessionIds = await store.ListDistinctSessionIdsAmongAsync(
+                scopedSessionIds,
+                QueueAttention.MachineOriginNeedsAttention(maxAttempts, cutoff, interruptedAge, interruptedFloor), ct);
             candidates = alwaysOnKeys.Select(Guid.Parse)
                 .Union(machineOriginSessionIds)
                 .ToList();
@@ -2106,10 +2032,8 @@ public sealed partial class SessionMessageQueueService
         var live = (await _runtime.ListLiveOrUnknownSessionsAsync(ct)).ToHashSet();
         await using (var candidateScope = _scopeFactory.CreateAsyncScope())
         {
-            var candidateDb = candidateScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var sessions = await candidateDb.AgentSessions.AsNoTracking()
-                .Where(s => candidates.Contains(s.Id) && s.Status == SessionStatus.Running)
-                .Select(s => new { s.Id, s.RunnerId }).ToListAsync(ct);
+            var candidateStore = candidateScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var sessions = await candidateStore.ListRunningBindingsAsync(candidates, ct);
             candidates = sessions.Where(s => _runtime.IsAcceptedRunnerBinding(s.RunnerId)
                     && (live.Contains(s.Id) || _runtime.RemoteInventoryPending(s.RunnerId)))
                 .Select(s => s.Id).ToList();
@@ -2124,9 +2048,9 @@ public sealed partial class SessionMessageQueueService
             try
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                if (await CanWriteResumeInputAsync(db, sessionId, ct) && !await ReadWorkingAsync(db, sessionId, ct))
-                    result = await DeliverNextLockedAsync(db, sessionId, ct);
+                var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+                if (await CanWriteResumeInputAsync(store, sessionId, ct) && !await ReadWorkingAsync(store, sessionId, ct))
+                    result = await DeliverNextLockedAsync(store, sessionId, ct);
             }
             finally
             {
@@ -2179,12 +2103,12 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             // Boot is not the moment to compact — cancel-not-strand, a later sweep re-derives.
-            var receipts = await ReconcileDeliveredSpillsLockedAsync(db, sessionId, ct);
-            await CancelPendingSupervisionLockedAsync(db, sessionId, "boot-flush", ct);
-            result = await CanWriteResumeInputAsync(db, sessionId, ct) && !await ReadWorkingAsync(db, sessionId, ct)
-                ? await DeliverNextLockedAsync(db, sessionId, ct)
+            var receipts = await ReconcileDeliveredSpillsLockedAsync(store, sessionId, ct);
+            await CancelPendingSupervisionLockedAsync(store, sessionId, "boot-flush", ct);
+            result = await CanWriteResumeInputAsync(store, sessionId, ct) && !await ReadWorkingAsync(store, sessionId, ct)
+                ? await DeliverNextLockedAsync(store, sessionId, ct)
                 : FlushResult.Nothing;
             if (result == FlushResult.Nothing && receipts.Confirmed > 0)
                 result = FlushResult.LateConfirmed;
@@ -2235,13 +2159,13 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var receipts = await ReconcileDeliveredSpillsLockedAsync(db, sessionId, ct);
-            if (await CanWriteResumeInputAsync(db, sessionId, ct) && !await ReadWorkingAsync(db, sessionId, ct))
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var receipts = await ReconcileDeliveredSpillsLockedAsync(store, sessionId, ct);
+            if (await CanWriteResumeInputAsync(store, sessionId, ct) && !await ReadWorkingAsync(store, sessionId, ct))
             {
                 // A pending auto-compact after a *manual* compact is redundant; drop it.
-                await CancelPendingSupervisionLockedAsync(db, sessionId, "idle-flush", ct);
-                result = await DeliverNextLockedAsync(db, sessionId, ct);
+                await CancelPendingSupervisionLockedAsync(store, sessionId, "idle-flush", ct);
+                result = await DeliverNextLockedAsync(store, sessionId, ct);
             }
             if (result == FlushResult.Nothing && receipts.Confirmed > 0)
                 result = FlushResult.LateConfirmed;
@@ -2267,82 +2191,72 @@ public sealed partial class SessionMessageQueueService
         {
             var token = budget.Token;
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var sessionId = await db.SessionQueuedMessages.Where(m => m.Id == noteId)
-                .Select(m => (Guid?)m.AgentSessionId).FirstOrDefaultAsync(token);
-            if (sessionId is not Guid session) return "note-missing";
-            // Disk validation consumes the original request budget, before the delivery/DB locks.
-            // Read an untracked snapshot so the locked read below actually observes a changed path.
-            var snapshot = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == request.TaskId, token);
-            var store = scope.ServiceProvider.GetService<IAgentReportStore>();
-            var usablePath = snapshot is not null && store is not null
-                && await store.IsUsableAsync(snapshot.ResultFilePath, snapshot.Result ?? "", token)
-                    ? snapshot.ResultFilePath : null;
-            IReadOnlyList<string> attachments;
-            try { attachments = snapshot is null ? [] : DeliverableBundleService.ListAttachableFiles(snapshot); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "metadata-unavailable"; }
-            if (AfterReportValidationAsync is not null) await AfterReportValidationAsync(token);
-            var sem = GetLock(session);
-            await sem.WaitAsync(token);
-            try
+            var queue = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            return await queue.WithinStatementTimeoutAsync(async () =>
             {
-                if (_timeProvider.GetUtcNow() >= request.DeadlineAt) return "deadline";
-                await using var transaction = await db.Database.BeginTransactionAsync(token);
-                var milliseconds = Math.Max(1, (long)(request.DeadlineAt - _timeProvider.GetUtcNow()).TotalMilliseconds);
-                await db.Database.ExecuteSqlInterpolatedAsync(
-                    $"SELECT set_config('statement_timeout', {milliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture)}, true)", token);
-                // The source row lock also orders this decision against full-report polling.
-                var source = await db.AgentTasks.FromSqlInterpolated(
-                    $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {request.TaskId} FOR UPDATE")
-                    .SingleOrDefaultAsync(token);
-                var note = await db.SessionQueuedMessages.FromSqlInterpolated(
-                    $"SELECT * FROM \"SessionQueuedMessages\" WHERE \"Id\" = {noteId} FOR UPDATE")
-                    .SingleOrDefaultAsync(token);
-                if (source is null || note is null) return "note-missing";
-                // CARD-0544 D-9: only a Completion obligation's keyed row may be distilled; every other
-                // keyed kind keeps its immutable Body. The rendering freezes with the first attempt, so
-                // the unclaimed-row check below is also what rejects a late replacement.
-                var keyedProfiled = note.SourceLandNotificationId is Guid keyedId
-                    && await db.AgentTaskLandNotifications.AsNoTracking().AnyAsync(n => n.Id == keyedId
-                        && n.Kind == LandNotificationKind.TaskCompletion && n.CompletionSnapshotJson != null, token);
-                if (note.SourceLandNotificationId != null && !keyedProfiled
-                    || note.SourceTaskId != request.TaskId || note.ContentDigest != digest
-                    || note.Origin != QueuedMessageOrigin.Delegation
-                    || DelegationNoteDigest.Compute(source.Result ?? source.FailureReason ?? "") != digest)
-                    return "identity";
-                if (note.Status != QueuedMessageStatus.Pending || note.DeliveryAttempts != 0) return "delivery-claimed";
-                if (source.LastPolledResultHash == digest) return "full-report-read";
-                if (source.DeliverableBundleDir != snapshot?.DeliverableBundleDir
-                    || source.DeliverablePdfPath != snapshot?.DeliverablePdfPath) return "metadata-changed";
-                if (BeforeDistillationUpdateAsync is not null) await BeforeDistillationUpdateAsync(token);
-                if (_timeProvider.GetUtcNow() >= request.DeadlineAt) return "deadline";
-                var header = string.IsNullOrWhiteSpace(note.NoteHeader) ? "" : note.NoteHeader.TrimEnd();
-                var selectedPath = source.ResultFilePath == usablePath && source.Result == snapshot?.Result
-                    ? usablePath : null;
-                var body = DelegationReportFormatter.BuildDistilledNoteBody(header, distilled, source, selectedPath, attachments);
-                var deadline = request.DeadlineAt.UtcDateTime;
-                var changed = await db.Database.ExecuteSqlInterpolatedAsync(
-                    $"UPDATE \"SessionQueuedMessages\" SET \"Body\" = {body}, \"HoldUntil\" = NULL WHERE \"Id\" = {noteId} AND clock_timestamp() < {deadline}", token);
-                if (changed == 0 || _timeProvider.GetUtcNow() >= request.DeadlineAt) return "deadline";
-                await transaction.CommitAsync(token);
-                return null;
-            }
-            finally { sem.Release(); }
+                var sessionId = await queue.FindMessageSessionIdAsync(noteId, token);
+                if (sessionId is not Guid session) return "note-missing";
+                // Disk validation consumes the original request budget, before the delivery/DB locks.
+                // Read an untracked snapshot so the locked read below actually observes a changed path.
+                var snapshot = await queue.FindTaskUntrackedAsync(request.TaskId, token);
+                var reports = scope.ServiceProvider.GetService<IAgentReportStore>();
+                var usablePath = snapshot is not null && reports is not null
+                    && await reports.IsUsableAsync(snapshot.ResultFilePath, snapshot.Result ?? "", token)
+                        ? snapshot.ResultFilePath : null;
+                IReadOnlyList<string> attachments;
+                try { attachments = snapshot is null ? [] : DeliverableBundleService.ListAttachableFiles(snapshot); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "metadata-unavailable"; }
+                if (AfterReportValidationAsync is not null) await AfterReportValidationAsync(token);
+                var sem = GetLock(session);
+                await sem.WaitAsync(token);
+                try
+                {
+                    if (_timeProvider.GetUtcNow() >= request.DeadlineAt) return "deadline";
+                    await using var transaction = await queue.BeginAsync(token);
+                    var milliseconds = Math.Max(1, (long)(request.DeadlineAt - _timeProvider.GetUtcNow()).TotalMilliseconds)
+                        .ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    await queue.SetLocalStatementTimeoutAsync(milliseconds, token);
+                    // The source row lock also orders this decision against full-report polling.
+                    var source = await queue.LockAgentTaskForUpdateAsync(request.TaskId, token);
+                    var note = await queue.LockQueuedMessageForUpdateAsync(noteId, token);
+                    if (source is null || note is null) return "note-missing";
+                    // CARD-0544 D-9: only a Completion obligation's keyed row may be distilled; every other
+                    // keyed kind keeps its immutable Body. The rendering freezes with the first attempt, so
+                    // the unclaimed-row check below is also what rejects a late replacement.
+                    var keyedProfiled = note.SourceLandNotificationId is Guid keyedId
+                        && await queue.IsProfiledCompletionObligationAsync(keyedId, token);
+                    if (note.SourceLandNotificationId != null && !keyedProfiled
+                        || note.SourceTaskId != request.TaskId || note.ContentDigest != digest
+                        || note.Origin != QueuedMessageOrigin.Delegation
+                        || DelegationNoteDigest.Compute(source.Result ?? source.FailureReason ?? "") != digest)
+                        return "identity";
+                    if (note.Status != QueuedMessageStatus.Pending || note.DeliveryAttempts != 0) return "delivery-claimed";
+                    if (source.LastPolledResultHash == digest) return "full-report-read";
+                    if (source.DeliverableBundleDir != snapshot?.DeliverableBundleDir
+                        || source.DeliverablePdfPath != snapshot?.DeliverablePdfPath) return "metadata-changed";
+                    if (BeforeDistillationUpdateAsync is not null) await BeforeDistillationUpdateAsync(token);
+                    if (_timeProvider.GetUtcNow() >= request.DeadlineAt) return "deadline";
+                    var header = string.IsNullOrWhiteSpace(note.NoteHeader) ? "" : note.NoteHeader.TrimEnd();
+                    var selectedPath = source.ResultFilePath == usablePath && source.Result == snapshot?.Result
+                        ? usablePath : null;
+                    var body = DelegationReportFormatter.BuildDistilledNoteBody(header, distilled, source, selectedPath, attachments);
+                    var deadline = request.DeadlineAt.UtcDateTime;
+                    var changed = await queue.ApplyDistilledBodyAsync(noteId, body, deadline, token);
+                    if (changed == 0 || _timeProvider.GetUtcNow() >= request.DeadlineAt) return "deadline";
+                    await transaction.CommitAsync(token);
+                    return (string?)null;
+                }
+                finally { sem.Release(); }
+            }, ct);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.Token.IsCancellationRequested) { return "deadline"; }
-        catch (Npgsql.PostgresException ex) when (ex.SqlState == "57014" && !ct.IsCancellationRequested)
-        { return "deadline"; }
+        catch (QueueStatementTimeoutException) { return "deadline"; }
     }
 
     private async Task CancelPendingSupervisionLockedAsync(
-        AppDbContext db, Guid sessionId, string reason, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, string reason, CancellationToken ct)
     {
-        var pending = await db.SessionQueuedMessages
-            .Where(m => m.AgentSessionId == sessionId
-                && m.Status == QueuedMessageStatus.Pending
-                && m.Origin == QueuedMessageOrigin.Supervision
-                && m.SourceTaskSupervisionNoticeId == null)
-            .ToListAsync(ct);
+        var pending = await store.ListPendingSupervisionCompactsAsync(sessionId, ct);
         if (pending.Count == 0)
             return;
 
@@ -2352,7 +2266,7 @@ public sealed partial class SessionMessageQueueService
             message.Status = QueuedMessageStatus.Canceled;
             message.CanceledAt = now;
         }
-        await db.SaveChangesAsync(ct);
+        await store.SaveAsync(ct);
         _logger.LogInformation(
             "Canceled {Count} Supervision compact(s) on session {SessionId} ({Reason})",
             pending.Count, sessionId, reason);
@@ -2363,9 +2277,8 @@ public sealed partial class SessionMessageQueueService
     private async Task<bool> IsAcceptingInputAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await db.AgentSessions.AsNoTracking()
-            .AnyAsync(s => s.Id == sessionId && s.Status == SessionStatus.Running, ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        return await store.SessionIsRunningAsync(sessionId, ct);
     }
 
     internal enum FlushResult { Nothing, Delivered, Failed, LateConfirmed }
@@ -2373,8 +2286,8 @@ public sealed partial class SessionMessageQueueService
     private async Task EnsureRulesAllowOrdinaryInputAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var session = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        var session = await store.RequireSessionUntrackedAsync(sessionId, ct);
         if (GrokRulesRefreshService.IsClosed(session))
             throw new ConflictException(session.GrokRulesFailure ?? "Rules acknowledgement is pending; queued work is retained.",
                 session.GrokRulesState == GrokRulesState.Failed
@@ -2431,22 +2344,14 @@ public sealed partial class SessionMessageQueueService
     // submitted UserPrompt after the typing floor proves that composer was emptied, regardless
     // of its text; this is release evidence, not a delivery verdict for the canceled message.
     private async Task<bool> CanceledTypingBlocksTheComposerAsync(
-        AppDbContext db, Guid sessionId, AgentKind kind, DateTime generation, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, AgentKind kind, DateTime generation, CancellationToken ct)
     {
-        var canceled = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId && m.Status == QueuedMessageStatus.Canceled
-                && (m.DeliveryAttempts > 0 || m.LastDeliveryStartedAt != null) && m.SentAt == null)
-            // Stored timestamps have the same microsecond precision as the normalized token.
-            // Keep legacy rows without generation evidence, but bound known old generations.
-            .Where(m => m.LastDeliveryGeneration == generation
-                || (m.LastDeliveryGeneration == null
-                    && (m.LastDeliveryStartedAt == null || m.LastDeliveryStartedAt >= generation)))
-            .ToListAsync(ct);
+        var canceled = await store.ListCanceledTypingAsync(sessionId, generation, ct);
         var bufferedPointer = false;
         var unrecorded = new List<(Guid Id, string Body)>();
         foreach (var message in canceled.Where(m => !DeliveryGenerationChanged(m, generation)))
             if ((message.DeliveryAttempts > 0 || IsCodexPointer(kind, message))
-                && !await TryFindAnyUserPromptAboveAsync(db, sessionId, message, ct))
+                && !await TryFindAnyUserPromptAboveAsync(store, sessionId, message, ct))
             {
                 unrecorded.Add((message.Id, message.Body));
                 bufferedPointer |= IsCodexPointer(kind, message);
@@ -2458,34 +2363,31 @@ public sealed partial class SessionMessageQueueService
     }
 
     private Task<bool> TryFindAnyUserPromptAboveAsync(
-        AppDbContext db, Guid sessionId, SessionQueuedMessage message, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, SessionQueuedMessage message, CancellationToken ct)
     {
-        var prompts = db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt);
         if (message.LastDeliveryBaselineSequence is { } floor)
-            return prompts.AnyAsync(t => t.Sequence > floor, ct);
+            return store.AnyUserPromptAboveAsync(sessionId, floor, ct);
         if (message.LastDeliveryStartedAt is { } started)
         {
             var tolerance = TimeSpan.FromSeconds(
                 Math.Max(0, _verification.UnobservableBaselineConfirmClockToleranceSeconds));
             var confirmFrom = started - tolerance;
-            return prompts.AnyAsync(t => t.Timestamp != null && t.Timestamp >= confirmFrom, ct);
+            return store.AnyUserPromptAtOrAfterAsync(sessionId, confirmFrom, ct);
         }
         // No floor cannot establish that an unrelated historical prompt followed this typing.
         return Task.FromResult(false);
     }
 
-    private async Task<bool> CancelDeadBriefsAsync(AppDbContext db,
+    private async Task<bool> CancelDeadBriefsAsync(ISessionMessageQueueStore store,
         IEnumerable<SessionQueuedMessage> messages, DateTime currentGeneration, CancellationToken ct)
     {
         var pending = messages.Where(m => m.Status == QueuedMessageStatus.Pending
             && m.ExecutionTaskId != null).ToList();
-        var changed = await CancelExpiredBriefsAsync(db, pending, ct);
+        var changed = await CancelExpiredBriefsAsync(store, pending, ct);
         var taskIds = pending.Where(m => m.Status == QueuedMessageStatus.Pending)
             .Select(m => m.ExecutionTaskId!.Value).Distinct().ToList();
         if (taskIds.Count == 0) return changed;
-        var tasks = await db.AgentTasks.AsNoTracking().Where(t => taskIds.Contains(t.Id))
-            .Select(t => new { t.Id, t.Status }).ToDictionaryAsync(t => t.Id, ct);
+        var tasks = (await store.ListTaskStatusesAsync(taskIds, ct)).ToDictionary(t => t.Id);
         foreach (var message in pending.Where(m => m.Status == QueuedMessageStatus.Pending))
         {
             if (!tasks.TryGetValue(message.ExecutionTaskId!.Value, out var task)
@@ -2503,12 +2405,12 @@ public sealed partial class SessionMessageQueueService
                 message.Id, task.Id.ToString("N")[..8], task.Status,
                 untyped ? "never typed" : "delivery generation changed");
         }
-        if (changed) await db.SaveChangesAsync(ct);
+        if (changed) await store.SaveAsync(ct);
         return changed;
     }
 
     // Human SendNow and first-input deadline checks deliberately retain expiry-only semantics.
-    private async Task<bool> CancelExpiredBriefsAsync(AppDbContext db,
+    private async Task<bool> CancelExpiredBriefsAsync(ISessionMessageQueueStore store,
         IEnumerable<SessionQueuedMessage> messages, CancellationToken ct)
     {
         var expired = messages.Where(m => m.Status == QueuedMessageStatus.Pending
@@ -2520,14 +2422,9 @@ public sealed partial class SessionMessageQueueService
             message.CanceledAt = UtcNow();
             var completedAt = UtcNow();
             var token = Guid.NewGuid();
-            await db.AgentTasks.Where(AgentTaskRoles.OptionalWork)
-                .Where(t => t.Id == message.ExecutionTaskId && t.Status == AgentTaskStatus.Dispatched)
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled)
-                    .SetProperty(t => t.CompletedAt, completedAt)
-                    .SetProperty(t => t.FailureReason, "Optional work expired before execution.")
-                    .SetProperty(t => t.ConcurrencyToken, token), ct);
+            await store.CancelDispatchedOptionalWorkAsync(message.ExecutionTaskId!.Value, completedAt, token, ct);
         }
-        if (expired.Count > 0) await db.SaveChangesAsync(ct);
+        if (expired.Count > 0) await store.SaveAsync(ct);
         return expired.Count > 0;
     }
 
@@ -2537,7 +2434,7 @@ public sealed partial class SessionMessageQueueService
 
     // Only this invocation knows the first claim has not typed anything yet. Recovered
     // attempts must never use this path: their first byte may already be in the composer.
-    private async Task<bool> CancelJustClaimedExpiredBriefsAsync(AppDbContext db,
+    private async Task<bool> CancelJustClaimedExpiredBriefsAsync(ISessionMessageQueueStore store,
         IEnumerable<SessionQueuedMessage> messages, CancellationToken ct)
     {
         var expired = messages.Where(m => m.Status == QueuedMessageStatus.Sent
@@ -2545,12 +2442,12 @@ public sealed partial class SessionMessageQueueService
             && m.ExecutionDeadlineAt <= UtcNow()).ToList();
         foreach (var message in expired)
         {
-            BootPromptDeliveryHistory.DiscardUnwrittenAttempt(new BootPromptDeliveryHistoryStore(db), message);
+            BootPromptDeliveryHistory.DiscardUnwrittenAttempt(store.BootHistory, message);
             message.Status = QueuedMessageStatus.Pending;
             message.SentAt = null;
             message.DeliveryAttempts = 0;
         }
-        return await CancelExpiredBriefsAsync(db, expired, ct);
+        return await CancelExpiredBriefsAsync(store, expired, ct);
     }
 
     private sealed class OptionalBriefExpiredException : Exception;
@@ -2560,15 +2457,12 @@ public sealed partial class SessionMessageQueueService
             .Select(m => m.ExecutionDeadlineAt).Min();
 
     private async Task<bool> IsQuotaRetrySuppressedAsync(
-        AppDbContext db, Guid sessionId, string body, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, string body, CancellationToken ct)
     {
         var shortId = DelegationReportFormatter.TryReadTaskMarkerId(body);
         if (shortId is null)
             return false;
-        var tasks = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId)
-            .Select(t => new { t.Id, t.Status, t.FailureCode })
-            .ToListAsync(ct);
+        var tasks = await store.ListSessionQuotaTasksAsync(sessionId, ct);
         var matching = tasks.Where(t => string.Equals(
                 DelegationReportFormatter.Short(t.Id), shortId, StringComparison.OrdinalIgnoreCase)
             && (body == $"{DelegationReportFormatter.TaskMarker(t.Id)} {_apiErrorRecovery.TransientPrompt}"
@@ -2579,16 +2473,12 @@ public sealed partial class SessionMessageQueueService
         if (matching.Any(t => t.Status == AgentTaskStatus.Blocked
             && t.FailureCode == AgentTaskFailureCode.SubscriptionQuotaExceeded))
             return true;
-        var latestReason = await db.ApiErrorRecoveries.AsNoTracking()
-            .Where(r => r.AgentSessionId == sessionId)
-            .OrderByDescending(r => r.StubSequence)
-            .Select(r => r.ResolvedReason)
-            .FirstOrDefaultAsync(ct);
+        var latestReason = await store.LatestRecoveryReasonAsync(sessionId, ct);
         return latestReason == ApiErrorRecoveryReasons.QuotaBlocked;
     }
 
     private async Task<FlushResult> DeliverNextLockedAsync(
-        AppDbContext db,
+        ISessionMessageQueueStore store,
         Guid sessionId,
         CancellationToken ct,
         LateConfirmCollector? lateConfirmed = null)
@@ -2599,8 +2489,8 @@ public sealed partial class SessionMessageQueueService
             return FlushResult.Nothing;
         }
 
-        if (!await CanWriteResumeInputAsync(db, sessionId, ct)) return TemporaryBlock();
-        var rulesSession = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+        if (!await CanWriteResumeInputAsync(store, sessionId, ct)) return TemporaryBlock();
+        var rulesSession = await store.FindSessionUntrackedAsync(sessionId, ct);
         if (rulesSession is null || rulesSession.Status != SessionStatus.Running
             || rulesSession.GrokRulesState == GrokRulesState.Failed
             || !await _runtime.IsLiveOrUnknownAsync(rulesSession, ct)) return FlushResult.Nothing;
@@ -2614,7 +2504,7 @@ public sealed partial class SessionMessageQueueService
         if (rules is not null)
         {
             await rules.ReconcileAsync(sessionId, ct);
-            rulesSession = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+            rulesSession = await store.FindSessionUntrackedAsync(sessionId, ct);
         }
         // CARD-0574 D-10: one automatic admission predicate. Never type into a session that is
         // not Running. Starting means the launch's ready probe has not seen an idle composer;
@@ -2627,7 +2517,7 @@ public sealed partial class SessionMessageQueueService
         var rulesClosed = GrokRulesRefreshService.IsClosed(rulesSession);
         if (rulesSession.GrokRulesState == GrokRulesState.Failed) return FlushResult.Nothing;
         // CARD-0161: resolve ceilings once per flush for this session (herdr vs pty).
-        var ceilings = await CeilingsForSessionAsync(db, sessionId, ct);
+        var ceilings = await CeilingsForSessionAsync(store, sessionId, ct);
 
         // CARD-0161 B4: herdr agent_blocked → defer (Nothing). Never park/fail/kill.
         if (ceilings.Backend == DeliveryBackend.HerdrPane
@@ -2650,25 +2540,23 @@ public sealed partial class SessionMessageQueueService
             return TemporaryBlock();
         }
 
-        if (await ReadDialogWithholdAsync(db, sessionId, ct) is { } flushWithhold)
+        if (await ReadDialogWithholdAsync(store, sessionId, ct) is { } flushWithhold)
         {
             if (flushWithhold.ChargeAttempt)
-                await ChargeDurableWithholdAsync(db, sessionId, flushWithhold.Text, ct);
+                await ChargeDurableWithholdAsync(store, sessionId, flushWithhold.Text, ct);
             return TemporaryBlock();
         }
 
         // A rendered Grok prompt may be submitted scrollback, not an unsubmitted draft.
         // Unknown attempts without a composer reader never authorize either write.
-        if (await HoldComposerlessUnknownLockedAsync(db, sessionId, ct, lateConfirmed) is { } unknown)
+        if (await HoldComposerlessUnknownLockedAsync(store, sessionId, ct, lateConfirmed) is { } unknown)
             return unknown;
 
         // A completed delivery call can leave a fresh uncertain attempt. Reconcile its
         // receipt immediately, or submit only its still-visible body; the age window
         // remains mandatory before a clear composer can authorize retyping.
         var freshFloor = UtcNow() - InterruptedAttemptAge;
-        var fresh = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId
-            && m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null
-            && m.LastDeliveryStartedAt > freshFloor).OrderBy(m => m.Sequence).ToListAsync(ct);
+        var fresh = await store.ListFreshUnverdictedSentAsync(sessionId, freshFloor, ct);
         if (fresh.Count > 0)
         {
             var first = fresh[0];
@@ -2676,24 +2564,24 @@ public sealed partial class SessionMessageQueueService
                 && m.Origin == first.Origin && m.ConversationKey == first.ConversationKey).ToList();
             if (rulesClosed && fresh.Any(m => m.RulesRefreshKey is null))
             {
-                var confirmed = await LateConfirmAttemptedMessagesAsync(db, sessionId, fresh, ct);
+                var confirmed = await LateConfirmAttemptedMessagesAsync(store, sessionId, fresh, ct);
                 lateConfirmed?.Record(confirmed);
                 return confirmed.Handled > 0 ? FlushResult.LateConfirmed : FlushResult.Nothing;
             }
-            var recovered = await RecoverDeliveryRunLockedAsync(db, sessionId, fresh, ct, ceilings,
+            var recovered = await RecoverDeliveryRunLockedAsync(store, sessionId, fresh, ct, ceilings,
                 lateConfirmed, retainOnClear: true);
             if (recovered != FlushResult.Nothing) return recovered;
             if (fresh.Any(m => m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null))
                 return FlushResult.Nothing;
         }
 
-        var interrupted = await LoadInterruptedSentRunAsync(db, sessionId, ct);
+        var interrupted = await LoadInterruptedSentRunAsync(store, sessionId, ct);
         if (rulesClosed && interrupted.Any(m => m.RulesRefreshKey is null))
         {
             // A boundary must hold new input, not discard evidence for input already sent.
             // Confirm from the transcript only: ordinary recovery must not re-press Enter
             // or retype through the closed rules barrier.
-            var confirmed = await LateConfirmAttemptedMessagesAsync(db, sessionId, interrupted, ct);
+            var confirmed = await LateConfirmAttemptedMessagesAsync(store, sessionId, interrupted, ct);
             lateConfirmed?.Record(confirmed);
             interrupted = interrupted.Where(m => m.Status == QueuedMessageStatus.Sent
                 && m.DeliveryVerdict == null).ToList();
@@ -2703,33 +2591,25 @@ public sealed partial class SessionMessageQueueService
         if (interrupted.Count > 0)
         {
             var recovered = await RecoverDeliveryRunLockedAsync(
-                db, sessionId, interrupted, ct, ceilings, lateConfirmed);
+                store, sessionId, interrupted, ct, ceilings, lateConfirmed);
             if (recovered != FlushResult.Nothing)
                 return recovered;
             if (interrupted.Any(m => m.Status == QueuedMessageStatus.Sent))
                 return FlushResult.Nothing;
         }
 
-        var pending = await db.SessionQueuedMessages
-            .Where(m => m.AgentSessionId == sessionId && m.Status == QueuedMessageStatus.Pending)
-            .Where(m => !rulesClosed || (m.RulesRefreshKey != null && m.RulesCoveredByMessageId == null
-                && m.RulesAcknowledgedAt == null && m.RulesFailure == null))
-            .OrderByDescending(m => m.RulesRefreshKey != null).ThenBy(m => m.Sequence)
-            .ToListAsync(ct);
+        var pending = await store.ListDeliverablePendingAsync(sessionId, rulesClosed, ct);
         if (pending.Count == 0)
             return rulesClosed ? TemporaryBlock() : FlushResult.Nothing;
 
         // CARD-1543: share provider metadata only within this generation-bound attempt.
         // Runtime writes still revalidate the generation and live dialog/input revisions.
-        var attemptSession = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => new { s.StartedAt, s.AgentKind })
-            .FirstAsync(ct);
+        var attemptSession = await store.RequireSessionGenerationKindAsync(sessionId, ct);
         var sessionGeneration = SessionGeneration.Normalize(attemptSession.StartedAt);
         var sessionKind = attemptSession.AgentKind;
         pending = pending.Where(m => !StandingResumeNote.IsNote(m)
             || m.RuntimeActionKey == StandingResumeNote.Key(sessionGeneration)).ToList();
-        if (await CancelDeadBriefsAsync(db, pending, sessionGeneration, ct))
+        if (await CancelDeadBriefsAsync(store, pending, sessionGeneration, ct))
             pending = pending.Where(m => m.Status == QueuedMessageStatus.Pending).ToList();
         // CARD-0330: a completion note the distiller is still improving is not in the flush's
         // head run. SendNow ignores holds; a HoldUntil in the past is not a hold.
@@ -2744,7 +2624,7 @@ public sealed partial class SessionMessageQueueService
         // fails verification for two very different reasons — the body never reached Claude, or it
         // did and the matcher was blind (ingestion stall, a fork, a text transform) — and only the
         // transcript can tell them apart. Automatic retry is safe BECAUSE the retry looks first.
-        var late = await LateConfirmAttemptedMessagesAsync(db, sessionId, pending, sessionKind, ct);
+        var late = await LateConfirmAttemptedMessagesAsync(store, sessionId, pending, sessionKind, ct);
         lateConfirmed?.Record(late);
         if (late.Handled > 0)
             pending = pending.Where(m => m.Status == QueuedMessageStatus.Pending).ToList();
@@ -2752,7 +2632,7 @@ public sealed partial class SessionMessageQueueService
         // Receipts first, then the same last-look gate used by interrupted recovery and
         // SendNow. A notice retains WhenIdle semantics on every queue input path.
         foreach (var message in pending.Where(m => m.SourceTaskSupervisionNoticeId != null).ToList())
-            if (!await SupervisionInputCurrentAsync(db, message, ct)) pending.Remove(message);
+            if (!await SupervisionInputCurrentAsync(store, message, ct)) pending.Remove(message);
         if (pending.Count == 0) return late.Handled > 0 ? FlushResult.LateConfirmed : FlushResult.Nothing;
 
         // Parked messages (at the attempts cap) stay Pending and visible, but no automatic path
@@ -2772,7 +2652,7 @@ public sealed partial class SessionMessageQueueService
             var retained = new List<SessionQueuedMessage>(deliverable.Count);
             foreach (var message in deliverable)
                 if (message.Origin != QueuedMessageOrigin.Supervision
-                    || !await IsQuotaRetrySuppressedAsync(db, sessionId, message.Body, ct))
+                    || !await IsQuotaRetrySuppressedAsync(store, sessionId, message.Body, ct))
                     retained.Add(message);
             deliverable = retained;
         }
@@ -2795,11 +2675,11 @@ public sealed partial class SessionMessageQueueService
                 sessionId, sessionKind, pending, deliverable, sessionGeneration, ct))
             return late.Handled > 0 ? FlushResult.LateConfirmed : FlushResult.Nothing;
 
-        if (await CanceledTypingBlocksTheComposerAsync(db, sessionId, sessionKind, sessionGeneration, ct))
+        if (await CanceledTypingBlocksTheComposerAsync(store, sessionId, sessionKind, sessionGeneration, ct))
             return late.Handled > 0 ? FlushResult.LateConfirmed : FlushResult.Nothing;
 
         // CARD-0650 D-7: the same hold for an unconfirmed watchdog prompt of this generation.
-        if (await ExpectationBodyBlocksComposerAsync(db, sessionId, sessionGeneration, ct))
+        if (await ExpectationBodyBlocksComposerAsync(store, sessionId, sessionGeneration, ct))
             return late.Handled > 0 ? FlushResult.LateConfirmed : FlushResult.Nothing;
 
         pending = deliverable;
@@ -2821,19 +2701,17 @@ public sealed partial class SessionMessageQueueService
         foreach (var message in pending.Where(m => m.Origin == QueuedMessageOrigin.Check).ToList())
         {
             if (message.SourceLandNotificationId is Guid legacyNotification
-                && await db.AgentTaskLandNotifications.AsNoTracking().AnyAsync(
-                    n => n.Id == legacyNotification && n.Kind == LandNotificationKind.LegacyCheckNote, ct))
+                && await store.IsLegacyCheckNoteAsync(legacyNotification, ct))
                 continue;
             if (!AgentTaskCheckService.TryParseCheckConversationKey(message.ConversationKey, out var taskId))
                 continue;
-            var supersession = await AgentTaskCheckService.EvaluateAsync(new AgentTaskCheckStore(db), taskId, ct);
+            var supersession = await AgentTaskCheckService.EvaluateAsync(store.Checks, taskId, ct);
             if (supersession is not { Settled: true } settled)
                 continue;
 
-            var task = await db.AgentTasks.AsNoTracking().Where(t => t.Id == taskId)
-                .Select(t => new { t.ParentSessionId, t.RootTaskId }).FirstOrDefaultAsync(ct);
+            var task = await store.FindTaskParentAsync(taskId, ct);
             if (task?.ParentSessionId is Guid parentSession
-                && await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(db), parentSession, task.RootTaskId, ct))
+                && await AgentTaskCheckService.HasCompletionNoteAsync(store.Checks, parentSession, task.RootTaskId, ct))
             {
                 message.Status = QueuedMessageStatus.Canceled;
                 message.CanceledAt = UtcNow();
@@ -2853,10 +2731,10 @@ public sealed partial class SessionMessageQueueService
         }
         if (changedSuperseded)
         {
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
             // The last-look supersession above can create an orphan in THIS flush, after the
             // initial composer checks. Recheck before typing the next surviving completion note.
-            if (await CanceledTypingBlocksTheComposerAsync(db, sessionId, sessionKind, sessionGeneration, ct))
+            if (await CanceledTypingBlocksTheComposerAsync(store, sessionId, sessionKind, sessionGeneration, ct))
                 // As in the all-superseded case below, publish the changed queue without
                 // reporting a new delivery or charging an attempt to the surviving note.
                 return FlushResult.LateConfirmed;
@@ -2879,16 +2757,13 @@ public sealed partial class SessionMessageQueueService
             {
                 // CARD-0544 D-9: a keyed row shrinks only when it is an unfrozen Completion obligation.
                 if (message.SourceLandNotificationId is Guid keyed
-                    && !await db.AgentTaskLandNotifications.AsNoTracking().AnyAsync(n => n.Id == keyed
-                        && n.Kind == LandNotificationKind.TaskCompletion && n.CompletionSnapshotJson != null
-                        && n.CompletionDeliveryJson == null, ct))
+                    && !await store.IsUnfrozenCompletionObligationAsync(keyed, ct))
                     continue;
                 var contentDigest = message.ContentDigest;
                 var noteHeader = message.NoteHeader;
                 if (contentDigest is null || noteHeader is null)
                     continue;
-                var task = await db.AgentTasks.AsNoTracking()
-                    .FirstOrDefaultAsync(t => t.Id == message.SourceTaskId, ct);
+                var task = await store.FindTaskUntrackedAsync(message.SourceTaskId.Value, ct);
                 if (task is null
                     || !AgentTaskService.IsSettled(task.Status)
                     || task.LastPolledResultHash is null
@@ -2899,7 +2774,7 @@ public sealed partial class SessionMessageQueueService
                 var reportChars = message.Body.Length;
                 message.Body = DelegationReportFormatter.BuildPolledNoteBody(
                     noteHeader, task, reportChars, task.LastPolledResultAt.Value);
-                db.AgentTaskEvents.Add(new AgentTaskEvent
+                store.Add(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(),
                     AgentTaskId = task.Id,
@@ -2914,9 +2789,9 @@ public sealed partial class SessionMessageQueueService
             }
         }
         if (changedShrunk)
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
 
-        pending = await ApplyCapacityHoldAsync(db, sessionId, pending, ct);
+        pending = await ApplyCapacityHoldAsync(store, sessionId, pending, ct);
         if (pending.Count == 0)
             return FlushResult.Nothing;
 
@@ -2924,7 +2799,7 @@ public sealed partial class SessionMessageQueueService
             && pending[0].CapacityRecoveryActionKey is { } redeemKey
             && pending[0].CapacityWaitId is { } redeemWaitId)
         {
-            var wait = await db.CapacityRecoveryWaits.FirstOrDefaultAsync(w => w.Id == redeemWaitId, ct);
+            var wait = await store.FindCapacityWaitAsync(redeemWaitId, ct);
             if (wait is not null)
             {
                 var result = await _capacityRecovery.RedeemAsync(
@@ -2997,11 +2872,11 @@ public sealed partial class SessionMessageQueueService
             : null;
         // CARD-0544 D-9: Completion obligations freeze their rendering with the first typed
         // attempt. A retry replays that committed wire text instead of recomposing it.
-        var completionRows = await CompletionNotificationsForRunAsync(db, run, ct);
+        var completionRows = await CompletionNotificationsForRunAsync(store, run, ct);
         if (ResetUnauthorizedCompletionRenderings(run, completionRows))
         {
             // A rendering lost its snapshot header: restore the raw fallback, type nothing now.
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
             return FlushResult.Nothing;
         }
         var committedWire = completionRows.Count > 0
@@ -3014,7 +2889,7 @@ public sealed partial class SessionMessageQueueService
         try
         {
             body = committedWire ?? await SpillQueueBodyAsync(
-                sessionId, composed, head.Id.ToString("D"), channelEnvelope, db, ct, ceilings,
+                sessionId, composed, head.Id.ToString("D"), channelEnvelope, store, ct, ceilings,
                 head.SpecialistInputPolicyJson,
                 channelMarker: head.Origin == QueuedMessageOrigin.Channel
                     ? ChannelPromptCorrelation.OpeningMarker(head.Body) : null);
@@ -3029,17 +2904,17 @@ public sealed partial class SessionMessageQueueService
         }
         HoldGeneratedSpillBytes(head, composed, body);
         BindGeneratedSpill(sessionId, head, body);
-        if (!await HoldSpillBodyForDeliveryAsync(db, sessionId, head, body, ct))
+        if (!await HoldSpillBodyForDeliveryAsync(store, sessionId, head, body, ct))
             return FlushResult.Failed;
         var spilled = committedWire is null && !ReferenceEquals(body, composed) && body != composed;
         if (committedWire is not null && head.RemoteSpillBody is null)
-            await RestageCommittedSpillAsync(db, sessionId, run, completionRows, committedWire, ct);
+            await RestageCommittedSpillAsync(store, sessionId, run, completionRows, committedWire, ct);
 
         // CARD-0340 S3 / CARD-0342: a previously typed body still standing in the composer gets
         // Enter only in the process that took the typing (CARD-0501). Claude uses the composer
         // box, so a collapsed paste whose head is off screen is still standing (CARD-1505).
         // A new generation proves the old composer gone even when history shows the same body.
-        if (await RecoverPointerAsync(db, sessionId, run, ceilings, sessionKind, ct) is { } pointerRecovery)
+        if (await RecoverPointerAsync(store, sessionId, run, ceilings, sessionKind, ct) is { } pointerRecovery)
             return pointerRecovery;
 
         if (run.Any(m => m.DeliveryAttempts > 0)
@@ -3048,7 +2923,7 @@ public sealed partial class SessionMessageQueueService
         {
             var retryReading = await ClassifyTypedComposerAsync(sessionId, sessionKind, [(head.Id, body)], ct);
             if (ComposerStillHoldsTypedBody(retryReading.Finding))
-                return await EnterOnlyConfirmLockedAsync(db, sessionId, run, body, ct, ceilings);
+                return await EnterOnlyConfirmLockedAsync(store, sessionId, run, body, ct, ceilings);
             if (retryReading.Finding != TypedComposerFinding.Clear)
             {
                 _logger.LogInformation(
@@ -3063,15 +2938,15 @@ public sealed partial class SessionMessageQueueService
         // earlier pending-row selection.
         foreach (var message in run)
             if (message.Origin == QueuedMessageOrigin.Supervision
-                && await IsQuotaRetrySuppressedAsync(db, sessionId, message.Body, ct))
+                && await IsQuotaRetrySuppressedAsync(store, sessionId, message.Body, ct))
                 return FlushResult.Nothing;
 
         // Stamped BEFORE a byte is typed, and deliberately NOT undone by the revert on failure: the
         // attempt happened, and the baseline is what the next attempt's late-confirm reads. A crash
         // between here and the write costs one attempt, which is the safe direction to be wrong in.
         var now = UtcNow();
-        var baseline = await CaptureTranscriptBaselineAsync(db, sessionId, ct);
-        if (await CancelExpiredBriefsAsync(db, run, ct)) return FlushResult.Nothing;
+        var baseline = await CaptureTranscriptBaselineAsync(store, sessionId, ct);
+        if (await CancelExpiredBriefsAsync(store, run, ct)) return FlushResult.Nothing;
         foreach (var m in run)
         {
             if (m.RulesRefreshKey is not null && m.RulesDeadlineAt is null)
@@ -3080,7 +2955,7 @@ public sealed partial class SessionMessageQueueService
                 m.RulesDeadlineAt = now.AddSeconds(m.RulesRefreshKey.StartsWith("launch:", StringComparison.Ordinal)
                     ? rulesSettings.InitializationTimeoutSeconds : rulesSettings.RefreshTimeoutSeconds);
             }
-            BootPromptDeliveryHistory.RecordAttempt(new BootPromptDeliveryHistoryStore(db), m, now);
+            BootPromptDeliveryHistory.RecordAttempt(store.BootHistory, m, now);
             m.Status = QueuedMessageStatus.Sent;
             m.SentAt = now;
             m.DeliveryAttempts++;
@@ -3094,17 +2969,15 @@ public sealed partial class SessionMessageQueueService
         if (committedWire is null && completionRows.Count > 0)
         {
             // One transaction: the attempt/floor claim and the frozen rendering commit together,
-            // before the first byte is typed, or neither does.
-            await using var renderTx = db.Database.CurrentTransaction is null
-                ? await db.Database.BeginTransactionAsync(ct) : null;
-            await db.SaveChangesAsync(ct);
-            await FreezeCompletionRenderingAsync(db, sessionId, run, completionRows, logicalBodies, composed, body,
+            // before the first byte is typed, or neither does. A joined scope's commit is a no-op.
+            await using var renderTx = await store.BeginOrJoinAsync(ct);
+            await store.SaveAsync(ct);
+            await FreezeCompletionRenderingAsync(store, sessionId, run, completionRows, logicalBodies, composed, body,
                 spilled, now, ct);
-            if (renderTx is not null)
-                await renderTx.CommitAsync(ct);
+            await renderTx.CommitAsync(ct);
         }
         else
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
 
         DeliveryOutcome outcome;
         DateTime? capturedGeneration = null;
@@ -3113,7 +2986,7 @@ public sealed partial class SessionMessageQueueService
             foreach (var landRow in run.Where(m => m.SourceLandNotificationId != null))
                 if (rulesScope.ServiceProvider.GetService<LandDeliveryBoundary>() is { } landBoundary)
                     await landBoundary.ReachedAsync("queue-before-typing", landRow.SourceTaskId!.Value, landRow.Id, ct);
-            if (await CancelJustClaimedExpiredBriefsAsync(db, run, ct)) return FlushResult.Nothing;
+            if (await CancelJustClaimedExpiredBriefsAsync(store, run, ct)) return FlushResult.Nothing;
             using var observation = new RuntimePhase(_logger, _timeProvider, sessionId, "queue.delivery-confirm");
             var target = await CaptureDeliveryTargetAsync(sessionId, head.ExecutionTaskId, ct);
             capturedGeneration = target.Generation;
@@ -3124,7 +2997,7 @@ public sealed partial class SessionMessageQueueService
         }
         catch (OptionalBriefExpiredException)
         {
-            await CancelJustClaimedExpiredBriefsAsync(db, run, ct);
+            await CancelJustClaimedExpiredBriefsAsync(store, run, ct);
             return FlushResult.Nothing;
         }
         catch (Exception ex) when (InputDeliveryUncertainException.Is(ex))
@@ -3155,7 +3028,7 @@ public sealed partial class SessionMessageQueueService
                 ex,
                 "Delivery to session {SessionId} threw before the terminal accepted it; reverting {Count} message(s) to Pending",
                 sessionId, run.Count);
-            await RevertRunAsync(db, run);
+            await RevertRunAsync(store, run);
             await RecordTransportFailureAsync(sessionId, ex, ct);
             return FlushResult.Failed;
         }
@@ -3163,11 +3036,11 @@ public sealed partial class SessionMessageQueueService
         if (outcome.SpillWriteFailedBeforeInput)
         {
             if (run.Count != 1
-                || !await TryCommitTaskInputFallbackAsync(db, sessionId, run[0], ct))
+                || !await TryCommitTaskInputFallbackAsync(store, sessionId, run[0], ct))
             {
                 // The runner proved that the first pointer write never reached the terminal.
                 // Retaining its attempt would make pointer recovery hold an empty composer forever.
-                await RevertRunAsync(db, run, refundUnwrittenPointer: run.Count == 1
+                await RevertRunAsync(store, run, refundUnwrittenPointer: run.Count == 1
                     && run[0].DeliveryAttempts == 1 && IsCodexPointer(rulesSession.AgentKind, run[0]));
                 await RecordTransportFailureAsync(sessionId, new RunnerSpillWriteException(), ct);
             }
@@ -3184,14 +3057,14 @@ public sealed partial class SessionMessageQueueService
             // keep today's stamp.
             var transcriptConfirmed = AcceptedByCompleteUserPrompt(outcome);
             if (transcriptConfirmed)
-                await CompletionNoteStamp.RecordReceiptsAsync(db, run, ct);
+                await store.RecordCompletionReceiptsAsync(run, ct);
             var stamp = run.Where(m =>
                 transcriptConfirmed || !MidTurnInterruptPolicy.IsRefinementKey(m.ConversationKey)).ToList();
             if (stamp.Count > 0)
                 StampAttemptVerdict(stamp, DeliveryVerdict.Delivered, UtcNow(),
                     releaseSpillBody: transcriptConfirmed);
-            await ArmBootReplyWatchAsync(db, sessionId, ct);
-            await db.SaveChangesAsync(ct);
+            await ArmBootReplyWatchAsync(store, sessionId, ct);
+            await store.SaveAsync(ct);
             foreach (var message in run)
                 LogCheckTranscriptConfirmation(message, outcome.TranscriptKind);
             return FlushResult.Delivered;
@@ -3206,7 +3079,7 @@ public sealed partial class SessionMessageQueueService
             // gate (FlushResult.Nothing, zero attempts charged).
             foreach (var m in run)
             {
-                BootPromptDeliveryHistory.DiscardUnwrittenAttempt(new BootPromptDeliveryHistoryStore(db), m);
+                BootPromptDeliveryHistory.DiscardUnwrittenAttempt(store.BootHistory, m);
                 m.Status = QueuedMessageStatus.Pending;
                 m.SentAt = null;
                 if (m.DeliveryAttempts > 0)
@@ -3217,7 +3090,7 @@ public sealed partial class SessionMessageQueueService
                 ClearAttemptVerdict(m);
             }
 
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
             _logger.LogInformation(
                 "Deferring delivery to session {SessionId}: herdr unreachable (no attempt charged)",
                 sessionId);
@@ -3249,12 +3122,10 @@ public sealed partial class SessionMessageQueueService
     /// changes nothing, and neither input nor the original attempt identity is touched.
     /// </summary>
     private async Task<LateConfirmCounts> ReconcileDeliveredSpillsLockedAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct)
     {
-        var owed = await db.SessionQueuedMessages
-            .Where(m => m.AgentSessionId == sessionId)
-            .Where(QueueAttention.DeliveredSpillAwaitingReceipt)
-            .ToListAsync(ct);
+        var owed = await store.ListTrackedForSessionAsync(
+            sessionId, QueueAttention.DeliveredSpillAwaitingReceipt, orderBySequence: false, ct);
         var confirmedIds = new List<Guid>();
         var channelIds = new List<Guid>();
         var tolerance = TimeSpan.FromSeconds(
@@ -3264,24 +3135,19 @@ public sealed partial class SessionMessageQueueService
             if (!PromptSubmissionMatch.RequiresTextMatch(message.Body))
                 continue;
 
-            var receipts = db.TranscriptEntries.AsNoTracking()
-                .Where(e => e.AgentSessionId == sessionId && e.Kind == TranscriptKinds.UserPrompt);
+            List<string?> texts;
             if (message.LastDeliveryBaselineSequence is { } baseline)
-                receipts = receipts.Where(e => e.Sequence > baseline);
+                texts = await store.ListUserPromptTextsAsync(sessionId, baseline, null, ct);
             else if (message.LastDeliveryStartedAt is { } started)
-            {
-                var from = started - tolerance;
-                receipts = receipts.Where(e => e.Timestamp != null && e.Timestamp >= from);
-            }
+                texts = await store.ListUserPromptTextsAsync(sessionId, null, started - tolerance, ct);
             else
                 continue;
 
-            var texts = await receipts.OrderBy(e => e.Sequence).Select(e => e.Text).ToListAsync(ct);
             if (!texts.Any(text => text != null && PromptSubmissionMatch.IsCompleteIn(message.Body, text)))
                 continue;
 
             message.RemoteSpillBody = null;
-            await CompletionNoteStamp.RecordReceiptsAsync(db, [message], ct);
+            await store.RecordCompletionReceiptsAsync([message], ct);
             message.DeliveryVerdict = DeliveryVerdict.LateConfirmed;
             message.DeliveryVerdictAt = UtcNow();
             confirmedIds.Add(message.Id);
@@ -3293,8 +3159,8 @@ public sealed partial class SessionMessageQueueService
         // available to the next fresh context, and callers publish only after this returns.
         if (confirmedIds.Count > 0)
         {
-            RetainRuntimeLateConfirm(db, sessionId, channelIds);
-            await db.SaveChangesAsync(ct);
+            store.UnionLateConfirmedChannelIds(sessionId, channelIds);
+            await store.SaveAsync(ct);
         }
         return new LateConfirmCounts(confirmedIds.Count, 0, confirmedIds, channelIds);
     }
@@ -3320,14 +3186,14 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var rows = await OutstandingSentRefinements(db, sessionId).ToListAsync(ct);
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var rows = await store.ListOutstandingSentRefinementsAsync(sessionId, ct);
             var changed = false;
             foreach (var row in rows)
             {
                 if (row.LastDeliveryBaselineSequence is not long floor)
                     continue;
-                var match = await TryFindConfirmingRecordAsync(db, sessionId, row.Body, floor, ct);
+                var match = await TryFindConfirmingRecordAsync(store, sessionId, row.Body, floor, ct);
                 if (!match.Complete)
                     continue;
                 row.DeliveryVerdict = DeliveryVerdict.LateConfirmed;
@@ -3336,7 +3202,7 @@ public sealed partial class SessionMessageQueueService
             }
 
             if (changed)
-                await db.SaveChangesAsync(ct);
+                await store.SaveAsync(ct);
         }
         finally
         {
@@ -3347,15 +3213,9 @@ public sealed partial class SessionMessageQueueService
     private async Task<bool> HasOutstandingSentRefinementAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await OutstandingSentRefinements(db, sessionId).AsNoTracking().AnyAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        return await store.AnyOutstandingSentRefinementAsync(sessionId, ct);
     }
-
-    private static IQueryable<SessionQueuedMessage> OutstandingSentRefinements(AppDbContext db, Guid sessionId) =>
-        db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId
-            && m.Status == QueuedMessageStatus.Sent
-            && m.DeliveryVerdict == null
-            && (m.ConversationKey ?? "").StartsWith(MidTurnInterruptPolicy.ConversationKeyPrefix));
 
     /// <summary>
     /// CARD-0055 D3's late-confirm: for every Pending message that has already been typed at least
@@ -3387,11 +3247,11 @@ public sealed partial class SessionMessageQueueService
     /// </list>
     /// </summary>
     private Task<LateConfirmCounts> LateConfirmAttemptedMessagesAsync(
-        AppDbContext db, Guid sessionId, IReadOnlyList<SessionQueuedMessage> pending, CancellationToken ct)
-        => LateConfirmAttemptedMessagesAsync(db, sessionId, pending, null, ct);
+        ISessionMessageQueueStore store, Guid sessionId, IReadOnlyList<SessionQueuedMessage> pending, CancellationToken ct)
+        => LateConfirmAttemptedMessagesAsync(store, sessionId, pending, null, ct);
 
     private async Task<LateConfirmCounts> LateConfirmAttemptedMessagesAsync(
-        AppDbContext db, Guid sessionId, IReadOnlyList<SessionQueuedMessage> pending,
+        ISessionMessageQueueStore store, Guid sessionId, IReadOnlyList<SessionQueuedMessage> pending,
         AgentKind? knownKind, CancellationToken ct)
     {
         var kind = knownKind ?? await TryGetSessionKindAsync(sessionId, ct);
@@ -3425,13 +3285,13 @@ public sealed partial class SessionMessageQueueService
             }
             else if (m.LastDeliveryBaselineSequence is { } floor)
             {
-                match = await TryFindConfirmingRecordAsync(db, sessionId, m.Body, floor, ct, StandingResumeNote.IsNote(m));
+                match = await TryFindConfirmingRecordAsync(store, sessionId, m.Body, floor, ct, StandingResumeNote.IsNote(m));
             }
             else if (m.LastDeliveryStartedAt is { } started)
             {
                 // CARD-0164 null-baseline arm: wall-clock floor from the attempt's own start.
                 match = await TryFindUnobservableConfirmingRecordAsync(
-                    db, sessionId, m.Body, started - tolerance, ct, StandingResumeNote.IsNote(m));
+                    store, sessionId, m.Body, started - tolerance, ct, StandingResumeNote.IsNote(m));
             }
             else
             {
@@ -3459,7 +3319,7 @@ public sealed partial class SessionMessageQueueService
 
             m.Status = QueuedMessageStatus.Sent;
             m.SentAt = UtcNow();
-            await CompletionNoteStamp.RecordReceiptsAsync(db, [m], ct);
+            await store.RecordCompletionReceiptsAsync([m], ct);
             m.DeliveryVerdict = DeliveryVerdict.LateConfirmed;
             m.DeliveryVerdictAt = m.SentAt;
             m.RemoteSpillBody = null;
@@ -3478,30 +3338,22 @@ public sealed partial class SessionMessageQueueService
 
         if (confirmed > 0)
         {
-            RetainRuntimeLateConfirm(db, sessionId, confirmedChannelMessageIds);
-            await db.SaveChangesAsync(ct);
+            store.UnionLateConfirmedChannelIds(sessionId, confirmedChannelMessageIds);
+            await store.SaveAsync(ct);
         }
 
         return new LateConfirmCounts(confirmed, truncated, confirmedMessageIds, confirmedChannelMessageIds);
     }
 
-    private static void RetainRuntimeLateConfirm(AppDbContext db, Guid sessionId, IEnumerable<Guid> ids)
-    {
-        foreach (var action in db.SessionRuntimeActions.Local.Where(a => a.AgentSessionId == sessionId))
-            action.LateConfirmedChannelMessageIds = action.LateConfirmedChannelMessageIds.Union(ids).ToArray();
-    }
-
     /// <summary>CARD-0544 D-9. The Completion obligations (untracked) whose keyed rows are in this run.</summary>
     private static async Task<List<AgentTaskLandNotification>> CompletionNotificationsForRunAsync(
-        AppDbContext db, IReadOnlyList<SessionQueuedMessage> run, CancellationToken ct)
+        ISessionMessageQueueStore store, IReadOnlyList<SessionQueuedMessage> run, CancellationToken ct)
     {
         var keyed = run.Where(m => m.SourceLandNotificationId != null)
             .Select(m => m.SourceLandNotificationId!.Value).ToList();
         if (keyed.Count == 0)
             return [];
-        return await db.AgentTaskLandNotifications.AsNoTracking()
-            .Where(n => keyed.Contains(n.Id) && n.Kind == LandNotificationKind.TaskCompletion && n.CompletionSnapshotJson != null)
-            .ToListAsync(ct);
+        return await store.ListCompletionNotificationsAsync(keyed, ct);
     }
 
     /// <summary>
@@ -3535,13 +3387,12 @@ public sealed partial class SessionMessageQueueService
     /// all frozen stages nothing.
     /// </summary>
     internal async Task RestageCommittedSpillAsync(
-        AppDbContext db, Guid sessionId, IReadOnlyList<SessionQueuedMessage> run,
+        ISessionMessageQueueStore store, Guid sessionId, IReadOnlyList<SessionQueuedMessage> run,
         IReadOnlyList<AgentTaskLandNotification> completions, string wire, CancellationToken ct)
     {
         if (_remoteSpills is null)
             return;
-        var runnerCwd = await db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId)
-            .Select(s => s.RunnerCwd).FirstOrDefaultAsync(ct);
+        var runnerCwd = await store.FindRunnerCwdAsync(sessionId, ct);
         if (string.IsNullOrWhiteSpace(runnerCwd))
             return;
 
@@ -3572,7 +3423,7 @@ public sealed partial class SessionMessageQueueService
     /// concurrent replay cannot replace a committed rendering.
     /// </summary>
     internal static async Task FreezeCompletionRenderingAsync(
-        AppDbContext db, Guid sessionId, IReadOnlyList<SessionQueuedMessage> run,
+        ISessionMessageQueueStore store, Guid sessionId, IReadOnlyList<SessionQueuedMessage> run,
         IReadOnlyList<AgentTaskLandNotification> completions, IReadOnlyDictionary<Guid, string> logicalBodies,
         string composed, string wire, bool spilled, DateTime now, CancellationToken ct)
     {
@@ -3580,8 +3431,7 @@ public sealed partial class SessionMessageQueueService
         string? spillSha = null;
         if (spilled)
         {
-            var session = await db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId)
-                .Select(s => new { s.Cwd, s.RunnerCwd }).FirstOrDefaultAsync(ct);
+            var session = await store.FindSessionCwdsAsync(sessionId, ct);
             // CARD-0604 D-4. A REMOTE session's file is written by the RUNNER, under RunnerCwd,
             // with POSIX separators -- the same join RunnerWorkspaceService.WriteSpillAsync makes.
             // Deriving it from the desktop Cwd froze a Windows path that exists on neither
@@ -3612,14 +3462,11 @@ public sealed partial class SessionMessageQueueService
             var json = TaskCompletionNotification.SerializeDelivery(new TaskCompletionNotification.Delivery(
                 TaskCompletionNotification.SnapshotVersion, kind, logical, wire, TaskCompletionNotification.Sha256(wire),
                 members, spillPath, spillSha, now));
-            var id = notification.Id;
-            await db.AgentTaskLandNotifications
-                .Where(n => n.Id == id && n.CompletionDeliveryJson == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(n => n.CompletionDeliveryJson, json), ct);
+            await store.SetCompletionDeliveryIfNullAsync(notification.Id, json, ct);
         }
     }
 
-    private static async Task RevertRunAsync(AppDbContext db, IReadOnlyList<SessionQueuedMessage> run,
+    private static async Task RevertRunAsync(ISessionMessageQueueStore store, IReadOnlyList<SessionQueuedMessage> run,
         bool refundUnwrittenPointer = false)
     {
         foreach (var m in run)
@@ -3628,7 +3475,7 @@ public sealed partial class SessionMessageQueueService
             m.SentAt = null;
             if (refundUnwrittenPointer)
             {
-                BootPromptDeliveryHistory.DiscardUnwrittenAttempt(new BootPromptDeliveryHistoryStore(db), m);
+                BootPromptDeliveryHistory.DiscardUnwrittenAttempt(store.BootHistory, m);
                 m.DeliveryAttempts--;
                 m.LastDeliveryStartedAt = null;
                 m.LastDeliveryGeneration = null;
@@ -3637,27 +3484,19 @@ public sealed partial class SessionMessageQueueService
             }
         }
         // Not the caller's token: when the revert is racing shutdown, completing it is the point.
-        await db.SaveChangesAsync(CancellationToken.None);
+        await store.SaveAsync(CancellationToken.None);
     }
 
     // Claude has a real composer region and Codex has its provider-specific pointer
     // reader. Keep their recovery paths; a whole-screen substring is no such reader.
-    private static IQueryable<SessionQueuedMessage> ComposerlessUnknownAttempts(AppDbContext db) =>
-        db.SessionQueuedMessages.Where(m => m.Status == QueuedMessageStatus.Sent
-            && m.DeliveryVerdict == null && m.DeliveryAttempts > 0
-            && m.MaintenanceKind == RemoteControlMaintenanceKind.None
-            && db.AgentSessions.Any(s => s.Id == m.AgentSessionId && s.Status == SessionStatus.Running
-                && s.AgentKind != AgentKind.ClaudeCode && s.AgentKind != AgentKind.Codex));
-
     private async Task<FlushResult?> HoldComposerlessUnknownLockedAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct, LateConfirmCollector? lateConfirmed = null)
+        ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct, LateConfirmCollector? lateConfirmed = null)
     {
-        var unknown = await ComposerlessUnknownAttempts(db).Where(m => m.AgentSessionId == sessionId)
-            .OrderBy(m => m.Sequence).ToListAsync(ct);
+        var unknown = await store.ListComposerlessUnknownAsync(sessionId, ct);
         if (unknown.Count == 0) return null;
 
         await _runtime.CatchUpTranscriptAsync(sessionId, ct);
-        var late = await LateConfirmAttemptedMessagesAsync(db, sessionId, unknown, ct);
+        var late = await LateConfirmAttemptedMessagesAsync(store, sessionId, unknown, ct);
         lateConfirmed?.Record(late);
         var remaining = unknown.Where(m => m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null).ToList();
         if (remaining.Count > 0)
@@ -3678,19 +3517,18 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             // Durable episode dedup survives service recreation. A genuinely new attempt
             // has a later start and therefore owes its own decision if it too stays unknown.
-            if (await db.AgentIncidents.AnyAsync(i => i.SessionId == sessionId
-                    && i.FailureReason == reason && i.CreatedAt >= started, ct)) return;
-            var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(new SessionOwnerLookupStore(db), sessionId, ct);
+            if (await store.HasIncidentSinceAsync(sessionId, reason, started, ct)) return;
+            var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(store.Owners, sessionId, ct);
             await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().RecordIncidentAsync(
                 owner, sessionId, AgentIncidentKind.DeliveryTransportFailed, AlertSeverity.Error,
                 "Input delivery is still unknown after the transcript confirmation deadline; "
                 + "orchestrator decision required. The attempt is held for a complete UserPrompt "
                 + "or explicit recovery. No automatic Enter, retype, or process stop is authorized.",
                 failureReason: reason, ct: ct);
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
             if (owner is Guid agentId)
                 await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agentId), ct);
         }
@@ -3702,18 +3540,15 @@ public sealed partial class SessionMessageQueueService
     }
 
     private async Task<List<SessionQueuedMessage>> LoadInterruptedSentRunAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct)
     {
         var now = UtcNow();
         var ageFloor = now - InterruptedAttemptAge;
         var windowFloor = now - InterruptedAttemptWindow;
         // CARD-0501 re-review R2: the SAME expression the sweep discovers on, so the two cannot
         // drift. This selector has no attempts-cap clause on purpose — see QueueAttention.
-        var rows = await db.SessionQueuedMessages
-            .Where(m => m.AgentSessionId == sessionId)
-            .Where(QueueAttention.InterruptedSent(ageFloor, windowFloor))
-            .OrderBy(m => m.Sequence)
-            .ToListAsync(ct);
+        var rows = await store.ListTrackedForSessionAsync(
+            sessionId, QueueAttention.InterruptedSent(ageFloor, windowFloor), orderBySequence: true, ct);
         if (rows.Count == 0)
             return rows;
 
@@ -3732,7 +3567,7 @@ public sealed partial class SessionMessageQueueService
     /// cannot be read or Claude's box cannot be read.
     /// </summary>
     private async Task<FlushResult> RecoverDeliveryRunLockedAsync(
-        AppDbContext db,
+        ISessionMessageQueueStore store,
         Guid sessionId,
         IReadOnlyList<SessionQueuedMessage> run,
         CancellationToken ct,
@@ -3740,14 +3575,14 @@ public sealed partial class SessionMessageQueueService
         LateConfirmCollector? lateConfirmed = null,
         bool retainOnClear = false)
     {
-        if (run.Count == 0 || !await CanWriteResumeInputAsync(db, sessionId, ct))
+        if (run.Count == 0 || !await CanWriteResumeInputAsync(store, sessionId, ct))
             return FlushResult.Nothing;
         if (run.Any(m => m.MaintenanceKind != RemoteControlMaintenanceKind.None))
             return FlushResult.Nothing;
-        if (await IsModalBlockedLockedAsync(db, sessionId, ct))
+        if (await IsModalBlockedLockedAsync(store, sessionId, ct))
             return FlushResult.Nothing;
 
-        var late = await LateConfirmAttemptedMessagesAsync(db, sessionId, run, ct);
+        var late = await LateConfirmAttemptedMessagesAsync(store, sessionId, run, ct);
         lateConfirmed?.Record(late);
         var remaining = run
             .Where(m => m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null)
@@ -3760,7 +3595,7 @@ public sealed partial class SessionMessageQueueService
         }
 
         foreach (var message in remaining)
-            if (!await SupervisionInputCurrentAsync(db, message, ct)) return FlushResult.Nothing;
+            if (!await SupervisionInputCurrentAsync(store, message, ct)) return FlushResult.Nothing;
 
         // CARD-0501 re-review F3: the attempts cap is DURABLE, but it is filtered in
         // DeliverNextLockedAsync over the PENDING set only — and interrupted-Sent recovery runs
@@ -3786,7 +3621,7 @@ public sealed partial class SessionMessageQueueService
             && remaining.Any(m => DeliveryGenerationChanged(m, current));
         if (!generationChanged && !atCap)
         {
-            if (await RecoverPointerAsync(db, sessionId, remaining, ceilings, ct) is { } pointerRecovery)
+            if (await RecoverPointerAsync(store, sessionId, remaining, ceilings, ct) is { } pointerRecovery)
                 return pointerRecovery;
             var body = ReconstructRunBody(remaining);
             var kind = await TryGetSessionKindAsync(sessionId, ct);
@@ -3799,7 +3634,7 @@ public sealed partial class SessionMessageQueueService
                     || !ComposerDeliveryEvidence.HeadFragmentIsVisibleWhole(freshSnapshot.RenderedScreen,
                         PtyInputEncoding.NormalizeBody(body.Trim()))))
                     return FlushResult.Nothing;
-                return await EnterOnlyConfirmLockedAsync(db, sessionId, remaining, body, ct, ceilings);
+                return await EnterOnlyConfirmLockedAsync(store, sessionId, remaining, body, ct, ceilings);
             }
             if (reading.Finding != TypedComposerFinding.Clear)
             {
@@ -3820,7 +3655,7 @@ public sealed partial class SessionMessageQueueService
             message.SentAt = null;
         }
 
-        await db.SaveChangesAsync(ct);
+        await store.SaveAsync(ct);
         _logger.LogInformation(
             "Reverted {Count} interrupted Sent message(s) on session {SessionId} to Pending "
             + "(attempts kept); {Reason}, so {Next}",
@@ -3834,7 +3669,7 @@ public sealed partial class SessionMessageQueueService
     }
 
     private async Task<FlushResult> EnterOnlyConfirmLockedAsync(
-        AppDbContext db,
+        ISessionMessageQueueStore store,
         Guid sessionId,
         IReadOnlyList<SessionQueuedMessage> run,
         string body,
@@ -3842,13 +3677,13 @@ public sealed partial class SessionMessageQueueService
         PtyDeliveryCeilings ceilings)
     {
         foreach (var message in run)
-            if (!await SupervisionInputCurrentAsync(db, message, ct)) return FlushResult.Nothing;
-        if (!await CanWriteResumeInputAsync(db, sessionId, ct)) return FlushResult.Nothing;
+            if (!await SupervisionInputCurrentAsync(store, message, ct)) return FlushResult.Nothing;
+        if (!await CanWriteResumeInputAsync(store, sessionId, ct)) return FlushResult.Nothing;
         var kind = await TryGetSessionKindAsync(sessionId, ct);
         var head = run[0];
         if (head.SpecialistInputPolicyJson is not null)
         {
-            await SpillQueueBodyAsync(sessionId, body, "", null, db, ct, ceilings,
+            await SpillQueueBodyAsync(sessionId, body, "", null, store, ct, ceilings,
                 head.SpecialistInputPolicyJson);
             if (head.ExecutionDeadlineAt <= UtcNow()) return FlushResult.Nothing;
         }
@@ -3870,18 +3705,18 @@ public sealed partial class SessionMessageQueueService
         if (pointerAttempt is not null)
         {
             await _runtime.CatchUpTranscriptAsync(sessionId, ct);
-            var late = await LateConfirmAttemptedMessagesAsync(db, sessionId, run, ct);
+            var late = await LateConfirmAttemptedMessagesAsync(store, sessionId, run, ct);
             if (late.Handled > 0) return late.Confirmed > 0 ? FlushResult.LateConfirmed : FlushResult.Failed;
             if (!(await ObservePointerAsync(sessionId, body, pointerAttempt, ct)).CompleteComposer)
             {
-                await DeferPointersAsync(db, sessionId, run, ct);
+                await DeferPointersAsync(store, sessionId, run, ct);
                 return FlushResult.Nothing;
             }
             PointerMilestone(sessionId, pointerAttempt, "enter-only");
         }
         try
         {
-            await _runtime.SendInputAsync(sessionId, "\r", ct, taskLaunch: await TaskLaunchForAsync(db, head, ct));
+            await _runtime.SendInputAsync(sessionId, "\r", ct, taskLaunch: await TaskLaunchForAsync(store, head, ct));
         }
         catch (Exception ex) when (IsHerdrUnreachable(ex))
         {
@@ -3921,7 +3756,7 @@ public sealed partial class SessionMessageQueueService
             var now = UtcNow();
             var accepted = AcceptedByCompleteUserPrompt(outcome);
             if (accepted)
-                await CompletionNoteStamp.RecordReceiptsAsync(db, run, ct);
+                await store.RecordCompletionReceiptsAsync(run, ct);
             foreach (var message in run)
             {
                 message.Status = QueuedMessageStatus.Sent;
@@ -3932,8 +3767,8 @@ public sealed partial class SessionMessageQueueService
                     message.RemoteSpillBody = null;
             }
 
-            await ArmBootReplyWatchAsync(db, sessionId, ct);
-            await db.SaveChangesAsync(ct);
+            await ArmBootReplyWatchAsync(store, sessionId, ct);
+            await store.SaveAsync(ct);
             foreach (var message in run)
                 LogCheckTranscriptConfirmation(message, outcome.TranscriptKind);
             return FlushResult.Delivered;
@@ -3959,10 +3794,10 @@ public sealed partial class SessionMessageQueueService
         // for that ordering; production installs the no-op base class.
         foreach (var message in run)
         {
-            BootPromptDeliveryHistory.RecordAttempt(new BootPromptDeliveryHistoryStore(db), message, UtcNow());
+            BootPromptDeliveryHistory.RecordAttempt(store.BootHistory, message, UtcNow());
             message.DeliveryAttempts++;
         }
-        await db.SaveChangesAsync(ct);
+        await store.SaveAsync(ct);
         using (var boundaryScope = _scopeFactory.CreateScope())
             if (boundaryScope.ServiceProvider.GetService<LandDeliveryBoundary>() is { } chargeBoundary)
                 await chargeBoundary.ReachedAsync(
@@ -3991,9 +3826,8 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var agent = await db.Agents.FirstOrDefaultAsync(
-                a => a.PersistentSessionId == sessionId.ToString("D"), ct);
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var agent = await store.FindAgentByPersistentSessionAsync(sessionId.ToString("D"), ct);
             if (agent is null)
                 return;
 
@@ -4005,7 +3839,7 @@ public sealed partial class SessionMessageQueueService
                     : $"Message delivery failed in transport before the terminal accepted it: {failure.Message} "
                         + "The message has been returned to the queue for redelivery.",
                 ct: ct);
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
             await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -4044,21 +3878,17 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(new SessionOwnerLookupStore(db), sessionId, ct);
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(store.Owners, sessionId, ct);
             if (owner is not Guid agentId)
                 return;
 
             var window = TimeSpan.FromMinutes(DeliveryUnverifiedDedupMinutes);
-            var last = await db.AgentIncidents
-                .Where(i => i.SessionId == sessionId && i.Kind == AgentIncidentKind.DeliveryUnverified)
-                .OrderByDescending(i => i.CreatedAt)
-                .Select(i => (DateTime?)i.CreatedAt)
-                .FirstOrDefaultAsync(ct);
+            var last = await store.LatestIncidentCreatedAtAsync(sessionId, AgentIncidentKind.DeliveryUnverified, ct);
             if (last is DateTime at && UtcNow() - at < window)
                 return;
 
-            var channelBound = await db.ChatChannels.AnyAsync(c => c.AgentId == agentId, ct);
+            var channelBound = await store.AgentHasChatChannelAsync(agentId, ct);
             var severity = channelBound ? AlertSeverity.Critical : AlertSeverity.Warning;
             var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
             await supervisor.RecordIncidentAsync(
@@ -4073,7 +3903,7 @@ public sealed partial class SessionMessageQueueService
                 + "not disproved: a later matching UserPrompt in the transcript proves it. The screen "
                 + "showed a submit signal, but a redraw alone does not prove the text was submitted.",
                 ct: ct);
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
             await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agentId), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -4091,9 +3921,8 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var agent = await db.Agents.FirstOrDefaultAsync(
-                a => a.PersistentSessionId == sessionId.ToString("D"), ct);
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var agent = await store.FindAgentByPersistentSessionAsync(sessionId.ToString("D"), ct);
             if (agent is null)
                 return;
 
@@ -4110,7 +3939,7 @@ public sealed partial class SessionMessageQueueService
                       + "missing.")
                 + " There is no visible sign either way. Treat what the agent read as unverified.",
                 ct: ct);
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
             await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -4160,21 +3989,19 @@ public sealed partial class SessionMessageQueueService
     }
 
     private static Task<bool> RequiresCompleteSpecialistPromptAsync(
-        AppDbContext db, Guid sessionId, string body, CancellationToken ct) =>
-        db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == sessionId
-            && m.Body == body && m.SpecialistInputPolicyJson != null, ct);
+        ISessionMessageQueueStore store, Guid sessionId, string body, CancellationToken ct) =>
+        store.BodyHasSpecialistPolicyAsync(sessionId, body, ct);
 
     private static Task<bool> RequiresSubmittedChannelPromptAsync(
-        AppDbContext db, Guid sessionId, string body, CancellationToken ct) =>
-        db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == sessionId
-            && m.Body == body && m.Origin == QueuedMessageOrigin.Channel, ct);
+        ISessionMessageQueueStore store, Guid sessionId, string body, CancellationToken ct) =>
+        store.BodyIsChannelAsync(sessionId, body, ct);
 
     private async Task<bool> RequiresCompleteSpecialistPromptAsync(
         Guid sessionId, string body, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         return await RequiresCompleteSpecialistPromptAsync(
-            scope.ServiceProvider.GetRequiredService<AppDbContext>(), sessionId, body, ct);
+            scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>(), sessionId, body, ct);
     }
 
     private sealed class LateConfirmCollector
@@ -4308,23 +4135,18 @@ public sealed partial class SessionMessageQueueService
     private async Task<TranscriptBaseline> CaptureTranscriptBaselineAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await CaptureTranscriptBaselineAsync(db, sessionId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        return await CaptureTranscriptBaselineAsync(store, sessionId, ct);
     }
 
     private static async Task<TranscriptBaseline> CaptureTranscriptBaselineAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct)
     {
-        var max = await db.TranscriptEntries
-            .AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId)
-            .MaxAsync(t => (long?)t.Sequence, ct);
-        var launch = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId, ct);
+        var max = await store.MaxTranscriptSequenceAsync(sessionId, ct);
+        var launch = await store.RequireSessionUntrackedAsync(sessionId, ct);
         var noteKey = StandingResumeNote.Key(launch.StartedAt);
         var resumeNote = launch.AgentKind == AgentKind.ClaudeCode && launch.StandingAgentId is not null
-            && await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == sessionId
-                && m.Origin == QueuedMessageOrigin.System && m.RuntimeActionKey == noteKey
-                && m.Status == QueuedMessageStatus.Pending, ct);
+            && await store.PendingSystemActionExistsAsync(sessionId, noteKey, ct);
         return new TranscriptBaseline(max is not null || resumeNote, max ?? 0);
     }
 
@@ -4353,10 +4175,10 @@ public sealed partial class SessionMessageQueueService
     // the message rows before typing; passing it through keeps the stored baseline and the one this
     // confirm loop reads identical. Callers with nothing to persist (Now-mode) pass none.
 
-    private static Task<RunnerTaskLaunch?> TaskLaunchForAsync(AppDbContext db, SessionQueuedMessage message, CancellationToken ct) =>
+    private static Task<RunnerTaskLaunch?> TaskLaunchForAsync(
+        ISessionMessageQueueStore store, SessionQueuedMessage message, CancellationToken ct) =>
         message.ExecutionTaskId is { } taskId
-            ? db.AgentTasks.Where(task => task.Id == taskId && task.AgentSessionId == message.AgentSessionId)
-                .Select(task => new RunnerTaskLaunch(task.Id, task.Attempt)).SingleOrDefaultAsync(ct)
+            ? store.FindTaskLaunchAsync(taskId, message.AgentSessionId, ct)
             : Task.FromResult<RunnerTaskLaunch?>(null);
 
     private async Task<DeliveryOutcome> DeliverAsync(
@@ -4423,13 +4245,11 @@ public sealed partial class SessionMessageQueueService
         ceilings ??= Ceilings;
         await using (var inputScope = _scopeFactory.CreateAsyncScope())
         {
-            var inputDb = inputScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var inputPolicyJson = await inputDb.SessionQueuedMessages.AsNoTracking()
-                .Where(m => m.AgentSessionId == sessionId && m.Body == trimmed && m.SpecialistInputPolicyJson != null)
-                .Select(m => m.SpecialistInputPolicyJson).FirstOrDefaultAsync(ct);
+            var inputStore = inputScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var inputPolicyJson = await inputStore.FindSpecialistPolicyByBodyAsync(sessionId, trimmed, ct);
             if (SpecialistInputPolicy.Read(inputPolicyJson) is { } policy)
             {
-                var inputSession = await inputDb.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId, ct);
+                var inputSession = await inputStore.RequireSessionUntrackedAsync(sessionId, ct);
                 policy.RequireSession(inputSession);
                 policy.Fit(trimmed, inputSession.AgentKind, ceilings.Backend);
                 ceilings = ceilings with { SingleWriteMaxBytes = policy.MaxUtf8Bytes };
@@ -4919,7 +4739,7 @@ public sealed partial class SessionMessageQueueService
             {
                 await using var receiptScope = _scopeFactory.CreateAsyncScope();
                 var receiptFence = await ObserveResumeReceiptFenceAsync(
-                    receiptScope.ServiceProvider.GetRequiredService<AppDbContext>(), sessionId, ct);
+                    receiptScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>(), sessionId, ct);
                 if (!receiptFence.Ready || receiptFence.Confirmed)
                 {
                     await Task.Delay(TimeSpan.FromMilliseconds(_verification.PollIntervalMs), _timeProvider, ct);
@@ -4987,30 +4807,17 @@ public sealed partial class SessionMessageQueueService
         Guid sessionId, string body, DateTime confirmFrom, CancellationToken ct, bool requireCompleteUserPrompt = false)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await TryFindUnobservableConfirmingRecordAsync(db, sessionId, body, confirmFrom, ct, requireCompleteUserPrompt);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        return await TryFindUnobservableConfirmingRecordAsync(store, sessionId, body, confirmFrom, ct, requireCompleteUserPrompt);
     }
 
     private static async Task<TranscriptConfirm> TryFindUnobservableConfirmingRecordAsync(
-        AppDbContext db, Guid sessionId, string body, DateTime confirmFrom, CancellationToken ct, bool requireCompleteUserPrompt = false)
+        ISessionMessageQueueStore store, Guid sessionId, string body, DateTime confirmFrom, CancellationToken ct, bool requireCompleteUserPrompt = false)
     {
-        var fullInline = requireCompleteUserPrompt || await RequiresCompleteSpecialistPromptAsync(db, sessionId, body, ct);
-        var channelPrompt = await RequiresSubmittedChannelPromptAsync(db, sessionId, body, ct);
-        var candidates = await db.TranscriptEntries
-            .AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId
-                && (t.Kind == TranscriptKinds.UserPrompt
-                    || t.Kind == TranscriptKinds.QueuedUserPrompt
-                    || (t.Kind == TranscriptKinds.ToolResult
-                        && (t.ToolName == GrokQuestionTool.AskUserQuestionName
-                            || (t.Text != null
-                                && t.Text.StartsWith(GrokQuestionTool.CompletedAnswerPrefix)))))
-                && (!(fullInline || channelPrompt) || t.Kind == TranscriptKinds.UserPrompt)
-                && t.Timestamp != null
-                && t.Timestamp >= confirmFrom)
-            .OrderBy(t => t.Sequence)
-            .Select(t => new { t.Text, t.Kind })
-            .ToListAsync(ct);
+        var fullInline = requireCompleteUserPrompt || await RequiresCompleteSpecialistPromptAsync(store, sessionId, body, ct);
+        var channelPrompt = await RequiresSubmittedChannelPromptAsync(store, sessionId, body, ct);
+        var candidates = await store.ListUnobservableConfirmCandidatesAsync(
+            sessionId, confirmFrom, fullInline || channelPrompt, ct);
 
         var incomplete = TranscriptConfirm.None;
         foreach (var candidate in candidates)
@@ -5097,16 +4904,14 @@ public sealed partial class SessionMessageQueueService
 
             await using (var scope = _scopeFactory.CreateAsyncScope())
             {
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var outstanding = (await db.SessionQueuedMessages
-                        .Where(m => messageIds.Contains(m.Id) && m.AgentSessionId == sessionId)
-                        .ToListAsync(ct))
+                var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+                var outstanding = (await store.ListTrackedMessagesAsync(sessionId, messageIds, ct))
                     .Where(m => !confirmed.Contains(m.Id) && !truncated.Contains(m.Id))
                     .ToList();
 
                 foreach (var message in outstanding)
                 {
-                    var late = await LateConfirmAttemptedMessagesAsync(db, sessionId, [message], ct);
+                    var late = await LateConfirmAttemptedMessagesAsync(store, sessionId, [message], ct);
                     if (late.Confirmed > 0)
                         confirmed.Add(message.Id);
                     else if (late.Truncated > 0)
@@ -5189,32 +4994,20 @@ public sealed partial class SessionMessageQueueService
         Guid sessionId, string body, long baselineSequence, CancellationToken ct, bool requireCompleteUserPrompt = false)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await TryFindConfirmingRecordAsync(db, sessionId, body, baselineSequence, ct, requireCompleteUserPrompt);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        return await TryFindConfirmingRecordAsync(store, sessionId, body, baselineSequence, ct, requireCompleteUserPrompt);
     }
 
     private static async Task<TranscriptConfirm> TryFindConfirmingRecordAsync(
-        AppDbContext db, Guid sessionId, string body, long baselineSequence, CancellationToken ct, bool requireCompleteUserPrompt = false)
+        ISessionMessageQueueStore store, Guid sessionId, string body, long baselineSequence, CancellationToken ct, bool requireCompleteUserPrompt = false)
     {
-        var fullInline = requireCompleteUserPrompt || await RequiresCompleteSpecialistPromptAsync(db, sessionId, body, ct);
-        var channelPrompt = await RequiresSubmittedChannelPromptAsync(db, sessionId, body, ct);
-        var candidates = await db.TranscriptEntries
-            .AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId
-                && (t.Kind == TranscriptKinds.UserPrompt
-                    || t.Kind == TranscriptKinds.QueuedUserPrompt
-                    // CARD-0241: a completed ask_user_question update is a ToolResult whose
-                    // text contains the typed option. CARD-0292's QueueEnqueue/Dequeue/Remove
-                    // stay excluded — opposite policy, do not copy.
-                    || (t.Kind == TranscriptKinds.ToolResult
-                        && (t.ToolName == GrokQuestionTool.AskUserQuestionName
-                            || (t.Text != null
-                                && t.Text.StartsWith(GrokQuestionTool.CompletedAnswerPrefix)))))
-                && (!(fullInline || channelPrompt) || t.Kind == TranscriptKinds.UserPrompt)
-                && t.Sequence > baselineSequence)
-            .OrderBy(t => t.Sequence)
-            .Select(t => new { t.Text, t.Kind })
-            .ToListAsync(ct);
+        var fullInline = requireCompleteUserPrompt || await RequiresCompleteSpecialistPromptAsync(store, sessionId, body, ct);
+        var channelPrompt = await RequiresSubmittedChannelPromptAsync(store, sessionId, body, ct);
+        // CARD-0241: a completed ask_user_question update is a ToolResult whose
+        // text contains the typed option. CARD-0292's QueueEnqueue/Dequeue/Remove
+        // stay excluded — opposite policy, do not copy.
+        var candidates = await store.ListConfirmCandidatesAsync(
+            sessionId, baselineSequence, fullInline || channelPrompt, ct);
 
         var incomplete = TranscriptConfirm.None;
         foreach (var candidate in candidates)
@@ -5316,12 +5109,12 @@ public sealed partial class SessionMessageQueueService
     /// <para>Never fatal: the arm is a convenience over the sweep, which re-derives an unarmed
     /// watch from the same predicate on its next tick.</para>
     /// </summary>
-    private async Task ArmBootReplyWatchAsync(AppDbContext db, Guid sessionId, CancellationToken ct)
+    private async Task ArmBootReplyWatchAsync(ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct)
     {
         try
         {
             await BootReplyWatch.TryArmAsync(
-                new BootReplyStore(db), sessionId, _delegationSettings.BootModelWaitDeadlineMinutes, ct);
+                store.BootReplies, sessionId, _delegationSettings.BootModelWaitDeadlineMinutes, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -5339,11 +5132,8 @@ public sealed partial class SessionMessageQueueService
         // confirm to poll — Grok's rows come from its ACP updates.jsonl (CARD-0080 S2), Codex's
         // from its rollout JSONL (CARD-0099 S1). OpenCode/Raw sessions deliver blind.
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var kind = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => (AgentKind?)s.AgentKind)
-            .FirstOrDefaultAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        var kind = await store.FindSessionKindOrNullAsync(sessionId, ct);
         return kind is { } k
             && ProviderContractCatalog.For(k).DeliveryVerification.State
                 == AgentTuiCapabilityState.Supported;
@@ -5366,15 +5156,12 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var agent = await db.Agents.FirstOrDefaultAsync(
-                a => a.PersistentSessionId == sessionId.ToString("D"), ct);
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var agent = await store.FindAgentByPersistentSessionAsync(sessionId.ToString("D"), ct);
 
             if (messageIds is { Count: > 0 })
             {
-                var messages = await db.SessionQueuedMessages
-                    .Where(m => messageIds.Contains(m.Id) && m.AgentSessionId == sessionId)
-                    .ToListAsync(ct);
+                var messages = await store.ListTrackedMessagesAsync(sessionId, messageIds, ct);
                 foreach (var message in messages)
                 {
                     if (message.Status == QueuedMessageStatus.Sent)
@@ -5398,18 +5185,14 @@ public sealed partial class SessionMessageQueueService
                     ? messageIds.Select(id => id.ToString("D")).ToList()
                     : [$"now:{sessionId:D}"];
                 var failureReason = string.Join(",", keys.OrderBy(k => k, StringComparer.Ordinal));
-                var already = await db.AgentIncidents
-                    .Where(i => i.AgentId == agent.Id
-                        && i.Kind == AgentIncidentKind.TruncatedTerminalDelivery
-                        && i.FailureReason != null)
-                    .Select(i => i.FailureReason!)
-                    .ToListAsync(ct);
+                var already = await store.ListIncidentFailureReasonsAsync(
+                    agent.Id, AgentIncidentKind.TruncatedTerminalDelivery, ct);
                 var covered = keys.All(key =>
                     already.Any(reason => reason.Contains(key, StringComparison.Ordinal)));
 
                 if (!covered)
                 {
-                    var channelBound = await db.ChatChannels.AnyAsync(c => c.AgentId == agent.Id, ct);
+                    var channelBound = await store.AgentHasChatChannelAsync(agent.Id, ct);
                     var severity = channelBound ? AlertSeverity.Critical : AlertSeverity.Warning;
                     var detail =
                         $"A {sentLen:N0}-character message reached this terminal as {recordedLen:N0} "
@@ -5427,7 +5210,7 @@ public sealed partial class SessionMessageQueueService
                 }
             }
 
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
 
             if (agent is not null)
                 await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
@@ -5462,15 +5245,12 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var agent = await db.Agents.FirstOrDefaultAsync(
-                a => a.PersistentSessionId == sessionId.ToString("D"), ct);
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var agent = await store.FindAgentByPersistentSessionAsync(sessionId.ToString("D"), ct);
 
             if (messageIds is { Count: > 0 })
             {
-                var messages = await db.SessionQueuedMessages
-                    .Where(m => messageIds.Contains(m.Id) && m.AgentSessionId == sessionId)
-                    .ToListAsync(ct);
+                var messages = await store.ListTrackedMessagesAsync(sessionId, messageIds, ct);
                 foreach (var message in messages)
                 {
                     if (message.Status == QueuedMessageStatus.Sent)
@@ -5496,12 +5276,8 @@ public sealed partial class SessionMessageQueueService
                     ? messageIds.Select(id => id.ToString("D")).ToList()
                     : [$"now:{sessionId:D}"];
                 var failureReason = string.Join(",", keys.OrderBy(k => k, StringComparer.Ordinal));
-                var already = await db.AgentIncidents
-                    .Where(i => i.AgentId == agent.Id
-                        && i.Kind == AgentIncidentKind.ForbiddenTerminalBody
-                        && i.FailureReason != null)
-                    .Select(i => i.FailureReason!)
-                    .ToListAsync(ct);
+                var already = await store.ListIncidentFailureReasonsAsync(
+                    agent.Id, AgentIncidentKind.ForbiddenTerminalBody, ct);
                 var covered = keys.All(key =>
                     already.Any(existing => existing.Contains(key, StringComparison.Ordinal)));
 
@@ -5522,7 +5298,7 @@ public sealed partial class SessionMessageQueueService
                 }
             }
 
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
 
             if (agent is not null)
                 await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
@@ -5568,11 +5344,8 @@ public sealed partial class SessionMessageQueueService
     private async Task<DateTime?> CaptureSessionGenerationAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var generation = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => (DateTime?)s.StartedAt)
-            .FirstOrDefaultAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        var generation = await store.FindSessionStartedAtAsync(sessionId, ct);
         return generation is { } value ? SessionGeneration.Normalize(value) : null;
     }
 
@@ -5584,21 +5357,10 @@ public sealed partial class SessionMessageQueueService
 
         // The task can retain its session binding after the session row is gone.
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var target = await db.AgentSessions.AsNoTracking()
-            .Where(session => session.Id == sessionId)
-            .Select(session => (DateTime?)session.StartedAt)
-            .DefaultIfEmpty()
-            .Select(generation => new
-            {
-                Generation = generation,
-                Attempt = db.AgentTasks.Where(task => task.Id == taskId && task.AgentSessionId == sessionId)
-                    .Select(task => (int?)task.Attempt)
-                    .FirstOrDefault(),
-            })
-            .SingleAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        var target = await store.FindDeliveryTargetAsync(sessionId, taskId, ct);
 
-        return (target.Generation is { } startedAt ? SessionGeneration.Normalize(startedAt) : null,
+        return (target.StartedAt is { } startedAt ? SessionGeneration.Normalize(startedAt) : null,
             target.Attempt is int attempt ? new RunnerTaskLaunch(taskId, attempt) : null);
     }
 
@@ -5612,8 +5374,8 @@ public sealed partial class SessionMessageQueueService
         if (messageIds is { Count: > 0 })
         {
             await using var rulesScope = _scopeFactory.CreateAsyncScope();
-            var rulesDb = rulesScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            if (await rulesDb.SessionQueuedMessages.AnyAsync(m => messageIds.Contains(m.Id) && m.RulesRefreshKey != null, ct))
+            var rules = rulesScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            if (await rules.AnyRulesRefreshAmongAsync(messageIds, ct))
                 return; // Rules deadlines own failure; never kill an established session here.
         }
         try
@@ -5665,10 +5427,9 @@ public sealed partial class SessionMessageQueueService
                 return;
 
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
 
-            var agent = await db.Agents.FirstOrDefaultAsync(
-                a => a.PersistentSessionId == sessionId.ToString("D"), ct);
+            var agent = await store.FindAgentByPersistentSessionAsync(sessionId.ToString("D"), ct);
 
             // Revert the whole failed batch (null = Now-mode, nothing persisted to revert), minus
             // anything the grace window just proved landed. The attempt metadata deliberately
@@ -5683,30 +5444,28 @@ public sealed partial class SessionMessageQueueService
             DateTime? refundOldestCreatedAt = null;
             if (messageIds is { Count: > 0 })
             {
-                var messages = await db.SessionQueuedMessages
-                    .Where(m => messageIds.Contains(m.Id) && m.AgentSessionId == sessionId)
-                    .ToListAsync(ct);
+                var messages = await store.ListTrackedMessagesAsync(sessionId, messageIds, ct);
                 messages = messages
                     .Where(m => !lateConfirmed.Contains(m.Id) && !lateTruncated.Contains(m.Id))
                     .ToList();
 
-                var pointerSession = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId, ct);
+                var pointerSession = await store.RequireSessionUntrackedAsync(sessionId, ct);
                 var pointers = messages.Where(m => IsCodexPointer(pointerSession.AgentKind, m)).ToList();
                 if (pointers.Count > 0 && (verdict == DeliveryVerdict.NoComposerEvidence
                     || (verdict == DeliveryVerdict.NoSubmitOutput && (!pointerConsumed
                         || capturedGeneration is not { } accepted
                         || !SessionGeneration.Equal(accepted, pointerSession.StartedAt)
-                        || await ReadWorkingAsync(db, sessionId, ct)))))
+                        || await ReadWorkingAsync(store, sessionId, ct)))))
                 {
                     if (verdict == DeliveryVerdict.NoComposerEvidence)
                         foreach (var pointer in pointers)
-                            BootPromptDeliveryHistory.RecordComposerFailure(new BootPromptDeliveryHistoryStore(db), pointer, UtcNow(), refunded: false);
-                    await DeferPointersAsync(db, sessionId, pointers, ct);
+                            BootPromptDeliveryHistory.RecordComposerFailure(store.BootHistory, pointer, UtcNow(), refunded: false);
+                    await DeferPointersAsync(store, sessionId, pointers, ct);
                     return;
                 }
 
                 if (verdict == DeliveryVerdict.NoSubmitOutput
-                    && await TryHandleBootWedgeAsync(sessionId, messages, agent, db, scope, ct, pointerConsumed))
+                    && await TryHandleBootWedgeAsync(sessionId, messages, agent, store, scope, ct, pointerConsumed))
                 {
                     await PublishQueueChangedAsync(await GetQueueAsync(sessionId, ct), ct);
                     return;
@@ -5751,7 +5510,7 @@ public sealed partial class SessionMessageQueueService
                     {
                         var refund = message.LastDeliveryBaselineSequence is null
                             && message.DeliveryAttempts > 0 && now - message.CreatedAt < grace;
-                        BootPromptDeliveryHistory.RecordComposerFailure(new BootPromptDeliveryHistoryStore(db), message, now, refund);
+                        BootPromptDeliveryHistory.RecordComposerFailure(store.BootHistory, message, now, refund);
                         if (!refund) continue;
 
                         message.DeliveryAttempts--;
@@ -5816,7 +5575,7 @@ public sealed partial class SessionMessageQueueService
             // Asked before the kill decision AND before the incident text is written, so both tell
             // the same story. Never kill over a Supervision compact — the session may be the
             // operator's own live conversation (CARD-0056 re-adoption).
-            var working = await ReadWorkingAsync(db, sessionId, ct);
+            var working = await ReadWorkingAsync(store, sessionId, ct);
             // CARD-0103 withholds the always-on kill for the refunded shape too: the fresh composer
             // a kill buys is worthless against a TUI that has not started reading, and killing and
             // relaunching straight back into the same race is CARD-0047's restart loop by another
@@ -5862,14 +5621,11 @@ public sealed partial class SessionMessageQueueService
             else if (persistBlind && agent is not null && persistFailure is not null)
             {
                 var since = refundOldestCreatedAt ?? UtcNow();
-                var alreadyReported = await db.AgentIncidents.AnyAsync(
-                    i => i.SessionId == sessionId
-                        && i.Kind == AgentIncidentKind.DeliveryVerificationFailed
-                        && i.CreatedAt >= since,
-                    ct);
+                var alreadyReported = await store.HasIncidentKindSinceAsync(
+                    sessionId, AgentIncidentKind.DeliveryVerificationFailed, since, ct);
                 if (!alreadyReported)
                 {
-                    var channelBound = await db.ChatChannels.AnyAsync(c => c.AgentId == agent.Id, ct);
+                    var channelBound = await store.AgentHasChatChannelAsync(agent.Id, ct);
                     var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
                     await supervisor.RecordIncidentAsync(
                         agent.Id, sessionId, AgentIncidentKind.DeliveryVerificationFailed,
@@ -5887,11 +5643,8 @@ public sealed partial class SessionMessageQueueService
                 // attempts of Error spam describing a race none of them caused; the fault is real
                 // but it is ONE fault per message, and it self-heals on the next sweep.
                 var since = refundOldestCreatedAt ?? UtcNow();
-                var alreadyReported = await db.AgentIncidents.AnyAsync(
-                    i => i.SessionId == sessionId
-                        && i.Kind == AgentIncidentKind.DeliveryVerificationFailed
-                        && i.CreatedAt >= since,
-                    ct);
+                var alreadyReported = await store.HasIncidentKindSinceAsync(
+                    sessionId, AgentIncidentKind.DeliveryVerificationFailed, since, ct);
                 if (!alreadyReported)
                 {
                     var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
@@ -5910,7 +5663,7 @@ public sealed partial class SessionMessageQueueService
             }
             else if (agent is not null)
             {
-                var channelBound = await db.ChatChannels.AnyAsync(c => c.AgentId == agent.Id, ct);
+                var channelBound = await store.AgentHasChatChannelAsync(agent.Id, ct);
                 var severity = parked > 0 && channelBound ? AlertSeverity.Critical : AlertSeverity.Error;
                 var fate = parked > 0
                     ? $" It has now failed {MaxAttempts} delivery attempts and is PARKED in the queue"
@@ -5936,7 +5689,7 @@ public sealed partial class SessionMessageQueueService
                     ct: ct);
             }
 
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
 
             if (agent is not null)
             {
@@ -5956,7 +5709,7 @@ public sealed partial class SessionMessageQueueService
                                 AlertSeverity.Warning,
                                 "Destructive recovery was declined: this delivery attempt retained no accepted generation.",
                                 ct: ct);
-                            await db.SaveChangesAsync(ct);
+                            await store.SaveAsync(ct);
                         }
                     }
                     else
@@ -6006,7 +5759,7 @@ public sealed partial class SessionMessageQueueService
         Guid sessionId,
         List<SessionQueuedMessage> messages,
         Agent? agent,
-        AppDbContext db,
+        ISessionMessageQueueStore store,
         IServiceScope scope,
         CancellationToken ct, bool pointerConsumed = false)
     {
@@ -6016,7 +5769,7 @@ public sealed partial class SessionMessageQueueService
                 || m.LastDeliveryBaselineSequence is not null))
             return false;
 
-        var session = await db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        var session = await store.FindSessionTrackedAsync(sessionId, ct);
         if (session is not { Status: SessionStatus.Running })
             return false;
         var scopedPointer = messages.Any(m => IsCodexPointer(session.AgentKind, m));
@@ -6028,10 +5781,7 @@ public sealed partial class SessionMessageQueueService
             return false;
         }
 
-        var task = await db.AgentTasks
-            .Where(t => t.AgentSessionId == sessionId && t.Status == AgentTaskStatus.Dispatched)
-            .OrderByDescending(t => t.DispatchedAt)
-            .FirstOrDefaultAsync(ct);
+        var task = await store.FindLatestDispatchedTaskAsync(sessionId, ct);
         if (task is null)
             return false;
 
@@ -6052,8 +5802,7 @@ public sealed partial class SessionMessageQueueService
         var screen = await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } snap ? snap.RenderedScreen : "";
         // The kind's own clause (Codex: a visible MCP boot line; docs/agent-kinds.md "Codex boundary").
         var bootHint = DeliveryEvidenceFor(session.AgentKind).BootWedgeHint(screen);
-        var already = await db.AgentIncidents.AnyAsync(
-            i => i.SessionId == sessionId && i.Kind == AgentIncidentKind.BootWedged, ct);
+        var already = await store.HasIncidentKindAsync(sessionId, AgentIncidentKind.BootWedged, ct);
         if (agent is not null && !already)
         {
             var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
@@ -6066,7 +5815,7 @@ public sealed partial class SessionMessageQueueService
                 detail, ct: ct);
         }
 
-        await db.SaveChangesAsync(ct);
+        await store.SaveAsync(ct);
 
         var sessions = scope.ServiceProvider.GetRequiredService<AgentSessionService>();
         try
@@ -6098,7 +5847,7 @@ public sealed partial class SessionMessageQueueService
     /// typed /login or a human resume is what un-sticks it.
     /// </summary>
     private async Task<List<SessionQueuedMessage>> ApplyCapacityHoldAsync(
-        AppDbContext db, Guid sessionId, List<SessionQueuedMessage> pending, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, List<SessionQueuedMessage> pending, CancellationToken ct)
     {
         var held = pending
             .Where(m => m.Origin is QueuedMessageOrigin.Channel or QueuedMessageOrigin.Scheduled)
@@ -6106,23 +5855,15 @@ public sealed partial class SessionMessageQueueService
         if (held.Count == 0)
             return pending;
 
-        if (!await HasTerminalCapacityHoldAsync(db, sessionId, ct))
+        if (!await store.HasTerminalCapacityHoldAsync(sessionId, ct))
             return pending;
 
         if (_capacityRecovery is { IsEnabled: true })
         {
-            var wait = await db.CapacityRecoveryWaits
-                .FirstOrDefaultAsync(
-                    w => w.SessionId == sessionId
-                        && w.State != CapacityRecoveryWaitState.Progressed
-                        && w.State != CapacityRecoveryWaitState.Canceled
-                        && w.State != CapacityRecoveryWaitState.Superseded
-                        && w.State != CapacityRecoveryWaitState.Exhausted,
-                    ct);
+            var wait = await store.FindOpenCapacityWaitAsync(sessionId, ct);
             if (wait is not null)
             {
-                var grant = await db.Set<CapacityRecoveryProviderState>()
-                    .FirstOrDefaultAsync(s => s.Kind == wait.ExecutionKind, ct);
+                var grant = await store.FindProviderStateAsync(wait.ExecutionKind, ct);
                 if (grant is { GrantedWaitId: { } grantedId, GrantedActionKey: { } grantedKey }
                     && grantedId == wait.Id
                     && grantedKey == wait.ActionKey)
@@ -6139,7 +5880,7 @@ public sealed partial class SessionMessageQueueService
                         chosen.CapacityWaitId = wait.Id;
                         chosen.CapacityWaitVersion = wait.Version;
                         wait.SelectedMessageId = chosen.Id;
-                        await db.SaveChangesAsync(ct);
+                        await store.SaveAsync(ct);
                     }
                 }
             }
@@ -6153,11 +5894,7 @@ public sealed partial class SessionMessageQueueService
         var selected = new List<SessionQueuedMessage>();
         if (selectedKeys.Count > 0)
         {
-            var waits = await db.CapacityRecoveryWaits.AsNoTracking()
-                .Where(w => selectedKeys.Contains(w.ActionKey)
-                    && w.State != CapacityRecoveryWaitState.Exhausted
-                    && w.State != CapacityRecoveryWaitState.Canceled)
-                .ToListAsync(ct);
+            var waits = await store.ListActiveWaitsByActionKeysAsync(selectedKeys, ct);
             var granted = waits.Select(w => w.ActionKey).ToHashSet(StringComparer.Ordinal);
             selected = held
                 .Where(m => m.CapacityRecoveryActionKey is { } key && granted.Contains(key))
@@ -6179,7 +5916,7 @@ public sealed partial class SessionMessageQueueService
 
         if (stamped)
         {
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
             _logger.LogWarning(
                 "Holding {Count} Channel/Scheduled queue row(s) on session {SessionId}: "
                 + "terminal provider-capacity recovery is in effect",
@@ -6195,49 +5932,10 @@ public sealed partial class SessionMessageQueueService
         return others;
     }
 
-    internal static async Task<bool> HasTerminalCapacityHoldAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
-    {
-        var lastPromptSeq = await db.TranscriptEntries
-            .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt)
-            .MaxAsync(t => (long?)t.Sequence, ct) ?? 0;
-
-        return await db.ApiErrorRecoveries
-            .AnyAsync(r => r.AgentSessionId == sessionId
-                && r.StubSequence > lastPromptSeq
-                && r.ResolvedReason != null
-                && (r.ResolvedReason == ApiErrorRecoveryReasons.WallModelPaused
-                    || r.ResolvedReason == ApiErrorRecoveryReasons.WallParked
-                    || r.ResolvedReason == ApiErrorRecoveryReasons.NeedsHuman
-                    || r.ResolvedReason == ApiErrorRecoveryReasons.UnknownExhausted
-                    || r.ResolvedReason == ApiErrorRecoveryService.WallUnparsedFailureReason), ct);
-    }
-
     // Internal so the agent list/detail can surface the SAME working signal on agent cards —
     // "Working" on a card must mean mid-turn right now, not merely "session started".
-    private Task<bool> ReadWorkingAsync(AppDbContext db, Guid sessionId, CancellationToken ct) =>
-        _states is { Enabled: true } ? _states.IsWorkingAsync(sessionId, ct) : IsWorkingAsync(db, sessionId, ct);
-
-    /// <summary>
-    /// Serializes an overlay insert with transcript ingestion of a question closure.
-    /// <c>SELECT "Id" FROM "AgentSessions" … FOR UPDATE</c> in the caller's transaction.
-    /// The caller must already have started that transaction. This locks the session row
-    /// only, never <c>Agents</c>.
-    /// </summary>
-    internal static Task<int> LockAgentSessionRowAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"""
-            SELECT "Id" FROM "AgentSessions" WHERE "Id" = {sessionId} FOR UPDATE
-            """, ct);
-
-    internal static async Task<bool> IsWorkingAsync(AppDbContext db, Guid sessionId, CancellationToken ct,
-        [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>
-        (await IsWorkingBatchAsync(db, [sessionId], ct, callerFile, callerMember))[sessionId];
-
-    internal static Task<IReadOnlyDictionary<Guid, bool>> IsWorkingBatchAsync(
-        AppDbContext db, IReadOnlyCollection<Guid> sessionIds, CancellationToken ct,
-        [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>
-        TranscriptWorkingStateQuery.ReadAsync(db, sessionIds, ct, FallbackCaller(callerFile, callerMember));
+    private Task<bool> ReadWorkingAsync(ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct) =>
+        _states is { Enabled: true } ? _states.IsWorkingAsync(sessionId, ct) : store.IsWorkingAsync(sessionId, ct, FallbackCaller("SessionMessageQueueService.cs", "ReadWorkingAsync"));
 
     /// <summary>
     /// CARD-1403 S0: the static working read's call site as a tag-safe <c>file.member</c> suffix, so
@@ -6259,35 +5957,15 @@ public sealed partial class SessionMessageQueueService
     /// parked messages as ordinary pending ones — visible, and silently never going anywhere.
     /// </param>
     private Task<SessionQueueDto> BuildQueueDtoAsync(
-        AppDbContext db, Guid sessionId, int maxAttempts, CancellationToken ct) =>
-        BuildQueueDtoAsync(db, sessionId, maxAttempts, 0, PendingNotePageDefault, ct);
+        ISessionMessageQueueStore store, Guid sessionId, int maxAttempts, CancellationToken ct) =>
+        BuildQueueDtoAsync(store, sessionId, maxAttempts, 0, PendingNotePageDefault, ct);
 
     private async Task<SessionQueueDto> BuildQueueDtoAsync(
-        AppDbContext db, Guid sessionId, int maxAttempts, long since, int limit, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, int maxAttempts, long since, int limit, CancellationToken ct)
     {
         since = Math.Max(0, since);
         limit = Math.Clamp(limit <= 0 ? PendingNotePageDefault : limit, 1, PendingNotePageMax);
-        var candidates = await db.SessionQueuedMessages
-            .AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId && m.Sequence > since && (m.Status == QueuedMessageStatus.Pending
-                || m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null && m.DeliveryAttempts > 0))
-            .OrderBy(m => m.Sequence)
-            .Take(limit + 1)
-            .Select(m => new QueuedMessageDto(
-                m.Id,
-                m.Sequence,
-                m.Body,
-                m.Status.ToString(),
-                m.CreatedAt,
-                m.DeliveryAttempts,
-                m.Origin.ToString(),
-                m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts >= maxAttempts,
-                m.NoteHeader,
-                false,
-                (string?)null,
-                m.Status == QueuedMessageStatus.Sent,
-                m.LastDeliveryStartedAt))
-            .ToListAsync(ct);
+        var candidates = await store.ListQueueCandidatesAsync(sessionId, since, limit + 1, maxAttempts, ct);
         // Match pending-note paging: always return the first row so a large body cannot
         // prevent progress, then bound both row count and subsequent UTF-8 body bytes.
         var messages = new List<QueuedMessageDto>();
@@ -6300,8 +5978,8 @@ public sealed partial class SessionMessageQueueService
             messages.Add(message);
             bytes += size;
         }
-        var working = await ReadWorkingAsync(db, sessionId, ct);
-        var reason = await ModalBlockReasonAsync(db, sessionId, ct);
+        var working = await ReadWorkingAsync(store, sessionId, ct);
+        var reason = await ModalBlockReasonAsync(store, sessionId, ct);
         var modalBlocked = reason is not null;
 
         var dtos = modalBlocked
@@ -6321,21 +5999,21 @@ public sealed partial class SessionMessageQueueService
     internal async Task<bool> IsModalBlockedAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await IsModalBlockedLockedAsync(db, sessionId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        return await IsModalBlockedLockedAsync(store, sessionId, ct);
     }
 
-    internal async Task<bool> IsModalBlockedLockedAsync(AppDbContext db, Guid sessionId, CancellationToken ct) =>
-        await ModalBlockReasonAsync(db, sessionId, ct) is not null;
+    internal async Task<bool> IsModalBlockedLockedAsync(ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct) =>
+        await ModalBlockReasonAsync(store, sessionId, ct) is not null;
 
-    private async Task<string?> ModalBlockReasonAsync(AppDbContext db, Guid sessionId, CancellationToken ct) =>
-        (await ReadDialogWithholdAsync(db, sessionId, ct))?.Text;
+    private async Task<string?> ModalBlockReasonAsync(ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct) =>
+        (await ReadDialogWithholdAsync(store, sessionId, ct))?.Text;
 
     private async Task<AgentSession> RequireSessionAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct)
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        return await store.FindSessionUntrackedAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
     }
 
@@ -6352,11 +6030,8 @@ public sealed partial class SessionMessageQueueService
     private async Task<AgentKind?> TryGetSessionKindAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => (AgentKind?)s.AgentKind)
-            .FirstOrDefaultAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        return await store.FindSessionKindOrNullAsync(sessionId, ct);
     }
 
     /// <summary>
@@ -6406,7 +6081,7 @@ public sealed partial class SessionMessageQueueService
 
         await using var receiptScope = _scopeFactory.CreateAsyncScope();
         var receiptFence = await ObserveResumeReceiptFenceAsync(
-            receiptScope.ServiceProvider.GetRequiredService<AppDbContext>(), sessionId, ct);
+            receiptScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>(), sessionId, ct);
         if (!receiptFence.Ready || receiptFence.Confirmed) return false;
         if (receiptFence.Note is null)
             await _runtime.CatchUpTranscriptAsync(sessionId, ct);
@@ -6421,8 +6096,8 @@ public sealed partial class SessionMessageQueueService
 
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            if (await ReadWorkingAsync(db, sessionId, ct))
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            if (await ReadWorkingAsync(store, sessionId, ct))
             {
                 _logger.LogInformation(
                     "Overlay dismiss withheld for session {SessionId}: session is working after transcript pull",
@@ -6471,21 +6146,16 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var session = await db.AgentSessions
-                .AsNoTracking()
-                .Include(s => s.Card)
-                .FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var session = await store.FindFinishedLabelAsync(sessionId, ct);
 
             Guid? cardId = session?.CardId;
-            Guid? boardId = session?.Card?.BoardId;
-            var label = session?.Card?.Identifier;
+            Guid? boardId = session?.BoardId;
+            var label = session?.Identifier;
             Guid? agentId = null;
             if (label is null)
             {
-                var agent = await db.Agents
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(a => a.PersistentSessionId == sessionId.ToString("D"), ct);
+                var agent = await store.FindAgentByPersistentSessionAsync(sessionId.ToString("D"), ct);
                 label = agent?.Name ?? "Agent";
                 agentId = agent?.Id;
             }
@@ -6525,24 +6195,22 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
 
-            if (!await CanWriteResumeInputAsync(db, sessionId, ct))
+            if (!await CanWriteResumeInputAsync(store, sessionId, ct))
                 return new LocalCommandPollResult.Skipped("receipt readiness pending");
             if (!(await _runtime.ListLiveSessionsAsync(ct)).Contains(sessionId))
                 return new LocalCommandPollResult.Skipped("not live");
             if (!await IsAcceptingInputAsync(sessionId, ct))
                 return new LocalCommandPollResult.Skipped("not Running");
-            if (await ReadWorkingAsync(db, sessionId, ct))
+            if (await ReadWorkingAsync(store, sessionId, ct))
                 return new LocalCommandPollResult.Skipped("working");
-            if (await db.SessionQueuedMessages.AsNoTracking()
-                .AnyAsync(m => m.AgentSessionId == sessionId
-                    && m.Status == QueuedMessageStatus.Pending, ct))
+            if (await store.AnyPendingAsync(sessionId, ct))
             {
                 return new LocalCommandPollResult.Skipped("pending messages");
             }
             // CARD-0650 D-7: an unconfirmed watchdog body may stand in the composer; no Esc, command or Enter on top.
-            if (await ExpectationBodyBlocksCurrentGenerationAsync(db, sessionId, ct))
+            if (await ExpectationBodyBlocksCurrentGenerationAsync(store, sessionId, ct))
                 return new LocalCommandPollResult.Skipped("unconfirmed expectation prompt");
 
             var forbidden = ProviderContractCatalog.For(poll.Kind).LocalCommands.Forbidden;
@@ -6635,8 +6303,8 @@ public sealed partial class SessionMessageQueueService
     internal async Task FlushPendingUnderHeldLockAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await DeliverNextLockedAsync(db, sessionId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        await DeliverNextLockedAsync(store, sessionId, ct);
     }
 
     internal SemaphoreSlim GetLock(Guid sessionId) =>

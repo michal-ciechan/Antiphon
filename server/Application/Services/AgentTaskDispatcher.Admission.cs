@@ -2,12 +2,8 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -34,17 +30,10 @@ public sealed partial class AgentTaskDispatcher
 
     private AdmissionCandidate? _activeAdmissionCandidate;
 
-    private sealed class AdmissionCandidate(AppDbContext db, AgentTask task, CancellationToken shutdownToken)
+    private sealed class AdmissionCandidate(IAdmissionTracking tracking, AgentTask task, CancellationToken shutdownToken)
     {
-        // A rolled-back SaveChanges can already have accepted unrelated edits in EF's tracker.
+        // A rolled-back SaveChanges can already have accepted unrelated edits in the tracker's snapshot.
         // Keep the pre-candidate pending values so the next task's changes remain its own.
-        private readonly Dictionary<object, PendingWrite> _pending = db.ChangeTracker.Entries()
-            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
-                && (e.Entity is not AgentTask tracked || tracked.Id != task.Id))
-            .ToDictionary(e => e.Entity, e => new PendingWrite(e.State, e.OriginalValues.Clone(),
-                e.CurrentValues.Clone(), e.Properties.Where(p => p.IsModified).Select(p => p.Metadata.Name).ToArray()),
-                ReferenceEqualityComparer.Instance);
-
         public Guid? ClaimRevision { get; set; }
         public Guid ObservedRevision { get; } = task.ConcurrencyToken;
         public CancellationToken ShutdownToken { get; } = shutdownToken;
@@ -53,31 +42,9 @@ public sealed partial class AgentTaskDispatcher
         public bool LaunchAccepted { get; set; }
         public string? SkipReason { get; set; }
 
-        public bool OwnsTracking(object entity) => !_pending.ContainsKey(entity);
+        public bool OwnsTracking(object entity) => tracking.OwnsTracking(entity);
 
-        public void ResetTracking(AppDbContext db)
-        {
-            foreach (var entry in db.ChangeTracker.Entries().ToList())
-                if (OwnsTracking(entry.Entity))
-                    entry.State = EntityState.Detached;
-
-            if (ClaimCommitted)
-                return;
-            foreach (var (entity, write) in _pending)
-            {
-                var entry = db.Entry(entity);
-                entry.State = write.State == EntityState.Added ? EntityState.Added : EntityState.Unchanged;
-                entry.CurrentValues.SetValues(write.Current);
-                entry.OriginalValues.SetValues(write.Original);
-                if (write.State == EntityState.Deleted)
-                    entry.State = EntityState.Deleted;
-                foreach (var property in write.Modified)
-                    entry.Property(property).IsModified = true;
-            }
-        }
-
-        private sealed record PendingWrite(EntityState State, PropertyValues Original, PropertyValues Current,
-            string[] Modified);
+        public void ResetTracking() => tracking.Reset(ClaimCommitted);
     }
 
     private async Task<TickResult> RunAdmissionPassAsync(IReadOnlyList<Guid>? ready, CancellationToken ct)
@@ -87,11 +54,11 @@ public sealed partial class AgentTaskDispatcher
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(_settings.AdmissionPassBudgetSeconds), _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, ct);
         var outcome = "completed";
-        var commandTimeout = _db.Database.GetCommandTimeout();
+        var commandTimeout = _store.CommandTimeout;
         try
         {
             if (commandTimeout is null or 0 or > AdmissionCommandTimeoutSeconds)
-                _db.Database.SetCommandTimeout(AdmissionCommandTimeoutSeconds);
+                _store.CommandTimeout = AdmissionCommandTimeoutSeconds;
 
             return await DispatchCoreAsync(ready, pass, ct, linked.Token);
         }
@@ -113,7 +80,7 @@ public sealed partial class AgentTaskDispatcher
         }
         finally
         {
-            _db.Database.SetCommandTimeout(commandTimeout);
+            _store.CommandTimeout = commandTimeout;
             var skipped = string.Join(", ", pass.Skipped.Select(pair => $"{pair.Key}={pair.Value}"));
             var level = outcome is "budget-exhausted" or "failed" ? LogLevel.Warning
                 : pass.Examined > 0 ? LogLevel.Information : LogLevel.Debug;
@@ -125,13 +92,7 @@ public sealed partial class AgentTaskDispatcher
         }
     }
 
-    private static bool IsAdmissionStorageFailure(Exception ex)
-    {
-        for (var current = ex; current is not null; current = current.InnerException)
-            if (current is NpgsqlException or DbUpdateException or TimeoutException)
-                return true;
-        return false;
-    }
+    private bool IsAdmissionStorageFailure(Exception ex) => _store.IsAdmissionStorageFailure(ex);
 
     private async Task TryFailAdmissionCandidateAsync(
         AgentTask task, AdmissionCandidate candidate, Exception failure, CancellationToken ct)
@@ -166,8 +127,7 @@ public sealed partial class AgentTaskDispatcher
         string reason, AgentTaskFailureCode? failureCode, ConflictException? grokRules, CancellationToken ct,
         CapacityClaimReservation? reservation = null)
     {
-        var expected = _db.AgentTasks.Where(t => t.Id == taskId && t.ConcurrencyToken == revision && t.Status == status);
-        var current = await expected.AsNoTracking().SingleOrDefaultAsync(ct);
+        var current = await _store.ReadAdmissionRevisionAsync(taskId, revision, status, ct);
         if (current is null)
             return;
 
@@ -176,18 +136,11 @@ public sealed partial class AgentTaskDispatcher
         var callerDebt = current.DispatchedAt is null && current.ReplyTo == AgentTaskReplyTo.Session
             && current.ParentSessionId is not null;
         AgentTaskLandNotification? notification;
-        await using (var transaction = await _db.Database.BeginTransactionAsync(ct))
+        await using (var transaction = await _store.BeginAsync(ct))
         {
             // The conditional UPDATE owns the lock through the outbox commit.
-            var unlocked = _db.AgentTasks.FromSqlInterpolated(
-                $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE SKIP LOCKED").Select(t => t.Id);
-            var updated = await expected.Where(t => unlocked.Contains(t.Id)).ExecuteUpdateAsync(s => s
-                .SetProperty(t => t.Status, AgentTaskStatus.Failed)
-                .SetProperty(t => t.ConcurrencyToken, newRevision)
-                .SetProperty(t => t.FailureReason, reason)
-                .SetProperty(t => t.FailureCode, failureCode)
-                .SetProperty(t => t.CompletedAt, now)
-                .SetProperty(t => t.NextCheckAt, t => callerDebt ? null : t.NextCheckAt), ct);
+            var updated = await _store.UpdateAdmissionRevisionFailedAsync(
+                taskId, revision, status, newRevision, reason, failureCode, now, callerDebt, ct);
             if (updated == 0)
                 return;
             if (updated != 1)
@@ -208,9 +161,9 @@ public sealed partial class AgentTaskDispatcher
                 : null;
             notification = await StageFailureAsync(current, reason, now, deliveryFailureNotificationId, null, null, ct);
             await _tasks.RemoveEphemeralAgentAsync(current, current.AgentId, ct);
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
             if (reservation is not null && _capacityRecovery is not null)
-                await _capacityRecovery.ReleaseClaimReservationOnAsync(new CapacityRecoveryStore(_db), taskId, current.AgentKind,
+                await _capacityRecovery.ReleaseClaimReservationOnAsync(_store.Tasks.CapacityRecovery, taskId, current.AgentKind,
                     "claim-consume-failed", ct, reservation);
             await transaction.CommitAsync(ct);
         }
@@ -236,13 +189,7 @@ public sealed partial class AgentTaskDispatcher
             if (old.Length == 0)
                 return;
 
-            var candidates = await _db.AgentTasks.AsNoTracking()
-                .Where(t => old.Contains(t.Id) && t.Status == AgentTaskStatus.Queued
-                    && (t.DispatchNotBeforeAt == null || t.DispatchNotBeforeAt <= now)
-                    && !_db.AgentTaskAdmissionRetries.Any(r => r.TaskId == t.Id && r.Revision == t.ConcurrencyToken
-                        && (r.TerminalReason != null || r.NextAttemptAt > now)))
-                .OrderBy(t => t.CreatedAt).ThenBy(t => t.Id)
-                .ToListAsync(token);
+            var candidates = await _store.ListStallCandidatesAsync(old, now, token);
             if (candidates.Count == 0)
                 return;
 
@@ -257,12 +204,7 @@ public sealed partial class AgentTaskDispatcher
                 if (await ClassifyRequiredPlatformAsync(task, token) is not null)
                     continue;
 
-                var entry = await _db.AgentTaskEvents.Where(e => e.AgentTaskId == task.Id
-                        && (e.Type == AgentTaskEventType.Retried || e.Type == AgentTaskEventType.Replied
-                            || e.Type == AgentTaskEventType.Escalated
-                            || (e.Type == AgentTaskEventType.Rerouted && e.Detail.StartsWith(ResumedRoutingQueueEventPrefix))))
-                    .OrderByDescending(e => e.At).ThenByDescending(e => e.Id)
-                    .Select(e => new { e.Id, e.At }).FirstOrDefaultAsync(token);
+                var entry = await _store.LatestAdmissionQueueEventAsync(task.Id, ResumedRoutingQueueEventPrefix, token);
                 var queuedAt = entry?.At ?? task.CreatedAt;
                 if (queuedAt > cutoff)
                     continue;
@@ -286,36 +228,7 @@ public sealed partial class AgentTaskDispatcher
     // A closing task may re-enter the queue while another scope is pruning its old marker.
     // Capture its entry identity before locking, then skip locked or replaced markers.
     private Task PruneClosedQueuedAlertMarkersAsync(CancellationToken ct) =>
-        _db.Database.ExecuteSqlInterpolatedAsync($"""
-            WITH closed AS MATERIALIZED (
-                SELECT marker."TaskId", marker."Kind", marker."EntryId"
-                FROM "AgentTaskAdmissionAlerts" marker
-                LEFT JOIN "AgentTasks" task ON task."Id" = marker."TaskId"
-                WHERE marker."Kind" = {QueuedStallAlertKind}
-                    AND (task."Id" IS NULL OR task."Status" <> {(int)AgentTaskStatus.Queued}
-                        OR task."Attempt" <> marker."Attempt"
-                        OR marker."EntryId" <> COALESCE((
-                            SELECT event."Id" FROM "AgentTaskEvents" event
-                            WHERE event."AgentTaskId" = task."Id"
-                                AND (event."Type" IN ({(int)AgentTaskEventType.Retried}, {(int)AgentTaskEventType.Replied},
-                                    {(int)AgentTaskEventType.Escalated})
-                                    OR (event."Type" = {(int)AgentTaskEventType.Rerouted}
-                                        AND event."Detail" LIKE {ResumedRoutingQueueEventPrefix + "%"}))
-                            ORDER BY event."At" DESC, event."Id" DESC
-                            LIMIT 1
-                        ), task."Id"))
-                LIMIT 100
-            ), locked AS (
-                SELECT marker."TaskId", marker."Kind", marker."EntryId"
-                FROM "AgentTaskAdmissionAlerts" marker
-                JOIN closed ON marker."TaskId" = closed."TaskId" AND marker."Kind" = closed."Kind"
-                    AND marker."EntryId" = closed."EntryId"
-                FOR UPDATE OF marker SKIP LOCKED
-            )
-            DELETE FROM "AgentTaskAdmissionAlerts" marker USING locked
-            WHERE marker."TaskId" = locked."TaskId" AND marker."Kind" = locked."Kind"
-                AND marker."EntryId" = locked."EntryId"
-            """, ct);
+        _store.PruneClosedQueuedAlertMarkersAsync(QueuedStallAlertKind, ResumedRoutingQueueEventPrefix, ct);
 
     private async Task<bool> HasFreeAdmissionCapacityAsync(string? runnerId, Guid taskId, int localRemaining, CancellationToken ct)
     {

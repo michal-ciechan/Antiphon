@@ -255,7 +255,7 @@ public class HeldModelEscalationTests
 
     private static AgentTaskService CreateService(AppDbContext db, RecordingSessionStopper stopper) =>
         new(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { MaxDepth = 5, MaxTasksPerRoot = 40, AllowedRoots = [] }),
             new MockEventBus(),

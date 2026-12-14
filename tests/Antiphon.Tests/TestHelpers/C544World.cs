@@ -279,6 +279,8 @@ internal sealed class C544World : IAsyncDisposable
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<CompletionNoteFlushQueue>();
         services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
@@ -312,8 +314,11 @@ internal sealed class C544World : IAsyncDisposable
         services.AddScoped<IInterimVerificationStore, InterimVerificationStore>();
         services.AddScoped<IRowLocks, EfRowLocks>();
         services.AddScoped<InterimVerificationPolicy>();
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         services.AddSingleton<AgentTaskReplyService>();
         ConfigureServices?.Invoke(services);
         ServiceGraph.Clear();
@@ -510,10 +515,10 @@ internal static class C544Land
             clock, NullLogger<WorktreeManager>.Instance);
         var worktrees = new DelegationWorktreeService(manager, new GitService(NullLogger<GitService>.Instance),
             NullLogger<DelegationWorktreeService>.Instance, new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance));
-        var tasks = new AgentTaskService(db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+        var tasks = new AgentTaskService(new AgentTaskStore(db), new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { MaxTasksPerRoot = 40, MaxDepth = 5 }),
             new MockEventBus(), new RecordingSessionStopper(), clock, NullLogger<AgentTaskService>.Instance);
-        return new AgentTaskLandService(db, worktrees, tasks, queue ?? new AgentTaskLandQueue(), null!, new MockEventBus(), clock,
+        return new AgentTaskLandService(new AgentTaskLandStore(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfSetBasedWriter(db), worktrees, tasks, queue ?? new AgentTaskLandQueue(), null!, new MockEventBus(), clock,
             Options.Create(new DelegationSettings()), NullLogger<AgentTaskLandService>.Instance,
             gitSettings: Options.Create(new GitSettings()));
     }

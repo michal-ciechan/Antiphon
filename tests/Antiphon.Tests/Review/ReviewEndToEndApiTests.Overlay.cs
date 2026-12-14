@@ -163,7 +163,7 @@ public partial class ReviewEndToEndApiTests
         try
         {
             settings.WorkflowOverlayPath = overlay;
-            File.WriteAllText(overlay, "extends: pr-review\noverride:\n  publish: { description: \"First overlay.\" }\n");
+            File.WriteAllText(overlay, "extends: pr-review\noverride:\n  publish: { description: \"C2164 first overlay.\" }\n");
             await CreateRunAsync(client, 21641);
 
             var oldBase = WithDescription(ReviewWorkflowYaml.LoadDefault(), "publish", "old upstream");
@@ -191,9 +191,9 @@ public partial class ReviewEndToEndApiTests
 
             var plain = await GraphAsync(client, opened[0]);
             var skipped = await GraphAsync(client, opened[1]);
-            Publish(plain).GetProperty("description").GetString().ShouldBe("First overlay.",
+            Publish(plain).GetProperty("description").GetString().ShouldBe("C2164 first overlay.",
                 "a both-sides re-merge keeps the newest good graph while the gate is open");
-            Publish(skipped).GetProperty("description").GetString().ShouldBe("First overlay.");
+            Publish(skipped).GetProperty("description").GetString().ShouldBe("C2164 first overlay.");
             skipped.GetProperty("nodes").EnumerateArray().ShouldNotContain(node => node.GetProperty("id").GetString() == "context-plan");
 
             using (var gateResponse = await client.GetAsync("/api/review-workflow-overlay/remerge"))

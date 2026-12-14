@@ -10,6 +10,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -249,7 +251,9 @@ public sealed class RefocusBriefIdentityTests
                     services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
                     services.AddSingleton<DelegationWorkspaceResolver>();
                     services.AddDelegationWorktreeGraph();
+                    services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                     services.AddScoped<AgentTaskService>();
+                    services.AddPhase9DispatcherStore();
                     services.AddScoped<AgentTaskDispatcher>();
                 },
             });

@@ -128,6 +128,7 @@ internal sealed class StandingBootWatchFixture : IAsyncDisposable
         services.TryAddScoped<IBootReplyWatchdogStore, BootReplyWatchdogStore>();
         services.AddSingleton<SessionRuntimeActionCoordinator>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         var provider = services.BuildServiceProvider();
         return new StandingBootWatchFixture(schema, provider, log)
         {
@@ -212,7 +213,7 @@ internal sealed class StandingBootWatchFixture : IAsyncDisposable
     public async Task<bool> WorkingAsync()
     {
         await using var db = Read();
-        return await SessionMessageQueueService.IsWorkingAsync(db, SessionId, CancellationToken.None);
+        return await SessionMessageQueueStore.IsWorkingAsync(db, SessionId, CancellationToken.None);
     }
 
     public async Task AddEntryAsync(string kind, string? text, DateTime at)

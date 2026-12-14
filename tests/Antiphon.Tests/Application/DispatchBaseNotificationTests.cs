@@ -686,6 +686,8 @@ public partial class DispatchBaseNotificationTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -698,7 +700,9 @@ public partial class DispatchBaseNotificationTests
         services.AddSingleton<CompletionNoteFlushQueue>();
         services.AddSingleton(boundary ?? new LandDeliveryBoundary());
         services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider();
     }

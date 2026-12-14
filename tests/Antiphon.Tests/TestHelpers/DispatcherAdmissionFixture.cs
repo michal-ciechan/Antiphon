@@ -87,6 +87,8 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -109,7 +111,9 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IAlertService, AlertService>();
         services.AddSingleton<IAlertRouter, NullAlertRouter>();
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped(sp =>
         {
             var d = ActivatorUtilities.CreateInstance<AgentTaskDispatcher>(sp);
@@ -132,8 +136,9 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
                     throw;
                 }
             };
-            d.AfterQueuedSnapshotAsync = async (db, ct) =>
+            d.AfterQueuedSnapshotAsync = async (identity, ct) =>
             {
+                var db = (AppDbContext)identity;
                 f.AdmissionDbs.Enqueue(db);
                 if (f.AfterSnapshot is { } afterSnapshot) await afterSnapshot(db, ct);
                 if (f.AdmissionFault is { } fault) throw fault;

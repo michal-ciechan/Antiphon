@@ -7,11 +7,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Domain.StateMachine;
 using Antiphon.Server.Domain.ValueObjects;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -25,7 +21,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     public const string ClaudeSessionNotFoundFailureReason = ResumeTargetMissingException.ClaudeSessionNotFound;
     private const string ClaudeSessionNotFoundNeedle = "No conversation found with session ID:";
 
-    private readonly AppDbContext _db;
+    private readonly IAgentSessionStore _store;
     private readonly IWorktreeManager _worktreeManager;
     private readonly WorkspaceHookService _hookService;
     private readonly IAgentProtocolAdapterFactory _adapterFactory;
@@ -78,7 +74,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         int? ObservedExitSignal);
 
     public AgentSessionService(
-        AppDbContext db,
+        IAgentSessionStore store,
         IWorktreeManager worktreeManager,
         WorkspaceHookService hookService,
         IAgentProtocolAdapterFactory adapterFactory,
@@ -106,7 +102,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         IAgentKindIntegrations? kindIntegrations = null,
         DispatchBriefRecoveryAdmission? briefRecovery = null)
     {
-        _db = db;
+        _store = store;
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _briefRecovery = briefRecovery;
         _worktreeManager = worktreeManager;
@@ -116,7 +112,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         _eventBus = eventBus;
         _messageQueue = messageQueue;
         _channelInboundWake = channelInboundWake;
-        _herdr = herdrLane ?? HerdrLane.ForContext(new HerdrLaneStore(db));
+        _herdr = herdrLane ?? HerdrLane.ForContext(store.Herdr);
         _scopeFactory = scopeFactory;
         _settings = settings.Value;
         _verification = supervision.Value.DeliveryVerification;
@@ -148,13 +144,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             throw new ValidationException(nameof(request.Prompt), "Prompt must not be empty.");
 
         var card = await LoadCardAsync(request.CardId, ct);
-        var hasActiveSession = await _db.AgentSessions.AnyAsync(
-            s => s.CardId == card.Id
-                && (s.Status == SessionStatus.Starting
-                    || s.Status == SessionStatus.Running
-                    || s.Status == SessionStatus.Stopping)
-                && (request.PreclaimedSessionId == null || s.Id != request.PreclaimedSessionId.Value),
-            ct);
+        var hasActiveSession = await _store.HasOtherActiveCardSessionAsync(card.Id, request.PreclaimedSessionId, ct);
         if (hasActiveSession)
             throw new ConflictException($"Card '{card.Identifier}' already has an active agent session.");
 
@@ -188,8 +178,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             Prompt = prompt,
             Card = card
         };
-        _db.RunAttempts.Add(attempt);
-        await _db.SaveChangesAsync(ct);
+        _store.AddRunAttempt(attempt);
+        await _store.SaveAsync(ct);
 
         AgentSession? session = null;
         IAgentProtocolAdapter? adapter = null;
@@ -213,18 +203,18 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             RunAttemptStateMachine.Transition(attempt, RunPhase.BuildingPrompt, UtcNow());
             prompt = BuildLaunchPrompt(request, card, worktree, activeDefinition);
             attempt.Prompt = prompt;
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
 
             await _hookService.RunBeforeRunAsync(hookContext, hooks, ct);
 
             RunAttemptStateMachine.Transition(attempt, RunPhase.LaunchingAgent, UtcNow());
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
 
             session = await ResolveSessionAsync(request, card, worktree, ct);
             card.OwnerSessionId = session.Id;
             attempt.AgentSessionId = session.Id;
             attempt.AgentSession = session;
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
 
             adapter = _adapterFactory.Create(request.AgentKind, session.RunnerId);
             var spec = await BuildRuntimeLaunchSpecAsync(launchSpec, session, worktree.Path, resumeMode: null, ct);
@@ -234,17 +224,17 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             await adapter.StartAsync(spec, ct);
 
             RunAttemptStateMachine.Transition(attempt, RunPhase.InitializingSession, UtcNow());
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
 
             await CaptureGrokRulesReceiptAsync(session, ct);
             await WaitForReadyOrThrowAsync(adapter, ct);
             session.Status = SessionStatus.Running;
             session.LastSeenAt = UtcNow();
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
 
             RunAttemptStateMachine.Transition(attempt, RunPhase.StreamingTurn, UtcNow());
             await InitializeGrokRulesAsync(session, ct);
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
 
             await _eventBus.PublishToGroupAsync(
                 AgentSessionGroups.Session(session.Id),
@@ -269,7 +259,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 session.Status = SessionStatus.Running;
                 session.LastSeenAt = UtcNow();
                 attempt.LastEventAt = UtcNow();
-                await _db.SaveChangesAsync(ct);
+                await _store.SaveAsync(ct);
                 return new AgentSessionStartResult(session.Id, attempt.Id, worktree.Id, false);
             }
 
@@ -321,7 +311,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 else if (turn.TurnCompleted)
                 {
                     RunAttemptStateMachine.Transition(attempt, RunPhase.Finishing, UtcNow());
-                    await _db.SaveChangesAsync(ct);
+                    await _store.SaveAsync(ct);
 
                     await _hookService.RunAfterRunAsync(hookContext, hooks, ct);
 
@@ -339,7 +329,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 }
             }
 
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
 
             return new AgentSessionStartResult(session.Id, attempt.Id, worktree.Id, firstDeltaReceived);
         }
@@ -350,7 +340,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             await PersistDeferredOriginalWorkAsync(session, attempt, prompt, CancellationToken.None);
             if (bootWriteStartedAt is { } writtenAt)
             {
-                var row = await _db.SessionQueuedMessages.SingleAsync(m => m.DeferredFromRunAttemptId == attempt.Id, CancellationToken.None);
+                var row = await _store.RequireDeferredMessageAsync(attempt.Id, CancellationToken.None);
                 row.Status = QueuedMessageStatus.Sent;
                 row.SentAt = writtenAt;
                 row.DeliveryAttempts = 1;
@@ -359,7 +349,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 row.LastDeliveryBaselineSequence = bootWriteBaseline;
             }
             RunAttemptStateMachine.Transition(attempt, RunPhase.AwaitingInput, UtcNow());
-            await _db.SaveChangesAsync(CancellationToken.None);
+            await _store.SaveAsync(CancellationToken.None);
             ct.ThrowIfCancellationRequested();
             return new AgentSessionStartResult(session.Id, attempt.Id, attempt.WorktreeId!.Value, false);
         }
@@ -399,7 +389,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 }
             }
 
-            await _db.SaveChangesAsync(CancellationToken.None);
+            await _store.SaveAsync(CancellationToken.None);
 
             enrichReadinessFailure = ex is AgentNotReadyException;
             throw;
@@ -435,7 +425,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         DateTime? acceptedGeneration = null,
         Action? releaseLaunchOwnership = null)
     {
-        var session = await _db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct)
+        var session = await _store.FindSessionAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
 
         // Queued work carries the generation accepted by its caller. Direct launches capture
@@ -454,20 +444,17 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             && (!ct.IsCancellationRequested || ex is AgentNotReadyException))
         {
             _logger.LogWarning(ex, "Failed to start interactive agent session {SessionId}", sessionId);
-            await using var evidenceTransaction = _db.Database.CurrentTransaction is null
-                ? await _db.Database.BeginTransactionAsync(CancellationToken.None) : null;
+            await using var evidenceTransaction = await _store.BeginIfNoneAsync(CancellationToken.None);
             // Session before agent, matching CloseSessionOnExitAsync. The opposite order
             // deadlocks that observer (40P01) and drops this not-ready error (CARD-1190).
-            await _db.AgentSessions.FromSqlInterpolated(
-                $"""SELECT * FROM "AgentSessions" WHERE "Id" = {sessionId} FOR UPDATE""").AsNoTracking().SingleAsync(CancellationToken.None);
+            await _store.LockSessionForUpdateAsync(sessionId, CancellationToken.None);
             // Serialize status/pointer writers and deletion, while allowing the independent
             // incident writer's FK KEY SHARE lock. FOR UPDATE makes that awaited insert wait
             // for this transaction, which cannot commit until the incident writer returns.
-            await _db.Agents.FromSqlInterpolated($"SELECT * FROM \"Agents\" WHERE \"Id\" = {agentId} FOR NO KEY UPDATE")
-                .AsNoTracking().SingleOrDefaultAsync(CancellationToken.None);
+            await _store.LockAgentForNoKeyUpdateAsync(agentId, CancellationToken.None);
             // Cleanup's exit observer has its own context. Re-read before merging typed
             // evidence so an unrelated catch cannot overwrite its proven timeout.
-            await _db.Entry(session).ReloadAsync(CancellationToken.None);
+            await _store.ReloadAsync(session, CancellationToken.None);
             // Superseded work has settled. Do not turn its failure into evidence or
             // a queued-launch alert attached to the newer generation.
             var cleanupKill = _pendingCleanupKill;
@@ -525,7 +512,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // The Start API already flipped the agent to Running before this background launch ran.
             // Without rolling that back the UI shows a phantom "Running" agent with no live session
             // and no error. Failed makes the outcome visible and re-enables the Start button.
-            var agent = await _db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, CancellationToken.None);
+            var agent = await _store.FindAgentTrackedAsync(agentId, CancellationToken.None);
             if (agent is not null
                 && agent.Status == AgentStatus.Running
                 && string.Equals(agent.PersistentSessionId, sessionId.ToString("D"), StringComparison.OrdinalIgnoreCase))
@@ -536,15 +523,15 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
             if (!stoppedCheck && session.RestartFailureKind == RestartFailureKind.ContinuityUnavailable
                 && agent?.PersistentSessionId == sessionId.ToString("D"))
-                await new StandingContinuityState(new StandingContinuityStore(_db), new EfUnitOfWork(_db), _timeProvider).HoldAsync(agentId, sessionId,
+                await new StandingContinuityState(_store.StandingContinuity, _store.UnitOfWork, _timeProvider).HoldAsync(agentId, sessionId,
                     StandingContinuityReason.NativeSessionMissing, CancellationToken.None);
-            await _db.SaveChangesAsync(CancellationToken.None);
+            await _store.SaveAsync(CancellationToken.None);
             // Commit the failure before releasing ownership or notifying clients.
             if (evidenceTransaction is not null)
                 await evidenceTransaction.CommitAsync(CancellationToken.None);
             // CARD-0664 D-2: the ended status is committed unless a caller's transaction still holds it;
             // then the row is an orphan after grace and the reconcile releases it.
-            if (_db.Database.CurrentTransaction is null)
+            if (!_store.InTransaction)
                 await ReleaseSessionConsumersAsync(sessionId);
 
             // A retry must be able to reserve the session as soon as the failed launch is announced.
@@ -694,7 +681,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
             session.Status = SessionStatus.Running;
             session.LastSeenAt = UtcNow();
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
 
             _channelInboundWake?.Signal(agentId);
 
@@ -729,8 +716,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // queue the auto-continue for the interrupted turn. WhenIdle deliberately serialises it
             // AFTER the launch note's turn — enqueued any earlier it would race the remote-control
             // commands and the note into one garbled composer.
-            var checkSeat = await _db.Agents.AsNoTracking().Where(a => a.Id == agentId)
-                .AnyAsync(StandingSpecialistSeatPolicy.SeatOrSlug(_delegationSettings), ct);
+            var checkSeat = await _store.IsCheckSeatAsync(agentId, CheckInterpreterProvisioner.Slug(_delegationSettings), ct);
             if (interruptedTurn && resumeMode == AgentSessionResumeMode.Resume && !checkSeat)
             {
                 await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
@@ -770,7 +756,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             await TryEnqueueBootProbeAsync(session, agentId, typedSomething, ct);
             await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
             session.InteractiveLaunchCompletedAt = UtcNow();
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
         }
         catch (Exception ex) when (session.Status == SessionStatus.Running && InputDeliveryUncertainException.Is(ex))
         {
@@ -792,7 +778,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             try
             {
                 session.InteractiveLaunchCompletedAt = UtcNow();
-                await _db.SaveChangesAsync(ct);
+                await _store.SaveAsync(ct);
             }
             catch (Exception stamp) when (!ct.IsCancellationRequested)
             {
@@ -825,15 +811,11 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
     private async Task<bool> EnsureReviewerBriefAtReadyAsync(AgentSession session, CancellationToken ct)
     {
-        var request = await _db.AgentTasks.AsNoTracking()
-            .Where(task => task.AgentSessionId == session.Id && task.ReviewerRunId != null
-                && task.Status == AgentTaskStatus.Dispatched && task.DispatchedAt != null)
-            .OrderByDescending(task => task.DispatchedAt)
-            .Select(task => new DispatchBriefEnsureRequest(task.Id, task.Attempt, session.Id,
-                task.DispatchedAt!.Value, session.StartedAt, false))
-            .FirstOrDefaultAsync(ct);
-        if (request is null)
+        var brief = await _store.LatestReviewerBriefAsync(session.Id, ct);
+        if (brief is null)
             return false;
+        var request = new DispatchBriefEnsureRequest(brief.TaskId, brief.Attempt, session.Id,
+            brief.DispatchedAt, session.StartedAt, false);
 
         // Dispatch and readiness can race. The same task/attempt/generation custody fence is the
         // authority for both, including when the first enqueue failed before committing its row.
@@ -861,13 +843,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             "Remote launch of session {SessionId} on runner {RunnerId} lost its phone-home connection {Phase} "
             + "(attempt {Attempt})",
             session.Id, runnerId, phase, attempt);
-        var task = await _db.AgentTasks
-            .Where(t => t.AgentSessionId == session.Id && t.Status == AgentTaskStatus.Dispatched)
-            .OrderByDescending(t => t.DispatchedAt)
-            .FirstOrDefaultAsync(ct);
+        var task = await _store.LatestDispatchedTaskAsync(session.Id, ct);
         if (task is null)
             return;
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
@@ -877,7 +856,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 + " is bounded by the transport retries",
             At = UtcNow(),
         });
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
     }
 
     /// <summary>
@@ -906,7 +885,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         try
         {
             await RunnerSlotService.RecordDeferredKillAsync(
-                new RunnerSlotStore(_db), new EfUnitOfWork(_db), runnerId, session.Id, acceptedGeneration,
+                _store.RunnerSlots, _store.UnitOfWork, runnerId, session.Id, acceptedGeneration,
                 $"failed launch after transport loss: {lost.Message}", CancellationToken.None);
         }
         catch (Exception recordEx)
@@ -918,15 +897,15 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
     private async Task RequireCurrentCheckLaunchAsync(AgentSession expected, Guid agentId, DateTime acceptedGeneration, CancellationToken ct)
     {
-        var agent = await _db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == agentId, ct);
+        var agent = await _store.FindAgentSingleUntrackedAsync(agentId, ct);
         if (agent is null) throw new NotFoundException(nameof(Agent), agentId);
         var check = StandingSpecialistSeatPolicy.IsCheck(agent, _delegationSettings);
         if (agent.IsPoolDelegate && !check) return;
-        var current = await _db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == expected.Id, ct);
+        var current = await _store.FindSessionSingleUntrackedAsync(expected.Id, ct);
         if (agent.PersistentSessionId != expected.Id.ToString("D") || current?.StartedAt != acceptedGeneration
             || current.Status is not (SessionStatus.Starting or SessionStatus.Running)
             || current.TerminationSource == SessionTerminationSource.OperatorRequest
-            || (check && await StandingSpecialistSeatPolicy.StartRefusalAsync(new StandingSpecialistSeatPolicyStore(_db), agent, _delegationSettings, true, ct) is not null))
+            || (check && await StandingSpecialistSeatPolicy.StartRefusalAsync(_store.SpecialistSeatPolicy, agent, _delegationSettings, true, ct) is not null))
             throw new ConflictException("The standing launch is no longer authorized for this generation.", "specialist_start_intent_revoked");
     }
 
@@ -973,7 +952,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             try
             {
                 await RunnerSlotService.RecordDeferredKillAsync(
-                    new RunnerSlotStore(_db), new EfUnitOfWork(_db), session.RunnerId!, session.Id, generation,
+                    _store.RunnerSlots, _store.UnitOfWork, session.RunnerId!, session.Id, generation,
                     $"failed launch clean-up: {ex.Message}", CancellationToken.None);
             }
             catch (Exception recordEx)
@@ -1051,7 +1030,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     /// </summary>
     public async Task ResumeInterruptedLaunchAsync(Guid sessionId, Guid agentId, CancellationToken ct)
     {
-        var session = await _db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct)
+        var session = await _store.FindSessionAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
 
         // CARD-1150: a Running delegate whose current brief is absent or never attempted is
@@ -1086,7 +1065,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (session.LaunchResumedAt is null)
         {
             session.LaunchResumedAt = now;
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
         }
 
         IAgentProtocolAdapter? adapter = null;
@@ -1094,8 +1073,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         try
         {
             adapter = _adapterFactory.Create(session.AgentKind, session.RunnerId);
-            var hasDispatchedTask = await _db.AgentTasks.AnyAsync(
-                t => t.AgentSessionId == session.Id && t.Status == AgentTaskStatus.Dispatched, ct);
+            var hasDispatchedTask = await _store.HasDispatchedTaskAsync(session.Id, ct);
             var resumable = hasDispatchedTask
                 && adapter is IAttachableProtocolAdapter
                 && session.SessionBackend != SessionBackend.Herdr;
@@ -1135,10 +1113,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             await CaptureGrokRulesReceiptAsync(session, ct);
             await WaitForReadyOrThrowAsync(adapter, ct);
 
-            var task = await _db.AgentTasks
-                .Where(t => t.AgentSessionId == session.Id && t.Status == AgentTaskStatus.Dispatched)
-                .OrderByDescending(t => t.DispatchedAt)
-                .FirstOrDefaultAsync(ct);
+            var task = await _store.LatestDispatchedTaskAsync(session.Id, ct);
             // CARD-1150: durable brief acceptance lands before Running and SessionStarted, so a
             // crash in that publication leaves a row the Running arm can deliver. A fault here
             // keeps the Starting row and does not enter the kill below.
@@ -1161,7 +1136,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
             session.Status = SessionStatus.Running;
             session.LastSeenAt = UtcNow();
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
 
             _channelInboundWake?.Signal(agentId);
 
@@ -1266,17 +1241,14 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         AgentSession session, AgentTask task, CancellationToken ct)
     {
         var marker = DelegationReportFormatter.TaskMarker(task.Id);
-        var related = await _db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == session.Id
-            && m.Origin == QueuedMessageOrigin.Delegation
-            && (m.ExecutionTaskId == task.Id || (m.SourceTaskId == task.Id && m.Body.Contains(marker)))).ToListAsync(ct);
+        var related = await _store.RelatedDelegationMessagesAsync(session.Id, task.Id, marker, ct);
         var request = task.DispatchedAt is DateTime dispatch
             ? new DispatchBriefEnsureRequest(task.Id, task.Attempt, session.Id, dispatch, session.StartedAt)
             : null;
         var hasBrief = related.Any(m => request is null || !DispatchRefocusIdentity.Matches(
             SessionMessageQueueService.ToBriefEvidence(m), request, session.AgentKind, task.Goal));
-        var receivedBrief = !hasBrief && await _db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == session.Id
-            && t.Kind == TranscriptKinds.UserPrompt && t.Text != null && t.Text.Contains(marker)
-            && (task.DispatchedAt == null || (t.Timestamp ?? t.CreatedAt) > task.DispatchedAt), ct);
+        var receivedBrief = !hasBrief && await _store.TranscriptContainsUserPromptMarkerAsync(
+            session.Id, marker, task.DispatchedAt, ct);
         if (hasBrief || receivedBrief)
             return (false, false);
         if (task.DispatchedAt is not DateTime dispatchedAt)
@@ -1307,14 +1279,11 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     /// </summary>
     private async Task RecoverRunningDispatchBriefAsync(AgentSession session, Guid agentId, CancellationToken ct)
     {
-        await _db.Entry(session).ReloadAsync(ct);
+        await _store.ReloadAsync(session, ct);
         if (session.Status != SessionStatus.Running)
             return;
 
-        var task = await _db.AgentTasks
-            .Where(t => t.AgentSessionId == session.Id && t.Status == AgentTaskStatus.Dispatched)
-            .OrderByDescending(t => t.DispatchedAt)
-            .FirstOrDefaultAsync(ct);
+        var task = await _store.LatestDispatchedTaskAsync(session.Id, ct);
         if (task?.DispatchedAt is not DateTime dispatchedAt || task.AgentSessionId != session.Id)
             return;
 
@@ -1329,7 +1298,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             return;
         }
 
-        if (await SessionMessageQueueService.IsWorkingAsync(_db, session.Id, ct))
+        if (await _store.IsWorkingAsync(session.Id, ct))
             return;
 
         var listed = await TryReadListedSessionAsync(session, ct);
@@ -1344,18 +1313,18 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (_launchOwnership?.Owns(session.Id) == true
             && AgentSessionLaunchQueue.ResumeInProgress.Value != session.Id)
             return;
-        if (await CheckCompactionAdmission.BlocksGenericLaunchResumeAsync(_db, session.Id, session.StartedAt, ct))
+        if (await _store.BlocksGenericLaunchResumeAsync(session.Id, session.StartedAt, ct))
             return;
 
-        await _db.Entry(session).ReloadAsync(ct);
-        await _db.Entry(task).ReloadAsync(ct);
+        await _store.ReloadAsync(session, ct);
+        await _store.ReloadAsync(task, ct);
         if (session.Status != SessionStatus.Running
             || task.Status != AgentTaskStatus.Dispatched
             || task.AgentSessionId != session.Id
             || task.DispatchedAt != dispatchedAt
             || !SessionGeneration.Equal(SessionGeneration.Normalize(session.StartedAt), resumedGeneration))
             return;
-        if (await SessionMessageQueueService.IsWorkingAsync(_db, session.Id, ct))
+        if (await _store.IsWorkingAsync(session.Id, ct))
             return;
 
         var obligation = await ReadRunningObligationAsync(task, session, ct);
@@ -1389,8 +1358,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // path, and the queue flush types through the runtime, not this recovery instance.
             // Dispose stops the exit watcher and does not kill the process.
 
-            await _db.Entry(session).ReloadAsync(ct);
-            await _db.Entry(task).ReloadAsync(ct);
+            await _store.ReloadAsync(session, ct);
+            await _store.ReloadAsync(task, ct);
             if (session.Status != SessionStatus.Running
                 || task.Status != AgentTaskStatus.Dispatched
                 || task.AgentSessionId != session.Id
@@ -1460,21 +1429,11 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var marker = DelegationReportFormatter.TaskMarker(task.Id);
         try
         {
-            var received = await _db.TranscriptEntries.AsNoTracking().AnyAsync(t =>
-                t.AgentSessionId == session.Id
-                && t.Kind == TranscriptKinds.UserPrompt
-                && t.Text != null
-                && t.Text.Contains(marker)
-                && (t.Timestamp ?? t.CreatedAt) > dispatchedAt, ct);
+            var received = await _store.UserPromptContainsMarkerAfterAsync(session.Id, marker, dispatchedAt, ct);
             if (received)
                 return RunningBriefObligation.NotThis;
 
-            var rows = await _db.SessionQueuedMessages.AsNoTracking()
-                .Where(m => m.AgentSessionId == session.Id
-                    && m.Origin == QueuedMessageOrigin.Delegation
-                    && (m.ExecutionTaskId == task.Id || m.SourceTaskId == task.Id)
-                    && m.CreatedAt >= dispatchedAt)
-                .ToListAsync(ct);
+            var rows = await _store.DelegationRowsSinceAsync(session.Id, task.Id, dispatchedAt, ct);
             var request = new DispatchBriefEnsureRequest(task.Id, task.Attempt, session.Id, dispatchedAt, session.StartedAt);
             rows.RemoveAll(m => DispatchRefocusIdentity.Matches(
                 SessionMessageQueueService.ToBriefEvidence(m), request, session.AgentKind, task.Goal));
@@ -1550,20 +1509,20 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     /// </summary>
     private async Task SaveResumeEventAsync(AgentTaskEvent taskEvent, bool afterDelivery, CancellationToken ct)
     {
-        _db.AgentTaskEvents.Add(taskEvent);
+        _store.AddTaskEvent(taskEvent);
         if (!afterDelivery)
         {
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
             return;
         }
 
         try
         {
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _db.Entry(taskEvent).State = EntityState.Detached;
+            _store.Detach(taskEvent);
             _logger.LogWarning(ex,
                 "Recording '{Detail}' for task {TaskId} after its resumed launch delivered input failed; "
                 + "the session is left running", taskEvent.Detail, taskEvent.AgentTaskId);
@@ -1573,28 +1532,27 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     internal async Task FailRecoveredRulesStartupAsync(Guid sessionId, CancellationToken ct)
     {
         if (_launchOwnership?.Owns(sessionId) == true) return;
-        var session = await _db.AgentSessions.SingleAsync(s => s.Id == sessionId, ct);
-        await _db.Entry(session).ReloadAsync(ct);
+        var session = await _store.RequireSessionAsync(sessionId, ct);
+        await _store.ReloadAsync(session, ct);
         if (session.GrokRulesState != GrokRulesState.Failed || session.GrokRulesReadyAt is not null
             || session.Status is not (SessionStatus.Starting or SessionStatus.Running)) return;
         var sessionText = sessionId.ToString("D");
-        var agentId = await _db.Agents.Where(a => a.PersistentSessionId == sessionText)
-            .Select(a => a.Id).FirstOrDefaultAsync(ct);
+        var agentId = await _store.AgentIdByPersistentSessionAsync(sessionText, ct);
         SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         // A failed kill must remain eligible for the next recovery pass; do not strand a live
         // child behind a terminal session row that RecoverActive no longer scans.
         if (!await _runtime.KillAsync(sessionId,
                 TimeSpan.FromMilliseconds(Math.Max(100, _settings.KillGraceMs)), ct)) return;
         await FailInterruptedLaunchAsync(session, agentId,
             session.GrokRulesFailure ?? "grok_rules_initialization_failed", 0, null, ct);
-        foreach (var attempt in await _db.RunAttempts.Where(a => a.AgentSessionId == sessionId && a.CompletedAt == null).ToListAsync(ct))
+        foreach (var attempt in await _store.OpenAttemptsAsync(sessionId, ct))
             if (!RunAttemptStateMachine.IsTerminal(attempt.Phase))
             {
                 RunAttemptStateMachine.Transition(attempt, RunPhase.Failed, UtcNow());
                 attempt.ErrorDetails = session.FailureReason;
             }
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         // The existing dead-session task reconciler releases task claims after observing the exit.
     }
 
@@ -1618,7 +1576,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 await RecordProviderSignInRequiredAsync(session.Id, blocked, ct, agentId);
         }
 
-        var agent = await _db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        var agent = await _store.FindAgentTrackedAsync(agentId, ct);
         if (agent is not null
             && agent.Status == AgentStatus.Running
             && string.Equals(agent.PersistentSessionId, session.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
@@ -1627,7 +1585,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             agent.UpdatedAt = UtcNow();
         }
 
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agentId), ct);
         await RecordLaunchInterruptedByRestartAsync(
             agentId,
@@ -1674,7 +1632,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<IAgentSessionStore>();
             var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
             await supervisor.RecordIncidentAsync(
                 agentId,
@@ -1684,7 +1642,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 message,
                 failureReason: message,
                 ct: ct);
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1702,11 +1660,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     {
         try
         {
-            var agentId = await _db.AgentTasks
-                .Where(t => t.AgentSessionId == sessionId && t.AgentId != null)
-                .OrderByDescending(t => t.DispatchedAt)
-                .Select(t => t.AgentId)
-                .FirstOrDefaultAsync(ct);
+            var agentId = await _store.LatestDispatchedAgentIdAsync(sessionId, ct);
             if (agentId is not Guid id)
             {
                 // Cardless/interactive sessions may not have an Agent row to alert through. The
@@ -1715,16 +1669,15 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             }
 
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            if (await db.AgentIncidents.AnyAsync(
-                    i => i.SessionId == sessionId && i.Kind == AgentIncidentKind.RunnerBuildStale, ct))
+            var store = scope.ServiceProvider.GetRequiredService<IAgentSessionStore>();
+            if (await store.HasIncidentAsync(sessionId, AgentIncidentKind.RunnerBuildStale, ct))
                 return;
 
             var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
             await supervisor.RecordIncidentAsync(
                 id, sessionId, AgentIncidentKind.RunnerBuildStale, AlertSeverity.Critical,
                 message, failureReason: message, ct: ct);
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
         }
         catch (Exception incidentEx) when (incidentEx is not OperationCanceledException)
         {
@@ -1742,23 +1695,17 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         try
         {
             if (agentId is null)
-            {
-                agentId = await _db.AgentTasks
-                    .Where(t => t.AgentSessionId == sessionId && t.AgentId != null)
-                    .OrderByDescending(t => t.DispatchedAt)
-                    .Select(t => t.AgentId)
-                    .FirstOrDefaultAsync(ct);
-            }
+                agentId = await _store.LatestDispatchedAgentIdAsync(sessionId, ct);
 
             var grokHome = blocked.Block.GrokHome
                 ?? GrokCredentialStore.ResolveGrokHome();
 
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<IAgentSessionStore>();
             var supervisor = scope.ServiceProvider.GetService<AgentSupervisorService>();
             await GrokSignInIncident.RecordAsync(
-                new ProviderSignInIncidentStore(db), supervisor, agentId, sessionId, grokHome, blocked.Block.Reason, ct);
-            await db.SaveChangesAsync(ct);
+                store.ProviderSignInIncidents, supervisor, agentId, sessionId, grokHome, blocked.Block.Reason, ct);
+            await store.SaveAsync(ct);
         }
         catch (Exception incidentEx) when (incidentEx is not OperationCanceledException)
         {
@@ -1876,10 +1823,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (bytes <= ceilings.BriefInlineMaxBytes)
             return body;
 
-        var session = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => new { s.Cwd, s.AgentKind })
-            .FirstOrDefaultAsync(ct);
+        var session = await _store.ReadSessionCwdKindAsync(sessionId, ct);
 
         var fileStem = $"spawn-{sessionId.ToString("N")[..8]}";
         string? absolute = null;
@@ -1891,7 +1835,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             CeilingBytes: ceilings.BriefInlineMaxBytes,
             AbsoluteSpillPath: absolute,
             RelativeSpillPath: TypedBodySpill.InboxRelativePath(fileStem),
-            AgentKind: session?.AgentKind ?? AgentKind.ClaudeCode,
+            AgentKind: session?.Kind ?? AgentKind.ClaudeCode,
             Logger: _logger));
 
         if (!fit.Spilled && bytes > ceilings.SingleWriteMaxBytes)
@@ -1906,9 +1850,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var agent = await db.Agents.FirstOrDefaultAsync(
-                a => a.PersistentSessionId == sessionId.ToString("D"), ct);
+            var store = scope.ServiceProvider.GetRequiredService<IAgentSessionStore>();
+            var agent = await store.FindAgentByPersistentSessionTrackedAsync(sessionId.ToString("D"), ct);
             if (agent is null)
                 return;
 
@@ -1920,7 +1863,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 + "The spill file could not be written, so the body was typed anyway. Treat what the "
                 + "agent read as unverified.",
                 ct: ct);
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
             await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1940,10 +1883,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (!_verification.TranscriptConfirmEnabled)
             return null;
 
-        return await _db.TranscriptEntries
-            .AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId)
-            .MaxAsync(t => (long?)t.Sequence, ct);
+        return await _store.MaxTranscriptSequenceAsync(sessionId, ct);
     }
 
     /// <summary>
@@ -1970,16 +1910,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
         await _runtime.CatchUpTranscriptAsync(sessionId, ct);
 
-        var candidates = await _db.TranscriptEntries
-            .AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId
-                && t.Kind == TranscriptKinds.UserPrompt
-                && t.Sequence > floor
-                && t.Timestamp != null
-                && t.Timestamp >= confirmFrom)
-            .OrderBy(t => t.Sequence)
-            .Select(t => t.Text)
-            .ToListAsync(ct);
+        var candidates = await _store.BootConfirmCandidatesAsync(sessionId, floor, confirmFrom, ct);
 
         var command = ReadSlashCommandName(body);
         var confirmed = candidates.Any(text =>
@@ -2024,8 +1955,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     public async Task<bool> KillGenerationAsync(
         Guid sessionId, DateTime expectedGeneration, SessionTerminationSource source, CancellationToken ct)
     {
-        await using var isolated = CreateIsolatedDbContext();
-        var session = await isolated.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        await using var isolated = _store.CreateIsolated();
+        var session = await isolated.FindSessionAsync(sessionId, ct);
         if (session is null || !SessionGeneration.Equal(session.StartedAt, expectedGeneration))
             return false;
 
@@ -2037,7 +1968,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
         session.Status = SessionStatus.Stopping;
         session.LastSeenAt = UtcNow();
-        await isolated.SaveChangesAsync(ct);
+        await isolated.SaveAsync(ct);
 
         var killed = false;
         try
@@ -2053,7 +1984,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             _logger.LogWarning(ex, "Generation-conditional kill of session {SessionId} threw", sessionId);
         }
 
-        await isolated.Entry(session).ReloadAsync(ct);
+        await isolated.ReloadAsync(session, ct);
         if (!SessionGeneration.Equal(session.StartedAt, expectedGeneration))
             return killed;
 
@@ -2066,8 +1997,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         session.FailureReason = killed ? null : "Agent process did not exit within the configured grace period.";
         if (!killed && session.TerminationSource == SessionTerminationSource.Unknown)
             SessionTermination.Record(session, source);
-        await isolated.SaveChangesAsync(ct);
-        await SyncTrackedSessionAfterIsolatedKillAsync(sessionId, ct);
+        await isolated.SaveAsync(ct);
+        await SyncTrackedAfterIsolatedKillAsync(sessionId, ct);
         return killed;
     }
 
@@ -2080,17 +2011,17 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     /// once that runner is back, because the local reconciler pass cannot see a remote runner.
     /// Recording never replaces the kill failure the caller is about to see.
     /// </summary>
-    private async Task RecordUndeliveredKillAsync(AppDbContext db, AgentSession session, Exception ex)
+    private async Task RecordUndeliveredKillAsync(IAgentSessionStore store, AgentSession session, Exception ex)
     {
         try
         {
             session.FailureReason = ColumnText.Clip("kill not delivered: " + ex.Message, 2000);
             session.LastSeenAt = UtcNow();
-            await db.SaveChangesAsync(CancellationToken.None);
+            await store.SaveAsync(CancellationToken.None);
             if (!string.IsNullOrWhiteSpace(session.RunnerId))
             {
                 await RunnerSlotService.RecordDeferredKillAsync(
-                    new RunnerSlotStore(db), new EfUnitOfWork(db), session.RunnerId, session.Id, SessionGeneration.Normalize(session.StartedAt),
+                    store.RunnerSlots, store.UnitOfWork, session.RunnerId, session.Id, SessionGeneration.Normalize(session.StartedAt),
                     $"settlement/operator kill after transport loss: {ex.Message}", CancellationToken.None);
             }
         }
@@ -2106,63 +2037,22 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     public async Task KillAsync(Guid sessionId, SessionTerminationSource source, CancellationToken ct)
     {
         // CARD-0319: never flush a caller's still-dirty change tracker. Settlement used to mark
-        // the task Succeeded on the scoped AppDbContext and then call KillAsync on that same
-        // instance; the first SaveChanges here committed the task, the pool sweeper deleted the
+        // the task Succeeded on the caller's scoped context and then call KillAsync on that same
+        // context; the first save here committed the task, the pool sweeper deleted the
         // agent, and SettleAsync's later save threw — skipping DeliverToParentAsync.
-        await using var isolated = CreateIsolatedDbContext();
+        await using var isolated = _store.CreateIsolated();
         await KillOnAsync(isolated, sessionId, source, ct);
-        await SyncTrackedSessionAfterIsolatedKillAsync(sessionId, ct);
-    }
-
-    /// <summary>
-    /// A fresh context with the same options as <see cref="_db"/> so this method's two
-    /// <c>SaveChangesAsync</c> calls cannot commit a caller's uncommitted entities.
-    /// </summary>
-    private AppDbContext CreateIsolatedDbContext()
-    {
-        var options = _db.GetService<IDbContextOptions>() as DbContextOptions<AppDbContext>
-            ?? throw new InvalidOperationException(
-                "AppDbContext is not configured with DbContextOptions<AppDbContext>.");
-        return new AppDbContext(options);
+        await SyncTrackedAfterIsolatedKillAsync(sessionId, ct);
     }
 
     /// <summary>
     /// Isolated KillAsync leaves the caller's tracker holding a stale Running session and any
-    /// still-StreamingTurn RunAttempt. Reload (or detach) so a later SaveChanges on that
-    /// context cannot write the old status / phase back (CARD-0319 leftover, CARD-0336).
+    /// still-StreamingTurn RunAttempt. Reload (or detach) so a later save on that context cannot
+    /// write the old status / phase back (CARD-0319 leftover, CARD-0336).
     /// </summary>
-    private async Task SyncTrackedSessionAfterIsolatedKillAsync(Guid sessionId, CancellationToken ct)
-    {
-        var session = _db.ChangeTracker.Entries<AgentSession>()
-            .FirstOrDefault(e => e.Entity.Id == sessionId);
-        if (session is not null)
-            await ReloadOrDetachAfterIsolatedKillAsync(session, sessionId, "session", ct);
-
-        foreach (var attempt in _db.ChangeTracker.Entries<RunAttempt>()
-            .Where(e => e.Entity.AgentSessionId == sessionId)
-            .ToList())
-        {
-            await ReloadOrDetachAfterIsolatedKillAsync(attempt, sessionId, "run attempt", ct);
-        }
-    }
-
-    private async Task ReloadOrDetachAfterIsolatedKillAsync<TEntity>(
-        EntityEntry<TEntity> tracked,
-        Guid sessionId,
-        string what,
-        CancellationToken ct)
-        where TEntity : class
-    {
-        try
-        {
-            await tracked.ReloadAsync(ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogDebug(ex, "Detaching stale {What} for session {SessionId} after isolated kill", what, sessionId);
-            tracked.State = EntityState.Detached;
-        }
-    }
+    private Task SyncTrackedAfterIsolatedKillAsync(Guid sessionId, CancellationToken ct) =>
+        _store.SyncTrackedAfterIsolatedKillAsync(sessionId, (what, ex) =>
+            _logger.LogDebug(ex, "Detaching stale {What} for session {SessionId} after isolated kill", what, sessionId), ct);
 
     /// <summary>
     /// CARD-1499: a phone-home kill is <c>ReleaseSlot</c>, which drops the runner's record once the
@@ -2188,21 +2078,12 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var sessionId = owner.Id;
         var generation = owner.StartedAt;
         var claimToken = card.ConcurrencyToken;
-        await using var db = CreateIsolatedDbContext();
-        var claim = db.Cards.Where(c => c.Id == card.Id && c.OwnerSessionId == sessionId
-            && c.ConcurrencyToken == claimToken && c.BoardColumn.IsTerminal);
-        var generationRow = db.AgentSessions.Where(s => s.Id == sessionId && s.StartedAt == generation
-            && s.CardId == card.Id);
+        await using var store = _store.CreateIsolated();
 
         // Publish intent only while the card still names the same claim and the session is
         // the generation the sweep read. Its status can change independently of the card.
-        var changed = await generationRow.Where(s => s.Status == owner.Status && claim.Any()
-                && s.FailureReason != DirectResumeCancellation.PendingReason)
-            .ExecuteUpdateAsync(u => u
-                .SetProperty(s => s.Status, SessionStatus.Stopping)
-                .SetProperty(s => s.LastSeenAt, observedAt)
-                .SetProperty(s => s.TerminationSource, s => s.TerminationSource == SessionTerminationSource.Unknown
-                    ? SessionTerminationSource.SystemRequest : s.TerminationSource), ct);
+        var changed = await store.MarkTerminalGenerationStoppingAsync(
+            card.Id, sessionId, claimToken, owner.Status, generation, observedAt, ct);
         if (changed != 1)
             return false;
 
@@ -2236,34 +2117,27 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         // Close the session and release its claim together. No runner call takes place under
         // these row locks, and a replacement between the intent and this write still wins.
         AgentSession? current;
-        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        await using (var transaction = await store.BeginAsync(ct))
         {
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT 1 FROM \"AgentSessions\" WHERE \"Id\" = {sessionId} FOR UPDATE", ct);
-            current = await generationRow.SingleOrDefaultAsync(ct);
+            current = await store.LockTerminalGenerationAsync(sessionId, card.Id, generation, ct);
             if (current is null)
                 return false;
 
-            changed = await claim.ExecuteUpdateAsync(u => u
-                .SetProperty(c => c.OwnerSessionId, (Guid?)null)
-                .SetProperty(c => c.ConcurrencyToken, Guid.NewGuid())
-                .SetProperty(c => c.UpdatedAt, observedAt)
-                .SetProperty(c => c.TerminalReason, c => c.TerminalReason
-                    ?? "Card reached a terminal column while an agent session was active."), ct);
+            changed = await store.ReleaseTerminalCardClaimAsync(card.Id, sessionId, claimToken, observedAt, ct);
             if (changed != 1)
                 return false;
 
-            await RecordKillCompletionAsync(db, current, killed: exited is not null, exited, ct);
+            await RecordKillCompletionAsync(store, current, killed: exited is not null, exited, ct);
             await transaction.CommitAsync(ct);
         }
-        await PublishKillCompletionAsync(db, current, exited, ct);
+        await PublishKillCompletionAsync(store, current, exited, ct);
         return true;
     }
 
     private async Task KillOnAsync(
-        AppDbContext db, Guid sessionId, SessionTerminationSource source, CancellationToken ct)
+        IAgentSessionStore store, Guid sessionId, SessionTerminationSource source, CancellationToken ct)
     {
-        var session = await db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct)
+        var session = await store.FindSessionAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
 
         // Persist the request source BEFORE asking the runner to kill so an exit-event race
@@ -2276,7 +2150,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
         session.Status = SessionStatus.Stopping;
         session.LastSeenAt = UtcNow();
-        await db.SaveChangesAsync(ct);
+        await store.SaveAsync(ct);
 
         bool killed;
         SessionRunnerSessionDto runnerSession;
@@ -2292,7 +2166,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             // Stopping is already durable. Caller cancellation cannot erase the outstanding kill:
             // remote reconciliation needs its generation intent just as it does after transport loss.
-            await RecordUndeliveredKillAsync(db, session, ex);
+            await RecordUndeliveredKillAsync(store, session, ex);
             throw;
         }
 
@@ -2300,18 +2174,18 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             // A kill response is not an exit. Retain the adapter, attempt and workspace ownership
             // until a later retry or exit observer confirms the process is gone.
-            await RecordUndeliveredKillAsync(db, session,
+            await RecordUndeliveredKillAsync(store, session,
                 new InvalidOperationException("Agent process did not exit within the configured grace period."));
             return;
         }
 
-        await RecordKillCompletionAsync(db, session, killed, runnerSession, ct);
-        await PublishKillCompletionAsync(db, session, runnerSession, ct);
+        await RecordKillCompletionAsync(store, session, killed, runnerSession, ct);
+        await PublishKillCompletionAsync(store, session, runnerSession, ct);
     }
 
     internal const string MissingRuntimeReason = "Runtime session was not found during reconciliation.";
 
-    private async Task RecordKillCompletionAsync(AppDbContext db, AgentSession session, bool killed,
+    private async Task RecordKillCompletionAsync(IAgentSessionStore store, AgentSession session, bool killed,
         SessionRunnerSessionDto? runnerSession, CancellationToken ct)
     {
         var sessionId = session.Id;
@@ -2332,10 +2206,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             : runnerSession is null ? MissingRuntimeReason
             : killed ? null : "Agent process did not exit within the configured grace period.";
 
-        var attempt = await db.RunAttempts
-            .Where(a => a.AgentSessionId == sessionId && a.CompletedAt == null)
-            .OrderByDescending(a => a.AttemptNumber)
-            .FirstOrDefaultAsync(ct);
+        var attempt = await store.LatestOpenAttemptAsync(sessionId, ct);
         if (attempt is not null && !RunAttemptStateMachine.IsTerminal(attempt.Phase))
         {
             RunAttemptStateMachine.Transition(
@@ -2350,10 +2221,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 : session.FailureReason;
         }
 
-        await db.SaveChangesAsync(ct);
+        await store.SaveAsync(ct);
     }
 
-    private async Task PublishKillCompletionAsync(AppDbContext db, AgentSession session,
+    private async Task PublishKillCompletionAsync(IAgentSessionStore store, AgentSession session,
         SessionRunnerSessionDto? runnerSession, CancellationToken ct)
     {
         var sessionId = session.Id;
@@ -2369,11 +2240,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         // Cardless (interactive) sessions have nothing to notify a board about.
         if (session.CardId is Guid cardId)
         {
-            var card = await db.Cards
-                .AsNoTracking()
-                .Where(c => c.Id == cardId)
-                .Select(c => new { c.BoardId, c.Id })
-                .FirstOrDefaultAsync(ct);
+            var card = await store.FindCardBoardAsync(cardId, ct);
             if (card is not null)
             {
                 await _eventBus.PublishToAllAsync(
@@ -2393,10 +2260,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (!Enum.IsDefined(resumeMode))
             throw new ValidationException(nameof(resumeMode), "Resume mode is not supported.");
 
-        var session = await _db.AgentSessions
-            .Include(s => s.Card)
-            .Include(s => s.Worktree)
-            .FirstOrDefaultAsync(s => s.Id == sessionId, ct)
+        var session = await _store.FindSessionWithCardAndWorktreeAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
 
         if (ProviderContractCatalog.For(session.AgentKind).SessionResume.State
@@ -2411,13 +2275,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (_runtime.IsLiveOrUnknown(sessionId, session.RunnerId))
             throw new ConflictException($"Agent session '{sessionId}' is already running.");
 
-        var activeOtherSession = await _db.AgentSessions.AnyAsync(
-            s => s.CardId == session.CardId
-                && s.Id != session.Id
-                && (s.Status == SessionStatus.Starting
-                    || s.Status == SessionStatus.Running
-                    || s.Status == SessionStatus.Stopping),
-            ct);
+        var activeOtherSession = await _store.HasOtherActiveCardSessionAsync(cardId, session.Id, ct);
         if (activeOtherSession)
             throw new ConflictException($"Card '{session.Card.Identifier}' already has an active agent session.");
 
@@ -2459,7 +2317,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             session.Card.OwnerSessionId = session.Id;
             session.Card.ConcurrencyToken = Guid.NewGuid();
             session.Card.UpdatedAt = now;
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
             startingPublished = true;
 
             var spec = await BuildRuntimeLaunchSpecAsync(launchSpec with { AcceptedStartedAt = generation },
@@ -2478,14 +2336,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // Keep the write cancelable up to commit, then learn its outcome before relinquishing
             // launch ownership or tearing down the process.
             var runningAt = UtcNow();
-            await using (var transaction = _db.Database.CurrentTransaction is null
-                ? await _db.Database.BeginTransactionAsync(ct) : null)
+            await using (var transaction = await _store.BeginIfNoneAsync(ct))
             {
-                var changed = await _db.AgentSessions
-                    .Where(s => s.Id == sessionId && s.StartedAt == generation && s.Status == SessionStatus.Starting)
-                    .ExecuteUpdateAsync(u => u
-                        .SetProperty(s => s.Status, SessionStatus.Running)
-                        .SetProperty(s => s.LastSeenAt, runningAt), ct);
+                var changed = await _store.MarkStartingSessionRunningAsync(sessionId, generation, runningAt, ct);
                 if (changed != 1)
                     throw DirectResumeSuperseded(sessionId);
                 ct.ThrowIfCancellationRequested();
@@ -2496,9 +2349,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             }
 
             // Reflect the bulk update in the tracked entity without staging a second write.
-            var entry = _db.Entry(session);
-            entry.Property(s => s.Status).OriginalValue = session.Status = SessionStatus.Running;
-            entry.Property(s => s.LastSeenAt).OriginalValue = session.LastSeenAt = runningAt;
+            _store.AdoptRunningStamp(session, runningAt);
 
             // Same truth-telling as the interactive relaunch path: a mid-turn transcript on a
             // freshly resumed process means the old turn died — record its end. No auto-continue
@@ -2540,13 +2391,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                     reservationOwnedByRuntime = true;
                     try
                     {
-                        await DirectResumeCancellationWrites.RecordAsync(_db, sessionId, cardId, generation, UtcNow(),
+                        await _store.RecordDirectResumeCancellationAsync(sessionId, cardId, generation, UtcNow(),
                             CancellationToken.None);
                         if (_directory is not null && await _directory.Resolve(runnerId)
                             .CancelLaunchGenerationAsync(sessionId, generation, runnerStoreId, CancellationToken.None))
                         {
                             reservationOwnedByRuntime = false;
-                            if (!await DirectResumeCancellationWrites.CompleteAsync(_db, sessionId, cardId, generation,
+                            if (!await _store.CompleteDirectResumeCancellationAsync(sessionId, cardId, generation,
                                     UtcNow(), CancellationToken.None))
                                 await EndDirectResumeClaimAsync(session, cardId, generation, SessionStatus.Stopping,
                                     failureReason: null, CancellationToken.None);
@@ -2624,12 +2475,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     private async Task EndDirectResumeClaimAsync(AgentSession session, Guid cardId, DateTime generation,
         SessionStatus expectedStatus, string? failureReason, CancellationToken ct, LaunchCleanupKill? cleanupKill = null)
     {
-        await using var transaction = _db.Database.CurrentTransaction is null
-            ? await _db.Database.BeginTransactionAsync(ct) : null;
-        await LockDirectResumeSessionAsync(session.Id, ct);
-        var entry = _db.Entry(session);
-        await entry.ReloadAsync(ct);
-        if (entry.State == EntityState.Detached || !SessionGeneration.Equal(session.StartedAt, generation)
+        await using var transaction = await _store.BeginIfNoneAsync(ct);
+        await _store.LockSessionRowAsync(session.Id, ct);
+        if (!await _store.ReloadStillTrackedAsync(session, ct) || !SessionGeneration.Equal(session.StartedAt, generation)
             || session.CardId != cardId
             || (session.Status != expectedStatus && session.Status is not (SessionStatus.Stopped or SessionStatus.Failed)))
             return;
@@ -2647,14 +2495,14 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
         }
 
-        await _db.Entry(session.Card!).ReloadAsync(ct);
+        await _store.ReloadAsync(session.Card!, ct);
         if (session.Card!.OwnerSessionId == session.Id)
         {
             session.Card.OwnerSessionId = null;
             session.Card.ConcurrencyToken = Guid.NewGuid();
             session.Card.UpdatedAt = endedAt;
         }
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         if (transaction is not null)
             await transaction.CommitAsync(ct);
     }
@@ -2663,10 +2511,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         new($"Agent session '{sessionId}' changed before resume completed.", "session_resume_superseded");
 
     private Task<bool> IsCurrentDirectResumeAsync(Guid sessionId, DateTime generation, SessionStatus status, CancellationToken ct) =>
-        _db.AgentSessions.AnyAsync(s => s.Id == sessionId && s.StartedAt == generation && s.Status == status, ct);
-
-    private Task LockDirectResumeSessionAsync(Guid sessionId, CancellationToken ct) =>
-        _db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentSessions\" WHERE \"Id\" = {sessionId} FOR UPDATE", ct);
+        _store.IsCurrentGenerationStatusAsync(sessionId, generation, status, ct);
 
     public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) =>
         _runtime.SendInteractiveInputAsync(sessionId, input, ct);
@@ -2683,7 +2528,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
     public async Task<AgentSessionBufferDto> GetBufferAsync(Guid sessionId, CancellationToken ct)
     {
-        var exists = await _db.AgentSessions.AnyAsync(s => s.Id == sessionId, ct);
+        var exists = await _store.SessionExistsAsync(sessionId, ct);
         if (!exists)
             throw new NotFoundException(nameof(AgentSession), sessionId);
 
@@ -2693,23 +2538,14 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
     public async Task<SessionTranscriptDto> GetTranscriptAsync(Guid sessionId, long since, CancellationToken ct)
     {
-        var exists = await _db.AgentSessions.AnyAsync(s => s.Id == sessionId, ct);
+        var exists = await _store.SessionExistsAsync(sessionId, ct);
         if (!exists)
             throw new NotFoundException(nameof(AgentSession), sessionId);
 
         // Best-effort: fill any gaps from the live runner (no-op if the session isn't live) before reading.
         await _runtime.SyncTranscriptAsync(sessionId, ct);
 
-        var entries = await _db.TranscriptEntries
-            .AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId && t.Sequence > since)
-            .OrderBy(t => t.Sequence)
-            .Select(t => new TranscriptEntryDto(
-                t.Sequence, t.Kind, t.Uuid, t.ParentUuid, t.Timestamp, t.Role, t.Text,
-                t.ToolName, t.ToolInput, t.ToolUseId, t.ToolIsError, t.StopReason,
-                t.ApiCallId, t.InputTokens, t.OutputTokens, t.CacheReadTokens, t.CacheCreationTokens,
-                t.IsApiError, t.ApiErrorClass, t.ApiErrorStatus, t.Model, t.ApiErrorTimeZoneId))
-            .ToListAsync(ct);
+        var entries = await _store.TranscriptSinceAsync(sessionId, since, ct);
 
         var last = entries.Count > 0 ? entries[^1].Sequence : since;
         return new SessionTranscriptDto(sessionId, entries, last);
@@ -2717,12 +2553,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
     private async Task<Card> LoadCardAsync(Guid cardId, CancellationToken ct)
     {
-        return await _db.Cards
-            .Include(c => c.Board).ThenInclude(b => b.Project)
-            .Include(c => c.Board).ThenInclude(b => b.WorkflowDefinitions)
-            .Include(c => c.CurrentWorktree)
-            .Include(c => c.ExternalIssueRef)
-            .FirstOrDefaultAsync(c => c.Id == cardId, ct)
+        return await _store.LoadCardAsync(cardId, ct)
             ?? throw new NotFoundException(nameof(Card), cardId);
     }
 
@@ -2735,8 +2566,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var now = UtcNow();
         if (request.PreclaimedSessionId is Guid preclaimedSessionId)
         {
-            var preclaimed = await _db.AgentSessions
-                .FirstOrDefaultAsync(s => s.Id == preclaimedSessionId && s.CardId == card.Id, ct)
+            var preclaimed = await _store.FindPreclaimedSessionAsync(preclaimedSessionId, card.Id, ct)
                 ?? throw new NotFoundException(nameof(AgentSession), preclaimedSessionId);
             if (preclaimed.Status != SessionStatus.Starting)
                 throw new ConflictException($"Preclaimed agent session '{preclaimedSessionId}' is not in Starting state.");
@@ -2757,10 +2587,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var sessionBackend = SessionBackend.PtyHost;
         if (card.AssignedAgentId is Guid assignedAgentId)
         {
-            var assignedBackend = await _db.Agents.AsNoTracking()
-                .Where(a => a.Id == assignedAgentId)
-                .Select(a => (SessionBackend?)a.SessionBackend)
-                .FirstOrDefaultAsync(ct);
+            var assignedBackend = await _store.ReadAssignedBackendAsync(assignedAgentId, ct);
             if (assignedBackend is { } backend)
                 sessionBackend = backend;
         }
@@ -2783,7 +2610,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             Card = card,
             Worktree = worktree
         };
-        _db.AgentSessions.Add(session);
+        _store.AddSession(session);
         return session;
     }
 
@@ -2869,8 +2696,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             if (verification is not null)
                 spec = await verification.PrepareLaunchAsync(session, spec, ct);
             else if (spec.VerificationBinding is not null
-                || await _db.AgentTasks.AsNoTracking().AnyAsync(t => t.AgentSessionId == session.Id && t.SourceLandingOperationId != null, ct)
-                || await _db.VerificationExecutions.AsNoTracking().AnyAsync(e => e.SessionId == session.Id, ct))
+                || await _store.HasLandingTaskAsync(session.Id, ct)
+                || await _store.HasVerificationExecutionAsync(session.Id, ct))
                 throw new ConflictException("verification_custody_unavailable");
         }
         // CARD-0382: last server-side scan of the resolved argv (profile/registry --rules that
@@ -2886,7 +2713,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             using var rulesScope = _scopeFactory.CreateScope();
             await rulesScope.ServiceProvider.GetRequiredService<GrokRulesRefreshService>()
-                .PrepareLaunchAsync(new GrokRulesStore(_db), new EfUnitOfWork(_db), session, spec, ct);
+                .PrepareLaunchAsync(_store.GrokRules, _store.UnitOfWork, session, spec, ct);
         }
 
         spec = spec with
@@ -2918,7 +2745,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (session.GrokRulesGeneration is null) return;
         using var scope = _scopeFactory.CreateScope();
         await scope.ServiceProvider.GetRequiredService<GrokRulesRefreshService>().InitializeAsync(session.Id, ct);
-        await _db.Entry(session).ReloadAsync(ct);
+        await _store.ReloadAsync(session, ct);
     }
 
     /// <summary>
@@ -2934,10 +2761,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var agentId = session.Card?.AssignedAgentId;
         Agent? agent = null;
         if (agentId is Guid id)
-            agent = _db.Agents.AsNoTracking().FirstOrDefault(a => a.Id == id);
+            agent = _store.FindAgentUntracked(id);
 
-        agent ??= _db.Agents.AsNoTracking()
-            .FirstOrDefault(a => a.PersistentSessionId == session.Id.ToString("D"));
+        agent ??= _store.FindAgentByPersistentSessionUntracked(session.Id.ToString("D"));
 
         var kind = agent?.Kind ?? session.AgentKind;
 
@@ -2964,17 +2790,12 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     {
         if (session.CardId is Guid cardId)
         {
-            var assignedId = await _db.Cards.AsNoTracking()
-                .Where(c => c.Id == cardId)
-                .Select(c => c.AssignedAgentId)
-                .FirstOrDefaultAsync(ct);
+            var assignedId = await _store.CardAssignedAgentIdAsync(cardId, ct);
             if (assignedId is Guid id)
-                return await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct);
+                return await _store.FindAgentUntrackedAsync(id, ct);
         }
 
-        var sessionKey = session.Id.ToString("D");
-        return await _db.Agents.AsNoTracking()
-            .FirstOrDefaultAsync(a => a.PersistentSessionId == sessionKey, ct);
+        return await _store.FindAgentByPersistentSessionUntrackedAsync(session.Id.ToString("D"), ct);
     }
 
     /// <summary>
@@ -3142,7 +2963,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             LogReadinessFullnessSkipped(sessionId, generation, "caller canceled");
             return;
         }
-        if (_db.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null
+        if (_store.HasAmbientOrContextTransaction
             || failureReason is null || !failureReason.Contains(NotReadyBase, StringComparison.Ordinal))
         {
             LogReadinessFullnessSkipped(sessionId, generation, "readiness failure is not committed");
@@ -3189,18 +3010,14 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             var token = lookupCancellation.Token;
             token.ThrowIfCancellationRequested();
             await using var scope = scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var failure = db.AgentSessions.Where(s => s.Id == sessionId && s.StartedAt == generation
-                && s.Status == SessionStatus.Failed && s.FailureReason == failureReason);
-            var session = await failure.AsNoTracking()
-                .Select(s => new { s.Id, s.EffectiveModelId, s.AgentKind })
-                .FirstOrDefaultAsync(token);
+            var store = scope.ServiceProvider.GetRequiredService<IAgentSessionStore>();
+            var session = await store.ReadNotReadyFailureAsync(sessionId, generation, failureReason, token);
             if (session is null)
                 return false;
 
             var usage = await SessionContextUsage.LoadFullnessAsync(
-                new SessionContextUsageStore(db),
-                [(session.Id, session.EffectiveModelId, session.AgentKind)],
+                store.SessionContextUsage,
+                [(session.Id, session.EffectiveModelId, session.Kind)],
                 settings,
                 logger,
                 token);
@@ -3212,7 +3029,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
             var enrichedReason = ColumnText.Clip(
                 failureReason.Replace(NotReadyBase, NotReadyMessage(fullness), StringComparison.Ordinal), 2000);
-            return await failure.ExecuteUpdateAsync(s => s.SetProperty(x => x.FailureReason, enrichedReason), token) == 1;
+            return await store.ReplaceNotReadyReasonAsync(
+                sessionId, generation, failureReason, enrichedReason, token) == 1;
         }
     }
 
@@ -3490,32 +3308,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         await sem.WaitAsync(ct);
         try
         {
-            var existing = await _db.SessionQueuedMessages.AnyAsync(
-                m => m.DeferredFromRunAttemptId == attempt.Id, ct);
-            if (existing)
-                return;
-
-            var nextSequence = await _db.SessionQueuedMessages
-                .Where(m => m.AgentSessionId == session.Id)
-                .Select(m => (long?)m.Sequence)
-                .MaxAsync(ct) ?? 0;
-            _db.SessionQueuedMessages.Add(new SessionQueuedMessage
-            {
-                Id = Guid.NewGuid(),
-                AgentSessionId = session.Id,
-                Body = prompt,
-                Status = QueuedMessageStatus.Pending,
-                Sequence = nextSequence + 1,
-                Origin = QueuedMessageOrigin.System,
-                CreatedAt = UtcNow(),
-                DeferredFromRunAttemptId = attempt.Id,
-                MaintenanceAcceptedStartedAt = generation,
-            });
-            await _db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException)
-        {
-            // Unique deferred-work constraint: a competing worker already reserved W.
+            await _store.TryReserveDeferredOriginalWorkAsync(
+                session.Id, attempt.Id, prompt, generation, _timeProvider, ct);
         }
         finally
         {
@@ -3723,16 +3517,12 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            if (await db.AgentIncidents.AnyAsync(
-                    i => i.SessionId == sessionId && i.Kind == AgentIncidentKind.HerdrPaneLeftOpen, ct))
+            var store = scope.ServiceProvider.GetRequiredService<IAgentSessionStore>();
+            if (await store.HasIncidentAsync(sessionId, AgentIncidentKind.HerdrPaneLeftOpen, ct))
                 return;
 
-            var owner = await db.Agents
-                .Where(a => a.PersistentSessionId == sessionId.ToString("D"))
-                .Select(a => (Guid?)a.Id)
-                .FirstOrDefaultAsync(ct);
-            if (owner is not Guid ownerId)
+            var owner = await store.AgentIdByPersistentSessionAsync(sessionId.ToString("D"), ct);
+            if (owner == Guid.Empty)
             {
                 _logger.LogWarning(
                     "Herdr pane left open after kill for session {SessionId} but no agent claims it",
@@ -3742,14 +3532,14 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
             var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
             await supervisor.RecordIncidentAsync(
-                ownerId,
+                owner,
                 sessionId,
                 AgentIncidentKind.HerdrPaneLeftOpen,
                 AlertSeverity.Warning,
                 "Herdr kill left the pane open: a foreign process was in the foreground. Our child was killed by pid; tidy the pane by hand.",
                 failureReason: AgentExitReason.HerdrPaneLeftOpen.ToString(),
                 ct: ct);
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -3772,21 +3562,19 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            if (await db.AgentIncidents.AnyAsync(
-                    i => i.SessionId == sessionId && i.Kind == AgentIncidentKind.RcDegraded, ct))
+            var store = scope.ServiceProvider.GetRequiredService<IAgentSessionStore>();
+            if (await store.HasIncidentAsync(sessionId, AgentIncidentKind.RcDegraded, ct))
                 return;
 
-            var owner = agentId
-                ?? await db.Agents
-                    .Where(a => a.PersistentSessionId == sessionId.ToString("D"))
-                    .Select(a => (Guid?)a.Id)
-                    .FirstOrDefaultAsync(ct)
-                ?? await db.AgentSessions
-                    .AsNoTracking()
-                    .Where(s => s.Id == sessionId && s.CardId != null)
-                    .Join(db.Cards, s => s.CardId, c => c.Id, (_, c) => c.AssignedAgentId)
-                    .FirstOrDefaultAsync(ct);
+            var owner = agentId;
+            if (owner is null)
+            {
+                var persistentOwner = await store.AgentIdByPersistentSessionAsync(sessionId.ToString("D"), ct);
+                if (persistentOwner != Guid.Empty)
+                    owner = persistentOwner;
+            }
+
+            owner ??= await store.AssignedAgentForCardSessionAsync(sessionId, ct);
             if (owner is not Guid ownerId)
             {
                 _logger.LogWarning(
@@ -3806,7 +3594,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 message,
                 failureReason: failureReason,
                 ct: ct);
-            await db.SaveChangesAsync(ct);
+            await store.SaveAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -3870,15 +3658,12 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 return;
             }
 
-            if (await _db.SessionQueuedMessages.AsNoTracking()
-                    .AnyAsync(m => m.AgentSessionId == session.Id, ct))
+            if (await _store.HasAnyQueuedMessageAsync(session.Id, ct))
             {
                 return;
             }
 
-            var agent = await _db.Agents.AsNoTracking()
-                .Where(a => a.Id == agentId)
-                .FirstOrDefaultAsync(ct);
+            var agent = await _store.FindAgentUntrackedAsync(agentId, ct);
             if (agent is null)
                 return;
 
@@ -3894,7 +3679,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                     agent.Slug,
                     CheckInterpreterProvisioner.Slug(_delegationSettings),
                     StringComparison.OrdinalIgnoreCase)
-                || await _db.ChatChannels.AsNoTracking().AnyAsync(c => c.AgentId == agent.Id, ct);
+                || await _store.AgentHasChatChannelAsync(agent.Id, ct);
             if (!unattended)
                 return;
 
@@ -3937,11 +3722,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (string.IsNullOrWhiteSpace(body))
             return false;
 
-        var launch = await _db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId, ct);
+        var launch = await _store.RequireSessionUntrackedAsync(sessionId, ct);
         if (resumeMode is not null && launch.AgentKind == AgentKind.ClaudeCode
             && launch.CardId is null && launch.WorktreeId is null && launch.StandingAgentId is { } standingOwner
-            && await _db.Agents.AnyAsync(a => a.Id == standingOwner
-                && a.PersistentSessionId == sessionId.ToString("D") && !a.IsPoolDelegate, ct))
+            && await _store.IsStandingPersistentOwnerAsync(standingOwner, sessionId.ToString("D"), ct))
         {
             var key = StandingResumeNote.Key(launch.StartedAt);
             // The full UserPrompt must contain this obligation's nonce as well as the
@@ -3968,13 +3752,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
 
         body = ChannelPreamble.WithSessionTag(body, sessionId);
-        var yieldToChannel = await _db.SessionQueuedMessages.AnyAsync(
-            m => m.AgentSessionId == sessionId
-                && m.Origin == QueuedMessageOrigin.Channel
-                && m.ChannelReplySettledAt == null
-                && (m.Status == QueuedMessageStatus.Pending
-                    || m.Status == QueuedMessageStatus.Sent),
-            ct);
+        var yieldToChannel = await _store.HasUnsettledChannelMessageAsync(sessionId, ct);
         var mode = yieldToChannel ? MessageSendMode.WhenIdle : MessageSendMode.Now;
 
         try
@@ -4095,7 +3873,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             existing.LastTouchedAt = now;
             attempt.WorktreeId = existing.Id;
             attempt.Worktree = existing;
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
             try
             {
                 await _worktreeManager.TouchAsync(existing.Path, ct);
@@ -4141,23 +3919,18 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             LastTouchedAt = worktreeInfo.LastTouchedAt.UtcDateTime,
             Card = card
         };
-        _db.Worktrees.Add(worktree);
+        _store.AddWorktree(worktree);
         card.CurrentWorktreeId = worktree.Id;
         card.ConcurrencyToken = Guid.NewGuid();
         card.UpdatedAt = now;
         attempt.WorktreeId = worktree.Id;
         attempt.Worktree = worktree;
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         return (worktree, Created: true);
     }
 
-    private async Task<int> NextAttemptNumberAsync(Guid cardId, CancellationToken ct)
-    {
-        var last = await _db.RunAttempts
-            .Where(a => a.CardId == cardId)
-            .MaxAsync(a => (int?)a.AttemptNumber, ct);
-        return (last ?? 0) + 1;
-    }
+    private Task<int> NextAttemptNumberAsync(Guid cardId, CancellationToken ct) =>
+        _store.NextAttemptNumberAsync(cardId, ct);
 
     private static Task<string> ResolveRepoPathAsync(Project project, CancellationToken ct)
     {
@@ -4174,14 +3947,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     /// re-arms (CARD-1402). When that row is not stored yet nothing after it is either, so
     /// the highest stored sequence is at or before it and stays the ceiling.
     /// </summary>
-    private async Task<long> ReadLaunchPromptCeilingAsync(Guid sessionId, CancellationToken ct)
-    {
-        var rows = _db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId);
-        var cancelledEnd = await rows
-            .Where(t => t.Kind == TranscriptKinds.TurnEnd && t.StopReason == TranscriptKinds.StopReasons.Cancelled)
-            .MaxAsync(t => (long?)t.Sequence, ct);
-        return cancelledEnd ?? await rows.MaxAsync(t => (long?)t.Sequence, ct) ?? 0L;
-    }
+    private Task<long> ReadLaunchPromptCeilingAsync(Guid sessionId, CancellationToken ct) =>
+        _store.ReadLaunchPromptCeilingAsync(sessionId, ct);
 
     private static string BuildLaunchPrompt(
         StartAgentSessionRequest request,
@@ -4233,13 +4000,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         using var scope = _scopeFactory.CreateScope();
         var admission = scope.ServiceProvider.GetService<WorkspaceUseAdmission>();
         if (admission is null || string.IsNullOrWhiteSpace(session.Cwd)) return null;
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IAgentSessionStore>();
         var path = session.Cwd;
         var branch = "";
         var repo = session.Cwd;
         if (session.WorktreeId is Guid worktreeId)
         {
-            var worktree = await db.Worktrees.AsNoTracking().FirstOrDefaultAsync(w => w.Id == worktreeId, ct);
+            var worktree = await store.FindWorktreeUntrackedAsync(worktreeId, ct);
             if (worktree is not null)
             {
                 if (!string.IsNullOrWhiteSpace(worktree.Path)) path = worktree.Path;
@@ -4250,18 +4017,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
         if (string.IsNullOrWhiteSpace(branch) || WorkspaceReservationKey.PathsEqual(repo, path))
         {
-            var task = await db.AgentTasks.AsNoTracking()
-                .Where(t => t.AgentSessionId == session.Id
-                    || (session.CardId != null && t.CardId == session.CardId)
-                    || t.WorktreePath == path
-                    || t.WorkingDirectory == path)
-                .OrderByDescending(t => t.CreatedAt)
-                .FirstOrDefaultAsync(ct);
+            var task = await store.LatestAdmissionTaskAsync(session.Id, session.CardId, path, ct);
             if (task is not null)
             {
                 if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
                 {
-                    var context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).RequireRemoteExecutionAsync(task, ct);
+                    var context = await new TaskWorkspaceContextResolver(
+                        store.TaskWorkspaceContexts, store.UnitOfWork, store.RowLocks).RequireRemoteExecutionAsync(task, ct);
                     if (task.AgentSessionId != session.Id || session.RunnerId != task.RunnerId
                         || session.RunnerCwd != context.ExecutionDirectory || session.RunnerStoreId is null)
                         throw new ConflictException("The session has no bound remote execution custody.",
@@ -4314,11 +4076,11 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     {
         await _runtime.ResizeAsync(sessionId, cols, rows, ct);
 
-        var session = await _db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct)
+        var session = await _store.FindSessionAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
         session.Cols = cols;
         session.Rows = rows;
         session.LastSeenAt = UtcNow();
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
     }
 }

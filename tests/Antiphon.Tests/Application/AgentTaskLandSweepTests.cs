@@ -223,7 +223,7 @@ public class AgentTaskLandSweepTests
             NullLogger<DelegationWorktreeService>.Instance,
             new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance));
         var tasks = new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { MaxTasksPerRoot = 40, MaxDepth = 5 }),
             new MockEventBus(),
@@ -231,7 +231,7 @@ public class AgentTaskLandSweepTests
             clock,
             NullLogger<AgentTaskService>.Instance);
         return new AgentTaskLandService(
-            db,
+            new AgentTaskLandStore(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfSetBasedWriter(db),
             worktrees,
             tasks,
             queue,

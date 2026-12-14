@@ -956,7 +956,7 @@ public class RepairSourceDispatchTests
         var roots = extraRoots is null ? new List<string> { repo.Path } : extraRoots.Prepend(repo.Path).ToList();
         var settings = new DelegationSettings { MaxDepth = 5, MaxTasksPerRoot = 40, AllowedRoots = roots };
         return new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(settings),
             new MockEventBus(),

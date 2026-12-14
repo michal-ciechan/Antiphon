@@ -169,7 +169,7 @@ internal sealed class TurnEndGapDeliveryHarness : IAsyncDisposable
         rows.ShouldAllBe(r => r.Status == QueuedMessageStatus.Pending && r.DeliveryAttempts == 0);
         Caller.SubmittedBodies.ShouldBeEmpty();
         await using var db = World.CreateContext();
-        (await SessionMessageQueueService.IsWorkingAsync(db, Id, Token)).ShouldBeTrue();
+        (await SessionMessageQueueStore.IsWorkingAsync(db, Id, Token)).ShouldBeTrue();
         (await NotesAsync()).ShouldAllBe(n => n.State != LandNotificationState.Confirmed && n.ConfirmingPromptSequence == null);
     }
 
@@ -399,7 +399,7 @@ internal sealed class TurnEndGapDeliveryHarness : IAsyncDisposable
         {
             await using var evidence = World.CreateContext();
             var ends = await evidence.TranscriptEntries.CountAsync(t => t.AgentSessionId == Id && t.Kind == TranscriptKinds.TurnEnd, Token);
-            var working = await SessionMessageQueueService.IsWorkingAsync(evidence, Id, Token);
+            var working = await SessionMessageQueueStore.IsWorkingAsync(evidence, Id, Token);
             Console.WriteLine($"C1205 recipient diagnostic: ends={ends} sqlWorking={working} pulls={_handler.Pulls} submissions={Caller.SubmittedBodies.Count}");
             foreach (var entry in _pumpLog.Entries.Concat(_runtimeLog.Entries).Concat(_queueLog.Entries))
                 Console.WriteLine($"C1205 {entry.Level} {entry.Message} exception={entry.Exception?.GetType().Name}");
@@ -499,7 +499,7 @@ internal sealed class TurnEndGapDeliveryHarness : IAsyncDisposable
         await Runtime.PersistTranscriptAsync(Id, [mapped]);
     }
     public async Task<bool> WorkingAsync()
-    { await using var db = World.CreateContext(); return await SessionMessageQueueService.IsWorkingAsync(db, Id, Token); }
+    { await using var db = World.CreateContext(); return await SessionMessageQueueStore.IsWorkingAsync(db, Id, Token); }
     public async Task<List<TranscriptEntry>> PromptsAsync(Guid? session = null)
     { await using var db = World.CreateContext(); return await db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == (session ?? Id)
         && t.Kind == TranscriptKinds.UserPrompt).OrderBy(t => t.Sequence).ToListAsync(Token); }

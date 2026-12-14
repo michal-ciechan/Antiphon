@@ -3,6 +3,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
+using Antiphon.Server.Infrastructure.Data;
 
 namespace Antiphon.Tests.Application;
 
@@ -15,7 +16,7 @@ public class TranscriptWorkingStateQueryTests
     {
         await using var f = await TranscriptHotPathFixture.CreateAsync();
         await using var db = f.CreateDb();
-        (await SessionMessageQueueService.IsWorkingBatchAsync(db, [], default)).ShouldBeEmpty();
+        (await SessionMessageQueueStore.IsWorkingBatchAsync(db, [], default)).ShouldBeEmpty();
         f.Capture.Reads.ShouldBeEmpty();
     }
 
@@ -26,7 +27,7 @@ public class TranscriptWorkingStateQueryTests
         await using var f = await TranscriptHotPathFixture.CreateAsync();
         await using var db = f.CreateDb();
         // Preserve the old dictionary contract; duplicate requested IDs are rejected.
-        await Should.ThrowAsync<ArgumentException>(() => SessionMessageQueueService.IsWorkingBatchAsync(
+        await Should.ThrowAsync<ArgumentException>(() => SessionMessageQueueStore.IsWorkingBatchAsync(
             db, [f.SessionIds[0], f.SessionIds[0]], default));
     }
 
@@ -133,10 +134,10 @@ public class TranscriptWorkingStateQueryTests
         expected.Add(f.SessionIds[^3], false); // existing, empty session
         foreach (var (id, working) in expected)
         {
-            (await SessionMessageQueueService.IsWorkingAsync(db, id, default)).ShouldBe(working);
+            (await SessionMessageQueueStore.IsWorkingAsync(db, id, default)).ShouldBe(working);
             (await TranscriptWorkingStateOracle.ReadAsync(db, [id], default))[id].ShouldBe(working);
         }
-        var actual = await SessionMessageQueueService.IsWorkingBatchAsync(db, expected.Keys.ToArray(), default);
+        var actual = await SessionMessageQueueStore.IsWorkingBatchAsync(db, expected.Keys.ToArray(), default);
         var oracle = await TranscriptWorkingStateOracle.ReadAsync(db, expected.Keys.ToArray(), default);
         actual.Count.ShouldBe(expected.Count);
         oracle.Count.ShouldBe(expected.Count);

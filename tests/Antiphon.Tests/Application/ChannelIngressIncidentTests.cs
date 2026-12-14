@@ -150,8 +150,7 @@ public sealed class ChannelIngressIncidentTests
         public async Task<List<AttentionItemDto>> AttentionAsync()
         {
             await using var db = CreateContext();
-            var sut = new AttentionService(
-                db, new AttentionStore(db),
+            var sut = new AttentionService(new AttentionStore(db),
                 new RefusingSessionRunnerClient(),
                 Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()),

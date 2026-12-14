@@ -86,7 +86,10 @@ internal sealed record LandDeliveryOptions(
     public void ConfigureServices(IServiceCollection services)
     {
         if (QueueClock is { } queueClock)
+        {
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton(p => ActivatorUtilities.CreateInstance<SessionMessageQueueService>(p, queueClock));
+        }
         // The CLI probes the real version endpoint before sending a land request. Give this
         // fixture's unstamped server a checkout identity while preserving its advertised capabilities.
         services.ConfigureHttpJsonOptions(options =>
@@ -121,6 +124,10 @@ internal sealed record LandDeliveryOptions(
             return new DeleteDefaultOnLease(inner, Root, git);
         });
         var clock = new LandClock(Root);
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
+        services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
+        services.TryAddScoped<IAgentTaskLandStore, AgentTaskLandStore>();
         services.AddScoped(p => ActivatorUtilities.CreateInstance<AgentTaskLandService>(p, clock));
         services.AddScoped(p => ActivatorUtilities.CreateInstance<AgentTaskLandingProtocol>(p, clock));
         services.TryAddScoped<IAgentTaskLandingProtocolStore, AgentTaskLandingProtocolStore>();

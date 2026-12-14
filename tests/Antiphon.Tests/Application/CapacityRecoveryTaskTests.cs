@@ -312,6 +312,8 @@ public class CapacityRecoveryTaskTests
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<CompletionNoteFlushQueue>();
         services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
@@ -323,6 +325,7 @@ public class CapacityRecoveryTaskTests
         });
         services.AddSingleton<CapacityRecoveryService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<IRoutingPinStore, RoutingPinStore>();
@@ -330,6 +333,7 @@ public class CapacityRecoveryTaskTests
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
         services.AddScoped<ComplexityRoutingService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         configure?.Invoke(services);
         return services.BuildServiceProvider();

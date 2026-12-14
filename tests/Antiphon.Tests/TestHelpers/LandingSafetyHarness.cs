@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -101,6 +102,7 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
             return protocol;
         });
         services.AddScoped(sp => CreateLand(sp.GetRequiredService<AppDbContext>(), sp));
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         ConfigureServices?.Invoke(services);
         Services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
@@ -331,10 +333,10 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
     private AgentTaskLandService CreateLand(AppDbContext db, IServiceProvider services)
     {
         CurrentLandContext = db;
-        var tasks = new AgentTaskService(db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+        var tasks = new AgentTaskService(new AgentTaskStore(db), new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { MaxTasksPerRoot = 40, MaxDepth = 5 }), Events,
             new RecordingSessionStopper(), Clock, NullLogger<AgentTaskService>.Instance);
-        return new AgentTaskLandService(db, services.GetRequiredService<DelegationWorktreeService>(),
+        return new AgentTaskLandService(new AgentTaskLandStore(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfSetBasedWriter(db), services.GetRequiredService<DelegationWorktreeService>(),
             tasks, Queue, Messages!, Events, Clock,
             Options.Create(LandSettings), Logger,
             services.GetRequiredService<AgentTaskLandingProtocol>(),

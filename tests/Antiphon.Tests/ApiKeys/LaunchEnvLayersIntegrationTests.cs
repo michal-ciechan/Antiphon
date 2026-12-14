@@ -1409,7 +1409,7 @@ public sealed class LaunchEnvLayersIntegrationTests
         IReadOnlyList<string> allowedRoots,
         ApiKeyEnvResolver? apiKeyEnvResolver = null) =>
         new(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { AllowedRoots = [.. allowedRoots] }),
             new MockEventBus(),
@@ -1439,6 +1439,8 @@ public sealed class LaunchEnvLayersIntegrationTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -1446,6 +1448,7 @@ public sealed class LaunchEnvLayersIntegrationTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-env-wt"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         if (withApiKeys)
         {
@@ -1454,6 +1457,7 @@ public sealed class LaunchEnvLayersIntegrationTests
             services.AddScoped<ApiKeyEnvResolver>();
         }
 
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider();
     }

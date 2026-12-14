@@ -126,7 +126,7 @@ public sealed class RoutingExhaustedPlacementTests
         await using var read = s.Context();
         var detail = await s.Kit.Service(read).GetAsync(created.Id, CancellationToken.None);
         detail.Summary.Status.ShouldBe(AgentTaskStatus.Blocked);
-        var attention = await new AttentionService(read, new AttentionStore(read), s.Directory.Client,
+        var attention = await new AttentionService(new AttentionStore(read), s.Directory.Client,
             Options.Create(new SupervisionSettings()), Options.Create(s.Kit.Settings), TimeProvider.System,
             NullLogger<AttentionService>.Instance).GetAsync(CancellationToken.None);
         var row = attention.Items.Single(x => x.Kind == AttentionKind.RoutingExhausted && x.TaskId == created.Id);
@@ -637,6 +637,8 @@ public sealed class RoutingExhaustedPlacementTests
             services.AddSingleton<AgentSessionLaunchQueue>();
             services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
             services.AddSingleton<DelegationWorkspaceResolver>();
@@ -651,12 +653,14 @@ public sealed class RoutingExhaustedPlacementTests
             services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<IAgentTaskLaunchSink>(Sink);
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
             services.AddScoped<IRoutingPinStore, RoutingPinStore>();
             services.AddScoped<RoutingPinService>();
             services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
             services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
             services.AddScoped<ComplexityRoutingService>();
+            services.AddPhase9DispatcherStore();
             services.AddScoped<AgentTaskDispatcher>();
             await using var provider = services.BuildServiceProvider();
             await using var scope = provider.CreateAsyncScope();

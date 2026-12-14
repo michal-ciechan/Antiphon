@@ -153,8 +153,10 @@ internal static partial class CodexCliRemoteDeliveryFixture
                     services.RemoveAll<IWorktreeManager>();
                     services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Git.WorktreeRoot });
                     services.AddSingleton<DelegationWorkspaceResolver>();
+                    services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                     services.AddScoped<AgentTaskService>();
                     services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());
+                    services.AddPhase9DispatcherStore();
                     services.AddScoped<AgentTaskDispatcher>();
                     if (Busy) services.AddSingleton<IEventBus>(sp => new BusyBus(sp.GetRequiredService<MockEventBus>(), Recipient,
                         () => sp.GetRequiredService<AgentSessionRuntime>()));

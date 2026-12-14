@@ -1,9 +1,7 @@
 using System.Collections.Concurrent;
 using Antiphon.Server.Application.Dtos;
-using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -237,16 +235,15 @@ public sealed partial class AgentSessionRuntime
         Guid sessionId, Guid standingAgentId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        return await ReadReceiptLaunchStampAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(),
-            sessionId, standingAgentId, ct);
+        return await ReadReceiptLaunchStampAsync(Work(scope.ServiceProvider), sessionId, standingAgentId, ct);
     }
 
     private static async Task<ReceiptLaunchStamp?> ReadReceiptLaunchStampAsync(
-        AppDbContext db, Guid sessionId, Guid standingAgentId, CancellationToken ct) =>
-        await db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId
-            && s.Status == SessionStatus.Running && s.StartedAt != default
-            && s.StandingAgentId == standingAgentId
-            && db.Agents.Any(a => a.Id == standingAgentId && a.PersistentSessionId == sessionId.ToString("D")))
-            .Select(s => new ReceiptLaunchStamp(s.StartedAt, s.RunnerId, s.RunnerStoreId, s.RunnerCwd, standingAgentId))
-            .SingleOrDefaultAsync(ct);
+        IAgentSessionRuntimeStore work, Guid sessionId, Guid standingAgentId, CancellationToken ct)
+    {
+        var row = await work.ReadReceiptLaunchAsync(sessionId, standingAgentId, ct);
+        return row is null
+            ? null
+            : new ReceiptLaunchStamp(row.Generation, row.RunnerId, row.RunnerStoreId, row.RunnerCwd, standingAgentId);
+    }
 }

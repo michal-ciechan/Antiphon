@@ -88,7 +88,7 @@ public sealed class C1514HostLoadFixture : IAsyncDisposable
         services.AddScoped<Antiphon.Server.Application.Interfaces.IHostStatsCountersStore, Antiphon.Server.Infrastructure.Data.HostStatsCountersStore>();
         services.AddScoped<HostLoadHistoryService>(); services.AddScoped<HostLoadIngestService>();
         services.AddScoped<HostLoadTaskWindowObserver>(); services.AddScoped<HostLoadDerivedService>();
-        services.AddScoped(sp => new AgentTaskService(sp.GetRequiredService<AppDbContext>(),
+        services.AddScoped(sp => new AgentTaskService(new AgentTaskStore(sp.GetRequiredService<AppDbContext>()),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             sp.GetRequiredService<IOptions<DelegationSettings>>(), new MockEventBus(), new RecordingSessionStopper(),
             sp.GetRequiredService<TimeProvider>(), NullLogger<AgentTaskService>.Instance));
@@ -352,7 +352,7 @@ internal sealed class C1514HostLoadWorld : IAsyncDisposable
     public async Task RetryThroughServiceAsync(Guid taskId)
     {
         await using var db = Db(); var settings = new DelegationSettings { AllowedRoots = [Root] };
-        var service = new AgentTaskService(db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+        var service = new AgentTaskService(new AgentTaskStore(db), new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(settings), new MockEventBus(), new RecordingSessionStopper(), Clock, NullLogger<AgentTaskService>.Instance);
         await service.RetryAsync(taskId, CancellationToken.None);
     }

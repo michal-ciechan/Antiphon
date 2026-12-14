@@ -1347,6 +1347,8 @@ public sealed class WorktreeRetirementRaceTests
             services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper>(stopper);
             services.AddSingleton<DelegationWorkspaceResolver>();
@@ -1355,11 +1357,18 @@ public sealed class WorktreeRetirementRaceTests
             services.AddSingleton<IAgentProtocolAdapterFactory>(new OneAdapterFactory(adapter));
             services.AddSingleton<IWorkspaceHookRunner>(new WorkspaceHookRunner(NullLogger<WorkspaceHookRunner>.Instance));
             services.AddScoped<WorkspaceHookService>();
+            services.TryAddScoped<IAgentSessionStore, AgentSessionStore>();
             services.AddScoped<AgentSessionService>();
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
+            services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             services.AddSingleton<AgentTaskReplyService>();
+            services.AddPhase9DispatcherStore();
             services.AddScoped<AgentTaskDispatcher>();
             services.AddSingleton(new AgentTaskLandQueue());
+            services.TryAddScoped<IAgentTaskLandStore, AgentTaskLandStore>();
+            services.TryAddScoped<IRowLocks, EfRowLocks>();
+            services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
             services.AddScoped<AgentTaskLandService>();
             services.AddSingleton(adapter);
             configure?.Invoke(services);

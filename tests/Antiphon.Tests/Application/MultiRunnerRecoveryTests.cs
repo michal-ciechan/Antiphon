@@ -15,6 +15,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -378,6 +379,7 @@ public sealed class MultiRunnerRecoveryTests
         services.AddSingleton(Options.Create(new AgentSessionSettings()));
         services.AddSingleton<ISessionRunnerClient, PhoneHomeTestHost.RecordingLocalClient>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         return services.BuildServiceProvider();
     }
 

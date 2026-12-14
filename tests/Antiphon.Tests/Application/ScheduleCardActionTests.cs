@@ -592,7 +592,10 @@ public class ScheduleCardActionTests
                 new WorkspaceHookRunner(NullLogger<WorkspaceHookRunner>.Instance));
             services.AddScoped<WorkspaceHookService>();
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
+            services.TryAddScoped<IAgentSessionStore, AgentSessionStore>();
             services.AddScoped<AgentSessionService>();
             services.AddScoped<AgentSessionLaunchComposer>();
             services.TryAddScoped<IAgentSessionLaunchComposerStore, AgentSessionLaunchComposerStore>();
@@ -640,7 +643,7 @@ public class ScheduleCardActionTests
                 services.AddSingleton<DelegationWorkspaceResolver>();
                 services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
                 services.AddScoped(sp => new AgentTaskService(
-                    sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<DelegationWorkspaceResolver>(),
+                    new AgentTaskStore(sp.GetRequiredService<AppDbContext>()), sp.GetRequiredService<DelegationWorkspaceResolver>(),
                     sp.GetRequiredService<IOptions<DelegationSettings>>(), sp.GetRequiredService<IEventBus>(),
                     sp.GetRequiredService<IDelegateSessionStopper>(), TimeProvider.System, NullLogger<AgentTaskService>.Instance));
                 services.AddScoped<IScheduledDelegatesStore, ScheduledDelegatesStore>();

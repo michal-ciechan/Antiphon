@@ -200,6 +200,8 @@ public sealed class ClaudeCredentialProbeDispatcherTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -215,7 +217,9 @@ public sealed class ClaudeCredentialProbeDispatcherTests
         }));
         services.AddSingleton<PhoneHomeLaunchPolicy>();
         services.AddSingleton<ISessionRunnerDirectory>(new ProbeDirectory(probe));
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider().CreateScope().ServiceProvider
             .GetRequiredService<AgentTaskDispatcher>();

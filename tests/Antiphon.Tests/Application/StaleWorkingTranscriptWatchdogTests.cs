@@ -698,6 +698,8 @@ public class StaleWorkingTranscriptWatchdogTests
             services.AddSingleton<ISessionRunnerClient>(sp => new SessionRunnerHttpClient(http,
                 resilient ? sp.GetRequiredService<IHttpClientFactory>() : new PlainFactory(handler), runnerSettings, time: clock));
             services.AddSingleton<AgentSessionRuntime>(); services.AddSingleton<SessionMessageQueueService>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             var provider = services.BuildServiceProvider();
             var h = new Harness { Schema = schema, Provider = provider, Handler = handler, Http = http, Client = (SessionRunnerHttpClient)provider.GetRequiredService<ISessionRunnerClient>(),
                 Clock = clock, Flush = flush, Fault = fault, Commit = commit, LogProvider = log };
@@ -749,7 +751,7 @@ public class StaleWorkingTranscriptWatchdogTests
         public async Task SetStatusAsync(Guid id, SessionStatus status)
         { await using var db = Db(); await db.AgentSessions.Where(s => s.Id == id).ExecuteUpdateAsync(set => set.SetProperty(s => s.Status, status)); }
         public async Task<bool> WorkingAsync(Guid id)
-        { await using var db = Db(); return await SessionMessageQueueService.IsWorkingAsync(db, id, default); }
+        { await using var db = Db(); return await SessionMessageQueueStore.IsWorkingAsync(db, id, default); }
         public async Task<List<TranscriptEntry>> RowsAsync(Guid id)
         { await using var db = Db(); return await db.TranscriptEntries.Where(t => t.AgentSessionId == id).OrderBy(t => t.Sequence).ToListAsync(); }
         public async ValueTask DisposeAsync()

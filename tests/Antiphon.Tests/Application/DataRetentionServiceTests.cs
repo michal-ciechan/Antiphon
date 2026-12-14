@@ -798,7 +798,7 @@ public class DataRetentionServiceTests
 
             await using (var before = CreateContext())
             {
-                (await SessionMessageQueueService.IsWorkingAsync(before, sessionId, CancellationToken.None))
+                (await SessionMessageQueueStore.IsWorkingAsync(before, sessionId, CancellationToken.None))
                     .ShouldBeTrue("fixture: leftover activity with no end marker is working");
             }
 
@@ -811,7 +811,7 @@ public class DataRetentionServiceTests
 
             await using var after = CreateContext();
             (await after.TranscriptEntries.CountAsync(t => t.AgentSessionId == sessionId)).ShouldBe(0);
-            (await SessionMessageQueueService.IsWorkingAsync(after, sessionId, CancellationToken.None))
+            (await SessionMessageQueueStore.IsWorkingAsync(after, sessionId, CancellationToken.None))
                 .ShouldBeFalse("zero rows is idle — the launch invariant");
         }
         finally

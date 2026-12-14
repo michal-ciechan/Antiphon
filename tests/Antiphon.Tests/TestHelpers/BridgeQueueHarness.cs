@@ -206,6 +206,9 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         var runner = new EmptyRunnerClient();
         services.AddSingleton<ISessionRunnerClient>(runner);
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         services.AddSingleton(Options.Create(new SessionStateSettings()));
         services.AddSingleton<SessionStateCommandMetrics>();
         services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
@@ -215,6 +218,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddSingleton<SessionRuntimeActionCoordinator>();
         services.AddSingleton<ChannelInboundDebouncer>();
         services.AddSingleton<ChannelInboundWakeSignal>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         var queueRegistration = ServiceDescriptor.Singleton<SessionMessageQueueService>(sp =>
             ActivatorUtilities.CreateInstance<SessionMessageQueueService>(sp, queueClock));
         services.Add(queueRegistration);
@@ -244,7 +248,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddScoped<ChannelOutboundDeliveryPump>(sp =>
         {
             var db = sp.GetRequiredService<AppDbContext>();
-            var tasks = new AgentTaskService(db,
+            var tasks = new AgentTaskService(new AgentTaskStore(db),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [tempRoot] }), eventBus,
                 new RecordingSessionStopper(), clock, NullLogger<AgentTaskService>.Instance);
@@ -308,6 +312,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.TryAddScoped<IHerdrLaneStore, HerdrLaneStore>();
         services.AddScoped<AgentService>();
+        services.TryAddScoped<IAgentSessionStore, AgentSessionStore>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
         services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
@@ -840,7 +845,10 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
             await db.Agents.Where(a => a.Id == AgentId).ExecuteDeleteAsync();
         }
 
-        Scope.Dispose();
+        if (Scope is IAsyncDisposable asyncScope)
+            await asyncScope.DisposeAsync();
+        else
+            Scope.Dispose();
         await Provider.DisposeAsync();
         });
 

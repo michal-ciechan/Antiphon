@@ -401,7 +401,7 @@ public sealed class RolePolicyToolBundleDispatchTests
         };
         configure(settings);
         return new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(settings),
             new MockEventBus(),
@@ -490,6 +490,8 @@ public sealed class RolePolicyToolBundleDispatchTests
         if (parent is null)
         {
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
         }
         else
@@ -504,6 +506,7 @@ public sealed class RolePolicyToolBundleDispatchTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c507-wt"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         services.AddSingleton<RecordingLaunchSecretProtector>();
         services.AddSingleton<IAgentTuiSecretProtector>(sp =>
@@ -514,6 +517,7 @@ public sealed class RolePolicyToolBundleDispatchTests
         services.AddScoped<AgentTuiLaunchResolver>();
         services.AddSingleton<CompletionNoteFlushQueue>();
         services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider();
     }
@@ -697,6 +701,7 @@ public sealed class RolePolicyToolBundleDispatchTests
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
             builder.Services.AddSingleton<DelegationWorkspaceResolver>();
+            builder.Services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             builder.Services.AddScoped<AgentTaskService>();
             builder.Services.AddLogging();
             var app = builder.Build();

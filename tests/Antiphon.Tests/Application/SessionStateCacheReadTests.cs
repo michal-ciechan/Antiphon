@@ -67,6 +67,8 @@ internal sealed class SessionStateReadFixture : IAsyncDisposable
         services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
         services.AddSingleton<SessionStateStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddScoped<CardWorkflowRunFactory>();
         services.TryAddScoped<IAgentStore, AgentStore>();

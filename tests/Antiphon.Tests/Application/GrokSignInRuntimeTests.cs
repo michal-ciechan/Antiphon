@@ -317,6 +317,8 @@ public class GrokSignInRuntimeTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -325,8 +327,11 @@ public class GrokSignInRuntimeTests
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), $"antiphon-signin-wt-{Guid.NewGuid():N}"),
         });
         services.AddSingleton(deadSessions);
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.TryAddScoped<IAgentSessionStore, AgentSessionStore>();
         services.AddScoped<AgentSessionService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped(sp => ActivatorUtilities.CreateInstance<AgentTaskDispatcher>(sp, clock));
         services.AddSingleton(sp => new PtyDeliveryProfile(
             sp.GetRequiredService<IServiceScopeFactory>(),

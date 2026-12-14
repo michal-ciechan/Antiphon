@@ -342,8 +342,7 @@ public sealed class SeatOccupancyAttentionTests
         IsolatedTestSchema schema, SeatOccupancyState? seats = null, AttentionSettings? attention = null)
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        return await new AttentionService(
-            db, new AttentionStore(db), new AttentionServiceTests.FakeRunnerClient(),
+        return await new AttentionService(new AttentionStore(db), new AttentionServiceTests.FakeRunnerClient(),
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
             new FakeTimeProvider(Now), NullLogger<AttentionService>.Instance,
             seats: seats,

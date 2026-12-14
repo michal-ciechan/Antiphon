@@ -654,7 +654,7 @@ public class AgentTaskCardBindingTests
     }
 
     private static AgentTaskService CreateService(AppDbContext db, ScratchGitRepo workspace) => new(
-        db,
+        new AgentTaskStore(db),
         new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
         Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] }),
         new MockEventBus(),

@@ -36,7 +36,7 @@ public class DispatcherSweepLifetimeTests
             await hold.Task; // ignores its token on purpose: an uncancellable hang
             try
             {
-                bodyDone.TrySetResult(await d.Db.Database.CanConnectAsync());
+                bodyDone.TrySetResult(await ((AppDbContext)d.Db).Database.CanConnectAsync());
             }
             catch (Exception ex)
             {
@@ -58,7 +58,7 @@ public class DispatcherSweepLifetimeTests
         (await bodyDone.Task.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBeTrue(
             "the abandoned sweep's own scope must still be alive while it runs");
         await g.InFlight.WhenReleasedAsync("probe").WaitAsync(TimeSpan.FromSeconds(5));
-        await Should.ThrowAsync<ObjectDisposedException>(() => seen.Db.AgentTasks.AnyAsync());
+        await Should.ThrowAsync<ObjectDisposedException>(() => ((AppDbContext)seen.Db).AgentTasks.AnyAsync());
     }
 
     [Test]
@@ -195,6 +195,8 @@ public class DispatcherSweepLifetimeTests
             services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper());
             services.AddSingleton<DelegationWorkspaceResolver>();
@@ -202,9 +204,11 @@ public class DispatcherSweepLifetimeTests
             {
                 WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-sweep-lifetime-wt"),
             });
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
             services.AddSingleton<SweepInFlightState>();
             services.AddSingleton<ILogger<AgentTaskDispatcher>>(logger);
+            services.AddPhase9DispatcherStore();
             if (scopeFactory && fault != ScopeFault.None)
                 services.AddScoped(sp => ActivatorUtilities.CreateInstance<AgentTaskDispatcher>(
                     new WithFaultyScopeFactory(sp, new FaultyScopeFactory(sp.GetRequiredService<IServiceScopeFactory>(), fault))));

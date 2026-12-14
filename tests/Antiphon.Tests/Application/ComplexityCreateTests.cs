@@ -474,7 +474,7 @@ public class ComplexityCreateTests
         var routing = new ComplexityRoutingService(
             new ComplexityChainStore(db, new EfUnitOfWork(db)), settings, TimeProvider.System, availability);
         return new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             settings,
             new MockEventBus(),

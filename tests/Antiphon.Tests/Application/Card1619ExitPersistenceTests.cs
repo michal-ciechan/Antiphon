@@ -18,6 +18,7 @@ using Npgsql;
 using Shouldly;
 using TUnit.Core;
 using Antiphon.TestSupport;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -202,6 +203,7 @@ public class Card1619ExitPersistenceTests
             _schema = schema;
             var services = new ServiceCollection();
             services.AddDbContext<AppDbContext>(o => o.UseNpgsql(schema.ConnectionString, n => n.SetPostgresVersion(16, 0)));
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
             _provider = services.BuildServiceProvider();
             Runtime = new AgentSessionRuntime(Bus, Options.Create(new AgentSessionSettings { SessionLogPath = Path.Combine(Path.GetTempPath(), "card1619-server-" + Guid.NewGuid().ToString("N")) }),
                 _provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System, NullLogger<AgentSessionRuntime>.Instance);

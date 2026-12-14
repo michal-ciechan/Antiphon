@@ -33,7 +33,7 @@ internal static class AttentionServiceFixture
         DelegationSettings? delegation = null)
     {
         var context = db ?? new AppDbContext(TestDbFixture.CreateDbContextOptions());
-        return new(context, new AttentionStore(context), runner, Options.Create(new SupervisionSettings()),
+        return new(new AttentionStore(context), runner, Options.Create(new SupervisionSettings()),
                 Options.Create(delegation ?? new DelegationSettings()), timeProvider ?? TimeProvider.System,
                 logger ?? NullLogger<AttentionService>.Instance,
                 workspaceProgress: workspaceProgress,

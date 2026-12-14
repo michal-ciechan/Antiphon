@@ -2328,6 +2328,8 @@ public class AgentTaskPoolTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(stopper);
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -2335,8 +2337,11 @@ public class AgentTaskPoolTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-pool-wt"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         services.AddSingleton<AgentTaskReplyService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
 
         configureServices?.Invoke(services);

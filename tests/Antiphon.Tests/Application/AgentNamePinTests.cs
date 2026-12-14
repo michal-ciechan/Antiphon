@@ -265,7 +265,7 @@ public class AgentNamePinTests
             AllowedRoots = [],
         };
         return new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(settings),
             new MockEventBus(),

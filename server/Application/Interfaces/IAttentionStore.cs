@@ -7,7 +7,9 @@ namespace Antiphon.Server.Application.Interfaces;
 /// CARD-1729 Phase 9, round (d): the untracked reads behind <c>AttentionService</c>'s ChannelOutbound, Supervision,
 /// Leaks, Seats and TaskInputs partials, on the service's own context. Every read keeps the query, order and Take it
 /// had in the partial; the projections that were anonymous types are the row records below, still projected in SQL.
-/// The main <c>AttentionService.cs</c> still reads the context directly (a later batch).
+/// The main <c>AttentionService.cs</c> feed reads are on this same port: each query keeps the filter, the
+/// projection, the join and the correlated subquery it had, and the nested stores are the ones the feed
+/// constructed over its context.
 /// </summary>
 public interface IAttentionStore
 {
@@ -134,6 +136,291 @@ public interface IAttentionStore
 
     /// <summary>The session's user prompts and assistant text from <paramref name="receipt"/> on, by sequence.</summary>
     Task<List<AttentionTranscriptRow>> ListWeakArmFullWindowAsync(Guid sessionId, AttentionTranscriptRow receipt, CancellationToken ct);
+
+    // Feed (AttentionService.cs). Nested stores are the ones the feed constructed over its own context.
+
+    ICommitRecoveryObligationsStore CommitRecovery { get => throw new NotSupportedException(); }
+
+    ITaskDeadlineStore TaskDeadlines { get => throw new NotSupportedException(); }
+
+    ICeilingHoldFactsStore CeilingHolds { get => throw new NotSupportedException(); }
+
+    ITaskProgressStore TaskProgress { get => throw new NotSupportedException(); }
+
+    IProviderSignInIncidentStore ProviderSignIn { get => throw new NotSupportedException(); }
+
+    IQueuedInputWatchdogStore QueuedInput { get => throw new NotSupportedException(); }
+
+    IStandingBootAttentionStore StandingBoot { get => throw new NotSupportedException(); }
+
+    IBootReplyStore BootReplies { get => throw new NotSupportedException(); }
+
+    /// <summary>Dispatched or Working tasks.</summary>
+    Task<List<AgentTask>> ListOpenAttentionTasksAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Blocked tasks that are not specialist roles.</summary>
+    Task<List<AgentTask>> ListBlockedNonSpecialistTasksAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Failed before dispatch, with the reminder still armed.</summary>
+    Task<List<AgentTask>> ListUnacknowledgedFailuresAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The newest <paramref name="cap"/> failures completed since <paramref name="since"/>, excluding the unacknowledged arm.</summary>
+    Task<List<AgentTask>> ListRecentFailuresAsync(DateTime since, int cap, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Blocked and Conflicted events of <paramref name="ids"/>.</summary>
+    Task<List<AttentionBlockEventRow>> ListBlockEventsAsync(List<Guid> ids, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Open Merge children of <paramref name="ids"/>.</summary>
+    Task<List<AttentionMergeChildRow>> ListOpenMergeChildrenAsync(List<Guid> ids, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The newest quota-hold alias sourced from <paramref name="taskId"/>, or null.</summary>
+    Task<string?> FindLatestQuotaAliasAsync(Guid taskId, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The given cards, keyed by card.</summary>
+    Task<Dictionary<Guid, Card>> LoadCardsByIdAsync(List<Guid> cardIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Uncleared pins that have not expired at <paramref name="now"/>.</summary>
+    Task<List<RoutingPin>> ListLiveRoutingPinsAsync(DateTime now, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Uncleared chain cells of <paramref name="complexities"/> that have not expired at <paramref name="now"/>.</summary>
+    Task<List<AttentionComplexityCellRow>> ListLiveComplexityCellsAsync(List<TaskComplexity> complexities, DateTime now, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Move or Reopen revisions into NeedsDecision whose card is still there and not archived.</summary>
+    Task<List<CardRevision>> ListNeedsDecisionMovesAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Unrated non-operator imports still Auto and in Backlog.</summary>
+    Task<List<ExternalIssueRef>> ListImportedIssueReviewsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>In Progress cards with no owner session, no open non-specialist task and no live card session.</summary>
+    Task<List<AttentionStalledCardRow>> ListStalledCardCandidatesAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Move or Reopen revisions into In Progress for <paramref name="cardIds"/>.</summary>
+    Task<List<AttentionCardEnteredRow>> ListInProgressEntriesAsync(List<Guid> cardIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Non-specialist tasks bound to <paramref name="cardIds"/>.</summary>
+    Task<List<AttentionCardLastTaskRow>> ListCardStallTasksAsync(List<Guid> cardIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The given sessions, projected to the liveness snapshot.</summary>
+    Task<List<AttentionOpenSessionRow>> ListOpenTaskSessionsAsync(List<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Distinct sessions among <paramref name="sessionIds"/> that have any transcript row.</summary>
+    Task<List<Guid>> ListSessionsWithAnyTranscriptAsync(List<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>DelegateReportUncorrelated incidents of <paramref name="sessionIds"/>.</summary>
+    Task<List<AttentionUncorrelatedReportRow>> ListUncorrelatedReportsAsync(List<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Delegation queue rows of <paramref name="sessionIds"/>.</summary>
+    Task<List<AttentionDelegationBriefRow>> ListDelegationBriefsAsync(List<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Done, Canceled or archived cards among <paramref name="openCardIds"/>, keyed by card.</summary>
+    Task<Dictionary<Guid, AttentionClosedCardRow>> LoadClosedCardsAsync(List<Guid> openCardIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>TurnEnd rows of <paramref name="sessionIds"/>.</summary>
+    Task<List<AttentionTurnEndRow>> ListTurnEndsAsync(List<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Assistant rows of <paramref name="sessionIds"/> whose text contains a report token.</summary>
+    Task<List<AttentionReportTextRow>> ListReportTextsAsync(List<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Queued tasks.</summary>
+    Task<List<AgentTask>> ListQueuedTasksAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Admission retries of <paramref name="ids"/> that recorded a terminal reason.</summary>
+    Task<List<AgentTaskAdmissionRetry>> ListAdmissionFaultsAsync(List<Guid> ids, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Held, HeldAged and Dispatched events of <paramref name="holdIds"/>.</summary>
+    Task<List<AttentionHoldEventRow>> ListHoldEventsAsync(List<Guid> holdIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Pending land requests.</summary>
+    Task<List<AgentTaskLandRequest>> ListPendingLandRequestsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The task, or throws when it is gone.</summary>
+    Task<AgentTask> FindTaskAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The task, or null when it is gone.</summary>
+    Task<AgentTask?> FindTaskOrDefaultAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Dispatch-warning intents not yet materialized, with a reply target.</summary>
+    Task<List<AgentTaskDispatchWarningIntent>> ListPendingDispatchWarningIntentsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Non-legacy land notes that are unconfirmed and not closed.</summary>
+    Task<List<AgentTaskLandNotification>> ListUnconfirmedLandNotesAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The queue row, or null.</summary>
+    Task<SessionQueuedMessage?> FindQueuedMessageAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Per-task counts of <paramref name="types"/> events that have no land request, with the newest event.</summary>
+    Task<List<AttentionHistoricalLandGroup>> ListHistoricalLandGroupsAsync(AgentTaskEventType[] types, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Events of <paramref name="taskId"/> with no land request and a type in <paramref name="typeList"/>.</summary>
+    Task<List<AgentTaskEvent>> ListFoldedHistoricalEventsAsync(Guid taskId, AgentTaskEventType[] typeList, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>A land notification sourced from <paramref name="sourceId"/> was confirmed.</summary>
+    Task<bool> LegacyReceiptConfirmedAsync(Guid sourceId, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>A later event on <paramref name="agentTaskId"/> records publication Landed or AlreadyPresent.</summary>
+    Task<bool> LaterLandPublicationAsync(Guid agentTaskId, DateTime at, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>A later confirmed outcome receipt exists for <paramref name="agentTaskId"/> other than <paramref name="sourceId"/>.</summary>
+    Task<bool> LaterOutcomeReceiptConfirmedAsync(Guid agentTaskId, Guid sourceId, DateTime at, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The parked, unconfirmed and abandoned-rules page, counted before the page is read.</summary>
+    Task<AttentionParkedPage> ListParkedMessagesAsync(int maxAttempts, int skip, int limit, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Distinct agents that own a channel.</summary>
+    Task<List<Guid>> ListChannelBoundAgentIdsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Pending notes withheld before <paramref name="cutoff"/> on a session that is not Stopped or Failed.</summary>
+    Task<List<AttentionAgedPendingNoteRow>> ListAgedPendingNotesAsync(DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Owed caller reports past <paramref name="cutoff"/>, grouped by parent session.</summary>
+    Task<List<AttentionOwedReportGroup>> ListOwedReportGroupsAsync(DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Pending Delegation or Check notes created before <paramref name="cutoff"/> with no land notification.</summary>
+    Task<List<AttentionCallerNoteRow>> ListPendingCallerNotesAsync(DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The given tasks, projected to the caller-note check.</summary>
+    Task<Dictionary<Guid, AttentionCallerNoteTaskRow>> LoadCallerNoteTasksAsync(List<Guid> taskIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Running cardless sessions started before <paramref name="cutoff"/> whose created and started stamps match and that have a composition.</summary>
+    Task<List<AttentionCardlessSessionRow>> ListCardlessRunningSessionsAsync(DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Agents whose persistent pointer is one of <paramref name="keys"/>.</summary>
+    Task<List<AttentionStandingDetailsRow>> ListStandingAgentsBySessionKeysAsync(List<string> keys, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Distinct sessions among <paramref name="ownedIds"/> with a UI-origin queue row.</summary>
+    Task<List<Guid>> ListSessionsWithUiQueueAsync(List<Guid> ownedIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Supervision rows holding a continuity decision, with the agent.</summary>
+    Task<List<AgentSupervisionState>> ListContinuityHoldsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Supervision rows holding a Herdr failure, with the agent.</summary>
+    Task<List<AgentSupervisionState>> ListHerdrFailureHoldsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The newest HerdrSupervisionHeld message for <paramref name="agentId"/> at or after <paramref name="heldAt"/>.</summary>
+    Task<string?> FindHerdrHoldEvidenceAsync(Guid agentId, DateTime heldAt, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Error-or-worse incidents in the feed's recent window, with the resume-note and task correlations.</summary>
+    Task<List<AttentionRecentIncidentRow>> ListRecentCriticalIncidentsAsync(DateTime since, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Names of <paramref name="agentIds"/>, keyed by agent.</summary>
+    Task<Dictionary<Guid, string>> LoadAgentNamesAsync(List<Guid> agentIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Ingress incidents detected since <paramref name="since"/>.</summary>
+    Task<List<ChannelIngressIncident>> ListIngressIncidentsSinceAsync(DateTimeOffset since, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Enabled channels, projected to the binding the ingress row matches.</summary>
+    Task<List<AttentionChannelBindingRow>> ListEnabledChannelBindingsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>OrchestratorInvestigation incidents since <paramref name="since"/> that name a session.</summary>
+    Task<List<AttentionOrchestratorIncidentRow>> ListOrchestratorInvestigationsAsync(DateTime since, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>OrchestratorWorkspaceUnconfigured incidents since <paramref name="since"/> that name an agent.</summary>
+    Task<List<AttentionOrchestratorWorkspaceRow>> ListOrchestratorWorkspaceIncidentsAsync(DateTime since, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Remote-control modal episodes that are still open.</summary>
+    Task<List<RemoteControlModalEpisode>> ListOpenRemoteControlModalsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Status of <paramref name="sessionIds"/>.</summary>
+    Task<List<AttentionSessionStatusRow>> ListSessionStatusesAsync(List<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Agents that have a persistent session pointer.</summary>
+    Task<List<AttentionPersistentAgentRow>> ListPersistentSessionAgentsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>QueuedInputNeverConverted incidents since <paramref name="since"/> that name a session.</summary>
+    Task<List<AttentionQueuedInputIncidentRow>> ListQueuedInputIncidentsAsync(DateTime since, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary><paramref name="sessionIds"/> that are Starting, Running or Stopping.</summary>
+    Task<List<Guid>> ListLiveSessionIdsAsync(List<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>An unresolved remote-control modal is open on <paramref name="sessionId"/>.</summary>
+    Task<bool> HasOpenRemoteControlModalAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>LivenessProbeFailed incidents since <paramref name="since"/> whose reason starts with <c>bootSeq=</c>.</summary>
+    Task<List<AttentionBootProbeRow>> ListBootProbeIncidentsAsync(DateTime since, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Live sessions among <paramref name="sessionIds"/>, with whether an open task owns each.</summary>
+    Task<List<AttentionLiveBootSessionRow>> ListLiveBootSessionsAsync(List<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Transcript kinds after <paramref name="bootSequence"/> on <paramref name="sessionId"/>.</summary>
+    Task<List<string>> ListTranscriptKindsAfterAsync(Guid sessionId, long bootSequence, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Model holds that are uncleared and, when bounded, still disabled at <paramref name="now"/>, oldest hit first.</summary>
+    Task<List<ModelAvailabilityHold>> ListActiveModelHoldsAsync(DateTime now, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Parsed usage samples with a remaining percent observed since <paramref name="freshCutoff"/>.</summary>
+    Task<List<SubscriptionUsageSample>> ListFreshUsageSamplesAsync(DateTime freshCutoff, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Specialist health rows that are neither Healthy nor Disabled.</summary>
+    Task<List<StandingSpecialistHealth>> ListUnhealthySpecialistsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The agent is AlwaysOn.</summary>
+    Task<bool> AgentIsAlwaysOnAsync(Guid agentId, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>A standing-specialist routing for the agent is disabled.</summary>
+    Task<bool> SpecialistRoutingDisabledAsync(Guid agentId, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Supervision has the agent suspended, latched or held for Herdr.</summary>
+    Task<bool> SpecialistSupervisionBlockedAsync(Guid agentId, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Compaction recoveries in an unresolved state.</summary>
+    Task<List<CheckCompactionRecovery>> ListUnresolvedCompactionRecoveriesAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Capacity-recovery waits that are Exhausted.</summary>
+    Task<List<CapacityRecoveryWait>> ListExhaustedCapacityWaitsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Enabled schedules whose last outcome misfired or that have a fire Claimed since before <paramref name="stuckBefore"/>.</summary>
+    Task<List<Schedule>> ListMisfiredSchedulesAsync(DateTime stuckBefore, ScheduleFireOutcome[] misfireOutcomes, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The highest-numbered Claimed fire of <paramref name="scheduleId"/> claimed at or before <paramref name="stuckBefore"/>.</summary>
+    Task<ScheduleFire?> FindStuckScheduleFireAsync(Guid scheduleId, DateTime stuckBefore, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Capability events at or after <paramref name="since"/>, newest first.</summary>
+    Task<List<DelegationCapabilityEvent>> ListCapabilityEventsSinceAsync(DateTime since, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Names of <paramref name="capabilityIds"/>, keyed by capability.</summary>
+    Task<Dictionary<Guid, string>> LoadCapabilityNamesAsync(List<Guid> capabilityIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Non-AlwaysOn, non-pool agents with no open task and no channel.</summary>
+    Task<List<AttentionOutlivedAgentRow>> ListOutlivedAgentCandidatesAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Every project's path.</summary>
+    Task<List<AttentionProjectPathRow>> ListProjectPathsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Distinct project ids of boards that have a live card.</summary>
+    Task<List<Guid>> ListLiveCardProjectIdsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Running sessions among <paramref name="sessionIds"/>.</summary>
+    Task<List<Guid>> ListRunningSessionIdsAsync(List<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The newest transcript timestamp of each session in <paramref name="idleIds"/>.</summary>
+    Task<List<AttentionNewestTranscriptRow>> ListNewestTranscriptAtAsync(List<Guid> idleIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Names of <paramref name="boardIds"/>, keyed by board.</summary>
+    Task<Dictionary<Guid, string>> LoadBoardNamesAsync(List<Guid> boardIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Boards among <paramref name="boardIds"/> that have a live card.</summary>
+    Task<List<Guid>> ListBoardsWithLiveCardsAsync(List<Guid> boardIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>How many agents sit on each of <paramref name="boardIds"/>.</summary>
+    Task<List<AttentionBoardAgentCountRow>> CountAgentsPerBoardAsync(List<Guid> boardIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The given sessions, projected to the disagreement row.</summary>
+    Task<List<AttentionDisagreementSessionRow>> ListDisagreementSessionsAsync(List<Guid> ids, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Agents whose persistent pointer is one of <paramref name="keys"/>.</summary>
+    Task<List<AttentionStandingOwnerRow>> ListStandingSessionOwnersAsync(List<string> keys, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Tasks of <paramref name="ids"/> that name an agent.</summary>
+    Task<List<AttentionDelegateOwnerRow>> ListDelegateSessionOwnersAsync(List<Guid> ids, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Tasks whose root is one of <paramref name="rootIds"/>.</summary>
+    Task<List<AgentTask>> ListFamilyTasksAsync(List<Guid> rootIds, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Check events of <paramref name="ids"/>.</summary>
+    Task<List<AttentionCheckEventRow>> ListCheckEventsAsync(List<Guid> ids, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Sync debts that are Held or Pending.</summary>
+    Task<List<AgentTaskSyncDebt>> ListOpenSyncDebtsAsync(CancellationToken ct) => throw new NotSupportedException();
 }
 
 public sealed record AttentionReleaseTaskRow(Guid Id, Guid? CardId, int Attempt, AgentTaskStatus Status);
@@ -158,3 +445,102 @@ public sealed record AttentionTranscriptRow(long Sequence, string Kind, string? 
 public sealed record AttentionPromptHeaderRow(long Sequence, string Kind, DateTime At);
 
 public sealed record AttentionDelegationBodyRow(Guid AgentSessionId, string Body);
+
+public sealed record AttentionBlockEventRow(Guid AgentTaskId, DateTime At, AgentTaskEventType Type, string Detail);
+
+public sealed record AttentionMergeChildRow(Guid? ParentTaskId, Guid Id, DateTime CreatedAt);
+
+public sealed record AttentionComplexityCellRow(AgentTaskRole? Role, TaskComplexity Complexity);
+
+public sealed record AttentionStalledCardRow(
+    Guid Id, Guid BoardId, string Identifier, string Title, DateTime? StartedAt, DateTime UpdatedAt);
+
+public sealed record AttentionCardEnteredRow(Guid CardId, DateTime CreatedAt);
+
+public sealed record AttentionCardLastTaskRow(
+    Guid Id, Guid CardId, AgentTaskStatus Status, DateTime? CompletedAt, DateTime? DispatchedAt, DateTime CreatedAt,
+    string? FailureReason);
+
+public sealed record AttentionOpenSessionRow(
+    Guid Id, SessionStatus Status, DateTime? EndedAt, string? FailureReason, SessionTerminationSource TerminationSource,
+    int? ExitCode, SessionLaunchBlock? LaunchBlock, int? ExitSignal, string? ExitStopIntentJson);
+
+public sealed record AttentionUncorrelatedReportRow(Guid Id, Guid? SessionId, string Message, DateTime CreatedAt);
+
+public sealed record AttentionDelegationBriefRow(
+    Guid AgentSessionId, string Body, QueuedMessageStatus Status, DateTime CreatedAt);
+
+public sealed record AttentionClosedCardRow(
+    Guid Id, string Identifier, Guid BoardId, CardStatus Status, DateTime? CompletedAt, string? TerminalReason,
+    DateTime? ArchivedAt, string? ArchivedReason);
+
+public sealed record AttentionTurnEndRow(
+    Guid AgentSessionId, long Sequence, DateTime CreatedAt, string Kind, string? StopReason);
+
+public sealed record AttentionReportTextRow(Guid AgentSessionId, string? Text);
+
+public sealed record AttentionHoldEventRow(Guid AgentTaskId, DateTime At, Guid Id, AgentTaskEventType Type, string Detail);
+
+public sealed record AttentionHistoricalLandGroup(int Count, AgentTaskEvent Newest);
+
+public sealed record AttentionParkedMessageRow(
+    Guid Id, Guid AgentSessionId, string Body, QueuedMessageOrigin Origin, DateTime CreatedAt, int DeliveryAttempts,
+    DateTime? LastDeliveryStartedAt, Guid? Generation, bool AbandonedRules, bool Unconfirmed);
+
+public sealed record AttentionParkedPage(int Total, List<AttentionParkedMessageRow> Rows);
+
+public sealed record AttentionAgedPendingNoteRow(Guid Id, Guid AgentSessionId, DateTime FirstWithheldAt);
+
+public sealed record AttentionOwedReportGroup(Guid SessionId, int Count, DateTime? Oldest);
+
+public sealed record AttentionCallerNoteRow(
+    Guid Id, Guid AgentSessionId, QueuedMessageOrigin Origin, Guid? SourceTaskId, string? ConversationKey, DateTime CreatedAt);
+
+public sealed record AttentionCallerNoteTaskRow(
+    Guid Id, string Title, AgentTaskReplyTo ReplyTo, Guid? ParentSessionId, Guid? AgentId);
+
+public sealed record AttentionCardlessSessionRow(Guid Id, DateTime StartedAt);
+
+public sealed record AttentionStandingDetailsRow(Guid Id, string Name, string? PersistentSessionId, string Details);
+
+public sealed record AttentionRecentIncidentRow(
+    Guid Id, Guid? AgentId, Guid? SessionId, AgentIncidentKind Kind, AlertSeverity Severity, string Message,
+    DateTime CreatedAt, string? FailureReason, Guid? TaskId);
+
+public sealed record AttentionChannelBindingRow(string Provider, string ExternalId, Guid? AgentId, string? Title);
+
+public sealed record AttentionOrchestratorIncidentRow(
+    Guid? AgentId, Guid? SessionId, string Message, DateTime CreatedAt, string? FailureReason);
+
+public sealed record AttentionOrchestratorWorkspaceRow(Guid? AgentId, Guid? SessionId, string Message, DateTime CreatedAt);
+
+public sealed record AttentionSessionStatusRow(Guid Id, SessionStatus Status);
+
+public sealed record AttentionPersistentAgentRow(Guid Id, string Name, string? PersistentSessionId);
+
+public sealed record AttentionQueuedInputIncidentRow(
+    Guid? AgentId, Guid? SessionId, AlertSeverity Severity, string Message, DateTime CreatedAt, string? FailureReason);
+
+public sealed record AttentionBootProbeRow(
+    Guid Id, Guid? AgentId, Guid? SessionId, AlertSeverity Severity, string Message, DateTime CreatedAt, string? FailureReason);
+
+public sealed record AttentionLiveBootSessionRow(Guid Id, bool TaskOwned);
+
+public sealed record AttentionOutlivedAgentRow(
+    Guid Id, string Name, AgentStatus Status, string WorkingDirectory, Guid? BoardId, string? PersistentSessionId,
+    DateTime CreatedAt, DateTime UpdatedAt);
+
+public sealed record AttentionProjectPathRow(Guid Id, string? LocalRepositoryPath);
+
+public sealed record AttentionNewestTranscriptRow(Guid SessionId, DateTime Newest);
+
+public sealed record AttentionBoardAgentCountRow(Guid BoardId, int Count);
+
+public sealed record AttentionDisagreementSessionRow(
+    Guid Id, SessionStatus Status, string Cwd, string DefinitionName, DateTime? EndedAt, string? FailureReason);
+
+public sealed record AttentionStandingOwnerRow(Guid Id, string Name, string? PersistentSessionId);
+
+public sealed record AttentionDelegateOwnerRow(Guid SessionId, Guid AgentId, string? AgentName);
+
+public sealed record AttentionCheckEventRow(Guid AgentTaskId, string Detail, DateTime At);

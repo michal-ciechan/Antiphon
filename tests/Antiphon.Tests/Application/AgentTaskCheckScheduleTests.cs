@@ -210,7 +210,7 @@ public class AgentTaskCheckScheduleTests
     private static AgentTaskService.Caller ManualCaller(string directory) => new(null, null, directory);
 
     private static AgentTaskService CreateService(AppDbContext db) =>
-        new(db,
+        new(new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings()),
             new MockEventBus(),
@@ -248,6 +248,8 @@ public class AgentTaskCheckScheduleTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper());
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -255,7 +257,9 @@ public class AgentTaskCheckScheduleTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-check-wt"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
 
         var provider = services.BuildServiceProvider();

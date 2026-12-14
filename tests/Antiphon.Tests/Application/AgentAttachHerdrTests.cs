@@ -673,10 +673,13 @@ public class AgentAttachHerdrTests
                 sp.GetRequiredService<ISessionRunnerClient>(),
                 sp.GetRequiredService<IOptions<SupervisionSettings>>()));
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddScoped<IChannelReplyStore, ChannelReplyStore>();
         services.AddSingleton<ChannelReplyDispatcher>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
+        services.TryAddScoped<IAgentSessionStore, AgentSessionStore>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
         services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();

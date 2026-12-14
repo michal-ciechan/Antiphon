@@ -729,8 +729,7 @@ public sealed class BlockedReplyReportRetentionTests
 
         await using (var db = world.CreateContext())
         {
-            var attention = await new AttentionService(
-                db, new AttentionStore(db), new AttentionServiceTests.FakeRunnerClient(),
+            var attention = await new AttentionService(new AttentionStore(db), new AttentionServiceTests.FakeRunnerClient(),
                 Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
                 TimeProvider.System, NullLogger<AttentionService>.Instance)
                 .GetAsync(CancellationToken.None, includeProgressProbe: false);

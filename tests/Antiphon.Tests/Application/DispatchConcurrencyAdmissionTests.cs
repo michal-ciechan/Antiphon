@@ -752,7 +752,7 @@ public class DispatchConcurrencyAdmissionTests
         var options = Options.Create(settings ?? shop.Settings);
         var concurrency = shop.Service(db, settings);
         return new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             options,
             shop.Bus,

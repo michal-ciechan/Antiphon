@@ -84,6 +84,8 @@ internal static class Card1619ConsumerFixture
             services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper>(stopper);
             services.AddSingleton<DelegationWorkspaceResolver>();
@@ -91,6 +93,7 @@ internal static class Card1619ConsumerFixture
             {
                 WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-deadsession-wt"),
             });
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
             services.AddSingleton<ISessionRunnerClient>(runner);
             services.AddSingleton(firstSeen);
@@ -98,12 +101,14 @@ internal static class Card1619ConsumerFixture
             // CARD-0085: same recovery gate as the delivery watchdog. Empty projects root so Arm B
             // cannot scan the machine's real ~/.claude/projects during these fleet-global sweeps
             // unless a test points it at a fixture (CARD-0551 R-2).
+            services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             services.AddSingleton<AgentTaskReplyService>();
             services.AddSingleton(Options.Create(new DelegateBindRefusalRecoverySettings
             {
                 ClaudeProjectsRoot = claudeProjectsRoot,
             }));
             services.AddSingleton<DelegateBindRefusalRecovery>();
+            services.AddPhase9DispatcherStore();
             services.AddScoped<AgentTaskDispatcher>();
 
             var provider = services.BuildServiceProvider();
@@ -350,8 +355,7 @@ internal static class Card1619ConsumerFixture
         public async Task<List<AttentionItemDto>> AttentionItemsAsync()
         {
             await using var db = CreateContext();
-            var service = new AttentionService(
-                db, new AttentionStore(db), new FakeRunnerClient(_schema.ConnectionString), Options.Create(new SupervisionSettings()),
+            var service = new AttentionService(new AttentionStore(db), new FakeRunnerClient(_schema.ConnectionString), Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()), TimeProvider.System,
                 NullLogger<AttentionService>.Instance);
             var result = await service.GetAsync(CancellationToken.None);

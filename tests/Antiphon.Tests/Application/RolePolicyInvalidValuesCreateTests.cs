@@ -20,6 +20,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -184,6 +185,7 @@ public sealed class RolePolicyInvalidValuesCreateTests
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
             builder.Services.AddSingleton<DelegationWorkspaceResolver>();
+            builder.Services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             builder.Services.AddScoped<AgentTaskService>();
             builder.Services.AddLogging();
             var app = builder.Build();

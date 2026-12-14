@@ -203,8 +203,11 @@ public class MutationDispatchTests
                     services.AddDelegationWorktreeGraph();
                     services.AddSingleton<DelegationWorkspaceResolver>();
                     services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
+                    services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                     services.AddScoped<AgentTaskService>();
+                    services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
                     services.AddSingleton<AgentTaskReplyService>();
+                    services.AddPhase9DispatcherStore();
                     services.AddScoped<AgentTaskDispatcher>();
                 }
             });

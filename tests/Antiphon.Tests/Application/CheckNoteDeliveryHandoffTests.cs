@@ -15,6 +15,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -148,8 +149,10 @@ public partial class CheckNoteDeliveryHandoffTests
                             sp.GetRequiredService<IOptions<DelegationSettings>>(),
                             sp.GetRequiredService<TimeProvider>(),
                             sp.GetRequiredService<ILogger<CheckInterpreterProvisioner>>()));
+                        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                         services.AddScoped<AgentTaskService>();
                         services.AddSingleton<AgentTaskCheckQueue>();
+                        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
                         services.AddSingleton<AgentTaskReplyService>();
                         services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper());
                         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -159,6 +162,7 @@ public partial class CheckNoteDeliveryHandoffTests
                         {
                             WorktreeBasePath = Path.Combine(scratch, "worktrees"),
                         });
+                        services.AddPhase9DispatcherStore();
                         services.AddScoped<AgentTaskDispatcher>();
                         configureServices?.Invoke(services);
                     },

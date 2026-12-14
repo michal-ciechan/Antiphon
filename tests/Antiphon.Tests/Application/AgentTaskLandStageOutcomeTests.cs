@@ -714,7 +714,7 @@ public class AgentTaskLandStageOutcomeTests
         var graph = DelegationTestServices.CreateGitGraph(new GitSettings { WorktreeBasePath = repo.WorktreeRoot }, db);
         var worktrees = graph.Worktrees;
         var tasks = new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { MaxTasksPerRoot = 40, MaxDepth = 5 }),
             new MockEventBus(),
@@ -722,7 +722,7 @@ public class AgentTaskLandStageOutcomeTests
             TimeProvider.System,
             NullLogger<AgentTaskService>.Instance);
         var land = new AgentTaskLandService(
-            db,
+            new AgentTaskLandStore(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfSetBasedWriter(db),
             worktrees,
             tasks,
             new AgentTaskLandQueue(),

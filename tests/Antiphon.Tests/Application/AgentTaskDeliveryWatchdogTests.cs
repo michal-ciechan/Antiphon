@@ -2346,6 +2346,8 @@ public partial class AgentTaskDeliveryWatchdogTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(stopper);
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -2353,10 +2355,13 @@ public partial class AgentTaskDeliveryWatchdogTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-delivery-wt"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         services.AddSingleton<AgentTaskReplyService>();
         services.AddSingleton(Options.Create(new DelegateBindRefusalRecoverySettings()));
         services.AddSingleton<DelegateBindRefusalRecovery>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
 
         var provider = services.BuildServiceProvider();
@@ -2447,6 +2452,8 @@ public partial class AgentTaskDeliveryWatchdogTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(stopper);
         if (runnerClient is not null)
@@ -2458,10 +2465,12 @@ public partial class AgentTaskDeliveryWatchdogTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-delivery-wt"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         // CARD-0046: the dispatcher's deferred-settlement sweep calls into the reply service, so it
         // has to be a real one here (it is optional in the constructor — an unregistered one simply
         // leaves the sweep unarmed, which every other harness relies on).
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         services.AddSingleton<AgentTaskReplyService>();
         // CARD-0085: the bind-refusal recovery gate. Predating tests still Fail when neither arm
         // finds evidence (TempPath is not a repo and the title has no CARD-NNNN). Its
@@ -2474,6 +2483,7 @@ public partial class AgentTaskDeliveryWatchdogTests
             ClaudeProjectsRoot = OwnedTempRoot.CreateOwned(),
         }));
         services.AddSingleton<DelegateBindRefusalRecovery>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
 
         var provider = services.BuildServiceProvider();
@@ -2496,8 +2506,11 @@ public partial class AgentTaskDeliveryWatchdogTests
         services.AddSingleton(Options.Create(new DelegationSettings()));
         services.AddSingleton(Options.Create(new AgentSessionSettings()));
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         var provider = services.BuildServiceProvider();
         return new AgentTaskReplyService(
             new ReplyScopeFactory(provider),

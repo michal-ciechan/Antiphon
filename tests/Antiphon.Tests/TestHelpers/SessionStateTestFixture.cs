@@ -62,9 +62,11 @@ internal sealed class SessionStateTestFixture : IAsyncDisposable
         });
         services.AddSingleton<SessionStateStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<SessionRuntimeActionCoordinator>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         _configure?.Invoke(services);
         return services.BuildServiceProvider();

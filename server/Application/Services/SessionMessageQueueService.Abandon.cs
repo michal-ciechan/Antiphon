@@ -1,9 +1,8 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Services;
@@ -26,20 +25,17 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            await using var tx = await store.BeginAsync(ct);
             // Same queue -> session lock order as standing history selection. Confirmation
             // owns this queue semaphore too, so its verdict is rechecked before cancellation.
-            _ = await db.AgentSessions.FromSqlInterpolated(
-                $"SELECT * FROM \"AgentSessions\" WHERE \"Id\" = {sessionId} FOR UPDATE")
-                .SingleOrDefaultAsync(ct) ?? throw new NotFoundException(nameof(AgentSession), sessionId);
-            var message = await db.SessionQueuedMessages.SingleOrDefaultAsync(
-                m => m.Id == messageId && m.AgentSessionId == sessionId, ct)
+            _ = await store.LockSessionRowAsync(sessionId, ct)
+                ?? throw new NotFoundException(nameof(AgentSession), sessionId);
+            var message = await store.FindQueuedMessageAsync(messageId, sessionId, ct)
                 ?? throw new NotFoundException(nameof(SessionQueuedMessage), messageId);
             var auditKey = $"operator-abandon:{messageId}; session={sessionId};";
             if (message.Status == QueuedMessageStatus.Canceled && message.DeliveryVerdict == null && message.CanceledAt is { } canceled
-                && await db.AuditRecords.AnyAsync(i => i.Id == messageId
-                    && i.EventType == AuditEventType.ToolInvocation && i.Summary.StartsWith(auditKey), ct))
+                && await store.AbandonAuditExistsAsync(messageId, auditKey, ct))
             {
                 result = AbandonResult(sessionId, messageId, canceled);
             }
@@ -57,13 +53,13 @@ public sealed partial class SessionMessageQueueService
                 // Keep attempt identity and null verdict: cancellation makes no delivery claim.
                 // The permanent relational summary is the idempotency witness; incident
                 // recency/retention must not make an already-abandoned message actionable again.
-                db.AuditRecords.Add(new AuditRecord
+                store.Add(new AuditRecord
                 {
                     Id = messageId, EventType = AuditEventType.ToolInvocation, CreatedAt = now,
                     Summary = $"{auditKey} abandoned by {abandonedBy.Trim()}. Reason: {why}. "
                         + "The message may have been delivered to the agent; abandonment does not recall it. No input was sent."
                 });
-                await db.SaveChangesAsync(ct);
+                await store.SaveAsync(ct);
                 result = AbandonResult(sessionId, messageId, now);
             }
             await tx.CommitAsync(ct);

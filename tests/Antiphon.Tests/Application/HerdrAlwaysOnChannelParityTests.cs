@@ -930,6 +930,8 @@ public partial class HerdrAlwaysOnChannelParityTests
         }
 
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddScoped<IChannelReplyStore, ChannelReplyStore>();
         services.AddScoped<IChannelBridgeStore, ChannelBridgeStore>();
@@ -949,7 +951,7 @@ public partial class HerdrAlwaysOnChannelParityTests
         services.AddScoped<ChannelOutboundDeliveryPump>(sp =>
         {
             var db = sp.GetRequiredService<AppDbContext>();
-            var tasks = new AgentTaskService(db,
+            var tasks = new AgentTaskService(new AgentTaskStore(db),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [tempRoot] }), eventBus,
                 new RecordingSessionStopper(), clock, NullLogger<AgentTaskService>.Instance);
@@ -962,6 +964,7 @@ public partial class HerdrAlwaysOnChannelParityTests
                 cursor: sp.GetRequiredService<ChannelOutboundWorkCursor>());
         });
         services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
+        services.TryAddScoped<IAgentSessionStore, AgentSessionStore>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
         services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();

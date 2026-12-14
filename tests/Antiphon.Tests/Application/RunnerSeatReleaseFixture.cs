@@ -74,7 +74,7 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
         builder.Logging.AddProvider(AttentionLogs);
         builder.Services.AddScoped(_ => Db());
         builder.Services.AddScoped<IAttentionStore, AttentionStore>();
-        builder.Services.AddScoped(sp => new AttentionService(sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<IAttentionStore>(),
+        builder.Services.AddScoped(sp => new AttentionService(sp.GetRequiredService<IAttentionStore>(),
             new AttentionServiceTests.FakeRunnerClient(), Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()), Time, sp.GetRequiredService<ILogger<AttentionService>>()));
         builder.Services.AddSingleton<AttentionSummaryCache>();
@@ -252,7 +252,9 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
                     services.AddSingleton<DelegationWorkspaceResolver>();
                     services.AddDelegationWorktreeGraph(new GitSettings());
                     services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
+                    services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                     services.AddScoped<AgentTaskService>();
+                    services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
                     services.AddSingleton<AgentTaskReplyService>();
                     services.AddSingleton<CompletionNoteFlushQueue>();
                     services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
@@ -289,7 +291,7 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
                             sp.GetRequiredService<IOptions<DelegationSettings>>()));
                     }
                     services.AddScoped(sp => new AgentTaskDispatcher(
-                        sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<AgentRegistry>(),
+                        Phase9DispatcherStore.Create(sp.GetRequiredService<AppDbContext>()), sp.GetRequiredService<AgentRegistry>(),
                         sp.GetRequiredService<AgentSessionLaunchQueue>(), sp.GetRequiredService<SessionMessageQueueService>(),
                         sp.GetRequiredService<DelegationWorktreeService>(), sp.GetRequiredService<AgentTaskService>(),
                         sp.GetRequiredService<IDelegateSessionStopper>(), sp.GetRequiredService<IOptions<DelegationSettings>>(),
@@ -387,7 +389,7 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
         var method = typeof(AgentTaskReplyService).GetMethod("ReleaseDelegateAsync",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         await (Task)method.Invoke(scope.ServiceProvider.GetRequiredService<AgentTaskReplyService>(),
-            [scope.ServiceProvider, db, task, Now, CancellationToken.None, true])!;
+            [scope.ServiceProvider, new AgentTaskReplyStore(db), task, Now, CancellationToken.None, true])!;
         await db.SaveChangesAsync();
     }
 

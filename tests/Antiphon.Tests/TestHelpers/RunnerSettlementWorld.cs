@@ -200,6 +200,8 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<CompletionNoteFlushQueue>();
         services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
@@ -217,6 +219,7 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(Schema.ConnectionString).AddInterceptors(Interceptors));
         services.AddScoped<Antiphon.Server.Application.Interfaces.IAgentTaskSnapshotReader, Antiphon.Server.Infrastructure.Data.AgentTaskSnapshotReader>();
         services.AddScoped<ReviewEvidenceBindingService>();
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<IRoutingPinStore, RoutingPinStore>();
         services.AddScoped<RoutingPinService>();
@@ -229,6 +232,7 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
             DebtClock,
             sp.GetRequiredService<ILogger<SettlementSyncRecoveryService>>(),
             sp.GetRequiredService<IOptions<DelegationSettings>>()));
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         services.AddScoped<AgentReviewCheckpointService>();
         services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
@@ -260,8 +264,12 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
         services.AddSingleton<CapacityRecoveryService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         services.AddSingleton<AgentTaskReplyService>();
         services.AddSingleton<AgentTaskLandQueue>();
+        services.TryAddScoped<IAgentTaskLandStore, AgentTaskLandStore>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
+        services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddScoped<AgentTaskLandService>();
         // CARD-0085 bind-refusal recovery as the dispatcher's watchdog runs it. The desktop's Claude
         // projects root is an empty directory: a runner session's transcript is never on this box.

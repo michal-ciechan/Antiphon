@@ -17,6 +17,7 @@ using Microsoft.Extensions.Options;
 using Antiphon.Server.Infrastructure.Data;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -45,6 +46,7 @@ public class SessionRunnerEventPumpTests
                 AddStateStore(services);
                 services.AddSingleton<ISessionRunnerClient>(runner);
                 services.AddSingleton<IEventBus>(bus);
+                services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
                 services.AddSingleton<AgentTaskReplyService>();
                 services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Path.GetTempPath() });
                 services.AddLogging(b => b.SetMinimumLevel(LogLevel.Debug).AddProvider(trace));

@@ -27,7 +27,7 @@ public sealed partial class PipelineSpeedIntegrationTests
         foreach (var allowed in new[] { "task", "session", "capability", "operator" })
         {
             await using var w = await AdvisoryChangePolicyTests.CorrectionWorld.CreateAsync(configure: services =>
-                services.AddScoped(sp => new AgentTaskService(sp.GetRequiredService<AppDbContext>(),
+                services.AddScoped(sp => new AgentTaskService(new AgentTaskStore(sp.GetRequiredService<AppDbContext>()),
                     new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                     Options.Create(new DelegationSettings()), new MockEventBus(), new RecordingSessionStopper(),
                     TimeProvider.System, NullLogger<AgentTaskService>.Instance)));

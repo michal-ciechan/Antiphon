@@ -20,6 +20,7 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -231,6 +232,7 @@ public class SessionGenerationExitTests
             npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
             npgsql.SetPostgresVersion(16, 0);
         }));
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         var provider = services.BuildServiceProvider();
         var runtime = new AgentSessionRuntime(
             new MockEventBus(),
@@ -296,6 +298,7 @@ public class SessionGenerationExitTests
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)));
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
         services.AddScoped<WorkspaceUseAdmission>();
         services.AddScoped<IWorkspaceUseAdmissionStore, WorkspaceUseAdmissionStore>();

@@ -500,7 +500,9 @@ public class SpecialistExecutionIdentityTests
             var (dispatcher, provider) = Dispatcher(bridge);
             await using (provider)
             {
-                dispatcher.AfterQueuedSnapshotAsync = afterSnapshot;
+                dispatcher.AfterQueuedSnapshotAsync = afterSnapshot is null
+                    ? null
+                    : (db, token) => afterSnapshot((AppDbContext)db, token);
                 dispatcher.ReuseEnqueueOverride = enqueueOverride;
                 await dispatcher.TickAsync(CancellationToken.None);
             }

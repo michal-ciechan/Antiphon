@@ -79,7 +79,7 @@ public sealed class AgentTaskCancelReasonTests
     }
 
     private static AgentTaskService CreateService(AppDbContext db, RecordingSessionStopper stopper) => new(
-        db,
+        new AgentTaskStore(db),
         new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
         Options.Create(new DelegationSettings()),
         new MockEventBus(),

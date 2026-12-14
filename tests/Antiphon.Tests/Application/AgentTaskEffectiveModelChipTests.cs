@@ -66,7 +66,7 @@ public class AgentTaskEffectiveModelChipTests
     private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
 
     private static AgentTaskService CreateService(AppDbContext db) =>
-        new(db,
+        new(new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings()),
             new MockEventBus(),

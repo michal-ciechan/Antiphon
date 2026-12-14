@@ -90,6 +90,8 @@ public static class OverdueSweepHarness
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(stopper);
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -97,7 +99,9 @@ public static class OverdueSweepHarness
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-overdue-wt"),
         }, workspaceGit: gitSpy);
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         services.AddSingleton<AgentTaskReplyService>();
         // CARD-0085's recovery gate, armed exactly as the delivery watchdog's suite arms it: with
         // no repo and no CARD-NNNN in the title it finds nothing and the Failed stands. Its
@@ -119,6 +123,7 @@ public static class OverdueSweepHarness
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<AgentFilesService>();
         services.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
 
         var provider = services.BuildServiceProvider();

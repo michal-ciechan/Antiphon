@@ -229,6 +229,7 @@ internal sealed class BootStallWorld : IAsyncDisposable
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(stopper);
         services.AddSingleton<ISessionRunnerClient>(runner);
@@ -237,7 +238,9 @@ internal sealed class BootStallWorld : IAsyncDisposable
         // The queue constructor requires the runtime. An empty runner transcript persists
         // nothing, so the seeded rows stay the boot clock.
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         // Running-brief recovery resolves this service even when it never launches a process.
+        services.TryAddScoped<IAgentSessionStore, AgentSessionStore>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<WorkspaceHookService>();
         services.AddSingleton<IAgentProtocolAdapterFactory>(new BridgeQueueHarness.ThrowingAdapterFactory());
@@ -251,7 +254,9 @@ internal sealed class BootStallWorld : IAsyncDisposable
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c1151-boot"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         services.AddSingleton<AgentTaskReplyService>();
         services.AddSingleton(Options.Create(new DelegateBindRefusalRecoverySettings
         {
@@ -265,6 +270,7 @@ internal sealed class BootStallWorld : IAsyncDisposable
         services.TryAddScoped<IBootReplyWatchdogStore, BootReplyWatchdogStore>();
         services.AddScoped<AgentFilesService>();
         services.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
 
         var provider = services.BuildServiceProvider();

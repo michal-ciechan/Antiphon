@@ -22,6 +22,7 @@ using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -1402,6 +1403,7 @@ public class AgentSessionServiceIntegrationTests
                 npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                 npgsql.SetPostgresVersion(16, 0);
             }));
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         return services.BuildServiceProvider();
     }
 
@@ -1447,7 +1449,7 @@ public class AgentSessionServiceIntegrationTests
         runnerClient);
 
         return new AgentSessionService(
-            db,
+            new AgentSessionStore(db),
             worktreeManager,
             hookService,
             adapterFactory,
@@ -1499,7 +1501,7 @@ public class AgentSessionServiceIntegrationTests
         var hookRunner = new WorkspaceHookRunner(NullLogger<WorkspaceHookRunner>.Instance);
         var hookService = new WorkspaceHookService(hookRunner, NullLogger<WorkspaceHookService>.Instance);
         var service = new AgentSessionService(
-            db,
+            new AgentSessionStore(db),
             worktreeManager ?? new FakeWorktreeManager(worktreePath),
             hookService,
             new FakeAdapterFactory(adapter, runtime),

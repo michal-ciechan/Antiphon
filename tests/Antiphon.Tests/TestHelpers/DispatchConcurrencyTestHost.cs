@@ -256,7 +256,7 @@ public sealed class DispatchConcurrencyWireHost : IAsyncDisposable
         builder.Services.AddScoped<IAgentTaskPipelineStatusStore, AgentTaskPipelineStatusStore>();
         builder.Services.AddScoped<AgentTaskPipelineStatusService>();
         builder.Services.AddScoped(sp => new AgentTaskService(
-            sp.GetRequiredService<AppDbContext>(),
+            new AgentTaskStore(sp.GetRequiredService<AppDbContext>()),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             sp.GetRequiredService<IOptions<DelegationSettings>>(),
             sp.GetRequiredService<IEventBus>(),
@@ -448,6 +448,8 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(stopper);
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -463,7 +465,9 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
         services.AddScoped<DelegationOpenGate>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IHostBudgetStore, Antiphon.Server.Infrastructure.Data.HostBudgetStore>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IUnitOfWork, Antiphon.Server.Infrastructure.Data.EfUnitOfWork>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IAdvisoryLocks, Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks>(); services.AddScoped<HostBudgetService>();
         services.AddScoped<RemoteWorkspaceService>();
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         var provider = services.BuildServiceProvider();
         var scope = provider.CreateScope();
@@ -508,7 +512,7 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
         var concurrency = Shop.Service(db);
         var gate = new DelegationOpenGate(new DelegationOpenGateStore(db), new EfAdvisoryLocks(db), options, concurrency);
         var tasks = new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             options,
             Shop.Bus,
@@ -523,7 +527,7 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
             NullLogger<RemoteWorkspaceService>.Instance,
             settings: options);
         return new AgentTaskDispatcher(
-            db,
+            Phase9DispatcherStore.Create(db),
             _provider.GetRequiredService<AgentRegistry>(),
             _provider.GetRequiredService<AgentSessionLaunchQueue>(),
             Queue,

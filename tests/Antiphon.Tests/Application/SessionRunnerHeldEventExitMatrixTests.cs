@@ -11,6 +11,8 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -175,6 +177,7 @@ public class SessionRunnerHeldEventExitMatrixTests
             services.AddSingleton<TimeProvider>(Clock);
             services.AddLogging();
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
             _services = services.BuildServiceProvider();
             _scopes = new Scopes(_services.GetRequiredService<IServiceScopeFactory>());
             Pump = new SessionRunnerEventPump(_scopes, settings, Log, Clock);

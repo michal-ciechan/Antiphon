@@ -318,7 +318,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
             timestamp: h.Now.AddMinutes(1));
 
         await using var db = CreateContext();
-        (await SessionMessageQueueService.IsWorkingAsync(db, h.SessionId, CancellationToken.None))
+        (await SessionMessageQueueStore.IsWorkingAsync(db, h.SessionId, CancellationToken.None))
             .ShouldBeFalse("a queued_command confirms delivery only; it is not turn activity");
     }
 
@@ -332,7 +332,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
         await h.InsertTranscriptEntryAsync(TranscriptKinds.QueueRemove, "Hi", timestamp: h.Now.AddMinutes(1));
 
         await using var db = CreateContext();
-        (await SessionMessageQueueService.IsWorkingAsync(db, h.SessionId, CancellationToken.None))
+        (await SessionMessageQueueStore.IsWorkingAsync(db, h.SessionId, CancellationToken.None))
             .ShouldBeFalse("queue-operation housekeeping is not turn activity");
     }
 

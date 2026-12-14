@@ -819,7 +819,7 @@ What stays, and why:
 
 What stays, and why: the legacy `"codex"` last-resort relaunch definition name (string plumbing),
 the Claude and Grok launch and projection arms (not Codex), and the allow-listed branches below.
-`ComposerlessUnknownAttempts` in `SessionMessageQueueService` keeps `AgentKind.Codex` because it is
+`ComposerlessUnknownAttempts` in `SessionMessageQueueStore` (the queue service's store) keeps `AgentKind.Codex` because it is
 an EF Core query: the kinds with their own composer reader must stay constants in the translated
 SQL.
 

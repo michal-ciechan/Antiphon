@@ -31,7 +31,7 @@ public sealed class EfProductionClockQueryTests(EfClockQueryStore store)
         var probe = new QueryProbe("UPDATE \"AgentTasks\"");
         await using var db = await store.OpenAsync(probe);
         var clock = Clock();
-        var dispatcher = new AgentTaskDispatcher(db, null!, null!, null!, null!, null!, null!,
+        var dispatcher = new AgentTaskDispatcher(Phase9DispatcherStore.Create(db), null!, null!, null!, null!, null!, null!,
             Options.Create(new DelegationSettings { Enabled = true, MaxConcurrentTasks = 512 }),
             new MockEventBus(), clock, NullLogger<AgentTaskDispatcher>.Instance, new AgentTaskDispatcherPartialsStore(db));
         var first = clock.GetUtcNow().UtcDateTime;
@@ -79,7 +79,7 @@ public sealed class EfProductionClockQueryTests(EfClockQueryStore store)
                 ExecutionTaskId = taskId, ExecutionDeadlineAt = first.AddMinutes(-1),
                 Status = QueuedMessageStatus.Pending, DeliveryAttempts = 0,
             };
-            (await Invoke<bool>(queue, "CancelExpiredBriefsAsync", db,
+            (await Invoke<bool>(queue, "CancelExpiredBriefsAsync", new SessionMessageQueueStore(db),
                 new[] { message }, CancellationToken.None)).ShouldBeTrue();
             message.Status.ShouldBe(QueuedMessageStatus.Canceled);
             message.CanceledAt.ShouldBe(clock.GetUtcNow().UtcDateTime);

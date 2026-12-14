@@ -451,6 +451,8 @@ public sealed class GhostSeatReleaseTests
             services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper>(stopper);
             services.AddSingleton<ISessionRunnerDirectory>(directory);
@@ -460,8 +462,11 @@ public sealed class GhostSeatReleaseTests
                 WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c1719-wt"),
             });
             services.AddSingleton(new SeatOccupancyState());
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
+            services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             services.AddSingleton<AgentTaskReplyService>();
+            services.AddPhase9DispatcherStore();
             services.AddScoped<AgentTaskDispatcher>();
             var provider = services.BuildServiceProvider();
             return new World(schema, provider, schema.ConnectionString, clock, client, directory, stopper);
@@ -743,8 +748,7 @@ public sealed class GhostSeatReleaseTests
         public async Task<List<AttentionItemDto>> HeldAsync()
         {
             await using var db = Open();
-            var attention = await new AttentionService(
-                db, new AttentionStore(db),
+            var attention = await new AttentionService(new AttentionStore(db),
                 new AttentionServiceTests.FakeRunnerClient(),
                 Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings { PoolIdleRetireMinutes = 60 }),
@@ -794,8 +798,28 @@ public sealed class GhostSeatReleaseTests
             return entity;
         }
 
-        private static bool IsCandidateRead(DbCommand command) => command.Parameters.Cast<DbParameter>()
-            .Any(p => p.ParameterName.Contains("ownerIds", StringComparison.Ordinal));
+        // ListTasksByIdsAsync binds "ids". Earlier retire queries do too, so this is the
+        // AgentTasks primary-key read (the old dispatcher local was "ownerIds").
+        private static bool IsCandidateRead(DbCommand command)
+        {
+            var sql = command.CommandText;
+            if (!sql.Contains("\"AgentTasks\"", StringComparison.Ordinal)
+                || !sql.Contains(".\"Id\"", StringComparison.Ordinal))
+                return false;
+            return command.Parameters.Cast<DbParameter>()
+                .Any(p => ParameterStem(p.ParameterName) is "ids" or "ownerIds");
+        }
+
+        private static string ParameterStem(string name)
+        {
+            var core = name.TrimStart('@');
+            if (core.StartsWith("__", StringComparison.Ordinal))
+                core = core[2..];
+            var end = 0;
+            while (end < core.Length && char.IsLetter(core[end]))
+                end++;
+            return core[..end];
+        }
 
         public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command,
             CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)

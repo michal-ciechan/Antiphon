@@ -31,19 +31,19 @@ public sealed partial class TaskSupervisionReceiptTests
     {
         await using var h = await TaskCeilingHarness.CreateAsync();
         await using var db = h.Context();
-        (await SessionMessageQueueService.IsWorkingAsync(db, h.SessionId, CancellationToken.None)).ShouldBeTrue();
+        (await SessionMessageQueueStore.IsWorkingAsync(db, h.SessionId, CancellationToken.None)).ShouldBeTrue();
         var samples = new List<double>();
         for (var i = 0; i < 100; i++)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            var working = await SessionMessageQueueService.IsWorkingAsync(db, h.SessionId, CancellationToken.None);
+            var working = await SessionMessageQueueStore.IsWorkingAsync(db, h.SessionId, CancellationToken.None);
             samples.Add(watch.Elapsed.TotalMilliseconds);
             working.ShouldBeTrue();
         }
         samples.Sort();
         Console.WriteLine($"C1610 working-read samples=100 transcriptRows=3 p50Ms={samples[49]:F3} p95Ms={samples[94]:F3} maxMs={samples[^1]:F3}");
         await h.AppendAsync(TranscriptKinds.TurnEnd);
-        (await SessionMessageQueueService.IsWorkingAsync(db, h.SessionId, CancellationToken.None)).ShouldBeFalse(
+        (await SessionMessageQueueStore.IsWorkingAsync(db, h.SessionId, CancellationToken.None)).ShouldBeFalse(
             "the deadline verdict must immediately see a new persisted turn end");
     }
 
@@ -652,9 +652,8 @@ public sealed partial class TaskSupervisionReceiptTests
             else if (writer == "conditional-arm2")
             {
                 await h.MutateAsync(t => t.Status = AgentTaskStatus.Dispatched);
-                var db = (Antiphon.Server.Infrastructure.Data.AppDbContext)typeof(AgentTaskDispatcher)
-                    .GetField("_db", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(h.Dispatcher)!;
-                var task = await db.AgentTasks.SingleAsync(t => t.Id == h.TaskId);
+                await using var db = h.Context();
+                var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == h.TaskId);
                 var observedType = typeof(AgentTaskDispatcher).GetNestedType("Arm2Attempt", BindingFlags.NonPublic)!;
                 var observed = Activator.CreateInstance(observedType, task.Id, task.AgentSessionId,
                     task.ConcurrencyToken, task.DispatchedAt, task.RepliedAtSequence);
@@ -666,12 +665,12 @@ public sealed partial class TaskSupervisionReceiptTests
                 await using var db = h.Context();
                 var task = await db.AgentTasks.SingleAsync(t => t.Id == h.TaskId);
                 if (writer == "no-report")
-                    await InvokeAsync(h.Replies, "FailUnreportedTurnAsync", h.Services, db, task, h.SessionId, CancellationToken.None);
+                    await InvokeAsync(h.Replies, "FailUnreportedTurnAsync", h.Services, new AgentTaskReplyStore(db), task, h.SessionId, CancellationToken.None);
                 else if (writer == "api-error")
                 {
                     var stubType = typeof(AgentTaskReplyService).GetNestedType("ApiErrorStubFacts", BindingFlags.NonPublic)!;
                     var stub = Activator.CreateInstance(stubType, "authentication_failed", 401, "Please log in", 3L, null);
-                    await InvokeAsync(h.Replies, "HandleApiErrorTurnAsync", h.Services, db, task, h.SessionId, stub, CancellationToken.None);
+                    await InvokeAsync(h.Replies, "HandleApiErrorTurnAsync", h.Services, new AgentTaskReplyStore(db), task, h.SessionId, stub, CancellationToken.None);
                 }
                 else
                 {

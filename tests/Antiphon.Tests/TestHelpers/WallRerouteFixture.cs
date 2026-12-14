@@ -243,6 +243,8 @@ internal static class WallRerouteFixture
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
@@ -250,6 +252,7 @@ internal static class WallRerouteFixture
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-wall-reroute-tick"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<IRoutingPinStore, RoutingPinStore>();
         services.AddScoped<RoutingPinService>();
@@ -257,6 +260,7 @@ internal static class WallRerouteFixture
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
         services.AddScoped<ComplexityRoutingService>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider().CreateScope().ServiceProvider
             .GetRequiredService<AgentTaskDispatcher>();
@@ -294,6 +298,8 @@ internal static class WallRerouteFixture
             services.AddSingleton(Options.Create(new DelegationSettings { AllowedRoots = [workspace] }));
             services.AddSingleton(Options.Create(new AgentSessionSettings()));
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddApiErrorRecoveryPersistence();
             services.AddSingleton<ApiErrorRecoveryService>();
@@ -311,6 +317,8 @@ internal static class WallRerouteFixture
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
             services.AddScoped<ComplexityRoutingService>();
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
+            services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             services.AddScoped<AgentTaskService>();
             _provider = services.BuildServiceProvider();
             Reply = new AgentTaskReplyService(

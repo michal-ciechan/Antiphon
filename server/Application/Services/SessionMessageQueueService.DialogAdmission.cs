@@ -1,10 +1,10 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -16,15 +16,12 @@ public sealed partial class SessionMessageQueueService
     public const int WithholdReasonMaxLength = 200;
 
     private async Task<DialogWithhold?> ReadDialogWithholdAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct)
     {
-        var session = await db.AgentSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        var session = await store.FindSessionUntrackedAsync(sessionId, ct);
         if (session is null) return null;
         var generation = SessionGeneration.Normalize(session.StartedAt);
-        if (await db.RemoteControlModalEpisodes.AsNoTracking().AnyAsync(
-            e => e.SessionId == sessionId
-                && e.AcceptedStartedAt == generation
-                && e.ResolvedAt == null, ct))
+        if (await store.ModalEpisodeOpenAsync(sessionId, generation, ct))
             return new DialogWithhold("Remote Control menu blocks input", ConditionalInputOutcomes.ModalBlocked, false);
         if (session.AgentKind != AgentKind.ClaudeCode) return null;
         var observation = await _runtime.ObserveDialogAsync(sessionId, ct);
@@ -43,25 +40,13 @@ public sealed partial class SessionMessageQueueService
     /// remote-control menu, and a missing snapshot do not call this.
     /// </summary>
     private async Task ChargeDurableWithholdAsync(
-        AppDbContext db, Guid sessionId, string reason, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, string reason, CancellationToken ct)
     {
         var now = UtcNow();
         var recorded = reason.Length <= WithholdReasonMaxLength
             ? reason
             : reason[..WithholdReasonMaxLength];
-        await db.SessionQueuedMessages
-            .Where(m => m.AgentSessionId == sessionId
-                && m.Status == QueuedMessageStatus.Pending
-                && m.DeliveryAttempts == 0
-                && m.LastDeliveryStartedAt == null
-                && m.LastDeliveryBaselineSequence == null
-                && m.DeliveryVerdict == null
-                && (m.WithholdCount == 0 || m.LastWithholdReason != recorded))
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(m => m.WithholdCount, m => m.WithholdCount + 1)
-                .SetProperty(m => m.FirstWithheldAt, m => m.FirstWithheldAt == null ? now : m.FirstWithheldAt)
-                .SetProperty(m => m.LastWithheldAt, now)
-                .SetProperty(m => m.LastWithholdReason, recorded), ct);
+        await store.ChargeDurableWithholdAsync(sessionId, recorded, now, ct);
     }
 
     /// <summary>
@@ -74,21 +59,11 @@ public sealed partial class SessionMessageQueueService
         if (since < 0) since = 0;
         limit = Math.Clamp(limit <= 0 ? PendingNotePageDefault : limit, 1, PendingNotePageMax);
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        if (!await db.AgentSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId, ct))
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        if (!await store.SessionExistsUntrackedAsync(sessionId, ct))
             throw new NotFoundException(nameof(AgentSession), sessionId);
-        var reason = await ModalBlockReasonAsync(db, sessionId, ct);
-        var rows = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId
-                && m.Status == QueuedMessageStatus.Pending
-                && m.Sequence > since)
-            .OrderBy(m => m.Sequence)
-            .Take(limit)
-            .Select(m => new PendingNoteDto(
-                m.Id, m.Sequence, m.Body, m.CreatedAt, m.DeliveryAttempts, m.Origin.ToString(),
-                m.NoteHeader, reason, m.WithholdCount, m.FirstWithheldAt, m.LastWithheldAt,
-                m.LastWithholdReason))
-            .ToListAsync(ct);
+        var reason = await ModalBlockReasonAsync(store, sessionId, ct);
+        var rows = await store.ListPendingNotePageAsync(sessionId, since, limit, reason, ct);
         var page = new List<PendingNoteDto>(rows.Count);
         var bytes = 0;
         foreach (var note in rows)

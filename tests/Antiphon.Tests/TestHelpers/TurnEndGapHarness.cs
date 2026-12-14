@@ -13,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Antiphon.Server.Infrastructure.Data;
 
 namespace Antiphon.Tests.TestHelpers;
 
@@ -138,7 +139,7 @@ internal sealed class TurnEndGapHarness : IAsyncDisposable
     public async Task<bool> SqlWorkingAsync(CancellationToken ct)
     {
         await using var db = _fixture.Db();
-        return await SessionMessageQueueService.IsWorkingAsync(db, SessionId, ct);
+        return await SessionMessageQueueStore.IsWorkingAsync(db, SessionId, ct);
     }
 
     public async Task<bool> CacheWorkingAsync(CancellationToken ct) =>

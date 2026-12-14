@@ -467,8 +467,7 @@ public class AgentTaskServiceIntegrationTests
             eventBus.PublishedEvents.ShouldContain(e => e.EventName == "AgentTaskChanged");
 
             var attentionDb = CreateContext();
-            var attention = new AttentionService(
-                attentionDb, new AttentionStore(attentionDb), new RefusingSessionRunnerClient(),
+            var attention = new AttentionService(new AttentionStore(attentionDb), new RefusingSessionRunnerClient(),
                 Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()),
                 TimeProvider.System,
@@ -2420,7 +2419,7 @@ public class AgentTaskServiceIntegrationTests
             AllowedRoots = allowedRoots?.ToList() ?? [],
         };
         return new AgentTaskService(
-            db,
+            new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(settings),
             eventBus ?? new MockEventBus(),

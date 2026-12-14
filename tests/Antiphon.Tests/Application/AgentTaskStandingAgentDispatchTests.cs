@@ -534,11 +534,13 @@ public class AgentTaskStandingAgentDispatchTests
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<ISessionRunnerClient, BridgeQueueHarness.EmptyRunnerClient>();
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
         services.AddSingleton<SessionStateStore>();
         services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<SessionRuntimeActionCoordinator>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         if (bridge is not null)
         {
@@ -553,9 +555,11 @@ public class AgentTaskStandingAgentDispatchTests
             WorktreeBasePath = worktreeBasePath
                 ?? Path.Combine(Path.GetTempPath(), "antiphon-standing-wt"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         // The settlement half of the end-to-end test: registered so the runtime's turn-end flush
         // can resolve it exactly as the server does.
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         services.AddSingleton<AgentTaskReplyService>();
         // CARD-0140 S2: the pre-flight takes the profile path only when the resolver is registered.
         services.AddSingleton<IAgentTuiSecretProtector, StandingNoOpSecretProtector>();
@@ -563,6 +567,7 @@ public class AgentTaskStandingAgentDispatchTests
         services.AddSingleton<AgentTuiRunnerCatalog>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IAgentTuiProfileReader, Antiphon.Server.Infrastructure.Data.AgentTuiProfileReader>();
         services.AddScoped<AgentTuiLaunchResolver>();
+        services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
 
         var provider = services.BuildServiceProvider();

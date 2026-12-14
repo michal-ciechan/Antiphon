@@ -144,7 +144,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                     CompletedAt = now.AddMinutes(-10),
                 });
                 await db.SaveChangesAsync();
-                var attention = new AttentionService(db, new AttentionStore(db), new RefusingSessionRunnerClient(),
+                var attention = new AttentionService(new AttentionStore(db), new RefusingSessionRunnerClient(),
                     Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
                     TimeProvider.System, NullLogger<AttentionService>.Instance);
                 var projection = new AwayDigestProjection(new AwayDigestProjectionStore(db), attention,
@@ -350,7 +350,7 @@ public sealed partial class ChannelOutboundDeliveryTests
             (await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == correlation))
                 .ChannelOutboundDeliveryId.ShouldBe(intent.Id);
             Harness.Messaging.SentReplies.Count.ShouldBe(priorControlSends);
-            var tasks = new AgentTaskService(db,
+            var tasks = new AgentTaskService(new AgentTaskStore(db),
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                 Options.Create(new DelegationSettings { AllowedRoots = [Root] }),
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System,

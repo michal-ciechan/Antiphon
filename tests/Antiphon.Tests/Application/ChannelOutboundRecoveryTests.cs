@@ -81,7 +81,7 @@ public sealed class ChannelOutboundRecoveryTests
         db.ChangeTracker.Clear();
         var journal = new WorkspaceReservationJournal(provider.GetRequiredService<IServiceScopeFactory>(),
             TimeProvider.System, admissionSettings: Options.Create(new WorkspaceAdmissionSettings { LockTimeoutMilliseconds = 100 }));
-        var tasks = new AgentTaskService(db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+        var tasks = new AgentTaskService(new AgentTaskStore(db), new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { AllowedRoots = [root] }), new MockEventBus(),
             new RecordingSessionStopper(), TimeProvider.System, NullLogger<AgentTaskService>.Instance,
             workspaceUse: new WorkspaceUseAdmission(journal, new WorkspaceUseAdmissionStore(db)));
@@ -1602,6 +1602,7 @@ public sealed class ChannelOutboundRecoveryTests
         services.AddSingleton(Options.Create(new GrokRulesSettings()));
         services.AddSingleton(Options.Create(new DeliverablesSettings()));
         services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         services.AddSingleton(Options.Create(new SessionStateSettings()));
         services.AddSingleton<SessionStateCommandMetrics>();
         services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
@@ -1609,12 +1610,14 @@ public sealed class ChannelOutboundRecoveryTests
         services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<SessionRuntimeActionCoordinator>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<GrokRulesRefreshService>();
         services.TryAddScoped<IGrokRulesStore, GrokRulesStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.TryAddScoped<IRowLocks, EfRowLocks>();
         services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
+        services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
         services.AddSingleton<AgentTaskReplyService>();
         services.AddSingleton<ILogger<AgentTaskReplyService>>(NullLogger<AgentTaskReplyService>.Instance);
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
@@ -1624,6 +1627,7 @@ public sealed class ChannelOutboundRecoveryTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "c0418-native-recovery-worktrees"),
         });
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         return services.BuildServiceProvider();
     }

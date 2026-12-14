@@ -274,6 +274,7 @@ public class AgentTaskCatchUpSettlementTests
             services.AddSingleton(Options.Create(new DelegationSettings()));
             services.AddSingleton(Options.Create(new AgentSessionSettings()));
             services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
+            services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             if (throwOnSettlement)
                 services.AddSingleton<AgentTaskReplyService>(_ =>
                     throw new InvalidOperationException("settlement boom"));
@@ -292,6 +293,7 @@ public class AgentTaskCatchUpSettlementTests
             if (logs is null)
                 services.AddSingleton<ILogger<AgentSessionRuntime>>(NullLogger<AgentSessionRuntime>.Instance);
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
             if (throwOnChannelReply)
             {
                 services.AddSingleton<ChannelReplyDispatcher>(_ =>
