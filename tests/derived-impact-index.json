@@ -2289,9 +2289,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentLaunchSpec.cs",
-      "classes": 150,
+      "classes": 151,
       "reason": "cap",
-      "owed": 125,
+      "owed": 126,
       "first": [
         "GrokRulesReadyOrderingTests",
         "LiveLaneIsolationTests",
@@ -2417,6 +2417,7 @@
         "SessionHealthTests",
         "SessionQueueReceiptPlumbingTests",
         "SessionReconciliationServiceTests",
+        "SessionRunnerCapabilityCacheTests",
         "SessionRunnerCapabilityGateTests",
         "SessionRunnerGenerationWireTests",
         "SourceLandingAdmissionTests",
@@ -3242,9 +3243,9 @@
     },
     {
       "path": "server/Application/Exceptions/ServiceUnavailableException.cs",
-      "classes": 33,
+      "classes": 34,
       "reason": "cap",
-      "owed": 8,
+      "owed": 9,
       "first": [
         "WorktreeRetirementRaceTests",
         "ApiKeyEnvResolverTests",
@@ -3253,7 +3254,7 @@
         "PhoneHomeConnectionTests",
         "PhoneHomeDeferredKillTests",
         "PhoneHomePendingInventoryTests",
-        "StandingSessionSelectionTests"
+        "SessionRunnerCapabilityCacheTests"
       ],
       "owedClasses": [
         "ApiKeyEnvResolverTests",
@@ -3262,6 +3263,7 @@
         "PhoneHomeConnectionTests",
         "PhoneHomeDeferredKillTests",
         "PhoneHomePendingInventoryTests",
+        "SessionRunnerCapabilityCacheTests",
         "StandingSessionSelectionTests",
         "WorktreeRetirementRaceTests"
       ]
@@ -12736,10 +12738,11 @@
     },
     {
       "path": "server/Infrastructure/Agents/SessionRunner/SessionRunnerHttpClient.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "RunnerLaunchReadRefusalTests",
         "SessionGenerationExitTests",
         "SessionRunnerGenerationWireTests",
         "SessionRunnerHttpClientHostStatsTests",
@@ -12747,6 +12750,7 @@
         "TranscriptStreamingClientTests"
       ],
       "owedClasses": [
+        "RunnerLaunchReadRefusalTests",
         "SessionGenerationExitTests",
         "SessionRunnerGenerationWireTests",
         "SessionRunnerHttpClientHostStatsTests",
@@ -20075,9 +20079,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/PhoneHomeContracts.cs",
-      "classes": 131,
+      "classes": 133,
       "reason": "cap",
-      "owed": 106,
+      "owed": 108,
       "first": [
         "PhoneHomeHeartbeatDeadlineTests",
         "PhoneHomeServerHeartbeatDeadlineTests",
@@ -20174,6 +20178,8 @@
         "RunnerReadJsonTests",
         "RunnerRetireJobTests",
         "RunnerRetireServiceUnitTests",
+        "RunnerSettingOverridesTests",
+        "RunnerSettingsPushTests",
         "RunnerSettlementSyncTests",
         "RunnerSlotEndpointTests",
         "RunnerStateServiceUnitTests",
@@ -20199,9 +20205,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/PhoneHomeFraming.cs",
-      "classes": 95,
+      "classes": 96,
       "reason": "cap",
-      "owed": 70,
+      "owed": 71,
       "first": [
         "HostTopConsumerUpgradeReplayTests",
         "PhoneHomeHeartbeatDeadlineTests",
@@ -20274,6 +20280,7 @@
         "RunnerMultilinePromptDeliveryTests",
         "RunnerReadJsonTests",
         "RunnerRepoCommandsTests",
+        "RunnerSettingOverridesTests",
         "RunnerSlotEndpointTests",
         "StandingResumeReceiptReadinessTests",
         "StandingRunnerCwdTests",
@@ -20348,9 +20355,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
-      "classes": 114,
+      "classes": 115,
       "reason": "cap",
-      "owed": 89,
+      "owed": 90,
       "first": [
         "DataRetentionServiceTests",
         "CheckNoteDeliveryHandoffTests",
@@ -20441,6 +20448,7 @@
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueWedgedHeadTests",
         "SessionRunnerAbsenceEvidenceClientTests",
+        "SessionRunnerCapabilityCacheTests",
         "SessionRunnerEventPumpTests",
         "SessionRuntimeActionRoutingTests",
         "StandingBootAttentionProjectionUnitTests",
@@ -20455,9 +20463,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 523,
+      "classes": 525,
       "reason": "cap",
-      "owed": 498,
+      "owed": 500,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -20856,6 +20864,7 @@
         "RunnerRepoCommandsTests",
         "RunnerRetireJobTests",
         "RunnerSeatOrphanSweepTests",
+        "RunnerSettingOverridesTests",
         "RunnerSlotEndpointTests",
         "RunnerStartupDiagnosticsTests",
         "RunnerStartupReadinessTests",
@@ -20893,6 +20902,7 @@
         "SessionQueueReceiptPlumbingTests",
         "SessionReconciliationServiceTests",
         "SessionRunnerAbsenceEvidenceClientTests",
+        "SessionRunnerCapabilityCacheTests",
         "SessionRunnerCapabilityGateTests",
         "SessionRunnerCpuTests",
         "SessionRunnerEventPumpTests",
@@ -21066,9 +21076,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrSettings.cs",
-      "classes": 38,
+      "classes": 39,
       "reason": "cap",
-      "owed": 13,
+      "owed": 14,
       "first": [
         "HerdrEventPumpCancellationTests",
         "HerdrGrokNativeSessionLiveTests",
@@ -21077,7 +21087,7 @@
         "HerdrPlacementCheckRouteTests",
         "RunnerAbsenceEvidenceRuntimeTests",
         "UnixPtyArgvAdmissionTests",
-        "BlockedParkWireTests"
+        "RunnerSettingOverridesTests"
       ],
       "owedClasses": [
         "BlockedParkWireTests",
@@ -21090,6 +21100,7 @@
         "HerdrPlacementCheckRouteTests",
         "PtyConditionalReadTests",
         "RunnerAbsenceEvidenceRuntimeTests",
+        "RunnerSettingOverridesTests",
         "TerminalSeatReleaseTests",
         "TranscriptSinceReadTests",
         "UnixPtyArgvAdmissionTests"
@@ -21097,9 +21108,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/PhoneHomeCommandDispatcher.cs",
-      "classes": 41,
+      "classes": 42,
       "reason": "cap",
-      "owed": 16,
+      "owed": 17,
       "first": [
         "PhoneHomeCompletedCardTransportTests",
         "PhoneHomeConnectionTests",
@@ -21125,6 +21136,7 @@
         "RunnerCapacityCountTests",
         "RunnerMultilinePromptDeliveryTests",
         "RunnerReadJsonTests",
+        "RunnerSettingOverridesTests",
         "TerminalSeatReleaseTests",
         "UnixPtyArgvAdmissionTests"
       ]
@@ -21145,9 +21157,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/PhoneHomeSettings.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
         "BlockedParkWireTests",
         "C0824WorkspaceSlotResetTests",
@@ -21183,6 +21195,7 @@
         "RunnerMultilinePromptDeliveryTests",
         "RunnerReadJsonTests",
         "RunnerRepoCommandsTests",
+        "RunnerSettingOverridesTests",
         "TerminalSeatReleaseTests",
         "UnixPtyArgvAdmissionTests"
       ]
@@ -23263,9 +23276,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 791,
+      "classes": 792,
       "reason": "cap",
-      "owed": 766,
+      "owed": 767,
       "first": [
         "DelegationWorktreeTests",
         "PtyHostAdoptionTests",
@@ -23959,6 +23972,7 @@
         "SessionReconciliationPolicyTests",
         "SessionReconciliationServiceTests",
         "SessionRunnerAbsenceEvidenceClientTests",
+        "SessionRunnerCapabilityCacheTests",
         "SessionRunnerCapabilityGateTests",
         "SessionRunnerCpuTests",
         "SessionRunnerEventPumpTests",
@@ -30394,6 +30408,7 @@
       "path": "server/Application/Exceptions/RunnerCapabilityMismatchException.cs",
       "classes": [
         "RunnerLaunchReadRefusalTests",
+        "SessionRunnerCapabilityCacheTests",
         "SessionRunnerCapabilityGateTests",
         "SessionRunnerGenerationWireTests"
       ]
@@ -30403,7 +30418,8 @@
       "classes": [
         "AgentStartRecoveryTests",
         "HerdrLaunchReadRefusalTests",
-        "RunnerLaunchReadRefusalTests"
+        "RunnerLaunchReadRefusalTests",
+        "SessionRunnerCapabilityCacheTests"
       ]
     },
     {
@@ -44330,6 +44346,7 @@
     {
       "path": "server/Domain/Entities/SettingOverride.cs",
       "classes": [
+        "RunnerSettingsPushTests",
         "SettingOverridesTests"
       ]
     },
@@ -45192,9 +45209,9 @@
         "PtyConditionalReadClientTests",
         "RemoteControlMaintenanceQueueTests",
         "RunnerCodexCliEvidenceTests",
-        "RunnerLaunchReadRefusalTests",
         "RunnerReadJsonClientTests",
         "SessionRunnerAbsenceEvidenceClientTests",
+        "SessionRunnerCapabilityCacheTests",
         "SessionRunnerCapabilityGateTests",
         "SessionRunnerHeldEventDeliveryTests",
         "SessionRunnerHeldEventExitMatrixTests",
@@ -45302,6 +45319,13 @@
       "path": "server/Infrastructure/Configuration/DatabaseSettings.cs",
       "classes": [
         "SettingOverridesTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Configuration/RunnerSettingsPushService.cs",
+      "classes": [
+        "C1708ReflogSalvageTests",
+        "RunnerSettingsPushTests"
       ]
     },
     {
@@ -53325,6 +53349,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner.Contracts/SettingOverrideRules.cs",
+      "classes": [
+        "RunnerSettingOverridesTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner.Contracts/TerminalSeatRelease.cs",
       "classes": [
         "BlockedParkWireTests",
@@ -54329,6 +54359,12 @@
       "classes": [
         "C1817RunnerRepositoryMaintenanceTests",
         "RunnerWorkspaceServiceTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/RunnerSettingOverrides.cs",
+      "classes": [
+        "RunnerSettingOverridesTests"
       ]
     },
     {
@@ -56464,7 +56500,8 @@
       "path": "tests/Antiphon.SessionRunner.Tests/C0824WorkspaceSlotCustodyTests.cs",
       "classes": [
         "C0824WorkspaceSlotTimeoutBudgetTests",
-        "RunnerRepoCommandsTests"
+        "RunnerRepoCommandsTests",
+        "RunnerSettingOverridesTests"
       ]
     },
     {
@@ -60215,6 +60252,12 @@
         "DescendantLeakScopeTests",
         "ProcessSpawnLimitTests",
         "RepositoryMutationLeaseInvariantTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Infrastructure/RunnerSettingsPushTests.cs",
+      "classes": [
+        "CommandScheduleTests"
       ]
     },
     {
