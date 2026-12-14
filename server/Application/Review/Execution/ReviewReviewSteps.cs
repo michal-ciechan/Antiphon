@@ -866,12 +866,14 @@ public static class ReviewReviewSteps
 
     /// <summary>
     /// CARD-2469 (GitHub #262): the PR's open threads from other reviewers (<see cref="ReviewThreadSync.OpenExternalThreads"/>). None when
-    /// the cross-check rule is off, without a PR, or when the threads or the posting login cannot be read (CARD-2219: without the
-    /// login an unmapped Antiphon thread could pass for another reviewer's); a failed read is a warning, never a collate failure.
+    /// the cross-check rule is off, without a PR, in a dry run (an eval or shadow run, which imports no thread either: its findings are
+    /// measured against the PR's code, not against what people said on it), or when the threads or the posting login cannot be read
+    /// (CARD-2219: without the login an unmapped Antiphon thread could pass for another reviewer's); a failed read is a warning, never a
+    /// collate failure.
     /// </summary>
     private static async Task<IReadOnlyList<ReviewFinding>> OpenExternalThreadsAsync(ReviewWalk walk, ReviewPolicySettings dedupe, CancellationToken ct)
     {
-        if (dedupe.CrossCheckDedupeLines < 0 || walk.Run.Subject.PrNumber is null)
+        if (dedupe.CrossCheckDedupeLines < 0 || walk.Run.Subject.PrNumber is null || walk.Run.DryRun)
             return [];
         try
         {

@@ -22,7 +22,7 @@ public partial class ReviewEndToEndApiTests
     [Test]
     public async Task External_twin_thread_opened_before_round_one_is_not_posted_again_and_the_drop_links_it()
     {
-        const int number = 2469;
+        const int number = 26201;
         var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Host.Threads[number] = [ExternalTwinThread()];
         factory.Decisions.Categorise(externalContract: 0.2);
@@ -58,7 +58,7 @@ public partial class ReviewEndToEndApiTests
     [Test]
     public async Task External_twin_reply_setting_puts_the_evidence_on_the_existing_thread()
     {
-        const int number = 2470;
+        const int number = 26202;
         var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Host.Threads[number] = [ExternalTwinThread()];
         factory.Decisions.Categorise(externalContract: 0.2);
@@ -98,7 +98,7 @@ public partial class ReviewEndToEndApiTests
     [Test]
     public async Task External_twin_thread_imported_after_antiphon_raised_it_links_to_the_open_finding()
     {
-        const int number = 2471;
+        const int number = 26203;
         factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.2);
         Applies(seed0001: 0.9, seed0002: 0.6, seed0004: 0.8, seed0006: 0.7);
@@ -127,6 +127,32 @@ public partial class ReviewEndToEndApiTests
         external.GetProperty("status").GetString().ShouldBe("Dismissed");
         external.GetProperty("events").EnumerateArray().ShouldContain(e => e.GetProperty("text").GetString()!.Contains("Same defect as F1"));
         (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}")).GetProperty("foundByOthers").GetInt32().ShouldBe(1);
+    }
+
+    /// <summary>
+    /// CARD-2469 (GitHub #262): a dry run (an eval or shadow run) imports no thread and is not measured against what people said on the
+    /// PR, so a matching thread drops nothing: the finding is kept, as before.
+    /// </summary>
+    [Test]
+    public async Task External_twin_threads_are_not_read_in_a_dry_run()
+    {
+        const int number = 26204;
+        factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.Threads[number] = [ExternalTwinThread()];
+        factory.Decisions.Categorise(externalContract: 0.2);
+        Applies(seed0001: 0.9, seed0002: 0.6, seed0004: 0.8, seed0006: 0.7);
+        factory.Reviewer.Script(number, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, LockTitle, "The release runs while the flush is pending."));
+        using var client = factory.CreateClient();
+
+        using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        await WaitSettledAsync(client, id);
+
+        (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}")).GetProperty("dryRun").GetBoolean().ShouldBeTrue();
+        (await FindingsAsync(client, id)).Values.ShouldHaveSingleItem().GetProperty("checkId").GetString().ShouldBe("SEED-0004");
+        (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/findings/dropped")).GetProperty("items").GetArrayLength().ShouldBe(0);
     }
 
     /// <summary>Waits until round one has published and the walk is no longer queued or running (the thread sync skips a walking run).</summary>
