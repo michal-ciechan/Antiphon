@@ -2907,7 +2907,7 @@ the head's), with its `policyPaths`; then one path bundle, the `.antiphon/review
   prompts/            # reviewer.md (appended to the reviewer instructions), <name>.tpl state templates,
                       # *.patch.md anchored patches (GitHub #176)
   facets/<name>/      # optional nested facet bundles
-  sources.lock        # written by Antiphon (the re-merge proposal), never by hand
+  sources.lock        # written by Antiphon (the re-merge proposal; the repo root's is a run export), never by hand
 ```
 
 **Sources** are settings. A `Sha` pins a bundle (a run reads exactly that commit); a `Ref` alone floats and is resolved
@@ -3408,14 +3408,10 @@ table as `markdown`; `GET /api/review-evals/compare` has the full N-way table. A
 
 `reviewerCounts: { deep: 2 }` in `models.yaml` sets passes per tier-routed group, with one by default, a maximum of three, and the highest count winning across layers.
 
-**Not built yet:** a lock for the repo layer written by Antiphon (repos are
-not watched), and per-item locks for `models.yaml`, `policy.yaml` and whole `checks/` or `.tpl` copies (the re-merge classes
-them against the parent at the layer's commit).
-
-**Remaining work:** the repo-layer lock export from a reviewed run
-(`GET /api/review-runs/{id}/config/repo-lock`) and the effective-config root-item composition that feeds it, and per-item
-locks for `models.yaml`, `policy.yaml` and whole `checks/` or `.tpl` copies. The re-merge classifies those copies against
-the parent at the layer's commit.
+**Repo-layer lock and per-item locks (CARD-2338):** built. The repo root's lock is exported from a reviewed run
+(`GET /api/review-runs/{id}/config/repo-lock`, see above; repos are still not watched, so Antiphon never writes it to the
+repo), and `models.yaml`, `policy.yaml` and whole `checks/` or `.tpl` copies are locked per item. Nothing in this area
+remains unbuilt.
 
 #### Effective configuration: what set each value (GitHub #178)
 

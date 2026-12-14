@@ -1577,7 +1577,7 @@ repo wins:
     (`layerSelection`); the stamp records the team's reason and every facet decision with file counts.
   - Each bundle has one layout (`layer.yaml`, `policy.yaml`, `workflow.yaml` overlay, `models.yaml`, `checks/`,
     `checks.patch.yaml`, `prompts/`, `facets/<name>/`, `sources.lock`). `sources.lock` is per bundle, not repo-only: it
-    records the parents' commits and the merges, and Antiphon writes it in the re-merge proposal. There is no
+    records the parents' commits and the merges, and Antiphon writes it in the re-merge proposal (the repo root's is a download from a run, CARD-2338). There is no
     `resolved/` folder: the agent re-merge proposes new override files for the bundle repo instead.
   - Merge per kind: policy by key (#160), checks by id plus `checks.patch.yaml`, models by key, workflow overlays
     stacked (`set`, `skip`, `replace`, sub-path insert added to #81), prompts appended (anchored patches: #176, below).
@@ -1622,7 +1622,9 @@ repo wins:
   watcher to re-merge the watched upstream; `conflict` uses the last good result (the prompt or graph without the override)
   and flags the run. Deviations: the last merged result is rebuilt per touched part from `texts`, not stored whole (the
   rest follows the new upstream); the built-in brief is rendered per request, so its patches have no last merged text and
-  apply to the new upstream; a repo layer's lock is not written by Antiphon yet (repos are not watched).
+  apply to the new upstream. A repo layer's lock is not written by the watcher (repos are not watched); CARD-2338 exports it from a
+  reviewed run (`GET /api/review-runs/{id}/config/repo-lock`, read only), and `policy.yaml`, `models.yaml` and whole check or
+  template copies are locked per item.
 - **As built (GitHub #68 follow-up): drift-triggered re-merge of overrides.** The watcher's agent re-merge of a moved
   layer upstream is per item: every override is classed against the lock (one the lock does not record, against the
   parent at the layer's commit), whole copies of a parent file and keyed files (`policy.yaml`, `models.yaml`: a key the
