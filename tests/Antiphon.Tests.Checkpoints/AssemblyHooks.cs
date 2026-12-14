@@ -12,6 +12,21 @@ internal static class AssemblyHooks
     internal static readonly string[] QuietDotnetVariables =
         ["DOTNET_CLI_TELEMETRY_OPTOUT", "TESTINGPLATFORM_TELEMETRY_OPTOUT", "DOTNET_NOLOGO"];
 
+    // Group-110 round 12: TUnit dispatches tests in class-name order into MaximumParallelTests workers (default
+    // 4 x logical cores, 32 on the 8-logical desktop), and a test that waits for its ParallelLimiter lane keeps its
+    // worker while it waits. With about 430 tests on the tool (3 wide), git (2) and process (1) lanes, those waiters
+    // filled the 32 workers: the unlimited tests ran in the last 80 s instead of beside the lanes, the process lane
+    // started only at 70 s and SafeDeleteTrackedPathDifferential at 171 s (the run's tail). 96 workers keep enough
+    // free workers past the waiters (194 s -> 169 s measured, same peak free concurrency). The lanes still bound the
+    // real work. A --maximum-parallel-tests flag or TUNIT_MAX_PARALLEL_TESTS still wins (TUnit precedence).
+    internal const int MinimumParallelTests = 96;
+
+    [Before(TestDiscovery)]
+    public static void RaiseParallelTestCeiling(BeforeTestDiscoveryContext context)
+    {
+        context.Settings.Parallelism.MaximumParallelTests ??= Math.Max(MinimumParallelTests, Environment.ProcessorCount * 4);
+    }
+
     [Before(Assembly)]
     public static void Initialize(AssemblyHookContext context)
     {
