@@ -25,6 +25,7 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
     {
         // EF enumerates added entries before modified ones. Describe the run and round before
         // their child changes when both are flushed by the same save.
+        var heads = new Dictionary<(Guid RunId, int? Round), string?>();
         var entries = db.ChangeTracker.Entries()
             .OrderBy(entry => entry.Entity switch { ReviewRun => 0, ReviewIteration => 1, _ => 2 })
             .ToArray();
@@ -97,24 +98,33 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                     CaptureNode(db, node, added || Changed(nameof(node.OutputJson)));
                     break;
                 case ReviewFinding finding:
-                    var details = new
+                    // CARD-2474 (GitHub #269): title, location and the round's head commit, additive. Raised and posted give the
+                    // head of the round that raised the finding; status_changed the head of the run's round that changed it.
+                    object Details(string? headSha) => new
                     {
                         finding.Id, finding.Key, finding.CheckId, status = finding.Status.ToString(),
                         severity = finding.Severity.ToString(), finding.ExternalThreadUrl,
                         finding.ExternalCommentId, finding.ExternalThreadId,
                         body = includeBodies ? CapText(finding.Body) : null,
+                        title = CapText(finding.Title), filePath = finding.FilePath is { Length: > 0 } path ? path : null,
+                        finding.LineStart, finding.LineEnd, headSha,
                     };
+                    var posted = (added || Changed(nameof(finding.Posted))) && finding.Posted;
+                    var raisedHead = added || posted ? RoundHead(db, heads, finding.RunId, finding.RoundRaised) : null;
                     if (added)
-                        Enqueue(db, finding.RunId, "review.finding.raised", details);
-                    if ((added || Changed(nameof(finding.Posted))) && finding.Posted)
+                        Enqueue(db, finding.RunId, "review.finding.raised", Details(raisedHead));
+                    if (posted)
                         Enqueue(db, finding.RunId, "review.finding.posted", new
                         {
-                            finding.Id, finding.Key, finding.CheckId, details.status, details.severity,
-                            finding.ExternalThreadUrl, finding.ExternalCommentId, finding.ExternalThreadId,
-                            details.body, postingMode = finding.PostingMode,
+                            finding.Id, finding.Key, finding.CheckId, status = finding.Status.ToString(),
+                            severity = finding.Severity.ToString(), finding.ExternalThreadUrl, finding.ExternalCommentId,
+                            finding.ExternalThreadId, body = includeBodies ? CapText(finding.Body) : null,
+                            postingMode = finding.PostingMode, title = CapText(finding.Title),
+                            filePath = finding.FilePath is { Length: > 0 } postedPath ? postedPath : null,
+                            finding.LineStart, finding.LineEnd, headSha = raisedHead,
                         });
                     if (Changed(nameof(finding.Status)))
-                        Enqueue(db, finding.RunId, "review.finding.status_changed", details);
+                        Enqueue(db, finding.RunId, "review.finding.status_changed", Details(RoundHead(db, heads, finding.RunId, null)));
                     if (added || Changed(nameof(finding.ObservedResolvedThreadId)))
                     {
                         var previousThread = added ? null : (string?)entry.OriginalValues[nameof(finding.ObservedResolvedThreadId)];
@@ -180,6 +190,34 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                     break;
             }
         }
+    }
+
+    /// <summary>
+    /// CARD-2474: the head commit of a run's round (<paramref name="round"/>, or the run's current round when null): the latest of
+    /// that round's iterations with a head, from the rounds this save tracks, else from the store. Null when unknown, and a context
+    /// with no connection (nothing to look up) reads only what it tracks. One lookup per run and round per save.
+    /// </summary>
+    private static string? RoundHead(AppDbContext db, Dictionary<(Guid RunId, int? Round), string?> heads, Guid runId, int? round)
+    {
+        round ??= db.ReviewRuns.Local.FirstOrDefault(run => run.Id == runId)?.Round;
+        if (heads.TryGetValue((runId, round), out var known))
+            return known;
+
+        var head = round is null ? null : db.ReviewIterations.Local
+            .Where(iteration => iteration.RunId == runId && iteration.Round == round && !string.IsNullOrEmpty(iteration.HeadSha))
+            .OrderByDescending(iteration => iteration.Iteration).Select(iteration => iteration.HeadSha).FirstOrDefault();
+        if (head is null && !string.IsNullOrEmpty(db.Database.GetConnectionString()))
+        {
+            var rows = db.ReviewIterations.AsNoTracking()
+                .Where(iteration => iteration.RunId == runId && iteration.HeadSha != null && iteration.HeadSha != "");
+            rows = round is { } number
+                ? rows.Where(iteration => iteration.Round == number)
+                : rows.Where(iteration => iteration.Round == db.ReviewRuns.Where(run => run.Id == runId).Select(run => run.Round).FirstOrDefault());
+            head = rows.OrderByDescending(iteration => iteration.Iteration).Select(iteration => iteration.HeadSha).FirstOrDefault();
+        }
+
+        heads[(runId, round)] = head;
+        return head;
     }
 
     /// <summary>
