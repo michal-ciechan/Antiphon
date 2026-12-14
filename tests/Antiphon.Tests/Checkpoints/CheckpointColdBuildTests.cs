@@ -45,13 +45,24 @@ public sealed class CheckpointColdBuildTests : CheckpointTestBase
         result.Detail.ShouldNotContain("refused: tampered");
     }
 
+    // Group-110 (2026-12-14): the subject is the tool's TAMPERED settlement and its red terminal report, so the build
+    // is scripted below ProcessDriver (the Tamper target's WriteLinesToFile of keep.txt) and runs on every platform.
+    // The real cold native build is the (tool) case above.
     [Test]
     [Timeout(180_000)]
     public async Task C1734_Real_tampering_keeps_a_red_terminal_report(CancellationToken cancellationToken)
     {
-        if (!OperatingSystem.IsLinux()) Skip.Test("Exec target builds the Linux native helper");
         var fixture = CreateFixture(tamper: true);
-        var result = await RunToolAsync(fixture, cancellationToken);
+        var factory = new ScriptedBuildProcessFactory
+        {
+            Build = child =>
+            {
+                child.Write(Path.Combine(fixture.Root, "keep.txt"), "CHANGED" + Environment.NewLine);
+                return child.StandardBuild();
+            },
+        };
+        var result = await RunToolAsync(fixture, cancellationToken, factory);
+        factory.Builds.Count.ShouldBe(1, result.Detail);
         result.Exit.ShouldBe(2, result.Detail);
         result.Report!.Builds.Single().SlotReason.ShouldBe("refused: tampered");
         File.ReadAllText(Path.Combine(Path.GetDirectoryName(result.Report.Evidence)!, "builds/bin-c1734/build.log"))
@@ -59,10 +70,12 @@ public sealed class CheckpointColdBuildTests : CheckpointTestBase
         File.ReadAllText(Path.Combine(fixture.Root, "keep.txt")).Trim().ShouldBe("CHANGED");
     }
 
-    private async Task<(int Exit, string Detail, ReportModel? Report)> RunToolAsync(Fixture fixture, CancellationToken cancellationToken)
+    // A null factory builds for real.
+    private async Task<(int Exit, string Detail, ReportModel? Report)> RunToolAsync(Fixture fixture, CancellationToken cancellationToken,
+        ScriptedBuildProcessFactory? factory = null)
     {
         var output = new StringWriter();
-        var isolated = fixture.Git.ToolRuntime(output);
+        var isolated = factory is null ? fixture.Git.ToolRuntime(output) : factory.ToolRuntime(fixture.Git, output);
         var runtime = new CheckpointApp.Runtime
         {
             Driver = isolated.Driver, Output = output, EnvironmentLookup = _ => null,

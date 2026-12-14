@@ -104,11 +104,6 @@
     },
     {
       "platform": "windows",
-      "test": "Antiphon.Tests.Checkpoints.CheckpointColdBuildTests.C1734_Real_tampering_keeps_a_red_terminal_report",
-      "reasonPrefix": "Exec target builds the Linux native helper"
-    },
-    {
-      "platform": "windows",
       "test": "Antiphon.Tests.Checkpoints.CheckpointSourceStateTests.tool_snapshot_of_a_non_utf8_name_is_unknown_not_stamped_absent",
       "reasonPrefix": "non-UTF-8 file names need a byte-named filesystem"
     },
