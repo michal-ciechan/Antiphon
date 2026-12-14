@@ -9586,6 +9586,7 @@
         "ReviewPolicyBundleEditTests",
         "ReviewRepoPolicyTests",
         "ReviewReviewerActivityTests",
+        "ReviewShippedChangesTests",
         "ReviewApprovalDetailTests",
         "ReviewCategoriseSamplingTests",
         "ReviewDisputesTests",
