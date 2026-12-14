@@ -476,6 +476,55 @@ cosmetic: the server's capability gate would otherwise green-light a launch that
 refuses. A missing, stopped, unreachable or protocol-incompatible herdr is **always an explicit
 exception — never a silent fallback to the pty lane.**
 
+### Upstream watch (GitHub #255)
+
+`scripts\antiphon.cmd herdr-upstream-check` watches upstream herdr (`herdrdev/herdr`) so that a
+change reaches the maintainers before an operator's upgrade does. Only the maintainers run it, from
+a Command schedule on their own instance (#257 declares it in `.antiphon/commands.yaml`; #256). It
+is not a server job, so no other installation polls herdr. Each run reads herdr's releases and the
+head of its default branch (`master`). It compares them with the state it recorded last time and
+stays quiet when nothing changed:
+
+- **A new stable release** is compared with the last recorded one through herdr's published API
+  schema (`docs/next/api/herdr-api.schema.json`). The report lists:
+  - the protocol;
+  - each removed or changed method, event kind, field or enum value;
+  - which of those Antiphon's own client uses: the method and event strings in
+    `src/Antiphon.SessionRunner.Herdr`, its `JsonPropertyName` fields, and `HerdrProtocols.Tested`;
+  - the release-note lines that suggest a break.
+
+  On Windows it then runs the real contract rows against the release. The Windows zip is
+  downloaded into a new empty directory and checked against the SHA-256 digest GitHub records for
+  it; a missing digest or a mismatch means nothing runs.
+- **A preview release** is reported only when its schema or protocol differs from the latest
+  stable release.
+- **Commits on the default branch** that touch `src/api/`, `src/protocol/` or the schema are
+  reported before any release, but only when they change something Antiphon uses, change the
+  protocol, or can break a client. The committed schema is current at every commit: herdr's own
+  test `generated_protocol_schema_artifact_is_current` fails when it is stale.
+
+The first run records a baseline. The state lives outside the checkout, because a schedule runs in
+a scratch worktree: `--state`, else `HERDR_CHECK_STATE`, else
+`%LOCALAPPDATA%\Antiphon\herdr-upstream\state.json`. The token is `GH_TOKEN`, else `GITHUB_TOKEN`,
+else the runner's own `gh auth token`; it is only sent to api.github.com and never printed.
+Unauthenticated, GitHub allows 60 requests an hour per address.
+
+The last stdout line is the JSON summary a Command schedule records:
+`{"status":"ok|changed|failed","summary":...,"links":[...],"findings":[...]}`. Exit codes:
+
+- 0: `ok` or `changed`. A Command schedule turns `changed` into a Needs me item.
+- 1: `failed`. GitHub was unreachable or rate-limited, or the state could not be read; the state is
+  left as it was.
+- 2: usage.
+
+Options: `--contract auto|always|never` (`auto`, the default, runs the rows only for a new stable
+release; `always` also runs them on the baseline run) and `--what-if` (report without recording).
+The real rows start a private `herdr server` with ConPTY. If they need an interactive desktop
+session, run the runner in it, not as a service or over SSH.
+
+First real run (2026-12-14): baseline at v0.9.5, protocol 22, which is not in `Tested`. The schema
+is byte-identical in v0.9.4, v0.9.5, the 2026-12-05 preview and `master`.
+
 ## 3. Choosing it for an agent
 
 `SessionBackend` is a field on the agent (`sessionBackend: "Herdr"` on create or PATCH), and it is
