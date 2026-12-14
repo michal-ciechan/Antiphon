@@ -207,21 +207,23 @@ public static class CheckpointFileReader
             var budget = new ReadBudget(time, limit, caller);
             T result = default!;
             Exception? error = null;
-            var worker = new Thread(() =>
+            try
             {
-                try { result = action(budget); }
-                catch (Exception ex) { error = ex; }
-                finally
+                ReadWorkers.Start(() =>
                 {
-                    lock (budget._gate)
+                    try { result = action(budget); }
+                    catch (Exception ex) { error = ex; }
+                    finally
                     {
-                        budget._stop.Dispose();
-                        budget._completed = true;
-                        Monitor.PulseAll(budget._gate);
+                        lock (budget._gate)
+                        {
+                            budget._stop.Dispose();
+                            budget._completed = true;
+                            Monitor.PulseAll(budget._gate);
+                        }
                     }
-                }
-            }) { IsBackground = true, Name = "checkpoint-file-read" };
-            try { worker.Start(); }
+                });
+            }
             catch { budget._stop.Dispose(); throw; }
             lock (budget._gate)
             {
@@ -385,4 +387,92 @@ public static class CheckpointFileReader
     }
 
     private sealed class ReadStalledException(string message) : IOException(message);
+
+    // The dedicated "checkpoint-file-read" threads, reused. Each read still runs alone on one of these
+    // threads, never on a pool worker, and that thread owns it until the action returns: a read stuck in
+    // a syscall keeps its thread busy and the next read gets another one. A thread that finishes waits
+    // briefly for the next read instead of exiting, so a burst of small reads (ledger stamps, receipt
+    // reads) does not pay one thread start each. The caller's execution context flows to the action
+    // exactly as Thread.Start flows it.
+    private static class ReadWorkers
+    {
+        private static readonly TimeSpan IdleLifetime = TimeSpan.FromSeconds(5);
+        private static readonly object Gate = new();
+        private static readonly Stack<Worker> Idle = new();
+
+        public static void Start(Action action)
+        {
+            var work = Bind(action);
+            Worker? worker = null;
+            lock (Gate)
+            {
+                if (Idle.Count > 0) worker = Idle.Pop();
+            }
+            if (worker is not null)
+            {
+                worker.Assign(work);
+                return;
+            }
+            var created = new Worker(work);
+            new Thread(created.Loop) { IsBackground = true, Name = "checkpoint-file-read" }.Start();
+        }
+
+        private static Action Bind(Action action)
+        {
+            var context = ExecutionContext.Capture();
+            if (context is null) return action;
+            return () => ExecutionContext.Run(context, static state => ((Action)state!)(), action);
+        }
+
+        private sealed class Worker(Action first)
+        {
+            private readonly object _gate = new();
+            private Action? _work = first;
+
+            public void Assign(Action work)
+            {
+                lock (_gate)
+                {
+                    _work = work;
+                    Monitor.Pulse(_gate);
+                }
+            }
+
+            public void Loop()
+            {
+                while (true)
+                {
+                    Action work;
+                    lock (_gate)
+                    {
+                        work = _work!;
+                        _work = null;
+                    }
+                    work();
+                    lock (Gate) Idle.Push(this);
+                    lock (_gate)
+                    {
+                        while (_work is null)
+                        {
+                            if (Monitor.Wait(_gate, IdleLifetime)) continue;
+                            // Idle for the whole lifetime: leave unless a caller has just taken this worker,
+                            // in which case its read is about to be assigned.
+                            bool retired;
+                            lock (Gate) retired = RemoveIdle(this);
+                            if (retired) return;
+                        }
+                    }
+                }
+            }
+        }
+
+        private static bool RemoveIdle(Worker worker)
+        {
+            if (!Idle.Contains(worker)) return false;
+            var kept = Idle.Where(item => !ReferenceEquals(item, worker)).Reverse().ToArray();
+            Idle.Clear();
+            foreach (var item in kept) Idle.Push(item);
+            return true;
+        }
+    }
 }
