@@ -384,6 +384,14 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
         foreach (var candidate in HerdrPaneSidecar.LoadAll(_settings.SessionLogPath))
         {
             ct.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(candidate.PaneId))
+            {
+                // CARD-2465: no pane to attach to, and the pane lock refuses a blank id; skip this one
+                // sidecar so the rest of the sweep still adopts.
+                _logger.LogWarning("Herdr adoption skipped sidecar {SidecarPath} for session {SessionId}: it has no pane id",
+                    HerdrPaneSidecar.PathFor(_settings.SessionLogPath, candidate.SessionId), candidate.SessionId);
+                continue;
+            }
             using var attempt = _runtime.Startup.Begin("herdr-adoption", candidate.SessionId);
             await using var paneLease = await _placement.LockPaneAsync(candidate.PaneId, ct);
             var sidecar = HerdrPaneSidecar.TryLoad(HerdrPaneSidecar.PathFor(_settings.SessionLogPath, candidate.SessionId));
