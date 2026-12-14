@@ -180,29 +180,206 @@ Add `C2448_dead_session_merge_helper_writes_the_owner_land_warning` on `Delegati
 
 ## Performance budget
 
-No measured p95 exists for these methods on this dispatch. The budgets below are provisional. TestDesign replaces them with a measured p95 and a timeout of about twice that p95. A row that exceeds 30 minutes is a Debug task with the TRX, the source SHA, and the host load. Do not widen a timeout to absorb that.
+Measured on 2026-12-14 at `7c385d37b6f6e3837b9afb3fc6831826e8e80620`, 24-core Linux, slot wait 0s on every row. The one-minute load was 14.42 when the build row started (the gate waited from 16.59). Later rows started while load was 15.9 to 28.4, so those walls are conservative. Every sample is n=1, and that sample is the p95. TRX stays gitignored under the measurement results root.
 
-Selection is the checkpoint table, project `tests/Antiphon.Tests` only. No AppHost and no web host. PostgreSQL is the shared `TestDbFixture` lifecycle, once per assembly. Each test that needs a database takes an isolated schema clone. Scratch git repos and bare remotes are per test. Build time and build-slot wait are reported on the CHECKPOINT line and are not part of the test-body budget. Per-test durations come from the row TRX. External time is git process time inside the scratch repos, plus the dead-session row's harness startup. Container start beyond the shared fixture is none.
+| Proxy | Wall | Body | Executed |
+|---|---:|---:|---:|
+| M-3 `LandConflictFileSummaryTests/*` (builds `bin-c2448/`) | 807s | 5.3s host, each test under 22ms | 9 passed |
+| M-4 the two `Merge_role_list_*` methods, `--no-build` | 74s | under 19ms | 2 passed |
+| M-2 the three `C1637_merge_branch_*` methods, `--no-build` | 95s | 6.88s, 1.27s, 1.21s | 3 passed |
+| M-8 `Linear_branch_over_a_target_with_merges_still_gets_rebase_conflict` | 85s | 7.05s | 1 passed |
+| M-7 `Index_only_conflict_lands_regenerated_bytes` (no trailing star) | 137s | 12.91s | 1 passed |
+| M-5 `a_finished_merge_delegate_unblocks_its_conflicted_parent` | 119s | 10.64s | 1 passed |
+| M-6 `C1182_Gone_parent_stamps_the_lost_note_once` | 104s | 14.20s | 1 passed |
 
-New land and reply tests use `[Timeout(120_000)]`. That is about twice a provisional 45 to 60 second body (schema clone, scratch commits, one land or one settlement). The dead-session method uses the timeout the surrounding sweep tests already use. Do not raise it in this card. In-memory `MergeRoleDetail` tests need no extra timeout.
+M-3's 807s includes about 46s to build the checkpoint tool and 5.3s of tests, so the test-project build plus host is about 756s. CP-1 pays the tool build as well. CP-5 and CP-6 run later in the same `checkpoints run` and pay the 756s fresh-output compile. `[Timeout]` values below are about 2x the test body. `EstimatedMinutes` is about 2x the row wall, and for a row that builds it includes that build. The importer's `max(15, 3 * EstimatedMinutes)` kill deadline is not this budget (CARD-1720). CP-1, CP-5, and CP-6 will warn that the derived kill deadline exceeds 45 minutes. The deadline is not capped. Do not add `totalTimeoutMinutes`. A row whose wall exceeds 30 minutes is a Debug task with the TRX, this SHA, and the host load. Do not widen a timeout to absorb that.
 
-Phase budget, provisional, per scratch-git test: schema clone about 5 seconds, repo setup about 5 seconds, land or settlement body about 15 to 40 seconds, teardown inside the fixture dispose. Unknown until the TRX. The dead-session row's harness startup is the phase most likely to dominate that row. Record it rather than folding it into the body.
+Selection is the checkpoint table, project `tests/Antiphon.Tests` only. No AppHost and no web host. PostgreSQL is the shared `TestDbFixture` lifecycle, once per assembly. Each test that needs a database takes an isolated schema clone. Scratch git repos and bare remotes are per test. Container start beyond the shared fixture is none.
+
+Timeouts for methods this card adds, from the neighbor bodies above:
+
+- `C2448_merge_child_copies_the_owner_runner_and_is_a_worktree` and `C2448_merge_back_child_stays_shared`: `[Timeout(30_000)]`. Neighbor sweep body 14.2s.
+- `C2448_linear_land_child_rebases_from_the_reviewed_sha`: `[Timeout(30_000)]`. Neighbor land bodies 6.9s and 12.9s.
+- `C2448_merge_carrying_land_child_merges_from_the_target_tip`: `[Timeout(60_000)]`. One land plus the cap arrangement, proxy about 30s.
+- `C2448_needs_resolution_is_superseded_when_the_target_contains_the_reviewed_sha`: `[Timeout(60_000)]`. Two settlements, neighbor 10.6s each.
+- `C2448_needs_resolution_stays_open_when_the_target_does_not_contain_the_reviewed_sha`: `[Timeout(120_000)]`. About six settlements at the 10.6s neighbor, proxy about 60s.
+- `C2448_dead_session_merge_helper_writes_the_owner_land_warning`: `[Timeout(30_000)]`. Neighbor 14.2s. The class `[Timeout(90_000)]` stays. Do not raise it. 30s is inside that cap, so this is not a budget gap.
+
+Existing C1637, summary, witness, index-only, and linear-over-merges methods keep their current timeouts. Their bodies are under 15s. In-memory `MergeRoleDetail` tests need no extra timeout. The no-build row wall of 74s to 137s is process startup around those bodies, and `EstimatedMinutes` carries that startup.
 
 ## Test roster
 
-TestDesign adopts this table, measures the provisional minutes, and does not reopen D-1 through D-7. The red witness for S1, S3, and S4 is the same filter as its green row, run once before the fix and reported as an unlisted run with that reason. It is not a second row.
+The closed Code list is the single `### Checkpoints` table at the end of Verification design. TestDesign adopts CP-1 through CP-8 and does not reopen D-1 through D-7. The red witness for S1, S3, and S4 is the same filter as its green row, run once before the fix and reported as an unlisted run with that reason. It is not a second row.
 
-`### Checkpoints` is the closed Code list. One build of `tests/Antiphon.Tests`. Later rows reuse it on the same commit. CP-7 and CP-8 each name one method on that build, so the class and the method stay paired.
+CP-7 and CP-8 each name one method, so the class and the method stay paired. The measurement selected exactly those methods (1 passed each), the three `C1637_merge_branch_*` methods (3 passed), the two witness methods (2 passed), and the nine summary results (9 passed). The linear C1637 method was not selected.
+
+## Verification design
+
+### Inspection
+
+Bodies read at `7c385d37b6f6e3837b9afb3fc6831826e8e80620`: `AgentTaskLandingProtocol.MergeRoleDetail` and the empty-list merge-branch return; `AgentTaskLandService` conflict arm (the stage reference `merge task cap reached` when the helper is null); `CreateMergeTaskAsync`; `ResolveConflictedParentAsync`; `FailAndNotifyAsync` and `FailAsync` (the inner `SaveAsync`); `MergeHelperOutcome.RecordUnresolvedAsync`; `LandNotificationPayload.Create`; the C1637 methods, the summary and witness tail tests, `a_finished_merge_delegate_unblocks_its_conflicted_parent`, `Index_only_conflict_lands_regenerated_bytes`, `Linear_branch_over_a_target_with_merges_still_gets_rebase_conflict`, and the dead-session class timeout. `C753_MergeHelperCannotMakeConflictedRecoveryOwnerLandable` is the existing recovering-request witness and stays outside the table.
+
+In-flight overlap, re-read this session:
+
+- CARD-2445 `feat/card-task-950850b3` tip `ccd8c2cb20474eec9dd67f737308591384f96798` edits the launch-readiness plan, `RunnerLaunchDeferredException.cs`, `RunnerReadRefusedException.cs`, `AgentSessionLaunchQueue.cs`, `AgentSessionService.cs`, `RunnerTerminalSession.cs`, `SessionRunnerHttpClient.cs`, `RunnerLaunchReadRefusalTests.cs`, and `AgentStartRecoveryTests.cs`. None of those are this plan's land files.
+- CARD-2154 tip `b8ceaa8dc6cdc2b47e996fc7500ff35572060c16` is an ancestor of `origin/master` `6517fd443eff371fcb3d3c286800dd6715cfe617`, so it is not an unmerged edit. Its merge diff includes `docs/features/012-review-engine/getting-started.md` and `tests/derived-impact-index.json`. This plan names both and edits neither.
+- CARD-2438 `origin/feat/card-task-27f5f4c5` tip `185768e6364929dd00ef967d4974725e5a75a920` edits `AgentSessionService.cs`, `RunnerRetireService.cs`, `AgentSessionServiceIntegrationTests.cs`, and `RunnerRetireServiceUnitTests.cs`. None are this plan's land files. CARD-2445 and CARD-2438 both edit `AgentSessionService.cs`. This card does not.
+
+`fixture-runner` is the stored `RunnerId` string on the owner row. It is not a registered runner. `CreateMergeTaskAsync` does not call `CreateAsync`, so unknown-runner validation does not run. Do not assign `AgentKind` or `ModelLevel` in that method.
+
+The provisional CP-5 and CP-6 `Build` cells said `CP-1`. The importer rejects a reused build when `After` differs (`PlanTableImporter`: "a reused build requires the same After group"). That correction keeps the adopted filters, Min, Expect, groups, and ids. CP-5 builds `tests/Antiphon.Tests -> bin-c2448-s3/`. CP-6 builds `tests/Antiphon.Tests -> bin-c2448-s4/`. CP-2, CP-3, CP-4, CP-7, and CP-8 stay on CP-1 because their `After` is S2.
+
+### Delivery inventory
+
+- D-1/D-2/D-3 child. Producer: the conflict arm calls `CreateMergeTaskAsync`. Destination: one Queued `AgentTask` row. The tests do not launch a runner. Durable receipt: the child row's `RunnerId`, `Workspace`, `WorkingDirectory`, `RequestedWorktreeBaseMode`, `WorktreeBaseRequestedRef`, and goal text. Depth or task cap: the child is null, the request stays `NeedsResolution`, and the Rebase stage reference is `merge task cap reached`. That arrangement sits inside `C2448_merge_carrying_land_child_merges_from_the_target_tip` beside the spawn arrangement. Busy is one helper, not a new queue.
+- D-4/D-5 settlement. Producer: `ResolveConflictedParentAsync` after one lease try, one fetch of `MergeTargetRef`, and `merge-base --is-ancestor`. Destination: the land request state plus one Merged or Conflicted event. Receipt is that state and event. Seed no parent session. The request `ReplyTo` is `Session` and `ParentSessionId` is null, so `LandNotificationPayload.Create` stores `DestinationUnavailable`. No `UserPrompt` is owed. Do not require a transcript.
+- D-6 dead helper. Producer: `FailAndNotifyAsync`, calling `RecordUnresolvedAsync` after `FailAsync` returns and before the `SaveAsync` that follows it (`AgentTaskDispatcher.cs` around 4768). `FailAsync` already saves at around 8268, so Failed commits first. A crash between the two saves leaves the helper Failed and the warning unwritten. The sweep does not fail an already-Failed helper again, so a later sweep does not repair that window. The happy-path test does not kill the process between the saves. Do not claim the warning is atomic with Failed. This is the adopted call site, not a new seam. Destination: one owner Warning, one Conflicted event, and one `LandNotificationKind.Conflict` row. The helper's own `ReplyTo` is `None`, so the failure path does not enqueue a helper completion prompt. The drainer is unchanged. Substitute for a transcript: the notification row's `Kind`, `RequestId`, and `DestinationUnavailable` state. Already eligible: run the sweep a second time and the warning count stays 1. That is the sweep skipping an already-Failed helper. It is not a claim that `RecordUnresolvedAsync` itself is idempotent.
+
+### Proves it works now
+
+- V-1: a merge-carrying conflict spawns one child, records one Conflicted event, leaves `NeedsResolution`, leaves `LandRefused` at 0, leaves `LastReason` `merge_branch_needs_merge_role` and phase `Refused`, and leaves the remote target unchanged. Integration. The three C1637 methods. CP-2 expects 3 passed after S2. Unlisted red before S2: those three fail on child count 0 and a LandRefused terminal.
+- V-2: `MergeRoleDetail` ends with `A Merge-role child is spawned for these paths.` The file list, the fast-forward sentence, and the `--start-ref` sentence stay inside `Text()` so the budget tests still see the tail after the cut. `Merge_role_detail_stays_under_its_bound_with_long_refs_shas_and_names` (both argument rows) and the two `Merge_role_list_*` methods. CP-3 expects 9 passed and CP-4 expects 2 passed after S2. Unlisted red before S2: the two argument rows fail and both witness methods fail. The other seven summary tests stay green.
+- V-3: land-goal placement and goal text, with owner `RunnerId` `fixture-runner`. The four `LandConflictResolverSpawnTests` methods. CP-1 expects 4 passed, 0 failed after S2. Unlisted red after S1 and before S2: those four fail on workspace, runner, start ref, or goal text.
+- V-4: supersede only when the fetched destination contains the reviewed SHA. `C2448_needs_resolution_stays_open_when_the_target_does_not_contain_the_reviewed_sha` leaves the target unmoved, the owner Blocked, and the request `NeedsResolution`. `C2448_needs_resolution_is_superseded_when_the_target_contains_the_reviewed_sha` covers `P == R` (target tip is R) and `P^2 == R` (a merge of R). Both supersede, and the Merged event says the destination contains R. `a_finished_merge_delegate_unblocks_its_conflicted_parent` stays green, including on the red commit. CP-5 expects 3 passed after S3. Unlisted red before S3: 1 passed and 2 failed on that filter.
+- V-5: classification inside those same two methods, so Min stays 3. Stays-open also holds a content edit (one path other than the index; Conflicted names P and says the next land needs a Review whose `ReviewedSourceSha` is P), an index-only diff (exactly `tests/derived-impact-index.json`; Conflicted does not ask for a new Review), and lease-miss, fetch-fail, and non-full-id arrangements (one Warning containing `merge_helper_containment_unconfirmed`, state stays `NeedsResolution`, no supersede). Put the content-edit "asks for a Review" assertion where it still passes when the index path is classified as a content edit, and put the index-only "does not ask" assertion on the index arrangement only.
+- V-6: a dead Merge helper is Failed, the owner stays Blocked, the request stays `NeedsResolution` and pending, and the owner has one Warning whose detail contains `Merge helper`, the helper short id, `ended Failed`, and `stays NeedsResolution`, plus one Conflict notification for that request. `C2448_dead_session_merge_helper_writes_the_owner_land_warning`. CP-6 expects 1 passed after S4. Unlisted red before S4: 1 failed because the warning count is 0.
+- V-7: `Index_only_conflict_lands_regenerated_bytes` still lands regenerated bytes and does not spawn. `Linear_branch_over_a_target_with_merges_still_gets_rebase_conflict` still ends `rebase_conflict`. Both were green at this base (1 passed each) and stay green after S2. They are not red witnesses. `WorktreeDefaultCallerTests.CommitAndMergeStayOnOwnedCheckout` stays green and is not a row.
+
+The rewritten C1637 methods stop asserting LandRefused detail text. The many-conflicts method's bound moves to the Conflicted event: length `<= EventDetailBound` (3600), contains the first generated name, omits the last, and contains `... and 60 more` (`ManyConflicts` 80 minus 20). It still does not push.
+
+Goal text is a containment check, not a full snapshot. `RebaseOntoTarget` contains `--force-with-lease` and the owner branch, omits `You are in the owner's worktree`, and uses `ReviewedSourceSha` when that id is full, otherwise `OriginalSourceSha`. `MergeReviewedTip` contains `git merge` and the reviewed SHA, pushes `git push origin HEAD:refs/heads/<target>` , and omits `--force-with-lease`. Its start ref is `TargetBeforeSha`. Merge-back keeps `Workspace.Shared`, null `RunnerId`, and `WorkingDirectory` equal to the owner worktree.
+
+### Guards the regression
+
+- R-1: a merge-carrying land no longer finishes with zero children and a LandRefused terminal. The containing C1637 method's child count is 1 and its LandRefused count is 0.
+- R-2: the fixed tail is the new sentence. The summary method ends with `A Merge-role child is spawned for these paths.`
+- R-3: many conflicts stay inside 3600 characters and do not push. The many-conflicts method's Conflicted detail length and the remote SHA.
+- R-4: runner, workspace, null directory, `Target` mode, and the start SHA are copied only when a land goal is passed. The runner-copy method. Merge-back stays Shared.
+- R-5: a linear land rebases from the reviewed SHA with `--force-with-lease`. A merge-carrying land merges from `TargetBeforeSha` and pushes the target without force. A linear branch over a target that contains merges stays `rebase_conflict`.
+- R-6: supersede only when the fetched tip contains R and the pushed tip is Preserved (`P == R` or at least two parents and `P^2 == R`).
+- R-7: index-only means the name-only diff is exactly `tests/derived-impact-index.json`. A linear index-only conflict still lands. Any other diff asks for a Review of P.
+- R-8: the dead helper records the unresolved outcome and leaves the owner Blocked and the request `NeedsResolution`.
+- R-9: a parent with no `CurrentLandRequestId` still becomes Succeeded. `a_finished_merge_delegate_unblocks_its_conflicted_parent`.
+- R-10: a recovering request still returns before success. `C753_MergeHelperCannotMakeConflictedRecoveryOwnerLandable` keeps the owner Blocked. That method is outside the checkpoint table. Mutation runs it. Code's closed list does not.
+
+### Guard inventory
+
+- G-1: D-1 returns the conflict paths instead of an empty list. | PC-1
+- G-2: D-1 does not also call `RefuseAsync`. | PC-2
+- G-3: the fixed tail is the spawn sentence. | PC-3
+- G-4: the many-conflicts Conflicted detail stays within `EventDetailBound`. | PC-4
+- G-5: the conflict path does not push the target. | PC-5
+- G-6: a land child copies the owner `RunnerId`, including `fixture-runner`. | PC-6
+- G-7: a land child is `Workspace.Worktree`. | PC-7
+- G-8: a land child's `WorkingDirectory` is null. | PC-8
+- G-9: a land child requests `RequestedWorktreeBaseMode.Target`. | PC-9
+- G-10: a land child's `WorktreeBaseRequestedRef` is the goal start SHA. | PC-10
+- G-11: merge-back without a land goal stays Shared. | PC-11
+- G-12: the linear goal omits the owner's-worktree sentence. | PC-12
+- G-13: the linear start ref is the reviewed SHA, not `TargetBeforeSha`. | PC-13
+- G-14: the linear push keeps `--force-with-lease` and the owner branch. | PC-14
+- G-15: the merge goal omits `--force-with-lease`. | PC-15
+- G-16: the merge start ref is `TargetBeforeSha`. | PC-16
+- G-17: the merge goal contains `git merge`, the reviewed SHA, and `HEAD:refs/heads/` plus the target. | PC-17
+- G-18: the merge-carrying owner is Blocked and the request is `NeedsResolution`. | PC-18
+- G-19: at the task cap the child is null and the stage reference is `merge task cap reached`. | PC-19
+- G-20: a linear branch over a target with merges stays `rebase_conflict`. | PC-20
+- G-21: an uncontained target does not supersede. | PC-21
+- G-22: a contained Preserved tip does supersede. | PC-22
+- G-23: a missed lease does not supersede. | PC-23
+- G-24: a failed fetch does not supersede. | PC-24
+- G-25: a non-full R does not supersede. | PC-25
+- G-26: `P == R` is Preserved even with one parent. | PC-26
+- G-27: `P^2 == R` with at least two parents is Preserved. | PC-27
+- G-28: the index path is the only index-only diff. | PC-28
+- G-29: a one-file content edit is not treated as index-only. | PC-29
+- G-30: linear index-only still resolves inside the land. | PC-30
+- G-31: `FailAndNotifyAsync` calls `RecordUnresolvedAsync`. | PC-31
+- G-32: that call leaves the request `NeedsResolution`. | PC-32
+- G-33: that call leaves the owner Blocked. | PC-33
+- G-34: a parent with no current request still succeeds. | PC-34
+- G-35: the recovering-request early return stays. | PC-35
+
+D-7 adds no guard. The diff does not change `RepositoryVerificationWindows.Inspect` or the protocol comment around the verification-window marker. Zero PCs for that exclusion.
+
+### Positive controls
+
+Classification is `higher-tier-required` until the green commit binds file and line. SourceLanding Mutation then runs each control method-scoped, `/*/*/Class/ExactMethod`: one compiling defect, red at the named assertion (1 failed), restore, green (1 passed). Baseline before the defect is 1 passed. Code runs the checkpoint V/R rows. Review judges the pre-land diff. TestDesign does not run these controls. Each control is one variant. Order the assertions so the named defect fails that assertion and the sibling arrangement in the same method still passes.
+
+- PC-1: restore the empty conflict list for `merge_branch_needs_merge_role`. `C1637_merge_branch_containing_target_refuses_with_merge_role_path_and_spawns_no_resolver` child count is not 1.
+- PC-2: call `RefuseAsync` as well as the spawn. Same method, LandRefused count is not 0.
+- PC-3: leave the tail `No rebase resolver was spawned.` `Merge_role_detail_stays_under_its_bound_with_long_refs_shas_and_names` does not end with the new sentence. The witness methods see the same tail and are not extra controls.
+- PC-4: remove the length cut on the many-conflicts detail. `C1637_merge_branch_with_many_long_conflicts_refuses_with_a_bounded_detail_and_completes_the_request` Conflicted detail length is over 3600.
+- PC-5: push the target from that conflict path. Same method, remote `rev-parse` is not the pre-land target SHA.
+- PC-6: leave `RunnerId` unset. `C2448_merge_child_copies_the_owner_runner_and_is_a_worktree` `RunnerId` is not `fixture-runner`.
+- PC-7: leave `Workspace` Shared. Same method, `Workspace` is not `Worktree`.
+- PC-8: leave `WorkingDirectory` as the owner path. Same method, it is not null.
+- PC-9: leave `RequestedWorktreeBaseMode` at `Auto`. Same method, it is not `Target`.
+- PC-10: leave `WorktreeBaseRequestedRef` null. Same method, it is not the start SHA.
+- PC-11: apply the land-goal shape when the land goal is null. `C2448_merge_back_child_stays_shared` `Workspace` is not `Shared`.
+- PC-12: put `You are in the owner's worktree` back into the linear goal. `C2448_linear_land_child_rebases_from_the_reviewed_sha` contains that sentence.
+- PC-13: use `TargetBeforeSha` as the linear start ref. Same method, `WorktreeBaseRequestedRef` is not the reviewed SHA.
+- PC-14: drop `--force-with-lease` from the linear push. Same method, the goal lacks `--force-with-lease` or the owner branch.
+- PC-15: keep `--force-with-lease` on the merge goal. `C2448_merge_carrying_land_child_merges_from_the_target_tip` contains `--force-with-lease`.
+- PC-16: use the reviewed SHA as the merge start ref. Same method, `WorktreeBaseRequestedRef` is not `TargetBeforeSha`.
+- PC-17: omit `git merge` and the reviewed SHA. Same method, the goal lacks `git merge`, the reviewed SHA, or `HEAD:refs/heads/` plus the target.
+- PC-18: skip Blocked / `NeedsResolution` on the merge-carrying owner. Same method, status is not Blocked or state is not `NeedsResolution`.
+- PC-19: still spawn when siblings are at the cap. The cap arrangement's child is not null, or the Rebase stage reference is not `merge task cap reached`. The spawn arrangement in the same method still has one child.
+- PC-20: classify the linear-over-merges case as `merge_branch_needs_merge_role`. `Linear_branch_over_a_target_with_merges_still_gets_rebase_conflict` `LastReason` is not `rebase_conflict`.
+- PC-21: always supersede. The stays-open unmoved-target arrangement's state is not `NeedsResolution`.
+- PC-22: never supersede. The superseded method's state is not `Superseded`.
+- PC-23: supersede when the lease is not acquired. The lease-miss arrangement lacks `merge_helper_containment_unconfirmed` or its state is not `NeedsResolution`.
+- PC-24: supersede when the fetch fails. The fetch-fail arrangement, same oracle.
+- PC-25: supersede when R is not a full id. The non-full-id arrangement, same oracle.
+- PC-26: require two parents, so `P == R` does not supersede. The `P == R` arrangement's state is not `Superseded`. The `P^2 == R` arrangement still supersedes.
+- PC-27: count only `P == R`, so `P^2 == R` does not supersede. The merge arrangement's state is not `Superseded`. The `P == R` arrangement still supersedes.
+- PC-28: make `IsOnlyIndex` false for the index path. The index-only arrangement asks for a new Review. The content-edit arrangement still asks.
+- PC-29: treat any one-path diff as index-only. The one-file content-edit arrangement does not contain the Review sentence. The index arrangement still passes.
+- PC-30: make `TryResolveIndexOnly` return default for a linear index-only conflict. `Index_only_conflict_lands_regenerated_bytes` publication is not `Landed`, or `regenerator.Calls` is not 1. Method-scoped so the sibling refusal test is not in the mutation run.
+- PC-31: omit the `RecordUnresolvedAsync` call. `C2448_dead_session_merge_helper_writes_the_owner_land_warning` warning count is 0.
+- PC-32: set the request `Superseded`. Same method, state is not `NeedsResolution`.
+- PC-33: set the owner Failed. Same method, status is not Blocked.
+- PC-34: return before Succeeded when `CurrentLandRequestId` is null. `a_finished_merge_delegate_unblocks_its_conflicted_parent` parent status is not Succeeded. This method is in CP-5.
+- PC-35: delete the recovering-request early return. `C753_MergeHelperCannotMakeConflictedRecoveryOwnerLandable` owner status is not Blocked. This method is not a checkpoint row.
+
+### Out of scope
+
+D-7's verification-window marker, startup readiness, `PtyAgentRunner.KillAsync`, the dead-session grace, ref-only composition, git process start, the temp-family registry, notification delivery, and `AgentSessionService`. CARD-2445 stays out. No new PC for a branch this diff does not add.
+
+`scripts/antiphon impacted-classes` may select `land-notification`, `dispatcher-ref-only-composition`, `server-git-start-sites`, and `temp-family-registry` because those globs name edited files. This card does not change notification delivery, ref-only composition, git process start, or the temp-family literal. Those rows are not the Code selection. Ordinary Code scope is the checkpoint table. A Merge runs `scripts/antiphon impacted-classes --range <base>..<tip>`.
+
+### Existing tests affected
+
+No migration, public DTO, route, operation label, remote script, or statement budget.
+
+- `DelegationWorktreeTests` (three methods in `DelegationWorktreeMergeBranchLandTests.cs`; the filter class name is `DelegationWorktreeTests`)
+- `LandConflictFileSummaryTests` (one parameterized tail method, two executed rows)
+- `LandMergeBranchWitnessTests` (two tail methods; the linear-over-merges method is not edited)
+- `AgentTaskReplyIntegrationTests` (two methods added)
+- `DelegationDispatchRecoveryBoundaryTests` (one method added)
+- New class `tests/Antiphon.Tests/Application/LandConflictResolverSpawnTests.cs`
+
+`LandGeneratedArtifactTests` and `WorktreeDefaultCallerTests` are not edited.
+
+### Cost
+
+Ordinary V/R floor is the sum of `EstimatedMinutes`: 30+4+3+3+29+26+5+3 = 103 minutes. Derived total is `max(30, 2*103+10)` = 216 minutes. No `totalTimeoutOverrideReason`.
+
+Row walls behind those minutes, n=1 at the SHA above. CP-2 is 2x of 95s (4). CP-4 is 2x of 74s (3). CP-8 is 2x of 85s (3). CP-7 is 2x of 137s (5). CP-3 reuses the build, and its tests are the sub-22ms summary bodies, so its wall proxy is M-4's 74s no-build host (3). CP-1's proxy wall is the 807s build row minus 5s of summary tests plus about 73s of new bodies (15s, 13s, 30s, 15s from the sweep, index-land, and reply neighbors). 2x of that 875s proxy is 30 minutes, which is the row cap. CP-6's proxy is the 756s fresh compile plus the 14.2s sweep body; 2x is 26. CP-5's proxy is 756s plus about 90s for the measured 10.6s settlement and the extra arrangements; 2x is 29. New-method bodies are proxied from those neighbors and labelled as such.
+
+PC floor, Mutation, method-scoped and unbatched. 35 controls, each a red build-and-run and a green build-and-run. 70 cycles times the measured 807s build row (about 13 minutes, test host included) is about 910 minutes. Together with the ordinary 103 minutes, about 1013 minutes. CP-2 executed 3 methods. The reply and recovery neighbors were one method each (119s and 104s). A whole-class run of those classes was not measured, so the minutes saved by method scope have no figure. The saving is not zero.
+
+R10. The containing C1637 method, in `DelegationWorktreeMergeBranchLandTests.cs`, starts on the order of 15 git processes in the test body before `RunAsync` (bare init, commits, pushes, merge, merge-base) plus `CreateForTaskAsync` and the land protocol's own git. The behind and many-conflicts methods are the same family. The two direct spawn methods start zero git. Each reply arrangement is a scratch repo of the same shape as `a_finished_merge_delegate_unblocks_its_conflicted_parent` (body 10.6s) plus one fetch and one `merge-base --is-ancestor` inside the product. The dead-session method adds no git family. Count those as the recipe. Do not assert exact command text. Real git stays because containment is `merge-base --is-ancestor`, the class diff is `git diff --name-only`, and the existing land witnesses already use `ScratchGitRepo`. No sleeps. Pass and fail do not depend on host speed. No seam is missing that would need a new production design: the two-save window is recorded above and the tests assert the committed happy path.
 
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2448/` | spawn | `/*/Antiphon.Tests.Application/LandConflictResolverSpawnTests/*` | D-1, D-2, D-3 | 4 passed, 0 failed | 4 | 14 |
-| CP-2 | S2 | CP-1 | c1637 | `/*/Antiphon.Tests.Application/DelegationWorktreeTests/(C1637_merge_branch_containing_target*)\|(C1637_merge_branch_behind_target*)\|(C1637_merge_branch_with_many_long_conflicts*)` | D-1 | 3 passed, 0 failed | 3 | 6 |
-| CP-3 | S2 | CP-1 | detail-tail | `/*/Antiphon.Tests.Application/LandConflictFileSummaryTests/*` | D-1 | 9 passed, 0 failed | 9 | 2 |
-| CP-4 | S2 | CP-1 | detail-tail-witness | `/*/Antiphon.Tests.Application/LandMergeBranchWitnessTests/(Merge_role_list_budget_leaves_room_for_the_fixed_text*)\|(Merge_role_list_keeps_its_count_when_the_fixed_text_is_over_budget*)` | D-1 | 2 passed, 0 failed | 2 | 2 |
-| CP-5 | S3 | CP-1 | containment | `/*/Antiphon.Tests.Application/AgentTaskReplyIntegrationTests/(a_finished_merge_delegate_unblocks_its_conflicted_parent*)\|(C2448_needs_resolution_stays_open_when_the_target_does_not_contain_the_reviewed_sha*)\|(C2448_needs_resolution_is_superseded_when_the_target_contains_the_reviewed_sha*)` | D-4, D-5 | 3 passed, 0 failed | 3 | 8 |
-| CP-6 | S4 | CP-1 | dead-helper | `/*/Antiphon.Tests.Application/DelegationDispatchRecoveryBoundaryTests/C2448_dead_session_merge_helper_writes_the_owner_land_warning*` | D-6 | 1 passed, 0 failed | 1 | 8 |
-| CP-7 | S2 | CP-1 | index-regen | `/*/Antiphon.Tests.Application/LandGeneratedArtifactTests/Index_only_conflict_lands_regenerated_bytes` | D-5 | 1 passed, 0 failed | 1 | 4 |
-| CP-8 | S2 | CP-1 | linear-over-merges | `/*/Antiphon.Tests.Application/LandMergeBranchWitnessTests/Linear_branch_over_a_target_with_merges_still_gets_rebase_conflict` | D-3 | 1 passed, 0 failed | 1 | 4 |
+| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2448/` | spawn | `/*/Antiphon.Tests.Application/LandConflictResolverSpawnTests/*` | V-3, R-4, R-5 | 4 passed, 0 failed | 4 | 30 |
+| CP-2 | S2 | CP-1 | c1637 | `/*/Antiphon.Tests.Application/DelegationWorktreeTests/(C1637_merge_branch_containing_target*)\|(C1637_merge_branch_behind_target*)\|(C1637_merge_branch_with_many_long_conflicts*)` | V-1, R-1, R-3 | 3 passed, 0 failed | 3 | 4 |
+| CP-3 | S2 | CP-1 | detail-tail | `/*/Antiphon.Tests.Application/LandConflictFileSummaryTests/*` | V-2, R-2 | 9 passed, 0 failed | 9 | 3 |
+| CP-4 | S2 | CP-1 | detail-tail-witness | `/*/Antiphon.Tests.Application/LandMergeBranchWitnessTests/(Merge_role_list_budget_leaves_room_for_the_fixed_text*)\|(Merge_role_list_keeps_its_count_when_the_fixed_text_is_over_budget*)` | V-2, R-2 | 2 passed, 0 failed | 2 | 3 |
+| CP-5 | S3 | `tests/Antiphon.Tests -> bin-c2448-s3/` | containment | `/*/Antiphon.Tests.Application/AgentTaskReplyIntegrationTests/(a_finished_merge_delegate_unblocks_its_conflicted_parent*)\|(C2448_needs_resolution_stays_open_when_the_target_does_not_contain_the_reviewed_sha*)\|(C2448_needs_resolution_is_superseded_when_the_target_contains_the_reviewed_sha*)` | V-4, V-5, R-6, R-7, R-9 | 3 passed, 0 failed | 3 | 29 |
+| CP-6 | S4 | `tests/Antiphon.Tests -> bin-c2448-s4/` | dead-helper | `/*/Antiphon.Tests.Application/DelegationDispatchRecoveryBoundaryTests/C2448_dead_session_merge_helper_writes_the_owner_land_warning*` | V-6, R-8 | 1 passed, 0 failed | 1 | 26 |
+| CP-7 | S2 | CP-1 | index-regen | `/*/Antiphon.Tests.Application/LandGeneratedArtifactTests/Index_only_conflict_lands_regenerated_bytes` | V-7, R-7 | 1 passed, 0 failed | 1 | 5 |
+| CP-8 | S2 | CP-1 | linear-over-merges | `/*/Antiphon.Tests.Application/LandMergeBranchWitnessTests/Linear_branch_over_a_target_with_merges_still_gets_rebase_conflict` | V-7, R-5 | 1 passed, 0 failed | 1 | 3 |
