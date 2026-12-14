@@ -61,6 +61,8 @@ public class ReviewShippedChangesTests
         section.IndexOf("A src/Orders/Migrations", StringComparison.Ordinal).ShouldBeLessThan(section.IndexOf("M src/Orders/Publisher.cs", StringComparison.Ordinal));
         section.ShouldContain("+++ b/src/Orders/Publisher.cs");
         section.ShouldContain("Source range not resolved: Not Found");
+        section.ShouldNotContain("Commit subjects", Case.Sensitive, "a range with no commit list adds no commit lines");
+        section.ShouldNotContain("Commits:", Case.Sensitive);
         resolved.Note.ShouldBe("reviewed bump 1.2.100 -> 1.2.150 = acme/orders v1.2.100..v1.2.150 (12 commits, 2 files)");
         missing.Note.ShouldContain("source range not resolved (Not Found)");
         ReviewShippedChanges.Section([], 24_000).ShouldBe("");
@@ -215,5 +217,53 @@ public class ReviewShippedChangesTests
 
         bumps.ShouldBe([new ShippedBump(fine, "image.tag", "1.0.0", "1.0.1", "acme/orders", "v1.0.0", "v1.0.1")],
             "only the file within the cap is read as a bump");
+    }
+
+    private static CodeHostCommit Commit(string sha, string message, int parents = 1) =>
+        new(sha, Enumerable.Range(0, parents).Select(i => new string((char)('c' + i), 40)).ToList(), message);
+
+    private static async Task<string> SectionFor(ScriptedCodeHost host, ShippedBump bump, int aheadBy, IReadOnlyList<CodeHostCommit>? commits, CancellationToken ct)
+    {
+        host.SourceComparisons[(bump.SourceRepo, bump.FromRef, bump.ToRef)] =
+            new CodeHostComparison(bump.FromRef, bump.ToRef, "", aheadBy, 0, [new("src/Orders/Publisher.cs", CodeHostFileStatus.Modified, 2, 1)]);
+        host.RangeCommits[(bump.SourceRepo, bump.FromRef, bump.ToRef)] = commits;
+        var range = (await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub, [bump], ct)).ShouldHaveSingleItem();
+        range.Failure.ShouldBeNull();
+        return ReviewShippedChanges.Section([range], 24_000);
+    }
+
+    [Test]
+    [Timeout(20_000)]
+    public async Task The_section_lists_commit_subjects_from_the_source_repo(CancellationToken ct)
+    {
+        // CARD-2418 S1 (GitHub #95, D-1): the source repo's commit subjects, from ListCommitsAsync on the bump's refs.
+        var host = new ScriptedCodeHost();
+        var section = await SectionFor(host, Bump("1.2.100", "1.2.150", "v{version}"), 2,
+        [
+            Commit("1111111111111111111111111111111111111111", "ship the outbox\nsecret body line"),
+            Commit("2222222222222222222222222222222222222222", "merge me\n\nfrom a branch", parents: 2),
+        ], ct);
+
+        section.ShouldContain("1111111 ship the outbox", Case.Sensitive);
+        section.ShouldContain("Commits:", Case.Sensitive);
+        section.ShouldNotContain("secret body line", Case.Sensitive, "a message body is not listed");
+        section.ShouldNotContain("merge me", Case.Sensitive, "a merge commit's subject is not listed");
+        section.ShouldContain("Merge commits omitted: 1.", Case.Sensitive);
+        section.ShouldNotContain("Host listed", Case.Sensitive, "the host listed every commit");
+
+        var many = Enumerable.Range(0, 41).Select(i => Commit(i.ToString("x40"),
+            i == 0 ? "oldest subject" : i == 40 ? "newest subject" : $"middle subject {i}")).ToList();
+        var capped = await SectionFor(host, Bump("1.2.150", "1.2.191", "v{version}"), 41, many, ct);
+        capped.ShouldContain("newest subject", Case.Sensitive);
+        capped.ShouldNotContain("oldest subject", Case.Sensitive, "past 40 subjects the oldest are left out");
+        capped.ShouldContain("and 1 older commit subjects.", Case.Sensitive);
+
+        var shortList = await SectionFor(host, Bump("1.2.191", "1.3.0", "v{version}"), 300,
+            [Commit("3333333333333333333333333333333333333333", "first"), Commit("4444444444444444444444444444444444444444", "second")], ct);
+        shortList.ShouldContain("Host listed 2 of 300 commits.", Case.Sensitive);
+        shortList.ShouldContain("4444444 second", Case.Sensitive);
+
+        var none = await SectionFor(host, Bump("1.3.0", "1.3.1", "v{version}"), 0, [], ct);
+        none.ShouldContain("Commit subjects: none.", Case.Sensitive);
     }
 }
