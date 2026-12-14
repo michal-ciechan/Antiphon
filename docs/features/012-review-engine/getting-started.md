@@ -2611,6 +2611,7 @@ head. A value under one of the `Keys` that changed is a bump. `RefTemplate` turn
 values into refs in `SourceRepo`, and the code host compares those refs. Every reviewer's pack then
 gets a "Shipped changes" section with:
 - the range and its commit count;
+- the subjects of its commits, newest 40, from the source repo (merge commits are counted, not listed);
 - its files, with migrations and schema files first;
 - its diff within `DiffWindowChars`;
 - an instruction to anchor findings on the bumped line, with the real location in the body.
@@ -2623,8 +2624,8 @@ A change that keeps the value's text (only its quoting or tag) is not a bump. A 
 or schema path takes the normal review, and that range's paths enter check selection. An unresolved
 range does not: a missing compare and a bump past the cap add no paths and leave a matching
 simple-change rule simple. The packs summary line is unchanged. Not built yet: resolvers from OCI
-image labels or a CI build lookup, a release-notes link, non-YAML bump detection, the commit list
-in the pack, and deployment-specific checks.
+image labels or a CI build lookup, a release-notes link, non-YAML bump detection, and
+deployment-specific checks.
 
 ### Dependency graph (GitHub #222)
 
