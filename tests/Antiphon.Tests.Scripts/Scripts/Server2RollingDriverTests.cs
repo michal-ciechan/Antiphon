@@ -681,14 +681,20 @@ public sealed class Server2RollingDriverTests
             bridge.Calls.ShouldBeEmpty("c2436-refuse no remote call " + hostCase);
         }
 
-        // The command: the switch rides on the retire-temp preview and apply contexts, and only there.
-        var t = RunC727("happy", "all");
-        t.Exit.ShouldBe(0, "c2436-cli baseline: " + t.Out);
-        t.Cases.Where(c => S(c["name"]) == "retire-temp-runner").Any(c => c["recycle"]!.AsObject().ContainsKey("acceptListedLoss"))
-            .ShouldBeFalse("c2436-cli no switch, no key");
-        var accepted = RunC727("accept", "retire-temp", RetireTempState(), extra: ["--accept-listed-loss"]);
-        var contexts = accepted.Cases.Where(c => S(c["name"]) == "retire-temp-runner").Select(c => c["recycle"]!.AsObject()).ToArray();
-        contexts.Length.ShouldBe(2, "c2436-cli preview and apply: " + accepted.Out);
+        // The command: the switch rides on the retire-temp preview and apply contexts (the manifests the host cases read), and only there.
+        Action<Server2RollingWorld> Capture(List<JsonObject> into) => world => world.OnCase = (name, manifest) =>
+        {
+            if (name == "retire-temp-runner") into.Add(JsonNode.Parse(File.ReadAllText(manifest))!["recycle"]!.AsObject());
+        };
+        var plain = new List<JsonObject>();
+        var t = RunC727("accept-control", "retire-temp", RetireTempState(), prepare: Capture(plain));
+        t.Exit.ShouldBe(0, "c2436-cli control: " + t.Out);
+        plain.Count.ShouldBe(2, "c2436-cli control preview and apply");
+        plain.Any(c => c.ContainsKey("acceptListedLoss")).ShouldBeFalse("c2436-cli no switch, no key");
+        var contexts = new List<JsonObject>();
+        var accepted = RunC727("accept", "retire-temp", RetireTempState(), prepare: Capture(contexts), extra: ["--accept-listed-loss"]);
+        accepted.Exit.ShouldBe(0, "c2436-cli accept: " + accepted.Out);
+        contexts.Count.ShouldBe(2, "c2436-cli preview and apply: " + accepted.Out);
         contexts.All(c => c["acceptListedLoss"]?.GetValue<bool>() == true).ShouldBeTrue("c2436-cli both contexts accept");
         contexts.All(c => S(c["project"]) == "antiphon-runner-temp").ShouldBeTrue("c2436-cli temp project only");
         foreach (var phase in new[] { "redeploy-old", "drain-temp", "all" })
