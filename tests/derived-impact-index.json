@@ -1172,9 +1172,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 400,
+      "classes": 401,
       "reason": "cap",
-      "owed": 375,
+      "owed": 376,
       "first": [
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskDeadSessionReconciliationTests",
@@ -1396,6 +1396,7 @@
         "IncrementalSelectionSoundnessInvariantTests",
         "InstructionBundleTests",
         "InstructionFragmentTests",
+        "LandConflictResolverSpawnTests",
         "LandRequestWriteDiagnosticTests",
         "LaunchEnvLayersIntegrationTests",
         "LaunchHandoffDeadlineTests",
@@ -3462,21 +3463,22 @@
     },
     {
       "path": "server/Application/Interfaces/IRepositoryMutationLease.cs",
-      "classes": 36,
+      "classes": 37,
       "reason": "cap",
-      "owed": 11,
+      "owed": 12,
       "first": [
         "LandVerificationWindowNativeTests",
         "RemoteWorkspacePreparerTests",
         "RunnerSettlementSyncTests",
         "SettledWorktreeRemovalTests",
         "AgentTaskLandRemovalMatrixTests",
+        "AgentTaskReplyIntegrationTests",
         "DesktopLaunchMemoryAdmissionTests",
-        "LandRefRetentionTests",
-        "LandVerificationLeaseWindowTests"
+        "LandRefRetentionTests"
       ],
       "owedClasses": [
         "AgentTaskLandRemovalMatrixTests",
+        "AgentTaskReplyIntegrationTests",
         "DesktopLaunchMemoryAdmissionTests",
         "LandRefRetentionTests",
         "LandVerificationLeaseWindowTests",
@@ -5695,9 +5697,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskService.cs",
-      "classes": 221,
+      "classes": 222,
       "reason": "cap",
-      "owed": 196,
+      "owed": 197,
       "first": [
         "ChannelOutboundDeadlineTests",
         "DefaultRunnerRerouteTests",
@@ -5836,6 +5838,7 @@
         "HerdrStatusDisagreementTests",
         "InterimVerificationPolicyTests",
         "KeepSixReminderTests",
+        "LandConflictResolverSpawnTests",
         "LandEvidenceWarningDeliveryTests",
         "LaunchHandoffDeadlineTests",
         "MatrixChildReceiptTests",
@@ -6549,9 +6552,9 @@
     },
     {
       "path": "server/Application/Services/DelegationWorkspaceResolver.cs",
-      "classes": 147,
+      "classes": 148,
       "reason": "cap",
-      "owed": 122,
+      "owed": 123,
       "first": [
         "AdvisoryChangePolicyTests",
         "AgentNamePinTests",
@@ -6642,6 +6645,7 @@
         "HeldStandingAgentChainTests",
         "HerdrAlwaysOnChannelParityTests",
         "ImpactedClassesSelectorTests",
+        "LandConflictResolverSpawnTests",
         "LaunchHandoffDeadlineTests",
         "MatrixDefaultComplexityCreateTests",
         "MatrixDefaultComplexityRoutingTests",
@@ -8724,9 +8728,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 399,
+      "classes": 400,
       "reason": "cap",
-      "owed": 374,
+      "owed": 375,
       "first": [
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
@@ -8953,6 +8957,7 @@
         "HostStatsPollServiceTests",
         "InstructionBundleTests",
         "InstructionFragmentTests",
+        "LandConflictResolverSpawnTests",
         "LandRequestWriteDiagnosticTests",
         "LaunchEnvLayersIntegrationTests",
         "LaunchHandoffDeadlineTests",
@@ -10512,9 +10517,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 569,
+      "classes": 570,
       "reason": "cap",
-      "owed": 544,
+      "owed": 545,
       "first": [
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -10805,6 +10810,7 @@
         "KeepSixShortfallTests",
         "LandApprovalUnitTests",
         "LandCompletionFactsUnitTests",
+        "LandConflictResolverSpawnTests",
         "LandEvidenceWarningDeliveryTests",
         "LandFailureDiagnosticTests",
         "LandGeneratedArtifactTests",
@@ -11122,33 +11128,34 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandRequest.cs",
-      "classes": 69,
+      "classes": 70,
       "reason": "cap",
-      "owed": 44,
+      "owed": 45,
       "first": [
+        "AgentTaskLandQueueAgingTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskPipelineStatusTests",
-        "AgentTaskReplyIntegrationTests",
         "AgentTaskWorktreeBaseSyncDebtTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "CardDoneWorktreeCleanupTests",
         "CardWorktreeMirrorCleanupTests",
-        "DispatchHeldAttentionTests"
+        "DelegationDispatchRecoveryBoundaryTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
         "AgentTaskLandAdoptionConcurrencyTests",
         "AgentTaskLandDispatchYieldTests",
         "AgentTaskLandHeldNotificationTests",
+        "AgentTaskLandQueueAgingTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandSourcePersistenceTests",
         "AgentTaskPipelineStatusTests",
-        "AgentTaskReplyIntegrationTests",
         "AgentTaskWorktreeBaseSyncDebtTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "CardDoneWorktreeCleanupTests",
         "CardWorktreeMirrorCleanupTests",
+        "DelegationDispatchRecoveryBoundaryTests",
         "DelegationWorktreeTests",
         "DispatchHeldAttentionTests",
         "ExpectationObservationAdapterTests",
@@ -12910,9 +12917,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AgentTaskStore.cs",
-      "classes": 141,
+      "classes": 142,
       "reason": "cap",
-      "owed": 116,
+      "owed": 117,
       "first": [
         "AgentNamePinTests",
         "AgentTaskAgentKindTests",
@@ -13003,6 +13010,7 @@
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
         "HerdrAlwaysOnChannelParityTests",
+        "LandConflictResolverSpawnTests",
         "MatrixDefaultComplexityCreateTests",
         "MatrixDefaultComplexityRoutingTests",
         "ModelAvailabilityCreateTests",
@@ -13044,9 +13052,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 933,
+      "classes": 934,
       "reason": "cap",
-      "owed": 908,
+      "owed": 909,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13430,6 +13438,7 @@
         "KeepSixReminderTests",
         "KeepSixSettingsTests",
         "KeepSixShortfallTests",
+        "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
         "LandRefRetentionTests",
@@ -14048,9 +14057,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 932,
+      "classes": 933,
       "reason": "cap",
-      "owed": 907,
+      "owed": 908,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14433,6 +14442,7 @@
         "KeepSixReminderTests",
         "KeepSixSettingsTests",
         "KeepSixShortfallTests",
+        "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
         "LandRefRetentionTests",
@@ -15437,9 +15447,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 932,
+      "classes": 933,
       "reason": "cap",
-      "owed": 907,
+      "owed": 908,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15822,6 +15832,7 @@
         "KeepSixReminderTests",
         "KeepSixSettingsTests",
         "KeepSixShortfallTests",
+        "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
         "LandRefRetentionTests",
@@ -16407,9 +16418,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 933,
+      "classes": 934,
       "reason": "cap",
-      "owed": 908,
+      "owed": 909,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16793,6 +16804,7 @@
         "KeepSixReminderTests",
         "KeepSixSettingsTests",
         "KeepSixShortfallTests",
+        "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
         "LandRefRetentionTests",
@@ -17333,9 +17345,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 932,
+      "classes": 933,
       "reason": "cap",
-      "owed": 907,
+      "owed": 908,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -17718,6 +17730,7 @@
         "KeepSixReminderTests",
         "KeepSixSettingsTests",
         "KeepSixShortfallTests",
+        "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
         "LandRefRetentionTests",
@@ -18579,18 +18592,18 @@
     },
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 77,
+      "classes": 78,
       "reason": "cap",
-      "owed": 52,
+      "owed": 53,
       "first": [
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
         "RunnerSettlementSyncTests",
         "AgentTaskLandVerifierTests",
+        "AgentTaskReplyIntegrationTests",
         "InProcessGitRepositoryContractTests",
         "PhoneHomeTaskDispatchProjectionTests",
-        "RepairSourceDispatchTests",
-        "RepositoryMutationLeaseDescribeTests"
+        "RepairSourceDispatchTests"
       ],
       "owedClasses": [
         "AgentTaskDispatchBaseGuardTests",
@@ -18602,6 +18615,7 @@
         "AgentTaskLandRemovalMatrixTests",
         "AgentTaskLandTargetRaceTests",
         "AgentTaskLandVerifierTests",
+        "AgentTaskReplyIntegrationTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "C0824DesktopLegacyReleaseSwitchTests",
         "C0824PublishedBranchDeletionTests",
@@ -18649,14 +18663,16 @@
     },
     {
       "path": "server/Infrastructure/Git/RepositoryMutationLease.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "RepositoryMutationLeaseTests",
         "RepositoryLeaseWindowsBoundaryTests"
       ],
       "owedClasses": [
-        "RepositoryLeaseWindowsBoundaryTests"
+        "RepositoryLeaseWindowsBoundaryTests",
+        "RepositoryMutationLeaseTests"
       ]
     },
     {
@@ -22211,9 +22227,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 782,
+      "classes": 783,
       "reason": "cap",
-      "owed": 757,
+      "owed": 758,
       "first": [
         "DelegationWorktreeTests",
         "PtyHostAdoptionTests",
@@ -22624,6 +22640,7 @@
         "KafkaConsumerGroupObservationTests",
         "KafkaInboundCommitTests",
         "KafkaOutboundPayloadTests",
+        "LandConflictResolverSpawnTests",
         "LandNonCodeSkipTests",
         "LandRequestWriteDiagnosticTests",
         "LandVerificationBuildSlotTests",
@@ -23116,9 +23133,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/MockEventBus.cs",
-      "classes": 262,
+      "classes": 263,
       "reason": "cap",
-      "owed": 237,
+      "owed": 238,
       "first": [
         "AgentSessionCancelledTurnTests",
         "AgentTaskCheckSweepTests",
@@ -23274,6 +23291,7 @@
         "HerdrPlacementSettingsTests",
         "HerdrStatusCorroborationUnitTests",
         "HerdrSupervisionBackoffTests",
+        "LandConflictResolverSpawnTests",
         "LaunchEnvLayersIntegrationTests",
         "LaunchHandoffDeadlineTests",
         "MatrixDefaultComplexityCreateTests",
@@ -23510,9 +23528,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/RecordingSessionStopper.cs",
-      "classes": 141,
+      "classes": 142,
       "reason": "cap",
-      "owed": 116,
+      "owed": 117,
       "first": [
         "BlockedTaskSyncRecoveryTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -23598,6 +23616,7 @@
         "GrokRulesLaunchRefusalTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
+        "LandConflictResolverSpawnTests",
         "LaunchEnvLayersIntegrationTests",
         "LaunchHandoffDeadlineTests",
         "MatrixDefaultComplexityCreateTests",
@@ -23644,18 +23663,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/ScratchGitRepo.cs",
-      "classes": 92,
+      "classes": 93,
       "reason": "cap",
-      "owed": 67,
+      "owed": 68,
       "first": [
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskServiceIntegrationTests",
         "CardFileGitFailureAcceptanceTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "GitTreeTemplateTests",
+        "LandConflictResolverSpawnTests",
         "RepositoryMutationLeaseOwnerTests",
-        "WorktreeDefaultCallerTests",
-        "AgentTaskDeadSessionReconciliationTests"
+        "WorktreeDefaultCallerTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -23695,6 +23714,7 @@
         "InProcessGitCommandsTests",
         "InterimVerificationLandGitTests",
         "InterimVerificationPolicyTests",
+        "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "MatrixChildReceiptTests",
         "NightlyPrerequisiteTests",
@@ -23729,9 +23749,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 818,
+      "classes": 819,
       "reason": "cap",
-      "owed": 793,
+      "owed": 794,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -24052,6 +24072,7 @@
         "InterimVerificationLandGuardTests",
         "InterimVerificationPolicyTests",
         "KanbanPersistenceTests",
+        "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
         "LandRefRetentionTests",
@@ -41591,8 +41612,8 @@
         "AgentTaskLandNotificationParkFollowUpTests",
         "AgentTaskLandNotificationPersistenceTests",
         "AgentTaskLandNotificationRescanTests",
-        "AgentTaskLandQueueAgingTests",
         "AgentTaskLandSourceResolverUnitTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskWorktreeBaseResolverTests",
         "C0824PublishedBranchDeletionTests",
         "CardSiblingInventoryUnitTests",
@@ -47885,6 +47906,7 @@
         "AgentTaskLandBoundaryTests",
         "AgentTaskLandHalfResetTests",
         "AgentTaskLandHeldNotificationTests",
+        "AgentTaskReplyIntegrationTests",
         "CardReviewServiceIntegrationTests",
         "DelegationWorktreeTests",
         "DispatchBaseNotificationTests",
@@ -47898,7 +47920,6 @@
         "RepositoryFenceObserverTests",
         "RepositoryMutationLeaseDescribeTests",
         "RepositoryMutationLeaseOwnerTests",
-        "RepositoryMutationLeaseTests",
         "ReviewEvidenceRebindingTests",
         "RunnerSettlementSyncTests",
         "StartRefAvailabilityTests",
@@ -56688,6 +56709,15 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C2448Containment.cs",
+      "classes": [
+        "ChannelOutboundRecoveryTests",
+        "ChannelOutboundUnifiedPathTests",
+        "ChannelOutboundUnifiedTransportTests",
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C788ClockSkew.cs",
       "classes": [
         "ChannelOutboundRecoveryTests",
@@ -57248,6 +57278,13 @@
     },
     {
       "path": "tests/Antiphon.Tests/Application/DelegationDispatchRecoveryBoundaryTests.Budgets.cs",
+      "classes": [
+        "BootStallDocumentationTests",
+        "SessionRunnerAbsenceEvidenceDocumentationTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/DelegationDispatchRecoveryBoundaryTests.C2448DeadHelper.cs",
       "classes": [
         "BootStallDocumentationTests",
         "SessionRunnerAbsenceEvidenceDocumentationTests"
@@ -63631,6 +63668,10 @@
     {
       "path": "tests/derived-impact-index.json",
       "classes": [
+        "AgentTaskReplyIntegrationTests",
+        "ChannelOutboundRecoveryTests",
+        "ChannelOutboundUnifiedPathTests",
+        "ChannelOutboundUnifiedTransportTests",
         "DerivedImpactIndexTests",
         "ImpactedClassesCensusTests",
         "IncrementalSelectionSoundnessInvariantTests",
@@ -63640,6 +63681,7 @@
         "RcInputOwnersMapTests",
         "RcProjectSelectionTests",
         "ReleaseImpactEnvelopeTests",
+        "SiblingToolReportBoundaryTests",
         "SolutionImpactTests"
       ]
     },
