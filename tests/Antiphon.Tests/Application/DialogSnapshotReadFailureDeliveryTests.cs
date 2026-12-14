@@ -30,11 +30,13 @@ public class DialogSnapshotReadFailureDeliveryTests
         const string body = "precheck read failure body";
         var faults = 0;
         var armed = true;
+        var reads = new ReadLog(h);
         h.Adapter.DialogReadFault = () =>
         {
             // The pre-check read: the flush gate already passed, so the row is stamped Sent, and no
             // byte has been written yet.
-            if (!armed || h.Adapter.ConditionalInputs.Count != 0 || !InWithholdRead() || !RowIsSent(h))
+            if (!reads.Record(out var stack) || !armed || h.Adapter.ConditionalInputs.Count != 0
+                || !InWithholdRead(stack) || !RowIsSent(h))
                 return null;
             faults++;
             return new HttpRequestException("The read attempt limit was reached");
@@ -42,7 +44,7 @@ public class DialogSnapshotReadFailureDeliveryTests
 
         await h.Queue.EnqueueAsync(h.SessionId, body, MessageSendMode.WhenIdle, ct);
 
-        faults.ShouldBeGreaterThan(0, "the pre-check read must have failed");
+        faults.ShouldBeGreaterThan(0, "the pre-check read must have failed; " + reads);
         h.Adapter.ConditionalInputs.ShouldBeEmpty();
         h.Adapter.SubmittedBodies.ShouldBeEmpty();
         await AssertNoKillAsync(h);
@@ -66,10 +68,12 @@ public class DialogSnapshotReadFailureDeliveryTests
         const string body = "body write read failure body";
         var faults = 0;
         var armed = true;
+        var reads = new ReadLog(h);
         h.Adapter.DialogReadFault = () =>
         {
             // The guarded body write's own read, after the pre-check read succeeded.
-            if (!armed || h.Adapter.ConditionalInputs.Count != 0 || !InGuardedWriteRead())
+            if (!reads.Record(out var stack) || !armed || h.Adapter.ConditionalInputs.Count != 0
+                || !InGuardedWriteRead(stack))
                 return null;
             faults++;
             return new TimeoutException("runner snapshot read timed out");
@@ -77,7 +81,7 @@ public class DialogSnapshotReadFailureDeliveryTests
 
         await h.Queue.EnqueueAsync(h.SessionId, body, MessageSendMode.WhenIdle, ct);
 
-        faults.ShouldBe(1, "exactly the body write's guard read failed");
+        faults.ShouldBe(1, "exactly the body write's guard read failed; " + reads);
         h.Adapter.ConditionalInputs.ShouldBeEmpty();
         h.Adapter.SubmittedBodies.ShouldBeEmpty();
         await AssertNoKillAsync(h);
@@ -100,10 +104,11 @@ public class DialogSnapshotReadFailureDeliveryTests
         await using var h = await HarnessAsync();
         const string body = "enter read failure body";
         var faults = 0;
+        var reads = new ReadLog(h);
         h.Adapter.DialogReadFault = () =>
         {
             // Every read after the body was written, starting with the first Enter's guard read.
-            if (h.Adapter.ConditionalInputs.Count == 0)
+            if (!reads.Record(out _) || h.Adapter.ConditionalInputs.Count == 0)
                 return null;
             faults++;
             return new HttpRequestException("The read attempt limit was reached");
@@ -111,7 +116,7 @@ public class DialogSnapshotReadFailureDeliveryTests
 
         await h.Queue.EnqueueAsync(h.SessionId, body, MessageSendMode.WhenIdle, ct);
 
-        faults.ShouldBeGreaterThan(0);
+        faults.ShouldBeGreaterThan(0, reads.ToString());
         h.Adapter.ConditionalInputs.ShouldBe([body], "the body was typed once and the Enter never went out");
         h.Adapter.SubmittedBodies.ShouldBeEmpty();
         await AssertNoKillAsync(h);
@@ -129,10 +134,12 @@ public class DialogSnapshotReadFailureDeliveryTests
         await using var h = await HarnessAsync();
         const string body = "dialog at write time body";
         var shown = false;
+        var reads = new ReadLog(h);
         h.Adapter.DialogReadFault = () =>
         {
             // A real dialog appears between the pre-check and the guarded body write.
-            if (!shown && h.Adapter.ConditionalInputs.Count == 0 && InGuardedWriteRead())
+            if (reads.Record(out var stack) && !shown && h.Adapter.ConditionalInputs.Count == 0
+                && InGuardedWriteRead(stack))
             {
                 shown = true;
                 h.Adapter.RenderedScreenOverride = Modal;
@@ -142,7 +149,7 @@ public class DialogSnapshotReadFailureDeliveryTests
 
         await h.Queue.EnqueueAsync(h.SessionId, body, MessageSendMode.WhenIdle, ct);
 
-        shown.ShouldBeTrue();
+        shown.ShouldBeTrue(reads.ToString());
         h.Adapter.ConditionalInputs.ShouldBeEmpty();
         h.Adapter.SubmittedBodies.ShouldBeEmpty();
         await AssertNoKillAsync(h, verificationIncidentAllowed: true);
@@ -163,15 +170,39 @@ public class DialogSnapshotReadFailureDeliveryTests
     }
 
     // The fault hook runs synchronously inside the read, so the frame that issued it is on the stack.
-    private static bool InWithholdRead() =>
-        Environment.StackTrace.Contains("ReadDialogWithholdAsync", StringComparison.Ordinal);
+    private static bool InWithholdRead(string stack) =>
+        stack.Contains("ReadDialogWithholdAsync", StringComparison.Ordinal);
 
-    private static bool InGuardedWriteRead()
+    private static bool InGuardedWriteRead(string stack)
     {
-        var stack = Environment.StackTrace;
         return stack.Contains("AgentSessionRuntime", StringComparison.Ordinal)
             && stack.Contains("SendInputAsync", StringComparison.Ordinal)
             && !stack.Contains("ReadDialogWithholdAsync", StringComparison.Ordinal);
+    }
+
+    /// <summary>Names every dialog read for a failure message: written inputs and the issuing Antiphon frames.</summary>
+    private sealed class ReadLog(BridgeQueueHarness h)
+    {
+        private readonly List<string> _reads = [];
+
+        public bool Record(out string stack)
+        {
+            stack = Environment.StackTrace;
+            var frames = stack.Split('\n')
+                .Select(line => line.Trim())
+                .Where(line => line.StartsWith("at Antiphon.Server", StringComparison.Ordinal))
+                .Select(line => line[3..Math.Max(3, line.IndexOf('(') is var at && at > 0 ? at : line.Length)])
+                .Take(4);
+            lock (_reads)
+                _reads.Add($"#{_reads.Count + 1} inputs={h.Adapter.ConditionalInputs.Count} [{string.Join(" < ", frames)}]");
+            return true;
+        }
+
+        public override string ToString()
+        {
+            lock (_reads)
+                return $"{_reads.Count} dialog read(s): " + string.Join(" | ", _reads);
+        }
     }
 
     private static bool RowIsSent(BridgeQueueHarness h)
