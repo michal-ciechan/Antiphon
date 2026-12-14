@@ -38,14 +38,24 @@ public sealed record ShippedRange(ShippedBump Bump, CodeHostComparison? Comparis
 /// </summary>
 public static class ReviewShippedChanges
 {
+    public static Task<IReadOnlyList<ShippedBump>> DetectAsync(ICodeHost host, CodeHostTarget target, CodeHostRange range,
+        IReadOnlyList<CodeHostChangedFile> files, IReadOnlyList<ReviewShippedSource> sources, CancellationToken ct) =>
+        DetectAsync(host, target, range, files, sources, [], ct);
+
+    /// <summary>
+    /// The bumps in the changed files: values under a keyed source's <c>Keys</c>, a gitlink's two SHAs, and (CARD-2418 D-5)
+    /// mapped entries of a named source's sequence. Nothing is requested beyond the two reads of each matching file.
+    /// </summary>
     public static async Task<IReadOnlyList<ShippedBump>> DetectAsync(ICodeHost host, CodeHostTarget target, CodeHostRange range,
-        IReadOnlyList<CodeHostChangedFile> files, IReadOnlyList<ReviewShippedSource> sources, CancellationToken ct)
+        IReadOnlyList<CodeHostChangedFile> files, IReadOnlyList<ReviewShippedSource> sources, IReadOnlyList<ReviewShippedNamedSource> namedSources,
+        CancellationToken ct)
     {
         var bumps = new List<ShippedBump>();
         foreach (var file in files.Where(f => f.Status == CodeHostFileStatus.Modified))
         {
             var matching = sources.Where(s => s.Files.Count > 0 && Matches(s.Files, file.Path) && !string.IsNullOrWhiteSpace(s.SourceRepo)).ToList();
-            if (matching.Count == 0)
+            var named = namedSources.Where(s => s.Files.Count > 0 && Matches(s.Files, file.Path) && s.Repos.Count > 0).ToList();
+            if (matching.Count == 0 && named.Count == 0)
                 continue;
 
             // CARD-2418 (D-4): a submodule gitlink names its two commits; it has no YAML to read and no version to template.
@@ -68,7 +78,9 @@ public static class ReviewShippedChanges
                 var after = await host.ReadFileAsync(target, range.HeadSha, file.Path, ct);
                 if (before is null || after is null)
                     continue;
-                changed = ReviewSimpleChange.ChangedValues(before, after);
+                changed = matching.Count > 0 ? ReviewSimpleChange.ChangedValues(before, after) : [];
+                foreach (var source in named)
+                    bumps.AddRange(NamedBumps(file.Path, before, after, source));
             }
             catch (Exception ex) when (ex is CodeHostException or YamlException)
             {
@@ -91,6 +103,12 @@ public static class ReviewShippedChanges
 
         return bumps.DistinctBy(b => (b.SourceRepo, b.FromRef, b.ToRef)).ToList();
     }
+
+    /// <summary>
+    /// CARD-2418 (D-5): the mapped entries of <paramref name="source"/>'s sequence whose version text changed between
+    /// <paramref name="before"/> and <paramref name="after"/>. Not built yet: returns none.
+    /// </summary>
+    internal static IReadOnlyList<ShippedBump> NamedBumps(string file, string before, string after, ReviewShippedNamedSource source) => [];
 
     /// <summary>CARD-2418 (D-4): the <see cref="ShippedBump.Key"/> of a submodule gitlink bump.</summary>
     public const string GitLinkKey = "gitlink";

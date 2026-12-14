@@ -194,6 +194,13 @@ public sealed class ReviewPolicySettings
     public List<ReviewShippedSource>? ShippedSources { get; set; }
 
     /// <summary>
+    /// CARD-2418 (D-5): Helm `Chart.yaml` dependencies and kustomize `images` entries, where one file names several artefacts. A
+    /// sequence entry whose name is in an entry's <see cref="ReviewShippedNamedSource.Repos"/> and whose version text changed is a
+    /// bump in that repo. Usually set per repo under <see cref="Repos"/>.
+    /// </summary>
+    public List<ReviewShippedNamedSource>? ShippedNamedSources { get; set; }
+
+    /// <summary>
     /// GitHub #232: first-party packages whose source reviewers and the verifier may read. A package the change's projects resolve
     /// whose id starts with an entry's <see cref="ReviewPackageSource.IdPrefix"/> is checked out read-only from the entry's repo at
     /// the tag its version maps to. Lists merge by <c>idPrefix</c>; usually set at the instance or a team layer.
@@ -448,6 +455,7 @@ public sealed class ReviewPolicySettings
         policy.WorthDemotedInline = entry.WorthDemotedInline ?? WorthDemotedInline;
         policy.SimpleChange = entry.SimpleChange ?? SimpleChange;
         policy.ShippedSources = entry.ShippedSources ?? ShippedSources;
+        policy.ShippedNamedSources = entry.ShippedNamedSources ?? ShippedNamedSources;
         policy.PackageSources = entry.PackageSources ?? PackageSources;
         policy.ProxyAnchor = entry.ProxyAnchor ?? ProxyAnchor;
         policy.ProxyAnchorPicker = entry.ProxyAnchorPicker ?? ProxyAnchorPicker;
@@ -556,6 +564,9 @@ public sealed class ReviewRepoPolicySettings
     public List<ReviewSimpleChangeRule>? SimpleChange { get; set; }
 
     public List<ReviewShippedSource>? ShippedSources { get; set; }
+
+    /// <summary>CARD-2418 (D-5): this repo's <see cref="ReviewPolicySettings.ShippedNamedSources"/>.</summary>
+    public List<ReviewShippedNamedSource>? ShippedNamedSources { get; set; }
 
     /// <summary>GitHub #232: this repo's <see cref="ReviewPolicySettings.PackageSources"/>.</summary>
     public List<ReviewPackageSource>? PackageSources { get; set; }
@@ -1108,6 +1119,45 @@ public sealed class ReviewShippedSource
     public string SourceRepo { get; set; } = "";
 
     /// <summary>The ref for a version: <c>{version}</c> (the default) or, for example, <c>v{version}</c> or <c>release/{version}</c>.</summary>
+    public string RefTemplate { get; set; } = "{version}";
+}
+
+/// <summary>
+/// CARD-2418 (D-5): a file that names several artefacts in one YAML sequence, each mapped by name to its source repo. Helm:
+/// <see cref="Sequence"/> `dependencies`, <see cref="NameField"/> `name`, <see cref="VersionField"/> `version` (the defaults).
+/// Kustomize: `images`, `name`, `newTag`, with <see cref="PairField"/> `newName`. An entry is keyed by its
+/// <see cref="PairField"/> value when that is set and non-empty, otherwise by its <see cref="NameField"/> value. An entry whose key
+/// is in <see cref="Repos"/> and whose version text changed between the base and the head is a bump; an added or removed entry, a
+/// quoting-only change and a key absent from <see cref="Repos"/> are not, and nothing in the file (a chart's `repository:` URL
+/// included) is ever requested.
+/// </summary>
+public sealed class ReviewShippedNamedSource
+{
+    public List<string> Files { get; set; } = [];
+
+    /// <summary>The top-level sequence key: `dependencies` (Helm, the default) or `images` (kustomize).</summary>
+    public string Sequence { get; set; } = "dependencies";
+
+    /// <summary>The entry field that names the artefact: `name` (the default).</summary>
+    public string NameField { get; set; } = "name";
+
+    /// <summary>The entry field that holds the version: `version` (the default) or `newTag`.</summary>
+    public string VersionField { get; set; } = "version";
+
+    /// <summary>The entry field that, when set and non-empty, keys the entry instead of <see cref="NameField"/>: kustomize `newName`.</summary>
+    public string? PairField { get; set; }
+
+    /// <summary>Entry key (a chart name or an image name) to its source repo and ref template; matched ordinally.</summary>
+    public Dictionary<string, ReviewShippedNamedRepo> Repos { get; set; } = new(StringComparer.Ordinal);
+}
+
+/// <summary>CARD-2418 (D-5): the source repo one named artefact is built from, and the ref each of its versions maps to.</summary>
+public sealed class ReviewShippedNamedRepo
+{
+    /// <summary><c>owner/name</c> of the repo the artefact is built from.</summary>
+    public string SourceRepo { get; set; } = "";
+
+    /// <summary>The ref for a version: <c>{version}</c> (the default) or, for example, <c>v{version}</c>.</summary>
     public string RefTemplate { get; set; } = "{version}";
 }
 

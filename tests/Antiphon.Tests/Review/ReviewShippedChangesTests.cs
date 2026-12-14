@@ -328,4 +328,91 @@ public class ReviewShippedChangesTests
             new CodeHostChangedFile("other/orders", CodeHostFileStatus.Modified, 1, 1, null, from, to)))
             .ShouldBeEmpty("an added, deleted or unchanged gitlink, a SHA that is not 40 lowercase hex, one SHA, or a path outside Files is no bump");
     }
+
+    [Test]
+    [Timeout(20_000)]
+    public async Task A_mapped_chart_name_and_a_kustomize_pair_are_bumps(CancellationToken ct)
+    {
+        // CARD-2418 S5 (GitHub #95, D-5): one Chart.yaml or kustomization names several artefacts; each sequence entry is keyed by
+        // name (kustomize: newName when set) and mapped to its own source repo. Nothing in the file is requested.
+        const string chart = "charts/orders/Chart.yaml", kustomization = "deploy/overlays/prod/kustomization.yaml";
+        var helm = new ReviewShippedNamedSource
+        {
+            Files = ["charts/*/Chart.yaml"],
+            Repos = { ["redis"] = new() { SourceRepo = "acme/redis", RefTemplate = "v{version}" } },
+        };
+        var kustomize = new ReviewShippedNamedSource
+        {
+            Files = ["deploy/**/kustomization.yaml"],
+            Sequence = "images",
+            NameField = "name",
+            VersionField = "newTag",
+            PairField = "newName",
+            Repos =
+            {
+                ["ghcr.io/acme/orders"] = new() { SourceRepo = "acme/orders", RefTemplate = "v{version}" },
+                ["ghcr.io/acme/orders-migrator"] = new() { SourceRepo = "acme/migrator" },
+                ["worker"] = new() { SourceRepo = "acme/worker-by-name" },
+            },
+        };
+        var host = ReadingHost();
+        var reads = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        host.BeforeRead = (read, _) =>
+        {
+            reads.Enqueue(read);
+            return Task.CompletedTask;
+        };
+        host.FileContents[(Base, chart)] = "apiVersion: v2\nname: orders\nversion: 0.1.0\ndependencies:\n"
+            + "  - name: redis\n    version: 17.11.2\n    repository: https://charts.bitnami.com/bitnami\n"
+            + "  - name: postgresql\n    version: 12.1.0\n    repository: https://charts.example/acme\n";
+        host.FileContents[(Head, chart)] = "apiVersion: v2\nname: orders\nversion: 0.1.1\ndependencies:\n"
+            + "  - name: postgresql\n    version: 12.1.1\n    repository: https://charts.example/acme\n"
+            + "  - name: redis\n    version: 17.11.3\n    repository: https://charts.bitnami.com/bitnami\n";
+        host.FileContents[(Base, kustomization)] = "kind: Kustomization\nresources:\n  - ../../base\nimages:\n"
+            + "  - name: orders\n    newName: ghcr.io/acme/orders\n    newTag: 1.4.0\n"
+            + "  - name: worker\n    newName: ghcr.io/acme/unmapped\n    newTag: 2.0.0\n"
+            + "  - name: ghcr.io/acme/orders-migrator\n    newTag: 1.4.0\n";
+        host.FileContents[(Head, kustomization)] = "kind: Kustomization\nresources:\n  - ../../base\nimages:\n"
+            + "  - name: orders\n    newName: ghcr.io/acme/orders\n    newTag: 1.4.1\n"
+            + "  - name: worker\n    newName: ghcr.io/acme/unmapped\n    newTag: 2.0.1\n"
+            + "  - name: ghcr.io/acme/orders-migrator\n    newTag: \"1.4.0\"\n";
+        Task<IReadOnlyList<ShippedBump>> DetectNamed(params CodeHostChangedFile[] files) =>
+            ReviewShippedChanges.DetectAsync(host, Deployments, new CodeHostRange(Base, Head), files, [], [helm, kustomize], ct);
+
+        var chartBumps = await DetectNamed(new CodeHostChangedFile(chart, CodeHostFileStatus.Modified, 3, 3));
+
+        chartBumps.ShouldContain(new ShippedBump(chart, "dependencies[redis].version", "17.11.2", "17.11.3", "acme/redis", "v17.11.2", "v17.11.3"),
+            "redis is mapped to acme/redis, keyed by its name, not by its index in the sequence");
+        chartBumps.ShouldNotContain(b => b.Key.Contains("postgresql"), "a name absent from Repos yields no bump");
+        chartBumps.Count.ShouldBe(1, "the chart's own version is not a dependency");
+
+        var imageBumps = await DetectNamed(new CodeHostChangedFile(kustomization, CodeHostFileStatus.Modified, 2, 2));
+        imageBumps.ShouldBe([new ShippedBump(kustomization, "images[ghcr.io/acme/orders].newTag", "1.4.0", "1.4.1", "acme/orders", "v1.4.0", "v1.4.1")],
+            "the pair is keyed by newName; the unmapped image and the worker name behind it yield none, and a quoting-only newTag ships nothing");
+        imageBumps.ShouldNotContain(b => b.SourceRepo == "acme/worker-by-name", "newName, when set, is the key instead of name");
+
+        host.SourceReads.ShouldBeEmpty("detection compares nothing");
+        reads.Where(r => !r.Contains(chart, StringComparison.Ordinal) && !r.Contains(kustomization, StringComparison.Ordinal))
+            .ShouldBeEmpty("only the changed files are read; a chart repository URL is never requested");
+
+        const string edge = "charts/edge/Chart.yaml";
+        void Edge(string before, string after)
+        {
+            host.FileContents[(Base, edge)] = before;
+            host.FileContents[(Head, edge)] = after;
+        }
+
+        Edge("dependencies:\n  - name: other\n    version: 1.0.0\n", "dependencies:\n  - name: other\n    version: 1.0.0\n  - name: redis\n    version: 17.11.3\n");
+        (await DetectNamed(new CodeHostChangedFile(edge, CodeHostFileStatus.Modified, 2, 0))).ShouldBeEmpty("an added dependency is not a from..to bump");
+        Edge("dependencies:\n  - name: redis\n    version: 17.11.2\n  - name: redis\n    version: 17.11.2\n",
+            "dependencies:\n  - name: redis\n    version: 17.11.3\n  - name: redis\n    version: 17.11.2\n");
+        (await DetectNamed(new CodeHostChangedFile(edge, CodeHostFileStatus.Modified, 1, 1))).ShouldBeEmpty("a name listed twice on one side is ambiguous");
+        Edge("dependencies:\n  - name: redis\n    version: 17.11.2\n", "dependencies:\n  - name: redis\n    version: 17.11.3 extra\n");
+        (await DetectNamed(new CodeHostChangedFile(edge, CodeHostFileStatus.Modified, 1, 1))).ShouldBeEmpty("a version with whitespace is not a ref");
+        Edge("dependencies:\n  - name: redis\n    version: [17]\n", "dependencies:\n  - name: redis\n    version: [18]\n");
+        (await DetectNamed(new CodeHostChangedFile(edge, CodeHostFileStatus.Modified, 1, 1))).ShouldBeEmpty("a version that is not a scalar is no bump");
+        Edge("dependencies: [unclosed", "dependencies:\n  - name: redis\n    version: 17.11.3\n");
+        (await DetectNamed(new CodeHostChangedFile(edge, CodeHostFileStatus.Added, 1, 0), new CodeHostChangedFile(edge, CodeHostFileStatus.Modified, 1, 1)))
+            .ShouldBeEmpty("an added file and a file that is not YAML yield none");
+    }
 }
