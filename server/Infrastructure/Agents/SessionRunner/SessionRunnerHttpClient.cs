@@ -118,7 +118,14 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     }
 
     private static readonly TimeSpan CapabilityProbeTtl = TimeSpan.FromMinutes(5);
+    // CARD-2407: after a failed probe the next one may start this soon, not a whole TTL later.
+    private static readonly TimeSpan CapabilityProbeFailureTtl = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan CapabilityProbeTimeout = TimeSpan.FromSeconds(5);
+    /// <summary>
+    /// CARD-2407: the problem code when no capability snapshot exists and the probe failed with a
+    /// definite transport answer (nothing listening, an HTTP error other than 404, a bad body).
+    /// </summary>
+    public const string CapabilitiesUnavailableCode = "runner_capabilities_unavailable";
     // CARD-2445: retry pauses for a capability read refused without a definite answer; 3.75 s in
     // all, inside CapabilityProbeTimeout.
     private static readonly TimeSpan[] CapabilityRefusalBackoff =
@@ -144,10 +151,13 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     private readonly IOptionsMonitor<ResilienceSettings>? _resilience;
     private readonly HostStatsSettings _hostStats;
     private readonly object _capabilityGate = new();
+    // CARD-2407: the last-known-good snapshot. Only a successful probe writes it; a failed probe
+    // never replaces it with null.
     private RunnerCapabilitiesDto? _cachedCapabilities;
-    // CARD-2445: the last probe failure that gave no definite answer; null after any final answer.
+    // CARD-2445/2407: the latest probe's failure; null after a success.
     private RunnerCapabilitiesProbe? _capabilityFailure;
-    private DateTimeOffset _capabilitiesProbedAt = DateTimeOffset.MinValue;
+    // When the next probe may start: a TTL after a success, CapabilityProbeFailureTtl after a failure.
+    private DateTimeOffset _capabilitiesRefreshDue = DateTimeOffset.MinValue;
     private Task? _capabilityProbe;
     private readonly PtyReadHold<SessionRunnerBufferDto> _bufferHold = new();
     private readonly PtyReadHold<SessionRunnerSnapshotDto> _snapshotHold = new();
@@ -370,16 +380,13 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         backend == SessionBackend.Herdr ? SessionBackends.Herdr : null;
 
     /// <summary>
-    /// Returns an error message when the runner cannot host herdr. Null capabilities or a list
-    /// lacking "herdr" both refuse — never fall back to pty-host.
+    /// Returns an error message when the runner cannot host herdr. Capabilities without the
+    /// backend, or a runner that answered with none (an older runner), refuse — never fall back
+    /// to pty-host. A failed probe with no snapshot throws a transient error instead (CARD-2407).
     /// </summary>
     public async Task<string?> GetSessionBackendCapabilityMismatchAsync(CancellationToken ct)
     {
-        await EnsureCapabilitiesProbedAsync(ct);
-        RunnerCapabilitiesDto? cached;
-        lock (_capabilityGate)
-            cached = _cachedCapabilities;
-        ThrowIfCapabilityProbeRefused(cached);
+        var cached = await ReadLaunchCapabilitiesAsync(ct);
 
         if (cached?.SessionBackends is { } backends
             && backends.Contains(SessionBackends.Herdr, StringComparer.OrdinalIgnoreCase))
@@ -387,7 +394,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
 
         var supported = cached?.SessionBackends is { Count: > 0 } listed
             ? string.Join(", ", listed)
-            : "none (older runner or probe failed)";
+            : "none (older runner)";
         var build = DescribeBuild(cached?.Build);
         return $"The session runner at :17204 cannot host a herdr session — it reports SessionBackends={supported}{build}. "
             + "Launching anyway would silently open a pty-host (CARD-0160 / CARD-0112). Rebuild and restart it: "
@@ -396,11 +403,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
 
     private async Task<string?> GetNamedTabPlacementCapabilityMismatchAsync(CancellationToken ct)
     {
-        await EnsureCapabilitiesProbedAsync(ct);
-        RunnerCapabilitiesDto? cached;
-        lock (_capabilityGate)
-            cached = _cachedCapabilities;
-        ThrowIfCapabilityProbeRefused(cached);
+        var cached = await ReadLaunchCapabilitiesAsync(ct);
         if (cached?.Features is { } features
             && features.Contains(RunnerCapabilityFeatures.HerdrNamedTabPlacement, StringComparer.OrdinalIgnoreCase))
             return null;
@@ -412,11 +415,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
 
     private async Task<string?> GetSessionGenerationCapabilityMismatchAsync(CancellationToken ct)
     {
-        await EnsureCapabilitiesProbedAsync(ct);
-        RunnerCapabilitiesDto? cached;
-        lock (_capabilityGate)
-            cached = _cachedCapabilities;
-        ThrowIfCapabilityProbeRefused(cached);
+        var cached = await ReadLaunchCapabilitiesAsync(ct);
         if (cached?.Features is { } features
             && features.Contains(RunnerCapabilityFeatures.SessionGenerationV1, StringComparer.OrdinalIgnoreCase))
             return null;
@@ -426,25 +425,40 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
             + "Rebuild and restart it: scripts/antiphon restart-session-runner.";
     }
 
-    private async Task EnsureCapabilitiesProbedAsync(CancellationToken ct)
+    /// <summary>
+    /// CARD-2407: the one cache entry for every capability reader. A last-known-good snapshot is
+    /// served at once; when it is due, a background probe refreshes it, and a failed refresh keeps
+    /// it and is retried after <see cref="CapabilityProbeFailureTtl"/>. With no snapshot (never
+    /// probed, or only failures so far) the caller awaits a fresh probe, or the one in flight,
+    /// whatever the TTL says, so an old failure never answers for the runner on its own. The snapshot
+    /// and the latest failure are read together, so a concurrent success cannot leave a caller with
+    /// neither.
+    /// </summary>
+    private async Task<(RunnerCapabilitiesDto? Snapshot, RunnerCapabilitiesProbe? Failure)> EnsureCapabilitiesProbedAsync(
+        CancellationToken ct)
     {
         Task? probe;
-        RunnerCapabilitiesDto? cached;
         lock (_capabilityGate)
         {
-            var stale = DateTimeOffset.UtcNow - _capabilitiesProbedAt >= CapabilityProbeTtl;
-            if (stale && (_capabilityProbe is null || _capabilityProbe.IsCompleted))
-            {
-                _capabilitiesProbedAt = DateTimeOffset.UtcNow;
+            var idle = _capabilityProbe is null || _capabilityProbe.IsCompleted;
+            if (idle && (_cachedCapabilities is null || _time.GetUtcNow() >= _capabilitiesRefreshDue))
                 _capabilityProbe = ProbeCapabilitiesAsync();
-            }
 
+            if (_cachedCapabilities is { } cached)
+                return (cached, null);
             probe = _capabilityProbe;
-            cached = _cachedCapabilities;
         }
 
-        if (cached is null && probe is not null)
+        if (probe is not null)
             await probe.WaitAsync(ct);
+        lock (_capabilityGate)
+            return (_cachedCapabilities, _cachedCapabilities is null ? _capabilityFailure : null);
+    }
+
+    /// <summary>Test seam (CARD-2407): the capability probe in flight, or the last one, so a test can await a background refresh.</summary>
+    internal Task CapabilityProbeTask
+    {
+        get { lock (_capabilityGate) return _capabilityProbe ?? Task.CompletedTask; }
     }
 
     /// <summary>Which agent kinds get a runner-side transcript tailer (see StartAsync's mapping).</summary>
@@ -474,16 +488,15 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         (await ProbeCapabilitiesAsync(ct)).Capabilities;
 
     /// <summary>
-    /// CARD-2445: launch gates use the retrying probe. A cached snapshot survives a refused
-    /// refresh. With no snapshot, a non-definite refusal defers before any POST.
+    /// CARD-2445/2407: launch gates use the retrying probe. A last-known-good snapshot survives any
+    /// failed refresh. With no snapshot, a failed probe throws before any POST (see
+    /// <see cref="ThrowIfCapabilityProbeFailed"/>); null comes back only when the runner answered
+    /// with no capabilities, which the caller reads as "does not advertise".
     /// </summary>
     public async Task<RunnerCapabilitiesDto?> ReadLaunchCapabilitiesAsync(CancellationToken ct)
     {
-        await EnsureCapabilitiesProbedAsync(ct).ConfigureAwait(false);
-        RunnerCapabilitiesDto? cached;
-        lock (_capabilityGate)
-            cached = _cachedCapabilities;
-        ThrowIfCapabilityProbeRefused(cached);
+        var (cached, failure) = await EnsureCapabilitiesProbedAsync(ct).ConfigureAwait(false);
+        ThrowIfCapabilityProbeFailed(cached, failure);
         return cached;
     }
 
@@ -642,28 +655,9 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         if (format is null)
             return null;
 
-        Task? probe;
-        RunnerCapabilitiesDto? cached;
-        lock (_capabilityGate)
-        {
-            var stale = DateTimeOffset.UtcNow - _capabilitiesProbedAt >= CapabilityProbeTtl;
-            if (stale && (_capabilityProbe is null || _capabilityProbe.IsCompleted))
-            {
-                _capabilitiesProbedAt = DateTimeOffset.UtcNow;
-                _capabilityProbe = ProbeCapabilitiesAsync();
-            }
-
-            probe = _capabilityProbe;
-            cached = _cachedCapabilities;
-        }
-
         // No snapshot means the first caller gets the answer (or its bounded no-answer) before it
-        // decides. Once one exists, refresh is intentionally background-only and bounded by the TTL.
-        if (cached is null && probe is not null)
-            await probe.WaitAsync(ct);
-
-        lock (_capabilityGate)
-            cached = _cachedCapabilities;
+        // decides. Once one exists, refresh is intentionally background-only (CARD-2407 cache rules).
+        var (cached, _) = await EnsureCapabilitiesProbedAsync(ct);
 
         if (cached?.TranscriptFormats is not { } formats
             || formats.Contains(format, StringComparer.OrdinalIgnoreCase))
@@ -712,16 +706,20 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
 
         lock (_capabilityGate)
         {
-            _capabilityFailure = IsFinal(result) ? null : result;
-            if (IsFinal(result))
+            var now = _time.GetUtcNow();
+            if (result.Capabilities is { } fresh)
             {
-                _cachedCapabilities = result.Capabilities;
+                _cachedCapabilities = fresh;
+                _capabilityFailure = null;
+                _capabilitiesRefreshDue = now + CapabilityProbeTtl;
                 return;
             }
 
-            // A refused read is no evidence that the runner changed: keep the last snapshot, and let
-            // the next caller probe again rather than reading "no snapshot" for the whole TTL.
-            _capabilitiesProbedAt = DateTimeOffset.MinValue;
+            // CARD-2407: a failed probe (refused, timed out, or a definite transport error during a
+            // runner stall or restart) is no evidence that the runner changed. Keep the last-known-good
+            // snapshot rather than overwrite it with null for a whole TTL, and allow the next probe soon.
+            _capabilityFailure = result;
+            _capabilitiesRefreshDue = now + CapabilityProbeFailureTtl;
         }
 
         static bool IsFinal(RunnerCapabilitiesProbe probe) =>
@@ -731,19 +729,33 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     }
 
     /// <summary>
-    /// CARD-2445: with no snapshot, a probe that failed without a definite answer (limiter, circuit,
-    /// deadline, transport) defers the launch retryably. It never reads as "does not advertise".
+    /// CARD-2445/2407: with no snapshot, a failed probe never reads as "does not advertise" and never
+    /// claims the runner needs a rebuild. A failure without a definite answer (limiter, circuit,
+    /// deadline, transport) defers the launch retryably (CARD-2445). A definite transport failure
+    /// (nothing listening, an HTTP error, a bad body) is a 503 "capabilities unavailable" whose
+    /// HttpRequestException cause the restart policy charges as infrastructure, not as a failed
+    /// resume. Only a runner that answered with no capabilities (an older runner's 404, an empty
+    /// body) falls through to the caller's "does not advertise" refusal.
     /// </summary>
-    private void ThrowIfCapabilityProbeRefused(RunnerCapabilitiesDto? cached)
+    private static void ThrowIfCapabilityProbeFailed(RunnerCapabilitiesDto? cached, RunnerCapabilitiesProbe? failure)
     {
-        if (cached is not null)
+        if (cached is not null || failure is null || AnsweredWithoutCapabilities(failure))
             return;
-        RunnerCapabilitiesProbe? failure;
-        lock (_capabilityGate)
-            failure = _capabilityFailure;
-        if (failure is { Definite: false })
-            throw new RunnerLaunchDeferredException("capabilities", failure.FailureReason ?? "transport");
+
+        var reason = failure.FailureReason ?? "transport";
+        if (!failure.Definite)
+            throw new RunnerLaunchDeferredException("capabilities", reason);
+        throw new ServiceUnavailableException(
+            $"Session runner capabilities unavailable (probe failed: {reason}), so this launch was not sent. "
+            + "A failed probe does not show that the runner lacks a capability; retry once the runner answers.",
+            CapabilitiesUnavailableCode,
+            new HttpRequestException($"Runner capabilities probe failed: {reason}."),
+            retryAfterSeconds: 2);
     }
+
+    /// <summary>The runner answered, and its answer carries no capabilities: an endpoint it lacks, or an empty body.</summary>
+    private static bool AnsweredWithoutCapabilities(RunnerCapabilitiesProbe failure) =>
+        failure.FailureReason is RunnerCapabilitiesProbe.NoAnswer or "http-404";
 
     private static string DescribeBuild(RunnerBuildDto? build)
     {
