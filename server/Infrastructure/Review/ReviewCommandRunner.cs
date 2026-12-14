@@ -51,7 +51,7 @@ public sealed class ReviewCommandRunner(
         // D-7: the same detached-worktree path the one-shot reviewers use; a GitHub PR fetches refs/pull/<n>/head when the
         // commit is missing. The remote names the repository only; the credential stays inside GitReviewCheckout.
         var remote = request.Host == ReviewHost.GitHub
-            ? new ReviewCheckoutRemote(request.Repo, CreateMirror: repoPath == CliReviewAgentRunner.MirrorPath(options.MirrorRoot, request.Repo))
+            ? new ReviewCheckoutRemote(request.Repo, CreateMirror: repoPath == ReviewAgentSettings.MirrorPath(options.MirrorRoot, request.Repo))
             : null;
         var directory = Path.Combine(Path.GetTempPath(), "antiphon-command-" + Guid.NewGuid().ToString("N"));
         try
@@ -81,12 +81,12 @@ public sealed class ReviewCommandRunner(
     }
 
     /// <summary>
-    /// The repository to cut the worktree from, as <see cref="CliReviewAgentRunner.RepoPath"/> chooses it: the repo row's
+    /// The repository to cut the worktree from, as <c>CliReviewAgentRunner.RepoPath</c> chooses it: the repo row's
     /// <c>LocalPath</c>, else a local-git subject's own path, else a GitHub repo's mirror under <c>MirrorRoot</c>, else none.
     /// </summary>
     private static string? RepoPath(ReviewCommandRequest request, ReviewAgentSettings options) =>
         options.FindRepo(request.Repo)?.LocalPath is { Length: > 0 } configured ? configured
         : request.Host == ReviewHost.Local && !string.IsNullOrWhiteSpace(request.LocalPath) ? request.LocalPath
-        : request.Host == ReviewHost.GitHub ? CliReviewAgentRunner.MirrorPath(options.MirrorRoot, request.Repo)
+        : request.Host == ReviewHost.GitHub ? ReviewAgentSettings.MirrorPath(options.MirrorRoot, request.Repo)
         : null;
 }
