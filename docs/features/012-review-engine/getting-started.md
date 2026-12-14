@@ -2657,8 +2657,11 @@ or schema path takes the normal review, and that range's paths enter check selec
 range does not: a missing compare and a bump past the cap add no paths and leave a matching
 simple-change rule simple. The packs summary line is unchanged. A
 `https://github.com/{owner}/{repo}/compare/{from}...{to}` link in the PR body (the first five) is
-also a bump, never requested; not built yet: resolvers from OCI image labels or a CI build
-lookup, non-YAML bump detection, and deployment-specific checks.
+also a bump, never requested. A submodule gitlink at a path that matches `Files` is a bump between
+the two commits its GitHub patch names (`Subproject commit {40 hex}`, removed and added); `Keys`
+and `RefTemplate` do not apply, and an added or removed submodule, or a host that sends no patch,
+gives none. Not built yet: resolvers from OCI image labels or a CI build lookup, other non-YAML
+bump detection, and deployment-specific checks.
 
 ### Dependency graph (GitHub #222)
 

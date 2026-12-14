@@ -1361,20 +1361,73 @@ public sealed class GitHubCodeHost(
         };
     }
 
-    public static CodeHostChangedFile ParseFile(JsonElement file) => new(
-        Text(file, "filename") ?? "",
-        Text(file, "status") switch
+    public static CodeHostChangedFile ParseFile(JsonElement file)
+    {
+        var (gitLinkFrom, gitLinkTo) = GitLinkShas(GitLinkPatch(file));
+        return new CodeHostChangedFile(
+            Text(file, "filename") ?? "",
+            Text(file, "status") switch
+            {
+                "added" => CodeHostFileStatus.Added,
+                "modified" => CodeHostFileStatus.Modified,
+                "removed" => CodeHostFileStatus.Deleted,
+                "renamed" => CodeHostFileStatus.Renamed,
+                "copied" => CodeHostFileStatus.Copied,
+                _ => CodeHostFileStatus.Other,
+            },
+            file.TryGetProperty("additions", out var add) && add.TryGetInt32(out var a) ? a : 0,
+            file.TryGetProperty("deletions", out var del) && del.TryGetInt32(out var d) ? d : 0,
+            Text(file, "previous_filename"),
+            gitLinkFrom,
+            gitLinkTo);
+    }
+
+    /// <summary>Longest patch read for gitlink lines. A gitlink patch is a hunk header and two lines, about 110 characters.</summary>
+    private const int MaxGitLinkPatchChars = 512;
+
+    private const string SubprojectCommit = "Subproject commit ";
+
+    /// <summary>
+    /// The file's <c>patch</c> when its raw JSON (quotes and escapes included, at least one byte per character) is short enough
+    /// to hold a gitlink patch. An ordinary file's patch, which can be large, is never decoded.
+    /// </summary>
+    private static string? GitLinkPatch(JsonElement file) =>
+        file.TryGetProperty("patch", out var patch) && patch.ValueKind == JsonValueKind.String
+        && System.Runtime.InteropServices.JsonMarshal.GetRawUtf8Value(patch).Length <= 2 * MaxGitLinkPatchChars + 2
+            ? patch.GetString()
+            : null;
+
+    /// <summary>
+    /// CARD-2418 (D-4): the two commits of a submodule gitlink, from a patch that is only a removed and an added
+    /// <c>Subproject commit {40 hex}</c> line (plus hunk headers and no-newline markers). The patch is pull request content:
+    /// it is read only up to <see cref="MaxGitLinkPatchChars"/>, without a regex, and any other line, a second gitlink line on
+    /// one side, or a SHA that is not 40 lowercase hex gives no SHAs.
+    /// </summary>
+    internal static (string? From, string? To) GitLinkShas(string? patch)
+    {
+        if (string.IsNullOrEmpty(patch) || patch.Length > MaxGitLinkPatchChars)
+            return (null, null);
+
+        string? from = null, to = null;
+        foreach (var raw in patch.Split('\n'))
         {
-            "added" => CodeHostFileStatus.Added,
-            "modified" => CodeHostFileStatus.Modified,
-            "removed" => CodeHostFileStatus.Deleted,
-            "renamed" => CodeHostFileStatus.Renamed,
-            "copied" => CodeHostFileStatus.Copied,
-            _ => CodeHostFileStatus.Other,
-        },
-        file.TryGetProperty("additions", out var add) && add.TryGetInt32(out var a) ? a : 0,
-        file.TryGetProperty("deletions", out var del) && del.TryGetInt32(out var d) ? d : 0,
-        Text(file, "previous_filename"));
+            var line = raw.EndsWith('\r') ? raw[..^1] : raw;
+            if (line.Length == 0 || line.StartsWith("@@", StringComparison.Ordinal) || line[0] == '\\')
+                continue;
+            var text = line.AsSpan(1);
+            if (!text.StartsWith(SubprojectCommit, StringComparison.Ordinal) || !ReviewShippedChanges.IsCommitSha(text[SubprojectCommit.Length..]))
+                return (null, null);
+            var sha = text[SubprojectCommit.Length..].ToString();
+            if (line[0] == '-' && from is null)
+                from = sha;
+            else if (line[0] == '+' && to is null)
+                to = sha;
+            else
+                return (null, null);
+        }
+
+        return from is not null && to is not null ? (from, to) : (null, null);
+    }
 
     /// <summary>
     /// The verified user's access to a repository on the same GitHub API issuer.

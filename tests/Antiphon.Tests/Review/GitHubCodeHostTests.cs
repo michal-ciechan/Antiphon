@@ -534,6 +534,50 @@ public class GitHubCodeHostTests
         paths.Distinct().ShouldHaveSingleItem().ShouldBe("/api/v3/repos/acme/orders/compare/release/1.2...release/1.3");
     }
 
+    [Test]
+    [Timeout(20_000)]
+    public Task ParseFile_reads_subproject_commit_lines(CancellationToken ct)
+    {
+        // CARD-2418 S4 (GitHub #95, D-4): a submodule's patch is a removed and an added "Subproject commit {40 hex}" line;
+        // ParseFile keeps those two SHAs. The patch is pull request content, so anything else gives none.
+        const string from = "0123456789abcdef0123456789abcdef01234567", to = "89abcdef0123456789abcdef0123456789abcdef";
+        static CodeHostChangedFile Parse(string status, string? patch)
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(patch is null
+                ? new Dictionary<string, object?> { ["filename"] = "vendor/orders", ["status"] = status, ["additions"] = 1, ["deletions"] = 1 }
+                : new Dictionary<string, object?> { ["filename"] = "vendor/orders", ["status"] = status, ["additions"] = 1, ["deletions"] = 1, ["patch"] = patch });
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            return GitHubCodeHost.ParseFile(doc.RootElement);
+        }
+
+        var gitlink = Parse("modified", $"@@ -1 +1 @@\n-Subproject commit {from}\n+Subproject commit {to}");
+        (gitlink.GitLinkFromSha, gitlink.GitLinkToSha).ShouldBe((from, to));
+        gitlink.ShouldBe(new CodeHostChangedFile("vendor/orders", CodeHostFileStatus.Modified, 1, 1, null, from, to));
+        var marked = Parse("modified", $"@@ -1 +1 @@\r\n-Subproject commit {from}\r\n\\ No newline at end of file\r\n+Subproject commit {to}\r\n");
+        (marked.GitLinkFromSha, marked.GitLinkToSha).ShouldBe((from, to), "CRLF line ends and the no-newline marker are not content");
+
+        string?[] notGitLinks =
+        [
+            null,
+            "@@ -1,2 +1,2 @@\n-tag: 1.2.100\n+tag: 1.2.150\n replicas: 2",
+            $"@@ -0,0 +1 @@\n+Subproject commit {to}",
+            $"@@ -1 +1 @@\n-Subproject commit {from.ToUpperInvariant()}\n+Subproject commit {to}",
+            $"@@ -1 +1 @@\n-Subproject commit {from}\n+Subproject commit {to}0",
+            $"@@ -1 +1 @@\n-Subproject commit {from}\n+Subproject commit {to}\n+Subproject commit {from}",
+            $"@@ -1,2 +1,2 @@\n-Subproject commit {from}\n+Subproject commit {to}\n+secret: x",
+            $"@@ -1 +1 @@ {new string('x', 600)}\n-Subproject commit {from}\n+Subproject commit {to}",
+        ];
+        foreach (var patch in notGitLinks)
+        {
+            ct.ThrowIfCancellationRequested();
+            var file = Parse("modified", patch);
+            file.GitLinkFromSha.ShouldBeNull(patch ?? "no patch");
+            file.GitLinkToSha.ShouldBeNull(patch ?? "no patch");
+        }
+
+        return Task.CompletedTask;
+    }
+
     /// <summary>
     /// GitHub #177 follow-up: a floating bundle <c>Ref</c> is resolved by comparing the ref with itself. GitHub lists no commits for
     /// <c>master...master</c>, so the head used to be the ref's name and runs were stamped <c>sha: master</c>; the head is the merge base
