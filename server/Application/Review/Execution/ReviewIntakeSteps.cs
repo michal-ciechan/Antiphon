@@ -111,6 +111,19 @@ public static class ReviewIntakeSteps
             output["outdated"] = outdated.Select(f => f.Key).ToList();
         }
 
+        // CARD-2418 D-2 (GitHub #95): delta detects the shipped bumps over the whole PR; resolving them stays with the later caller.
+        // Detection is best-effort: a file-list failure adds nothing and leaves the detect unset so that caller can retry.
+        try
+        {
+            var bumps = await walk.TemplateBumpsAsync(ct);
+            if (bumps.Count > 0)
+                summary.Append($"\nShipped bumps detected: {bumps.Count}.");
+        }
+        catch (CodeHostException)
+        {
+            // Best-effort: the delta result stands without the sentence.
+        }
+
         // GitHub #163: a moved base scoped by interdiff reviews the author's change only, so it is incremental too.
         return NodeResult.Ok(scope.Range.IsIncremental || scope.Interdiff is not null ? "incremental" : "full", summary.ToString(), output, usage);
     }
