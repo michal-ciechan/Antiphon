@@ -11,7 +11,8 @@ namespace Antiphon.Tests.Checkpoints;
 // granted and verified after its release; inside the slot the build stamps its write roots and what
 // the ledger does not hold.
 [Category("Unit")]
-[ParallelLimiter<CheckpointToolSpawnLimit>]
+// Git lane (group-110 round 7): its rows run on a FakeDriver and its children are git on repositories it owns; no build or tool host, so it runs beside the checkpoint-tool lane.
+[ParallelLimiter<CheckpointGitSpawnLimit>]
 public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
 {
     // Ignored node_modules files outside the write roots: enough that the ledger holds a large ignored tree and every

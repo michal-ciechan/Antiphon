@@ -60,3 +60,22 @@ public sealed class CheckpointToolSpawnLimit : IParallelLimit
             ? Math.Clamp(requested, MinimumLimit, MaximumLimit)
             : Default(processorCount);
 }
+
+/// <summary>
+/// Group-110 round 7: a narrow lane beside <see cref="CheckpointToolSpawnLimit"/> for Checkpoints classes whose
+/// children are only git (or a cmd/sh one-liner) on fixture-owned repositories, with no real build and no tool or
+/// test host. Queued in the tool lane they lengthened its critical path; unlimited they ran dozens of tests at once
+/// and slowed the real builds more than they saved. Width 2; <c>ANTIPHON_TEST_CHECKPOINT_GIT_SPAWN_LIMIT</c> (1-4)
+/// overrides it, read once when this type initializes.
+/// </summary>
+public sealed class CheckpointGitSpawnLimit : IParallelLimit
+{
+    public const string OverrideVariable = "ANTIPHON_TEST_CHECKPOINT_GIT_SPAWN_LIMIT";
+
+    private static readonly int Resolved =
+        int.TryParse(Environment.GetEnvironmentVariable(OverrideVariable)?.Trim(), out var requested)
+            ? Math.Clamp(requested, 1, 4)
+            : 2;
+
+    public int Limit => Resolved;
+}

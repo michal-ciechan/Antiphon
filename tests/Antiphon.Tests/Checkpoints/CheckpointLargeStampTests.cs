@@ -10,7 +10,8 @@ using TUnit.Core;
 namespace Antiphon.Tests.Checkpoints;
 
 [Category("Unit")]
-[ParallelLimiter<CheckpointToolSpawnLimit>]
+// Git lane (group-110 round 7): its rows run on an in-process driver and its children are git on repositories it owns; no build or tool host, so it runs beside the checkpoint-tool lane.
+[ParallelLimiter<CheckpointGitSpawnLimit>]
 public sealed class CheckpointLargeStampTests : CheckpointTestBase
 {
     private const long MiB = 1024 * 1024;

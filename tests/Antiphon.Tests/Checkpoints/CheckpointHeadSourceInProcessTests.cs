@@ -14,7 +14,8 @@ namespace Antiphon.Tests.Checkpoints;
 /// </summary>
 [Category("Integration")]
 [Category("C835")]
-[ParallelLimiter<CheckpointToolSpawnLimit>]
+// Git lane (group-110 round 7): its children are git on repositories it owns and its read probes are AsyncLocal; no build or tool host, so it runs beside the checkpoint-tool lane.
+[ParallelLimiter<CheckpointGitSpawnLimit>]
 public sealed class CheckpointHeadSourceInProcessTests
 {
     private sealed record Scenario(string Name, Action<Repo> Arrange, string? Decline = null, string? Code = null,
