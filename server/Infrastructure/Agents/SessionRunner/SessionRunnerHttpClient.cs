@@ -145,7 +145,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     private readonly HostStatsSettings _hostStats;
     private readonly object _capabilityGate = new();
     private RunnerCapabilitiesDto? _cachedCapabilities;
-    // CARD-2445: the last probe failure that gave no definite answer; null after any final answer.
+    // CARD-2445/CARD-2407: the last probe that got no capability answer; null after any answer.
     private RunnerCapabilitiesProbe? _capabilityFailure;
     private DateTimeOffset _capabilitiesProbedAt = DateTimeOffset.MinValue;
     private Task? _capabilityProbe;
@@ -700,12 +700,14 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
             // CARD-2445: the shared read limiter refuses at once when its permits are held
             // (QueueLimit 0). Limiter, circuit, deadline and other transport failures may be a
             // saturated but live runner, so they are retried with bounded backoff inside the probe
-            // deadline. A definite answer (HTTP status, bad body, nothing listening, a null body)
-            // is final.
+            // deadline. CARD-2407: so are the failures that are definite about the read but not
+            // about the capabilities: nothing listening (a runner restarting), a 5xx (a stalled
+            // runner), a broken or null body. Only a capabilities body or the runner refusing the
+            // request (4xx, e.g. an old runner's 404) is an answer.
             for (var attempt = 0; ; attempt++)
             {
                 result = await ProbeCapabilitiesAsync(deadline.Token);
-                if (IsFinal(result) || attempt >= CapabilityRefusalBackoff.Length)
+                if (IsAnswer(result) || attempt >= CapabilityRefusalBackoff.Length)
                     break;
                 await Task.Delay(CapabilityRefusalBackoff[attempt], deadline.Token);
             }
@@ -716,34 +718,43 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
             // cancelling a read or a backoff, or a future client throwing, lands here; the last
             // classified refusal names the cause better than the deadline that ended its retries.
             var (reason, definite) = RunnerCapabilitiesFailure.Classify(ex);
-            result = result is { Capabilities: null } last && !IsFinal(last)
+            result = result is { Capabilities: null } last && !IsAnswer(last)
                 ? last
                 : new RunnerCapabilitiesProbe(null, reason, definite);
         }
 
         lock (_capabilityGate)
         {
-            _capabilityFailure = IsFinal(result) ? null : result;
-            if (IsFinal(result))
+            _capabilityFailure = IsAnswer(result) ? null : result;
+            if (IsAnswer(result))
             {
                 _cachedCapabilities = result.Capabilities;
                 return;
             }
 
-            // A refused read is no evidence that the runner changed: keep the last snapshot, and let
-            // the next caller probe again rather than reading "no snapshot" for the whole TTL.
+            // A read with no answer is no evidence that the runner changed: keep the last-known-good
+            // snapshot (CARD-2407), and let the next caller probe again rather than reading "no
+            // snapshot" for the whole TTL.
             _capabilitiesProbedAt = DateTimeOffset.MinValue;
         }
-
-        static bool IsFinal(RunnerCapabilitiesProbe probe) =>
-            probe.Capabilities is not null
-            || probe.Definite
-            || probe.FailureReason == RunnerCapabilitiesProbe.NoAnswer;
     }
+
+    /// <summary>
+    /// CARD-2407: whether a probe answered the capability question: a capabilities body, or the
+    /// runner refusing the request (4xx other than 408/429; an old runner without the endpoint
+    /// answers 404). Nothing listening, a 5xx, a broken or null body, limiter, circuit and deadline
+    /// are a failed probe, never "the runner advertises nothing".
+    /// </summary>
+    internal static bool IsAnswer(RunnerCapabilitiesProbe probe) =>
+        probe.Capabilities is not null
+        || probe.FailureReason is { } reason
+            && reason.StartsWith("http-4", StringComparison.Ordinal)
+            && reason is not ("http-408" or "http-429");
 
     /// <summary>
     /// CARD-2445: with no snapshot, a probe that failed without a definite answer (limiter, circuit,
     /// deadline, transport) defers the launch retryably. It never reads as "does not advertise".
+    /// CARD-2407: so does every other probe without a capability answer (see <see cref="IsAnswer"/>).
     /// </summary>
     private void ThrowIfCapabilityProbeRefused(RunnerCapabilitiesDto? cached)
     {
@@ -752,7 +763,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         RunnerCapabilitiesProbe? failure;
         lock (_capabilityGate)
             failure = _capabilityFailure;
-        if (failure is { Definite: false })
+        if (failure is not null)
             throw new RunnerLaunchDeferredException("capabilities", failure.FailureReason ?? "transport");
     }
 
