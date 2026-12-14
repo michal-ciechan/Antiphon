@@ -58761,6 +58761,14 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureRepoTemplate.cs",
+      "classes": [
+        "CheckpointHeadSourceInProcessTests",
+        "CheckpointLargeStampTests",
+        "CheckpointSourceStateTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointHeldHandleTests.cs",
       "classes": [
         "CheckpointWarmBuildTests"
