@@ -848,6 +848,10 @@ the per-file limit. Any other entry in that folder (a dll, another file, a subfo
 `bin*` folder anywhere in the pack is still `evidence_forbidden_path`.
 When either receipt would exceed its limit, the writer publishes a compact pair with the row counts,
 failure identities and refusal reason. The qualification server runs the pack guard before validating a receipt.
+With `--verify-pack`, a row's planned Windows-only skips are qualified from the pack's own TRX copy
+(`rows/<CP>/run.trx` beside `report.json`, or `run.trx` beside a one-row report) and the recorded absolute
+path is only the fallback, so a copied pack still validates after the original mirror is retired (CARD-2446).
+The copy must agree with the report's row counts, outcomes and TRX counters.
 Scheduled retention and exemptions are in the [runner runbook](docker-stack.md#runner-temp-sweep-card-1677-s2-card-2126).
 
 ### Checkpoint runner tool (CARD-0723)
