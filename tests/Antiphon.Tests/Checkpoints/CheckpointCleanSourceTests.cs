@@ -46,6 +46,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
                 stamped.Add(path);
                 return BuildConfinement.Stamp(path);
             },
+            TestStartOverride = CheckpointWarmCompiler.ApplyAsync,
         };
 
         var result = await RealRow(repo, sha, driver);
@@ -84,7 +85,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         foreach (var folder in WarmFolders)
             File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(repo, "App", folder)).FullName, "kept.txt"), "warm");
 
-        var result = await RealRow(repo, sha, null, "--clean-source", "--clean-outputs");
+        var result = await RealRow(repo, sha, WarmDriver(), "--clean-source", "--clean-outputs");
 
         result.Exit.ShouldBe(0, result.Output);
         result.Output.ShouldContain("--clean-source is deprecated");
@@ -105,7 +106,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var sha = Commit(repo);
         File.AppendAllText(Path.Combine(repo, "App/Fixture.cs"), "\n// local tracked edit\n");
 
-        var result = await RealRow(repo, null, null);
+        var result = await RealRow(repo, null, WarmDriver());
 
         result.Exit.ShouldBe(0, result.Output);
         result.Report.Source.Start.Commit.ShouldBe(sha);
@@ -285,6 +286,9 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
             throw new InvalidOperationException("unexpected SDK invocation: " + startInfo.FileName);
         }
     }
+
+    // Real fixture builds share the test session's warm compiler (group-110); production rows stay cold.
+    private static ProcessDriver WarmDriver() => new() { TestStartOverride = CheckpointWarmCompiler.ApplyAsync };
 
     private static FakeDriver FailingBuild()
     {
