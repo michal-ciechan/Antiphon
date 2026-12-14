@@ -393,7 +393,9 @@ public static class CheckpointFileReader
     // a syscall keeps its thread busy and the next read gets another one. A thread that finishes waits
     // briefly for the next read instead of exiting, so a burst of small reads (ledger stamps, receipt
     // reads) does not pay one thread start each. The caller's execution context flows to the action
-    // exactly as Thread.Start flows it.
+    // exactly as Thread.Start flows it; a caller with flow suppressed gets the default context, as a
+    // thread started under suppression did. Every read runs inside ExecutionContext.Run, which restores
+    // the worker's own (default) context afterwards, so no AsyncLocal value outlives its read.
     private static class ReadWorkers
     {
         private static readonly TimeSpan IdleLifetime = TimeSpan.FromSeconds(5);
@@ -414,22 +416,21 @@ public static class CheckpointFileReader
                 return;
             }
             var created = new Worker(work);
-            new Thread(created.Loop) { IsBackground = true, Name = "checkpoint-file-read" }.Start();
+            // UnsafeStart: the worker's own context is the default one, never its creator's; each read
+            // brings the context it runs under.
+            new Thread(created.Loop) { IsBackground = true, Name = "checkpoint-file-read" }.UnsafeStart();
         }
 
-        private static Action Bind(Action action)
-        {
-            var context = ExecutionContext.Capture();
-            if (context is null) return action;
-            return () => ExecutionContext.Run(context, static state => ((Action)state!)(), action);
-        }
+        private static Work Bind(Action action) => new(action, ExecutionContext.Capture());
 
-        private sealed class Worker(Action first)
+        private readonly record struct Work(Action Action, ExecutionContext? Context);
+
+        private sealed class Worker(Work first)
         {
             private readonly object _gate = new();
-            private Action? _work = first;
+            private Work? _work = first;
 
-            public void Assign(Action work)
+            public void Assign(Work work)
             {
                 lock (_gate)
                 {
@@ -440,15 +441,19 @@ public static class CheckpointFileReader
 
             public void Loop()
             {
+                // Started unsafely, so this is the default context; a suppressed-flow read runs under it.
+                var baseline = ExecutionContext.Capture();
                 while (true)
                 {
-                    Action work;
+                    Work work;
                     lock (_gate)
                     {
-                        work = _work!;
+                        work = _work!.Value;
                         _work = null;
                     }
-                    work();
+                    var context = work.Context ?? baseline;
+                    if (context is null) work.Action();
+                    else ExecutionContext.Run(context, static state => ((Action)state!)(), work.Action);
                     lock (Gate) Idle.Push(this);
                     lock (_gate)
                     {

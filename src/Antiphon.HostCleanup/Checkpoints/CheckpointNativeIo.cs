@@ -83,20 +83,29 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
     public FileAttributes Attributes(string path) => File.GetAttributes(path);
     public string? LinkTarget(string path)
     {
-        // Only a reparse point has a link target. On Windows one attribute read (GetFileAttributesEx, which does not
-        // follow the entry) answers every other entry without the two reparse-point opens below; a failed read, or a
-        // trailing separator that could resolve through a junction, takes the full path as before.
-        if (OperatingSystem.IsWindows() && !Path.EndsInDirectorySeparator(path))
-        {
-            try
-            {
-                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
-                    return null;
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException) { }
-        }
+        // Only a reparse point has a link target. On Windows one attribute read (GetFileAttributesExW, which does not
+        // follow the entry) answers every other entry without the two reparse-point opens below. It is called
+        // directly: File.GetAttributes falls back to the parent directory's FindFirstFile entry on access denied or a
+        // sharing violation (a delete-pending file, a share-none holder), where the two opens below throw. Any
+        // failure of the direct read, or a trailing separator that could resolve through a junction, takes the full
+        // path as before.
+        if (OperatingSystem.IsWindows() && !Path.EndsInDirectorySeparator(path)
+            && GetFileAttributesExW(path, 0, out var data) && (data.Attributes & (uint)FileAttributes.ReparsePoint) == 0)
+            return null;
         return new DirectoryInfo(path).LinkTarget ?? new FileInfo(path).LinkTarget;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Win32FileAttributeData
+    {
+        public uint Attributes;
+        public uint CreationLow, CreationHigh, AccessLow, AccessHigh, WriteLow, WriteHigh, SizeHigh, SizeLow;
+    }
+
+    // GetFileExInfoStandard (0); no FindFirstFile fallback (see LinkTarget).
+    [DllImport("kernel32.dll", EntryPoint = "GetFileAttributesExW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileAttributesExW(string name, int infoLevel, out Win32FileAttributeData data);
     public long Length(string path) => new FileInfo(path).Length;
     public IEnumerable<string> Enumerate(string path) => Directory.EnumerateFileSystemEntries(path);
     public void CreateDirectory(string path) => Directory.CreateDirectory(path);
