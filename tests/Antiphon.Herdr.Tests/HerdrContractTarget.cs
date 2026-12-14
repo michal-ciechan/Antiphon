@@ -133,7 +133,7 @@ internal sealed class FakeHerdrContractTarget : IHerdrContractTarget
         Name = name;
         Fake.Profile = profile ?? FakeHerdrProfile.V082;
         // A contract target reaches any herdr version: the suite is how a protocol earns HerdrProtocols.Tested.
-        Client = new HerdrClient(new HerdrSettings { Enabled = true, Session = Fake.Session, SocketPath = Fake.EndpointPath, AllowUntestedProtocol = true });
+        Client = new HerdrClient(new HerdrSettings { Enabled = true, Session = Fake.Session, SocketPath = Fake.EndpointPath, UntestedProtocol = HerdrUntestedProtocolMode.Allow });
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -228,7 +228,7 @@ internal sealed class RealHerdrContractTarget : IHerdrContractTarget
         _stdout = _server.StandardOutput.ReadToEndAsync(CancellationToken.None);
         _stderr = _server.StandardError.ReadToEndAsync(CancellationToken.None);
         Client = new HerdrClient(
-            new HerdrSettings { Enabled = true, Session = _session, ConnectTimeoutMs = 100, AllowUntestedProtocol = true },
+            new HerdrSettings { Enabled = true, Session = _session, ConnectTimeoutMs = 100, UntestedProtocol = HerdrUntestedProtocolMode.Allow },
             Path.Combine(Root, "herdr", "sessions", _session, "herdr.sock"));
         for (var i = 0; i < 100 && Info is null; i++)
         {

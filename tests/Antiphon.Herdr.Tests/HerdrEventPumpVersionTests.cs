@@ -100,7 +100,7 @@ public class HerdrEventPumpVersionTests
             SocketPath = Fake.EndpointPath,
             EventsReconnectMinSeconds = reconnectMinSeconds,
             EventsReconnectMaxSeconds = Math.Max(30, reconnectMinSeconds),
-            AllowUntestedProtocol = true, // herdr 0.9 is not in HerdrProtocols.Tested yet
+            UntestedProtocol = HerdrUntestedProtocolMode.Allow, // herdr 0.9 is not in HerdrProtocols.Tested yet
         };
 
         public async Task StartPumpAsync(int reconnectMinSeconds)

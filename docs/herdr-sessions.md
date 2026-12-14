@@ -402,8 +402,8 @@ this deployment's runner appsettings turns it on. Other settings:
 | `SocketPath` | null | instance-scoped native endpoint override; takes precedence over `Session` and environment discovery |
 | `ConnectTimeoutMs` | 5 000 | bound on opening the native local connection |
 | `PaneReadTimeoutMs` | 3 000 | bound on one snapshot `pane.read` (`GET /sessions/{id}/snapshot` and the phone-home `Snapshot` operation); floor 250; a deadline answers 503 `herdr_unreachable` (CARD-1365) |
-| `MinProtocol` | 20 | the oldest herdr `protocol` accepted (20 is herdr 0.8.2); an older herdr is refused with `HerdrProtocolMismatchException` (GitHub #250) |
-| `AllowUntestedProtocol` | false | a herdr at or above `MinProtocol` whose protocol is not in `HerdrProtocols.Tested` is refused; true accepts it with one warning per version, for trying a new herdr |
+| `MinProtocol` | 20 | the oldest herdr `protocol` accepted (20 is herdr 0.8.2); an older herdr is refused with `HerdrProtocolMismatchException` (GitHub #250); lower it to try an older herdr under `UntestedProtocol` |
+| `UntestedProtocol` | `Refuse` | a herdr at or above `MinProtocol` whose protocol is not in `HerdrProtocols.Tested`: `Refuse` refuses it; `Warn` tries it anyway and logs warnings; `Allow` overrides the check and uses it as if tested (one information line per version) |
 | `EventsReconnectMinSeconds` / `MaxSeconds` | 1 / 30 | event-pump reconnect backoff, doubling |
 
 Endpoint resolution order: internal test override → `SessionRunner:Herdr:SocketPath` →
@@ -429,9 +429,22 @@ herdr's `ping` answers `{type: "pong", version, protocol}`, and from 0.9 also `c
 0.8.2 to 0.9.5 the methods and events Antiphon calls only gained optional fields. So the client
 checks a range rather than one exact protocol: at least `MinProtocol`, and in
 `HerdrProtocols.Tested`, the protocols the real contract rows have passed against (today only 20).
-Behaviour can change without a schema change, so another protocol is refused unless
-`AllowUntestedProtocol` is true, which accepts it with one warning per version.
-`HerdrServerInfo` carries `Untested` and herdr 0.9's `ping.capabilities` (null from 0.8.x).
+Behaviour can change without a schema change, so what happens to another protocol is
+`SessionRunner:Herdr:UntestedProtocol`:
+
+- `Refuse` (the default): refused like an older herdr; the error names both other modes.
+- `Warn`: tried anyway, with warnings. Every connect logs one (each launch, attach, inspect,
+  placement check, restart check and event subscription), so a log around a misbehaving launch
+  names the untested protocol. The first `pane.process_info` answer per pane that lists at most one
+  process is also logged, because that is the shape that hid busy panes on herdr 0.9.
+- `Allow`: overrides the check; the protocol is used as if tested, with one information line per
+  herdr version and no other warnings.
+
+An older herdr is tried the same way after lowering `MinProtocol` to its protocol; the refusal
+says so. Neither mode extends leftover-pane disposal, which keeps its own verified list
+(`HerdrProtocols.DisposalVerified`) because it closes panes. `HerdrServerInfo` carries `Untested`,
+`UntestedMode` (Warn or Allow, null for a tested protocol) and herdr 0.9's `ping.capabilities`
+(null from 0.8.x). Upstream herdr changes are checked daily (GitHub #255).
 
 **herdr 0.9.5 is not in `Tested` yet.** Its real contract run (2026-12-14, release zip checked
 against the asset's SHA-256) passed 14 of 16 rows: the event, subscribe-error, visible-text and

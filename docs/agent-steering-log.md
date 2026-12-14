@@ -926,6 +926,28 @@ commands under the 10-minute cap) where it can, so the reaper does not take an i
 recover from, not a decision point to hand back.
 
 ---
+## 2026-12-14 - Untested herdr: refuse, warn or override; and watch upstream daily
+
+**Context:** GitHub #250. The agent shipped a protocol range with a yes/no flag, `AllowUntestedProtocol`, defaulting to false. The
+real contract run had found that herdr 0.9.5 hides nested pane processes on Windows, and the agent's reasoning was that an untested
+protocol should stay opt-in, with a single warning once it was allowed.
+
+**What the owner preferred:** "Allow overriding the check or trying anyway and logging warnings. Also add an issue where we should
+be checking daily for changes to herdr to see if any breaks in api etc."
+
+**What changed:**
+- The flag became `SessionRunner:Herdr:UntestedProtocol` with three values: `Refuse` (the default), `Warn` and `Allow`.
+  - `Warn` tries the protocol and logs a warning on every connect. It also warns once per pane when `pane.process_info` lists one
+    process or fewer.
+  - `Allow` overrides the check and logs one information line per herdr version.
+- The refusal names both modes. The too-old refusal says to lower `MinProtocol` to try an older herdr.
+- GitHub #255 asks for a daily upstream check: releases, API-surface commits, a sandboxed contract run and a report.
+
+**Principle (the agent's reading):** A safety check on an outside dependency should offer a way past it. The operator chooses
+between "try it and tell me" and "I've checked it", and the agent's job is to make the risk visible, not to make the only choice
+"no". Knowing about upstream changes early is worth automating.
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the
