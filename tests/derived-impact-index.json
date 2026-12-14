@@ -2927,20 +2927,21 @@
     },
     {
       "path": "server/Application/Dtos/TaskProgressDtos.cs",
-      "classes": 35,
+      "classes": 36,
       "reason": "cap",
-      "owed": 10,
+      "owed": 11,
       "first": [
+        "BlockedTaskParkDeliveryTests",
         "BlockedTaskSyncRecoveryTests",
         "C0824RefOnlyConsumerTests",
         "C0824RefOnlyReadTests",
         "RepairSourceRecoveryLandingTests",
         "ReviewEvidenceResettlementTests",
         "C0824RefOnlyDeliverableTests",
-        "C0824RefOnlyPreparationTests",
-        "CompletionWarningDeliveryTests"
+        "C0824RefOnlyPreparationTests"
       ],
       "owedClasses": [
+        "BlockedTaskParkDeliveryTests",
         "BlockedTaskSyncRecoveryTests",
         "C0824RefOnlyConsumerTests",
         "C0824RefOnlyDeliverableTests",
@@ -2991,9 +2992,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 218,
+      "classes": 219,
       "reason": "cap",
-      "owed": 193,
+      "owed": 194,
       "first": [
         "AgentTuiProfileServiceTests",
         "TaskCeilingControlTests",
@@ -3055,6 +3056,7 @@
         "C1656RecordReleaseHardeningTests",
         "C1677RetentionServerTests",
         "C1744G2PlacementTests",
+        "C2441ReviewRebindAfterLeaseBusyTests",
         "CardCompletionAcceptanceUnitTests",
         "CardFilePrivacyBoundaryAcceptanceTests",
         "CardFilePrivacyGitTests",
@@ -29785,6 +29787,7 @@
         "BlockedReplyReportRetentionTests",
         "BlockedTaskSyncRecoveryTests",
         "C0824RefOnlySyncTests",
+        "C2441ReviewRebindAfterLeaseBusyTests",
         "DelegateBranchDeliveryTests",
         "PendingSettlementDeliveryTests",
         "Phase9SettlementAndMirrorStoreTests",
@@ -30025,9 +30028,9 @@
     {
       "path": "server/Application/Dtos/TaskProgressDtos.cs",
       "classes": [
-        "BlockedTaskParkDeliveryTests",
         "C0824RefOnlyDebtTests",
         "C0824RefOnlySyncTests",
+        "C2441ReviewRebindAfterLeaseBusyTests",
         "ContinuationSettlementTests",
         "GhostSeatReleaseTests",
         "InstructionBundleTests",
@@ -39272,6 +39275,7 @@
     {
       "path": "server/Application/Services/ReviewEvidenceBindingService.cs",
       "classes": [
+        "C2441ReviewRebindAfterLeaseBusyTests",
         "ReviewEvidenceRebindingTests",
         "ReviewEvidenceRecoveryEndpointTests",
         "ReviewEvidenceRecoveryTests",
@@ -43007,11 +43011,13 @@
         "C0824DesktopLegacyReleasePolicyTests",
         "C0824RefOnlyDebtTests",
         "C1677RetentionServerTests",
+        "C2441ReviewRebindAfterLeaseBusyTests",
         "CardSiblingInventoryUnitTests",
         "LandRefRetentionTests",
         "Phase9SettlementAndMirrorStoreTests",
         "Phase9WorkspaceSlotReleaseStoreTests",
         "RepositoryMaintenanceTests",
+        "ReviewEvidenceRecoveryUnitTests",
         "RunnerSettlementSyncTests",
         "RunnerSyncLeaseFairnessTests",
         "RunnerTaskSettlementTests",
@@ -64207,6 +64213,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/ReviewRecoveryWorld.cs",
       "classes": [
+        "C2441ReviewRebindAfterLeaseBusyTests",
         "ReviewEvidenceRecoveryEndpointTests",
         "ReviewEvidenceRecoveryTests",
         "ReviewEvidenceRecoveryUnitTests"
