@@ -412,6 +412,11 @@ public sealed partial class AttentionStore
             .ToListAsync(ct);
     }
 
+    public Task<List<AgentIncident>> ListRunnerForceRetiredIncidentsAsync(DateTime since, CancellationToken ct) =>
+        db.AgentIncidents.AsNoTracking()
+            .Where(i => i.Kind == AgentIncidentKind.RunnerForceRetired && i.CreatedAt >= since)
+            .ToListAsync(ct);
+
     public Task<Dictionary<Guid, string>> LoadAgentNamesAsync(List<Guid> agentIds, CancellationToken ct) =>
         db.Agents.AsNoTracking()
             .Where(a => agentIds.Contains(a.Id))

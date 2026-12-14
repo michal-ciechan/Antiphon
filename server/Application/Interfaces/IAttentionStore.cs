@@ -302,6 +302,12 @@ public interface IAttentionStore
     /// <summary>Error-or-worse incidents in the feed's recent window, with the resume-note and task correlations.</summary>
     Task<List<AttentionRecentIncidentRow>> ListRecentCriticalIncidentsAsync(DateTime since, CancellationToken ct) => throw new NotSupportedException();
 
+    /// <summary>
+    /// CARD-2436 D-3: <see cref="AgentIncidentKind.RunnerForceRetired"/> incidents created at or after
+    /// <paramref name="since"/>, untracked. Warning, so the recent-incident projection never includes them.
+    /// </summary>
+    Task<List<AgentIncident>> ListRunnerForceRetiredIncidentsAsync(DateTime since, CancellationToken ct) => throw new NotSupportedException();
+
     /// <summary>Names of <paramref name="agentIds"/>, keyed by agent.</summary>
     Task<Dictionary<Guid, string>> LoadAgentNamesAsync(List<Guid> agentIds, CancellationToken ct) => throw new NotSupportedException();
 
