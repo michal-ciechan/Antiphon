@@ -291,4 +291,41 @@ public class ReviewShippedChangesTests
         section.ShouldContain("+++ b/src/Orders/Outbox.cs", Case.Sensitive);
         range.Note.ShouldBe("reviewed bump 1.2.100 -> 1.2.150 = acme/orders v1.2.100..v1.2.150 (2 commits, 1 files)");
     }
+
+    [Test]
+    [Timeout(20_000)]
+    public async Task A_gitlink_with_both_shas_is_a_bump_without_a_ref_template(CancellationToken ct)
+    {
+        // CARD-2418 S4 (GitHub #95, D-4): a submodule gitlink's two SHAs, from the patch the host returned, are the bump refs.
+        // The repo is the configured source for the submodule path; RefTemplate and Keys do not apply, and no YAML is read.
+        const string from = "0123456789abcdef0123456789abcdef01234567", to = "89abcdef0123456789abcdef0123456789abcdef";
+        const string path = "vendor/orders";
+        var source = new ReviewShippedSource { Files = ["vendor/*"], Keys = ["**.image.tag"], SourceRepo = "acme/orders", RefTemplate = "v{version}" };
+        var host = ReadingHost();
+        var reads = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        host.BeforeRead = (read, _) =>
+        {
+            reads.Enqueue(read);
+            return Task.CompletedTask;
+        };
+        Task<IReadOnlyList<ShippedBump>> DetectGitLinks(params CodeHostChangedFile[] files) =>
+            ReviewShippedChanges.DetectAsync(host, Deployments, new CodeHostRange(Base, Head), files, [source], ct);
+
+        var bumps = await DetectGitLinks(new CodeHostChangedFile(path, CodeHostFileStatus.Modified, 1, 1, null, from, to));
+
+        bumps.ShouldBe([new ShippedBump(path, "gitlink", from, to, "acme/orders", from, to)],
+            "the refs are the two gitlink SHAs, with no v prefix from RefTemplate");
+        reads.ShouldNotContain(path, "a gitlink is not read as YAML");
+
+        (await DetectGitLinks(new CodeHostChangedFile(path, CodeHostFileStatus.Modified, 1, 1))).ShouldBeEmpty("a gitlink without SHAs is not a bump");
+        (await DetectGitLinks(
+            new CodeHostChangedFile(path, CodeHostFileStatus.Added, 1, 0, null, from, to),
+            new CodeHostChangedFile(path, CodeHostFileStatus.Deleted, 0, 1, null, from, to),
+            new CodeHostChangedFile(path, CodeHostFileStatus.Modified, 1, 1, null, from, from),
+            new CodeHostChangedFile(path, CodeHostFileStatus.Modified, 1, 1, null, from.ToUpperInvariant(), to),
+            new CodeHostChangedFile(path, CodeHostFileStatus.Modified, 1, 1, null, from, to[..39]),
+            new CodeHostChangedFile(path, CodeHostFileStatus.Modified, 1, 1, null, from, null),
+            new CodeHostChangedFile("other/orders", CodeHostFileStatus.Modified, 1, 1, null, from, to)))
+            .ShouldBeEmpty("an added, deleted or unchanged gitlink, a SHA that is not 40 lowercase hex, one SHA, or a path outside Files is no bump");
+    }
 }

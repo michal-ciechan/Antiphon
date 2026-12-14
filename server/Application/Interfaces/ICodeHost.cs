@@ -360,12 +360,19 @@ public enum CodeHostFileStatus
     Other,
 }
 
+/// <param name="GitLinkFromSha">
+/// CARD-2418 (D-4): for a submodule gitlink, the commit it pointed at before, read from the host's patch
+/// (<c>-Subproject commit {sha}</c>). Null when the host sent no such line or does not read patches.
+/// </param>
+/// <param name="GitLinkToSha">CARD-2418 (D-4): the gitlink's new commit (<c>+Subproject commit {sha}</c>), or null.</param>
 public sealed record CodeHostChangedFile(
     string Path,
     CodeHostFileStatus Status,
     int Additions,
     int Deletions,
-    string? PreviousPath = null);
+    string? PreviousPath = null,
+    string? GitLinkFromSha = null,
+    string? GitLinkToSha = null);
 
 /// <summary>
 /// Capability flags (design 8.1). The first four are the design's; the rest say which reads and
