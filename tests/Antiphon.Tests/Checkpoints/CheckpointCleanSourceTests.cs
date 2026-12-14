@@ -260,6 +260,93 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         stamped.Skip(stamped.IndexOf(cache) + 1).ShouldBeEmpty();
     }
 
+    // Hard-link custody of the active output still applies to an in-place row: a build that leaves a multiply linked
+    // file in its own output is refused output_custody_unverified, and neither name's bytes are touched.
+    [Test]
+    public async Task C2122_real_row_refuses_hard_link_in_active_output()
+    {
+        if (!OperatingSystem.IsLinux()) Skip.Test("the MSBuild hard-link fixture uses ln");
+        var (repo, _) = CreateRepository();
+        var outside = Path.Combine(TempDir(), "caller-bytes");
+        File.WriteAllText(outside, "external bytes");
+        WriteSdkProject(repo, "");
+        var sha = Commit(repo);
+
+        var result = await RealRow(repo, sha, new LinkedBuildOutput(outside));
+
+        result.Exit.ShouldBe(2, result.Output);
+        result.Output.ShouldContain("output_custody_unverified");
+        result.Output.ShouldContain("linked-payload");
+        ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
+        result.Report.Worktree.ShouldBe(repo);
+        File.ReadAllText(Path.Combine(repo, "App/bin-clean-source/linked-payload")).ShouldBe("external bytes");
+        File.ReadAllText(outside).ShouldBe("external bytes");
+    }
+
+    private sealed class LinkedBuildOutput(string outside) : IDriver
+    {
+        private readonly ProcessDriver _driver = WarmDriver();
+
+        public async Task<DriverResult> RunAsync(DriverRequest request, CancellationToken cancellationToken)
+        {
+            var result = await _driver.RunAsync(request, cancellationToken);
+            if (CheckpointFixtures.IsBuild(request) && result.ExitCode == 0)
+                CreateHardLink(outside, Path.Combine(request.WorkingDirectory, "App/bin-clean-source/linked-payload"));
+            return result;
+        }
+
+        public void Kill(bool entireProcessTree) => _driver.Kill(entireProcessTree);
+    }
+
+    // The removed --strict-source detached mode wrote cleanSource and externalInputs. Its receipts must still validate
+    // as before: complete, matching the SDK files on disk, from its own checkout path, and named on every row line.
+    [Test]
+    public void Legacy_detached_receipts_still_validate_as_before()
+    {
+        var sha = CheckpointReportFixture.Sha;
+        var sdk = Directory.CreateDirectory(Path.Combine(TempDir(), "sdk", "9.0.100")).FullName;
+        var packages = Directory.CreateDirectory(Path.Combine(TempDir(), "packages")).FullName;
+        File.WriteAllText(Path.Combine(sdk, "Sdk.props"), "<Project />");
+        File.WriteAllText(Path.Combine(packages, "tunit.props"), "<Project />");
+        sdk = CleanExternalInputs.NativePath(sdk);
+        packages = CleanExternalInputs.NativePath(packages);
+        var files = new[] { Path.Combine(sdk, "Sdk.props"), Path.Combine(packages, "tunit.props") }
+            .Order(StringComparer.Ordinal)
+            .Select(path => CleanExternalInputs.Capture(path, CancellationToken.None)).ToList();
+        var inputs = new CleanExternalInputs("9.0.100", sdk,
+            Antiphon.HostCleanup.Checkpoints.FilesystemIdentityReader.Read(
+                CheckpointCleanupDefaults.Context.Io, sdk),
+            packages, files);
+        inputs.IsComplete().ShouldBeTrue();
+        var checkout = Path.Combine(Path.GetTempPath(), "antiphon-clean-source-" + new string('0', 32), "source");
+        var plainLine = CheckpointReportFixture.CountReport().Rows.Single().Line!;
+
+        ReportModel Legacy(CleanExternalInputs? external, string worktree, bool cleanSource = true, string? line = null)
+        {
+            var report = CheckpointReportFixture.CountReport();
+            report.Worktree = worktree;
+            // The report and its row share one SourceEvidence, as the row verb writes them.
+            report.Source.CleanSource = cleanSource;
+            report.Source.ExternalInputs = external;
+            report.Rows.Single().Line = line ?? plainLine + " cleanSource=true externalInputs=" + (external?.Digest ?? "missing");
+            return report;
+        }
+
+        ReportValidator.Validate(Legacy(inputs, checkout), sha).ShouldBeNull("a complete legacy receipt");
+        ReportValidator.Validate(Legacy(null, checkout), sha).ShouldBe("report_source_ineligible", "externalInputs missing");
+        var changed = inputs with { Files = [files[0] with { Sha256 = new string('0', 64) }, .. files.Skip(1)] };
+        ReportValidator.Validate(Legacy(changed, checkout), sha).ShouldBe("receipt_external_inputs_unverified", "sha256 changed");
+        ReportValidator.Validate(Legacy(inputs, TempDir()), sha)
+            .ShouldBe("receipt_external_inputs_unverified", "cleanSource=true from an ordinary worktree");
+        ReportValidator.Validate(Legacy(null, checkout, cleanSource: false, line: plainLine), sha)
+            .ShouldBe("receipt_external_inputs_unverified", "the legacy checkout path without cleanSource");
+        ReportValidator.Validate(Legacy(inputs, checkout, line: plainLine), sha)
+            .ShouldBe("receipt_external_inputs_disagreement", "a row line without cleanSource=/externalInputs=");
+        ReportValidator.Validate(Legacy(null, TempDir(), cleanSource: false), sha)
+            .ShouldBe("receipt_external_inputs_disagreement", "cleanSource= on an ordinary row line");
+        ReportValidator.Validate(CheckpointReportFixture.CountReport(), sha).ShouldBeNull("the ordinary control receipt");
+    }
+
     // The detached clean-source checkout was removed: the value is an invalid input, refused before any build.
     [Test]
     public async Task Strict_source_detached_is_refused_as_invalid_input()

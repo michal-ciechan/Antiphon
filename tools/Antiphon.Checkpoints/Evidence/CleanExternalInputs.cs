@@ -84,7 +84,7 @@ public readonly record struct CleanExternalInputs(string SdkVersion, string SdkD
     private static bool Inside(string root, string path) => path.StartsWith(root + Path.DirectorySeparatorChar, PathComparison);
 
     // The final, link-resolved spelling of an existing path: a recorded input must still name itself.
-    private static string NativePath(string path)
+    internal static string NativePath(string path)
     {
         if (!OperatingSystem.IsWindows())
         {

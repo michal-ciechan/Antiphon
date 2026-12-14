@@ -891,7 +891,10 @@ Its former `detached` value, which built each row in a tool-owned copy of the
 commit, was removed on 2026-12-14 (operator: always warm builds, no custom
 checkouts); the row verb now refuses it as invalid input, exit 2. Receipts that
 value produced still read: the validator keeps checking their `cleanSource` and
-`externalInputs` fields.
+`externalInputs` fields. Leftover `<temp>/antiphon-clean-source-*` directories
+and their `.git/worktrees` registrations from earlier rows of that mode are no
+longer reclaimed automatically: remove each directory by its exact path, then
+prune the stale registration with `git worktree prune`.
 
 The active output needs a complete custody ledger for a receipt. A skipped
 entry, including a multiply linked file, reports `output_custody_unverified`
