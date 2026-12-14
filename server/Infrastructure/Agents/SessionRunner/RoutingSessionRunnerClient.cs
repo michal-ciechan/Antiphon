@@ -42,6 +42,9 @@ public sealed class RoutingSessionRunnerClient : ISessionRunnerClient
     public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
         _directory.Local.GetCapabilitiesAsync(ct);
 
+    public Task<RunnerCapabilitiesDto?> ReadLaunchCapabilitiesAsync(CancellationToken ct) =>
+        _directory.Local.ReadLaunchCapabilitiesAsync(ct);
+
     // Descriptor probes without a session identity address this routing facade's local surface.
     // Remote admission uses the explicitly runner-scoped client returned by the directory.
     public Task<RunnerCodexCliVersionDto?> GetCodexCliVersionAsync(RunnerCodexCliProbeRequest request, CancellationToken ct) =>

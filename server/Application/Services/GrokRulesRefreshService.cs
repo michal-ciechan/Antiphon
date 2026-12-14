@@ -115,7 +115,7 @@ public sealed class GrokRulesRefreshService(
         if (spec.GrokRulesPayload is not { } payload) return;
         using var scope = scopes.CreateScope();
         var runner = scope.ServiceProvider.GetRequiredService<ISessionRunnerClient>();
-        if ((await runner.GetCapabilitiesAsync(ct))?.Features?.Contains(GrokRulesTransport.Capability, StringComparer.Ordinal) != true)
+        if ((await runner.ReadLaunchCapabilitiesAsync(ct))?.Features?.Contains(GrokRulesTransport.Capability, StringComparer.Ordinal) != true)
             throw new ConflictException("Selected runner does not advertise grokRulesFileV1.", "grok_rules_transport_unsupported");
         var bytes = GrokRulesTransport.Encode(payload, true, settings.Value.MaxFileBytes);
         session.GrokRulesGeneration = payload.Generation;

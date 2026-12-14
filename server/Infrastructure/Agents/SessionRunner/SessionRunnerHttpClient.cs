@@ -252,7 +252,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     {
         GrokRulesLaunchValidation.Validate(spec, _rulesSettings);
         if (spec.GrokRulesPayload is not null
-            && (await GetCapabilitiesAsync(ct))?.Features?.Contains(GrokRulesTransport.Capability, StringComparer.Ordinal) != true)
+            && (await ReadLaunchCapabilitiesAsync(ct))?.Features?.Contains(GrokRulesTransport.Capability, StringComparer.Ordinal) != true)
             throw new ConflictException("Selected runner does not advertise grokRulesFileV1.", "grok_rules_transport_unsupported");
         if (await GetTranscriptCapabilityMismatchAsync(spec.Kind, ct) is { } mismatch)
             throw new RunnerCapabilityMismatchException(mismatch.Message);
@@ -472,6 +472,20 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     /// </summary>
     public async Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
         (await ProbeCapabilitiesAsync(ct)).Capabilities;
+
+    /// <summary>
+    /// CARD-2445: launch gates use the retrying probe. A cached snapshot survives a refused
+    /// refresh. With no snapshot, a non-definite refusal defers before any POST.
+    /// </summary>
+    public async Task<RunnerCapabilitiesDto?> ReadLaunchCapabilitiesAsync(CancellationToken ct)
+    {
+        await EnsureCapabilitiesProbedAsync(ct).ConfigureAwait(false);
+        RunnerCapabilitiesDto? cached;
+        lock (_capabilityGate)
+            cached = _cachedCapabilities;
+        ThrowIfCapabilityProbeRefused(cached);
+        return cached;
+    }
 
     /// <summary>CARD-1424 D-7: the same read, with the failure classified by <see cref="RunnerCapabilitiesFailure"/>.</summary>
     public async Task<RunnerCapabilitiesProbe> ProbeCapabilitiesAsync(CancellationToken ct)

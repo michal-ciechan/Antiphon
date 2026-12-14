@@ -48,6 +48,22 @@ public interface ISessionRunnerClient : IRunnerHostPollClient, IRunnerTaskTransc
     async Task<RunnerCapabilitiesProbe> ProbeCapabilitiesAsync(CancellationToken ct) =>
         RunnerCapabilitiesProbe.From(await GetCapabilitiesAsync(ct));
 
+    /// <summary>
+    /// CARD-2445: the capability read a launch gate uses. A classified non-definite refusal that
+    /// is not <see cref="RunnerCapabilitiesProbe.NoAnswer"/> defers the launch. A null answer
+    /// with no classified failure stays no evidence for the caller's feature check. Production
+    /// clients retry inside the probe deadline and keep a cached snapshot.
+    /// </summary>
+    async Task<RunnerCapabilitiesDto?> ReadLaunchCapabilitiesAsync(CancellationToken ct)
+    {
+        var probe = await ProbeCapabilitiesAsync(ct);
+        if (probe.Capabilities is null
+            && !probe.Definite
+            && probe.FailureReason != RunnerCapabilitiesProbe.NoAnswer)
+            throw new RunnerLaunchDeferredException("capabilities", probe.FailureReason ?? "transport");
+        return probe.Capabilities;
+    }
+
     /// <summary>Old clients have no descriptor-specific CLI evidence. Caller cancellation propagates.</summary>
     Task<RunnerCodexCliVersionDto?> GetCodexCliVersionAsync(RunnerCodexCliProbeRequest request, CancellationToken ct) =>
         Task.FromResult<RunnerCodexCliVersionDto?>(null);
