@@ -262,7 +262,7 @@ public static class ReviewTriggerEndpoints
         return parsed;
     }
 
-    private static ReviewTriggerPaths.Compiled[]? ValidateSettings(ReviewTriggerScope scope, ReviewTriggerRuleSettings settings)
+    internal static ReviewTriggerPaths.Compiled[]? ValidateSettings(ReviewTriggerScope scope, ReviewTriggerRuleSettings settings)
     {
         ReviewTriggerPaths.Compiled[]? compiled = null;
         try

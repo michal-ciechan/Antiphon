@@ -28,6 +28,7 @@ public sealed record ReviewTriggerRuleSettings
     public bool? IncludeDrafts { get; init; }
     public IReadOnlyList<string>? BaseBranches { get; init; }
     public IReadOnlyList<string>? SkipLabels { get; init; }
+    public IReadOnlyList<string>? SkipAuthors { get; init; }
     public string? RequireLabel { get; init; }
     public string? OptInLabel { get; init; }
     public IReadOnlyList<string>? IncludePaths { get; init; }
