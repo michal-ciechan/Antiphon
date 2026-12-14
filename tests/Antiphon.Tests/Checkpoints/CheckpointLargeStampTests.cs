@@ -382,13 +382,19 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
 
     private string Repo(string project = "<Project />")
     {
+        // Round 9b: one template per project text, built once per test process; each test gets a private copy with
+        // the template's file times (CheckpointFixtureRepoTemplate).
         var root = Path.Combine(TempDir(), "repo");
-        Directory.CreateDirectory(Path.Combine(root, "App"));
-        File.WriteAllText(Path.Combine(root, ".gitignore"), "bin-*/\nobj/\n.antiphon/\n");
-        File.WriteAllText(Path.Combine(root, "App/App.csproj"), project);
-        CheckpointFixtureProcess.Git(root, "init", "-b", "fixture");
-        CheckpointFixtureProcess.Git(root, "add", "-A");
-        CheckpointFixtureProcess.Git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture", "--no-verify");
+        var key = "c1532-repo-" + Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(project)))[..16];
+        CheckpointFixtureRepoTemplate.CloneOrBuild(key, root, seed =>
+        {
+            Directory.CreateDirectory(Path.Combine(seed, "App"));
+            File.WriteAllText(Path.Combine(seed, ".gitignore"), "bin-*/\nobj/\n.antiphon/\n");
+            File.WriteAllText(Path.Combine(seed, "App/App.csproj"), project);
+            CheckpointFixtureProcess.Git(seed, "init", "-b", "fixture");
+            CheckpointFixtureProcess.Git(seed, "add", "-A");
+            CheckpointFixtureProcess.Git(seed, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture", "--no-verify");
+        });
         return root;
     }
 

@@ -345,12 +345,22 @@ public sealed class CheckpointSourceStateTests
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "c835-git-" + Guid.NewGuid().ToString("N"));
 
-        public GitFixture()
+        // Round 9b: one seed shape for every test, built once per test process; each fixture is a private copy with
+        // the template's file times (CheckpointFixtureRepoTemplate), so its index reads as right after the commit.
+        public GitFixture() => CheckpointFixtureRepoTemplate.CloneOrBuild("c835-git-seed", Root, Seed);
+
+        private static void Seed(string root)
         {
-            Directory.CreateDirectory(Root);
+            string Git(params string[] args) => Run(CheckpointFixtureProcess.GitExecutable, root, args);
+            void Write(string path, string value)
+            {
+                var full = Path.Combine(root, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                File.WriteAllText(full, value);
+            }
             Git("init", "-q");
             // Round 8a: no background `git maintenance run --auto` child after each fixture commit.
-            File.AppendAllText(Path.Combine(Root, ".git", "config"), "[maintenance]\n\tauto = false\n");
+            File.AppendAllText(Path.Combine(root, ".git", "config"), "[maintenance]\n\tauto = false\n");
             Git("config", "user.name", "Checkpoint Test");
             Git("config", "user.email", "checkpoint@example.invalid");
             Git("config", "core.autocrlf", "false");

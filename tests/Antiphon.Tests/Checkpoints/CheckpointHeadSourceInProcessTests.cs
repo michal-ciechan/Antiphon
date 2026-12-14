@@ -23,7 +23,8 @@ public sealed class CheckpointHeadSourceInProcessTests
 
     private static readonly Scenario[] Scenarios =
     [
-        // Right after the fixture commit every entry is racy (same second as the index): checked by content.
+        // Right after the fixture commit every entry is racy (same second as the index): checked by content. The
+        // repository is a time-preserving copy of the seed template, so on Windows that stays true in the copy.
         new("clean", _ => { }, Dirty: 0),
         new("clean-settled", r => r.Settle(), Dirty: 0),
         // Deterministic racy-clean: an entry in the index file's own second, earlier by nanoseconds, unchanged.
@@ -358,22 +359,29 @@ public sealed class CheckpointHeadSourceInProcessTests
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "c835-head-" + Guid.NewGuid().ToString("N"));
 
-        public Repo()
+        // Round 9b: every scenario starts from this one seed shape, so it is built once per test process and each
+        // repository is a private copy with the template's file times (CheckpointFixtureRepoTemplate): the copied
+        // index and its racy entries read as right after the seed commit.
+        public Repo() => CheckpointFixtureRepoTemplate.CloneOrBuild("c835-head-seed", Root, Seed);
+
+        private static void Seed(string root)
         {
-            Directory.CreateDirectory(Root);
-            Git("init", "-q");
+            Run(root, "init", "-q");
             // The three settings `git config` would write, appended as the same INI text (round 5: three fewer git
             // children per repository; a later `git config core.autocrlf` edits this one key). Round 8a: no
             // background `git maintenance run --auto` child after each fixture commit.
-            File.AppendAllText(Path.Combine(Root, ".git", "config"),
+            File.AppendAllText(Path.Combine(root, ".git", "config"),
                 "[user]\n\tname = Checkpoint Test\n\temail = checkpoint@example.invalid\n[core]\n\tautocrlf = false\n"
                 + "[maintenance]\n\tauto = false\n");
-            Write(".gitignore", "bin/\nobj/\nbin-*/\n");
-            Write("seed.txt", "seed\n");
-            Write("bin-x/tracked.txt", "tracked\n");
+            foreach (var (relative, text) in new[] { (".gitignore", "bin/\nobj/\nbin-*/\n"), ("seed.txt", "seed\n"), ("bin-x/tracked.txt", "tracked\n") })
+            {
+                var full = Path.Combine(root, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                File.WriteAllText(full, text);
+            }
             // One add: -f matters only for the ignored bin-x/tracked.txt, so this is the two adds' index.
-            Git("add", "-f", ".gitignore", "seed.txt", "bin-x/tracked.txt");
-            Git("commit", "-qm", "seed");
+            Run(root, "add", "-f", ".gitignore", "seed.txt", "bin-x/tracked.txt");
+            Run(root, "commit", "-qm", "seed");
         }
 
         public string Head => Git("rev-parse", "HEAD").Trim();
