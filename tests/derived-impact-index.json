@@ -28158,6 +28158,12 @@
       ]
     },
     {
+      "path": "server/Api/Endpoints/ReviewTriggerEndpoints.cs",
+      "classes": [
+        "ReviewTriggerSkipAuthorsTests"
+      ]
+    },
+    {
       "path": "server/Api/Endpoints/SessionEndpoints.cs",
       "classes": [
         "ImpactedClassesSelectorTests"
@@ -28811,6 +28817,7 @@
         "ReviewPollingApiTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests",
+        "ReviewTriggerSkipAuthorsTests",
         "ReviewTriggerStoreTests"
       ]
     },
@@ -30194,6 +30201,7 @@
         "ReviewGuardTests",
         "ReviewPolicyBundleEditTests",
         "ReviewPolicyLayeringTests",
+        "ReviewTriggerSkipAuthorsTests",
         "ReviewViewerIdentityServiceTests",
         "RunnerStateServiceUnitTests"
       ]
@@ -34144,13 +34152,15 @@
         "ReviewPolicyPathLabelTests",
         "ReviewRiskTierTests",
         "ReviewTriggerPolicyApiTests",
-        "ReviewTriggerResolverTests"
+        "ReviewTriggerResolverTests",
+        "ReviewTriggerSkipAuthorsTests"
       ]
     },
     {
       "path": "server/Application/Review/ReviewTriggerResolver.cs",
       "classes": [
-        "ReviewTriggerResolverTests"
+        "ReviewTriggerResolverTests",
+        "ReviewTriggerSkipAuthorsTests"
       ]
     },
     {
