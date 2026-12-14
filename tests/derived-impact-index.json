@@ -9507,12 +9507,12 @@
       "reason": "cap",
       "owed": 33,
       "first": [
+        "ReviewPackageSourcesTests",
         "ReviewRoutedGroupingTests",
         "ReviewSummaryDetailsTests",
         "ConfigCheckTests",
         "ReviewApprovalBarTests",
         "ReviewGuardTests",
-        "ReviewPackageSourcesTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewVerificationTests"
       ],
@@ -30539,6 +30539,12 @@
       "classes": [
         "Phase9SessionDeliveryProfileStoreTests",
         "SessionDeliveryProfileUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/ISessionReconciliationStore.cs",
+      "classes": [
+        "SessionReconciliationPolicyTests"
       ]
     },
     {
