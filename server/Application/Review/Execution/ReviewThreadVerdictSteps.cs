@@ -1,5 +1,9 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
@@ -20,18 +24,37 @@ public static class ReviewThreadVerdictSteps
 
     public const string DryRun = "A dry run does not judge other reviewers' threads.";
 
-    public static Task<NodeResult> ThreadVerdictsAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
+    public static async Task<NodeResult> ThreadVerdictsAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         if (!walk.Policy.AutoThreadVerdicts)
-            return Task.FromResult(NodeResult.Skip(AutoOff));
+            return NodeResult.Skip(AutoOff);
         var current = walk.Iteration.Iteration;
         if (!walk.Run.Iterations.Any(i => i.Iteration < current && i.HeadSha != null))
-            return Task.FromResult(NodeResult.Skip(FirstIteration));
+            return NodeResult.Skip(FirstIteration);
         if (walk.Run.DryRun)
-            return Task.FromResult(NodeResult.Skip(DryRun));
+            return NodeResult.Skip(DryRun);
 
-        // S3 stub: the judging pass arrives in S4; until then the node skips without a decision call.
-        return Task.FromResult(NodeResult.Skip(
-            "Other reviewers' threads are not judged on a push yet (CARD-2154 S4 adds it). Reconcile still judges them."));
+        // Open threads, and outdated ones (D-6: an outdated thread gets its reply on a verdict pass, never from the sync path).
+        var statuses = ReviewRoundsPolicy.OpenStatuses.Append(ReviewFindingStatus.Outdated).ToList();
+        var findings = await walk.Store.TrackedOpenFindingsWithEventsAsync(walk.Key, statuses, ct);
+        var head = walk.Iteration.HeadSha ?? walk.HeadSha;
+        var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
+        var verdicts = await ReviewThreadVerdicts.ApplyAsync(findings, head, policy, walk.Services.GetService<DecisionChain>(), ReadAsync, walk.Now(),
+            walk.Store.AddFindingEvent, ct, token => walk.Host.ListApprovalsAsync(walk.Binding.Target, token));
+        return NodeResult.Ok(null, Describe(verdicts), verdicts);
+
+        async Task<string?> ReadAsync(string path)
+        {
+            if (!walk.Host.Capabilities.CanReadFiles)
+                throw new CodeHostException(CodeHostFailureKind.Unsupported, "The code host reads no files.");
+            return await walk.Host.ReadFileAsync(walk.Binding.Target, head, path, ct);
+        }
     }
+
+    /// <summary>The node summary: the count of each verdict, or that there was no thread to judge.</summary>
+    public static string Describe(IReadOnlyList<ReviewFinishVerdict> verdicts) =>
+        verdicts.Count == 0
+            ? "No open thread from another reviewer to judge."
+            : "Other reviewers' threads: " + string.Join(", ", verdicts.GroupBy(v => v.Verdict, StringComparer.Ordinal)
+                .OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}"));
 }
