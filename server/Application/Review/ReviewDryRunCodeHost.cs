@@ -88,6 +88,10 @@ public sealed class ReviewDryRunCodeHost(ICodeHost inner, ReviewRun run, Func<Da
     public Task<IReadOnlyList<CodeHostSubmittedReview>> ListSubmittedReviewsAsync(CodeHostTarget target, CancellationToken ct) =>
         inner.ListSubmittedReviewsAsync(target, ct);
 
+    /// <summary>CARD-2154 (D-7): forwarded; a default empty list here would hide the inner host's approvals.</summary>
+    public Task<IReadOnlyList<CodeHostApproval>> ListApprovalsAsync(CodeHostTarget target, CancellationToken ct) =>
+        inner.ListApprovalsAsync(target, ct);
+
     public Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct)
     {
         Record(new(now(), "review", review.CommitSha, $"review with {review.Comments.Count} inline comments", review.Body, review.Comments));

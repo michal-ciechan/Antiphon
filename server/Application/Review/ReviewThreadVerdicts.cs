@@ -11,9 +11,13 @@ namespace Antiphon.Server.Application.Review;
 /// <summary>
 /// GitHub #66: a verdict on each open thread another reviewer opened (imported by #64). One batched decision call asks, per
 /// thread, whether the comment is addressed in the code at the head, given the comment and the code around its line. A
-/// confident yes replies "looks addressed" and, when <c>Review:Policy:ResolveOthersThreads</c> allows, resolves the thread; a
-/// confident no replies "still open" when <c>ReplyToOthersThreads</c> allows; anything else is left unclear and unanswered.
-/// Replies are once per head.
+/// confident yes replies "looks addressed" and, when <c>Review:Policy:ResolveOthersThreads</c> allows and the thread's line is in
+/// its file at the head (CARD-2154 D-3), resolves the thread; a confident no replies "still open"; a mid-band answer replies
+/// "could not decide" and never resolves. Replies cite the file and line when the line is there, and go only to authors
+/// <c>OthersReplyAudience</c> allows while <c>ReplyToOthersThreads</c> is on (D-1). No chain, no answer or a refused answer posts
+/// nothing. Replies are once per head. CARD-2154: a confident yes with a citation also resolves when
+/// <c>ResolveOthersOnAuthorApproval</c> is on and the thread's author approved the PR strictly after the thread (D-4); a thread
+/// already outdated gets one outdated reply on a verdict pass, with no model call and no resolve (D-6).
 /// </summary>
 public static class ReviewThreadVerdicts
 {
@@ -32,28 +36,47 @@ public static class ReviewThreadVerdicts
     /// </summary>
     public static string RepeatKey(string? text) => text is null ? "" : Probability.Replace(text, "p=?");
 
+    /// <summary>CARD-2154 (D-6): how a bot outdated reply starts; a thread that has one is not given another.</summary>
+    public const string OutdatedPrefix = "Outdated at ";
+
+    /// <param name="listApprovals">
+    /// CARD-2154 (D-4): the PR's approvals, read at most once per pass, and only when <c>ResolveOthersOnAuthorApproval</c> is on and
+    /// a cited, confident yes is not already resolved by <c>ResolveOthersThreads</c>; null reads none. A
+    /// <see cref="CodeHostException"/> from it skips only the approval rule.
+    /// </param>
     public static async Task<IReadOnlyList<ReviewFinishVerdict>> ApplyAsync(IReadOnlyList<ReviewFinding> findings, string head, ReviewPolicySettings policy,
-        DecisionChain? chain, Func<string, Task<string?>> readAtHead, DateTime now, Action<ReviewFindingEvent> addEvent, CancellationToken ct)
+        DecisionChain? chain, Func<string, Task<string?>> readAtHead, DateTime now, Action<ReviewFindingEvent> addEvent, CancellationToken ct,
+        Func<CancellationToken, Task<IReadOnlyList<CodeHostApproval>>>? listApprovals = null)
     {
-        var external = findings.Where(f => f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)
-            && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) && f.FilePath.Length > 0).ToList();
-        if (external.Count == 0)
+        var external = findings.Where(f => IsExternal(f) && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) && f.FilePath.Length > 0).ToList();
+        // D-6: threads already outdated, never given an outdated reply; they are not put to the model and never resolved here.
+        var outdated = findings.Where(f => IsExternal(f) && f.Status == ReviewFindingStatus.Outdated && f.FilePath.Length > 0
+            && !f.Events.Any(IsOutdatedReply)).ToList();
+        if (external.Count == 0 && outdated.Count == 0)
             return [];
+
+        var verdicts = new List<ReviewFinishVerdict>();
+        IReadOnlyList<CodeHostApproval>? approvals = null;
+        foreach (var finding in outdated)
+        {
+            var cited = Citation(finding, await ReadAsync(finding.FilePath));
+            Event(finding, ReviewFindingAction.Reply,
+                $"{OutdatedPrefix}{ReviewIntake.Short(head)}{(cited is null ? "" : $" at {cited}")}: the thread's code is gone at the head (Antiphon's check).",
+                reply: Replies(policy, finding));
+            verdicts.Add(new(finding.Key, "outdated", $"another reviewer's thread{(cited is null ? "" : $" at {cited}")}"));
+        }
+
+        if (external.Count == 0)
+            return verdicts;
         if (chain is null)
-            return external.Select(f => new ReviewFinishVerdict(f.Key, "unclear", "no decision chain")).ToList();
+            return verdicts.Concat(external.Select(f => new ReviewFinishVerdict(f.Key, "unclear", "no decision chain"))).ToList();
 
         var state = new StringBuilder().Append("Review comments by other reviewers, and the code at ").Append(ReviewIntake.Short(head)).AppendLine(".");
+        var citations = new Dictionary<Guid, string?>();
         foreach (var finding in external)
         {
-            string? text;
-            try
-            {
-                text = await readAtHead(finding.FilePath);
-            }
-            catch (CodeHostException)
-            {
-                text = null;
-            }
+            var text = await ReadAsync(finding.FilePath);
+            citations[finding.Id] = Citation(finding, text);
 
             state.AppendLine().Append("### ").Append(finding.Key).Append(" on ").Append(finding.FilePath)
                 .Append(finding.LineStart is { } l ? $":{l}" : "").AppendLine().AppendLine(finding.Body.Trim()).AppendLine("Code now:").AppendLine("```")
@@ -69,10 +92,9 @@ public static class ReviewThreadVerdicts
         }
         catch (DecisionChainException ex)
         {
-            return external.Select(f => new ReviewFinishVerdict(f.Key, "unclear", $"no verdict: {ex.Message}")).ToList();
+            return verdicts.Concat(external.Select(f => new ReviewFinishVerdict(f.Key, "unclear", $"no verdict: {ex.Message}"))).ToList();
         }
 
-        var verdicts = new List<ReviewFinishVerdict>();
         foreach (var finding in external)
         {
             if (!decided.Answers.TryGetValue(QuestionName(finding.Key), out var answer) || answer.Refused)
@@ -82,32 +104,72 @@ public static class ReviewThreadVerdicts
             }
 
             var p = ReviewIntakeSteps.YesProbability(answer);
+            var cited = citations[finding.Id];
+            var at = $"{ReviewIntake.Short(head)}{(cited is null ? "" : $" at {cited}")}";
+            var replies = Replies(policy, finding);
             if (p >= AddressedAt)
             {
-                var resolve = policy.ResolveOthersThreads;
+                // D-3: resolve only with a citation; a confident yes on probability alone replies and leaves the thread open.
+                // D-4: with a citation, the author's approval since the thread resolves too when that rule is on.
+                var resolve = cited is not null
+                    && (policy.ResolveOthersThreads || policy.ResolveOthersOnAuthorApproval && await ApprovedSinceAsync(finding));
                 Event(finding, resolve ? ReviewFindingAction.Fixed : ReviewFindingAction.Reply,
-                    $"Looks addressed at {ReviewIntake.Short(head)} (Antiphon's check, p={p:0.00}).", reply: resolve || policy.ReplyToOthersThreads);
+                    $"Looks addressed at {at} (Antiphon's check, p={p:0.00}).", reply: resolve || replies);
                 if (resolve)
                 {
                     finding.Status = ReviewFindingStatus.Fixed;
                     finding.UpdatedAt = now;
                 }
 
-                verdicts.Add(new(finding.Key, "addressed", $"p={p:0.00}{(resolve ? ", resolved" : "")}"));
+                verdicts.Add(new(finding.Key, "addressed", $"{(cited is null ? "" : $"{cited} ")}p={p:0.00}{(resolve ? ", resolved" : "")}"));
             }
             else if (p <= OpenAt)
             {
-                Event(finding, ReviewFindingAction.Reply, $"Still open at {ReviewIntake.Short(head)} (Antiphon's check, p={p:0.00}).",
-                    reply: policy.ReplyToOthersThreads);
+                Event(finding, ReviewFindingAction.Reply, $"Still open at {at} (Antiphon's check, p={p:0.00}).", reply: replies);
                 verdicts.Add(new(finding.Key, "not-addressed", $"{finding.FilePath}:{finding.LineStart} p={p:0.00}"));
             }
             else
             {
+                // D-2: a mid-band answer is answered as unclear and never resolves.
+                Event(finding, ReviewFindingAction.Reply, $"Could not decide at {at} (Antiphon's check, p={p:0.00}).", reply: replies);
                 verdicts.Add(new(finding.Key, "unclear", $"p={p:0.00}"));
             }
         }
 
         return verdicts;
+
+        async Task<string?> ReadAsync(string path)
+        {
+            try
+            {
+                return await readAtHead(path);
+            }
+            catch (CodeHostException)
+            {
+                return null;
+            }
+        }
+
+        async Task<bool> ApprovedSinceAsync(ReviewFinding finding)
+        {
+            if (listApprovals is null || Author(finding) is not { } author)
+                return false;
+            if (approvals is null)
+            {
+                try
+                {
+                    approvals = await listApprovals(ct);
+                }
+                catch (CodeHostException)
+                {
+                    approvals = [];
+                }
+            }
+
+            // Strictly after the thread: an approval at its own time, or before it, does not count.
+            return approvals.Any(a => a.SubmittedAt > finding.CreatedAt
+                && string.Equals(ReviewThreadSync.Bare(a.Login), ReviewThreadSync.Bare(author), StringComparison.OrdinalIgnoreCase));
+        }
 
         void Event(ReviewFinding finding, ReviewFindingAction action, string text, bool reply)
         {
@@ -126,6 +188,49 @@ public static class ReviewThreadVerdicts
             finding.Events.Add(evt);
             addEvent(evt);
         }
+    }
+
+    /// <summary>
+    /// D-1: whether a verdict reply goes to <paramref name="finding"/>'s author. <c>ReplyToOthersThreads</c> must be on and
+    /// <c>OthersReplyAudience</c> must allow the author: <c>all</c> anyone, <c>bots</c> a bot login (ending in <c>[bot]</c>, or
+    /// Antiphon's own), <c>off</c> and any unknown value no one. A finding with no <c>external:</c> check is a person's.
+    /// </summary>
+    public static bool Replies(ReviewPolicySettings policy, ReviewFinding finding)
+    {
+        if (!policy.ReplyToOthersThreads)
+            return false;
+        return policy.OthersReplyAudience switch
+        {
+            ReviewOthersReplyAudience.All => true,
+            ReviewOthersReplyAudience.Bots => Author(finding) is { } login && IsBot(login),
+            _ => false,
+        };
+    }
+
+    /// <summary>The login after <c>external:</c> on the finding's check, or null when the check has no such prefix.</summary>
+    public static string? Author(ReviewFinding finding) =>
+        finding.CheckId is { } check && check.StartsWith(ReviewThreadSync.ExternalCheckPrefix, StringComparison.Ordinal)
+            ? check[ReviewThreadSync.ExternalCheckPrefix.Length..]
+            : null;
+
+    private static bool IsExternal(ReviewFinding finding) => finding.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsOutdatedReply(ReviewFindingEvent e) =>
+        e.ActorLogin == ReviewWalk.BotLogin && e.Text is { } text && text.StartsWith(OutdatedPrefix, StringComparison.Ordinal);
+
+    private static bool IsBot(string login) => login == ReviewWalk.BotLogin || login.EndsWith("[bot]", StringComparison.Ordinal);
+
+    /// <summary>
+    /// D-3: <c>file:line</c> when the finding names a line and that line is in the file at the head (1 to the line count after
+    /// normalising line endings, a final newline ending the last line); null when the line, or the file, is missing.
+    /// </summary>
+    private static string? Citation(ReviewFinding finding, string? text)
+    {
+        if (finding.FilePath.Length == 0 || finding.LineStart is not { } line || text is null)
+            return null;
+        var normal = text.ReplaceLineEndings("\n");
+        var count = normal.Length == 0 ? 0 : normal.Split('\n').Length - (normal.EndsWith('\n') ? 1 : 0);
+        return line >= 1 && line <= count ? $"{finding.FilePath}:{line}" : null;
     }
 
     private static string Snippet(string? text, int? line)

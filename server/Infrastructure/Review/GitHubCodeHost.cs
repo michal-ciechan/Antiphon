@@ -1152,6 +1152,32 @@ public sealed class GitHubCodeHost(
         return reviews;
     }
 
+    /// <summary>
+    /// CARD-2154 (D-7): <c>GET pulls/{n}/reviews</c>, page by page like <see cref="ListSubmittedReviewsAsync"/>, keeping only
+    /// <c>APPROVED</c> reviews (<see cref="ParseApproval"/>), empty bodies included.
+    /// </summary>
+    public async Task<IReadOnlyList<CodeHostApproval>> ListApprovalsAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        RequireCapturedRepository(target);
+        var number = RequirePr(target);
+        var path = $"{RepoPath(target)}/pulls/{number}/reviews";
+        var approvals = new List<CodeHostApproval>();
+        for (var page = 1; page <= MaxListingPages; page++)
+        {
+            using var entries = ParseArray(await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct), "reviews");
+            foreach (var entry in entries.RootElement.EnumerateArray())
+            {
+                if (ParseApproval(entry) is { } approval)
+                    approvals.Add(approval);
+            }
+
+            if (entries.RootElement.GetArrayLength() < PageSize)
+                break;
+        }
+
+        return approvals;
+    }
+
     /// <summary><c>POST issues/{n}/comments</c>: a PR's conversation is its issue; the Pull requests permission is enough.</summary>
     public async Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct)
     {
@@ -1248,6 +1274,20 @@ public sealed class GitHubCodeHost(
             state!,
             Time(review, "submitted_at") ?? Time(review, "created_at") ?? DateTime.MinValue,
             Text(review, "html_url"));
+    }
+
+    /// <summary>
+    /// CARD-2154 (D-7): an <c>APPROVED</c> review with a login and a submitted (else created) time, whatever its body; null for
+    /// anything else, including a review with no parseable time (never a substituted time).
+    /// </summary>
+    public static CodeHostApproval? ParseApproval(JsonElement review)
+    {
+        if (review.ValueKind != JsonValueKind.Object || !string.Equals(Text(review, "state"), "APPROVED", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var login = review.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object ? Text(user, "login") : null;
+        if (string.IsNullOrWhiteSpace(login))
+            return null;
+        return (Time(review, "submitted_at") ?? Time(review, "created_at")) is { } at ? new CodeHostApproval(login, at) : null;
     }
 
     private static bool IsSubmittedReviewState(string? state) =>

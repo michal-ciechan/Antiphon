@@ -125,6 +125,20 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     private readonly List<CodeHostSubmittedReview> _reviews = [];
 
+    /// <summary>CARD-2154 (D-7): an <c>APPROVED</c> review the approval listing returns.</summary>
+    public CodeHostApproval Approval(string login, DateTime submittedAt)
+    {
+        var approval = new CodeHostApproval(login, submittedAt);
+        lock (_approvals)
+            _approvals.Add(approval);
+        return approval;
+    }
+
+    private readonly List<CodeHostApproval> _approvals = [];
+
+    /// <summary>CARD-2154: thrown by the approval listing when set.</summary>
+    public CodeHostException? ListApprovalsFailure { get; set; }
+
     /// <summary>CARD-2412: thrown by the thread listing when set.</summary>
     public CodeHostException? ListReviewThreadsFailure { get; set; }
 
@@ -549,6 +563,16 @@ public sealed class ScriptedCodeHost : ICodeHost
             throw failure;
         lock (_reviews)
             return Task.FromResult<IReadOnlyList<CodeHostSubmittedReview>>(_reviews.ToList());
+    }
+
+    /// <summary>CARD-2154 (D-7): the scripted approvals, in the order they were scripted.</summary>
+    public Task<IReadOnlyList<CodeHostApproval>> ListApprovalsAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        _ = (target, ct);
+        if (ListApprovalsFailure is { } failure)
+            throw failure;
+        lock (_approvals)
+            return Task.FromResult<IReadOnlyList<CodeHostApproval>>(_approvals.ToList());
     }
 
     /// <summary>Runs before a conversation reply is recorded; throwing loses the reply.</summary>
