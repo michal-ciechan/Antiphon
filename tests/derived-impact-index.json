@@ -45335,6 +45335,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Configuration/SettingsValidation.cs",
+      "classes": [
+        "SettingOverridesTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/AbandonedLandingStore.cs",
       "classes": [
         "LandingStoreTests",

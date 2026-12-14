@@ -38,9 +38,9 @@ public static class SettingOverrideEndpoints
             RequireOperator(reads, viewer);
             return Results.Ok(await RunnerViewAsync(store, services.GetService<RunnerSettingsPushService>(), ct));
         });
-        group.MapPut("/overrides", async (SettingOverrideRequest request, SettingsCatalog catalog, ISettingOverrideStore store,
-            DatabaseSettingsReloadService reload, IServiceProvider services, ReviewReadScope reads, ReviewViewer viewer, TimeProvider time,
-            CancellationToken ct) =>
+        group.MapPut("/overrides", async (SettingOverrideRequest request, SettingsCatalog catalog, SettingsValidation validation,
+            ISettingOverrideStore store, DatabaseSettingsReloadService reload, IServiceProvider services, ReviewReadScope reads,
+            ReviewViewer viewer, TimeProvider time, CancellationToken ct) =>
         {
             RequireOperator(reads, viewer);
             var key = Key(request.Key);
@@ -49,16 +49,20 @@ public static class SettingOverrideEndpoints
                 throw new BadRequestException("A value is required; DELETE /api/settings/overrides?key= clears an override.");
             if ((scope == SettingOverride.ServerScope ? catalog.Check(key, request.Value) : RunnerCheck(key, request.Value)) is { } problem)
                 throw new BadRequestException(problem);
+            if (scope == SettingOverride.ServerScope)
+                Validate(validation, key, request.Value);
             await store.WriteAsync(scope, key, request.Value, Actor(viewer), Reason(request.Reason), time.GetUtcNow().UtcDateTime, ct);
             return await AppliedAsync(scope, key, catalog, store, reload, services, ct);
         });
-        group.MapDelete("/overrides", async (string? key, string? reason, string? scope, SettingsCatalog catalog, ISettingOverrideStore store,
-            DatabaseSettingsReloadService reload, IServiceProvider services, ReviewReadScope reads, ReviewViewer viewer, TimeProvider time,
-            CancellationToken ct) =>
+        group.MapDelete("/overrides", async (string? key, string? reason, string? scope, SettingsCatalog catalog, SettingsValidation validation,
+            ISettingOverrideStore store, DatabaseSettingsReloadService reload, IServiceProvider services, ReviewReadScope reads,
+            ReviewViewer viewer, TimeProvider time, CancellationToken ct) =>
         {
             RequireOperator(reads, viewer);
             var name = Key(key);
             var where = Scope(scope);
+            if (where == SettingOverride.ServerScope && (await store.ListAsync(where, ct)).Any(o => o.Key == name))
+                Validate(validation, name, null);
             if (await store.WriteAsync(where, name, null, Actor(viewer), Reason(reason), time.GetUtcNow().UtcDateTime, ct) is null)
                 throw new NotFoundException("Setting override", name, $"{name} has no database override in scope {where}.");
             return await AppliedAsync(where, name, catalog, store, reload, services, ct);
@@ -107,6 +111,14 @@ public static class SettingOverrideEndpoints
             : value.Length > SettingOverrideRules.MaxValueLength
                 ? $"An override value is at most {SettingOverrideRules.MaxValueLength} characters."
                 : null;
+
+    /// <summary>Refuses a server write the settings' own options validation would fail (slice 2), naming each failure.</summary>
+    private static void Validate(SettingsValidation validation, string key, string? value)
+    {
+        if (validation.Problems(key, value) is { Count: > 0 } problems)
+            throw new BadRequestException((value is null ? $"Clearing {key}" : $"{key}={value}")
+                + " fails the settings' own validation: " + string.Join("; ", problems));
+    }
 
     private static string Scope(string? scope)
     {

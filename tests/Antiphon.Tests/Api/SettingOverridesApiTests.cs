@@ -90,6 +90,27 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
     }
 
     /// <summary>
+    /// Slice 2: a value the setting's own options validation rejects is refused before it is stored, naming the failure; the running
+    /// server never sees it.
+    /// </summary>
+    [Test]
+    public async Task A_value_the_settings_own_validation_rejects_is_refused_before_it_is_stored()
+    {
+        using var client = factory.CreateClient();
+        var monitor = factory.Services.GetRequiredService<IOptionsMonitor<Probe>>();
+
+        var refused = await client.PutAsJsonAsync("/api/settings/overrides", new { key = Mode, value = "broken" });
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var text = Text(await Json(refused), "detail")!;
+        text.ShouldContain($"{Mode}=broken fails the settings' own validation");
+        text.ShouldContain("Probe: Mode cannot be broken.");
+        factory.Services.GetRequiredService<IConfiguration>()[Mode].ShouldBeNull();
+        monitor.CurrentValue.Mode.ShouldBe("");
+        var history = (await Json(await client.GetAsync($"/api/settings/overrides/history?key={Uri.EscapeDataString(Mode)}"))).EnumerateArray();
+        history.ShouldNotContain(r => Text(r, "value") == "broken");
+    }
+
+    /// <summary>
     /// Slice 3: a runner-scope override is stored for that runner and listed by GET /api/settings/runners, checked against the runner rules
     /// (a secret, or a key that would cut the runner off, is refused), and cleared by scope. The runner id is one no test connects, so
     /// nothing is pushed anywhere.
@@ -151,7 +172,8 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
             {
                 [Section + ":Enabled"] = "true",
             }));
-            builder.ConfigureServices((context, services) => services.Configure<Probe>(context.Configuration.GetSection(Section)));
+            builder.ConfigureServices((context, services) => services.AddOptions<Probe>().Bind(context.Configuration.GetSection(Section))
+                .Validate(probe => probe.Mode != "broken", "Mode cannot be broken."));
         }
     }
 }

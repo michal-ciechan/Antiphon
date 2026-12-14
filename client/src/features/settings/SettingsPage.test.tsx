@@ -202,7 +202,7 @@ describe('SettingsPage', () => {
     expect(await screen.findByTestId('routing-settings-tab')).toBeInTheDocument()
     selected('Routing')
     const names = screen.getAllByRole('tab').map((tab) => tab.textContent)
-    expect(names.slice(names.indexOf('Routing'), names.indexOf('Routing') + 3)).toEqual(['Routing', 'Concurrency', 'Status'])
+    expect(names.slice(names.indexOf('Routing'), names.indexOf('Routing') + 4)).toEqual(['Routing', 'Concurrency', 'Configuration', 'Status'])
     expect(concurrencyRequests).toBe(0)
 
     await userEvent.click(screen.getByRole('link', { name: 'open concurrency' }))

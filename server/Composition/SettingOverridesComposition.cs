@@ -15,6 +15,10 @@ internal static class SettingOverridesComposition
         var source = DatabaseSettingsSource.AddTo(builder.Configuration);
         builder.Services.AddSingleton(source);
         builder.Services.AddSingleton<SettingsCatalog>();
+        // Slice 2: the validated options types are read from the collection when first asked, after every registration.
+        var collection = builder.Services;
+        builder.Services.AddSingleton(sp => new SettingsValidation(sp, source, () => SettingsValidation.ValidatedTypes(collection),
+            sp.GetRequiredService<ILogger<SettingsValidation>>()));
         builder.Services.AddSingleton<DatabaseSettingsReloadService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DatabaseSettingsReloadService>());
         // Slice 3: runner-scope overrides pushed to connected phone-home runners (not started on a review-only host: no runners).

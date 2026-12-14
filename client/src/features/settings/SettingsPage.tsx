@@ -8,6 +8,7 @@ import { AgentTuiConfig } from './AgentTuiConfig'
 import { ApiKeysSection } from './ApiKeysSection'
 import { RoutingSettingsTab } from './RoutingSettingsTab'
 import { ConcurrencySettingsTab } from './ConcurrencySettingsTab'
+import { ConfigurationSettingsTab } from './ConfigurationSettingsTab'
 import { GuideLink } from '../guides/GuideLink'
 
 const SETTINGS_TABS = [
@@ -18,6 +19,7 @@ const SETTINGS_TABS = [
   'agent-tui',
   'routing',
   'concurrency',
+  'configuration',
   'status',
 ] as const
 
@@ -54,6 +56,7 @@ export function SettingsPage() {
             <Tabs.Tab value="agent-tui">AI Agent TUI</Tabs.Tab>
             <Tabs.Tab value="routing">Routing</Tabs.Tab>
             <Tabs.Tab value="concurrency">Concurrency</Tabs.Tab>
+            <Tabs.Tab value="configuration">Configuration</Tabs.Tab>
             <Tabs.Tab value="status">Status</Tabs.Tab>
           </Tabs.List>
 
@@ -83,6 +86,10 @@ export function SettingsPage() {
 
           <Tabs.Panel value="concurrency" pt="md">
             <ConcurrencySettingsTab />
+          </Tabs.Panel>
+
+          <Tabs.Panel value="configuration" pt="md">
+            <ConfigurationSettingsTab />
           </Tabs.Panel>
 
           <Tabs.Panel value="status" pt="md">

@@ -47,6 +47,22 @@ even before the server reconnects. The set is the runner's last configuration so
 - A runner without the `settingOverridesV1` capability (older, or `Settings:DatabaseOverrides:Enabled=false` in its own
   configuration) is listed as unsupported and asked again each pass.
 
+## Checked before it is stored
+
+A server write (set or clear) is first checked against the settings' own options validation: every options type with a
+registered validator (`IValidateOptions<T>`: validator classes, `Validate(...)`, data annotations) is built through its
+own options factory without and with the candidate, and the write is refused (400) for each failure the candidate adds,
+named `Type: failure`. The candidate is seen only by the checking call (an async-local overlay in the database provider,
+`DatabaseSettingsProvider.Trial`): no reload token is raised and no other request or options monitor sees it. A setting
+that was already failing does not block an unrelated key. Runner keys are checked by the runner rules only.
+
+## The Settings page
+
+Settings > Configuration (`/settings?tab=configuration`) lists the catalog (filter `?q=`, `?overridden=1` for overridden
+keys only): each key's value (secrets hidden), source, live or restart, and the running value while a restart is pending,
+with Override, Clear and History. The scope picker (`?scope=runner:*` or `runner:<id>`) shows that scope's overrides and,
+per runner, what it applied, refused and waits to restart for. A refused save shows the server's message as is.
+
 ## API (operators only)
 
 | Route | What it does |
@@ -61,7 +77,6 @@ An operator has instance scope, is a workflow editor (or the list is empty) and 
 
 ## Not yet
 
-- The Settings page in the client, and checking a value with the section's own options validation before it is saved.
 - Code defaults of keys no source sets: the catalog lists only keys some source sets, plus overrides.
 - Keys read while the server composes its services (before the database is read) take no override, and the catalog cannot
   tell them apart yet.

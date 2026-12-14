@@ -155,6 +155,64 @@ public sealed class SettingOverridesTests
         catalog.Check("Probe:Mode", new string('x', 4001)).ShouldBe("An override value is at most 4000 characters.");
     }
 
+    /// <summary>
+    /// Slice 2: a write is checked with the candidate in place for the checking flow only. Its options factory sees the candidate (also
+    /// through section binding); the monitor and any other async flow keep the rows in force; failures the candidate adds are reported,
+    /// a failure already there is not.
+    /// </summary>
+    [Test]
+    public async Task A_candidate_is_validated_through_the_settings_own_options_and_no_other_reader_sees_it()
+    {
+        var (configuration, source) = Configuration(new() { ["Probe:Mode"] = "file", ["Probe:Count"] = "2", ["Other:Mode"] = "bad" });
+        var collection = new ServiceCollection();
+        collection.AddOptions<Probe>().Bind(configuration.GetSection("Probe")).Validate(p => p.Count < 10, "Count must stay under 10.");
+        collection.AddOptions<Other>().Bind(configuration.GetSection("Other")).Validate(o => o.Mode != "bad", "Other mode is bad.");
+        var services = collection.BuildServiceProvider();
+        var monitor = services.GetRequiredService<IOptionsMonitor<Probe>>();
+        monitor.CurrentValue.Count.ShouldBe(2);
+        var validation = new SettingsValidation(services, source, () => SettingsValidation.ValidatedTypes(collection),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingsValidation>.Instance);
+        validation.OptionTypes.ShouldBe([typeof(Probe), typeof(Other)], ignoreOrder: true);
+
+        validation.Problems("Probe:Count", "12").ShouldBe(["Probe: Count must stay under 10."], "Other was failing already: not this write's problem");
+        validation.Problems("Probe:Count", "5").ShouldBeEmpty();
+        validation.Problems("Probe:Extra", "1").ShouldBeEmpty("a key no option reads changes nothing");
+
+        using (source.Provider.Trial("Probe:Count", "12"))
+        {
+            configuration["Probe:Count"].ShouldBe("12");
+            configuration.GetSection("Probe").GetChildren().Select(c => c.Key).ShouldBe(["Count", "Mode"]);
+            (await Task.Run(() => configuration["Probe:Count"])).ShouldBe("12", "the flow that set the trial carries it into its own tasks");
+            monitor.CurrentValue.Count.ShouldBe(2, "the monitor raised no reload and kept its value");
+        }
+
+        configuration["Probe:Count"].ShouldBe("2");
+        source.Provider.Apply([new SettingOverrideRow("Probe:Count", "4")]);
+        using (source.Provider.Trial("Probe:Count", null))
+            configuration["Probe:Count"].ShouldBe("2", "a cleared candidate shows the earlier source's value");
+        configuration["Probe:Count"].ShouldBe("4");
+
+        // Another request: a thread already running (Thread.Start carries the starter's async-locals, so it starts before the trial).
+        using var go = new ManualResetEventSlim();
+        var seen = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var other = new Thread(() =>
+        {
+            go.Wait();
+            seen.SetResult(configuration["Probe:Count"]);
+        });
+        other.Start();
+        using (source.Provider.Trial("Probe:Count", "12"))
+        {
+            go.Set();
+            (await seen.Task).ShouldBe("4", "another flow never sees the candidate");
+        }
+    }
+
+    public sealed class Other
+    {
+        public string Mode { get; set; } = "";
+    }
+
     private static (IConfigurationRoot Configuration, DatabaseSettingsSource Source) Configuration(Dictionary<string, string?> values)
     {
         var source = new DatabaseSettingsSource(enabled: false);

@@ -20,6 +20,14 @@ public sealed class DatabaseSettingsProvider : ConfigurationProvider
 {
     private readonly object gate = new();
 
+    /// <summary>
+    /// A candidate override seen only by the async flow that set it (<see cref="Trial"/>): a write is checked against the settings'
+    /// own options validation with the candidate in place, while every other reader keeps seeing the rows in force.
+    /// </summary>
+    private static readonly AsyncLocal<Candidate?> trial = new();
+
+    private sealed record Candidate(DatabaseSettingsProvider Provider, string Key, string? Value);
+
     public DateTime? LoadedAt { get; private set; }
 
     /// <summary>The last read failure, cleared by the next good read.</summary>
@@ -59,6 +67,54 @@ public sealed class DatabaseSettingsProvider : ConfigurationProvider
         if (changed)
             OnReload();
         return changed;
+    }
+
+    /// <summary>
+    /// Until disposed, this async flow alone reads <paramref name="key"/> as <paramref name="value"/> (null: as cleared, so an earlier
+    /// source's value shows). No reload token is raised and no other reader sees it.
+    /// </summary>
+    public IDisposable Trial(string key, string? value)
+    {
+        var previous = trial.Value;
+        trial.Value = new Candidate(this, key, value);
+        return new Restore(previous);
+    }
+
+    public override bool TryGet(string key, out string? value)
+    {
+        if (trial.Value is { } candidate && candidate.Provider == this && string.Equals(candidate.Key, key, StringComparison.OrdinalIgnoreCase))
+        {
+            value = candidate.Value;
+            return value is not null;
+        }
+
+        return base.TryGet(key, out value);
+    }
+
+    public override IEnumerable<string> GetChildKeys(IEnumerable<string> earlierKeys, string? parentPath)
+    {
+        if (trial.Value is not { } candidate || candidate.Provider != this)
+            return base.GetChildKeys(earlierKeys, parentPath);
+
+        var keys = new HashSet<string>(Data.Keys, StringComparer.OrdinalIgnoreCase);
+        if (candidate.Value is null)
+            keys.Remove(candidate.Key);
+        else
+            keys.Add(candidate.Key);
+        var prefix = parentPath is null ? "" : parentPath + ConfigurationPath.KeyDelimiter;
+        var children = keys.Where(k => k.Length > prefix.Length && k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .Select(k => k.IndexOf(ConfigurationPath.KeyDelimiter, prefix.Length, StringComparison.Ordinal) is var end and >= 0
+                ? k[prefix.Length..end]
+                : k[prefix.Length..])
+            .Concat(earlierKeys)
+            .ToList();
+        children.Sort(ConfigurationKeyComparer.Instance);
+        return children;
+    }
+
+    private sealed class Restore(Candidate? previous) : IDisposable
+    {
+        public void Dispose() => trial.Value = previous;
     }
 
     public void Fail(Exception e)
