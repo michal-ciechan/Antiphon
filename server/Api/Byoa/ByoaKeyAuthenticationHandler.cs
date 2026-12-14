@@ -34,7 +34,8 @@ public sealed class ByoaKeyAuthenticationHandler(
             return Fail(ByoaKeyService.FailureInvalid, error);
 
         var settings = review.CurrentValue;
-        var issuer = settings.Auth.IsGitHub ? settings.Auth.Issuer().AbsoluteUri : null;
+        // CARD-2188 S3 (D-8): in OIDC mode the authority, so a key made under no sign-in or GitHub sign-in is refused.
+        var issuer = settings.Auth.SessionIssuer();
         var result = await keys.AuthenticateAsync(presented.Key, issuer, Context.RequestAborted);
         if (!result.Succeeded)
             return Fail(result.FailureCode!, result.FailureMessage!);

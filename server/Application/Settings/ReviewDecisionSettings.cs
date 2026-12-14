@@ -735,12 +735,26 @@ public sealed class ReviewSettings
     /// <summary>GitHub #116: the runs list (<c>Review:RunsList</c>): which runs count as active.</summary>
     public ReviewRunsListSettings RunsList { get; set; } = new();
 
+    /// <summary>GitHub #246: the sandboxed NuGet restore behind the packs step's dependency graph (GitHub #222).</summary>
+    public ReviewDependencyGraphSettings DependencyGraph { get; set; } = new();
+
     /// <summary>
     /// GitHub #152: per-provider price tables (<c>Review:Providers:&lt;id&gt;:Prices:&lt;model&gt;</c>), keyed by the usage's
     /// provider (<c>claude-cli</c>, <c>codex-cli</c>). A configured row prices a one-shot reviewer from its recorded tokens and
     /// overrides the CLI's own figure; with none the CLI's figure is kept, as before.
     /// </summary>
     public Dictionary<string, ReviewProviderPriceSettings> Providers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>GitHub #246: <c>Review:DependencyGraph</c>.</summary>
+public sealed class ReviewDependencyGraphSettings
+{
+    /// <summary>
+    /// The dotnet host the dependency graph's restore runs: an SDK's <c>dotnet</c>, such as a mounted SDK. Empty runs <c>dotnet</c> from
+    /// PATH. The server image ships only the .NET runtime, so without this (or an image built on the SDK) the graph shows declared
+    /// versions and says once that the restore is unavailable.
+    /// </summary>
+    public string? DotnetPath { get; set; }
 }
 
 /// <summary>GitHub #116: the runs list's settings, section <c>Review:RunsList</c>.</summary>

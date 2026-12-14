@@ -338,30 +338,237 @@ public sealed class RunnerRestartOsTests
         Should.Throw<InvalidOperationException>(() => platform.Control("restart-everything", null)).Message.ShouldBe("Unknown control operation restart-everything");
     }
 
+    // CARD-2436 D-6: the local runner list (GET /sessions) and the server's stale-admission preview gate --kill-sessions.
+    private static readonly RunnerProcessSeams PtyHosts = new()
+    {
+        IdsByName = name => name == "Antiphon.PtyHost" ? [5100, 5200] : [],
+        Identity = pid => pid is 5100 or 5200 ? new RunnerProcessIdentity(pid, "2026-11-24T08:00:00.0000000Z", @"C:\any\Antiphon.PtyHost.exe") : null,
+    };
+
+    private readonly record struct ListedSessions(string Body, string[] Ids);
+
+    private static ListedSessions LiveSessions(params TimeSpan[] ages)
+    {
+        var ids = ages.Select(_ => Guid.NewGuid().ToString("D")).ToArray();
+        var nodes = ages.Select((age, index) => (JsonNode)new JsonObject
+        {
+            ["sessionId"] = ids[index],
+            ["startedAt"] = (NightlyFixture.DefaultNow - age).UtcDateTime.ToString("O"),
+            ["status"] = "Running",
+        }).ToList();
+        nodes.Add(new JsonObject
+        {
+            ["sessionId"] = Guid.NewGuid().ToString("D"),
+            ["startedAt"] = NightlyFixture.DefaultNow.UtcDateTime.ToString("O"),
+            ["status"] = "Exited",
+        });
+        return new ListedSessions(new JsonArray(nodes.ToArray()).ToJsonString(), ids);
+    }
+
+    private static string LiveList(params TimeSpan[] ages) => LiveSessions(ages).Body;
+
+    private static RecordingOperatorHttp Server(bool admitted, params string[] refusals) =>
+        Server(admitted, admittedIds: null, refusals);
+
+    private static RecordingOperatorHttp Server(bool admitted, IReadOnlyList<string>? admittedIds, params string[] refusals) =>
+        CensusServer(admitted, true, admittedIds?.Select(id => (Id: id, Refusal: (string?)null)).ToArray(), refusals);
+
+    // inventoryAvailable null omits the property. A session refusal of null omits that property (a null refusal).
+    private static RecordingOperatorHttp CensusServer(bool admitted, bool? inventoryAvailable,
+        IReadOnlyList<(string Id, string? Refusal)>? sessions, params string[] refusals)
+    {
+        var sessionNodes = new JsonArray();
+        if (sessions != null)
+        {
+            foreach (var session in sessions)
+            {
+                var node = new JsonObject { ["sessionId"] = session.Id };
+                if (session.Refusal != null)
+                    node["refusal"] = session.Refusal;
+                sessionNodes.Add(node);
+            }
+        }
+        var body = new JsonObject
+        {
+            ["operationId"] = "c2436" + new string('a', 32),
+            ["admitted"] = admitted,
+            ["refusals"] = new JsonArray(refusals.Select(text => (JsonNode)JsonValue.Create(text)!).ToArray()),
+            ["sessions"] = sessionNodes,
+        };
+        if (inventoryAvailable is bool available)
+            body["inventoryAvailable"] = available;
+        return new(_ => new(200, body.ToJsonString()));
+    }
+
+    private static RunnerKillSessionsGate Gate(NightlyFixture fixture, RecordingOperatorHttp server, bool allowYounger = false)
+    {
+        var token = Path.Combine(fixture.Root, "operator-token");
+        File.WriteAllText(token, "operator-secret\n");
+        return new RunnerKillSessionsGate
+        {
+            ServerApi = "http://127.0.0.1:17202/", OperatorTokenFile = token, AllowYounger = allowYounger, ServerHttp = server.Transport,
+        };
+    }
+
+    private static RunnerRestartOs KillPlatform(NightlyFixture fixture, NightlyHost host, int port, RunnerKillSessionsGate gate) =>
+        new(fixture.Root, host, new FileSystem(), Stopwatch.StartNew(), port, PtyHosts, gate);
+
     [Test]
     public void Kill_sessions_posts_kill_all_then_stops_every_pty_host_and_says_when_the_endpoint_failed()
     {
         using var fixture = NightlyFixture.Create("runner-restart-os");
-        var seams = new RunnerProcessSeams
-        {
-            IdsByName = name => name == "Antiphon.PtyHost" ? [5100, 5200] : [],
-            Identity = pid => pid is 5100 or 5200 ? new RunnerProcessIdentity(pid, "2026-11-24T08:00:00.0000000Z", @"C:\any\Antiphon.PtyHost.exe") : null,
-        };
         var trees = new QualificationTestHost();
-        using (var stub = LoopbackHttpStub.Start(("/sessions/kill-all", "{}")))
+        var live = LiveSessions(TimeSpan.FromHours(30));
+        var server = Server(admitted: true, admittedIds: live.Ids);
+        using (var stub = LoopbackHttpStub.Start(("/sessions", live.Body), ("/sessions/kill-all", "{}")))
         {
-            Platform(fixture, Host(fixture, trees), stub.Port, seams).Control(RunnerRestartOperations.KillSessions, null);
-            stub.Stop().ShouldBe(["POST /sessions/kill-all HTTP/1.1"]);
+            KillPlatform(fixture, Host(fixture, trees), stub.Port, Gate(fixture, server)).Control(RunnerRestartOperations.KillSessions, null);
+            stub.Stop().ShouldBe(["GET /sessions HTTP/1.1", "POST /sessions/kill-all HTTP/1.1"]);
         }
         trees.Stops.ShouldBe([5100, 5200]);
         fixture.Out.ToString().ShouldNotContain("kill-all endpoint unavailable");
-
-        using (var refusing = LoopbackHttpStub.Start(("/sessions/kill-all", 500)))
+        var preview = server.Calls.ShouldHaveSingleItem();
+        preview.Path.ShouldBe("/api/session-runners/local/retire");
+        preview.Headers["X-Antiphon-Operator-Token"].ShouldBe("operator-secret");
+        using (var body = System.Text.Json.JsonDocument.Parse(preview.Body!))
         {
-            Platform(fixture, Host(fixture, trees), refusing.Port, seams).Control(RunnerRestartOperations.KillSessions, null);
+            body.RootElement.GetProperty("dryRun").GetBoolean().ShouldBeTrue("the desktop only previews; it never applies or force-retires");
+            body.RootElement.GetProperty("admission").GetString().ShouldBe("stale");
+            body.RootElement.TryGetProperty("operationId", out _).ShouldBeFalse();
+        }
+
+        var again = LiveSessions(TimeSpan.FromHours(30));
+        using (var refusing = LoopbackHttpStub.Start(("/sessions", again.Body), ("/sessions/kill-all", 500)))
+        {
+            KillPlatform(fixture, Host(fixture, trees), refusing.Port, Gate(fixture, Server(admitted: true, admittedIds: again.Ids))).Control(RunnerRestartOperations.KillSessions, null);
         }
         fixture.Out.ToString().ShouldContain("kill-all endpoint unavailable; checking detached pty-host stragglers.");
         trees.Stops.ShouldBe([5100, 5200, 5100, 5200]);
+    }
+
+    [Test]
+    public void Kill_sessions_refuses_a_session_younger_than_one_day()
+    {
+        using var fixture = NightlyFixture.Create("runner-restart-os");
+        var trees = new QualificationTestHost();
+        using (var stub = LoopbackHttpStub.Start(("/sessions", LiveList(TimeSpan.FromHours(30), TimeSpan.FromHours(2))), ("/sessions/kill-all", "{}")))
+        {
+            // The server stub admits, so only the local age gate stands between a young session and kill-all.
+            Should.Throw<InvalidOperationException>(() => KillPlatform(fixture, Host(fixture, trees), stub.Port, Gate(fixture, Server(admitted: true)))
+                .Control(RunnerRestartOperations.KillSessions, null)).Message.ShouldContain("under 24 hours");
+            stub.Stop().ShouldBe(["GET /sessions HTTP/1.1"], "a young session posts no kill-all");
+        }
+        trees.Stops.ShouldBeEmpty("a young session stops no pty host");
+
+        using (var stub = LoopbackHttpStub.Start(("/sessions", LiveList(TimeSpan.FromHours(30))), ("/sessions/kill-all", "{}")))
+        {
+            Should.Throw<InvalidOperationException>(() => KillPlatform(fixture, Host(fixture, trees), stub.Port,
+                    Gate(fixture, Server(admitted: false, "session x task y is Blocked"))).Control(RunnerRestartOperations.KillSessions, null))
+                .Message.ShouldContain("is Blocked");
+            stub.Stop().ShouldBe(["GET /sessions HTTP/1.1"], "a census the server does not admit posts no kill-all");
+        }
+        trees.Stops.ShouldBeEmpty();
+
+        var admittedYoung = LiveSessions(TimeSpan.FromHours(2));
+        using (var stub = LoopbackHttpStub.Start(("/sessions", admittedYoung.Body), ("/sessions/kill-all", "{}")))
+        {
+            var server = Server(admitted: true, admittedIds: admittedYoung.Ids);
+            KillPlatform(fixture, Host(fixture, trees), stub.Port, Gate(fixture, server, allowYounger: true)).Control(RunnerRestartOperations.KillSessions, null);
+            stub.Stop().ShouldBe(["GET /sessions HTTP/1.1", "POST /sessions/kill-all HTTP/1.1"]);
+            using var body = System.Text.Json.JsonDocument.Parse(server.Calls.ShouldHaveSingleItem().Body!);
+            body.RootElement.GetProperty("allowYounger").GetBoolean().ShouldBeTrue("--allow-younger is recorded on the preview");
+        }
+        trees.Stops.ShouldBe([5100, 5200]);
+    }
+
+    [Test]
+    public void Kill_sessions_refuses_when_the_server_census_cannot_be_read()
+    {
+        using var fixture = NightlyFixture.Create("runner-restart-os");
+        var trees = new QualificationTestHost();
+        var down = new RecordingOperatorHttp(_ => throw new HttpRequestException("connection refused"));
+        using (var stub = LoopbackHttpStub.Start(("/sessions", LiveList(TimeSpan.FromHours(30))), ("/sessions/kill-all", "{}")))
+        {
+            Should.Throw<InvalidOperationException>(() => KillPlatform(fixture, Host(fixture, trees), stub.Port, Gate(fixture, down))
+                .Control(RunnerRestartOperations.KillSessions, null)).Message.ShouldContain("could not be read");
+            stub.Stop().ShouldBe(["GET /sessions HTTP/1.1"], "an unreadable server census posts no kill-all");
+        }
+        trees.Stops.ShouldBeEmpty();
+
+        using (var stub = LoopbackHttpStub.Start(("/sessions", LiveList(TimeSpan.FromHours(30), TimeSpan.FromHours(2))), ("/sessions/kill-all", "{}")))
+        {
+            Should.Throw<InvalidOperationException>(() => KillPlatform(fixture, Host(fixture, trees), stub.Port,
+                Gate(fixture, new RecordingOperatorHttp(_ => new(503, "")), allowYounger: true)).Control(RunnerRestartOperations.KillSessions, null))
+                .Message.ShouldContain("under 24 hours");
+            stub.Stop().ShouldBe(["GET /sessions HTTP/1.1"], "the outage bypass still applies the local age gate");
+        }
+        trees.Stops.ShouldBeEmpty();
+        fixture.Out.ToString().ShouldNotContain(RunnerKillSessionsGate.UncheckedLine);
+
+        using (var stub = LoopbackHttpStub.Start(("/sessions", LiveList(TimeSpan.FromHours(30))), ("/sessions/kill-all", "{}")))
+        {
+            KillPlatform(fixture, Host(fixture, trees), stub.Port, Gate(fixture, down, allowYounger: true)).Control(RunnerRestartOperations.KillSessions, null);
+            stub.Stop().ShouldBe(["GET /sessions HTTP/1.1", "POST /sessions/kill-all HTTP/1.1"]);
+        }
+        trees.Stops.ShouldBe([5100, 5200]);
+        fixture.Out.ToString().ShouldContain(RunnerKillSessionsGate.UncheckedLine, Case.Sensitive,
+            "the outage bypass says idle, blocked, unpublished and AlwaysOn were not checked");
+    }
+
+    [Test]
+    public void Kill_sessions_refuses_an_unread_inventory_and_kills_only_previewed_sessions()
+    {
+        using var fixture = NightlyFixture.Create("runner-restart-os");
+        var trees = new QualificationTestHost();
+        var old = LiveSessions(TimeSpan.FromHours(30));
+        using (var stub = LoopbackHttpStub.Start(("/sessions", old.Body), ("/sessions/kill-all", "{}")))
+        {
+            Should.Throw<InvalidOperationException>(() => KillPlatform(fixture, Host(fixture, trees), stub.Port,
+                    Gate(fixture, CensusServer(admitted: true, inventoryAvailable: false, sessions: [(old.Ids[0], null)])))
+                .Control(RunnerRestartOperations.KillSessions, null)).Message.ShouldContain("could not be read");
+            stub.Stop().ShouldBe(["GET /sessions HTTP/1.1"], "inventoryAvailable false is an unread census and posts no kill-all");
+        }
+        trees.Stops.ShouldBeEmpty();
+
+        using (var stub = LoopbackHttpStub.Start(("/sessions", old.Body), ("/sessions/kill-all", "{}")))
+        {
+            Should.Throw<InvalidOperationException>(() => KillPlatform(fixture, Host(fixture, trees), stub.Port,
+                    Gate(fixture, CensusServer(admitted: true, inventoryAvailable: null, sessions: [(old.Ids[0], null)])))
+                .Control(RunnerRestartOperations.KillSessions, null)).Message.ShouldContain("could not be read");
+            stub.Stop().ShouldBe(["GET /sessions HTTP/1.1"], "a preview that omits inventoryAvailable is an unread census");
+        }
+        trees.Stops.ShouldBeEmpty();
+
+        var pair = LiveSessions(TimeSpan.FromHours(30), TimeSpan.FromHours(40));
+        using (var stub = LoopbackHttpStub.Start(("/sessions", pair.Body), ("/sessions/kill-all", "{}")))
+        {
+            Should.Throw<InvalidOperationException>(() => KillPlatform(fixture, Host(fixture, trees), stub.Port,
+                    Gate(fixture, CensusServer(admitted: true, inventoryAvailable: true, sessions: [(pair.Ids[0], null)])))
+                .Control(RunnerRestartOperations.KillSessions, null)).Message.ShouldContain(pair.Ids[1]);
+            stub.Stop().ShouldBe(["GET /sessions HTTP/1.1"], "a local session the preview did not list is not killed");
+        }
+        trees.Stops.ShouldBeEmpty();
+
+        using (var stub = LoopbackHttpStub.Start(("/sessions", old.Body), ("/sessions/kill-all", "{}")))
+        {
+            Should.Throw<InvalidOperationException>(() => KillPlatform(fixture, Host(fixture, trees), stub.Port,
+                    Gate(fixture, CensusServer(admitted: true, inventoryAvailable: true, sessions: [(old.Ids[0], "session is blocked")])))
+                .Control(RunnerRestartOperations.KillSessions, null)).Message.ShouldContain("null refusal");
+            stub.Stop().ShouldBe(["GET /sessions HTTP/1.1"], "a listed session with a refusal is not killed");
+        }
+        trees.Stops.ShouldBeEmpty();
+        fixture.Out.ToString().ShouldNotContain(RunnerKillSessionsGate.UncheckedLine);
+
+        using (var stub = LoopbackHttpStub.Start(("/sessions", old.Body), ("/sessions/kill-all", "{}")))
+        {
+            KillPlatform(fixture, Host(fixture, trees), stub.Port,
+                Gate(fixture, CensusServer(admitted: true, inventoryAvailable: false, sessions: [(old.Ids[0], null)]), allowYounger: true))
+                .Control(RunnerRestartOperations.KillSessions, null);
+            stub.Stop().ShouldBe(["GET /sessions HTTP/1.1", "POST /sessions/kill-all HTTP/1.1"]);
+        }
+        trees.Stops.ShouldBe([5100, 5200]);
+        fixture.Out.ToString().ShouldContain(RunnerKillSessionsGate.UncheckedLine, Case.Sensitive,
+            "an unread inventory reuses the unreadable-server bypass");
     }
 
     [Test]

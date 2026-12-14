@@ -38,7 +38,7 @@ Read this table before you plan a rollout for more than one person:
 |---|---|
 | Code hosts | GitHub: github.com, or GitHub Enterprise Server through `BaseUrl`. Not GitLab, Bitbucket or Azure DevOps. |
 | Triggers | Polling only. There is no webhook receiver. |
-| Users | Sign-in with GitHub (section 7.1), **off by default**. With it off, everyone who opens the UI acts as one viewer (`Review:DefaultViewerLogin`), so keep the UI on a private network. Turn it on only on a server that runs the review engine alone. |
+| Users | Sign-in with GitHub or OIDC (section 7.1), **off by default**. With it off, everyone who opens the UI acts as one viewer (`Review:DefaultViewerLogin`), so keep the UI on a private network. Turn it on only on a server that runs the review engine alone. |
 | Teams | Code owners come from CODEOWNERS, else configured fallbacks (section 7.6). The runs list reads GitHub team membership when the code host can (cached for six hours): a viewer's `Review:Viewers` teams answer first, and a team they do not list is asked of the host. When neither can answer, every owner team is shown. Assign at random lists an `@org/team` owner's members through the code host when it can read team membership; an empty list adds nobody from that team, and a refused or failed list keeps the handle and uses that team's `Review:Viewers`. A team owner without an org stays on `Review:Viewers` plus the org sync's effective memberships. |
 | Workflow | One built-in workflow, compiled into the server. A deployment or a repo cannot supply its own yet. |
 | Per-repo tuning | A repo can add its own checks (`.antiphon/review/checks/`). A repo `policy.yaml`, repo prompts and a repo workflow are designed but not read yet. |
@@ -216,6 +216,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `WorkflowEditors:<n>` (empty) | Logins allowed to save the workflow for all repositories (section 10). Empty: anyone with instance-wide access. Repository saves keep the repository grant rule. |
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
 | `RunsList:FailedActiveDays` (7) | GitHub #116. How many days after its last update a failed run stays on the runs page's default view; after that it counts as finished, like `Merged` and `Closed`. 0: a failed run is finished at once. A negative value refuses to start, naming the key. |
+| `DependencyGraph:DotnetPath` (none: `dotnet` on PATH) | GitHub #246. The dotnet host the dependency graph's sandboxed restore runs (an SDK's `dotnet`, such as a mounted SDK). With no SDK there, the graph says once that the restore is unavailable and shows declared versions; see "Dependency graph". |
 
 **The runs page hides finished runs** (GitHub #116). By default `/reviews` lists only active runs: `Queued`,
 `Running`, `AwaitingFixes`, `AtGate`, `Approved`, `AwaitingMerge`, and `Failed` within `RunsList:FailedActiveDays`.
@@ -1514,8 +1515,12 @@ span dumps. A request to an unknown server route is one information line with it
 (GitHub #203).
 
 **The image on its own.** `docker build -t antiphon-server .` builds the server without the CLI; add
-`--build-arg INSTALL_CLAUDE_CODE=true` to include it. `docker-compose.yml` is the full Antiphon stack
-with a session runner, and it has no review settings.
+`--build-arg INSTALL_CLAUDE_CODE=true` to include it. The default image has the .NET runtime only, so
+the dependency graph's restore (see "Dependency graph") cannot run in it; add
+`--build-arg RUNTIME_BASE=mcr.microsoft.com/dotnet/sdk:9.0` for an image that has the SDK (GitHub #246;
+several hundred MB larger). `docker-compose.review.yml` builds on the SDK base by default; set
+`RUNTIME_BASE=mcr.microsoft.com/dotnet/aspnet:9.0` for the smaller image. `docker-compose.yml` is the
+full Antiphon stack with a session runner, and it has no review settings.
 
 **One startup warning is expected.** The log shows `Data protection key ring ... is not ready`
 once at startup. That is the server's own key ring, which protects stored agent API keys. A
@@ -1608,7 +1613,58 @@ What happens then:
   or the review compose file. On a full Antiphon, the session runner and the scripts call the API
   without a session, so they would be locked out.
 
-In both modes:
+**To turn on OIDC sign-in (CARD-2188):** for a deployment with its own OpenID Connect provider
+(Keycloak, Entra ID, Okta and the like) and no authenticating proxy.
+1. Register a confidential client at the provider with the callback URL
+   `{Review:PublicBaseUrl}/api/review-auth/callback` (without `PublicBaseUrl`, the request's own origin), the
+   authorization-code flow with PKCE, and the scopes `openid profile`.
+2. Set these, the secret through your secret store:
+   ```
+   Review__Auth__Mode=Oidc
+   Review__Auth__Authority=https://idp.example.com/realms/review
+   Review__Auth__ClientId=antiphon-review
+   Review__Secrets__OidcClientSecret=<the client secret>
+   Review__Auth__KeyRingPath=/state/review-signin-keys
+   Review__Auth__OidcBindings__0__Issuer=https://idp.example.com/realms/review
+   Review__Auth__OidcBindings__0__Subject=<the provider's subject for this person>
+   Review__Auth__OidcBindings__0__Login=octocat
+   Review__Auth__AllowedLogins__0=octocat
+   Review__PublicBaseUrl=https://review.example.com
+   ```
+3. Restart the server; a running server never changes mode. Its log says `Review sign-in: OIDC (issuer …, client …)`
+   with the binding count, and `GET /api/review-auth/status` answers `"mode": "Oidc"`.
+
+**The server refuses to start** in OIDC mode, naming the problem, when:
+- `Authority`, `ClientId`, the client secret (`Review:Secrets:OidcClientSecret`, or the key `OidcClientSecretConfigKey`
+  names) or `KeyRingPath` is not set. The GitHub secret is never read in OIDC mode, so it never reaches the provider.
+  Single-use sign-in attempts are recorded in `<KeyRingPath>/oidc-attempts`, so a replayed callback is refused after
+  a restart too.
+- an `OidcBindings` entry lacks its `Issuer`, `Subject` or `Login`;
+- `RequiredRepoPermission` is not `none` and `AllowedLogins` is empty: OIDC sign-in reads no repo access, so either
+  list the logins or set `RequiredRepoPermission=none`;
+- the `Authority` is not https (http only on `localhost` or `127.0.0.1`), `Scopes` include `offline_access`, or
+  `LoginClaim` is the e-mail claim.
+
+What happens then:
+- **Every `/api` and `/hubs` request needs a session**, as with GitHub sign-in. The `X-Review-Viewer` header
+  never authenticates while OIDC sign-in is on: the header and OIDC never both name the viewer.
+- **Who may sign in:** a person whose provider issuer and subject an `OidcBindings` entry links to a login, when
+  that login is in `AllowedLogins` or `RequiredRepoPermission` is `none`. They then decide on every repo, subject
+  to `HeaderViewerRequiredRepoPermission` per decision (below). E-mail never links an account. With
+  `TrustLoginClaim` (off by default) an unbound subject signs in as its `LoginClaim` (`preferred_username`), mapped
+  by `Review:Identity` (saved logins included), unless that login is bound to another subject. Anyone else sees a
+  "No access" page and gets no session.
+- **Pages** show a fixed sentence and a reason code only (`state-expired`, `cancelled`, `no-login`,
+  `no-access`, `audience-mismatch` and so on), never the provider's error text, a claim or a token.
+- **Who acts:** the linked login, `loginSource` `OIDC sign-in`. The viewer cannot save a different login.
+- **Sign out** ends the Antiphon session only. Your session at the provider is unchanged, so the next sign-in may
+  take one click.
+- **BYOA keys** are bound to the authority: a key made with sign-in off or under GitHub sign-in stops working, and
+  its owner makes a new one.
+- A non-empty `PathBase` is not supported: the callback is always the origin plus `/api/review-auth/callback`.
+- Actions outside the review engine still run as the seeded `admin`, as with GitHub sign-in.
+
+In every mode:
 - **PR comment commands** act as the GitHub user who wrote the comment.
 - **The poller** acts as `antiphon`, and everything is posted on GitHub as the App's bot.
 
@@ -1638,7 +1694,8 @@ resolver answer for that identity is used instead when there is one, and otherwi
 that request only. After a failure the resolver is not asked again for 30 seconds, so a dead resolver
 does not slow every request. `GET /api/review-me` shows the `identity`, the mapped
 `login` and its `loginSource` (`user`, `override`, `resolver`, `extension`, `rule`, `identity`, `code-host sign-in` when
-GitHub sign-in already gives the login, or `byoa key` when a BYOA key supplies it), so a mismatch is visible.
+GitHub sign-in already gives the login, `OIDC sign-in` when OIDC sign-in does, or `byoa key` when a BYOA key supplies
+it), so a mismatch is visible.
 
 Looking up a GitHub login returns every matching identity in source order: `user`, `override`, `rule`,
 then `identity` when the login can also map to itself. Saved logins and overrides can be reversed.
@@ -1674,7 +1731,9 @@ doing OIDC against Keycloak, can name the viewer in a header:
   - The gate's `viewerCanDecide` and `viewerCannotDecideReason` carry the same check, so the UI does
     not offer a decision the server would refuse. That costs one GitHub call per repo per request
     while the setting is on.
-  - GitHub sign-in (`Review:Auth:Mode` GitHub) skips this check: it checks repo access at sign-in.
+  - GitHub sign-in (`Review:Auth:Mode` GitHub) skips this check: it checks repo access at sign-in. OIDC sign-in
+    does not: it reads no repo access at sign-in, so with the setting on an OIDC viewer's linked login is checked per
+    decision, like a header viewer's.
 - The proxy must strip a client-sent copy of the header at the edge. Restrict the server's ingress to
   the proxy, because anyone who can reach the server directly can send the header. API clients go
   through the proxy with their bearer token like a browser does.
@@ -1686,15 +1745,16 @@ doing OIDC against Keycloak, can name the viewer in a header:
   that reload does not help, it shows "Your session expired, sign in again" with a button. Any other
   mode keeps today's behaviour: a non-JSON 401 stays an error on the page (GitHub #223).
 
-Not built yet: a generic OIDC sign-in mode in Antiphon itself. A request the trusted-proxy header
+OIDC sign-in in Antiphon itself is the alternative to a proxy (above). A request the trusted-proxy header
 authenticates records the mapped login on `ICurrentUser.UserName`. `UserId` stays the seeded admin.
 The header grants no rights.
 
 ### 7.2 Who may decide a gate
 
 Anyone may decide a gate, except the PR's author, compared case-insensitively. A repo listed in
-`Review:Policy:AuthorMayDecideRepos` lets the author decide too. With sign-in on, a person also needs
-`RequiredRepoPermission` on the PR's repo, while a login in `AllowedLogins` may decide on every repo.
+`Review:Policy:AuthorMayDecideRepos` lets the author decide too. With GitHub sign-in on, a person also needs
+`RequiredRepoPermission` on the PR's repo, while a login in `AllowedLogins` may decide on every repo. With OIDC sign-in
+on, everyone who can sign in may decide on every repo, unless `HeaderViewerRequiredRepoPermission` is set (section 7.1).
 There are no team checks yet.
 
 With sign-in off, the UI acts as one login. So set `DefaultViewerLogin` to your own login, and add
@@ -2571,7 +2631,16 @@ Every pack then gets a "Dependency graph" section, and the verifier gets the sam
 
 The packs summary counts projects, major jumps, diamond splits and framework gaps. A project the
 graph could not resolve is named in the section and the review continues on the diff. At most eight
-projects and four restores are read; the rest are counted. A pull request that changes no dependency
+projects and four restores are read; the rest are counted.
+
+**The restore needs a .NET SDK** (GitHub #246). The server runs `dotnet restore` with the `dotnet` on
+its PATH, or the one `Review:DependencyGraph:DotnetPath` names (for example a mounted SDK). The server
+checks once whether that host has an SDK (`dotnet --list-sdks`, checked again after ten minutes when it
+had none). With no SDK, or none that matches the repository's `global.json`, the section says once
+"Restore unavailable: ..." at the top, every .NET project without a lock file shows its declared
+versions, the summary ends with "restore unavailable", and no restore is attempted or counted against the
+cap. The SDK runs restores for the frameworks it supports: `sdk:9.0` restores projects up to `net9.0`.
+A repository with `packages.lock.json` needs no restore. A pull request that changes no dependency
 manifest gets no section, so its packs stay as they were. Not in this cut: sandboxed `npm`, `pip`
 and `go mod graph` restores when those ecosystems have no lock file, and `pnpm-lock.yaml`,
 `yarn.lock` and `Pipfile.lock` parsers. A change to one of those locks is named as unread.
@@ -2852,7 +2921,7 @@ the head's), with its `policyPaths`; then one path bundle, the `.antiphon/review
   prompts/            # reviewer.md (appended to the reviewer instructions), <name>.tpl state templates,
                       # *.patch.md anchored patches (GitHub #176)
   facets/<name>/      # optional nested facet bundles
-  sources.lock        # written by Antiphon (the re-merge proposal), never by hand
+  sources.lock        # written by Antiphon (the re-merge proposal; the repo root's is a run export), never by hand
 ```
 
 **Sources** are settings. A `Sha` pins a bundle (a run reads exactly that commit); a `Ref` alone floats and is resolved
@@ -3353,14 +3422,10 @@ table as `markdown`; `GET /api/review-evals/compare` has the full N-way table. A
 
 `reviewerCounts: { deep: 2 }` in `models.yaml` sets passes per tier-routed group, with one by default, a maximum of three, and the highest count winning across layers.
 
-**Not built yet:** a lock for the repo layer written by Antiphon (repos are
-not watched), and per-item locks for `models.yaml`, `policy.yaml` and whole `checks/` or `.tpl` copies (the re-merge classes
-them against the parent at the layer's commit).
-
-**Remaining work:** the repo-layer lock export from a reviewed run
-(`GET /api/review-runs/{id}/config/repo-lock`) and the effective-config root-item composition that feeds it, and per-item
-locks for `models.yaml`, `policy.yaml` and whole `checks/` or `.tpl` copies. The re-merge classifies those copies against
-the parent at the layer's commit.
+**Repo-layer lock and per-item locks (CARD-2338):** built. The repo root's lock is exported from a reviewed run
+(`GET /api/review-runs/{id}/config/repo-lock`, see above; repos are still not watched, so Antiphon never writes it to the
+repo), and `models.yaml`, `policy.yaml` and whole `checks/` or `.tpl` copies are locked per item. Nothing in this area
+remains unbuilt.
 
 #### Effective configuration: what set each value (GitHub #178)
 

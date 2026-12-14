@@ -80,6 +80,57 @@ public class ReviewPackageSourcesTests
     }
 
     [Test]
+    public async Task Every_changed_project_file_is_read_before_a_sibling_and_a_folder_counts_once_against_the_cap()
+    {
+        // GitHub #245: eight changed project files, one folder also holding a stray backup project file. Listing every project file of
+        // that folder pushed the eighth changed one, the only project referencing Acme.Common.AspNetCore, past the cap, and the reviewer
+        // read the library at Acme.Testing's version instead.
+        var host = new ScriptedCodeHost();
+        host.Capabilities = host.Capabilities with { CanReadFiles = true };
+        var changed = new List<CodeHostChangedFile>();
+        foreach (var name in new[] { "Acme.Service.Tests", "Acme.Service.Worker.Tests", "Acme.Service.Data.Tests", "Acme.Service.Jobs.Tests",
+                     "Acme.Service.Data", "Acme.Service.Jobs", "Acme.Service.Api.Tests" })
+        {
+            host.FileContents[(Head, $"{name}/{name}.csproj")] =
+                "<Project><ItemGroup><PackageReference Include=\"Acme.Testing\" Version=\"1.4.1449\" /></ItemGroup></Project>";
+            changed.Add(new($"{name}/{name}.csproj", CodeHostFileStatus.Modified, 1, 1));
+            changed.Add(new($"{name}/Widget.cs", CodeHostFileStatus.Modified, 4, 2));
+        }
+
+        host.FileContents[(Head, "Acme.Service.Tests/Acme - Backup.Service.Tests.csproj")] =
+            "<Project><ItemGroup><PackageReference Include=\"Acme.Testing\" Version=\"1.0.0\" /></ItemGroup></Project>";
+        host.FileContents[(Head, "Acme.Service.Api/Acme.Service.Api.csproj")] =
+            "<Project><ItemGroup><PackageReference Include=\"Acme.Common.AspNetCore\" Version=\"1.5.347\" /></ItemGroup></Project>";
+        changed.Add(new("Acme.Service.Api/Acme.Service.Api.csproj", CodeHostFileStatus.Modified, 1, 1));
+        host.Tags["acme/common"] = [new("v1.5.347", "d347")];
+        host.Tags["acme/testing"] = [new("v1.4.1449", "d1449"), new("v1.0.0", "d100")];
+        ReviewPackageSource[] sources = [new() { IdPrefix = "Acme.Common", Repo = "acme/common" }, new() { IdPrefix = "Acme.Testing", Repo = "acme/testing" }];
+        var warnings = new List<string>();
+
+        var packages = await ReviewPackageSources.ResolveAsync(host, Target, Head, null, changed, sources, CancellationToken.None, warnings);
+
+        var common = packages.Single(p => p.PackageId == "Acme.Common.AspNetCore");
+        (common.Version, common.Tag, common.Sha).ShouldBe(("1.5.347", "v1.5.347", (string?)"d347"));
+        common.Projects.ShouldBe(["Acme.Service.Api/Acme.Service.Api.csproj"]);
+        packages.ShouldNotContain(p => p.Version == "1.0.0", "the folder's changed project file stands for it; the stray sibling is not read");
+        warnings.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Projects_past_the_folder_cap_are_left_out_and_named()
+    {
+        var names = Enumerable.Range(1, ReviewPackageSources.MaxProjects + 2).Select(i => $"src/P{i:D2}/P{i:D2}.csproj").ToList();
+        string[] changed = [.. names.Select(n => n[..n.LastIndexOf('/')] + "/Code.cs")];
+        string[] tree = [.. names, "src/P01/P01.Backup.csproj"];
+
+        var (read, leftOut) = ReviewPackageSources.SelectProjects(changed, tree);
+
+        read.Count.ShouldBe(ReviewPackageSources.MaxProjects + 1, "a folder counts once: P01's two project files take one slot");
+        read.ShouldContain("src/P01/P01.Backup.csproj");
+        leftOut.ShouldBe([names[^2], names[^1]]);
+    }
+
+    [Test]
     public async Task A_missing_tag_names_the_nearest_lower_and_a_range_or_bump_is_recorded()
     {
         var host = new ScriptedCodeHost();

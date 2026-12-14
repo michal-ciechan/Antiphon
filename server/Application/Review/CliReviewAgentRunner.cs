@@ -165,7 +165,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         {
             throw new ReviewAgentRunnerException(
                 $"Reviewer run {handle} for group {request.GroupKey} is not known to this server: it was lost (most likely in a server restart, " +
-                "or the reviewer transport changed). Refresh the run to rerun the review.");
+                "or the reviewer transport changed). Refresh the run to rerun the review.") { Lost = true };
         }
 
         lock (run)

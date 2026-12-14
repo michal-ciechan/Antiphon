@@ -171,8 +171,10 @@ namespace Antiphon.LiveLane
         /// CodexContractTests row; selection set provider.codex.tui-live gained the class), and the catalog and policy hashes
         /// were resealed.
         /// RC 25 reseals the policy hash after excluding the six explicit CARD-2368 native companion methods from Full.
+        /// RC 29 (run daa6eec6) moved it from fc387d53 to aff77e74: a Windows row names the seven evidence-carrying
+        /// C2126CloneFamilySweepTests methods (RunnerTempSweep refuses an evidence policy off Linux), and the policy hash was resealed.
         /// </summary>
-        public const string Pinned = "fc387d539653bc0722a9066188b3147ccef38bd28111dc231151846c17992983";
+        public const string Pinned = "aff77e74bdb97471dce9514338fa416bb6c74499187872f92690ac01985daee1";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

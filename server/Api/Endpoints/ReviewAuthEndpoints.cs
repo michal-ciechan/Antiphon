@@ -24,7 +24,10 @@ public sealed record ReviewAuthStatusDto(string Mode, bool SignedIn, string? Log
 /// GitHub with a one-time state held in a short-lived protected cookie; <c>callback</c> checks the state,
 /// trades the code for the user's login, asks <see cref="ReviewSignInService"/> whether they may sign in,
 /// and sets the session cookie. <c>logout</c> clears it. These routes stay open while every other
-/// <c>/api</c> route needs a session (<see cref="Middleware.ReviewSignInGateMiddleware"/>).
+/// <c>/api</c> route needs a session (<see cref="Middleware.ReviewSignInGateMiddleware"/>). CARD-2188 S3: with
+/// <c>Review:Auth:Mode</c> Oidc the same four routes branch to a generic OpenID Connect provider: <c>login</c> keeps the
+/// attempt in its own protected cookie, <c>callback</c> runs <see cref="OidcCallbackFlow"/> (claim, exchange, link, grant,
+/// admit) and pages show only a reason code, and <c>logout</c> clears the session without a provider redirect.
 /// </summary>
 public static class ReviewAuthEndpoints
 {
@@ -34,6 +37,19 @@ public static class ReviewAuthEndpoints
     private const string StatePurpose = "Antiphon.Review.SignIn.State";
     private static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(10);
 
+    /// <summary>CARD-2188 S3: the OIDC attempt cookie, attributes from <see cref="OidcStateCookie.Describe"/>.</summary>
+    public const string OidcStateCookieName = "antiphon.review.oidc-state";
+
+    // The reason codes an OIDC page may show (S1 client and S3 flow); any other code renders as "failed".
+    private static readonly HashSet<string> OidcReasons = new(StringComparer.Ordinal)
+    {
+        "configuration", "scope-rejected", "cancelled", "state-mismatch", "pkce-mismatch", "idp-unreachable",
+        "signature-invalid", "issuer-mismatch", "audience-mismatch", "lifetime", "nonce-mismatch", "claim-missing",
+        "claim-bounds", "login-invalid", "discovery-bounds", "jwks-bounds", "redirect-refused", OidcEgressPolicy.Refused,
+        OidcCallbackFlow.StateExpired, OidcCallbackFlow.NoLogin, OidcCallbackFlow.NoAccess, OidcCallbackFlow.AdmissionRefused,
+        OidcCallbackFlow.Failed,
+    };
+
     public static void MapReviewAuthEndpoints(this WebApplication app)
     {
         var auth = app.MapGroup(Prefix).WithTags("Review sign-in");
@@ -41,20 +57,24 @@ public static class ReviewAuthEndpoints
         auth.MapGet("/status", (HttpContext http, IOptions<ReviewSettings> settings, IOptions<ByoaSettings> byoa, ReviewViewer viewer) =>
         {
             var review = settings.Value;
-            var gitHub = review.Auth.IsGitHub;
+            // CARD-2188 S3: sign-in is on in GitHub and OIDC mode alike.
+            var gitHub = review.Auth.SignInRequired;
             var signedIn = gitHub && http.User.Identity is { IsAuthenticated: true, AuthenticationType: ReviewViewer.AuthScheme };
             // Same rule as GET /api/byoa/auth (GitHub #96 / #208): an explicit Byoa:Gateway:Mode wins, else
             // header-identity when the trusted viewer header is on this request.
             var headerName = string.IsNullOrWhiteSpace(review.ViewerHeaderName) ? ReviewViewer.HeaderName : review.ViewerHeaderName.Trim();
             var headerPresent = !string.IsNullOrWhiteSpace(http.Request.Headers[headerName].ToString());
             var gatewayMode = ByoaAuth.ResolveMode(byoa.Value.Gateway.Mode, gitHub, review.AllowViewerHeader && !gitHub, headerPresent);
-            return Results.Ok(new ReviewAuthStatusDto(gitHub ? ReviewAuthModes.GitHub : ReviewAuthModes.None, signedIn,
+            var mode = review.Auth.IsGitHub ? ReviewAuthModes.GitHub : review.Auth.IsOidc ? ReviewAuthModes.Oidc : ReviewAuthModes.None;
+            return Results.Ok(new ReviewAuthStatusDto(mode, signedIn,
                 !gitHub || signedIn ? viewer.Login : null, !gitHub || signedIn ? viewer.DisplayName : null, gatewayMode));
         });
 
-        auth.MapGet("/login", (string? returnUrl, HttpContext http, IOptions<ReviewSettings> settings, IGitHubSignIn gitHub,
-            ReviewSignInProtection protection) =>
+        auth.MapGet("/login", async (string? returnUrl, HttpContext http, IOptions<ReviewSettings> settings, IGitHubSignIn gitHub,
+            ReviewSignInProtection protection, ILoggerFactory loggers, CancellationToken ct) =>
         {
+            if (settings.Value.Auth.IsOidc)
+                return await OidcLoginAsync(returnUrl, http, settings.Value, loggers, ct);
             if (!settings.Value.Auth.IsGitHub)
                 return Page(HttpStatusCode.NotFound, "Sign-in is off", "This Antiphon has no sign-in (Review:Auth:Mode is None).", null);
             var state = Base64Url(RandomNumberGenerator.GetBytes(32));
@@ -77,6 +97,8 @@ public static class ReviewAuthEndpoints
             CancellationToken ct) =>
         {
             var logger = loggers.CreateLogger(typeof(ReviewAuthEndpoints).FullName!);
+            if (settings.Value.Auth.IsOidc)
+                return await OidcCallbackAsync(code, state, error, http, settings.Value, logger, ct);
             if (!settings.Value.Auth.IsGitHub)
                 return Page(HttpStatusCode.NotFound, "Sign-in is off", "This Antiphon has no sign-in (Review:Auth:Mode is None).", null);
             var sealedState = http.Request.Cookies[StateCookie];
@@ -129,13 +151,88 @@ public static class ReviewAuthEndpoints
             return Results.Redirect(returnUrl);
         });
 
-        auth.MapPost("/logout", async (HttpContext http) =>
+        auth.MapPost("/logout", async (HttpContext http, IOptions<ReviewSettings> settings) =>
         {
             await http.SignOutAsync(ReviewViewer.AuthScheme);
+            // CARD-2188 S3 (D-11): no end-session redirect; the provider's own session is left as it is.
+            if (settings.Value.Auth.IsOidc)
+                return Page(HttpStatusCode.OK, "Signed out",
+                    "You are signed out of Antiphon. Your identity provider session is unchanged.", "Sign in again");
             return Page(HttpStatusCode.OK, "Signed out",
                 "You are signed out of Antiphon. While you are signed in to GitHub, signing in again takes one click.", "Sign in again");
         });
     }
+
+    // CARD-2188 S3 (D-11). OIDC services are resolved here only, so None and GitHub never construct them.
+    private static async Task<IResult> OidcLoginAsync(string? returnUrl, HttpContext http, ReviewSettings review,
+        ILoggerFactory loggers, CancellationToken ct)
+    {
+        var services = http.RequestServices;
+        var target = LocalReturnUrl(returnUrl);
+        var begun = await OidcActivation.BeginAsync(services.GetRequiredService<IOidcSignIn>(),
+            services.GetRequiredService<IOidcAddressResolver>(), review.Auth, review.Auth.ClientSecret, review.PublicBaseUrl,
+            RequestOrigin(http), target, ct);
+        if (begun.Location is null || begun.Attempt is null)
+        {
+            var reason = OidcReason(begun.Reason);
+            loggers.CreateLogger(typeof(ReviewAuthEndpoints).FullName!).LogWarning("OIDC sign-in refused: {Reason}", reason);
+            return Page(HttpStatusCode.BadGateway, "Sign-in unavailable", $"Antiphon could not start sign-in ({reason}).", "Try again");
+        }
+
+        var payload = services.GetRequiredService<IOidcAttemptProtector>().Protect(begun.Attempt);
+        var cookie = OidcStateCookie.Describe(http.Request.IsHttps, review.PublicBaseUrl);
+        http.Response.Cookies.Append(OidcStateCookieName, payload, new CookieOptions
+        {
+            HttpOnly = cookie.HttpOnly,
+            SameSite = cookie.SameSite,
+            Secure = cookie.Secure,
+            Path = cookie.Path,
+            MaxAge = cookie.MaxAge,
+        });
+        return Results.Redirect(begun.Location.AbsoluteUri);
+    }
+
+    private static async Task<IResult> OidcCallbackAsync(string? code, string? state, string? error, HttpContext http,
+        ReviewSettings review, ILogger logger, CancellationToken ct)
+    {
+        var services = http.RequestServices;
+        var payload = http.Request.Cookies[OidcStateCookieName];
+        http.Response.Cookies.Delete(OidcStateCookieName, new CookieOptions { Path = OidcRoutes.Prefix });
+        // The provider's error text, the code and any token never reach a page or the log: only the outcome's reason code.
+        var outcome = await OidcCallbackFlow.CompleteAsync(review.Auth, services.GetRequiredService<IOidcSignIn>(),
+            services.GetRequiredService<IOidcAttemptProtector>(), services.GetRequiredService<IOidcAttemptConsumption>(),
+            payload, RequestOrigin(http), code, state, error, ct);
+        if (outcome.Principal is not { } principal || outcome.Reason != OidcCallbackFlow.SignedIn)
+        {
+            var reason = OidcReason(outcome.Reason);
+            logger.LogWarning("OIDC sign-in refused: {Reason}", reason);
+            switch (reason)
+            {
+                case OidcCallbackFlow.StateExpired:
+                    return Page(HttpStatusCode.BadRequest, "Sign-in expired",
+                        $"This sign-in link has expired or was started in another browser ({reason}).", "Start again");
+                case "cancelled":
+                    return Page(HttpStatusCode.BadRequest, "Sign-in cancelled",
+                        $"Your identity provider did not sign you in ({reason}).", "Try again");
+                case OidcCallbackFlow.NoLogin or OidcCallbackFlow.NoAccess or OidcCallbackFlow.AdmissionRefused:
+                    http.Response.Headers.CacheControl = "no-store";
+                    return Page(HttpStatusCode.Forbidden, "No access",
+                        $"This account does not have access to Antiphon ({reason}).", null);
+                default:
+                    return Page(HttpStatusCode.BadGateway, "Sign-in failed", $"Sign-in failed ({reason}).", "Try again");
+            }
+        }
+
+        // One SignInAsync writes a fresh ticket; its cookie replaces any session this browser already had.
+        await http.SignInAsync(ReviewViewer.AuthScheme, principal, new AuthenticationProperties { IsPersistent = true });
+        logger.LogInformation("Signed in {Login} with OIDC", principal.Identity?.Name);
+        return Results.Redirect(LocalReturnUrl(outcome.ReturnPath));
+    }
+
+    private static string RequestOrigin(HttpContext http) => $"{http.Request.Scheme}://{http.Request.Host}";
+
+    private static string OidcReason(string? reason) =>
+        reason is not null && OidcReasons.Contains(reason) ? reason : OidcCallbackFlow.Failed;
 
     /// <summary>The callback GitHub returns to: under <c>Review:PublicBaseUrl</c> when set (behind a proxy), else this request's origin.</summary>
     public static string CallbackUrl(HttpContext http, ReviewSettings settings) =>

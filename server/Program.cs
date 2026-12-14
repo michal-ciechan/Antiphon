@@ -516,6 +516,10 @@ try
     if (reviewAuth.IsGitHub)
         Log.Information("Review sign-in: GitHub (client {ClientId}); {Permission} access to a reviewed repo, or one of {AllowedCount} allowed login(s)",
             reviewAuth.ClientId, reviewAuth.RequiredRepoPermission, reviewAuth.AllowedLogins.Count);
+    else if (reviewAuth.IsOidc)
+        Log.Information("Review sign-in: OIDC (issuer {Authority}, client {ClientId}); {Bindings} binding(s), trust login claim {Trust}, {Permission} or {AllowedCount} allowed login(s)",
+            reviewAuth.Authority, reviewAuth.ClientId, reviewAuth.OidcBindings.Count, reviewAuth.TrustLoginClaim,
+            reviewAuth.RequiredRepoPermission, reviewAuth.AllowedLogins.Count);
     else
         Log.Information("Review sign-in: off; every request acts as the default viewer");
     Log.Information("Antiphon server starting");

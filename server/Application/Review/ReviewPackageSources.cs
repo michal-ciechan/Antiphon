@@ -50,8 +50,11 @@ public static partial class ReviewPackageSources
     /// <summary>The folder of the reviewer's working directory that holds the package checkouts.</summary>
     public const string FolderRoot = ".antiphon-packages";
 
-    /// <summary>The most projects read per change, nearest to the changed files first.</summary>
-    public const int MaxProjects = 8;
+    /// <summary>
+    /// The most project folders read per change, the changed project files first (GitHub #245). The step only reads files, so the cap
+    /// is wide; a folder counts once however many project files it holds.
+    /// </summary>
+    public const int MaxProjects = 16;
 
     /// <summary>The most packages mapped per change.</summary>
     public const int MaxPackages = 6;
@@ -68,17 +71,22 @@ public static partial class ReviewPackageSources
 
     /// <summary>
     /// The mapped packages of the change at <paramref name="headSha"/>, with the base's versions to mark a bump. Failures to read a
-    /// package repo are recorded on the package; nothing throws for them.
+    /// package repo are recorded on the package; nothing throws for them. Projects left out by <see cref="MaxProjects"/> are named in
+    /// <paramref name="warnings"/>, so a package that is missing from the summary can be traced to the cap.
     /// </summary>
     public static async Task<IReadOnlyList<ResolvedPackageSource>> ResolveAsync(ICodeHost host, CodeHostTarget target, string headSha, string? baseSha,
-        IReadOnlyList<CodeHostChangedFile> files, IReadOnlyList<ReviewPackageSource> sources, CancellationToken ct)
+        IReadOnlyList<CodeHostChangedFile> files, IReadOnlyList<ReviewPackageSource> sources, CancellationToken ct, ICollection<string>? warnings = null)
     {
         var usable = sources.Where(s => !string.IsNullOrWhiteSpace(s.IdPrefix) && !string.IsNullOrWhiteSpace(s.Repo)).ToList();
         if (usable.Count == 0 || !host.Capabilities.CanReadFiles || files.Count == 0)
             return [];
 
         var headTree = await TreeAsync(host, target, headSha, ct);
-        var projects = Projects(files.Select(f => f.Path.Replace('\\', '/')).ToList(), headTree);
+        var selection = SelectProjects(files.Select(f => f.Path.Replace('\\', '/')).ToList(), headTree);
+        var projects = selection.Read;
+        if (selection.LeftOut.Count > 0)
+            warnings?.Add($"Package sources: {selection.LeftOut.Count} more {(selection.LeftOut.Count == 1 ? "project was" : "projects were")} not read "
+                + $"(cap of {MaxProjects} folders): " + string.Join(", ", selection.LeftOut.Take(5)) + (selection.LeftOut.Count > 5 ? ", ..." : ""));
         if (projects.Count == 0)
             return [];
 
@@ -360,10 +368,17 @@ public static partial class ReviewPackageSources
         return PackageVersion.Parse(text) is null ? null : text;
     }
 
-    /// <summary>The changed files' nearest projects (a NuGet project file, else an npm <c>package.json</c>), nearest first.</summary>
-    internal static IReadOnlyList<string> Projects(IReadOnlyList<string> changed, IReadOnlyList<string>? tree)
+    /// <summary>
+    /// The changed files' nearest projects (a NuGet project file, else an npm <c>package.json</c>), nearest first, and the ones the cap
+    /// left out. GitHub #245: every changed project file is listed first and on its own, so a sibling in the same folder (a stray
+    /// backup copy, a second project) cannot crowd it out of the cap. Then a changed lock file or <c>package.json</c>, then each changed
+    /// file's nearest project folder, add that folder's project files. A folder is counted once against <see cref="MaxProjects"/>: one
+    /// already listed through its changed project file adds no siblings.
+    /// </summary>
+    internal static (IReadOnlyList<string> Read, IReadOnlyList<string> LeftOut) SelectProjects(IReadOnlyList<string> changed, IReadOnlyList<string>? tree)
     {
-        var projects = new List<string>();
+        var folders = new List<string>();
+        var byFolder = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var known = (tree ?? []).Concat(changed).Where(IsProject).Distinct(StringComparer.Ordinal).GroupBy(Dir, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.OrderBy(p => p, StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
 
@@ -378,21 +393,36 @@ public static partial class ReviewPackageSources
             return locks.Count > 0 ? locks : found;
         }
 
-        void Add(IEnumerable<string> paths)
+        void AddFolder(string dir, IEnumerable<string> paths)
         {
-            foreach (var path in paths.Where(p => !projects.Contains(p, StringComparer.Ordinal)))
-                projects.Add(path);
+            if (byFolder.ContainsKey(dir))
+                return;
+            byFolder[dir] = paths.ToList();
+            folders.Add(dir);
         }
 
-        foreach (var path in changed.Where(IsProject))
-            Add(Representatives(Dir(path)));
+        foreach (var path in changed.Where(IsProjectFile))
+        {
+            var dir = Dir(path);
+            if (!byFolder.TryGetValue(dir, out var listed))
+            {
+                byFolder[dir] = listed = [];
+                folders.Add(dir);
+            }
+
+            if (!listed.Contains(path, StringComparer.Ordinal))
+                listed.Add(path);
+        }
+
+        foreach (var path in changed.Where(p => IsProject(p) && !IsProjectFile(p)))
+            AddFolder(Dir(path), Representatives(Dir(path)));
         foreach (var path in changed)
         {
             for (var dir = Dir(path); ; dir = Dir(dir))
             {
                 if (known.ContainsKey(dir))
                 {
-                    Add(Representatives(dir));
+                    AddFolder(dir, Representatives(dir));
                     break;
                 }
 
@@ -401,7 +431,7 @@ public static partial class ReviewPackageSources
             }
         }
 
-        return projects.Take(MaxProjects).ToList();
+        return (folders.Take(MaxProjects).SelectMany(d => byFolder[d]).ToList(), folders.Skip(MaxProjects).SelectMany(d => byFolder[d]).ToList());
     }
 
     private static async Task<IReadOnlyList<(ResolvedPackage Package, string Project)>> PackagesAsync(ICodeHost host, CodeHostTarget target, string sha,

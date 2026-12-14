@@ -45,7 +45,14 @@ public sealed record DependencyRestoreRequest(
     string? NuGetConfigText);
 
 /// <summary>The restore's <c>project.assets.json</c>, or why it produced none. It never throws for a restore failure.</summary>
-public sealed record DependencyRestoreResult(string? AssetsJson, string? Failure);
+public sealed record DependencyRestoreResult(string? AssetsJson, string? Failure)
+{
+    /// <summary>
+    /// GitHub #246: no restore can work for this change (no .NET SDK on the host, or none that matches the repository's
+    /// <c>global.json</c>). The graph names <see cref="Failure"/> once, asks for no further restores, and spends none of its cap.
+    /// </summary>
+    public bool Unavailable { get; init; }
+}
 
 /// <summary>Reads a resolved graph for one side of a project. Tests supply a fake; production uses <see cref="NuGetSandboxRestore"/>.</summary>
 public interface IDependencyGraphRestore
@@ -87,12 +94,17 @@ public static class ReviewDependencyGraph
         var projects = Group(manifests);
         var sides = new List<ProjectSide>();
         var restores = 0;
+        string? unavailable = null;
         foreach (var project in projects.Take(MaxProjects))
         {
             var head = await LoadSideAsync(host, target, range.HeadSha, project, restore, restores, ct);
             restores = head.Restores;
+            if (head.Unavailable is { } headReason)
+                (unavailable, restore) = (headReason, null);
             var baseGraph = await LoadSideAsync(host, target, range.BaseSha, project, restore, restores, ct);
             restores = baseGraph.Restores;
+            if (baseGraph.Unavailable is { } baseReason)
+                (unavailable, restore) = (baseReason, null);
             var problem = head.Problem ?? baseGraph.Problem;
             if (head.Graphs.Count == 0 && baseGraph.Graphs.Count == 0)
             {
@@ -117,11 +129,14 @@ public static class ReviewDependencyGraph
                 $"{projects.Count - MaxProjects} more projects were not resolved (cap of {MaxProjects})"));
         }
 
-        return Render(sides);
+        return Render(sides, unavailable);
     }
 
-    /// <summary>The pack section for graphs already in hand (tests, and <see cref="CollectAsync"/>).</summary>
-    public static DependencyGraphReport Render(IReadOnlyList<ProjectSide> sides)
+    /// <summary>
+    /// The pack section for graphs already in hand (tests, and <see cref="CollectAsync"/>). <paramref name="restoreUnavailable"/> is
+    /// stated once at the top (GitHub #246) instead of on every project that has no lock file.
+    /// </summary>
+    public static DependencyGraphReport Render(IReadOnlyList<ProjectSide> sides, string? restoreUnavailable = null)
     {
         if (sides.Count == 0 || sides.All(s => s.Base is null && s.Head is null && s.Problem is null))
             return DependencyGraphReport.Empty;
@@ -130,6 +145,9 @@ public static class ReviewDependencyGraph
         text.AppendLine("Resolved package versions for the changed projects, from the lock file or a sandboxed restore against the configured feed.");
         text.AppendLine("A diamond split is two packages whose lower bounds need different major versions of the same dependency; the resolver can pick one and stay silent.");
         text.AppendLine("Do not pass a split because the code calls only part of the old package: the assemblies load at start-up.");
+        if (restoreUnavailable is not null)
+            text.Append("Restore unavailable: ").Append(restoreUnavailable)
+                .AppendLine(". A .NET project without a lock file shows its declared versions only, so its shared-dependency ranges and framework coverage are not known.");
         var jumps = 0;
         var splits = 0;
         var gaps = 0;
@@ -279,6 +297,8 @@ public static class ReviewDependencyGraph
         notes.Append(", ").Append(gaps).Append(gaps == 1 ? " target-framework gap" : " target-framework gaps");
         if (unresolved > 0)
             notes.Append(", ").Append(unresolved).Append(" not fully resolved");
+        if (restoreUnavailable is not null)
+            notes.Append(", restore unavailable (").Append(restoreUnavailable.Split(" (")[0]).Append(')');
         return new(text.ToString(), notes.ToString());
     }
 
@@ -616,7 +636,7 @@ public static class ReviewDependencyGraph
             "project file (declared versions; resolved graph unavailable)", packages, IgnoreCase: true);
     }
 
-    private readonly record struct Loaded(List<ProjectGraph> Graphs, int Restores, string? Problem = null);
+    private readonly record struct Loaded(List<ProjectGraph> Graphs, int Restores, string? Problem = null, string? Unavailable = null);
 
     private readonly record struct ManifestProject(string Key, string Ecosystem, string? ProjectFile, string? LockPath, string Kind);
 
@@ -670,6 +690,8 @@ public static class ReviewDependencyGraph
         if (result.AssetsJson is { } assets)
             return new(ParseAssets(assets, project.Key).ToList(), restores + 1);
         var declared = ParseProjectReferences(projectText, central.GetValueOrDefault("Directory.Packages.props"), project.Key);
+        if (result.Unavailable)
+            return new([declared], restores, Unavailable: result.Failure ?? "no restore can run on this host");
         var failure = result.Failure ?? "no project.assets.json";
         return new([declared], restores + 1, "restore failed: " + failure);
     }

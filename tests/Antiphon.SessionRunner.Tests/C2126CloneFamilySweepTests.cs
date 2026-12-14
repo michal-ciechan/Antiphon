@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.SessionRunner.Tests.C1677TempSweepTests;
@@ -66,6 +67,7 @@ public sealed class C2126CloneFamilySweepTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2126 sends an evidence policy, which RunnerTempSweep refuses off Linux")]
     public async Task dry_run_would_remove_an_old_unheld_clone_and_leaves_the_directory(CancellationToken ct)
     {
         using var scratch = new Scratch();
@@ -80,6 +82,7 @@ public sealed class C2126CloneFamilySweepTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2126 sends an evidence policy, which RunnerTempSweep refuses off Linux")]
     public async Task a_live_owner_prefix_is_kept_in_execute(CancellationToken ct)
     {
         using var scratch = new Scratch();
@@ -96,6 +99,7 @@ public sealed class C2126CloneFamilySweepTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2126 sends an evidence policy, which RunnerTempSweep refuses off Linux")]
     public async Task a_null_live_owner_list_keeps_the_clone(CancellationToken ct)
     {
         using var scratch = new Scratch();
@@ -105,6 +109,7 @@ public sealed class C2126CloneFamilySweepTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2126 sends an evidence policy, which RunnerTempSweep refuses off Linux")]
     public async Task an_open_holder_is_kept(CancellationToken ct)
     {
         using var scratch = new Scratch();
@@ -115,6 +120,7 @@ public sealed class C2126CloneFamilySweepTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2126 sends an evidence policy, which RunnerTempSweep refuses off Linux")]
     public async Task a_clone_younger_than_48_hours_is_kept(CancellationToken ct)
     {
         using var scratch = new Scratch();
@@ -124,6 +130,7 @@ public sealed class C2126CloneFamilySweepTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2126 sends an evidence policy, which RunnerTempSweep refuses off Linux")]
     public async Task denied_symlink_and_unknown_names_are_not_removed(CancellationToken ct)
     {
         using var scratch = new Scratch();
@@ -151,6 +158,7 @@ public sealed class C2126CloneFamilySweepTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2126 sends an evidence policy, which RunnerTempSweep refuses off Linux")]
     public async Task two_live_prefixes_and_card_wt_follow_the_owner_rule(CancellationToken ct)
     {
         using var scratch = new Scratch();

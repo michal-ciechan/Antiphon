@@ -155,7 +155,7 @@ The drawer asks `GET /api/byoa/auth` how agents sign in here and shows the match
 | Mode | How it is detected | What the agent does |
 |---|---|---|
 | `direct` | sign-in off, and no trusted viewer header on the request | sends `X-Antiphon-Api-Key` |
-| `sign-in` | `Review:Auth:Mode` is `GitHub` | sends `X-Antiphon-Api-Key`; the key stands in for the session cookie |
+| `sign-in` | `Review:Auth:Mode` is `GitHub` or `Oidc` | sends `X-Antiphon-Api-Key`; the key stands in for the session cookie |
 | `header-identity` | sign-in off, `Review:AllowViewerHeader` on, and the drawer's own request arrived with the viewer header (GitHub #96) | depends on the gateway, below |
 
 `Byoa:Gateway:Mode` (`auto`, `direct`, `sign-in`, `header-identity`) overrides detection. The same

@@ -23,6 +23,9 @@ services:
       args:
         SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
         INSTALL_CLAUDE_CODE: "true"
+        # GitHub #246: the SDK base, so the dependency graph's restore works where reviews run. RUNTIME_BASE=mcr.microsoft.com/dotnet/aspnet:9.0
+        # builds the smaller runtime-only image; its graph then shows declared versions.
+        RUNTIME_BASE: ${RUNTIME_BASE:-mcr.microsoft.com/dotnet/sdk:9.0}
     user: "0:0"
     entrypoint: ["/bin/sh", "/stack/init-state.sh"]
     volumes:

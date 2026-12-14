@@ -1,8 +1,8 @@
 import { apiGet } from './client'
 import { rememberGatewayMode } from './gatewaySession'
 
-/** `Review:Auth:Mode`: no sign-in (one default viewer), or sign-in with GitHub. */
-export type ReviewAuthMode = 'None' | 'GitHub'
+/** `Review:Auth:Mode`: no sign-in (one default viewer), sign-in with GitHub, or sign-in with an OIDC provider (CARD-2188). */
+export type ReviewAuthMode = 'None' | 'GitHub' | 'Oidc'
 
 /**
  * `GET /api/review-auth/status`: whether sign-in is on, who is acting, and the resolved

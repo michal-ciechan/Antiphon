@@ -12,7 +12,7 @@ namespace Antiphon.Server.Application.Review;
 /// <summary>Repository grants for review queries and mutations.</summary>
 public sealed class ReviewReadScope(IReviewStore store, IOptions<ReviewSettings> settings, CodeHostRouter router)
 {
-    public bool HasInstanceScope(ReviewViewer viewer) => !settings.Value.Auth.IsGitHub || viewer.RepositoryKeys is null;
+    public bool HasInstanceScope(ReviewViewer viewer) => !settings.Value.Auth.SignInRequired || viewer.RepositoryKeys is null;
 
     /// <summary>GH-62 D-5: on the <c>Review:WorkflowEditors</c> allow-list, or the list is empty.</summary>
     public bool IsWorkflowEditor(ReviewViewer viewer) => settings.Value.WorkflowEditors is not { Count: > 0 } editors
@@ -63,7 +63,8 @@ public sealed class ReviewReadScope(IReviewStore store, IOptions<ReviewSettings>
     public async Task<string?> GetContextPackAsync(ReviewViewer viewer, Guid runId, int iteration, string group,
         string? taskToken, CancellationToken ct)
     {
-        if (settings.Value.Auth.IsGitHub && taskToken is not null)
+        // CARD-2188 S3: with sign-in on (GitHub or OIDC) a task token is the only credential; a forged one reads nothing.
+        if (settings.Value.Auth.SignInRequired && taskToken is not null)
             return await store.TaskContextPackAsync(AgentTaskService.HashToken(taskToken), runId, iteration, group,
                 ReviewReviewSteps.MaxReviewerAttempts, ct);
         return await store.ContextPackAsync(ScopeFor(viewer), runId, iteration, group, ct);
@@ -74,7 +75,7 @@ public sealed class ReviewReadScope(IReviewStore store, IOptions<ReviewSettings>
 
     public NotFoundException RunNotFound(Guid id) => NotFound("Review run", id);
 
-    public NotFoundException NotFound(string entity, object id, string? detail = null) => settings.Value.Auth.IsGitHub
+    public NotFoundException NotFound(string entity, object id, string? detail = null) => settings.Value.Auth.SignInRequired
         ? new MaskedNotFoundException(entity, id)
         : detail is null ? new NotFoundException(entity, id) : new NotFoundException(entity, id, detail);
 }

@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Api.Middleware;
 
 /// <summary>
-/// With sign-in on (<c>Review:Auth:Mode</c> GitHub), every <c>/api</c> and <c>/hubs</c> request needs a
+/// With sign-in on (<c>Review:Auth:Mode</c> GitHub or Oidc), every <c>/api</c> and <c>/hubs</c> request needs a
 /// session, apart from the sign-in routes, <c>/api/version</c>, the BYOA guide index and guides (GitHub #113), and the
 /// credential-scoped context pack and assignment handlers. A valid BYOA key counts as a session. A repository cookie admits only explicitly scoped routes. Instance-wide
 /// cookies also admit the fleet API. Unsigned requests answer 401 with
@@ -28,7 +28,7 @@ public sealed class ReviewSignInGateMiddleware(RequestDelegate next, IOptionsMon
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (settings.CurrentValue.Auth.IsGitHub && NeedsSignIn(context.Request.Path))
+        if (settings.CurrentValue.Auth.SignInRequired && NeedsSignIn(context.Request.Path))
         {
             // GitHub #113: a BYOA key (ByoaKeyMiddleware has already refused a bad one) stands in for the session, with the
             // repository claims its owner had when the key was made.

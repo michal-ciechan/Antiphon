@@ -19,7 +19,7 @@ public interface ISessionReconciliationStore
 
     bool HasChanges();
 
-    Task<List<AgentSession>> ListInterruptedLaunchCandidatesAsync(string? owner, CancellationToken ct);
+    Task<List<InterruptedLaunchCandidate>> ListInterruptedLaunchCandidatesAsync(string? owner, CancellationToken ct);
 
     Task<bool> BlocksLaunchResumeAsync(Guid sessionId, DateTime generation, CancellationToken ct);
 
@@ -47,3 +47,9 @@ public interface ISessionReconciliationStore
     /// <summary>Cancels a Dispatched Check on this session when its subject is already settled.</summary>
     Task<bool> CancelSettledSubjectCheckAsync(Guid sessionId, DateTime utcNow, CancellationToken ct);
 }
+
+/// <summary>
+/// A pass 1c candidate (tracked) and whether its session carries a Dispatched Check task. The flag rides
+/// the candidate select so only a Check session pays for the CARD-2400 settled-subject lookup.
+/// </summary>
+public sealed record InterruptedLaunchCandidate(AgentSession Session, bool HasDispatchedCheck);

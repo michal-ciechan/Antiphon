@@ -89,7 +89,7 @@ public static class ByoaEndpoints
                 viewer.Login,
                 viewer.Identity,
                 viewer.DisplayName,
-                auth.IsGitHub ? auth.Issuer().AbsoluteUri : null,
+                auth.SessionIssuer(),
                 viewer.RepositoryKeys);
             var created = await service.CreateAsync(owner, request, ct);
             http.Response.Headers.CacheControl = "no-store";
@@ -148,7 +148,7 @@ public static class ByoaEndpoints
     {
         var headerName = string.IsNullOrWhiteSpace(review.ViewerHeaderName) ? ReviewViewer.HeaderName : review.ViewerHeaderName.Trim();
         var headerPresent = !string.IsNullOrWhiteSpace(http.Request.Headers[headerName].ToString());
-        var mode = ByoaAuth.ResolveMode(settings.Gateway.Mode, review.Auth.IsGitHub, review.AllowViewerHeader && !review.Auth.IsGitHub, headerPresent);
+        var mode = ByoaAuth.ResolveMode(settings.Gateway.Mode, review.Auth.SignInRequired, review.AllowViewerHeader && !review.Auth.SignInRequired, headerPresent);
         return new GatewayView(
             mode,
             ByoaAuth.KeysReachApp(mode, settings.Gateway.PassesApiKeyHeader),

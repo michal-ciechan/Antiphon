@@ -722,7 +722,8 @@ public static class ReviewSelectionSteps
         try
         {
             var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, walk.WholeRange, ct);
-            var restore = walk.Services.GetService<IDependencyGraphRestore>() ?? NuGetSandboxRestore.Shared;
+            var restore = walk.Services.GetService<IDependencyGraphRestore>()
+                ?? NuGetSandboxRestore.For(walk.Services.GetService<IOptions<ReviewSettings>>()?.Value.DependencyGraph.DotnetPath);
             return await ReviewDependencyGraph.CollectAsync(walk.Host, walk.Binding.Target, walk.WholeRange, files, restore, ct);
         }
         catch (OperationCanceledException)
@@ -747,7 +748,7 @@ public static class ReviewSelectionSteps
         {
             var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, walk.WholeRange, ct);
             return await ReviewPackageSources.ResolveAsync(walk.Host, walk.Binding.Target, walk.WholeRange.HeadSha, walk.WholeRange.BaseSha,
-                files, sources, ct);
+                files, sources, ct, walk.Warnings);
         }
         catch (OperationCanceledException)
         {

@@ -6,8 +6,8 @@ namespace Antiphon.Server.Application.Review;
 
 /// <summary>
 /// Who is looking at the review UI and acting on it (api.md <c>GET /api/review-me</c>). With sign-in on
-/// (<c>Review:Auth:Mode</c> GitHub), the signed-in GitHub login, reading runs by ID and deciding gates only on
-/// <see cref="RepositoryKeys"/>. With it off: <c>Review:DefaultViewerLogin</c>, else the current user, overridden
+/// (<c>Review:Auth:Mode</c> GitHub or Oidc), the signed-in login, reading runs by ID and deciding gates only on
+/// <see cref="RepositoryKeys"/> (every repo for an OIDC session); the header is never an authenticator then. With it off: <c>Review:DefaultViewerLogin</c>, else the current user, overridden
 /// by the <c>X-Review-Viewer</c> header only while <c>Review:AllowViewerHeader</c> is on (development).
 /// </summary>
 /// <param name="RepositoryKeys">The issuer-bound repositories the viewer may access. Null means every repository.</param>
@@ -16,7 +16,7 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
     /// <summary>GitHub #97: the identity the viewer was known by before mapping (the header, default or current user).</summary>
     public string Identity { get; init; } = Login;
 
-    /// <summary>GitHub #97: how <see cref="Login"/> was found: code-host sign-in, override, resolver, rule or identity.</summary>
+    /// <summary>GitHub #97: how <see cref="Login"/> was found: code-host sign-in, OIDC sign-in, override, resolver, rule or identity.</summary>
     public string LoginSource { get; init; } = "identity";
 
     public const string HeaderName = "X-Review-Viewer";
@@ -38,14 +38,17 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
 
     public const string DisplayNameClaim = "antiphon:display-name";
 
+    /// <summary>CARD-2188 S3: <see cref="LoginSource"/> for an OIDC session.</summary>
+    public const string OidcSignInSource = "OIDC sign-in";
+
     /// <summary>
-    /// The mapped login a trusted-proxy header names, or null when the header is off, GitHub sign-in is on,
+    /// The mapped login a trusted-proxy header names, or null when the header is off, sign-in (GitHub or OIDC) is on,
     /// the header is missing or blank, or mapping yields an empty login. <see cref="Resolve"/> uses this for the
     /// header branch and still maps that same raw header itself. A null mapper keeps the trimmed header.
     /// </summary>
     public static string? HeaderViewerLogin(ReviewSettings settings, string? header, ReviewIdentityMapper? mapper = null)
     {
-        if (!settings.AllowViewerHeader || settings.Auth.IsGitHub || string.IsNullOrWhiteSpace(header))
+        if (!settings.AllowViewerHeader || settings.Auth.SignInRequired || string.IsNullOrWhiteSpace(header))
             return null;
 
         var trimmed = header.Trim();
@@ -60,7 +63,7 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
     public static async Task<ReviewProxyIdentity?> MapHeaderAsync(ReviewSettings settings, string? header, ReviewIdentityMapper? mapper,
         CancellationToken ct)
     {
-        if (!settings.AllowViewerHeader || settings.Auth.IsGitHub || string.IsNullOrWhiteSpace(header))
+        if (!settings.AllowViewerHeader || settings.Auth.SignInRequired || string.IsNullOrWhiteSpace(header))
             return null;
         var trimmed = header.Trim();
         return new ReviewProxyIdentity(trimmed,
@@ -83,14 +86,18 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
             };
         }
 
-        if (settings.Auth.IsGitHub && user?.Identity is { IsAuthenticated: true, AuthenticationType: AuthScheme } identity
+        // CARD-2188 S3: an OIDC session is the same cookie scheme; ReviewSessionValidation has already matched its issuer.
+        if (settings.Auth.SignInRequired && user?.Identity is { IsAuthenticated: true, AuthenticationType: AuthScheme } identity
             && !string.IsNullOrWhiteSpace(identity.Name))
-            return FromPrincipal(settings, user, identity.Name!) with { LoginSource = "code-host sign-in" };
+            return FromPrincipal(settings, user, identity.Name!) with
+            {
+                LoginSource = settings.Auth.IsOidc ? OidcSignInSource : "code-host sign-in",
+            };
 
         // CARD-2225 S2: the request's one mapping of this same admitted header, when the middleware made it; else the
         // helper decides the header branch and Resolve maps the raw header itself.
         var trimmedHeader = string.IsNullOrWhiteSpace(header) ? null : header.Trim();
-        var requestMapping = settings.AllowViewerHeader && !settings.Auth.IsGitHub && trimmedHeader is not null
+        var requestMapping = settings.AllowViewerHeader && !settings.Auth.SignInRequired && trimmedHeader is not null
             && proxy is not null && string.Equals(proxy.Identity, trimmedHeader, StringComparison.Ordinal)
             ? proxy.Mapped
             : null;

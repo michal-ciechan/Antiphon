@@ -1,6 +1,8 @@
 using System.Net;
+using System.Text.Json;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Security;
 using Antiphon.SessionRunner.Contracts;
@@ -63,16 +65,19 @@ public sealed partial class PhoneHomeRollingRunnerTests
         disconnected.RunnerDirectory.Disconnect(
             disconnected.RunnerDirectory.SnapshotLive(RollingRunnerSettings.Server2Temp)!, "transport_abort");
         disconnected.PeerB.Socket.Abort();
-        (await PostRetireAsync(disconnected, RollingRunnerSettings.Server2Temp, "lost runner",
-            RollingRunnerSettings.Server2Temp, token: true)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        // A dropped phone-home cannot be listed, so preview refuses and nothing is stamped or failed.
+        var lost = await PostRetireAsync(disconnected, RollingRunnerSettings.Server2Temp, "lost runner",
+            RollingRunnerSettings.Server2Temp, token: true);
+        lost.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        using (var body = JsonDocument.Parse(await lost.Content.ReadAsStringAsync()))
+            body.RootElement.GetProperty("code").GetString().ShouldBe(RunnerRetireService.InventoryUnavailable);
         disconnected.PeerB.Retires.ShouldBeEmpty();
         await using var disconnectedDb = disconnected.NewDb();
         (await disconnectedDb.AgentSessions.SingleAsync(s => s.RunnerId == RollingRunnerSettings.Server2Temp))
-            .Status.ShouldBe(SessionStatus.Failed);
+            .Status.ShouldBe(SessionStatus.Running);
         var disconnectedState = await disconnectedDb.SessionRunnerStates.SingleAsync(
             s => s.RunnerId == RollingRunnerSettings.Server2Temp);
-        disconnectedState.RetireReason.ShouldStartWith("forced:");
-        disconnectedState.RetiredAt.ShouldNotBeNull();
+        disconnectedState.RetiredAt.ShouldBeNull();
     }
 
     [Test]
@@ -146,9 +151,19 @@ public sealed partial class PhoneHomeRollingRunnerTests
         old.GetProperty("acceptingNewWork").GetBoolean().ShouldBeTrue();
     }
 
-    private static Task<HttpResponseMessage> PostRetireAsync(
-        RollingWorld world, string id, string reason, string confirmRunnerId, bool token, bool proxied = false) =>
-        world.Host.PostOperatorAsync($"/api/session-runners/{id}/retire",
-            new { reason, confirmRunnerId },
-            token ? OperatorTokenFile.ReadOrCreate(world.Host.OperatorTokenPath) : null, proxied);
+    // CARD-2436 D-3: the one-shot body is refused, so a forced retire previews (allowYounger: the seeded sessions are fresh)
+    // and then applies the preview's operation id. A refused preview is the answer.
+    private static async Task<HttpResponseMessage> PostRetireAsync(
+        RollingWorld world, string id, string reason, string confirmRunnerId, bool token, bool proxied = false)
+    {
+        var path = $"/api/session-runners/{id}/retire";
+        var operatorToken = token ? OperatorTokenFile.ReadOrCreate(world.Host.OperatorTokenPath) : null;
+        var preview = await world.Host.PostOperatorAsync(path,
+            new { reason, confirmRunnerId, dryRun = true, allowYounger = true }, operatorToken, proxied);
+        if (preview.StatusCode != HttpStatusCode.OK)
+            return preview;
+        using var census = JsonDocument.Parse(await preview.Content.ReadAsStringAsync());
+        var operationId = census.RootElement.GetProperty("operationId").GetString();
+        return await world.Host.PostOperatorAsync(path, new { reason, confirmRunnerId, operationId }, operatorToken, proxied);
+    }
 }

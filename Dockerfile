@@ -1,6 +1,14 @@
 # CARD-0590 server image. SDK 10 publish, ASP.NET 9 runtime, linux-x64.
-# The last stage is the runtime image. Tests and the SDK do not ship.
+# The last stage is the runtime image. Tests do not ship, and the SDK ships only when RUNTIME_BASE selects it.
 ARG SOURCE_REVISION=unknown
+# GitHub #246: the review engine's dependency graph restores a .NET project that has no packages.lock.json (GitHub #222), and
+# that restore needs a .NET SDK, which the default ASP.NET runtime base does not have. Without one the graph shows declared
+# versions and says once that the restore is unavailable. For an image whose restore works, build with
+#   --build-arg RUNTIME_BASE=mcr.microsoft.com/dotnet/sdk:9.0
+# The SDK image is built on the same aspnet:9.0 bookworm base (the git-build stage's libraries match), so the server runs the
+# same; the image is several hundred MB larger. It restores projects up to net9.0. Or mount an SDK and set
+# Review:DependencyGraph:DotnetPath to its dotnet.
+ARG RUNTIME_BASE=mcr.microsoft.com/dotnet/aspnet:9.0
 # CARD-1260: the server runs LandingGit and the guarded removals, so it needs Git at or above the
 # floor in docker/git-minimum-version.sh. Debian bookworm ships 2.39.5 and bookworm-backports carries
 # no git, so this image builds the same pinned release as docker/session-runner-grok/Dockerfile,
@@ -45,7 +53,7 @@ RUN apt-get update \
  && test -x /opt/git-root/usr/local/libexec/git-core/git-remote-https \
  && rm -rf /tmp/git-src
 
-FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS runtime
+FROM ${RUNTIME_BASE} AS runtime
 ARG SOURCE_REVISION=unknown
 ARG GIT_VERSION
 LABEL org.opencontainers.image.revision="${SOURCE_REVISION}"

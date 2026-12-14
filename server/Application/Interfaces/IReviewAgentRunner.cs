@@ -297,4 +297,11 @@ public sealed record ReviewModelCacheComponent(string Name, string Hash, string?
 /// <summary>GitHub #136: one keyed model call of a step: its kind, what the cache did, its key and its key manifest.</summary>
 public sealed record ReviewModelCacheLookup(string Kind, string Status, string Key, IReadOnlyList<ReviewModelCacheComponent> Manifest);
 
-public sealed class ReviewAgentRunnerException(string message) : Exception(message);
+public sealed class ReviewAgentRunnerException(string message) : Exception(message)
+{
+    /// <summary>
+    /// GitHub #247: the reviewer call is not known to this server (its handle was lost, most likely in a restart). The call itself
+    /// did not fail, so the fan-out starts it again once (same pack, same model-cache key) instead of failing the run.
+    /// </summary>
+    public bool Lost { get; init; }
+}

@@ -366,11 +366,18 @@ public sealed class OidcActivationBoundaryTests
     }
 
     [Test]
-    public void Oidc_mode_still_fails_startup()
+    public void Oidc_mode_without_a_key_ring_fails_startup()
     {
-        new ReviewAuthSettings { Mode = "Oidc" }.Problem().ShouldNotBeNull().ShouldContain("is not None or GitHub");
-        new ReviewAuthSettings { Mode = " oidc " }.Problem().ShouldNotBeNull().ShouldContain("is not None or GitHub");
-        ReviewAuthModes.IsKnown(ReviewAuthModes.Oidc).ShouldBeFalse();
+        // CARD-2188 S3 D-5: consumed attempts live beside the sign-in key ring, so OIDC without one refuses to start.
+        const string sentence =
+            "Review:Auth:Mode is Oidc but Review:Auth:KeyRingPath is not set; consumed sign-in attempts must survive a restart.";
+        ReviewAuthSettings Tuple(string mode) => new()
+        {
+            Mode = mode, Authority = Authority, ClientId = ClientId, ClientSecret = Secret, KeyRingPath = null,
+            AllowedLogins = ["octocat"],
+        };
+        Tuple("Oidc").Problem().ShouldBe(sentence);
+        Tuple(" oidc ").Problem().ShouldBe(sentence);
         new ReviewAuthSettings().Mode.ShouldBe(ReviewAuthModes.None);
     }
 

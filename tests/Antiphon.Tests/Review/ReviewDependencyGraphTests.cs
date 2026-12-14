@@ -171,6 +171,63 @@ public class ReviewDependencyGraphTests
     }
 
     [Test]
+    public async Task A_host_with_no_sdk_is_named_once_and_spends_no_restore()
+    {
+        // GitHub #246: in the runtime-only image every project read "restore failed: dotnet restore exited 145: ... No .NET SDKs were
+        // found" (ten lines each) and the rest "restore cap of 4 reached". The first unavailable answer now stops the restores.
+        var restore = new RecordingRestore { Unavailable = NuGetSandboxRestore.NoSdk("dotnet") };
+        var host = ReadingHost();
+        string[] projects = ["src/Api/Api.csproj", "src/Jobs/Jobs.csproj", "src/Web/Web.csproj"];
+        foreach (var project in projects)
+            foreach (var sha in new[] { Base, Head })
+                host.FileContents[(sha, project)] =
+                    "<Project><ItemGroup><PackageReference Include=\"Serilog\" Version=\"4.0.0\" /></ItemGroup></Project>";
+
+        var report = await ReviewDependencyGraph.CollectAsync(host, Target, new CodeHostRange(Base, Head),
+            [.. projects.Select(p => new CodeHostChangedFile(p, CodeHostFileStatus.Modified, 1, 1))], restore, CancellationToken.None);
+
+        restore.Calls.ShouldBe(1, "no restore is asked for after the host says it has no SDK");
+        report.Section.Split("Restore unavailable: no .NET SDK on this host").Length.ShouldBe(2, "said once, at the top");
+        report.Section.ShouldNotContain("restore failed");
+        report.Section.ShouldNotContain("restore cap");
+        report.Section.Split("project file (declared versions; resolved graph unavailable)").Length.ShouldBe(projects.Length + 1);
+        report.Section.ShouldContain("- Serilog 4.0.0 [unchanged]");
+        report.Notes.ShouldEndWith(", restore unavailable (no .NET SDK on this host)");
+        report.Notes.ShouldNotContain("not fully resolved");
+    }
+
+    [Test]
+    public void A_restore_that_finds_no_sdk_or_none_matching_global_json_is_unavailable_and_others_are_ordinary_failures()
+    {
+        const string noSdk = "The command could not be loaded, possibly because:\n  * You intended to execute a .NET application:\n"
+            + "      The application 'restore' does not exist.\n  * You intended to execute a .NET SDK command:\n      No .NET SDKs were found.";
+        NuGetSandboxRestore.Unrunnable(noSdk, "dotnet").ShouldBe((NuGetSandboxRestore.NoSdk("dotnet"), true));
+
+        const string pinned = "A compatible .NET SDK was not found.\n\nRequested SDK version: 10.0.100\nglobal.json file: /tmp/x/global.json";
+        NuGetSandboxRestore.Unrunnable(pinned, "dotnet")
+            .ShouldBe(("no .NET SDK on this host matches the repository's global.json (it asks for 10.0.100)", false), "this repository only");
+
+        NuGetSandboxRestore.Unrunnable("error NU1101: Unable to find package Acme.Missing.", "dotnet").ShouldBeNull();
+        NuGetSandboxRestore.NoSdk("/opt/sdk/dotnet").ShouldStartWith("no .NET SDK under /opt/sdk/dotnet (set Review:DependencyGraph:DotnetPath");
+    }
+
+    [Test]
+    public async Task A_dotnet_path_with_no_host_answers_unavailable_without_restoring()
+    {
+        var missing = Path.Combine(Path.GetTempPath(), "antiphon-no-sdk-" + Guid.NewGuid().ToString("N"), "dotnet");
+        var restore = new NuGetSandboxRestore { DotnetPath = missing };
+
+        var result = await restore.RestoreAsync(new DependencyRestoreRequest(
+            "src/Api/Api.csproj", "<Project />", new Dictionary<string, string>(), "C:\\feed", false, null), CancellationToken.None);
+
+        result.Unavailable.ShouldBeTrue();
+        result.AssetsJson.ShouldBeNull();
+        result.Failure.ShouldBe(NuGetSandboxRestore.NoSdk(missing));
+        NuGetSandboxRestore.For(missing).ShouldBeSameAs(NuGetSandboxRestore.For(" " + missing + " "), "one probe per host");
+        NuGetSandboxRestore.For(null).ShouldBeSameAs(NuGetSandboxRestore.Shared);
+    }
+
+    [Test]
     public async Task A_readme_change_adds_nothing()
     {
         var restore = new RecordingRestore();
@@ -297,12 +354,15 @@ public class ReviewDependencyGraphTests
         public bool SawRemoteAllowed;
         public string? SawPackageSource;
         public string? Assets { get; set; }
+        public string? Unavailable { get; set; }
 
         public Task<DependencyRestoreResult> RestoreAsync(DependencyRestoreRequest request, CancellationToken ct)
         {
             Calls++;
             SawRemoteAllowed = request.AllowRemoteFeeds;
             SawPackageSource = request.PackageSource;
+            if (Unavailable is not null)
+                return Task.FromResult(new DependencyRestoreResult(null, Unavailable) { Unavailable = true });
             return Task.FromResult(new DependencyRestoreResult(Assets, Assets is null ? "no assets" : null));
         }
     }
