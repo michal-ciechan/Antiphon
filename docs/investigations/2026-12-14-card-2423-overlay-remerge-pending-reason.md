@@ -1,6 +1,6 @@
 # CARD-2423 overlay re-merge pending reason
 
-Confirmed on `origin/master` `6517fd443eff371fcb3d3c286800dd6715cfe617` (this checkout's HEAD). A below-bar instance-overlay proposal stays `Pending` and stores the numeric confidence, and the pin note stays the conflict list. It does not name the confidence or the bar. Do not close CARD-2423. The slice is tiny and can go straight to Code.
+Confirmed on `origin/master` `e28e35a82490344d3876d71598918475389caeee`. That tip is `6517fd443eff371fcb3d3c286800dd6715cfe617` plus `test(card-2338): lower the modern ConPTY brief ceiling in the reviewer delivery witness`, which does not touch the files cited below. This branch was cut from `6517fd44`. A below-bar instance-overlay proposal stays `Pending` and stores the numeric confidence, and the pin note stays the conflict list. It does not name the confidence or the bar. Do not close CARD-2423. The slice is tiny and can go straight to Code.
 
 ## What the card asks
 
