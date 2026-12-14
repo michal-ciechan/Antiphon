@@ -342,6 +342,156 @@ public sealed class VolumeRetirementApplyGateTests
         File.Exists(Journal(refused)).ShouldBeFalse("apply-gate: a protected-name refusal writes no journal");
     }
 
+    // CARD-2436 S2. Every production Postgres volume name is refused before any
+    // lock, stop or delete, and the temp target builder emits none of them.
+    [Test]
+    [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Protected_targets_refuse_postgres_volumes()
+    {
+        C1008HostFixture.RequireNativeLinux();
+        foreach (var hostile in new[] { "antiphon-server2-postgres_pgdata", "pgdata", "antiphon_pgdata" })
+        {
+            using var fixture = new C1008HostFixture(main: false);
+            var run = await fixture.Run("retire-temp-runner", dryRun: true, sourceTransform: source => AppendTempTarget(source, hostile));
+            run.Exit.ShouldBe(2, "c2436: an injected " + hostile + " target refuses; " + run.Output);
+            run.Output.ShouldContain("DIAGNOSIS=RecycleProtectedVolume", Case.Sensitive, "c2436: " + hostile + " is a protected volume");
+            run.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker, Case.Sensitive);
+            AssertNoVolumeRemoval(fixture, "protected " + hostile);
+            AssertNoContainerStop(fixture, "protected " + hostile);
+            File.Exists(ReadyReceipt(fixture)).ShouldBeFalse("c2436: a protected-name refusal writes no Ready receipt");
+        }
+
+        var temp = new[]
+        {
+            "antiphon-runner-temp_runner-state", "antiphon-runner-temp_dind-data", "antiphon-runner-temp_runner-tmp", "antiphon-runner-temp_work"
+        };
+        var recycle = Function(Read("scripts/c590-remote.sh"), "c1008_recycle");
+        recycle.ShouldContain(
+            "C1008_TARGETS=(\"${C1008_PROJECT}_runner-state\" \"${C1008_PROJECT}_dind-data\" \"${C1008_PROJECT}_runner-tmp\" \"${C1008_PROJECT}_work\")",
+            Case.Sensitive, "c2436: the temp target builder is the four temp roles");
+        foreach (var name in Antiphon.Nightly.PostgresSnapshot.ProductionVolumes)
+            recycle.ShouldNotContain(name, Case.Sensitive, "c2436: the target builder never names " + name);
+
+        using var clean = new C1008HostFixture(main: false);
+        var preview = await clean.Run("retire-temp-runner", dryRun: true);
+        preview.Exit.ShouldBe(0, "c2436: the plain temp preview is Ready; " + preview.Output);
+        var names = preview.Output.Split('\n').Select(line => line.TrimEnd('\r'))
+            .Where(line => line.StartsWith("C1008_PREVIEW remove=", StringComparison.Ordinal))
+            .Select(line => line["C1008_PREVIEW remove=".Length..]).ToArray();
+        names.ShouldBe(temp, "c2436: the temp destroy set is exactly the four temp volumes, in order");
+        names.Intersect(Antiphon.Nightly.PostgresSnapshot.ProductionVolumes).ShouldBeEmpty("c2436: no postgres volume is a temp target");
+        names.Any(name => name.Contains('/') || name.Contains("secret", StringComparison.OrdinalIgnoreCase))
+            .ShouldBeFalse("c2436: a secrets path is never a target");
+        preview.Output.ShouldContain("would delete: " + string.Join(' ', temp), Case.Sensitive);
+        clean.Removed.ShouldBeEmpty("c2436: the preview removes nothing");
+    }
+
+    // CARD-2436 S2. ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS=enabled-<operation id>
+    // lets an audit exit 3 (unpublished) or 4 (dirty) reach Ready with the finding
+    // written on the Ready record. Apply re-audits and deletes only when the
+    // fresh finding is the listed one. Any other audit exit still refuses.
+    [Test]
+    [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Accept_listed_loss_still_refuses_an_unknown_audit()
+    {
+        C1008HostFixture.RequireNativeLinux();
+        const string unpublished = "audit check=history status=6 repo=repos/outer";
+        const string dirty = "audit check=worktree status=1 repo=repos/outer";
+        using (var fixture = new C1008HostFixture(main: false))
+        {
+            var refused = await fixture.Run("retire-temp-runner", AuditOverride(3, unpublished), dryRun: true);
+            refused.Exit.ShouldBe(2, "c2436: exit 3 without the accept variable refuses; " + refused.Output);
+            refused.Output.ShouldContain("DIAGNOSIS=RecycleUnpublishedWork " + unpublished, Case.Sensitive);
+            refused.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker, Case.Sensitive,
+                "c2436: exit 3 reaches Ready only with the accept variable");
+            refused.Output.ShouldNotContain("C1609_ACCEPTED_LOSS", Case.Sensitive);
+            AssertNoVolumeRemoval(fixture, "exit 3 without accept");
+
+            var unknown = await fixture.Run("retire-temp-runner", AuditOverride(2, "audit check=unclassified status=2 repo=repos/outer") + "\n" + AcceptToken, dryRun: true);
+            unknown.Exit.ShouldBe(2, "c2436: an unknown audit exit refuses even with the accept variable; " + unknown.Output);
+            unknown.Output.ShouldContain("DIAGNOSIS=RecycleGitAuditUnknown", Case.Sensitive);
+            unknown.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker, Case.Sensitive,
+                "c2436: RecycleGitAuditUnknown never reaches Ready");
+            unknown.Output.ShouldNotContain("C1609_ACCEPTED_LOSS", Case.Sensitive);
+            AssertNoVolumeRemoval(fixture, "unknown audit with accept");
+
+            var foreign = await fixture.Run("retire-temp-runner",
+                AuditOverride(3, unpublished) + "\nexport ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS=enabled-" + WrongOperation, dryRun: true);
+            foreign.Exit.ShouldBe(2, "c2436: an accept token for another operation refuses; " + foreign.Output);
+            foreign.Output.ShouldContain("DIAGNOSIS=RecycleUnpublishedWork", Case.Sensitive);
+            AssertNoVolumeRemoval(fixture, "foreign accept token");
+
+            fixture.ReloadDocker();
+            var ready = await fixture.Run("retire-temp-runner", AuditOverride(3, unpublished) + "\n" + AcceptToken, dryRun: true);
+            ready.Exit.ShouldBe(0, "c2436: exit 3 with the accept variable reaches Ready; " + ready.Output);
+            ready.Output.ShouldContain(VolumeRetirementFixture.ReadyMarker, Case.Sensitive);
+            ready.Output.ShouldContain("C1609_ACCEPTED_LOSS finding=RecycleUnpublishedWork " + unpublished, Case.Sensitive);
+            ready.Output.ShouldContain("would delete: ", Case.Sensitive);
+            AcceptedLoss(fixture).ShouldBe("RecycleUnpublishedWork " + unpublished, "c2436: the finding is on the Ready record");
+            AssertNoVolumeRemoval(fixture, "accepted preview");
+            AssertNoContainerStop(fixture, "accepted preview");
+
+            fixture.ReloadDocker();
+            var changed = await fixture.Run("retire-temp-runner", AuditOverride(4, dirty) + "\n" + AcceptToken + "\n" + EnabledToken);
+            changed.Exit.ShouldBe(2, "c2436: an apply whose re-audit is not the listed finding refuses; " + changed.Output);
+            changed.Output.ShouldContain("DIAGNOSIS=RecycleWorktreeDirty " + dirty, Case.Sensitive);
+            changed.Output.ShouldContain("reason=accepted-loss-unlisted", Case.Sensitive, "c2436: the refusal asks for a fresh preview");
+            AssertNoVolumeRemoval(fixture, "unlisted re-audit");
+        }
+
+        using (var fixture = new C1008HostFixture(main: false))
+        {
+            var ready = await fixture.Run("retire-temp-runner", AuditOverride(4, dirty) + "\n" + AcceptToken, dryRun: true);
+            ready.Exit.ShouldBe(0, "c2436: exit 4 with the accept variable reaches Ready; " + ready.Output);
+            ready.Output.ShouldContain("C1609_ACCEPTED_LOSS finding=RecycleWorktreeDirty " + dirty, Case.Sensitive);
+            AcceptedLoss(fixture).ShouldBe("RecycleWorktreeDirty " + dirty);
+            AssertNoVolumeRemoval(fixture, "accepted dirty preview");
+
+            fixture.ReloadDocker();
+            var noAccept = await fixture.Run("retire-temp-runner", AuditOverride(4, dirty) + "\n" + EnabledToken);
+            noAccept.Exit.ShouldBe(2, "c2436: apply without the accept variable still refuses the listed finding; " + noAccept.Output);
+            noAccept.Output.ShouldContain("DIAGNOSIS=RecycleWorktreeDirty " + dirty, Case.Sensitive);
+            noAccept.Output.ShouldNotContain("reason=accepted-loss-unlisted", Case.Sensitive);
+            AssertNoVolumeRemoval(fixture, "listed finding without accept");
+        }
+
+        using (var fixture = new C1008HostFixture(main: false))
+        {
+            var ready = await fixture.Run("retire-temp-runner", AuditOverride(4, dirty) + "\n" + AcceptToken, dryRun: true);
+            ready.Exit.ShouldBe(0, "c2436: a fresh dirty preview reaches Ready; " + ready.Output);
+            fixture.ReloadDocker();
+            var applied = await fixture.Run("retire-temp-runner", AuditOverride(4, dirty) + "\n" + AcceptToken + "\n" + EnabledToken);
+            applied.Exit.ShouldBe(0, "c2436: both tokens and the listed re-audit delete; " + applied.Output);
+            CountRemoved(fixture).ShouldBe(4, "c2436: the accepted apply deletes the four temp volumes");
+            var journal = JsonNode.Parse(await File.ReadAllTextAsync(Journal(fixture)))!;
+            journal["acceptedLoss"]!.GetValue<string>().ShouldBe("RecycleWorktreeDirty " + dirty,
+                "c2436: the apply journal records the accepted loss");
+        }
+    }
+
+    private const string AcceptToken = "export ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS=\"enabled-${C1008_OPERATION}\"";
+
+    // Fixture-only audit result: the finding line comes first, then the real
+    // read-only audit runs in the current shell (its helper traps and owned-id
+    // globals stay live), then the override returns the chosen exit code.
+    private static string AuditOverride(int code, string finding) =>
+        "eval \"$(declare -f c1008_audit_readonly | sed '1s/^c1008_audit_readonly /c2436_fixture_real_audit /')\"\n" +
+        "c1008_audit_readonly() { local c2436_code=0; printf '%s\\n' " + VolumeRetirementFixture.Quote(finding) + "; " +
+        "c2436_fixture_real_audit \"$@\" || c2436_code=$?; [ \"$c2436_code\" = 0 ] || return \"$c2436_code\"; return " + code + "; }";
+
+    private static string? AcceptedLoss(C1008HostFixture fixture) =>
+        JsonNode.Parse(File.ReadAllText(ReadyReceipt(fixture)))!["acceptedLoss"]?.GetValue<string>();
+
+    private static string AppendTempTarget(string source, string name)
+    {
+        const string builder =
+            "        C1008_TARGETS=(\"${C1008_PROJECT}_runner-state\" \"${C1008_PROJECT}_dind-data\" \"${C1008_PROJECT}_runner-tmp\" \"${C1008_PROJECT}_work\")\n";
+        source.Contains(builder, StringComparison.Ordinal).ShouldBeTrue("c2436: the temp target builder is present");
+        return source.Replace(builder, builder + "        C1008_TARGETS+=(" + name + ")\n", StringComparison.Ordinal);
+    }
+
     private static string AppendProtectedTargets(string source)
     {
         const string call = "\n    c1609_refuse_protected_targets\n";
