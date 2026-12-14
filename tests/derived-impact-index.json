@@ -9569,7 +9569,7 @@
         "ReviewDisputesTests",
         "ReviewExternalTwinsTests",
         "ReviewRoutedGroupingTests",
-        "ReviewSummaryDetailsTests"
+        "ReviewShippedChangesTests"
       ],
       "owedClasses": [
         "ConfigCheckTests",
