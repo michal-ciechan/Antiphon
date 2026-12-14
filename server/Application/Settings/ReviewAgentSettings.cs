@@ -188,6 +188,21 @@ public sealed class ReviewAgentSettings
     public ReviewAgentRepo? FindRepo(string repo) =>
         Repos.FirstOrDefault(r => string.Equals(r.Repo.Trim(), repo, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// <c>{root}/{owner}/{name}.git</c>, lower-cased (GitHub names are case-insensitive); null without a root
+    /// or for a repo that is not a plain <c>owner/name</c> of letters, digits, <c>-</c>, <c>_</c> and <c>.</c>.
+    /// The bare mirror path under <see cref="MirrorRoot"/>, shared by every checkout that cuts a worktree from it.
+    /// </summary>
+    public static string? MirrorPath(string? root, string repo)
+    {
+        if (string.IsNullOrWhiteSpace(root))
+            return null;
+        var parts = repo.Trim().ToLowerInvariant().Split('/');
+        if (parts.Length != 2 || parts.Any(p => p.Length == 0 || p is "." or ".." || !p.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
+            return null;
+        return Path.Combine(root.Trim(), parts[0], parts[1] + ".git");
+    }
+
     public AgentModelLevel LevelFor(string? tier) => ResolveLevel(tier).Value;
 
     /// <summary>
