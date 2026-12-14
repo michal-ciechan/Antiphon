@@ -107,4 +107,68 @@ public class ReviewProxyAnchorTests
         taken.Add(("src/A.cs", 1));
         ReviewProxyAnchor.Pick(diff, "src/A.cs", ReviewProxyAnchor.SameFile, taken).ShouldBe(new ReviewProxyHost("src/A.cs", 2, "same file, a line of the diff"));
     }
+
+    /// <summary>A later push whose diff shows the constructor as a context line (line 6) after an added field.</summary>
+    private const string LaterDiff =
+        "diff --git a/src/Lease.cs b/src/Lease.cs\n--- a/src/Lease.cs\n+++ b/src/Lease.cs\n@@ -3,4 +3,5 @@ namespace Leasing;\n"
+        + " public sealed class Lease\n {\n+    private readonly object _gate = new();\n     public Lease(IDbContext db)\n     {\n";
+
+    /// <summary>GitHub #93: the proxy host is stored on the finding as camelCase JSON and reads back the same.</summary>
+    [Test]
+    public void Host_anchor_json_round_trips_path_line_and_rule()
+    {
+        var host = new ReviewHostAnchor("src/Lease.cs", 15, "same file, closing bracket");
+
+        var json = ReviewProxyAnchor.Write(host).ShouldNotBeNull();
+
+        json.ShouldBe("""{"path":"src/Lease.cs","line":15,"rule":"same file, closing bracket"}""", "null noted fields are omitted");
+        ReviewProxyAnchor.Read(json).ShouldBe(host);
+        var noted = host with { NotedHeadSha = "cccccccccccccccccccccccccccccccccccccccc", NotedLine = 6 };
+        ReviewProxyAnchor.Write(noted)!.ShouldContain("\"notedHeadSha\":\"cccccccccccccccccccccccccccccccccccccccc\",\"notedLine\":6");
+        ReviewProxyAnchor.Read(ReviewProxyAnchor.Write(noted)).ShouldBe(noted);
+        ReviewProxyAnchor.Read(null).ShouldBeNull();
+        ReviewProxyAnchor.Read("").ShouldBeNull();
+        ReviewProxyAnchor.Read("{not json").ShouldBeNull("an unreadable host is no host, not a failed sync");
+        ReviewProxyAnchor.Read("[]").ShouldBeNull();
+        ReviewProxyAnchor.Read("{}").ShouldBeNull("a host with no path or line is no host");
+    }
+
+    /// <summary>GitHub #93: the real anchor on a right-side context line of a later diff is the line the note names.</summary>
+    [Test]
+    public void A_right_side_anchor_is_the_real_line_now_in_the_diff()
+    {
+        ReviewProxyAnchor.RealLine(LaterDiff, "src/Lease.cs", "public Lease(IDbContext db)").ShouldBe(6);
+        ReviewProxyAnchor.RealLine(LaterDiff, "src/Lease.cs", "private readonly object _gate = new();").ShouldBe(5, "an added line counts too");
+
+        var note = ReviewProxyAnchor.Note(new ReviewHostAnchor("src/Lease.cs", 15, "same file, closing bracket"), 6, "src/Lease.cs",
+            "https://github.com/acme/widgets", "cccccccccccccccccccccccccccccccccccccccc").ShouldNotBeNull();
+        note.ShouldBe("ℹ️ The line this thread is about, `src/Lease.cs:6`, is now in this PR's diff "
+            + "([view](https://github.com/acme/widgets/blob/cccccccccccccccccccccccccccccccccccccccc/src/Lease.cs#L6)). "
+            + "The conversation stays on this thread. This host line is still not the subject.");
+        ReviewProxyAnchor.Note(new ReviewHostAnchor("src/Lease.cs", 15, "same file, closing bracket"), 6, "src/Lease.cs", null, "ccc")
+            .ShouldBe("ℹ️ The line this thread is about, `src/Lease.cs:6`, is now in this PR's diff. "
+                + "The conversation stays on this thread. This host line is still not the subject.", "no link without a blob root, as the header");
+    }
+
+    /// <summary>Width check: a diff that does not show the anchor on its right side has no real line.</summary>
+    [Test]
+    public void A_diff_that_misses_the_anchor_does_not_count_as_the_real_line()
+    {
+        ReviewProxyAnchor.RealLine(LaterDiff, "src/Lease.cs", "public void Dispose()").ShouldBeNull();
+        ReviewProxyAnchor.RealLine(LaterDiff, "src/Other.cs", "public Lease(IDbContext db)").ShouldBeNull("another file's section");
+        ReviewProxyAnchor.RealLine(Diff, "deploy/values.yaml", "tag: 1.0.0").ShouldBeNull("a removed line is not on the right side");
+        ReviewProxyAnchor.RealLine(LaterDiff, "src/Lease.cs", "   ").ShouldBeNull();
+        ReviewProxyAnchor.RealLine(null, "src/Lease.cs", "public Lease(IDbContext db)").ShouldBeNull();
+    }
+
+    /// <summary>Width check: one note per finding, and none without a real line.</summary>
+    [Test]
+    public void A_noted_host_is_not_noted_again()
+    {
+        var noted = new ReviewHostAnchor("src/Lease.cs", 15, "same file, closing bracket", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 6);
+        ReviewProxyAnchor.Note(noted, 6, "src/Lease.cs", "https://github.com/acme/widgets", "cccccccccccccccccccccccccccccccccccccccc")
+            .ShouldBeNull("a later head does not note it again");
+        ReviewProxyAnchor.Note(noted with { NotedHeadSha = null, NotedLine = null }, null, "src/Lease.cs", "https://github.com/acme/widgets", "ccc")
+            .ShouldBeNull("the real line is not in the diff");
+    }
 }

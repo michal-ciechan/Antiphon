@@ -149,7 +149,7 @@ internal sealed class CodexCliVersionTestFixture : IDisposable
         child.Environment.Clear();
         foreach (var item in actual.Environment) child.Environment[item.Key] = item.Value;
         // The owned child is the staged custody child's codex-version mode (unit 40; it was CodexVersionChild.ps1 under
-        // pwsh). version-old and version-floor are its literal older records.
+        // pwsh). version-old, version-floor, version-0170 and version-0177 are its literal fixed records.
         foreach (var arg in new[] { ChildProgram, "codex-version", ChildMode?.Invoke(actual) ?? Mode, receipts })
             child.ArgumentList.Add(arg);
         var process = Process.Start(child)!;

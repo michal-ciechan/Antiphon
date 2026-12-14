@@ -55,12 +55,11 @@ public sealed class CodexCliVersionProbe : IDisposable
         if (!string.Equals(request.TranscriptFormat, TranscriptFormats.Codex, StringComparison.OrdinalIgnoreCase))
             return;
         var model = ReadRequestedModel(request.Args);
-        if (model is not ("gpt-6.2-sol" or "gpt-6.2-astra"))
+        if (CodexCliVersion.LaunchCatalogFloor(model) is not { } floor)
             return;
 
         var sample = Snapshot;
         var now = _clock.GetUtcNow();
-        var floor = CodexCliVersion.Gpt62CatalogFloor;
         if (sample.CodexCliVersionCheckedAtUtc is not { } checkedAt
             || checkedAt > now || now - checkedAt > TimeSpan.FromMinutes(_settings.MaxAgeMinutes)
             || sample.CodexCliVersionError is not (null or "stderr_output" or "output_truncated")

@@ -67,6 +67,9 @@ public sealed record ReviewLockItem(string Kind)
     internal string HashKey => Kind == WorkflowKind ? "graphHash" : "hash";
 }
 
+/// <summary>CARD-2338 S4: where a repo-root <c>sources.lock</c> was exported from: the repo and its exact base commit (not an upstream pin).</summary>
+public sealed record ReviewLockGenerated(string? Repo, string? Base);
+
 /// <summary>GitHub #174/#177: one merge recorded in <c>sources.lock</c>: the parent moved from one commit to another, how and who approved it.</summary>
 public sealed record ReviewLockMerge(string? Parent, string? From, string? To, string? Method, string? Model, double? Confidence, string? ApprovedBy);
 
@@ -117,6 +120,23 @@ public sealed partial record ReviewLayerLock(
         new Dictionary<string, string>(), new Dictionary<string, string>());
 
     public bool IsEmpty => Parents.Count == 0 && Items.Count == 0 && Anchors.Count == 0 && Merges.Count == 0;
+
+    /// <summary>
+    /// CARD-2338 S4: the repo-root lock's context (<see cref="ContextOf"/>): the ordered upstream bundles it was written against, by identity
+    /// and never by commit. A run whose layers differ (another team, other or reordered facets) reads the lock as no lock at all.
+    /// </summary>
+    public string? Context { get; init; }
+
+    /// <summary>CARD-2338 S4: the repo and exact base commit a repo-root lock was exported for. Metadata only: never an upstream pin.</summary>
+    public ReviewLockGenerated? Generated { get; init; }
+
+    /// <summary>
+    /// CARD-2338 S4: the identity of the ordered layers below a repo root (org, team, facets, as a run stamps them): kind, name, host, repo and
+    /// folder of each, in order. A commit change keeps it; another team, another facet or a reordering changes it.
+    /// </summary>
+    public static string ContextOf(IEnumerable<ReviewConfigBundleEntry> lower) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+        Encoding.UTF8.GetBytes(string.Join("\n", lower.Where(e => ReviewLayerKinds.AboveRepo(e.Kind))
+            .Select(e => $"{e.Kind}|{e.Name}|{e.Host}|{e.Repo}|{ReviewBundleLayout.Root(e.Path)}")))));
 
     /// <summary>The Antiphon version the layer was last merged against (<c>parents.system.version</c>), or null.</summary>
     public string? SystemVersion => Parents.TryGetValue(SystemParent, out var system) ? system.Version : null;
@@ -178,8 +198,14 @@ public sealed partial record ReviewLayerLock(
                 }
             }
 
+            var generated = ReviewBundleYaml.Child(root, "generated") as YamlMappingNode;
             return new ReviewLayerLock(ReviewBundleYaml.Pins(ReviewBundleYaml.Child(root, "parents")), items, merges,
-                Map(ReviewBundleYaml.Child(root, "anchors"), lower: true), texts);
+                Map(ReviewBundleYaml.Child(root, "anchors"), lower: true), texts)
+            {
+                Context = Hash(ReviewBundleYaml.Scalar(root, "context")),
+                Generated = generated is null ? null
+                    : new ReviewLockGenerated(ReviewBundleYaml.Scalar(generated, "repo"), ReviewBundleYaml.Scalar(generated, "base")),
+            };
         }
         catch (Exception ex) when (ex is YamlException or FormatException)
         {
@@ -191,6 +217,18 @@ public sealed partial record ReviewLayerLock(
     public string Write()
     {
         var text = new StringBuilder().AppendLine("# Written by Antiphon (GitHub #174, #177); do not edit by hand.");
+        if (Generated is { } generated)
+        {
+            text.Append("# Generated for ").Append(generated.Repo).Append(" at base ").Append(generated.Base)
+                .AppendLine(": save it as .antiphon/review/sources.lock and commit it through the repo's usual review.");
+            var fields = new List<string>();
+            if (generated.Repo is { Length: > 0 } repo) fields.Add($"repo: {Scalar(repo)}");
+            if (generated.Base is { Length: > 0 } baseSha) fields.Add($"base: {Scalar(baseSha)}");
+            text.Append("generated: { ").Append(string.Join(", ", fields)).AppendLine(" }");
+        }
+
+        if (Context is { Length: > 0 } context)
+            text.Append("context: ").AppendLine(context);
         if (Parents.Count > 0)
         {
             text.AppendLine("parents:");

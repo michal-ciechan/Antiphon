@@ -510,6 +510,18 @@ public static class ReviewLayerDrift
             return null;
         }
 
+        // CARD-2338 S4: over several layers below (a repo root) the parent is their keyed files overlaid in layer order.
+        if (upstream.Keyed is { } overlaid && overlaid.TryGetValue(path, out var composed))
+        {
+            if (composed is null)
+            {
+                problems?.Add($"{layer}: {path} could not be compared with the layers below it (a lower layer's {path} does not read); no lock is proposed for it.");
+                return null;
+            }
+
+            return (mine, composed, composed.Digest);
+        }
+
         var parentText = upstream.ParentFiles.GetValueOrDefault(path);
         if (ReviewKeyedFile.Read(path, parentText, out problem) is not { } parent)
         {
@@ -700,10 +712,12 @@ public sealed record ReviewLayerSystem(WorkflowDefinition? Graph, IReadOnlyDicti
     public static readonly ReviewLayerSystem None = new(null, new Dictionary<string, ReviewCheck>(StringComparer.OrdinalIgnoreCase));
 
     /// <summary>The system defaults from the services that hold them; either may be missing (a test host), and then that kind has no upstream.</summary>
-    public static ReviewLayerSystem From(IServiceProvider services)
+    public static ReviewLayerSystem From(IServiceProvider services) =>
+        Of(services.GetService(typeof(ReviewWorkflowService)) as ReviewWorkflowService, services.GetService(typeof(ReviewCheckCatalogue)) as ReviewCheckCatalogue);
+
+    /// <summary>The system defaults: the effective default workflow and the instance catalogue; a missing service leaves that kind without upstream.</summary>
+    public static ReviewLayerSystem Of(ReviewWorkflowService? workflows, ReviewCheckCatalogue? catalogue)
     {
-        var workflows = services.GetService(typeof(ReviewWorkflowService)) as ReviewWorkflowService;
-        var catalogue = services.GetService(typeof(ReviewCheckCatalogue)) as ReviewCheckCatalogue;
         var graph = workflows is null ? null : workflows.ResolveEffective().Workflow ?? workflows.Default;
         var checks = catalogue?.LoadLocal().Checks ?? [];
         return new ReviewLayerSystem(graph, checks.GroupBy(c => c.Id, StringComparer.OrdinalIgnoreCase)
@@ -735,6 +749,65 @@ public sealed record ReviewLayerUpstream(string Parent, IReadOnlyDictionary<stri
 
         ReviewChecksPatch.Parse(parentFiles.GetValueOrDefault(ReviewBundleLayout.ChecksPatchFile), parent, [])?.Apply(checks, []);
         return new ReviewLayerUpstream(parent, parentFiles, graph, checks, system);
+    }
+
+    /// <summary>
+    /// CARD-2338 S4: keyed files (<c>policy.yaml</c>, <c>models.yaml</c>) of several lower layers, overlaid part by part in layer order; null for a
+    /// file one of the layers holds but that does not read. A file no lower layer holds is not here (the repo root's override of it is new).
+    /// </summary>
+    public IReadOnlyDictionary<string, ReviewKeyedFile?>? Keyed { get; init; }
+
+    /// <summary>
+    /// CARD-2338 S4: the upstream of a repo root: the ordered layers below it (<paramref name="lower"/>: org, team, facets, as the run stamped them)
+    /// over Antiphon's defaults, each kind by lower-layer precedence: the workflow graph with every lower overlay staged in order, the checks with
+    /// each layer's checks and checks patch in order, a prompt, template or copied check from the nearest layer holding it, and the keyed files
+    /// overlaid part by part. The repo root, path layers, run overrides and candidate files are never passed in: they never supply the parent.
+    /// <see cref="Parent"/> is the kind of the nearest lower layer (<c>system</c> when there is none).
+    /// </summary>
+    public static ReviewLayerUpstream Of(IReadOnlyList<ReviewBundle> lower, ReviewLayerSystem system)
+    {
+        if (lower.Count == 0)
+            return Of(ReviewLayerLock.SystemParent, new Dictionary<string, string>(StringComparer.Ordinal), system);
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var keyed = new SortedDictionary<string, ReviewKeyedFile?>(StringComparer.Ordinal);
+        var checks = new Dictionary<string, ReviewCheck>(system.Checks, StringComparer.OrdinalIgnoreCase);
+        var overlays = new List<(string Layer, string Yaml)>();
+        foreach (var bundle in lower)
+        {
+            var own = bundle.ScopedFiles;
+            if (own.GetValueOrDefault(ReviewBundleLayout.WorkflowFile) is { Length: > 0 } overlay)
+                overlays.Add((bundle.Label, overlay));
+            foreach (var (path, text) in own.Where(f => f.Key.StartsWith(ReviewBundleLayout.ChecksFolder, StringComparison.Ordinal)
+                         && f.Key.EndsWith(".md", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f.Key, StringComparer.Ordinal))
+            {
+                if (ReviewCheckParser.Parse(text, $"{ReviewCheck.BundlePrefix}{bundle.Label}:{path}").Check is not { } check)
+                    continue;
+                checks[check.Id] = check;
+                // The nearest layer's file is the check's text: a lower layer's file for the same id is no longer its counterpart.
+                foreach (var shadowed in files.Where(f => f.Key.StartsWith(ReviewBundleLayout.ChecksFolder, StringComparison.Ordinal)
+                             && string.Equals(ReviewCheckParser.Parse(f.Value, f.Key).Check?.Id, check.Id, StringComparison.OrdinalIgnoreCase))
+                             .Select(f => f.Key).ToList())
+                    files.Remove(shadowed);
+                files[path] = text;
+            }
+
+            ReviewChecksPatch.Parse(own.GetValueOrDefault(ReviewBundleLayout.ChecksPatchFile), bundle.Label, [])?.Apply(checks, []);
+            foreach (var path in new[] { ReviewBundleLayout.PolicyFile, ReviewBundleLayout.ModelsFile })
+            {
+                if (own.GetValueOrDefault(path) is not { } text)
+                    continue;
+                var read = ReviewKeyedFile.Read(path, text, out _);
+                keyed[path] = read is null || (keyed.TryGetValue(path, out var below) && below is null) ? null
+                    : ReviewKeyedFile.Overlay(below ?? ReviewKeyedFile.Empty, read);
+            }
+
+            foreach (var (path, text) in own.Where(f => f.Key.StartsWith(ReviewBundleLayout.PromptsFolder, StringComparison.Ordinal)
+                         || f.Key == ReviewBundleLayout.ChecksPatchFile))
+                files[path] = text;
+        }
+
+        var graph = system.Graph is { } baseline && overlays.Count > 0 ? ReviewWorkflowOverlay.ApplyStack(baseline, overlays).Effective : system.Graph;
+        return new ReviewLayerUpstream(lower[^1].Kind, files, graph, checks, system) { Keyed = keyed };
     }
 
     /// <summary>The upstream document of a prompt and the layer it comes from, or null when no upstream defines it.</summary>
@@ -777,6 +850,24 @@ public sealed partial class ReviewKeyedFile
     }
 
     public static readonly ReviewKeyedFile Empty = new(new SortedDictionary<string, string>(StringComparer.Ordinal));
+
+    /// <summary>
+    /// CARD-2338 S4: <paramref name="upper"/> over <paramref name="lower"/>, part by part: an upper part replaces the lower part with its id, the
+    /// lower parts below it and a lower value above it, as a later layer's key replaces an earlier one's.
+    /// </summary>
+    public static ReviewKeyedFile Overlay(ReviewKeyedFile lower, ReviewKeyedFile upper)
+    {
+        var parts = new SortedDictionary<string, string>(lower.Parts.ToDictionary(), StringComparer.Ordinal);
+        foreach (var (id, value) in upper.Parts)
+        {
+            foreach (var replaced in parts.Keys.Where(k => k == id || k.StartsWith(id + ".", StringComparison.Ordinal)
+                         || id.StartsWith(k + ".", StringComparison.Ordinal)).ToList())
+                parts.Remove(replaced);
+            parts[id] = value;
+        }
+
+        return new ReviewKeyedFile(parts);
+    }
 
     /// <summary>Each part's canonical value by id, in ordinal id order.</summary>
     public IReadOnlyDictionary<string, string> Parts { get; }

@@ -1,5 +1,6 @@
 using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Review.Learn;
 
 namespace Antiphon.Server.Api.Endpoints;
@@ -10,6 +11,12 @@ namespace Antiphon.Server.Api.Endpoints;
 /// </summary>
 public static class ReviewPolicyEndpoints
 {
+    /// <summary>CARD-2338 S4: the exact repo base a repo-lock download was built at.</summary>
+    public const string RepoLockBaseHeader = "X-Antiphon-Repo-Lock-Base";
+
+    /// <summary>CARD-2338 S4: the context (the ordered layers below the repo root) a repo-lock download was built for.</summary>
+    public const string RepoLockContextHeader = "X-Antiphon-Repo-Lock-Context";
+
     public static void MapReviewPolicyEndpoints(this WebApplication app)
     {
         var policy = app.MapGroup("/api/review-policy").WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
@@ -49,6 +56,18 @@ public static class ReviewPolicyEndpoints
         // each value: a run's (from its stamp), a preview's (what a run would get now), and a diff of two.
         app.MapGet("/api/review-runs/{id:guid}/config", async (Guid id, ReviewEffectiveConfigService service, CancellationToken ct) =>
                 Results.Ok(await service.GetRunAsync(id, ct)))
+            .WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
+
+        // CARD-2338 S4: the repo root's sources.lock as Antiphon writes it for the run's exact base and stamped layers, as a download. Read only:
+        // the repository owner saves the bytes to .antiphon/review/sources.lock and commits them through the repo's review.
+        app.MapGet("/api/review-runs/{id:guid}/config/repo-lock", async (Guid id, HttpContext http, ReviewEffectiveConfigService service, CancellationToken ct) =>
+            {
+                var export = await service.GetRunRepoLockAsync(id, ct);
+                http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers[RepoLockBaseHeader] = export.BaseSha;
+                http.Response.Headers[RepoLockContextHeader] = export.Context;
+                return Results.File(System.Text.Encoding.UTF8.GetBytes(export.Text), "application/yaml", ReviewBundleLayout.LockFile);
+            })
             .WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
 
         // GitHub #202: one check by id (its definition, source layer, full text, recent runs and rates), and with runId why that run selected

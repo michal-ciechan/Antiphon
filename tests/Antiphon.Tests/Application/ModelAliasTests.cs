@@ -180,6 +180,6 @@ public class ModelAliasTests
         ModelAlias.DelegatableAliases
             .Where(entry => entry.Kind == AgentKind.Codex)
             .Select(entry => entry.Alias)
-            .ShouldBe(["gpt-6-astra", "gpt-6.2-sol", "gpt-5.6-luna", "gpt-6.2-astra"]);
+            .ShouldBe(["gpt-6-astra", "gpt-6.2-sol", "gpt-5.6-luna", "gpt-6.2-astra", "gpt-6.3-astra"]);
     }
 }

@@ -20,6 +20,7 @@ public static class ModelAlias
     public const string Grok46 = "grok-4.6";
     public const string Gpt6Astra = "gpt-6-astra";
     public const string Gpt62Astra = "gpt-6.2-astra";
+    public const string Gpt63Astra = "gpt-6.3-astra";
     public const string Gpt62Sol = "gpt-6.2-sol";
     public const string Gpt61Sol = "gpt-6.1-sol";
     public const string Gpt6Sol = "gpt-6-sol";
@@ -29,7 +30,8 @@ public static class ModelAlias
 
     /// <summary>
     /// Every alias <see cref="ModelLevelAliases"/> launches for <see cref="AgentTaskService.DelegatableKinds"/>,
-    /// plus the off-ladder Codex alias <c>gpt-6-astra</c> a caller can select explicitly.
+    /// plus the off-ladder Codex aliases <c>gpt-6-astra</c> and <c>gpt-6.3-astra</c> (CARD-2437; codex-cli
+    /// 0.177.3+) a caller can select explicitly.
     /// <c>ListAvailable</c> is this set minus currently held rows.
     /// </summary>
     public static readonly IReadOnlyList<(AgentKind Kind, string Alias)> DelegatableAliases =
@@ -43,6 +45,7 @@ public static class ModelAlias
         (AgentKind.Codex, Gpt62Sol),
         (AgentKind.Codex, Gpt56Luna),
         (AgentKind.Codex, Gpt62Astra),
+        (AgentKind.Codex, Gpt63Astra),
     ];
 
     /// <summary>
@@ -96,6 +99,7 @@ public static class ModelAlias
         if (IsHaiku(folded)) return Haiku;
         if (IsGrok47(folded)) return Grok47;
         if (IsGrok46(folded)) return Grok46;
+        if (IsAstra63(folded)) return Gpt63Astra;
         if (IsAstra62(folded)) return Gpt62Astra;
         if (IsSol62(folded)) return Gpt62Sol;
         if (IsAstra(folded)) return Gpt6Astra;
@@ -176,6 +180,10 @@ public static class ModelAlias
 
     private static bool IsGrok46(string folded) =>
         folded is "grok 4 6" or "grok 46";
+
+    // Folded "gpt 6 3 astra" is the explicit CARD-2437 slug (catalog display name "GPT-6.3-Astra").
+    private static bool IsAstra63(string folded) =>
+        folded is "gpt 6 3 astra" or "gpt63 astra";
 
     // Folded "gpt 6 2 astra" is the Frontier launch slug.
     private static bool IsAstra62(string folded) =>

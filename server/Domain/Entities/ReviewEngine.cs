@@ -536,6 +536,12 @@ public sealed class ReviewFinding
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public string? PostingMode { get; set; }
 
+    /// <summary>
+    /// GitHub #93: the proxy line a thread of a finding anchored outside the diff sits on, as JSON (path, line, rule, and the head
+    /// and line of the one note saying the real line has since entered the diff). Null: the finding has no proxy thread.
+    /// </summary>
+    public string? HostAnchorJson { get; set; }
+
     /// <summary>The latest known resolved host thread, cleared when the host reports it reopened.</summary>
     public string? ObservedResolvedThreadId { get; set; }
 

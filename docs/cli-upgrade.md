@@ -207,9 +207,11 @@ So a readiness fix needs an AppHost restart (step 5), and a CLI bump needs an im
 
 The image goes **before** the AppHost restart. A cold Codex launch is refused with HTTP 409
 `codex_cli_model_unsupported` when the selected launcher's CLI observation is fresh and
-fingerprint-matched, older than the 0.169.1 floor, and the model is exactly `gpt-6.2-sol`
-or `gpt-6.2-astra`. Unknown, stale, skewed, unparsable or non-Codex observations fail open
-and never refuse, so an unobserved CLI can still receive the new slug and reject it
+fingerprint-matched and the model's catalog floor is not met: the model is exactly `gpt-6.2-sol`
+or `gpt-6.2-astra` and the observed CLI is older than 0.169.1, or the model is exactly
+`gpt-6.3-astra` and the observed CLI is older than 0.177.3 (CARD-2437). Unknown, stale,
+skewed, unparsable or non-Codex observations fail open and never refuse, so an unobserved
+CLI can still receive the new slug and reject it
 ([0.170 everywhere note](investigations/2026-11-20-codex-0-170-everywhere.md) §4).
 `FailureCode` stays null. The message names the model, the floor and the observed version.
 
@@ -368,6 +370,7 @@ Only after step 6 passes on the new CLI everywhere:
 | `redeploy-old` refuses `RecycleLandInFlight` | census names a server2-bound pending land | land request of a stale owner | cancel the stale owner, rerun the phase |
 | `retire-temp` refuses on journal / `worktree-status status=127` | `C1609_RETIREMENT` / `RecycleGitAuditUnknown` | `scripts/c1008-retirement.sh`, `scripts/c590-remote.sh` | Close fix `328eafa3d` series; CARD-2043 |
 | New slug rejected by the CLI | CLI error naming model metadata | CLI is below the model catalog floor | roll the image before the AppHost |
+| 0.177.x: ready gate stays `Unknown`, then pointer evidence withholds Enter (CARD-2437, found by the real-CLI canary before any rollout) | canary `codex-startup not-ready reason=Unknown elapsedMs=60000`; the composer sits between two full-width `─` rules | `CodexStartupReadiness.cs` (`TryReadBottomComposer`), `CodexPointerComposerEvidence.cs` | `IsComposerRuleRow` / `HasComposerTopRule`: step over one rule under the composer, require one over it; measured `v0177-*` fixtures |
 
 ## Rollback
 

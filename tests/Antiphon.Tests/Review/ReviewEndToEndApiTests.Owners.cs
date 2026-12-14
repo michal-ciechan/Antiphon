@@ -178,4 +178,142 @@ public partial class ReviewEndToEndApiTests
                 settings.Viewers.Remove(login);
         }
     }
+
+    /// <summary>
+    /// CARD-2170 (GitHub #75): when the token refuses the team list, assign keeps the <c>@org/team</c> handle and picks from
+    /// <c>Review:Viewers</c> of that team. A synced <see cref="TeamMembership"/> row is not the token's permission, so a failed
+    /// list with only the author among the viewers is the loud 409, never the synced member.
+    /// </summary>
+    [Test]
+    public async Task A_refused_team_list_keeps_the_owner_handle_and_picks_a_viewer()
+    {
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        var originalOwners = settings.Owners;
+        var originalCapabilities = factory.Host.Capabilities;
+        var membershipId = Guid.NewGuid();
+        factory.Decisions.Offline = true;
+        using var client = factory.CreateClient();
+        try
+        {
+            factory.Host.Capabilities = originalCapabilities with { CanReadTeamMembership = true };
+
+            // Phase A: a Rejected (401/403) list call. erin is the team's only viewer.
+            settings.Viewers["erin"] = new ReviewViewerSettings { Teams = ["acme/refuse-team"] };
+            factory.Host.TeamListFailure = new CodeHostException(CodeHostFailureKind.Rejected, "team list refused");
+            var refused = await AssignOnceAsync(client, settings, 21741, "@acme/refuse-team");
+            refused.ListCalls.ShouldBe(1, "assign asks the host for the owner team's members");
+            refused.Status.ShouldBe(HttpStatusCode.OK, refused.Body);
+            refused.Assignee.ShouldBe("erin", "a refused list picks from Review:Viewers of that team");
+            refused.Owners.ShouldBe([("Team", "@acme/refuse-team")], "the owner handle stays on the run");
+
+            // Phase B: a failed (Unavailable) list call; the only viewer is the author and frank is a synced member row.
+            settings.Viewers.Remove("erin");
+            settings.Viewers["dana"] = new ReviewViewerSettings { Teams = ["acme/fail-team"] };
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var now = DateTime.UtcNow;
+                db.Set<TeamMembership>().Add(new TeamMembership
+                {
+                    Id = membershipId, TeamKey = "fail-team", Login = "frank", Synced = true, Override = null, Role = "member",
+                    CreatedAt = now, UpdatedAt = now,
+                });
+                await db.SaveChangesAsync();
+            }
+            factory.Host.TeamListFailure = new CodeHostException(CodeHostFailureKind.Unavailable, "team list failed");
+            var failed = await AssignOnceAsync(client, settings, 21742, "@acme/fail-team");
+            failed.Status.ShouldBe(HttpStatusCode.Conflict, failed.Body);
+            failed.Body.ShouldContain("review_no_eligible_reviewer");
+            failed.ListCalls.ShouldBe(1);
+            failed.Assignee.ShouldBeNull("a synced membership row is not the token's permission");
+            failed.Owners.ShouldBe([("Team", "@acme/fail-team")]);
+        }
+        finally
+        {
+            settings.Owners = originalOwners;
+            settings.Viewers.Remove("erin");
+            settings.Viewers.Remove("dana");
+            factory.Host.Capabilities = originalCapabilities;
+            factory.Host.ResetTeamList();
+            await using var scope = factory.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<TeamMembership>()
+                .Where(m => m.Id == membershipId).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>
+    /// CARD-2170 (GitHub #75): a team list the token allows is the team's pool, so assign picks a member the viewers list
+    /// does not name; an empty list is a successful read of nobody, so the team's viewers are not added.
+    /// </summary>
+    [Test]
+    public async Task An_allowed_team_list_picks_a_member_the_viewers_list_does_not_name()
+    {
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        var originalOwners = settings.Owners;
+        var originalCapabilities = factory.Host.Capabilities;
+        factory.Decisions.Offline = true;
+        using var client = factory.CreateClient();
+        try
+        {
+            factory.Host.Capabilities = originalCapabilities with { CanReadTeamMembership = true };
+
+            // Phase A: the host lists gail; erin is the team's only viewer.
+            settings.Viewers["erin"] = new ReviewViewerSettings { Teams = ["acme/allow-team", "acme/empty-team"] };
+            factory.Host.TeamList = (_, _) => [new CodeHostTeamMember("gail", "member")];
+            var allowed = await AssignOnceAsync(client, settings, 21743, "@acme/allow-team");
+            allowed.Status.ShouldBe(HttpStatusCode.OK, allowed.Body);
+            allowed.Assignee.ShouldBe("gail", "a listed member is the team's pool, not the configured viewers");
+            allowed.ListCalls.ShouldBe(1);
+            allowed.Owners.ShouldBe([("Team", "@acme/allow-team")]);
+
+            // Phase B: the host lists nobody.
+            factory.Host.TeamList = (_, _) => [];
+            var empty = await AssignOnceAsync(client, settings, 21744, "@acme/empty-team");
+            empty.Status.ShouldBe(HttpStatusCode.Conflict, empty.Body);
+            empty.Body.ShouldContain("review_no_eligible_reviewer");
+            empty.ListCalls.ShouldBe(1);
+            empty.Assignee.ShouldBeNull("an empty list is a successful read of nobody, not a refusal");
+            empty.Owners.ShouldBe([("Team", "@acme/empty-team")]);
+        }
+        finally
+        {
+            settings.Owners = originalOwners;
+            settings.Viewers.Remove("erin");
+            factory.Host.Capabilities = originalCapabilities;
+            factory.Host.ResetTeamList();
+        }
+    }
+
+    private sealed record TeamAssignOutcome(HttpStatusCode Status, string Body, string? Assignee, int ListCalls,
+        IReadOnlyList<(string Kind, string Name)> Owners);
+
+    /// <summary>CARD-2170: opens a PR owned by one team, walks it offline to the merge gate and assigns once at random.</summary>
+    private async Task<TeamAssignOutcome> AssignOnceAsync(HttpClient client, ReviewSettings settings, int number, string ownerTeam)
+    {
+        settings.Owners = new ReviewOwnerSettings
+        {
+            Fallbacks = [ReviewOwnerSettings.Fixed],
+            Repos = { ["acme/widgets"] = new() { Owners = [ownerTeam] } },
+        };
+        factory.Host.Open(number, "Owner team expansion fixture", "dana", BaseSha, HeadSha, Files, Diff);
+        using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        var run = await WaitForGateAsync(client, id, "MergeGate");
+        var gate = OpenGate(run, "MergeGate").GetProperty("id").GetString();
+
+        var before = factory.Host.TeamListCalls;
+        using var assigned = await client.PostAsJsonAsync($"/api/review-gates/{gate}/assign", new { });
+        var calls = factory.Host.TeamListCalls - before;
+        var body = await assigned.Content.ReadAsStringAsync();
+        string? assignee = null;
+        if (assigned.StatusCode == HttpStatusCode.OK)
+            assignee = JsonDocument.Parse(body).RootElement.GetProperty("assigneeLogin").GetString();
+
+        using var after = await client.GetAsync($"/api/review-runs/{id}");
+        after.StatusCode.ShouldBe(HttpStatusCode.OK, await after.Content.ReadAsStringAsync());
+        var owners = (await after.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("subject").GetProperty("owners").EnumerateArray()
+            .Select(o => (o.GetProperty("kind").GetString()!, o.GetProperty("name").GetString()!)).ToList();
+        return new TeamAssignOutcome(assigned.StatusCode, body, assignee, calls, owners);
+    }
 }

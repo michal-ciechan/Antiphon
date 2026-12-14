@@ -239,6 +239,33 @@ public static class CodexStartupScreen
             && t.Contains("for shortcuts", StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// CARD-2437: codex-cli 0.177 draws the composer between two full-width rules of U+2500
+    /// (measured 120 wide at 120 columns). Only a row that is nothing but that glyph is a rule.
+    /// </summary>
+    internal static bool IsComposerRuleRow(string line)
+    {
+        var t = line.Trim();
+        if (t.Length < ComposerRuleMinimumWidth)
+            return false;
+        foreach (var c in t)
+        {
+            if (c != '─')
+                return false;
+        }
+
+        return true;
+    }
+
+    private const int ComposerRuleMinimumWidth = 20;
+
+    /// <summary>
+    /// The 0.177 ruled composer: when the row under the composer is a rule, the row over it must
+    /// be one too. <paramref name="composerTop"/> is the composer's first row.
+    /// </summary>
+    internal static bool HasComposerTopRule(string[] lines, int composerTop) =>
+        composerTop > 0 && IsComposerRuleRow(lines[composerTop - 1]);
+
     private static bool TryReadBottomComposer(
         string[] lines, out string composerContent, out string footer, out string composerLine)
     {
@@ -271,8 +298,18 @@ public static class CodexStartupScreen
         if (composerIdx < 0)
             return false;
 
+        // Codex 0.177 draws a full-width rule directly under the composer (and another directly
+        // over it). Step over exactly one; the composer must then sit under its own top rule.
+        var ruled = IsComposerRuleRow(lines[composerIdx]);
+        if (ruled)
+            composerIdx--;
+        if (composerIdx < 0)
+            return false;
+
         composerLine = lines[composerIdx];
         if (!TryParseComposer(composerLine, out _, out composerContent))
+            return false;
+        if (ruled && !HasComposerTopRule(lines, composerIdx))
             return false;
 
         return true;

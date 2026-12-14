@@ -39,7 +39,7 @@ Read this table before you plan a rollout for more than one person:
 | Code hosts | GitHub: github.com, or GitHub Enterprise Server through `BaseUrl`. Not GitLab, Bitbucket or Azure DevOps. |
 | Triggers | Polling only. There is no webhook receiver. |
 | Users | Sign-in with GitHub or OIDC (section 7.1), **off by default**. With it off, everyone who opens the UI acts as one viewer (`Review:DefaultViewerLogin`), so keep the UI on a private network. Turn it on only on a server that runs the review engine alone. |
-| Teams | Code owners come from CODEOWNERS, else configured fallbacks (section 7.6). The runs list reads GitHub team membership when the code host can (cached for six hours): a viewer's `Review:Viewers` teams answer first, and a team they do not list is asked of the host. When neither can answer, every owner team is shown. Assign at random still counts a team owner only through `Review:Viewers` teams. |
+| Teams | Code owners come from CODEOWNERS, else configured fallbacks (section 7.6). The runs list reads GitHub team membership when the code host can (cached for six hours): a viewer's `Review:Viewers` teams answer first, and a team they do not list is asked of the host. When neither can answer, every owner team is shown. Assign at random lists an `@org/team` owner's members through the code host when it can read team membership; an empty list adds nobody from that team, and a refused or failed list keeps the handle and uses that team's `Review:Viewers`. A team owner without an org stays on `Review:Viewers` plus the org sync's effective memberships. |
 | Workflow | One built-in workflow, compiled into the server. A deployment or a repo cannot supply its own yet. |
 | Per-repo tuning | A repo can add its own checks (`.antiphon/review/checks/`). A repo `policy.yaml`, repo prompts and a repo workflow are designed but not read yet. |
 | Policy | Server configuration (`Review:Policy`), shared by every repo, apart from two per-repo lists: gates switched off, and repos whose authors may decide their own gates. |
@@ -1866,8 +1866,14 @@ tried in order:
   enabled for the verified repository. A refusal, failure or unusable owner list advances to the next fallback.
 
 A repo can set its own order in `Review:Owners:Repos:<owner/name>:Fallbacks`. A new gate takes the
-first owner team as its team. "Assign at random" picks from the user owners and from the
-`Review:Viewers` whose `Teams` include an owner team, and never picks the author.
+first owner team as its team. "Assign at random" picks from the user owners and from each owner team's
+members. An `@org/team` is listed through the code host when it can read team membership: the returned list is
+that team's pool (an empty list adds nobody from it; a synced team membership row is not used instead). When the
+host cannot list, or the call is refused or fails (401/403, rate limit, transport, timeout), the stored handle stays
+and the team contributes the `Review:Viewers` whose `Teams` include it. A team owner without an org (`@payments`)
+has no org to ask and uses those viewers plus the org sync's effective memberships. The pick never takes the author
+or anyone who passed, even when the host lists them; when nobody remains the call is a 409
+`review_no_eligible_reviewer`.
 
 ## 8. Policy
 
@@ -1893,7 +1899,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `GroupTokenBudget`, `PackDiffTokenBudget` | 6000, 24000 | The size of each reviewer's group of checks, and of the diff in its context. A diff over the pack budget is ranked by file class like `DiffWindowChars` (production, then tests, then config and docs; within a class by relevance to the selected checks' triggers), snapshots, fixtures and generated files become a count, and a production file that does not fit is shown as its hunk headers (GitHub #161). The packs node summary says what each class got, for example "Diff: 3 of 3 production files, 1 of 1 test file, 0 of 218 snapshot/fixture files (summarised)". |
 | `PackWholeFileMaxChars` | 0 | GitHub #71. Changed files up to this many characters are added whole to every reviewer pack, read at the head, within the diff budget and each recorded in the pack ledger. This is for reviewers without a checkout. 0 adds none. Every pack, and select's input, also carries the PR description, cut at 4000 characters and recorded in the ledger. |
 | `DiffWindowChars` | 24000 | The diff that categorise, select and verify see, in characters. Files are classified (`Review:Files`, section 4.3) and ranked: production code first, then tests, then config and docs, then snapshots, fixtures and generated files; within a class, larger changes (more added and removed lines) come first, not path order. Each file gets a share. When the diff does not fit, snapshots, fixtures and generated files are shown as a count only (GitHub #138). Verify sees only the files its findings are in, whatever their class, plus each finding's hunk. The categorise and select summaries say which classes were seen, for example "Saw all 3 production files; 218 snapshot/fixture files summarised", and name the files left out. |
-| `ProxyAnchor` | off | GitHub #93. How a finding anchored outside the diff is posted. `off` puts it in the review summary, as before. `same-file` posts it as an inline thread on an innocent line of its own file in the diff: a blank line first, then a comment or closing bracket, never a line that already hosts one of the run's threads (this publish's, or an earlier round's inline or proxy thread; threads people opened on the PR are not read). `any-file` can also use a line of another changed file in the same folder, then any changed file. The comment starts with a note naming the real location, with a permalink at the reviewed head. The publish step's summary lists each proxied thread. A repo can set its own value under `Repos`. Nits stay in the summary. |
+| `ProxyAnchor` | off | GitHub #93. How a finding anchored outside the diff is posted. `off` puts it in the review summary, as before. `same-file` posts it as an inline thread on an innocent line of its own file in the diff: a blank line first, then a comment or closing bracket, never a line that already hosts one of the run's threads (this publish's, or an earlier round's inline or proxy thread; threads people opened on the PR are not read). `any-file` can also use a line of another changed file in the same folder, then any changed file. The comment starts with a note naming the real location, with a permalink at the reviewed head. The publish step's summary lists each proxied thread. The host line is stored on the finding (CARD-2184). When a later push puts the real line in the PR's diff, publish posts one reply on the proxy thread naming that line, with a permalink; the conversation stays on that thread, and the publish summary lists the noted findings. A thread the code host reports outdated on its host line does not confirm a person's `Fixed`: only the host line changed. The default stays `off`, and the host is picked by rules only, with no model. A repo can set its own value under `Repos`. Nits stay in the summary. |
 | `SummaryOnlyDetails` | true | GitHub #92. A finding at minor or above that is listed only in the review summary (its line is outside the diff, or its file is not in the PR) is posted in full. It gets a folded block with the reason it is not inline, its body and its suggested change. The reason is the rule that placed it, the same one the run page names (GitHub #193): "the verifier rated it worth 0.40, below 0.50" (`WorthSummaryBelow`), "analyzer findings are listed in the summary" (`Sarif:Placement` summary), else "`path:line` is outside this PR's diff". The suggestion is fenced so it is shown as written. First-round nits stay one line. On by default since 2026-12-01 (before, a major outside the diff reached the PR as its title only); `false` restores the one-line summary. A repo can set its own value under `Repos`. With `ProxyAnchor` on, most such findings become threads instead. A finding that still has no inline thread can be answered in a PR comment as `F8: <answer>`, or with that finding's key when it is the only one. |
 | `Approval` | (none) | GitHub #91. The approval bar, separate from the posting bar `Post`. Example: `{ "BlockAtLeast": "major", "BlockMinConfidence": 0.6 }`. An open finding below it is still posted as advice, but it no longer keeps the round from being clean or stops bot approval. Blockers and bypass-category findings always block. The bot's approval review lists the advice findings it approved over. Unset, every open finding above the round's posting bar blocks, as before. A repo can set its own value under `Repos`. |
 | `Approval:RationaleDetail` | standard | GitHub #198. How much structured rationale a bot approval carries, folded in a details block after the first line and any configured rationale: `minimal` (none, the body as before #198), `standard` (counts and the notable items) or `full` (every check, gate rule and fact). See [Structured approval rationale](#structured-approval-rationale-github-198). Repo files and layers set it as `approval.rationaleDetail` |
@@ -3213,6 +3219,55 @@ lock reads `unlocked`, never `current`. A `policy.yaml` or `models.yaml` that do
 parent, is a problem on the bundle: the report proposes no lock for it and the re-merge holds the proposal for a person. The agent re-merge writes the
 whole lock against the new parent, and `GET /api/review-layers` proposes one (`proposedLock`) for a bundle that has none
 or whose upstream only changed parts it does not touch: commit it to the bundle repo.
+
+**The repo root's lock (CARD-2338).** Antiphon writes the reviewed repo's own `.antiphon/review/sources.lock` too, from
+a run, as a download: `GET /api/review-runs/{id}/config/repo-lock`. It is read only. Nothing is registered with the
+watcher, no product repo is polled and nothing is written to the code host. The run fixes the repo, its exact base
+commit and the org, team and facet bundles it read, in order. The export reads those bundles again at their stamped
+commits and checks each against its stamped hash. It reads the repo root at the run's base. It composes the parent from
+the layers below the root, each kind by lower-layer precedence: the workflow graph with every lower overlay staged in
+order, the checks with each layer's checks and checks patch in order, a prompt, template or copied check from the nearest
+layer holding it, and `policy.yaml` and `models.yaml` overlaid key by key. The repo's path layers, the run's own
+overrides and candidate files never supply the parent. To use it:
+
+1. Pick a run of the repo at the base you mean to commit on, with the team and facets you want the lock for.
+2. Download the lock: `curl -o sources.lock https://<antiphon>/api/review-runs/<run-id>/config/repo-lock`.
+3. Save the bytes unchanged as `.antiphon/review/sources.lock` and commit them through the repo's usual review.
+
+The file names the base it was built at and its context (the response also carries both as `X-Antiphon-Repo-Lock-Base`
+and `X-Antiphon-Repo-Lock-Context`). The base is metadata, never an upstream pin. Each parent records its full commit, and
+`system` records the Antiphon version used:
+
+```yaml
+# Written by Antiphon (GitHub #174, #177); do not edit by hand.
+# Generated for acme/widgets at base <sha>: save it as .antiphon/review/sources.lock and commit it through the repo's usual review.
+generated: { repo: acme/widgets, base: <sha> }
+context: <h>
+parents:
+  facet/csharp: { repo: acme/review-config, path: "facets/csharp", ref: main, sha: <commit> }
+  facet/k8s:    { repo: acme/review-config, path: "facets/k8s", ref: main, sha: <commit> }
+  org:          { repo: acme/review-config, path: "company", ref: main, sha: <commit> }
+  system:       { version: <antiphon commit> }
+  team:         { repo: acme/payments-review, path: "", sha: <commit> }
+items:
+  policy.yaml:
+    base: { layer: facet, hash: <h>, keys: { approval.blockMinConfidence: <h> } }
+    resolvedHash: <h>
+```
+
+`context` is the identity of the ordered layers below the root (each one's kind, name, host, repo and folder), not their
+commits. A commit advance keeps it. Another team, another facet or a reordering changes it. A run whose context differs
+reads the committed lock as no lock: its items are `unlocked` and the lock supplies no history. Such a run can get its own
+export. A repo lock without `context` (written before CARD-2338) is still read.
+
+The export refuses with a 409 and a `code` naming why. A run with no layer stamp, no full base or a host that reads no
+files gets `review_repo_lock_unavailable`. An eval candidate (a candidate bundle or candidate files) gets
+`review_repo_lock_candidate`, or `review_repo_lock_inputs` when the stamp marks a layer as a candidate. A layer or the repo
+root that reads differently from the stamp, or a stamped pin that is not a full commit, gets `review_repo_lock_inputs`. A
+`policy.yaml` or `models.yaml` that does not read gets `review_repo_lock_incomplete`. An override that drifted under a part
+it touches, or is in conflict, gets `review_repo_lock_drifted`. A re-merge, not a new lock, settles that. A committed lock
+that is still current gets `review_repo_lock_current`. A repo root that overrides nothing upstream gets
+`review_repo_lock_nothing`. Both mean no eligible change.
 
 Each item is in one **drift state**, by hash comparison only:
 
@@ -4983,7 +5038,7 @@ These are in [design.md](design.md) but not in the code:
 - Webhooks; polling is the only trigger.
 - Sign-in with anything but GitHub, and checking who may decide a gate by team or trust. Sign-in
   checks repo access only.
-- Expanding `@org/team` owners through the GitHub teams API; gate queues by team.
+- Gate queues by team.
 - A repository `.antiphon/review/` bundle is read when `Review:Layers` is on (`workflow.yaml` as that layer's overlay; `checks/`, `prompts/reviewer.md`, and `policy.yaml` stay with the readers that already own them).
 - Saving workflow edits from the UI.
 - When `Review:WorkflowOverlayPath` extends an older default, a clean three-way result activates and a conflict or a low-confidence agent merge opens a gate (approve, edit, or reject) while runs keep the last good graph; the audit is a `ReviewSourcePinEvent` (method, confidence, approver) and there is no pull request. A custom command node is still not built.

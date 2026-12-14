@@ -7,6 +7,8 @@ tests/Antiphon.Tests/slow-tests-allowlist.txt merge=union
 # CARD-0907: consumed PTY bytes and frozen grids must survive Windows checkout unchanged.
 tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0160-*.txt text eol=lf
 tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0160-*.ansi -text
+tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0177-*.txt text eol=lf
+tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0177-*.ansi -text
 
 *.sh text eol=lf
 

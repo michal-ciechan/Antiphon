@@ -144,6 +144,49 @@ public class CodexDelegateDispatchTests
     }
 
     [Test]
+    [Arguments(AgentModelLevel.High, "gpt-6.3-astra", "high")]
+    [Arguments(AgentModelLevel.Frontier, "GPT-6.3-Astra", "xhigh")]
+    public async Task explicit_gpt_6_3_astra_is_accepted_recorded_and_launched_without_moving_the_ladder(
+        AgentModelLevel level, string requested, string effort)
+    {
+        // CARD-2437: an explicit --model gpt-6.3-astra was 422 model_alias_unknown before the slug
+        // was delegatable. The ladder stays on the 6.2 slugs until the operator routes.
+        CodexModelLadder.ModelFor(AgentModelLevel.Frontier).ShouldBe("gpt-6.2-astra");
+        CodexModelLadder.ModelFor(AgentModelLevel.High).ShouldBe("gpt-6.2-sol");
+
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        using var workspace = new TempWorkspace();
+        var caller = new AgentTaskService.Caller(null, null, workspace.Path);
+        var service = CreateServiceWithHolds(db);
+        var created = await service.CreateAsync(CodexRequest(level, requested), caller, CancellationToken.None);
+        var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == created.Id);
+        (await service.GetSummaryAsync(task, [task])).RequestedModelAlias.ShouldBe("gpt-6.3-astra");
+
+        var (dispatcher, provider) = CreateHarness();
+        await using var ownedProvider = provider;
+        var args = SpecOf(dispatcher, task).Args.ToList();
+        args.Count(arg => arg == "--model").ShouldBe(1);
+        args[args.IndexOf("--model") + 1].ShouldBe("gpt-6.3-astra");
+        ConfigValue(args, "model_reasoning_effort").ShouldBe(effort);
+
+        // The slug is Codex's alone: another kind asking for it is still 422.
+        var otherKind = await Should.ThrowAsync<ValidationException>(() =>
+            service.CreateAsync(
+                new CreateAgentTaskRequest(
+                    "audit this diff",
+                    Role: AgentTaskRole.Code,
+                    AgentKind: AgentKind.ClaudeCode,
+                    ModelLevel: AgentModelLevel.High,
+                    Workspace: WorkspaceMode.Shared)
+                { Model = "gpt-6.3-astra" },
+                caller,
+                CancellationToken.None));
+        otherKind.StatusCode.ShouldBe(422);
+        otherKind.Errors["model"][0].ShouldContain("gpt-6.3-astra");
+    }
+
+    [Test]
     public async Task explicit_gpt_6_2_astra_unknown_alias_is_422()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();

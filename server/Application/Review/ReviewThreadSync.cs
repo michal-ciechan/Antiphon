@@ -115,7 +115,9 @@ public static class ReviewThreadSync
                     untimed = true;
                 }
                 // GitHub #146: the person said fixed and the code host says the code under the thread changed: confirmed.
-                if (!trustAuthor && !external && thread.IsOutdated && !thread.IsResolved && ReviewRoundsPolicy.IsClaimedFixed(finding))
+                // CARD-2184 (GitHub #93): not when the outdated line is the proxy host: that line is not the finding's subject.
+                if (!trustAuthor && !external && thread.IsOutdated && !thread.IsResolved && ReviewRoundsPolicy.IsClaimedFixed(finding)
+                    && !ReviewProxyAnchor.OutdatedLineIsProxyHost(finding.HostAnchorJson, thread.Path, thread.Line))
                 {
                     finding.UpdatedAt = now;
                     ReviewFixVerifier.AddBotEvent(finding, ReviewFindingAction.Fixed,

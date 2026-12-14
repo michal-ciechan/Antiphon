@@ -24,13 +24,17 @@ namespace Antiphon.Tests.Infrastructure;
 [Category("Unit")]
 public sealed class CodexRunnerImageContractTests
 {
-    private const string Version = "0.170.0";
+    private const string Version = "0.177.4";
     // Microsoft's 9.0.20 release metadata, sdk.files dotnet-sdk-linux-x64.tar.gz.
     private const string Net9SdkSha512 = "e8685293a3512178e0de1bb3c1663e31fdf9d761af705094bf833cc1ff6b9a18c543aa4141f0216503c98039c719585a6d32905b0bbb3279e93b7e7616e047c3";
 
-    // npm's dist.integrity for @openai/codex@0.170.0-linux-x64, verified against the tarball on 2026-11-19.
+    // npm's dist.integrity for @openai/codex@0.177.4-linux-x64, verified against the downloaded tarball on
+    // 2026-12-13 (CARD-2437; sha512sum of codex-0.177.4-linux-x64.tgz equals this value in hex).
     private const string NpmIntegrity =
-        "sha512-6cCZJaZL17tiTAvhd1Pirt8vsV1dP8CfG94+IHygUO4m24oYLQrIInJJLyKzcMv/uUonbu1dF2JmcXhA/s5bsg==";
+        "sha512-DRvCCqRt4krDATyxcEYVHHniCshGkSlDOAyZXp0APe1y9F3ZFlDnNKZSnGVtQVUPhjR/h5t4GeT8jCp/kUnfFw==";
+
+    // Regular files in @openai/codex@0.177.4-linux-x64, counted from the extracted tarball on 2026-12-13.
+    private const int PackageFiles = 45;
 
     private const string PackageRoot = "/opt/codex/${CODEX_VERSION}/package";
     private const string NativeBinary = PackageRoot + "/vendor/x86_64-unknown-linux-musl/bin/codex";
@@ -143,6 +147,22 @@ public sealed class CodexRunnerImageContractTests
     {
         StripVerifierCapture("A\u001b[31mB\u001b[0m\u001b[2KC").ShouldBe("ABC", "ordinary CSI must not consume following text");
         StripVerifierCapture("A\u001b[1;40rB").ShouldBe("AB", "a scroll-region CSI is not a word separator");
+    }
+
+    [Test]
+    public void In_image_verifier_pins_the_same_cli_and_the_measured_package_layout()
+    {
+        // CARD-2437: verify-codex-image.sh grades the image against its own copy of the pin. A
+        // Dockerfile bump without it fails every layout/version row at qualification time.
+        var probe = Read("docker/session-runner-grok/verify-codex-image.sh");
+        probe.ShouldContain("\nCODEX_VERSION=" + Version + "\n");
+        probe.ShouldContain("\nPACKAGE_FILES=" + PackageFiles + "\n");
+        probe.ShouldContain("# Regular files in @openai/codex@" + Version + "-linux-x64 (measured from the pinned tarball).");
+        probe.ShouldContain("grep -q '\"version\": \"" + Version + "-linux-x64\"' \"$PACKAGE_ROOT/package.json\"");
+        probe.ShouldContain("grep -q '\"version\": \"" + Version + "\"' \"$VENDOR/codex-package.json\"");
+        Regex.Matches(probe, @"0\.[0-9]+\.[0-9]+(-linux-x64)?").Select(match => match.Value.Replace("-linux-x64", ""))
+            .Where(value => value.StartsWith("0.1", StringComparison.Ordinal)).Distinct()
+            .ShouldBe([Version], "no stale Codex version literal survives in the verifier");
     }
 
     [Test]

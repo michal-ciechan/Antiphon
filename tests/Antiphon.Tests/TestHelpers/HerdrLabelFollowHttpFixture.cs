@@ -171,7 +171,7 @@ internal sealed class HerdrLabelFollowHttpFixture : IAsyncDisposable
         foreach (var db in _contexts) await db.DisposeAsync(); _contexts.Clear();
         // Disconnect and join the old server's parked HTTP monitors without reporting a child exit.
         _abandonMonitors = true; ResumeMonitor();
-        foreach (var adapter in _adapters) await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(2));
+        await StopAdapterWatchersAsync();
         _adapters.Clear(); await Harness.DisposeAsync(); _abandonMonitors = false;
         if (runner)
         {
@@ -220,6 +220,13 @@ internal sealed class HerdrLabelFollowHttpFixture : IAsyncDisposable
         await Client.GetAsync(SessionId, CancellationToken.None);
         Clock.Advance(TimeSpan.FromHours(1));
     }
+    // CARD-2400: a failed runner read no longer ends an exit watcher, so a stopped runner never
+    // completes Exited. Dispose each adapter first (its dispose stops the watcher), then join it.
+    private async Task StopAdapterWatchersAsync()
+    {
+        foreach (var adapter in _adapters) await adapter.DisposeAsync();
+        foreach (var adapter in _adapters) await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(2));
+    }
     public void ResumeMonitor() { if (_monitorHeld) { _monitorHeld = false; _monitorGate.Release(); } }
     public AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(_store.ConnectionString));
     public HerdrLabelFollowService Service()
@@ -239,7 +246,7 @@ internal sealed class HerdrLabelFollowHttpFixture : IAsyncDisposable
         {
             await Runtime.DisposeAsync();
             ResumeMonitor();
-            foreach (var adapter in _adapters) await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(2));
+            await StopAdapterWatchersAsync();
         }
         if (Harness is not null) await Harness.DisposeAsync();
         if (_app is not null) { await _app.StopAsync(); await _app.DisposeAsync(); }

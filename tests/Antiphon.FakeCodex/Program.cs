@@ -26,7 +26,9 @@ namespace Antiphon.FakeCodex;
 /// TUI modelled (CodexComposerCanaryTests' measured list, codex-cli 0.147.0, and CARD-0133):
 ///  * A per-cwd trust dialog (v0.156 wording) on a cwd CODEX_HOME/config.toml does not trust; Enter or "1" trusts and
 ///    records <c>[projects.'&lt;cwd&gt;'] trust_level = "trusted"</c>, "2" or Esc quits.
-///  * The idle frame CodexStartupScreen classifies Ready: banner, composer row, footer <c>GPT-x effort · cwd</c>.
+///  * The idle frame CodexStartupScreen classifies Ready: banner, composer row, footer <c>GPT-x effort · cwd</c>. As in
+///    codex-cli 0.177 (CARD-2437), the composer is drawn between two full-width U+2500 rules, the lower one directly
+///    over the footer.
 ///  * Paste burst (on unless <c>disable_paste_burst=true</c>): a CR within 120 ms of typed text is folded to a newline
 ///    and extends the window, so a same-write trailing CR is not Enter and a raw CRLF doubles to LF LF. A typed burst of
 ///    1024 characters or more holds the first Enter after it (that Enter only commits the burst); the next submits.

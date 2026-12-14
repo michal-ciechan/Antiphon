@@ -122,30 +122,20 @@ public sealed class ReviewLayerReportService(ReviewSettings settings, CodeHostRo
 
         // A flagged item asks for the re-merge of the watched upstream of the parent it drifted from. CARD-2338 S3: a keyed file that does not
         // read (here or in the parent) is a problem, and an incomplete comparison proposes no lock.
-        var incomplete = new List<string>();
-        var items = ReviewLayerDrift.Detect(bundle.Label, bundle.Files, upstream, lockFile, incomplete).Select(item =>
+        var parents = new Dictionary<string, ReviewBundlePin>(ReviewLayerWatch.ParentPins(bundle.File(ReviewBundleLayout.LayerFile),
+            bundle.File(ReviewBundleLayout.LockFile), bundle.Label, []), StringComparer.Ordinal);
+        if (org is not null && bundle.Kind != ReviewLayerKinds.Org && layers.Org is { } orgSource)
+            parents[ReviewLayerKinds.Org] = new ReviewBundlePin(orgSource.Repo.Trim(), ReviewBundleLayout.Root(orgSource.Path), orgSource.Ref, org.Sha);
+        var proposal = ReviewLockProposals.Propose(bundle.Label, bundle.Files, upstream, lockFile, parents);
+        var items = proposal.Items.Select(item =>
         {
             var parent = ReviewLayerDrift.ParentKind(item.BaseLayer) ?? (upstream.Parent == ReviewLayerLock.SystemParent ? null : upstream.Parent);
             return ReviewDriftStates.Flags(item.State) && parent is not null && bundle.Kind is ReviewLayerKinds.Org or ReviewLayerKinds.Team
                 ? item with { ReMerge = $"{ReviewLayerWatch.NamePrefix}{bundle.Kind}-{ReviewLayerWatch.Slug(bundle.Name)}-from-{ReviewLayerWatch.Slug(parent)}" }
                 : item;
         }).ToList();
-        problems.AddRange(incomplete);
-
-        string? proposed = null;
-        if (incomplete.Count == 0 && items.Count > 0 && !items.Any(i => ReviewDriftStates.Flags(i.State))
-            && items.Any(i => i.State is ReviewDriftStates.Unlocked or ReviewDriftStates.DriftedClean))
-        {
-            var (lockItems, texts) = ReviewLayerDrift.Lock(bundle.Files, upstream);
-            var parents = new Dictionary<string, ReviewBundlePin>(ReviewLayerWatch.ParentPins(bundle.File(ReviewBundleLayout.LayerFile),
-                bundle.File(ReviewBundleLayout.LockFile), bundle.Label, []), StringComparer.Ordinal)
-            {
-                [ReviewLayerLock.SystemParent] = new ReviewBundlePin(null, null, null, null) { Version = Services.AntiphonVersion.Sha },
-            };
-            if (org is not null && bundle.Kind != ReviewLayerKinds.Org && layers.Org is { } orgSource)
-                parents[ReviewLayerKinds.Org] = new ReviewBundlePin(orgSource.Repo.Trim(), ReviewBundleLayout.Root(orgSource.Path), orgSource.Ref, org.Sha);
-            proposed = new ReviewLayerLock(parents, lockItems, lockFile.Merges, new Dictionary<string, string>(), texts).Write();
-        }
+        problems.AddRange(proposal.Problems);
+        var proposed = proposal.Text;
 
         return new ReviewLayerBundleReport(bundle.Kind, bundle.Name, bundle.Host, bundle.Repo, bundle.Root, bundle.Ref, bundle.Sha, bundle.Pinned,
             ReviewDriftStates.Worst(items.Select(i => i.State)))
