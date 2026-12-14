@@ -74,15 +74,16 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     // and ecc9eb971's composer-less hold probe. Keep both ahead of new input.
     // CARD-1987 (540761e84) replaced RecordActivityAsync's session load, streaming-attempt
     // load and save with one -- rt.activity.write. These windows join that write, so 72 - 2.
-    // CARD-2400 (77caaa92ae) adds the interrupted-brief settled-Check read (the session's newest Dispatched Check): 70 + 1.
+    // CARD-2400 (77caaa92ae) added the interrupted-brief settled-Check read (70 + 1); the rc29 C7 fix gates it on a
+    // Dispatched Check flag in the pass 1c candidate select, so a non-Check session no longer pays it: 71 - 1.
     // Exact equality stays: a later drop can be a missing safety read, and the roster prints on failure.
-    [Arguments("running-recovery-existing-brief", 71)]
+    [Arguments("running-recovery-existing-brief", 70)]
     // CARD-1543 removed four probes (67 - 4). CARD-1574 adds two owner/generation reads:
     // direct ensure's delivery receipt fence and transcript baseline; no idle flush is needed.
     // The same two CARD-1892 safety reads apply to this direct-ensure path.
     // The same CARD-1987 activity write removes two statements here: 67 - 2.
-    // The same CARD-2400 settled-Check read: 65 + 1.
-    [Arguments("running-recovery-missing-brief", 66)]
+    // The same CARD-2400 settled-Check read (65 + 1), gated off by the same rc29 C7 fix: 66 - 1.
+    [Arguments("running-recovery-missing-brief", 65)]
     // Measured 6. The delivered session drops out of pass 1c: selects only, no write.
     [Arguments("repeated-discovery-after-delivery", 6)]
     // Measured 12. One Blocked event; under the design ceiling of 65.
