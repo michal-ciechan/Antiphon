@@ -10,14 +10,31 @@ public sealed class ProviderDialogObservationService(ISessionRunnerClient runner
     public Task<ProviderDialogObservation?> ReadAsync(Guid id, CancellationToken ct) =>
         ReadBoundedAsync(async token => (await runner.GetSnapshotAsync(id, token)).Dialog, ct);
 
+    private const int ReadAttempts = 2;
+    private static readonly TimeSpan ReadBudget = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan ReadRetryDelay = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// CARD-2488: a read that fails inside the budget is tried once more before it counts as
+    /// "snapshot unavailable". A saturated runner read limiter rejects at once, and that is not
+    /// evidence of a dialog. The retry shares the one 2 s deadline, so a slow read ends when it
+    /// always did.
+    /// </summary>
     internal static async Task<ProviderDialogObservation?> ReadBoundedAsync(
         Func<CancellationToken, Task<ProviderDialogObservation?>> read, CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(2));
-        try { return await read(deadline.Token).WaitAsync(deadline.Token); }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch { return null; }
+        deadline.CancelAfter(ReadBudget);
+        for (var attempt = 1; ; attempt++)
+        {
+            try { return await read(deadline.Token).WaitAsync(deadline.Token); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception) when (attempt < ReadAttempts && !deadline.IsCancellationRequested) { }
+            catch { return null; }
+            try { await Task.Delay(ReadRetryDelay, deadline.Token); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (OperationCanceledException) { return null; }
+        }
     }
 
     internal static string? Refusal(ProviderDialogObservation? observation, Guid id, DateTime generation)

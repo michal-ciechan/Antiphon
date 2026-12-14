@@ -136,4 +136,33 @@ public class DialogDeliveryAdmissionTests
             (described is null).ShouldBe(refusal is null);
         }
     }
+
+    // CARD-2488: a saturated runner read limiter rejects at once. One retry inside the same
+    // bounded read keeps a single rejection from reading as "snapshot unavailable".
+    [Test]
+    public async Task C2488_AFailedDialogReadIsRetriedOnceBeforeItIsUnavailable()
+    {
+        var observation = new ProviderDialogObservation(Guid.NewGuid(), Guid.NewGuid(),
+            SessionGeneration.Normalize(DateTime.UtcNow), 4, 5, ProviderDialogState.Clear, InputHistoryKnown: true);
+        static Task<ProviderDialogObservation?> Rejected() =>
+            Task.FromException<ProviderDialogObservation?>(new HttpRequestException("The read attempt limit was reached."));
+
+        var calls = 0;
+        (await ProviderDialogObservationService.ReadBoundedAsync(
+                _ => ++calls == 1 ? Rejected() : Task.FromResult<ProviderDialogObservation?>(observation),
+                CancellationToken.None))
+            .ShouldBe(observation);
+        calls.ShouldBe(2);
+
+        calls = 0;
+        (await ProviderDialogObservationService.ReadBoundedAsync(_ => { calls++; return Rejected(); },
+                CancellationToken.None))
+            .ShouldBeNull();
+        calls.ShouldBe(2, "one retry, then the snapshot is unavailable");
+
+        using var canceled = new CancellationTokenSource();
+        await canceled.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => ProviderDialogObservationService.ReadBoundedAsync(
+            token => Task.FromCanceled<ProviderDialogObservation?>(token), canceled.Token));
+    }
 }

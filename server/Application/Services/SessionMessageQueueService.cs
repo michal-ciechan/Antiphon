@@ -1255,8 +1255,10 @@ public sealed partial class SessionMessageQueueService
                 await store.SaveAsync(CancellationToken.None);
                 throw PhoneHomeInputUnavailable();
             }
-            if (outcome.Verdict == DeliveryVerdict.BackendUnreachable)
+            if (outcome.Verdict is DeliveryVerdict.BackendUnreachable or DeliveryVerdict.ModalBlocked)
             {
+                // CARD-2488: ModalBlocked was withheld before the first byte, the same refund as an
+                // unreachable backend. The row stays queued for the flush, uncharged and alive.
                 row.Status = QueuedMessageStatus.Pending;
                 row.SentAt = null;
                 row.DeliveryAttempts = 0;
@@ -1265,12 +1267,26 @@ public sealed partial class SessionMessageQueueService
                 row.LastDeliveryBaselineSequence = null;
                 ClearAttemptVerdict(row);
                 await store.SaveAsync(ct);
+                if (outcome.Verdict == DeliveryVerdict.ModalBlocked)
+                    return (await GetQueueAsync(sessionId, ct)) with
+                    {
+                        ModalBlocked = true,
+                        ModalBlockedReason = outcome.RecordText,
+                    };
                 throw new ConflictException(
                     $"Agent session '{sessionId}' cannot accept input because herdr is unreachable; try again when it is back.");
             }
 
             if (outcome.Verdict == DeliveryVerdict.SpillBodyMissing)
                 throw new ConflictException(RemoteSpillUndeliverableException.MissingBodyReason);
+            if (outcome.SubmitWithheld)
+            {
+                // CARD-2488: the typed body keeps custody (Sent, no verdict) and the session is
+                // not killed; recovery settles it from the transcript or presses Enter only.
+                throw new ConflictException(
+                    $"The message was typed but its submitting Enter was withheld ({outcome.RecordText}); "
+                    + "it stays in flight and a later pass presses Enter only.");
+            }
             if (outcome.Verdict == DeliveryVerdict.Delivered)
             {
                 if (AcceptedByCompleteUserPrompt(outcome))
@@ -1800,6 +1816,19 @@ public sealed partial class SessionMessageQueueService
                 await store.SaveAsync(CancellationToken.None);
                 throw PhoneHomeInputUnavailable();
             }
+            if (outcome.Verdict == DeliveryVerdict.ModalBlocked)
+            {
+                // CARD-2488: withheld before the first byte, the same as the pre-check withhold
+                // above. Not a delivery failure, so restore the row and charge nothing.
+                BootPromptDeliveryHistory.DiscardUnwrittenAttempt(store.BootHistory, message);
+                store.RestoreValues(message, beforeCall);
+                await store.SaveAsync(CancellationToken.None);
+                return await GetQueueAsync(sessionId, ct) with
+                {
+                    ModalBlocked = true,
+                    ModalBlockedReason = outcome.RecordText,
+                };
+            }
             if (outcome.Verdict == DeliveryVerdict.SpillBodyMissing)
                 throw new ConflictException(RemoteSpillUndeliverableException.MissingBodyReason);
             if (outcome.Verdict == DeliveryVerdict.ForbiddenBody)
@@ -1815,6 +1844,13 @@ public sealed partial class SessionMessageQueueService
                 throw new ConflictException(
                     "Message delivery reached the transcript truncated "
                     + $"({Describe(outcome.Verdict)}). The message has been parked in the queue.");
+            }
+            if (outcome.SubmitWithheld)
+            {
+                // CARD-2488: the typed body keeps custody (Sent, no verdict); recovery presses Enter only.
+                var held = await GetQueueAsync(sessionId, ct);
+                await PublishQueueChangedAsync(held, ct);
+                return held;
             }
             if (outcome.Verdict != DeliveryVerdict.Delivered)
             {
@@ -3073,10 +3109,13 @@ public sealed partial class SessionMessageQueueService
         if (outcome.Verdict == DeliveryVerdict.SpillBodyMissing)
             return FlushResult.Failed;
 
-        if (outcome.Verdict == DeliveryVerdict.BackendUnreachable)
+        if (outcome.Verdict is DeliveryVerdict.BackendUnreachable or DeliveryVerdict.ModalBlocked)
         {
             // Stamped Sent + attempts++ before typing; refund so this is identical to the blocked
-            // gate (FlushResult.Nothing, zero attempts charged).
+            // gate (FlushResult.Nothing, zero attempts charged). CARD-2488: ModalBlocked has the
+            // same shape. A dialog, or a dialog snapshot that could not be read, withheld the
+            // write before its first byte. It is not a delivery failure: no attempt charge, no
+            // park, no kill (DeliveryVerdict.ModalBlocked).
             foreach (var m in run)
             {
                 BootPromptDeliveryHistory.DiscardUnwrittenAttempt(store.BootHistory, m);
@@ -3091,10 +3130,24 @@ public sealed partial class SessionMessageQueueService
             }
 
             await store.SaveAsync(ct);
-            _logger.LogInformation(
-                "Deferring delivery to session {SessionId}: herdr unreachable (no attempt charged)",
-                sessionId);
+            if (outcome.Verdict == DeliveryVerdict.ModalBlocked)
+                _logger.LogInformation(
+                    "Deferring delivery to session {SessionId}: input withheld ({Reason}); no attempt charged",
+                    sessionId, outcome.RecordText ?? "dialog");
+            else
+                _logger.LogInformation(
+                    "Deferring delivery to session {SessionId}: herdr unreachable (no attempt charged)",
+                    sessionId);
             return TemporaryBlock();
+        }
+
+        if (outcome.SubmitWithheld)
+        {
+            // CARD-2488: the rows keep the Sent stamp and null verdict written before typing, an
+            // attempt awaiting evidence. Fresh and interrupted recovery settle it from the
+            // transcript or press Enter only; nothing re-types the body and nothing kills.
+            CompletionDeliveryFailed();
+            return FlushResult.Failed;
         }
 
         var ids = run.Select(m => m.Id).ToList();
@@ -3722,6 +3775,14 @@ public sealed partial class SessionMessageQueueService
         {
             return FlushResult.Nothing;
         }
+        catch (ProviderDialogInputRefusedException ex)
+        {
+            // CARD-2488: a refused Enter wrote nothing; the run keeps its custody for a later sweep.
+            _logger.LogInformation(
+                "Enter-only recovery for session {SessionId} was withheld ({Reason}); leaving {Count} message(s) for a later sweep",
+                sessionId, ex.Reason, run.Count);
+            return FlushResult.Nothing;
+        }
 
         _logger.LogInformation(
             "Enter-only recovery for {Count} message(s) on session {SessionId}: the composer still "
@@ -3962,10 +4023,16 @@ public sealed partial class SessionMessageQueueService
         Sent,
     }
 
+    /// <param name="SubmitWithheld">
+    /// CARD-2488: the body was typed and the submitting Enter was refused for want of an
+    /// observation or by a dialog. The verdict stays <see cref="DeliveryVerdict.NoComposerEvidence"/>
+    /// for callers without a row; a caller with rows keeps them <c>Sent</c> with no verdict, so
+    /// interrupted-delivery recovery settles them from the transcript or presses Enter only.
+    /// </param>
     private readonly record struct DeliveryOutcome(
         DeliveryVerdict Verdict, string? RecordText = null, string ConfirmedBy = DeliveryConfirmedBy.None,
         string? UnavailabilityCode = null, bool SpillWriteFailedBeforeInput = false, bool PointerConsumed = false,
-        string? TranscriptKind = null)
+        string? TranscriptKind = null, bool SubmitWithheld = false)
     {
         public static DeliveryOutcome Delivered { get; } = new(DeliveryVerdict.Delivered);
         public static DeliveryOutcome Of(DeliveryVerdict verdict, string? recordText = null) =>
@@ -4049,6 +4116,12 @@ public sealed partial class SessionMessageQueueService
         // the transport-failure revert, which keeps the attempt and its baseline.
         || ex is PhoneHomeTransportException { Code: PhoneHomeProblemTypes.ConnectionClosedBeforeSend };
 
+    // CARD-2488: refusals that say nothing about the composer. Any other refusal (missing, exited,
+    // generation mismatch, unsupported, or a stale re-Enter whose sequence never moved, CARD-2399)
+    // keeps the NoComposerEvidence verdict and its kill.
+    private static bool SubmitRefusalKeepsCustody(string reason) =>
+        reason is ConditionalInputOutcomes.ObservationUnknown or ConditionalInputOutcomes.ModalBlocked;
+
     private static string Describe(DeliveryVerdict verdict) => verdict switch
     {
         DeliveryVerdict.NoComposerEvidence => BootPromptDeliveryHistory.MissingComposerEvidence,
@@ -4060,6 +4133,8 @@ public sealed partial class SessionMessageQueueService
         DeliveryVerdict.BackendUnreachable => "herdr is unreachable",
         DeliveryVerdict.LateConfirmed => "late-confirmed by a matching UserPrompt",
         DeliveryVerdict.SpillBodyMissing => RemoteSpillUndeliverableException.MissingBodyReason,
+        DeliveryVerdict.ModalBlocked =>
+            "input was withheld before it was typed: a dialog blocked the composer or the screen could not be read",
         _ => "delivered",
     };
 
@@ -4199,8 +4274,10 @@ public sealed partial class SessionMessageQueueService
         // PtyInputEncoding (SendLineAsync callers were the 2026-08-08 miss).
         var trimmed = Antiphon.Agents.Pty.PtyInputEncoding.NormalizeBody(body);
 
-        if (await IsModalBlockedAsync(sessionId, ct))
-            return DeliveryOutcome.Of(DeliveryVerdict.ModalBlocked, "provider-input-held");
+        // CARD-2488: carry the withhold's own name, so "Claude dialog snapshot unavailable" (a read
+        // that failed) stays distinguishable from "Claude dialog blocks input" (an observed modal).
+        if (await ModalBlockReasonAsync(sessionId, ct) is { } heldBy)
+            return DeliveryOutcome.Of(DeliveryVerdict.ModalBlocked, heldBy);
 
         // CARD-0137 S3 / L0: refuse Forbidden bodies before a byte is typed. Codex `/usage` is the
         // founding case — typing it opens a picker whose highlighted option redeems the account's
@@ -4407,6 +4484,7 @@ public sealed partial class SessionMessageQueueService
             return DeliveryOutcome.Of(DeliveryVerdict.SpillBodyMissing);
         }
 
+        var submitting = false;
         try
         {
             if (pointerAttempt is not null)
@@ -4463,6 +4541,7 @@ public sealed partial class SessionMessageQueueService
             await Task.Delay(TimeSpan.FromMilliseconds(20), _timeProvider, ct);
             // CARD-0693: the body already left, so an unreachable runner here is not a refund (see
             // the body write above): it propagates and the attempt keeps its floor.
+            submitting = true;
             await _runtime.SendInputAsync(sessionId, "\r", ct, taskLaunch: taskLaunch);
 
             if (confirmTranscript)
@@ -4484,6 +4563,20 @@ public sealed partial class SessionMessageQueueService
             }
 
             return DeliveryOutcome.Delivered;
+        }
+        catch (ProviderDialogInputRefusedException ex) when (submitting && SubmitRefusalKeepsCustody(ex.Reason))
+        {
+            // CARD-2488: the submitting Enter (or a confirm-loop re-Enter) was refused because the
+            // dialog could not be observed (a failed or slow runner read) or a dialog now covers
+            // the composer. The refused write sent zero bytes and the typed body is still in the
+            // composer, so this is not a missing composer, and a kill would only throw the body
+            // away. Callers with rows keep the attempt Sent with no verdict; recovery settles it
+            // from the transcript or presses Enter only once the composer reads again.
+            _logger.LogWarning(
+                "Submit Enter for session {SessionId} was withheld ({Reason}) after the body was typed; "
+                + "the body keeps custody and a later pass presses Enter only",
+                sessionId, ex.Reason);
+            return new DeliveryOutcome(DeliveryVerdict.NoComposerEvidence, ex.Reason, SubmitWithheld: true);
         }
         catch (ProviderDialogInputRefusedException)
         {
@@ -5580,10 +5673,13 @@ public sealed partial class SessionMessageQueueService
             // a kill buys is worthless against a TUI that has not started reading, and killing and
             // relaunching straight back into the same race is CARD-0047's restart loop by another
             // route. The message stays Pending and the 60s stranded sweep retries it.
+            // CARD-2488: ModalBlocked withheld input before a byte was typed (an open dialog or an
+            // unreadable snapshot); a kill cannot clear either, so it never kills.
             var kill = agent is { AlwaysOn: true } && !working && !allSupervision && !preFirstTurn && !persistBlind
                 && verdict is not (DeliveryVerdict.ForbiddenBody
                     or DeliveryVerdict.LocalCommandNotAccepted
-                    or DeliveryVerdict.BackendUnreachable);
+                    or DeliveryVerdict.BackendUnreachable
+                    or DeliveryVerdict.ModalBlocked);
 
             if (allSupervision && canceledSupervision > 0)
             {
@@ -6008,6 +6104,13 @@ public sealed partial class SessionMessageQueueService
 
     private async Task<string?> ModalBlockReasonAsync(ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct) =>
         (await ReadDialogWithholdAsync(store, sessionId, ct))?.Text;
+
+    private async Task<string?> ModalBlockReasonAsync(Guid sessionId, CancellationToken ct)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        return await ModalBlockReasonAsync(
+            scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>(), sessionId, ct);
+    }
 
     private async Task<AgentSession> RequireSessionAsync(Guid sessionId, CancellationToken ct)
     {

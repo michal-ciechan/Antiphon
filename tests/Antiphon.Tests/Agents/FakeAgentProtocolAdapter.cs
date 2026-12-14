@@ -412,9 +412,22 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
     public bool DialogInputUncertain { get; set; }
     private readonly Guid _dialogEpoch = Guid.NewGuid();
     private long _dialogInputRevision;
+
+    /// <summary>CARD-2488: every dialog read, counted before <see cref="ObserveDialogFailure"/>.</summary>
+    public int ObserveDialogCalls { get; private set; }
+
+    /// <summary>
+    /// CARD-2488. Asked on every dialog read with the 1-based call number; a returned exception
+    /// is thrown as that read's failure (a saturated runner read limiter, a slow snapshot).
+    /// </summary>
+    public Func<int, Exception?>? ObserveDialogFailure { get; set; }
+
     public Task<ProviderDialogObservation?> ObserveDialogAsync(Guid sessionId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        ObserveDialogCalls++;
+        if (ObserveDialogFailure?.Invoke(ObserveDialogCalls) is { } failure)
+            return Task.FromException<ProviderDialogObservation?>(failure);
         if (!DialogGuardEnabled) return Task.FromResult<ProviderDialogObservation?>(null);
         var observed = ClaudeDialogObservation.Observe(SnapshotRenderedScreen());
         var classified = observed.State switch
