@@ -107,6 +107,10 @@ public class ReviewWorkflowOverlayReMergeTests
         lowPin.NewHash.ShouldBeNull();
         lowPin.Actor.ShouldBeNullOrWhiteSpace();
         lowPin.MergeMethod.ShouldBe("agent");
+        // CARD-2423: a proposal held pending for low confidence names the confidence and the bar, beside the conflict list.
+        lowPin.MergeConfidence.ShouldBe(0.5);
+        lowPin.Note.ShouldNotBeNull().ShouldContain("confidence 0.50 < 0.80 (Review:Layers:MergeMinConfidence)");
+        lowPin.Note.ShouldContain("'publish.description' changed on the default and in the overlay");
 
         var high = Harness.Open();
         high.Agent.Confidence = 0.95;
@@ -131,6 +135,7 @@ public class ReviewWorkflowOverlayReMergeTests
         copyPin.Action.ShouldBe("Pending");
         copyPin.Note.ShouldNotBeNull();
         copyPin.Note.ShouldContain("the proposal must be an overlay, not a copy of the default");
+        copyPin.Note.ShouldNotContain("MergeMinConfidence");
 
         var edited = Harness.Open();
         edited.Agent.Confidence = 0.5;
