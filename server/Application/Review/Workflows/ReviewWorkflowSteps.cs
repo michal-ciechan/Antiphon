@@ -61,6 +61,8 @@ internal static class ReviewWorkflowSteps
         [ReviewNodeKind.Wait] = new(new(ReviewNodeKind.Wait, [], ControlOutcomes: ReviewDecideSteps.WaitOutcomes), ReviewDecideSteps.WaitAsync),
         [ReviewNodeKind.FanOut] = new(new(ReviewNodeKind.FanOut, [], RequiredSteps: [GroupChecks, BuildPacks]), ReviewReviewSteps.FanOutAsync),
         [ReviewNodeKind.Extension] = new(new(ReviewNodeKind.Extension, [], AcceptsInputs: true), ReviewExtensionSteps.RunAsync),
+        // CARD-2424: an allowlisted executable on the pinned head; refused unless both command flags are on.
+        [ReviewNodeKind.Command] = new(new(ReviewNodeKind.Command, []), ReviewCommandSteps.RunAsync),
         [ReviewNodeKind.Prompt] = new(new(ReviewNodeKind.Prompt, [],
             new(ReviewChainFamily.Completion, ReviewCompletionSettings.DefaultChain), AcceptsInputs: true), ReviewPromptSteps.PromptAsync),
     };

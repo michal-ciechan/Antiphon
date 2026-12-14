@@ -6,11 +6,23 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Review.Extensions.Scripts;
 
-public sealed class ScriptReviewExtensionBackend(IOptionsMonitor<ScriptReviewExtensionSettings> options) : IReviewExtensionBackend
+public sealed class ScriptReviewExtensionBackend(IOptionsMonitor<ScriptReviewExtensionSettings> options)
+    : IReviewExtensionBackend, IReviewCommandProcess
 {
     private const int MaxBytes = 16 * 1024;
 
     public string Kind => "script";
+
+    /// <summary>
+    /// CARD-2424 (D-4 to D-10): a workflow command node's child, against a read-only checkout, with empty stdin and the command
+    /// credential denylist. S2 stub: refused as <c>invalid-configuration</c> with no process; <see cref="InvokeAsync"/> is unchanged.
+    /// </summary>
+    public Task<ReviewCommandResult> RunCommandAsync(ReviewCommandProcessRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(new ReviewCommandResult("invalid-configuration"));
+    }
 
     public async Task<ReviewExtensionResult> InvokeAsync(string name, ReviewExtensionRequest request, CancellationToken ct)
     {

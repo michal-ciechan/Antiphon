@@ -38,7 +38,8 @@ first when the contract changes. Owner design: [design.md](design.md).
 type ReviewHost = 'GitHub' | 'Local'
 type ReviewRunStatus = 'Queued' | 'Running' | 'AwaitingFixes' | 'AtGate' | 'Approved' | 'AwaitingMerge' | 'Merged' | 'Closed' | 'Failed'
 type ReviewStage = 'Intake' | 'Categorise' | 'Select' | 'Review' | 'Collate' | 'Verify' | 'Publish' | 'AwaitingFixes' | 'HumanGate' | 'Approval' | 'BranchMaintenance' | 'Done'
-type NodeKind = 'Code' | 'Decision' | 'Completion' | 'Agent' | 'FanOut' | 'Join' | 'Gate' | 'Wait'
+type NodeKind = 'Code' | 'Decision' | 'Completion' | 'Agent' | 'FanOut' | 'Join' | 'Gate' | 'Wait' | 'Prompt' | 'Extension'
+  | 'Command' // CARD-2424: an allowlisted executable on the pinned head; off unless Review:CommandNodesEnabled and Review:ScriptExtensionsEnabled
 type NodeStatus = 'Pending' | 'Running' | 'Succeeded' | 'Failed' | 'Skipped' | 'Waiting' | 'NotReached'
   | 'FailedContinued' // v0.4: failed, and its onFailure: continue policy let the run go on (design 3.4.1)
 type Severity = 'Nit' | 'Minor' | 'Major' | 'Blocker'

@@ -14,4 +14,6 @@ Read [HTTP extensions in review workflows](../../../docs/features/012-review-eng
 For an in-process example, enable the bundled `path_check` for a test repository
 and call it with a sample path in the registry test dialog. The guide also
 covers template and approval expressions, fix-verifier results, and the active
-isolation field for trusted scripts.
+isolation field for trusted scripts. A workflow `kind: command` node is a different kind, not an
+extension: it runs an allowlisted analyzer on the pinned head and starts nothing unless both
+`Review:CommandNodesEnabled` and `Review:ScriptExtensionsEnabled` are on.
