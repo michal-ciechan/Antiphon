@@ -184,7 +184,7 @@ public sealed class HerdrLane : IHerdrLane
         if (options is null || string.IsNullOrWhiteSpace(options.TabLabel))
             return;
 
-        var caps = await runner.GetCapabilitiesAsync(cancellationToken);
+        var caps = await runner.ReadLaunchCapabilitiesAsync(cancellationToken);
         if (caps?.Features is not { } features
             || !features.Contains(RunnerCapabilityFeatures.HerdrNamedTabPlacement, StringComparer.OrdinalIgnoreCase))
         {
@@ -212,7 +212,7 @@ public sealed class HerdrLane : IHerdrLane
         if (await runner.GetSessionBackendCapabilityMismatchAsync(cancellationToken) is { } herdrMismatch)
             throw new ConflictException(herdrMismatch, HerdrProblemTypes.Refused);
 
-        var caps = await runner.GetCapabilitiesAsync(cancellationToken);
+        var caps = await runner.ReadLaunchCapabilitiesAsync(cancellationToken);
         if (caps?.Features is not { } features
             || !features.Contains(RunnerCapabilityFeatures.HerdrAttach, StringComparer.OrdinalIgnoreCase))
         {

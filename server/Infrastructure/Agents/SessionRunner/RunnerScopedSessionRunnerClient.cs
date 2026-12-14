@@ -56,6 +56,9 @@ public sealed class RunnerScopedSessionRunnerClient : ISessionRunnerClient, IVer
         Current.RecoverDeadVerificationCustodyAsync(binding, ct);
 
     public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) => Current.GetCapabilitiesAsync(ct);
+
+    public Task<RunnerCapabilitiesDto?> ReadLaunchCapabilitiesAsync(CancellationToken ct) =>
+        Current.ReadLaunchCapabilitiesAsync(ct);
     public Task<RunnerCodexCliVersionDto?> GetCodexCliVersionAsync(RunnerCodexCliProbeRequest request, CancellationToken ct) =>
         Current.GetCodexCliVersionAsync(request, ct);
 
