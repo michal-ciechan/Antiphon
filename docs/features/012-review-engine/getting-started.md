@@ -478,6 +478,12 @@ matches service repositories with a critical tier. Organization rules can also s
 Antiphon removes enrollment owned by that selector. The repositories page shows the metadata and
 which enrollments came from a selector.
 
+A selector can also match on the layer team: `{ "layerTeam": "acme/payments" }` matches repositories
+whose layer team (set on the repository, or the first owner on the CODEOWNERS `*` line) is that team.
+With `enrollBySelector`, an organization rule then enrolls every repository a team leads, and a
+CODEOWNERS change that hands the repository to another team removes that enrollment. Explain shows
+which selector enrolled the repository.
+
 Set `maxRunsPerDay` on an organization, team or repository rule to cap automatic starts each UTC
 day. Every applicable scope must have capacity. A repository file can set a lower repository
 limit. The rule editor shows today's usage. When a qualifying PR hits a limit, Antiphon records an
@@ -564,6 +570,13 @@ another layer team. Use the same settings on the user rule for `alice` to apply
 it to files she owns directly. The resolver reads CODEOWNERS at the PR base SHA
 and uses the configured `Review:Owners` fallbacks for files without a match.
 Both the old and new paths of a rename participate.
+
+CODEOWNERS lines often list a primary owner first, then secondary approvers. Add
+`"ownerPosition":"first"` to an owner rule (or to a path entry with `owners`) to
+match only files where that team or user is listed first; the default, `any`,
+matches anywhere on the line. Fallback owners have no order and never match
+`first`. Explain's per-file table shows each file's primary owner and which
+position matched.
 
 The resolver combines file settings using the most active value and the
 shortest debounce. A docs-only PR in the example stays off. A PR that also

@@ -28858,6 +28858,7 @@
         "ReviewCodeOwnersTests",
         "ReviewKafkaTriggerTests",
         "ReviewPollingApiTests",
+        "ReviewTriggerOwnerPositionTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests",
         "ReviewTriggerStoreTests"
@@ -34220,7 +34221,8 @@
       "path": "server/Application/Review/ReviewTriggerPaths.cs",
       "classes": [
         "LiveLaneEvidenceTests",
-        "ReviewCodeOwnersTests"
+        "ReviewCodeOwnersTests",
+        "ReviewTriggerOwnerPositionTests"
       ]
     },
     {
@@ -34231,6 +34233,7 @@
         "ReviewPolicyLayeringTests",
         "ReviewPolicyPathLabelTests",
         "ReviewRiskTierTests",
+        "ReviewTriggerOwnerPositionTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests"
       ]
@@ -34238,6 +34241,7 @@
     {
       "path": "server/Application/Review/ReviewTriggerResolver.cs",
       "classes": [
+        "ReviewTriggerOwnerPositionTests",
         "ReviewTriggerResolverTests"
       ]
     },
@@ -34247,6 +34251,7 @@
         "GuidesApiTests",
         "ReviewCodeOwnersTests",
         "ReviewPollingApiTests",
+        "ReviewTriggerOwnerPositionTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests"
       ]
@@ -34257,6 +34262,7 @@
         "GuidesApiTests",
         "ReviewCodeOwnersTests",
         "ReviewPollingApiTests",
+        "ReviewTriggerOwnerPositionTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests"
       ]
@@ -34267,6 +34273,7 @@
         "GuidesApiTests",
         "ReviewCodeOwnersTests",
         "ReviewPollingApiTests",
+        "ReviewTriggerOwnerPositionTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests"
       ]
@@ -34277,6 +34284,7 @@
         "GuidesApiTests",
         "ReviewCodeOwnersTests",
         "ReviewPollingApiTests",
+        "ReviewTriggerOwnerPositionTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests"
       ]

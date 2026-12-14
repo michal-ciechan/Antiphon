@@ -8,6 +8,7 @@ const behaviorFields = [
   { key: 'updates', label: 'Updates', choices: ['Auto', 'Command', 'Off'] },
   { key: 'baseMoved', label: 'Base moved', choices: ['Auto', 'Off'] },
 ] as const
+const ownerPositions = [{ value: '', label: 'Any listed owner' }, { value: 'first', label: 'First-listed owner' }]
 
 export function TriggerPathEditor({ entries, onChange, disabled, error }: {
   entries: PathEntryDraft[]
@@ -46,6 +47,11 @@ export function TriggerPathEditor({ entries, onChange, disabled, error }: {
                 value={entry.patterns} disabled={disabled} onChange={(event) => update(index, { patterns: event.currentTarget.value })} />
               <TextInput label="Owners" description="Logins or @org/team, separated by commas or spaces."
                 value={entry.owners} disabled={disabled} onChange={(event) => update(index, { owners: event.currentTarget.value })} />
+              {entry.owners.trim() && <NativeSelect label="Owner position" data={ownerPositions}
+                description="First matches only the primary (first-listed) CODEOWNERS owner."
+                value={entry.behavior.ownerPosition ?? ''} disabled={disabled}
+                onChange={(event) => update(index, { behavior: { ...entry.behavior,
+                  ownerPosition: event.currentTarget.value === 'first' ? 'first' : null } })} />}
               {behaviorFields.map(({ key, label, choices }) => (
                 <NativeSelect key={key} label={label} data={[inherit, ...choices]} value={entry.behavior[key] ?? ''} disabled={disabled}
                   onChange={(event) => update(index, { behavior: { ...entry.behavior, [key]: event.currentTarget.value || null } })} />

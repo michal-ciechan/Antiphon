@@ -178,6 +178,16 @@ event ──decode──▶ ReviewWebhookEvents.Map ──▶ dispatcher
   `custom_properties.antiphon-review = auto` or topic `antiphon-review`. An org admin manages that in GitHub, and
   the `custom_property_values` event refreshes it. A selector can apply a policy but still never enrolls a repo,
   unless the operator turns on `enrollBySelector` for that org.
+- **Layer-team selector (GitHub #271).** A selector can also name a layer team: `selector: { layerTeam: acme/payments }`.
+  It matches repos whose layer team is that team: the one set on the repo, else the first owner on the last `*` line
+  of CODEOWNERS on the default branch. With `enrollBySelector` on the org rule, every repo of the org whose layer team
+  matches is enrolled and recorded as `selector:<org>`, like the other selector enrollments. When CODEOWNERS changes
+  so the repo no longer has that layer team, it is unenrolled; repos enrolled by hand or by configuration are never
+  touched. Unenrolled repos have no CODEOWNERS read today, so such a rule makes the snapshot refresh read the layer
+  team of each seen repo of that org once a day (and again after a CODEOWNERS push to the default branch). Until a
+  repo's layer team has been read, the selector leaves its enrollment as it is. A new rule takes effect on the next
+  refresh, within about a minute. The parts of a selector all have to match. Explain names the selector that
+  enrolled the repo (`enrollment`), with the repo's layer team.
 - **Debounce.** `synchronize` events are coalesced per PR for `updateDebounceSeconds` before a round starts. Under
   polling the two-minute interval did this implicitly; under Kafka every push arrives at once.
 - **Commands.** Comment commands still go through the poller's claim rows and dedupe. The resolver only decides
@@ -355,6 +365,9 @@ paths:
     updateDebounceSeconds: 30
   - owners: ["@acme/payments"]      # files whose code owners include this team or user
     start: auto
+  - owners: ["@acme/platform"]
+    ownerPosition: first             # GitHub #271: only files where this team is the first-listed owner
+    updates: auto
 ```
 
 - **Matching** uses the CODEOWNERS syntax and the matcher already in `ReviewCodeOwners`. That matcher follows
@@ -381,6 +394,13 @@ taken over the base to head range, and renames count under both paths. Owners ar
 3. **User rules can apply as owners.** `appliesTo: [owners]` on a user rule makes it apply to files that user owns
    directly, not through a team. An example is "always review changes to code I own".
 
+**Owner position (GitHub #271).** A CODEOWNERS line often lists a primary owner and then secondary approvers, for
+example `* @acme/payments @acme/platform`. By default (`ownerPosition: any`) an owner matches wherever it is listed on
+the file's last matching line. `ownerPosition: first` matches only the first-listed owner, so "files we own" leaves
+out files where the team is only a secondary approver. It can be set on a path rule with `owners`, and on a team or
+user rule with `appliesTo: [owners]`. Only CODEOWNERS has an order: owners that come from the configured fallbacks
+(`Review:Owners`) never match `first`.
+
 **How a PR's settings come out of its files.** Settings are worked out per changed file, then combined:
 
 1. For each changed file, take the rules in order:
@@ -405,7 +425,9 @@ Locks and opt-outs with a reason (phase 2) work across all of this. A locked fie
 and owner rules, and a reason still lets a person opt out.
 
 **Explain.** The explain output gains a per-file table: the file, its owners and where they came from, the path rule
-that matched, and that file's `start` and `updates`. It also names the file that decided each PR-level value. The
+that matched, and that file's `start` and `updates`. GitHub #271 adds the file's primary owner (`owners.primary`),
+whether the matched path rule's owners matched on the first-listed owner or any owner (`ownerPosition`), and the
+owner rules that applied to the file, each with its position (`ownerRules`). It also names the file that decided each PR-level value. The
 decision record keeps the deciding file, or the first one when there are many.
 
 **Cost.**

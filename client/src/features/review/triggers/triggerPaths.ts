@@ -20,7 +20,9 @@ export function pathEntryDraft(rule: TriggerPathRule, id: number): PathEntryDraf
 export function pathEntrySettings({ patterns, owners, behavior }: PathEntryDraft): TriggerPathRule {
   const match = pathPatterns(patterns)
   const ownerList = pathOwners(owners)
-  return { ...behavior, ...(match.length && { match }), ...(ownerList.length && { owners: ownerList }) }
+  const { ownerPosition, ...rest } = behavior
+  return { ...rest, ...(match.length && { match }), ...(ownerList.length && { owners: ownerList }),
+    ...(ownerList.length && ownerPosition && { ownerPosition }) }
 }
 
 // Mirror ReviewCodeOwners.ToRegex with reachable path offsets to avoid wildcard backtracking.
@@ -61,14 +63,16 @@ export function matchingPathEntry(entries: TriggerPathRule[], file: string, owne
     const requiredOwners = entry.owners ?? []
     return (patterns.length > 0 || requiredOwners.length > 0)
       && (!patterns.length || patterns.some((pattern) => matchesPattern(pattern, file)))
-      && (!requiredOwners.length || requiredOwners.some((owner) => knownOwners.has(ownerKey(owner))))
+      && (!requiredOwners.length || (entry.ownerPosition === 'first'
+        ? owners.length > 0 && requiredOwners.some((owner) => ownerKey(owner) === ownerKey(owners[0]))
+        : requiredOwners.some((owner) => knownOwners.has(ownerKey(owner)))))
   })
 }
 
 export function pathValidationError(error: unknown, entries: TriggerPathRule[]) {
   if (!(error instanceof ApiError) || error.status !== 400) return undefined
   const message = triggerError(error)
-  const entry = /^(?:Invalid (?:owner|behavior) in path entry|Path entry) (\d+)\b/i.exec(message)
+  const entry = /^(?:Invalid (?:owner|behavior|ownerPosition) in path entry|Path entry) (\d+)\b/i.exec(message)
   if (entry) return { message, indexes: [Number(entry[1])] }
 
   // Pattern errors identify the rejected pattern by its JSON spelling.

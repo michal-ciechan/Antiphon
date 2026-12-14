@@ -157,6 +157,8 @@ public static class ReviewTriggerEndpoints
         {
             var ruleScope = ParseScope(scope, ref key);
             var compiledPaths = ValidateSettings(ruleScope, request);
+            if (request.Selector is { LayerTeam: { } layerTeam } layerSelector)
+                request = request with { Selector = layerSelector with { LayerTeam = ReviewTriggerSnapshot.NormalizeTeam(layerTeam) } };
             await RequireRuleWriteAsync(ruleScope, key, policy, reads, viewer, settings.Value, access, ct);
             if (ruleScope == ReviewTriggerScope.User && string.IsNullOrWhiteSpace(request.Reason))
                 await ValidateUserReasonAsync(policy, key, request, ct);
@@ -236,7 +238,7 @@ public static class ReviewTriggerEndpoints
                     }
                 }
             }
-            return Results.Ok(decision with { RepoFile = repoFile });
+            return Results.Ok(decision with { RepoFile = repoFile, Enrollment = policy.SelectorEnrollment(snapshot, id) });
         });
     }
 
@@ -283,8 +285,9 @@ public static class ReviewTriggerEndpoints
             || (settings.EnrollBySelector is not null && scope != ReviewTriggerScope.Org)
             || (settings.EnrollBySelector == true && settings.Selector is null)
             || (settings.Selector is { } selector && (scope is not (ReviewTriggerScope.Org or ReviewTriggerScope.Team)
-                || (selector.Topic is null && selector.CustomProperty is null)
+                || (selector.Topic is null && selector.CustomProperty is null && selector.LayerTeam is null)
                 || (selector.Topic is not null && string.IsNullOrWhiteSpace(selector.Topic))
+                || (selector.LayerTeam is not null && ReviewTriggerSnapshot.NormalizeTeam(selector.LayerTeam) is null)
                 || (selector.CustomProperty is { } property && (string.IsNullOrWhiteSpace(property.Name) || string.IsNullOrWhiteSpace(property.Value)))))
             || (settings.AppliesTo is { } applies && (applies.Count == 0 || applies.Distinct().Count() != applies.Count
                 || applies.Any(value => !((scope == ReviewTriggerScope.Team && value is "layer" or "authors")
@@ -292,6 +295,8 @@ public static class ReviewTriggerEndpoints
             || (settings.LockedFields is { Count: > 0 } locks && (scope == ReviewTriggerScope.User
                 || locks.Distinct(StringComparer.Ordinal).Count() != locks.Count
                 || locks.Any(field => !SetFields(scope, settings).Contains(field))))
+            || !ReviewOwnerPositions.IsKnown(settings.OwnerPosition)
+            || (settings.OwnerPosition is not null && settings.AppliesTo?.Contains("owners") != true)
             || (settings.Reason is not null && scope != ReviewTriggerScope.User)
             || (settings.Start is { } start && !Enum.IsDefined(start))
             || (settings.Updates is { } updates && !Enum.IsDefined(updates))

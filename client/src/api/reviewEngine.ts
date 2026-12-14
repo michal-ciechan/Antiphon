@@ -1729,7 +1729,12 @@ export type TriggerRuleScope = 'instance' | 'org' | 'team' | 'repo' | 'user'
 export interface TriggerRepositorySelector {
   topic?: string | null
   customProperty?: { name: string; value: string } | null
+  /** GitHub #271: org/team; matches repos whose layer team (CODEOWNERS catch-all first owner, or set on the repo) is this team. */
+  layerTeam?: string | null
 }
+
+/** GitHub #271: how owners match a file's code owners: the first-listed (primary) owner only, or any owner (the default). */
+export type TriggerOwnerPosition = 'first' | 'any'
 
 export type TriggerApplicability = 'layer' | 'authors' | 'owners'
 
@@ -1738,6 +1743,7 @@ export interface TriggerRuleSettings {
   enrollBySelector?: boolean | null
   maxRunsPerDay?: number | null
   appliesTo?: TriggerApplicability[] | 'authors' | null
+  ownerPosition?: TriggerOwnerPosition | null
   paths?: TriggerPathRule[] | null
   lockedFields?: (keyof TriggerRuleSettings)[] | null
   reason?: string | null
@@ -1762,6 +1768,7 @@ export type TriggerPathBehavior = 'start' | 'updates' | 'updateDebounceSeconds' 
 export interface TriggerPathRule extends Pick<TriggerRuleSettings, TriggerPathBehavior> {
   match?: string[] | null
   owners?: string[] | null
+  ownerPosition?: TriggerOwnerPosition | null
 }
 
 export interface TriggerRuleOrigin {
@@ -1815,9 +1822,11 @@ export interface TriggerOverride {
 
 export interface TriggerFileExplanation {
   file: string
-  owners?: { teams: string[]; users: string[]; source: string } | null
+  owners?: { teams: string[]; users: string[]; source: string; primary?: string | null } | null
   matchedPathRuleIndex?: number | null
   pathRule?: TriggerRuleOrigin | null
+  ownerPosition?: TriggerOwnerPosition | null
+  ownerRules?: { rule: TriggerRuleOrigin; position: TriggerOwnerPosition }[] | null
   start: TriggerRuleSettings['start']
   updates: TriggerRuleSettings['updates']
 }
@@ -1828,6 +1837,7 @@ export interface TriggerExplanation extends TriggerResolution {
   evaluatedPathCount?: number | null
   filesCutShort?: boolean
   decidingFiles?: Partial<Record<TriggerPathBehavior, string>> | null
+  enrollment?: string | null
   result: string
   reason: string
   needsChangedPaths: boolean

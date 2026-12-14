@@ -19,6 +19,12 @@ public sealed record ReviewTriggerRuleSettings
     public int? MaxRunsPerDay { get; init; }
     [JsonConverter(typeof(ReviewTriggerAppliesToConverter))]
     public IReadOnlyList<string>? AppliesTo { get; init; }
+
+    /// <summary>
+    /// GitHub #271: how <c>appliesTo: [owners]</c> matches a file's code owners: <c>any</c> (the default) when the team or user is anywhere
+    /// in the owner list of the file's last matching CODEOWNERS line, <c>first</c> only when it is the first-listed (primary) owner.
+    /// </summary>
+    public string? OwnerPosition { get; init; }
     public IReadOnlyList<ReviewTriggerPathRule>? Paths { get; init; }
     public IReadOnlyList<string>? LockedFields { get; init; }
     public string? Reason { get; init; }
@@ -42,6 +48,10 @@ public sealed record ReviewTriggerPathRule
 {
     public IReadOnlyList<string>? Match { get; init; }
     public IReadOnlyList<string>? Owners { get; init; }
+
+    /// <summary>GitHub #271: <c>any</c> (the default) or <c>first</c>: how <see cref="Owners"/> matches a file's code owners (see <see cref="ReviewOwnerPositions"/>).</summary>
+    public string? OwnerPosition { get; init; }
+
     public ReviewStartMode? Start { get; init; }
     public ReviewUpdateMode? Updates { get; init; }
     public int? UpdateDebounceSeconds { get; init; }
@@ -66,13 +76,42 @@ internal sealed class ReviewTriggerAppliesToConverter : JsonConverter<IReadOnlyL
 }
 
 public sealed record ReviewCustomPropertySelector(string Name, string Value);
-public sealed record ReviewRepositorySelector(string? Topic = null, ReviewCustomPropertySelector? CustomProperty = null)
+/// <summary>
+/// Which repos a rule applies to (or, with <c>enrollBySelector</c> on an org rule, enrolls): a topic, a custom property value, and (GitHub
+/// #271) a layer team (<c>org/team</c>, the first owner on the repo's last <c>*</c> CODEOWNERS line, or the team set on the repo). Every
+/// part given must match.
+/// </summary>
+public sealed record ReviewRepositorySelector(string? Topic = null, ReviewCustomPropertySelector? CustomProperty = null, string? LayerTeam = null)
 {
-    public bool Matches(ReviewTriggerRepository? repo) => repo is not null
-        && (Topic is not null || CustomProperty is not null)
+    /// <param name="layerTeam">The repo's layer team (<c>org/team</c>, lower case), or null when it has none or it is not known.</param>
+    public bool Matches(ReviewTriggerRepository? repo, string? layerTeam = null) => repo is not null
+        && (Topic is not null || CustomProperty is not null || LayerTeam is not null)
         && (Topic is null || repo.Metadata?.Topics?.Contains(Topic, StringComparer.OrdinalIgnoreCase) == true)
         && (CustomProperty is null || repo.Metadata?.CustomProperties?.GetValueOrDefault(CustomProperty.Name)
-            ?.Contains(CustomProperty.Value, StringComparer.Ordinal) == true);
+            ?.Contains(CustomProperty.Value, StringComparer.Ordinal) == true)
+        && (LayerTeam is null || layerTeam is not null && string.Equals(LayerTeam.Trim().TrimStart('@'), layerTeam, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>GitHub #271: what the selector matches, for explain (<c>layer team acme/payments</c>, <c>topic reviewed</c>).</summary>
+    public string Describe() => string.Join(" and ", new[]
+    {
+        LayerTeam is null ? null : $"layer team {LayerTeam.Trim().TrimStart('@')}",
+        Topic is null ? null : $"topic {Topic}",
+        CustomProperty is null ? null : $"custom property {CustomProperty.Name}={CustomProperty.Value}",
+    }.OfType<string>());
+}
+
+/// <summary>GitHub #271: how an owner rule matches a file's code owners.</summary>
+public static class ReviewOwnerPositions
+{
+    /// <summary>The team or user is anywhere in the owner list of the file's last matching CODEOWNERS line (the default).</summary>
+    public const string Any = "any";
+
+    /// <summary>The team or user is the first-listed (primary) owner on that line.</summary>
+    public const string First = "first";
+
+    public static bool IsKnown(string? value) => value is null or Any or First;
+
+    public static bool IsFirst(string? value) => value == First;
 }
 
 public sealed record ReviewRepositoryMetadata(IReadOnlyList<string>? Topics,
@@ -98,9 +137,22 @@ public sealed record ReviewTriggerFacts(string AuthorLogin, bool IsDraft, string
     IReadOnlyDictionary<string, ReviewTriggerFileOwners>? FileOwners = null, int? ChangedFileCount = null,
     bool FilesCutShort = false, [property: JsonIgnore] IReadOnlyList<string>? FilePolicyPaths = null);
 
-public sealed record ReviewTriggerFileOwners(IReadOnlyList<string> Teams, IReadOnlyList<string> Users, string Source);
+/// <summary>
+/// A file's code owners: teams (<c>@org/team</c>) and users (logins), where they came from, and (GitHub #271) the primary owner: the
+/// first owner listed on the file's last matching CODEOWNERS line (a team or a login; null when that owner is an e-mail address, or none).
+/// </summary>
+public sealed record ReviewTriggerFileOwners(IReadOnlyList<string> Teams, IReadOnlyList<string> Users, string Source, string? Primary = null);
+
+/// <summary>
+/// One explain row. GitHub #271: <see cref="OwnerPosition"/> is how the matched path rule's <c>owners</c> matched (<c>first</c> or
+/// <c>any</c>; null when it has no owners), and <see cref="OwnerRules"/> the <c>appliesTo: [owners]</c> rules that applied to the file.
+/// </summary>
 public sealed record ReviewTriggerFileDecision(string File, ReviewTriggerFileOwners? Owners, int? MatchedPathRuleIndex,
-    ReviewRuleOrigin? PathRule, ReviewStartMode? Start, ReviewUpdateMode? Updates);
+    ReviewRuleOrigin? PathRule, ReviewStartMode? Start, ReviewUpdateMode? Updates, string? OwnerPosition = null,
+    IReadOnlyList<ReviewTriggerOwnerMatch>? OwnerRules = null);
+
+/// <summary>GitHub #271: an owner rule that applied to a file, and whether it matched the primary owner (<c>first</c>) or any owner.</summary>
+public sealed record ReviewTriggerOwnerMatch(ReviewRuleOrigin Rule, string Position);
 
 public sealed record ReviewTriggerOutcome(ReviewTriggerResult Result, string Reason, ReviewRuleOrigin? DecidingRule,
     ReviewTriggerRuleSettings Effective, IReadOnlyDictionary<string, ReviewRuleOrigin> Provenance,
@@ -110,7 +162,7 @@ public sealed record ReviewTriggerOutcome(ReviewTriggerResult Result, string Rea
     bool NeedsSkipReason = false, ReviewRepoTriggerFile? RepoFile = null, bool BudgetReached = false,
     IReadOnlyList<ReviewTriggerFileDecision>? Files = null, int? ChangedFileCount = null, bool FilesCutShort = false,
     IReadOnlyDictionary<string, string>? DecidingFiles = null, string? DecidingFile = null, bool NeedsFilePolicyFacts = false,
-    int? EvaluatedPathCount = null, [property: JsonIgnore] bool PathFiltered = false);
+    int? EvaluatedPathCount = null, [property: JsonIgnore] bool PathFiltered = false, string? Enrollment = null);
 
 public sealed record ReviewTriggerConflict(string Field, string FirstTeam, string SecondTeam, string Winner);
 public sealed record ReviewTriggerBlockedField(string Field, ReviewRuleOrigin Lock, ReviewRuleOrigin? Attempt);

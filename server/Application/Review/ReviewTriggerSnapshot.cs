@@ -169,7 +169,7 @@ public sealed partial class ReviewTriggerSnapshot(
         if (FindConfigured(repo, repositoryId) is { } configured)
             rules.Add(ConfigRule(configured, repositoryId));
         var row = snapshot.ById(repositoryId);
-        rules.AddRange(snapshot.Rules.Where(r => r.Settings.Selector is null || r.Settings.Selector.Matches(row))
+        rules.AddRange(snapshot.Rules.Where(r => r.Settings.Selector is null || r.Settings.Selector.Matches(row, layerTeam))
             .Where(r => r.Origin.Scope switch
         {
             ReviewTriggerScope.Instance => true,
@@ -280,6 +280,8 @@ public sealed partial class ReviewTriggerSnapshot(
                 await FlushSeenAsync(stoppingToken);
                 await ReloadAsync(stoppingToken);
                 await DiscoverConfiguredAsync(stoppingToken);
+                if (await WarmEnrollmentLayerTeamsAsync(await GetAsync(stoppingToken), stoppingToken))
+                    await ReloadAsync(stoppingToken);
                 var now = time.GetUtcNow();
                 var current = await GetAsync(stoppingToken);
                 var enrolled = Repositories(current).Where(r => r.Enrolled).ToArray();

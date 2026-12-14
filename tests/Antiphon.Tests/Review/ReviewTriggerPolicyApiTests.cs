@@ -24,7 +24,7 @@ namespace Antiphon.Tests.Review;
 [Category("Integration")]
 [NotInParallel("ReviewEndToEnd")]
 [ClassDataSource<ReviewTriggerPolicyApiTests.Factory>(Shared = SharedType.PerClass)]
-public sealed class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTests.Factory factory)
+public sealed partial class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTests.Factory factory)
 {
     [Test]
     public async Task Path_policy_validates_explains_renames_and_shares_owner_reads_by_base()

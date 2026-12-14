@@ -113,11 +113,14 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
   const [topic, setTopic] = useState(rule?.settings.selector?.topic ?? '')
   const [propertyName, setPropertyName] = useState(rule?.settings.selector?.customProperty?.name ?? '')
   const [propertyValue, setPropertyValue] = useState(rule?.settings.selector?.customProperty?.value ?? '')
+  const [layerTeam, setLayerTeam] = useState(rule?.settings.selector?.layerTeam ?? '')
   const [enroll, setEnroll] = useState(rule?.settings.enrollBySelector ?? false)
+  const [ownerPosition, setOwnerPosition] = useState(rule?.settings.ownerPosition === 'first' ? 'first' : '')
   const [budget, setBudget] = useState(String(rule?.settings.maxRunsPerDay ?? ''))
   const canSelect = scope === 'org' || scope === 'team'
   const canEditPaths = canSelect || scope === 'repo'
-  const hasSelector = !!(topic.trim() || (propertyName.trim() && propertyValue.trim()))
+  const hasSelector = !!(topic.trim() || (propertyName.trim() && propertyValue.trim()) || layerTeam.trim())
+  const appliesToOwners = appliesTo.split(',').includes('owners')
   const client = useQueryClient()
   const configured = rule?.origin.source === 'configuration'
   const save = useMutation({
@@ -173,6 +176,8 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
     if ((scope === 'team' || scope === 'user') && appliesTo)
       settings.appliesTo = appliesTo === 'authors' ? 'authors' : appliesTo.split(',') as TriggerApplicability[]
     else delete settings.appliesTo
+    if ((scope === 'team' || scope === 'user') && appliesToOwners && ownerPosition === 'first') settings.ownerPosition = 'first'
+    else delete settings.ownerPosition
     if (canEditPaths && paths.length) settings.paths = paths.map(pathEntrySettings)
     else if (canEditPaths) delete settings.paths
     if (scope === 'user' && reason.trim()) settings.reason = reason.trim()
@@ -181,6 +186,7 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
       if (hasSelector) settings.selector = {
         topic: topic.trim() || undefined,
         customProperty: propertyName.trim() ? { name: propertyName.trim(), value: propertyValue } : undefined,
+        layerTeam: layerTeam.trim().replace(/^@/, '') || undefined,
       }
       else delete settings.selector
     }
@@ -207,6 +213,12 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
             checked={appliesTo === 'owners'} disabled={disabled}
             onChange={(event) => setAppliesTo(event.currentTarget.checked ? 'owners' : '')} />
         )}
+        {(scope === 'team' || scope === 'user') && appliesToOwners && (
+          <NativeSelect label="Code owner position" disabled={disabled} value={ownerPosition}
+            description="First applies only to files where this owner is listed first on the matching CODEOWNERS line."
+            data={[{ value: '', label: 'Any listed owner' }, { value: 'first', label: 'First-listed (primary) owner' }]}
+            onChange={(event) => setOwnerPosition(event.currentTarget.value)} />
+        )}
         {canSelect && (
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <TextInput label="Repository topic" value={topic} disabled={disabled}
@@ -215,6 +227,9 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
               onChange={(event) => setPropertyName(event.currentTarget.value)} />
             <TextInput label="Custom property value" value={propertyValue} disabled={disabled}
               onChange={(event) => setPropertyValue(event.currentTarget.value)} />
+            <TextInput label="Layer team" placeholder="org/team" value={layerTeam} disabled={disabled}
+              description="Repos whose layer team (CODEOWNERS catch-all first owner, or set on the repo) is this team."
+              onChange={(event) => setLayerTeam(event.currentTarget.value)} />
             {scope === 'org' && <Checkbox label="Enroll repositories by selector" checked={enroll} disabled={disabled}
               onChange={(event) => setEnroll(event.currentTarget.checked)} />}
           </SimpleGrid>

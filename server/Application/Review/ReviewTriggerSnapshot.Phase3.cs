@@ -44,7 +44,13 @@ public sealed partial class ReviewTriggerSnapshot
             if (!selectorOwned && (HasEnrollment(repo) || ConfiguredName(repo.RepositoryId) is not null
                 || configured.Any(entry => entry.Host == repo.Host && entry.Repo.Trim().Equals(repo.FullName, StringComparison.OrdinalIgnoreCase))))
                 continue;
-            var match = enrolling[repo.Owner].FirstOrDefault(rule => rule.Settings.Selector!.Matches(repo));
+            var candidates = enrolling[repo.Owner].ToArray();
+            var layer = KnownLayerTeam(repo);
+            // GitHub #271: until the layer team is read, a layer-team selector cannot decide; leave the repo as it is. The snapshot
+            // refresh reads it (WarmEnrollmentLayerTeamsAsync) and reconciles again.
+            if (layer is null && candidates.Any(rule => rule.Settings.Selector!.LayerTeam is not null))
+                continue;
+            var match = candidates.FirstOrDefault(rule => rule.Settings.Selector!.Matches(repo, layer?.Team));
             var actor = match is null ? null : $"selector:{match.Origin.Key}";
             if (repo.Enrolled == (actor is not null) && repo.EnrolledBy == actor)
                 continue;
@@ -54,6 +60,49 @@ public sealed partial class ReviewTriggerSnapshot
                 Enrolled = actor is not null, EnrolledBy = actor,
                 EnrolledAt = actor is null ? null : time.GetUtcNow(),
             }, ct);
+        }
+        return changed;
+    }
+
+    /// <summary>GitHub #271: for explain, the selector that enrolled the repo; null when no selector did.</summary>
+    public string? SelectorEnrollment(Snapshot snapshot, string id)
+    {
+        if (snapshot.ById(id) is not { Enrolled: true, EnrolledBy: { } actor } repo || !actor.StartsWith("selector:", StringComparison.Ordinal))
+            return null;
+        var key = actor["selector:".Length..];
+        var selector = snapshot.Rules.FirstOrDefault(rule => !rule.Deleted && rule.Origin.Scope == ReviewTriggerScope.Org
+            && rule.Origin.Key.Equals(key, StringComparison.OrdinalIgnoreCase) && rule.Settings.EnrollBySelector == true)?.Settings.Selector;
+        if (selector is null)
+            return $"Enrolled by {actor}; that org rule no longer enrolls by selector.";
+        var layer = selector.LayerTeam is null ? null : KnownLayerTeam(repo);
+        return $"Enrolled by the {key} org rule's selector: {selector.Describe()}."
+            + (layer?.Team is { } team ? $" The repo's layer team is {team} ({(layer.Source == "explicit" ? "set on the repo" : layer.Source)})." : "");
+    }
+
+    private static bool EnrollingByLayerTeam(ReviewTriggerRule rule) =>
+        !rule.Deleted && rule.Origin.Scope == ReviewTriggerScope.Org && rule.Settings.EnrollBySelector == true
+        && rule.Settings.Selector?.LayerTeam is not null;
+
+    /// <summary>GitHub #271: whether the repo's selector enrollment can depend on its layer team.</summary>
+    private bool EnrollsByLayerTeam(Snapshot snapshot, ReviewTriggerRepository repo) =>
+        repo.LayerTeam is null && ConfiguredName(repo.RepositoryId) is null
+        && (repo.EnrolledBy?.StartsWith("selector:", StringComparison.Ordinal) == true || !HasEnrollment(repo))
+        && snapshot.Rules.Any(rule => EnrollingByLayerTeam(rule) && rule.Origin.Key.Equals(repo.Owner, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// GitHub #271: reads the layer team (cached a day, dropped on a CODEOWNERS push) of every repo whose enrollment a layer-team
+    /// selector decides, and returns whether any became known or changed, so the caller reloads and reconciles enrollment.
+    /// </summary>
+    internal async Task<bool> WarmEnrollmentLayerTeamsAsync(Snapshot snapshot, CancellationToken ct)
+    {
+        if (!snapshot.Rules.Any(EnrollingByLayerTeam))
+            return false;
+        var changed = false;
+        foreach (var repo in snapshot.Repositories.Where(repo => EnrollsByLayerTeam(snapshot, repo)))
+        {
+            var before = CachedLayerTeam(repo.RepositoryId);
+            var after = await LayerTeamAsync(snapshot, new() { Host = repo.Host, Repo = repo.FullName }, repo.RepositoryId, ct);
+            changed |= before is null ? CachedLayerTeam(repo.RepositoryId) is not null : before.Team != after.Team;
         }
         return changed;
     }

@@ -8,13 +8,17 @@ public static class ReviewTriggerPaths
     internal const int PathLimit = 3000;
     internal const int ExplainLimit = 200;
 
+    /// <param name="FirstOwner">GitHub #271: <c>ownerPosition: first</c>: the owners match only as the file's primary (first-listed) owner.</param>
     internal sealed record Compiled(int Index, IReadOnlyList<CodeOwnersRule>? Patterns,
-        IReadOnlyList<string>? Teams, IReadOnlyList<string>? Users, ReviewTriggerRuleSettings Settings)
+        IReadOnlyList<string>? Teams, IReadOnlyList<string>? Users, ReviewTriggerRuleSettings Settings, bool FirstOwner = false)
     {
         public bool Matches(string path, ReviewTriggerFileOwners? owners) =>
             (Patterns is null || ReviewCodeOwners.OwnersOf(Patterns, path).Count > 0)
-            && (Teams is null || owners is not null && (owners.Teams.Intersect(Teams, StringComparer.OrdinalIgnoreCase).Any()
-                || owners.Users.Intersect(Users!, StringComparer.OrdinalIgnoreCase).Any()));
+            && (Teams is null || owners is not null && (FirstOwner
+                ? owners.Primary is { } primary && (Teams.Contains(primary, StringComparer.OrdinalIgnoreCase)
+                    || Users!.Contains(primary, StringComparer.OrdinalIgnoreCase))
+                : owners.Teams.Intersect(Teams, StringComparer.OrdinalIgnoreCase).Any()
+                    || owners.Users.Intersect(Users!, StringComparer.OrdinalIgnoreCase).Any()));
     }
 
     public static bool RequiresFiles(IEnumerable<ReviewTriggerRule> rules, bool enrolled, ReviewTrackedState tracked) =>
@@ -40,6 +44,8 @@ public static class ReviewTriggerPaths
             if (entry.Start is { } start && !Enum.IsDefined(start) || entry.Updates is { } updates && !Enum.IsDefined(updates)
                 || entry.BaseMoved is { } moved && !Enum.IsDefined(moved) || entry.UpdateDebounceSeconds < 0)
                 throw new FormatException($"Invalid behavior in path entry {index}.");
+            if (!ReviewOwnerPositions.IsKnown(entry.OwnerPosition) || entry.OwnerPosition is not null && entry.Owners is not { Count: > 0 })
+                throw new FormatException($"Invalid ownerPosition in path entry {index}. Use {ReviewOwnerPositions.First} or {ReviewOwnerPositions.Any}, with owners.");
 
             var patterns = entry.Match is { Count: > 0 } match ? match.Select(CompilePattern).ToArray() : null;
             if (entry.Owners?.Any(owner => string.IsNullOrWhiteSpace(owner) ||
@@ -51,7 +57,7 @@ public static class ReviewTriggerPaths
             {
                 Start = entry.Start, Updates = entry.Updates, BaseMoved = entry.BaseMoved,
                 UpdateDebounceSeconds = entry.UpdateDebounceSeconds,
-            });
+            }, ReviewOwnerPositions.IsFirst(entry.OwnerPosition));
         }).ToArray();
 
     private static CodeOwnersRule CompilePattern(string pattern)

@@ -19,10 +19,15 @@ public static class ReviewTriggerResolver
             ? a.SequenceEqual(b, StringComparer.OrdinalIgnoreCase)
             : EqualityComparer<T>.Default.Equals(first, second);
 
+    // GitHub #271: ownerPosition first matches the file's primary (first-listed) owner only; any (the default) anywhere in the list.
     private static bool Owns(ReviewTriggerRule rule, ReviewTriggerFileOwners? owners) => rule.Origin.Scope switch
     {
-        ReviewTriggerScope.Team => owners?.Teams.Contains("@" + rule.Origin.Key, StringComparer.OrdinalIgnoreCase) == true,
-        ReviewTriggerScope.User => owners?.Users.Contains(rule.Origin.Key, StringComparer.OrdinalIgnoreCase) == true,
+        ReviewTriggerScope.Team => ReviewOwnerPositions.IsFirst(rule.Settings.OwnerPosition)
+            ? string.Equals(owners?.Primary, "@" + rule.Origin.Key, StringComparison.OrdinalIgnoreCase)
+            : owners?.Teams.Contains("@" + rule.Origin.Key, StringComparer.OrdinalIgnoreCase) == true,
+        ReviewTriggerScope.User => ReviewOwnerPositions.IsFirst(rule.Settings.OwnerPosition)
+            ? string.Equals(owners?.Primary, rule.Origin.Key, StringComparison.OrdinalIgnoreCase)
+            : owners?.Users.Contains(rule.Origin.Key, StringComparer.OrdinalIgnoreCase) == true,
         _ => false,
     };
 
@@ -101,7 +106,10 @@ public static class ReviewTriggerResolver
                     Apply(rule, behaviorOnly: true);
 
                 if (table.Count < ReviewTriggerPaths.ExplainLimit)
-                    table.Add(new(file, owners, matched?.Index, pathOrigin, effective.Start, effective.Updates));
+                    table.Add(new(file, owners, matched?.Index, pathOrigin, effective.Start, effective.Updates,
+                        matched?.Teams is null ? null : matched.FirstOwner ? ReviewOwnerPositions.First : ReviewOwnerPositions.Any,
+                        ownerRules.Length == 0 ? null : ownerRules.Select(rule => new ReviewTriggerOwnerMatch(rule.Origin,
+                            ReviewOwnerPositions.IsFirst(rule.Settings.OwnerPosition) ? ReviewOwnerPositions.First : ReviewOwnerPositions.Any)).ToArray()));
 
                 combined = combined with
                 {

@@ -15,13 +15,17 @@ public sealed partial class ReviewTriggerSnapshot
     private sealed record CacheEntry<T>(DateTimeOffset Expires, Lazy<Task<T>> Value);
     public sealed record LayerTeam(string? Team, string? Source);
 
-    public LayerTeam EffectiveLayerTeam(Snapshot snapshot, string id)
-    {
-        if (snapshot.ById(id)?.LayerTeam is { } team)
-            return new(team, "explicit");
-        return _layerTeams.TryGetValue(id, out var entry) && entry.Value.IsValueCreated
-            && entry.Value.Value.IsCompletedSuccessfully ? entry.Value.Value.Result : new(null, null);
-    }
+    public LayerTeam EffectiveLayerTeam(Snapshot snapshot, string id) =>
+        snapshot.ById(id)?.LayerTeam is { } team ? new(team, "explicit") : CachedLayerTeam(id) ?? new(null, null);
+
+    /// <summary>The layer team read from CODEOWNERS, or null when it has not been read (or the read failed).</summary>
+    private LayerTeam? CachedLayerTeam(string id) =>
+        _layerTeams.TryGetValue(id, out var entry) && entry.Value.IsValueCreated
+            && entry.Value.Value.IsCompletedSuccessfully ? entry.Value.Value.Result : null;
+
+    /// <summary>GitHub #271: the repo's layer team when it is known (set on the repo, or read from CODEOWNERS), else null.</summary>
+    private LayerTeam? KnownLayerTeam(ReviewTriggerRepository repo) =>
+        repo.LayerTeam is { } team ? new(team, "explicit") : CachedLayerTeam(repo.RepositoryId);
 
     public async Task<LayerTeam> LayerTeamAsync(Snapshot snapshot, ReviewPollingRepo repo, string id, CancellationToken ct)
     {
@@ -76,11 +80,14 @@ public sealed partial class ReviewTriggerSnapshot
         string id, string author, CancellationToken ct)
     {
         snapshot = await RefreshRepoFileAsync(snapshot, repo, id, ct);
+        // GitHub #271: a layer-team selector needs the layer team read before rules are matched against it.
+        var layer = snapshot.Rules.Any(rule => !rule.Deleted && rule.Settings.Selector?.LayerTeam is not null)
+            ? await LayerTeamAsync(snapshot, repo, id, ct) : null;
         var teams = snapshot.Rules.Where(rule => !rule.Deleted && rule.Origin.Scope == ReviewTriggerScope.Team
-            && (rule.Settings.Selector is null || rule.Settings.Selector.Matches(snapshot.ById(id)))).ToArray();
+            && (rule.Settings.Selector is null || rule.Settings.Selector.Matches(snapshot.ById(id), layer?.Team))).ToArray();
         if (teams.Length == 0)
             return Rules(snapshot, repo, id, author);
-        var layer = teams.Any(AppliesAsLayer) ? await LayerTeamAsync(snapshot, repo, id, ct) : new LayerTeam(null, null);
+        layer ??= teams.Any(AppliesAsLayer) ? await LayerTeamAsync(snapshot, repo, id, ct) : new LayerTeam(null, null);
         var rules = Rules(snapshot, repo, id, author).Where(rule => rule.Origin.Scope != ReviewTriggerScope.Team).ToList();
         foreach (var team in teams)
         {
@@ -131,13 +138,14 @@ public sealed partial class ReviewTriggerSnapshot
             || !ReviewWebhookEvents.TouchesCodeOwners(evt.Payload))
             return;
         _layerTeams.TryRemove(route.RepositoryId, out _);
-        if (route.Enrolled)
-        {
-            var snapshot = await GetAsync(ct);
-            if (snapshot.Rules.Any(rule => !rule.Deleted && rule.Origin.Scope == ReviewTriggerScope.Team
-                && AppliesAsLayer(rule)))
-                await LayerTeamAsync(snapshot, route.Repo, route.RepositoryId, ct);
-        }
+        var snapshot = await GetAsync(ct);
+        // GitHub #271: a repo enrolled (or enrollable) by a layer-team selector is reconciled against the new layer team at once.
+        var enrollsByLayer = snapshot.ById(route.RepositoryId) is { } row && EnrollsByLayerTeam(snapshot, row);
+        if (enrollsByLayer || route.Enrolled && snapshot.Rules.Any(rule => !rule.Deleted && rule.Origin.Scope == ReviewTriggerScope.Team
+            && AppliesAsLayer(rule)))
+            await LayerTeamAsync(snapshot, route.Repo, route.RepositoryId, ct);
+        if (enrollsByLayer)
+            await ReloadAsync(ct);
     }
 
     public static string? NormalizeTeam(string team)

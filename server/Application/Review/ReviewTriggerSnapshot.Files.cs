@@ -61,9 +61,13 @@ public sealed partial class ReviewTriggerSnapshot
                 if (resolved is not { Any: true })
                 {
                     fallback ??= await OwnerFallbackAsync(binding, pr.BaseSha, codeOwners?.Location, ct);
-                    resolved = fallback;
+                    owners[file] = new(fallback.Teams, fallback.Users, fallback.Source);
+                    continue;
                 }
-                owners[file] = new(resolved.Teams, resolved.Users, resolved.Source);
+                // GitHub #271: the primary owner is the first owner on the file's last matching CODEOWNERS line. Fallback owners
+                // have no order, so ownerPosition: first never matches them.
+                owners[file] = new(resolved.Teams, resolved.Users, resolved.Source,
+                    PrimaryOwner(ReviewCodeOwners.OwnersOf(codeOwners!.Rules, file)));
             }
         }
         var fileCount = Math.Max(files.Count, pr.ChangedFileCount ?? 0);
@@ -96,8 +100,16 @@ public sealed partial class ReviewTriggerSnapshot
     public static IEnumerable<string> PathsOf(IEnumerable<CodeHostChangedFile> files) =>
         files.SelectMany(file => file.PreviousPath is { } previous ? [file.Path, previous] : new[] { file.Path });
 
+    /// <summary>GitHub #271: the first owner, as a team (<c>@org/team</c>) or a login; null when it is an e-mail address or there is none.</summary>
+    internal static string? PrimaryOwner(IReadOnlyList<string> owners) =>
+        owners.Select(owner => owner.Trim()).FirstOrDefault(owner => owner.Length > 0) is { } first
+            ? ReviewCodeOwners.Split([first]) switch { ([var team], _) => team, (_, [var user]) => user, _ => null }
+            : null;
+
     internal void InvalidateOwnerFiles(string repositoryId)
     {
+        // GitHub #271: a CODEOWNERS push can change the layer team; the next refresh reads it again and reconciles selector enrollment.
+        _layerTeams.TryRemove(repositoryId, out _);
         foreach (var key in _ownerFiles.Keys)
             if (key.Repo == repositoryId)
                 _ownerFiles.TryRemove(key, out _);

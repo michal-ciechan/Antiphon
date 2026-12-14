@@ -233,6 +233,7 @@ internal static class ReviewTriggerRepoFile
                 {
                     "match" => entry with { Match = List(value) },
                     "owners" => entry with { Owners = List(value) },
+                    "ownerPosition" => entry with { OwnerPosition = Scalar(value) },
                     "start" => entry with { Start = EnumValue<ReviewStartMode>(value) },
                     "updates" => entry with { Updates = EnumValue<ReviewUpdateMode>(value) },
                     "updateDebounceSeconds" => entry with { UpdateDebounceSeconds = Nonnegative(value) },

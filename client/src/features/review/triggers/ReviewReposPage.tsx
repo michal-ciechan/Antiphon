@@ -37,12 +37,14 @@ export function TriggerExplanationDetails({ result }: { result: TriggerExplanati
   return (
     <Stack gap="xs">
       <Text size="sm"><strong>{result.result}</strong> · {result.reason}</Text>
+      {result.enrollment && <Text size="sm">{result.enrollment}</Text>}
       {result.repoFile && <TriggerRepoFileDetails file={result.repoFile} />}
       {result.contributions?.filter((rule) => rule.settings.selector).map(({ origin, settings: { selector } }) => (
         <Text size="sm" key={`${origin.scope}:${origin.key}`}>
           Selector matched for {ruleOrigin(origin)} · {[
             selector?.topic ? `topic ${selector.topic}` : '',
             selector?.customProperty ? `${selector.customProperty.name} = ${selector.customProperty.value}` : '',
+            selector?.layerTeam ? `layer team ${selector.layerTeam}` : '',
           ].filter(Boolean).join(' and ')}
         </Text>
       ))}
@@ -117,10 +119,19 @@ function TriggerFileTable({ result }: { result: TriggerExplanation }) {
                 <Table.Td>{row.file}</Table.Td>
                 <Table.Td>{row.owners ? <>
                   {[...row.owners.teams, ...row.owners.users].join(', ') || 'No owners'}
+                  {row.owners.primary && <Text size="xs">Primary: {row.owners.primary}</Text>}
                   <Text size="xs" c="dimmed">{row.owners.source}</Text>
+                  {row.ownerRules?.map(({ rule, position }) => (
+                    <Text size="xs" key={`${rule.scope}:${rule.key}`}>
+                      Owner rule {ruleOrigin(rule)} · {position === 'first' ? 'first-listed owner' : 'any listed owner'}
+                    </Text>
+                  ))}
                 </> : '—'}</Table.Td>
                 <Table.Td>{row.matchedPathRuleIndex == null ? '—' : `Entry ${row.matchedPathRuleIndex + 1}`}
                   {row.pathRule && <Text size="xs" c="dimmed">{ruleOrigin(row.pathRule)}</Text>}
+                  {row.ownerPosition && <Text size="xs" c="dimmed">
+                    {row.ownerPosition === 'first' ? 'Matched the first-listed owner' : 'Matched any listed owner'}
+                  </Text>}
                 </Table.Td>
                 <Table.Td>{triggerValue(row.start)}</Table.Td>
                 <Table.Td>{triggerValue(row.updates)}</Table.Td>
