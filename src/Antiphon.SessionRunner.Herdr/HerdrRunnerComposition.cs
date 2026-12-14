@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.SessionRunner;
@@ -24,7 +25,9 @@ internal static class HerdrRunnerComposition
         services.AddOptions<HerdrSettings>().Validate(s => s.LabelFollowCooldownMinutes > 0,
             "LabelFollowCooldownMinutes must be positive").Validate(s => s.LabelFollowObservationTimeoutSeconds > 0,
             "LabelFollowObservationTimeoutSeconds must be positive").ValidateOnStart();
-        services.AddSingleton<HerdrClient>();
+        // GitHub #263: through the monitor, so the protocol policy (AllowUnverifiedProtocol, MinProtocol) applies live.
+        services.AddSingleton(sp => new HerdrClient(
+            sp.GetRequiredService<IOptionsMonitor<HerdrSettings>>(), sp.GetService<ILogger<HerdrClient>>()));
         services.AddSingleton<HerdrPaneDisposalService>();
         return services;
     }

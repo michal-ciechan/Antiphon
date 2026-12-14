@@ -132,8 +132,9 @@ internal sealed class FakeHerdrContractTarget : IHerdrContractTarget
     {
         Name = name;
         Fake.Profile = profile ?? FakeHerdrProfile.V082;
-        // A contract target reaches any herdr version: the suite is how a protocol earns HerdrProtocols.Tested.
-        Client = new HerdrClient(new HerdrSettings { Enabled = true, Session = Fake.Session, SocketPath = Fake.EndpointPath, UntestedProtocol = HerdrUntestedProtocolMode.Allow });
+        // A contract target reaches any herdr version (AllowUnverifiedProtocol defaults true): the suite is how a protocol
+        // joins the verified range (HerdrProtocols.NewestVerified).
+        Client = new HerdrClient(new HerdrSettings { Enabled = true, Session = Fake.Session, SocketPath = Fake.EndpointPath, AllowUnverifiedProtocol = true });
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -228,7 +229,7 @@ internal sealed class RealHerdrContractTarget : IHerdrContractTarget
         _stdout = _server.StandardOutput.ReadToEndAsync(CancellationToken.None);
         _stderr = _server.StandardError.ReadToEndAsync(CancellationToken.None);
         Client = new HerdrClient(
-            new HerdrSettings { Enabled = true, Session = _session, ConnectTimeoutMs = 100, UntestedProtocol = HerdrUntestedProtocolMode.Allow },
+            new HerdrSettings { Enabled = true, Session = _session, ConnectTimeoutMs = 100, AllowUnverifiedProtocol = true },
             Path.Combine(Root, "herdr", "sessions", _session, "herdr.sock"));
         for (var i = 0; i < 100 && Info is null; i++)
         {
@@ -241,7 +242,7 @@ internal sealed class RealHerdrContractTarget : IHerdrContractTarget
         Info.ShouldNotBeNull("the owned isolated herdr never answered ping");
         Info.InstanceId.ShouldNotBeNull().ShouldStartWith(_server.Id + ":");
         Console.WriteLine(
-            $"Herdr contract real target {_session}: version={Info.Version} protocol={Info.Protocol} untested={Info.Untested} "
+            $"Herdr contract real target {_session}: version={Info.Version} protocol={Info.Protocol} unverified={Info.Unverified} "
             + $"capabilities={Info.Capabilities?.ToString() ?? "none"} instance={Info.InstanceId} root={Root}");
     }
 

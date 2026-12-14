@@ -1,11 +1,12 @@
 namespace Antiphon.SessionRunner;
 
 /// <summary>
-/// GitHub #250: which herdr protocols this runner knows. herdr's <c>ping</c> reports <c>protocol</c>, the version of its
-/// private CLI/server wire format: 19 (0.8.0), 20 (0.8.2), then 22 for every 0.9.x release (21 never shipped). It moves
-/// while the JSON API Antiphon uses stays compatible (0.8.2 to 0.9.5 only added optional fields), so the runner accepts a
-/// range: at least <see cref="HerdrSettings.MinProtocol"/>, with <see cref="Tested"/> the protocols the contract suite
-/// (<c>HerdrContractTests</c>, <c>HerdrWireContractTests</c>) has passed against real herdr.
+/// GitHub #250, #263: which herdr protocols this runner knows. herdr's <c>ping</c> reports <c>protocol</c>, the version of
+/// its private CLI/server wire format: 19 (0.8.0), 20 (0.8.2), then 22 for every 0.9.x release (21 never shipped). It
+/// moves while the JSON API Antiphon uses stays compatible (0.8.2 to 0.9.5 only added optional fields), so the runner
+/// accepts a range: at least <see cref="HerdrSettings.MinProtocol"/>, verified from <see cref="OldestVerified"/> to
+/// <see cref="NewestVerified"/> by the contract suite (<c>HerdrContractTests</c>, <c>HerdrWireContractTests</c>). A newer
+/// protocol follows <see cref="HerdrSettings.AllowUnverifiedProtocol"/>.
 /// </summary>
 public static class HerdrProtocols
 {
@@ -13,16 +14,24 @@ public static class HerdrProtocols
     public const int V082 = 20;
 
     /// <summary>
-    /// herdr 0.9.0 to 0.9.5: live-only subscriptions, <c>events_lost</c>, <c>ping.capabilities</c>, all handled. Not yet
-    /// in <see cref="Tested"/>: the real contract run against 0.9.5 (2026-12-14, 14 of 16 rows green) found that on
-    /// Windows <c>pane.process_info</c> lists only the pane shell or the topmost process herdr recognises as an agent,
-    /// never another child (a nested shell, an editor, a build). Named-tab placement and launch read that list to tell
-    /// a busy pane from an idle one, so they need their own process census first.
+    /// herdr 0.9.0 to 0.9.5: live-only subscriptions, <c>events_lost</c>, <c>ping.capabilities</c>, all handled. On Windows
+    /// <c>pane.process_info</c> lists one process per pane (the topmost process herdr recognises as an agent, else the pane
+    /// shell), as 0.8.2's source already did; <see cref="HerdrClient.PaneProcessInfoAsync"/> adds the shell's other
+    /// children from its own census (GitHub #263).
     /// </summary>
     public const int V09 = 22;
 
-    /// <summary>The protocols the contract suite has passed against real herdr.</summary>
-    public static readonly IReadOnlyList<int> Tested = [V082];
+    /// <summary>The oldest protocol the contract suite has passed against real herdr.</summary>
+    public const int OldestVerified = V082;
+
+    /// <summary>The newest protocol the contract suite has passed against real herdr. Raise it after a green real run.</summary>
+    public const int NewestVerified = V09;
+
+    /// <summary>Whether <paramref name="protocol"/> is in the verified range.</summary>
+    public static bool IsVerified(int protocol) => protocol is >= OldestVerified and <= NewestVerified;
+
+    /// <summary>The verified range for messages, <c>20-22</c>.</summary>
+    public static string VerifiedRange => $"{OldestVerified}-{NewestVerified}";
 
     /// <summary>
     /// The protocols explicit leftover-pane disposal (CARD-0461) is verified against: its best-effort guard was

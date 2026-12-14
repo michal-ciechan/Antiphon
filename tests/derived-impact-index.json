@@ -52595,6 +52595,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrProtocols.cs",
       "classes": [
+        "HerdrClientTests",
         "HerdrWireContractTests"
       ]
     },
