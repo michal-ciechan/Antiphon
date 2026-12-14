@@ -11,8 +11,9 @@ namespace Antiphon.Tests.Application;
 
 /// <summary>
 /// CARD-1637 (1)/(2): a plain -Land rebases and flattens merge commits. When that rebase conflicts
-/// on a branch that carries merges, the land refuses with the Merge-role path instead of leaving
-/// a NeedsResolution request and spawning a rebase resolver.
+/// on a branch that carries merges, the operation stops Refused with merge_branch_needs_merge_role.
+/// CARD-2448 D-1: the land request then stays NeedsResolution and one Merge-role child is spawned
+/// (the method names keep their CARD-1637 wording).
 /// </summary>
 public partial class DelegationWorktreeTests
 {
@@ -55,17 +56,12 @@ public partial class DelegationWorktreeTests
         operation.LastReason.ShouldBe("merge_branch_needs_merge_role");
         operation.Phase.ShouldBe(LandPhase.Refused);
         operation.PushStartedAt.ShouldBeNull();
-        var terminal = await AssertTerminalAsync(db, task.Id, request.RequestId, operation.Id, AgentTaskEventType.LandRefused);
-        terminal.Detail.ShouldContain("merge_branch_needs_merge_role");
-        terminal.Detail.ShouldContain("shared.md");
-        terminal.Detail.ShouldContain($"already contains master {targetSha}");
-        terminal.Detail.ShouldContain($"git push origin {sourceSha}:refs/heads/master");
-        terminal.Detail.ShouldContain("Merge-role");
-        terminal.Detail.ShouldContain("new Review");
+        // CARD-2448 D-1: the merge-carrying conflict takes the conflict arm and spawns one Merge child.
         (await db.AgentTasks.AsNoTracking().CountAsync(t => t.ParentTaskId == task.Id))
-            .ShouldBe(0, "a branch with merge commits must never get a rebase resolver");
+            .ShouldBe(1, "a merge-carrying conflict spawns one Merge-role child");
         (await db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == task.Id
-            && e.Type == AgentTaskEventType.Conflicted)).ShouldBe(0);
+            && e.Type == AgentTaskEventType.LandRefused)).ShouldBe(0, "the land request is not refused beside the spawn");
+        await AssertNeedsResolutionAsync(db, task.Id, request.RequestId, sourceSha, sourceFullRef, "shared.md");
         await AssertUnchangedSourceAsync(sourcePath, sourceFullRef, sourceSha, "shared.md", "merged version\n");
         (await RequiredGitAsync(remote.Path, "rev-parse", "master")).Trim().ShouldBe(targetSha);
         (await RebaseStateDirectoryAsync(operation.LandWorktreePath!)).ShouldBeNull();
@@ -110,14 +106,10 @@ public partial class DelegationWorktreeTests
         var operation = await AssertBoundOperationAsync(db, task.Id, request.RequestId, sourceSha, sourceFullRef);
         operation.LastReason.ShouldBe("merge_branch_needs_merge_role");
         operation.Phase.ShouldBe(LandPhase.Refused);
-        var terminal = await AssertTerminalAsync(db, task.Id, request.RequestId, operation.Id, AgentTaskEventType.LandRefused);
-        terminal.Detail.ShouldContain("shared.md");
-        terminal.Detail.ShouldContain($"--start-ref {targetSha}");
-        terminal.Detail.ShouldNotContain("already contains");
-        terminal.Detail.ShouldContain("new Review");
-        (await db.AgentTasks.AsNoTracking().CountAsync(t => t.ParentTaskId == task.Id)).ShouldBe(0);
+        (await db.AgentTasks.AsNoTracking().CountAsync(t => t.ParentTaskId == task.Id)).ShouldBe(1);
         (await db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == task.Id
-            && e.Type == AgentTaskEventType.Conflicted)).ShouldBe(0);
+            && e.Type == AgentTaskEventType.LandRefused)).ShouldBe(0);
+        await AssertNeedsResolutionAsync(db, task.Id, request.RequestId, sourceSha, sourceFullRef, "shared.md");
         await AssertUnchangedSourceAsync(sourcePath, sourceFullRef, sourceSha, "shared.md", "task version\n");
         (await RequiredGitAsync(remote.Path, "rev-parse", "master")).Trim().ShouldBe(targetSha);
     }
@@ -129,6 +121,24 @@ public partial class DelegationWorktreeTests
 
     internal static IReadOnlyList<string> LongConflictNames() => Enumerable.Range(0, ManyConflicts)
         .Select(i => $"long/{$"c1637-conflict-{i:D3}".PadRight(63, 'x')}.txt").ToList();
+
+    /// <summary>
+    /// CARD-2448 V-1: a conflict that spawned its resolver leaves the request open as NeedsResolution,
+    /// the owner Blocked, and exactly one Conflicted event for the request.
+    /// </summary>
+    internal static async Task<AgentTaskEvent> AssertNeedsResolutionAsync(AppDbContext db, Guid taskId,
+        Guid requestId, string sourceSha, string sourceFullRef, string conflictedName)
+    {
+        var request = await AssertRequestAsync(db, taskId, requestId, sourceSha, sourceFullRef);
+        request.State.ShouldBe(LandRequestState.NeedsResolution);
+        request.IsPending.ShouldBeTrue();
+        request.TerminalEventId.ShouldBeNull();
+        (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId)).Status.ShouldBe(AgentTaskStatus.Blocked);
+        var conflict = await db.AgentTaskEvents.AsNoTracking().SingleAsync(e => e.AgentTaskId == taskId
+            && e.LandRequestId == requestId && e.Type == AgentTaskEventType.Conflicted);
+        conflict.Detail.ShouldContain(conflictedName);
+        return conflict;
+    }
 
     internal static async Task WriteAllAsync(string root, IReadOnlyList<string> names, string content)
     {
@@ -180,19 +190,17 @@ public partial class DelegationWorktreeTests
         var operation = await AssertBoundOperationAsync(db, task.Id, request.RequestId, sourceSha, sourceFullRef);
         operation.LastReason.ShouldBe("merge_branch_needs_merge_role");
         operation.Phase.ShouldBe(LandPhase.Refused);
-        var terminal = await AssertTerminalAsync(db, task.Id, request.RequestId, operation.Id, AgentTaskEventType.LandRefused);
-        terminal.Detail.Length.ShouldBeLessThanOrEqualTo(EventDetailBound);
-        terminal.Detail.ShouldContain("merge_branch_needs_merge_role");
-        terminal.Detail.ShouldContain(names[0]);
-        terminal.Detail.ShouldNotContain(names[^1]);
-        terminal.Detail.ShouldContain($"... and {ManyConflicts - 20} more");
-        terminal.Detail.ShouldContain($"git push origin {sourceSha}:refs/heads/master");
-        terminal.Detail.ShouldContain("new Review");
+        (await db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == task.Id
+            && e.Type == AgentTaskEventType.LandRefused)).ShouldBe(0);
+        // CARD-2448: the bound moves from the LandRefused terminal to the Conflicted event.
+        var conflict = await AssertNeedsResolutionAsync(db, task.Id, request.RequestId, sourceSha, sourceFullRef, names[0]);
+        conflict.Detail.Length.ShouldBeLessThanOrEqualTo(EventDetailBound);
+        conflict.Detail.ShouldNotContain(names[^1]);
+        conflict.Detail.ShouldContain($"... and {ManyConflicts - 20} more");
         var warnings = await db.AgentTaskEvents.AsNoTracking()
             .Where(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Warning).ToListAsync();
-        warnings.ShouldNotBeEmpty();
         warnings.ShouldAllBe(w => w.Detail.Length <= EventDetailBound);
-        (await db.AgentTasks.AsNoTracking().CountAsync(t => t.ParentTaskId == task.Id)).ShouldBe(0);
+        (await db.AgentTasks.AsNoTracking().CountAsync(t => t.ParentTaskId == task.Id)).ShouldBe(1);
         (await RequiredGitAsync(remote.Path, "rev-parse", "master")).Trim().ShouldBe(targetSha);
         (await RebaseStateDirectoryAsync(operation.LandWorktreePath!)).ShouldBeNull();
     }

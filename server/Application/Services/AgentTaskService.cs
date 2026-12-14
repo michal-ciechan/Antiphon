@@ -4312,7 +4312,9 @@ public sealed class AgentTaskService
     /// </summary>
     internal async Task<AgentTask?> CreateMergeTaskAsync(
         AgentTask conflicted, IReadOnlyList<string> conflictFiles, CancellationToken ct,
-        string? landingTarget = null, string? landingRemoteBeforeSha = null)
+        string? landingTarget = null, string? landingRemoteBeforeSha = null,
+        LandResolverGoal? landGoal = null, string? startRef = null,
+        string? reviewedSha = null, string? targetSha = null)
     {
         if (conflicted.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
             return null;

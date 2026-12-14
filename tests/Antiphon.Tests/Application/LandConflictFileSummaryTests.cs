@@ -70,7 +70,7 @@ public class LandConflictFileSummaryTests
         detail.ShouldContain(" more. ");
         detail.ShouldContain(target);
         detail.ShouldContain(containsTarget ? $"git push origin {source}:refs/heads/" : $"runs git merge {source}");
-        detail.ShouldEndWith("No rebase resolver was spawned.");
+        detail.ShouldEndWith("A Merge-role child is spawned for these paths.");
         // The land prefixes the detail with "land refused: <reason>; " or the warning sentence.
         ("Landing not confirmed; no cleanup authorized by this result. merge_branch_needs_merge_role; " + detail)
             .Length.ShouldBeLessThanOrEqualTo(3500);
