@@ -670,7 +670,7 @@ public sealed class ReviewService(
 
     internal async Task RefreshAsync(Guid id, Action<CodeHostPullRequest>? onChange, CancellationToken ct,
         Action<CodeHostPullRequest, DateTime, ReviewThreadSyncResult>? onSync = null,
-        CodeHostPullRequest? fresh = null, bool updateOnly = false, bool baseMoved = false)
+        CodeHostPullRequest? fresh = null, bool updateOnly = false, bool baseMoved = false, TimeSpan? roundStartsIn = null)
     {
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
@@ -756,9 +756,16 @@ public sealed class ReviewService(
             }
 
             await DropRepeatedBotEventsAsync(ct);
-            run.BehindHeadSha = moved ? pr.HeadSha : null;
-            run.BehindSince = moved ? run.BehindSince ?? now : null;
             var held = newlyBehind && await AppendBotRoundLimitReasonAsync(run, pr, now, ct);
+            // CARD-2479 (GitHub #277): a round for the new head is already decided (the poller holds a debounced NewRound
+            // refresh) or under way (the wait took the push, or the next intake has not read the head). The run is not behind:
+            // the round reads the live head. Leaving BehindHeadSha alone lets a refresh that then starts no round announce it.
+            var roundComing = newlyBehind && !held && (roundStartsIn is not null || RoundUnderway(run, current));
+            if (!roundComing)
+            {
+                run.BehindHeadSha = moved ? pr.HeadSha : null;
+                run.BehindSince = moved ? run.BehindSince ?? now : null;
+            }
             await unit.SaveAsync(ct);
             await claimed.CommitAsync(ct);
             if (retargeted)
@@ -773,10 +780,12 @@ public sealed class ReviewService(
                 // posted once, when the run first falls behind, so a busy PR is not flooded with one per push.
                 // CARD-2410: an open bot-round-limit gate keeps its own text. A recheck comment would be a lie,
                 // because POST /rounds stays review_run_at_gate.
-                if (!held)
-                    await AnnounceBehindAsync(run, pr.HeadSha, comment: !wasBehind, ct);
-                else
+                if (held)
                     await AnnounceBotRoundLimitHoldAsync(run, pr, comment: !wasBehind, ct);
+                else if (roundComing)
+                    await AnnounceRoundComingAsync(run, pr.HeadSha, roundStartsIn, ct);
+                else
+                    await AnnounceBehindAsync(run, pr.HeadSha, comment: !wasBehind, ct);
             }
             await PublishAsync(id, ct);
             return;
@@ -890,6 +899,18 @@ public sealed class ReviewService(
             executor.Wake();
             await reviewTasks.ReconcileSupersededAsync(id, ct);
         }
+    }
+
+    /// <summary>
+    /// CARD-2479: a round for a new head is under way without any recheck: the current iteration's latest top-level execution is a
+    /// wait that took a push (the run is queued for the executor's next iteration), or the current iteration's intake has not
+    /// read the head yet. Either way the next intake reads the live head.
+    /// </summary>
+    private static bool RoundUnderway(ReviewRun run, ReviewIteration current)
+    {
+        var top = run.Nodes.Where(n => n.Iteration == current.Iteration && n.ItemKey == null).ToList();
+        return top.MaxBy(n => n.Sequence) is { Kind: ReviewNodeKind.Wait, Status: ReviewNodeStatus.Succeeded, Outcome: "push" }
+            || top.Any(n => n.NodeId == ReviewIntake.NodeId && n.Status is ReviewNodeStatus.Pending or ReviewNodeStatus.Running);
     }
 
     /// <summary>The current iteration's parked execution: its latest top-level one, when it is Waiting.</summary>
@@ -2084,6 +2105,35 @@ public sealed class ReviewService(
     /// <summary>Commit-status text while an open bot-round-limit human-review gate stays open across a push (CARD-2410).</summary>
     internal const string BotRoundLimitHoldDescription =
         "Human review is still required; a push does not close this gate";
+
+    /// <summary>
+    /// CARD-2479: commit-status text while a decided round for the new head has not started yet: <paramref name="startsIn"/> is
+    /// the debounce left, or null once the round is under way. Short enough for a GitHub status (140 characters).
+    /// </summary>
+    internal static string RoundComingDescription(TimeSpan? startsIn) => startsIn switch
+    {
+        null => "New commits; the next review round is starting",
+        { TotalSeconds: <= 60 } => "New commits; the next review round starts in under a minute",
+        { } left => $"New commits; the next review round starts in about {(int)Math.Ceiling(left.TotalMinutes)} minutes",
+    };
+
+    /// <summary>CARD-2479: the pending status for a head whose round starts by itself. No PR comment: nobody needs to act.</summary>
+    private async Task AnnounceRoundComingAsync(ReviewRun run, string head, TimeSpan? startsIn, CancellationToken ct)
+    {
+        var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
+        if (!binding.Host.Capabilities.SupportsCommitStatuses)
+            return;
+        try
+        {
+            var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
+            await binding.Host.SetCommitStatusAsync(binding.Target, head,
+                new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, RoundComingDescription(startsIn), link), ct);
+        }
+        catch (CodeHostException ex)
+        {
+            logger?.LogWarning(ex, "Could not set round-coming status for review run {RunId}", run.Id);
+        }
+    }
 
     private async Task AnnounceBehindAsync(ReviewRun run, string head, bool comment, CancellationToken ct)
     {
