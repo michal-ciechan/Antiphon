@@ -197,11 +197,19 @@ public sealed class ReviewConversationRepliesTests
         at.ShouldBeGreaterThanOrEqualTo(0);
         one[(at + hint.Length)..].TrimStart('\n').ShouldStartWith("Listed here only:");
 
-        var several = Render(policy, [], [Summary("F1"), Summary("F2")]);
-        var literal = "Answer a finding with no inline thread in a PR comment as `F8: <answer>`.";
+        // GitHub #261: with several, the example is the first summary-only key of the run and the line names them all.
+        var several = Render(policy, [], [Summary("F2"), Summary("F4")]);
+        var literal = "Answer a finding with no inline thread (F2 or F4) in a PR comment as `F2: <answer>`.";
         var severalAt = several.IndexOf(literal, StringComparison.Ordinal);
         severalAt.ShouldBeGreaterThanOrEqualTo(0);
         several[(severalAt + literal.Length)..].TrimStart('\n').ShouldStartWith("Listed here only:");
+        several.ShouldNotContain("F8");
+        ReviewConversationReplies.AnswerHint([Summary("F1"), Summary("F3"), Summary("F5")])
+            .ShouldBe("Answer a finding with no inline thread (F1, F3 or F5) in a PR comment as `F1: <answer>`.");
+        ReviewConversationReplies.AnswerHint([.. Enumerable.Range(1, 9).Select(i => Summary($"F{i}"))])
+            .ShouldBe("Answer a finding with no inline thread (F1, F2, F3, F4, F5 and 4 more) in a PR comment as `F1: <answer>`.");
+        ReviewConversationReplies.AnswerHint([]).ShouldBeNull();
+        Render(policy, [], []).ShouldNotContain("Answer a finding with no inline thread");
 
         var inline = Render(policy, [Summary("F1")], []);
         inline.ShouldNotContain("Answer a finding with no inline thread");
