@@ -4764,6 +4764,10 @@ public sealed partial class AgentTaskDispatcher
                 _store.Tasks.AddTaskEvent(CommitRecoveryObligations.Abandon(p, sweep, reason, abandonedAt));
         }
         var notification = await FailAsync(task, reason, ct, failureCode, warning: warning, git: git);
+        // CARD-2448 D-6: a dead Merge helper writes the same owner land warning the reply and cancel paths
+        // write; the request stays NeedsResolution. FailAsync has already saved Failed, so this lands in the
+        // save below, not atomically with it, and a later sweep does not fail the helper again.
+        await MergeHelperOutcome.RecordUnresolvedAsync(_store.Tasks.MergeHelper, task, UtcNow(), ct);
         await _tasks.RemoveEphemeralAgentAsync(task, task.AgentId, ct);
         await _store.SaveAsync(ct);
         // A completion note uses a separate DbContext and stamps this task. Commit the
