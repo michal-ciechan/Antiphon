@@ -89,4 +89,50 @@ public partial class ReviewEndToEndApiTests
         var value = policy.GetProperty("values").EnumerateArray().Single(v => v.GetProperty("path").GetString() == path);
         return (value.GetProperty("source").GetString()!, value.GetProperty("value").GetRawText());
     }
+
+    private const string PolicyOrgSha = "2602602602602602602602602602602602602602";
+
+    /// <summary>
+    /// GitHub #260: an org bundle's <c>policy.yaml</c> sets <c>proxyAnchor</c>. The policy preview reports the bundle value, set by
+    /// the org layer, and agrees with the config preview on every policy key (the same hash).
+    /// </summary>
+    [Test]
+    public async Task The_policy_preview_applies_an_org_bundle_policy_and_agrees_with_the_config_preview()
+    {
+        factory.Host.FileContents[(PolicyOrgSha, "policy.yaml")] = "policy:\n  proxyAnchor: any-file\n";
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        var layersBefore = settings.Layers;
+        var capabilities = factory.Host.Capabilities;
+        using var client = factory.CreateClient();
+        try
+        {
+            factory.Host.Capabilities = capabilities with { CanReadFiles = true };
+            settings.Layers = new ReviewLayerSettings
+            {
+                Org = new ReviewBundleSourceSettings { Repo = "acme/review-org", Path = ".", Sha = PolicyOrgSha },
+            };
+
+            using var policyResponse = await client.PostAsJsonAsync("/api/review-policy/preview", new { repo = "acme/widgets" });
+            policyResponse.StatusCode.ShouldBe(HttpStatusCode.OK, await policyResponse.Content.ReadAsStringAsync());
+            var policy = await policyResponse.Content.ReadFromJsonAsync<JsonElement>();
+            PolicyValue(policy, "proxyAnchor").ShouldBe(("org", "\"any-file\""));
+            policy.GetProperty("layers").EnumerateArray()
+                .ShouldContain(l => l.GetProperty("layer").GetString() == "org" && l.GetProperty("applied").GetBoolean());
+
+            using var configResponse = await client.PostAsJsonAsync("/api/review-config/preview", new { repo = "acme/widgets" });
+            configResponse.StatusCode.ShouldBe(HttpStatusCode.OK, await configResponse.Content.ReadAsStringAsync());
+            var config = (await configResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("policy");
+            policy.GetProperty("hash").GetString().ShouldBe(config.GetProperty("hash").GetString());
+            foreach (var value in config.GetProperty("values").EnumerateArray())
+            {
+                var path = value.GetProperty("path").GetString()!;
+                PolicyValue(policy, path).ShouldBe((value.GetProperty("source").GetString()!, value.GetProperty("value").GetRawText()), path);
+            }
+        }
+        finally
+        {
+            settings.Layers = layersBefore;
+            factory.Host.Capabilities = capabilities;
+        }
+    }
 }

@@ -32680,6 +32680,13 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewProxyModelPicker.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "ReviewProxyAnchorTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewReadScope.cs",
       "classes": [
         "AgentTaskInputFallbackTests",

@@ -287,17 +287,42 @@ public sealed class ReviewPolicyService(
         // GitHub #218: the preview always shows the effective deck generation and the layer that set it.
         Deck.ReviewDeckGeneration.WithDefault(await ResolvePreviewAsync(request, ct));
 
-    private Task<ReviewResolvedPolicy> ResolvePreviewAsync(ReviewPolicyPreviewRequest request, CancellationToken ct)
+    /// <summary>
+    /// GitHub #260: the preview resolves the layers a run would: default, instance, the org, team and facet bundles (with their
+    /// guards), the repo file and the overrides, as <c>POST /api/review-config/preview</c> does, so the two previews agree on every
+    /// policy key. Reading the bundles needs the config preview's access (instance-wide, or the repository); without it the preview
+    /// says it shows the default and instance layers only.
+    /// </summary>
+    private async Task<ReviewResolvedPolicy> ResolvePreviewAsync(ReviewPolicyPreviewRequest request, CancellationToken ct)
     {
         if (request.Repo?.Trim().Split('/') is not [{ Length: > 0 }, { Length: > 0 }])
             throw new BadRequestException("Repo must be owner/name.");
         if (request.BaseSha is not null && !reads.HasInstanceScope(viewer))
             throw new ForbiddenException("Reading the repo policy file needs instance-wide review access; send repoPolicyYaml instead.",
                 "review_instance_scope_required");
-        return resolver.ResolveAsync(new ReviewPolicyResolver.Context(request.Host, request.Repo.Trim(), BaseSha: request.BaseSha?.Trim(),
-            ChangedPaths: request.ChangedPaths, WorkflowName: request.WorkflowName, WorkflowRevisionId: request.WorkflowRevisionId,
-            RunOverrides: request.PolicyOverrides, MayLowerGates: IsPolicyAdmin(reads, viewer), Team: request.Team,
-            RepoFileContent: request.RepoPolicyYaml), ct);
+        var repo = request.Repo.Trim();
+        var baseSha = string.IsNullOrWhiteSpace(request.BaseSha) ? null : request.BaseSha.Trim();
+        var changed = (request.ChangedPaths ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToList();
+        var team = string.IsNullOrWhiteSpace(request.Team) ? null : request.Team.Trim();
+        var layers = Layers.ReviewResolvedLayers.None;
+        string? unread = null;
+        if (layerResolver is not null)
+        {
+            string? granted = null;
+            if (reads.HasInstanceScope(viewer) || (granted = await reads.GrantedRepositoryKeyAsync(viewer, request.Host, repo, ct)) is not null)
+                layers = await layerResolver.ResolveAsync(new Layers.ReviewLayerResolver.Context(request.Host, repo, granted, null, null, null,
+                    baseSha, changed, Selection: team is null ? null : new Layers.ReviewLayerSelection { Team = team }), ct);
+            else
+                unread = "The org, team and facet layer bundles were not read: that needs access to the repository, as the config preview "
+                    + "(POST /api/review-config/preview) does. This preview shows the default and instance layers only.";
+        }
+
+        var resolved = await resolver.ResolveAsync(new ReviewPolicyResolver.Context(request.Host, repo, BaseSha: baseSha,
+            ChangedPaths: changed, WorkflowName: request.WorkflowName, WorkflowRevisionId: request.WorkflowRevisionId,
+            RunOverrides: request.PolicyOverrides, MayLowerGates: IsPolicyAdmin(reads, viewer), Team: layers.Stamp?.Team ?? team,
+            RepoFileContent: request.RepoPolicyYaml, Bundles: layers.Bundles.Count == 0 ? null : layers.Bundles), ct);
+        var notes = (layers.Stamp?.Problems ?? []).Append(unread).OfType<string>().ToList();
+        return notes.Count == 0 ? resolved : resolved with { Warnings = [.. resolved.Warnings, .. notes] };
     }
 
     public async Task<ReviewRunPolicyDto> GetRunPolicyAsync(Guid runId, CancellationToken ct)

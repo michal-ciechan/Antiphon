@@ -2139,7 +2139,8 @@ policyPaths:
   `Review:Policy:MergeLists` is true, which merges it by round too.
 - **Stamped on the run.** Intake stamps the effective policy, its SHA-256 and every value's source
   layer on the run; `GET /api/review-runs/{id}/policy` and the run page's Policy tab show them, and
-  `POST /api/review-policy/preview` shows them for a repo, team and graph before running. A run with
+  `POST /api/review-policy/preview` shows them for a repo, team and graph before running, with the
+  org, team and facet bundles' policy as a run would read it (GitHub #260). A run with
   any layer above the instance reads its stamp for its whole life; a run without one reads the
   instance policy exactly as before. `credentialProfile` is not layered (GitHub #157 chooses it), and a
   layer can make a run a dry run (`dryRun`, `shadowUntil`) but never a dry run live.
