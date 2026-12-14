@@ -981,6 +981,14 @@ public sealed class ReviewFixVerifySettings
     /// </summary>
     public double ReplyMinConfidence { get; set; } = 0.3;
 
+    /// <summary>
+    /// GitHub #266 point 5, opt-in: an unverified answer that leans outdated, at or above <see cref="ReplyMinConfidence"/>, on a finding
+    /// whose flagged line is gone at the head leaves the finding open but flagged <c>outdated-lean</c>: advice that no longer blocks
+    /// bot approval (a blocker or bypass finding is never flagged). A later check that answers another way takes the flag back. Off
+    /// (the default) keeps such a finding blocking until a person dismisses it. Settable per repo.
+    /// </summary>
+    public bool OutdatedLeanAdvice { get; set; }
+
     /// <summary>GitHub #66: a copy with the members a <c>Review:Policy:Repos</c> entry sets.</summary>
     public ReviewFixVerifySettings With(ReviewRepoFixVerifySettings? repo)
     {
@@ -989,6 +997,7 @@ public sealed class ReviewFixVerifySettings
         var copy = (ReviewFixVerifySettings)MemberwiseClone();
         copy.ReplyOnUnverified = repo.ReplyOnUnverified ?? ReplyOnUnverified;
         copy.ReplyMinConfidence = repo.ReplyMinConfidence ?? ReplyMinConfidence;
+        copy.OutdatedLeanAdvice = repo.OutdatedLeanAdvice ?? OutdatedLeanAdvice;
         return copy;
     }
 }
@@ -999,6 +1008,9 @@ public sealed class ReviewRepoFixVerifySettings
     public bool? ReplyOnUnverified { get; set; }
 
     public double? ReplyMinConfidence { get; set; }
+
+    /// <summary>GitHub #266 point 5: this repo's <see cref="ReviewFixVerifySettings.OutdatedLeanAdvice"/>.</summary>
+    public bool? OutdatedLeanAdvice { get; set; }
 }
 
 /// <summary>

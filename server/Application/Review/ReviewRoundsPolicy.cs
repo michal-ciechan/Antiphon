@@ -67,6 +67,15 @@ public static class ReviewRoundsPolicy
     public static bool IsWorthAdvice(ReviewFinding finding) => finding.Flags.Contains(WorthAdviceFlag, StringComparer.Ordinal);
 
     /// <summary>
+    /// GitHub #266 point 5: the flag the fix check sets, with <see cref="ReviewFixVerifySettings.OutdatedLeanAdvice"/>, on an open
+    /// finding whose flagged line is gone and whose check leaned outdated below the bar: advice, never blocking (<see cref="IsBlocking"/>).
+    /// </summary>
+    public const string OutdatedLeanFlag = "outdated-lean";
+
+    /// <summary>GitHub #266 point 5: the finding carries <see cref="OutdatedLeanFlag"/>.</summary>
+    public static bool IsOutdatedLean(ReviewFinding finding) => finding.Flags.Contains(OutdatedLeanFlag, StringComparer.Ordinal);
+
+    /// <summary>
     /// GitHub #146: a person marked the finding <c>Fixed</c> and nothing has confirmed it since: its status is <c>Fixed</c>, its
     /// latest <c>Fixed</c> event is a person's (not <see cref="Execution.ReviewWalk.BotLogin"/>'s), and no bot <c>Fixed</c>
     /// event came at or after it. Finding sync only replies on a person's <c>Fixed</c> and leaves the thread open, so such a

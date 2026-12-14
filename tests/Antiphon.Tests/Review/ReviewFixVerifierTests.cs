@@ -580,6 +580,51 @@ public class ReviewFixVerifierTests
         verdict.Detail.ShouldBe("possibly outdated, the code it is about may be gone at `2222222` (the line it cited: `src/Lease.cs:20`)");
     }
 
+    /// <summary>
+    /// GitHub #266 point 5: with <c>FixVerify:OutdatedLeanAdvice</c> on, an outdated lean below the bar on a gone line leaves the
+    /// finding open but flagged advice, so it no longer blocks; off (the default) keeps it blocking; a blocker is never flagged; and a
+    /// later check that leans another way clears the flag.
+    /// </summary>
+    [Test]
+    public async Task C266_an_outdated_lean_on_a_gone_line_is_non_blocking_advice_when_opted_in()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var policy = new ReviewPolicySettings();
+        ProviderDecisions Lean(string verdict) => new ProviderDecisions()
+            .Answer("cheap", "fix_f1", verdict, 0.4).Answer("strong", "fix_f1", verdict, 0.55).Answer("strong", "fix_cite_f1", "src/Lease.cs:20", 0.9);
+        async Task<(ReviewFinding Finding, List<ReviewFindingEvent> Events)> Check(ReviewFinding finding, string verdict, bool optIn)
+        {
+            var events = new List<ReviewFindingEvent>();
+            await Verifier(Lean(verdict), outdatedLeanAdvice: optIn).VerifyAsync(host, Target, Scope(), [finding], p => Task.FromResult(LeaseAtHead[p]),
+                (_, e) => events.Add(e), null, CancellationToken.None);
+            return (finding, events);
+        }
+
+        var off = Finding("F1", "src/Lease.cs", "_released = true;", 20, "c1");
+        ReviewRoundsPolicy.IsBlocking(off, 2, policy).ShouldBeTrue("an open major above the bar blocks before the check");
+        await Check(off, "outdated", optIn: false);
+        (off.Status, ReviewRoundsPolicy.IsOutdatedLean(off), ReviewRoundsPolicy.IsBlocking(off, 2, policy))
+            .ShouldBe((ReviewFindingStatus.Open, false, true), "off by default: an unconfirmed outdated lean still blocks");
+
+        var (on, onEvents) = await Check(Finding("F1", "src/Lease.cs", "_released = true;", 20, "c1"), "outdated", optIn: true);
+        (on.Status, ReviewRoundsPolicy.IsOutdatedLean(on), ReviewRoundsPolicy.IsBlocking(on, 2, policy))
+            .ShouldBe((ReviewFindingStatus.Open, true, false), "opted in: open, flagged, and no longer blocking");
+        onEvents.ShouldHaveSingleItem().Text.ShouldBe("Possibly outdated, not confirmed (p=0.55, below the 0.80 bar): the code it is about may be gone at "
+            + "`2222222` (the line it cited: `src/Lease.cs:20`); the finding stays open as advice and no longer blocks (Antiphon's fix check, strong-model).");
+
+        var blocker = Finding("F1", "src/Lease.cs", "_released = true;", 20, "c1");
+        blocker.Severity = ReviewSeverity.Blocker;
+        var (_, blockerEvents) = await Check(blocker, "outdated", optIn: true);
+        (ReviewRoundsPolicy.IsOutdatedLean(blocker), ReviewRoundsPolicy.IsBlocking(blocker, 2, policy)).ShouldBe((false, true), "a blocker is never advice");
+        blockerEvents.ShouldHaveSingleItem().Text.ShouldContain("; the finding stays open (Antiphon's fix check");
+
+        await Check(on, "not-fixed", optIn: true);
+        (ReviewRoundsPolicy.IsOutdatedLean(on), ReviewRoundsPolicy.IsBlocking(on, 2, policy))
+            .ShouldBe((false, true), "a later check that leans not fixed takes the advice back");
+    }
+
     [Test]
     public async Task With_trust_author_on_a_persons_fixed_is_not_rechecked()
     {
@@ -909,7 +954,8 @@ public class ReviewFixVerifierTests
 
     private static ReviewFixVerifier Verifier(ProviderDecisions model, string escalation = "decisions-strong",
         Func<ReviewFinding, FixEvidence, CancellationToken, Task<Antiphon.Server.Application.Review.Execution.ReviewExtensionOutput>>? extension = null,
-        bool trustAuthor = false, bool replyOnUnverified = true, double replyMinConfidence = 0.3, string? blobRoot = null)
+        bool trustAuthor = false, bool replyOnUnverified = true, double replyMinConfidence = 0.3, string? blobRoot = null,
+        bool outdatedLeanAdvice = false)
     {
         var settings = new ReviewDecisionSettings();
         settings.Providers["cheap"] = new ReviewDecisionProvider { Dialect = "test", Model = "cheap-model" };
@@ -920,6 +966,7 @@ public class ReviewFixVerifierTests
         return new ReviewFixVerifier(chain, new ReviewFixVerifySettings
         {
             EscalationChain = escalation, TrustAuthorFixed = trustAuthor, ReplyOnUnverified = replyOnUnverified, ReplyMinConfidence = replyMinConfidence,
+            OutdatedLeanAdvice = outdatedLeanAdvice,
         }, () => Now)
         {
             CallExtension = extension,
