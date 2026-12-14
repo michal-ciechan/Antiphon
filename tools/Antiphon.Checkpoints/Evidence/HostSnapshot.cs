@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -49,7 +50,57 @@ public static class HostSnapshot
         return "n/a";
     }
 
-    private static string ReadDotnetVersion()
+    // `dotnet --version` answered once per host process for each set of inputs that can change it (round 8a: a test
+    // host captured it 53 times with one answer). A failed probe ("unknown") is not kept.
+    private static readonly ConcurrentDictionary<string, string> DotnetVersions = new(StringComparer.Ordinal);
+
+    private static string ReadDotnetVersion() =>
+        CachedDotnetVersion(DotnetVersionKey(Environment.CurrentDirectory, Environment.GetEnvironmentVariables()), ProbeDotnetVersion);
+
+    internal static string CachedDotnetVersion(string key, Func<string> probe)
+    {
+        if (DotnetVersions.TryGetValue(key, out var known))
+            return known;
+        var read = probe();
+        if (read.Length > 0 && read != "unknown")
+            DotnetVersions[key] = read;
+        return read;
+    }
+
+    /// <summary>
+    /// What the muxer's answer depends on: the working directory and the global.json it resolves from there (path,
+    /// size and write time, so an edit is a new key), PATH (which dotnet starts), and every DOTNET_ variable
+    /// (DOTNET_ROOT and the SDK resolver settings among them).
+    /// </summary>
+    internal static string DotnetVersionKey(string workingDirectory, System.Collections.IDictionary environment)
+    {
+        var key = new System.Text.StringBuilder();
+        var cwd = Path.GetFullPath(workingDirectory);
+        key.Append("cwd=").Append(cwd).Append('\0');
+        for (var dir = new DirectoryInfo(cwd); dir is not null; dir = dir.Parent)
+        {
+            var global = new FileInfo(Path.Combine(dir.FullName, "global.json"));
+            if (!global.Exists) continue;
+            key.Append("global.json=").Append(global.FullName).Append('|').Append(global.Length).Append('|')
+                .Append(global.LastWriteTimeUtc.Ticks).Append('\0');
+            break;
+        }
+
+        var names = new List<string>();
+        foreach (var name in environment.Keys.OfType<string>())
+        {
+            if (name.Equals("PATH", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DOTNET_", StringComparison.OrdinalIgnoreCase))
+                names.Add(name);
+        }
+
+        names.Sort(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in names)
+            key.Append(name).Append('=').Append(environment[name]).Append('\0');
+        return key.ToString();
+    }
+
+    private static string ProbeDotnetVersion()
     {
         try
         {

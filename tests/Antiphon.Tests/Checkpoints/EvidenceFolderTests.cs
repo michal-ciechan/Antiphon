@@ -181,6 +181,42 @@ public sealed class EvidenceFolderTests : CheckpointTestBase
         git.ShouldContain("branch=");
     }
 
+    // Round 8a: `dotnet --version` is probed once per set of inputs that can change it; a failed probe is retried.
+    [Test]
+    public void dotnet_version_is_probed_once_per_key_and_failures_are_not_kept()
+    {
+        var key = "test-key-" + Guid.NewGuid().ToString("N");
+        var probes = 0;
+        HostSnapshot.CachedDotnetVersion(key, () => { probes++; return "unknown"; }).ShouldBe("unknown");
+        HostSnapshot.CachedDotnetVersion(key, () => { probes++; return "9.0.100"; }).ShouldBe("9.0.100");
+        HostSnapshot.CachedDotnetVersion(key, () => { probes++; return "9.0.200"; }).ShouldBe("9.0.100");
+        probes.ShouldBe(2);
+        HostSnapshot.CachedDotnetVersion(key + "-other", () => { probes++; return "9.0.200"; }).ShouldBe("9.0.200");
+        probes.ShouldBe(3);
+    }
+
+    [Test]
+    public void dotnet_version_key_follows_global_json_path_and_dotnet_variables()
+    {
+        var root = TempDir();
+        var inner = Directory.CreateDirectory(Path.Combine(root, "a", "b")).FullName;
+        var env = new System.Collections.Hashtable { ["PATH"] = @"C:\one", ["DOTNET_ROOT"] = @"C:\dotnet", ["OTHER"] = "x" };
+        var plain = HostSnapshot.DotnetVersionKey(inner, env);
+        HostSnapshot.DotnetVersionKey(inner, env).ShouldBe(plain);
+        HostSnapshot.DotnetVersionKey(inner, new System.Collections.Hashtable(env) { ["OTHER"] = "y" }).ShouldBe(plain);
+        HostSnapshot.DotnetVersionKey(inner, new System.Collections.Hashtable(env) { ["DOTNET_ROOT"] = @"C:\other" }).ShouldNotBe(plain);
+        HostSnapshot.DotnetVersionKey(inner, new System.Collections.Hashtable(env) { ["PATH"] = @"C:\two" }).ShouldNotBe(plain);
+        HostSnapshot.DotnetVersionKey(Path.Combine(root, "a"), env).ShouldNotBe(plain);
+
+        var global = Path.Combine(root, "a", "global.json");
+        File.WriteAllText(global, "{ \"sdk\": { \"version\": \"9.0.100\" } }");
+        var pinned = HostSnapshot.DotnetVersionKey(inner, env);
+        pinned.ShouldNotBe(plain);
+        pinned.ShouldContain(global);
+        File.WriteAllText(global, "{ \"sdk\": { \"version\": \"9.0.100\", \"rollForward\": \"latestFeature\" } }");
+        HostSnapshot.DotnetVersionKey(inner, env).ShouldNotBe(pinned, "an edited global.json is a new key");
+    }
+
     [Test]
     public void git_snapshot_read_in_process_agrees_with_git()
     {
