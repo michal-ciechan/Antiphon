@@ -1,26 +1,25 @@
 using System.Net;
-using System.Text.Json;
 
 namespace Antiphon.Checkpoints;
 
 /// <summary>
-/// Observes the task that owns a detached executor. The token is transport-only.
+/// Observes the task that owns a detached executor. All ownership decisions live here; the
+/// owner endpoint is an <see cref="ITaskOwnerReader"/>, so the token stays transport-only.
 /// After the uncertainty budget records owner-unverified, polling continues so a
 /// later definitive settlement still cancels running work.
 /// </summary>
-public sealed class TaskOwnerGuard : IDisposable
+public sealed class TaskOwnerGuard : ITaskOwnerGuard
 {
-    private const string TokenHeader = "X-Antiphon-Task-Token";
-    private static readonly TimeSpan AssignmentAttempt = TimeSpan.FromSeconds(3);
-    private readonly HttpClient _http;
+    internal static readonly TimeSpan AssignmentAttempt = TimeSpan.FromSeconds(3);
+    internal static readonly TimeSpan OwnerReadDeadline = TimeSpan.FromSeconds(12);
+    internal static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(3);
+    internal static readonly TimeSpan DefaultUncertaintyBudget = TimeSpan.FromMinutes(3);
+    private readonly ITaskOwnerReader _reader;
+    private readonly bool _ownsReader;
     private readonly string? _launchTaskId;
     private string? _taskId;
-    private readonly string? _api;
-    private readonly string? _token;
-    private readonly Uri? _assignmentUri;
     private readonly bool _requiresAssignment;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
-    private readonly Func<TimeSpan, CancellationToken, CancellationTokenSource> _deadline;
     private readonly Func<DateTimeOffset> _now;
     private readonly TimeSpan _uncertaintyBudget;
     private readonly Action<string>? _log;
@@ -43,32 +42,48 @@ public sealed class TaskOwnerGuard : IDisposable
         Action<string>? log = null,
         int? expectedAttempt = null,
         bool assignmentNotApplicable = false)
+        : this(environment ?? Environment.GetEnvironmentVariable, handler, deadline, new TaskOwnerGuardOptions
+        {
+            ExpectedTaskId = expectedTaskId,
+            ExpectedSessionId = expectedSessionId,
+            ExpectedAttempt = expectedAttempt,
+            AssignmentNotApplicable = assignmentNotApplicable,
+            Log = log,
+        }, delay, now, uncertaintyBudget)
     {
-        environment ??= Environment.GetEnvironmentVariable;
-        _taskId = expectedTaskId;
-        _launchTaskId = environment("ANTIPHON_TASK_ID");
-        _api = environment("ANTIPHON_API");
-        _token = environment("ANTIPHON_TASK_TOKEN");
-        _assignmentUri = AssignmentUri(_api);
-        _sessionId = expectedSessionId ?? environment("ANTIPHON_SESSION_ID");
-        _attempt = expectedAttempt;
-        AssignmentNotApplicable = assignmentNotApplicable;
-        _requiresAssignment = !assignmentNotApplicable && (!string.IsNullOrWhiteSpace(_sessionId)
-            || !string.IsNullOrWhiteSpace(_token) || !string.IsNullOrWhiteSpace(_launchTaskId));
+    }
+
+    private TaskOwnerGuard(Func<string, string?> environment, HttpMessageHandler? handler,
+        Func<TimeSpan, CancellationToken, CancellationTokenSource>? deadline, TaskOwnerGuardOptions options,
+        Func<TimeSpan, CancellationToken, Task>? delay, Func<DateTimeOffset>? now, TimeSpan? uncertaintyBudget)
+        : this(new HttpTaskOwnerReader(environment("ANTIPHON_API"), environment("ANTIPHON_TASK_TOKEN"), handler, deadline),
+            environment("ANTIPHON_TASK_ID"),
+            options.ExpectedSessionId is null ? options with { ExpectedSessionId = environment("ANTIPHON_SESSION_ID") } : options,
+            delay, now, uncertaintyBudget, ownsReader: true)
+    {
+    }
+
+    /// <summary>
+    /// The decision core. <paramref name="launchTaskId"/> is ANTIPHON_TASK_ID; the expected session
+    /// in <paramref name="options"/> already defaults to ANTIPHON_SESSION_ID.
+    /// </summary>
+    internal TaskOwnerGuard(ITaskOwnerReader reader, string? launchTaskId, TaskOwnerGuardOptions options,
+        Func<TimeSpan, CancellationToken, Task>? delay = null, Func<DateTimeOffset>? now = null,
+        TimeSpan? uncertaintyBudget = null, bool ownsReader = false)
+    {
+        _reader = reader;
+        _ownsReader = ownsReader;
+        _taskId = options.ExpectedTaskId;
+        _launchTaskId = launchTaskId;
+        _sessionId = options.ExpectedSessionId;
+        _attempt = options.ExpectedAttempt;
+        AssignmentNotApplicable = options.AssignmentNotApplicable;
+        _requiresAssignment = !options.AssignmentNotApplicable && (!string.IsNullOrWhiteSpace(_sessionId)
+            || reader.HasCredential || !string.IsNullOrWhiteSpace(_launchTaskId));
         _delay = delay ?? Task.Delay;
         _now = now ?? (() => DateTimeOffset.UtcNow);
-        _uncertaintyBudget = uncertaintyBudget ?? TimeSpan.FromMinutes(3);
-        _log = log;
-        _deadline = deadline ?? ((span, token) =>
-        {
-            var source = CancellationTokenSource.CreateLinkedTokenSource(token);
-            source.CancelAfter(span);
-            return source;
-        });
-        _http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false }, disposeHandler: handler is null)
-        {
-            Timeout = Timeout.InfiniteTimeSpan,
-        };
+        _uncertaintyBudget = uncertaintyBudget ?? DefaultUncertaintyBudget;
+        _log = options.Log;
     }
 
     public bool Bound => !string.IsNullOrWhiteSpace(_taskId);
@@ -76,19 +91,27 @@ public sealed class TaskOwnerGuard : IDisposable
     public string? SessionId => _sessionId;
     public int? Attempt => _attempt;
     internal bool AssignmentNotApplicable { get; private set; }
+    bool ITaskOwnerGuard.AssignmentNotApplicable => AssignmentNotApplicable;
     public string? Reason { get; private set; }
     internal string? AssignmentFailure { get; private set; }
+    string? ITaskOwnerGuard.AssignmentFailure => AssignmentFailure;
     public CancellationToken Ended => _ended.Token;
 
     /// <summary>Cancelled only for a definitively settled owner. Uncertainty does not cancel running work.</summary>
     public CancellationToken Settled => _settled.Token;
+
+    Task<bool> ITaskOwnerGuard.AdmitStarterAsync(CancellationToken cancellationToken) => AdmitStarterAsync(cancellationToken);
+
+    // Every named check applies the same rule; the name lets a scripted guard tell them apart.
+    Task<bool> ITaskOwnerGuard.EnsureLiveAsync(OwnerCheck check, CancellationToken cancellationToken) =>
+        EnsureLiveAsync(cancellationToken);
 
     internal async Task<bool> AdmitStarterAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!_requiresAssignment)
             return true;
-        if (_assignmentUri is null || string.IsNullOrWhiteSpace(_token))
+        if (!_reader.HasAssignmentEndpoint || !_reader.HasCredential)
             return RefuseAssignment("missing or invalid task API or credential");
 
         var started = _now();
@@ -99,7 +122,7 @@ public sealed class TaskOwnerGuard : IDisposable
             var remaining = _uncertaintyBudget;
             while (remaining > TimeSpan.Zero)
             {
-                var result = await ReadAssignmentAsync(_assignmentUri, AtMostAssignmentAttempt(remaining), ownerDeadline.Token)
+                var result = await _reader.ReadAssignmentAsync(AtMostAssignmentAttempt(remaining), ownerDeadline.Token)
                     .ConfigureAwait(false);
                 ownerDeadline.Token.ThrowIfCancellationRequested();
                 remaining = _uncertaintyBudget - (_now() - started);
@@ -127,10 +150,10 @@ public sealed class TaskOwnerGuard : IDisposable
                 }
                 if (result.State == "unassigned")
                     return RefuseAssignment("credential has no current assignment");
-                if (!result.Retry)
-                    return RefuseAssignment(result.Failure!);
+                if (!IsTransient(result))
+                    return RefuseAssignment(Describe(result)!);
 
-                Log("current assignment read failed: " + result.Failure);
+                Log("current assignment read failed: " + Describe(result));
                 await _delay(AtMostAssignmentAttempt(remaining), ownerDeadline.Token).ConfigureAwait(false);
                 remaining = _uncertaintyBudget - (_now() - started);
             }
@@ -143,69 +166,27 @@ public sealed class TaskOwnerGuard : IDisposable
         return RefuseAssignment("owner deadline expired");
     }
 
-    private static Uri? AssignmentUri(string? api) =>
-        !string.IsNullOrWhiteSpace(api)
-        && Uri.TryCreate(api.TrimEnd('/') + "/api/agent-tasks/current-assignment", UriKind.Absolute, out var uri)
-        && uri.Scheme is "http" or "https" ? uri : null;
-
     private static TimeSpan AtMostAssignmentAttempt(TimeSpan remaining) =>
         remaining < AssignmentAttempt ? remaining : AssignmentAttempt;
 
-    private readonly record struct AssignmentReadResult(
-        Guid? TaskId = null, int? Attempt = null, string? State = null, string? Failure = null,
-        bool Retry = false, HttpStatusCode? StatusCode = null);
-
-    private async Task<AssignmentReadResult> ReadAssignmentAsync(Uri uri, TimeSpan timeout, CancellationToken cancellationToken)
+    /// <summary>The failure text of an assignment read, or null for a usable response.</summary>
+    internal static string? Describe(AssignmentRead read) => read.Fault switch
     {
-        try
-        {
-            using var deadline = _deadline(timeout, cancellationToken);
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            request.Headers.TryAddWithoutValidation(TokenHeader, _token);
-            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
-                deadline.Token).ConfigureAwait(false);
-            if (response.StatusCode != HttpStatusCode.OK)
-            {
-                var status = (int)response.StatusCode;
-                return new(Failure: "HTTP " + status, StatusCode: response.StatusCode, Retry: status >= 500
-                    || response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests);
-            }
-            using var body = await JsonDocument.ParseAsync(
-                await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false),
-                cancellationToken: deadline.Token).ConfigureAwait(false);
-            return ParseAssignment(body.RootElement);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return new(Failure: "request timed out", Retry: true);
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or IOException)
-        {
-            return new(Failure: "transport failed", Retry: true);
-        }
-        catch (JsonException)
-        {
-            return new(Failure: "invalid assignment response");
-        }
-    }
+        OwnerReadFault.Http => "HTTP " + (int)read.StatusCode.GetValueOrDefault(),
+        OwnerReadFault.Timeout => "request timed out",
+        OwnerReadFault.Transport => "transport failed",
+        OwnerReadFault.Invalid => "invalid assignment response",
+        _ => null,
+    };
 
-    private static AssignmentReadResult ParseAssignment(JsonElement root)
+    /// <summary>Timeouts, transport failures, 5xx, 408 and 429 may recover; anything else is final.</summary>
+    internal static bool IsTransient(AssignmentRead read) => read.Fault switch
     {
-        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("state", out var stateElement)
-            && stateElement.ValueKind == JsonValueKind.String && root.TryGetProperty("taskId", out var taskId)
-            && root.TryGetProperty("attempt", out var attempt))
-        {
-            var state = stateElement.GetString();
-            if (state is ("ended" or "unassigned" or "not-applicable")
-                && taskId.ValueKind == JsonValueKind.Null && attempt.ValueKind == JsonValueKind.Null)
-                return new(State: state);
-            if (state is ("Dispatched" or "Working" or "Blocked") && taskId.ValueKind == JsonValueKind.String
-                && taskId.TryGetGuid(out var id) && id != Guid.Empty && attempt.ValueKind == JsonValueKind.Number
-                && attempt.TryGetInt32(out var generation) && generation > 0)
-                return new(id, generation, state);
-        }
-        return new(Failure: "invalid assignment response");
-    }
+        OwnerReadFault.Timeout or OwnerReadFault.Transport => true,
+        OwnerReadFault.Http => read.StatusCode is { } status && ((int)status >= 500
+            || status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests),
+        _ => false,
+    };
 
     private bool RefuseAssignment(string failure)
     {
@@ -230,8 +211,7 @@ public sealed class TaskOwnerGuard : IDisposable
                 return false;
             if (_ended.IsCancellationRequested && Reason != "owner-unverified")
                 return false;
-            if (string.IsNullOrWhiteSpace(_api) || string.IsNullOrWhiteSpace(_token)
-                || !Guid.TryParse(_taskId, out _))
+            if (!_reader.HasApi || !_reader.HasCredential || !Guid.TryParse(_taskId, out _))
             {
                 Log("owner read failed: missing task API, token, or valid task id");
                 if (Reason != "owner-unverified")
@@ -268,7 +248,7 @@ public sealed class TaskOwnerGuard : IDisposable
                     End("owner-unverified");
                     return false;
                 }
-                await _delay(TimeSpan.FromSeconds(3) < remaining ? TimeSpan.FromSeconds(3) : remaining,
+                await _delay(RetryInterval < remaining ? RetryInterval : remaining,
                     cancellationToken).ConfigureAwait(false);
             }
         }
@@ -290,7 +270,7 @@ public sealed class TaskOwnerGuard : IDisposable
                     return;
                 if (_ended.IsCancellationRequested && Reason != "owner-unverified")
                     return;
-                await _delay(TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
+                await _delay(RetryInterval, cancellationToken).ConfigureAwait(false);
                 await EnsureLiveAsync(cancellationToken).ConfigureAwait(false);
             }
         }
@@ -313,80 +293,64 @@ public sealed class TaskOwnerGuard : IDisposable
         }
     }
 
-    private readonly record struct OwnerReadResult(string State, string? Failure = null, bool Retry = true);
+    /// <summary>One owner read, classified: live, owner-ended, owner-replaced or owner-unverified.</summary>
+    internal readonly record struct OwnerReadResult(string State, string? Failure = null, bool Retry = true);
 
     private async Task<OwnerReadResult> ReadOnceAsync(CancellationToken cancellationToken)
     {
         if (_attempt is int attempt)
         {
-            if (_assignmentUri is null)
+            if (!_reader.HasAssignmentEndpoint)
                 return new("owner-unverified", "invalid task API");
-            var assignment = await ReadAssignmentAsync(_assignmentUri, TimeSpan.FromSeconds(12), cancellationToken).ConfigureAwait(false);
-            if (assignment.State == "ended")
-                return new("owner-ended");
-            // Only a credential observed live by this executor can be revoked during its work.
-            if (assignment.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ||
-                assignment.State is "unassigned" or "not-applicable")
-                return _assignmentVerified ? new("owner-replaced")
-                    : new("owner-unverified", assignment.Failure ?? "credential has no current assignment", Retry: false);
-            if (assignment.TaskId is not Guid taskId)
-                return new("owner-unverified", assignment.Failure);
-            if (!taskId.ToString("D").Equals(_taskId, StringComparison.OrdinalIgnoreCase) || assignment.Attempt > attempt)
-                return new("owner-replaced");
-            if (assignment.Attempt != attempt)
-                return new("owner-unverified", "older assignment attempt in response");
-            _assignmentVerified = true;
-            return new("live");
+            var assignment = await _reader.ReadAssignmentAsync(OwnerReadDeadline, cancellationToken).ConfigureAwait(false);
+            return ClassifyAssignment(assignment, attempt);
         }
 
-        try
+        var detail = await _reader.ReadTaskAsync(_taskId!, OwnerReadDeadline, cancellationToken).ConfigureAwait(false);
+        return ClassifyTask(detail);
+    }
+
+    private OwnerReadResult ClassifyAssignment(AssignmentRead assignment, int attempt)
+    {
+        if (assignment.State == "ended")
+            return new("owner-ended");
+        // Only a credential observed live by this executor can be revoked during its work.
+        if (assignment.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ||
+            assignment.State is "unassigned" or "not-applicable")
+            return _assignmentVerified ? new("owner-replaced")
+                : new("owner-unverified", Describe(assignment) ?? "credential has no current assignment", Retry: false);
+        if (assignment.TaskId is not Guid taskId)
+            return new("owner-unverified", Describe(assignment));
+        if (!taskId.ToString("D").Equals(_taskId, StringComparison.OrdinalIgnoreCase) || assignment.Attempt > attempt)
+            return new("owner-replaced");
+        if (assignment.Attempt != attempt)
+            return new("owner-unverified", "older assignment attempt in response");
+        _assignmentVerified = true;
+        return new("live");
+    }
+
+    private OwnerReadResult ClassifyTask(TaskDetailRead detail)
+    {
+        if (detail.Failure is not null)
+            return new("owner-unverified", detail.Failure);
+        var status = detail.TaskStatus;
+        if (status is "Succeeded" or "Failed" or "Canceled")
+            return new("owner-ended");
+        if (status is not ("Dispatched" or "Working" or "Blocked"))
+            return new("owner-unverified", "unknown task status " + status);
+        if (detail.BoundSessionId is not Guid sessionId)
+            return new("owner-unverified", detail.BoundSessionFailure ?? "missing session identity in response");
+        if (_sessionId is not null && !sessionId.ToString().Equals(_sessionId, StringComparison.OrdinalIgnoreCase))
+            return new("owner-unverified", "session identity mismatch");
+        _sessionId ??= sessionId.ToString();
+        if (detail.SessionFailure is not null)
+            return new("owner-unverified", detail.SessionFailure);
+        return detail.SessionStatus switch
         {
-            using var deadline = _deadline(TimeSpan.FromSeconds(12), cancellationToken);
-            using var request = new HttpRequestMessage(HttpMethod.Get,
-                _api.TrimEnd('/') + "/api/agent-tasks/" + Uri.EscapeDataString(_taskId!));
-            request.Headers.TryAddWithoutValidation(TokenHeader, _token);
-            using var response = await _http.SendAsync(request, deadline.Token).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-                return new("owner-unverified", "http " + (int)response.StatusCode);
-            using var document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false));
-            var root = document.RootElement;
-            if (!root.TryGetProperty("summary", out var summary)
-                || !summary.TryGetProperty("id", out var id)
-                || !Guid.TryParse(id.GetString(), out var parsed)
-                || !parsed.ToString().Equals(_taskId, StringComparison.OrdinalIgnoreCase)
-                || !summary.TryGetProperty("status", out var statusElement))
-                return new("owner-unverified", "invalid task identity or status in response");
-            var status = statusElement.GetString();
-            if (status is "Succeeded" or "Failed" or "Canceled")
-                return new("owner-ended");
-            if (status is not ("Dispatched" or "Working" or "Blocked"))
-                return new("owner-unverified", "unknown task status " + status);
-            if (!summary.TryGetProperty("agentSessionId", out var boundId)
-                || !Guid.TryParse(boundId.GetString(), out var sessionId))
-                return new("owner-unverified", "missing session identity in response");
-            if (_sessionId is not null && !sessionId.ToString().Equals(_sessionId, StringComparison.OrdinalIgnoreCase))
-                return new("owner-unverified", "session identity mismatch");
-            _sessionId ??= sessionId.ToString();
-            if (!root.TryGetProperty("session", out var session) || session.ValueKind != JsonValueKind.Object
-                || !session.TryGetProperty("sessionId", out var actualId)
-                || !Guid.TryParse(actualId.GetString(), out var parsedSession)
-                || parsedSession != sessionId
-                || !session.TryGetProperty("status", out var sessionStatus))
-                return new("owner-unverified", "invalid session identity or status in response");
-            return sessionStatus.GetString() switch
-            {
-                "Stopped" or "Failed" or "Stopping" => new("owner-ended"),
-                "Running" or "Starting" or "Created" => new("live"),
-                var unknown => new("owner-unverified", "unknown session status " + unknown),
-            };
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested
-            && ex is HttpRequestException or IOException or OperationCanceledException or JsonException or InvalidOperationException or UriFormatException)
-        {
-            if (ex is OperationCanceledException)
-                return new("owner-unverified", "timeout after 12s");
-            return new("owner-unverified", ex.GetType().Name + ": " + ex.Message.Replace(_token ?? "", "[redacted]", StringComparison.Ordinal));
-        }
+            "Stopped" or "Failed" or "Stopping" => new("owner-ended"),
+            "Running" or "Starting" or "Created" => new("live"),
+            var unknown => new("owner-unverified", "unknown session status " + unknown),
+        };
     }
 
     private void End(string reason)
@@ -403,7 +367,8 @@ public sealed class TaskOwnerGuard : IDisposable
 
     public void Dispose()
     {
-        _http.Dispose();
+        if (_ownsReader)
+            _reader.Dispose();
         _read.Dispose();
         _ended.Dispose();
         _settled.Dispose();
