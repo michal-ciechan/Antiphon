@@ -4344,6 +4344,10 @@ public sealed class AgentTaskService
         var (token, tokenHash) = NewToken();
         var files = string.Join("\n", conflictFiles.Select(f => $"- {f}"));
         var landChild = landGoal is not null && landingTarget is not null;
+        // CARD-2472: a land child always records the start ref its goal names (IsLandResolverChild requires one).
+        // Without a land-read SHA, a merge starts at the target and a rebase at the owner branch.
+        var landStart = !landChild ? null
+            : startRef ?? (landGoal == LandResolverGoal.MergeReviewedTip ? target : branch);
 
         Task<ChildRouting> Legacy(PinRead _) => Task.FromResult(new ChildRouting(
             AgentKind.ClaudeCode, ResolveLevel(AgentTaskKind.Worker, AgentTaskRole.Merge, null)));
@@ -4360,7 +4364,7 @@ public sealed class AgentTaskService
             Depth = conflicted.Depth + 1,
             Title = $"Resolve merge conflict: {Clamp(conflicted.Title, 250)}",
             Goal = landChild ? LandResolverGoalText(landGoal!.Value, conflicted, branch, target, files,
-                    landingRemoteBeforeSha, startRef, reviewedSha, targetSha)
+                    landingRemoteBeforeSha, landStart!, reviewedSha, targetSha)
                 : landingTarget is not null ? $"""
                 Task {DelegationReportFormatter.Short(conflicted.Id)} needs its branch {branch} rebased onto
                 {target}. The server's land operation stopped at conflicts in:
@@ -4404,7 +4408,7 @@ public sealed class AgentTaskService
             WorkingDirectory = landChild ? conflicted.RepoPath ?? worktree : worktree,
             RunnerId = landChild ? conflicted.RunnerId : null,
             RequestedWorktreeBaseMode = landChild ? RequestedWorktreeBaseMode.Target : RequestedWorktreeBaseMode.Auto,
-            WorktreeBaseRequestedRef = landChild ? startRef : null,
+            WorktreeBaseRequestedRef = landStart,
             RepoPath = conflicted.RepoPath,
             MergeTargetRef = target,
             Ephemeral = true,
@@ -4451,30 +4455,52 @@ public sealed class AgentTaskService
     /// the resolver's unreviewed work (a rebased successor, or a merge commit already pushed to the target), so
     /// settlement never merges it back into the local target: no-change cleanup only, otherwise the branch is kept.
     /// Only the containment gate and a later reviewed land publish anything. The reply-path merge-back child is Shared
-    /// and never matches.
+    /// and never matches. CARD-2472: the spawn always records a start ref, so a hand-made Merge Worktree child with a
+    /// Target base and no start ref is not a land child.
     /// </summary>
     internal static bool IsLandResolverChild(AgentTask task) =>
         task.Role == AgentTaskRole.Merge && task.Workspace == WorkspaceMode.Worktree && task.ParentTaskId is not null
-        && task.RequestedWorktreeBaseMode == RequestedWorktreeBaseMode.Target;
+        && task.RequestedWorktreeBaseMode == RequestedWorktreeBaseMode.Target && task.WorktreeBaseRequestedRef is not null;
 
-    /// <summary>CARD-2448 D-3: the land child goal. Neither text says the child is in the owner's checkout.</summary>
+    /// <summary>CARD-2472: the index regeneration and the one warm build, each under its own build-slot lease.</summary>
+    private const string LandResolverRegenerateIndex =
+        "scripts/antiphon build-slot --label land-resolver-index -- scripts/antiphon regenerate-derived-impact-index";
+    private const string LandResolverWarmBuild = "scripts/antiphon build-slot --label land-resolver-build -- dotnet build";
+
+    /// <summary>
+    /// CARD-2448 D-3: the land child goal. Neither text says the child is in the owner's checkout.
+    /// CARD-2472: both regenerate the derived impact index last, build once, then push; a conflict that is not
+    /// mechanical aborts, pushes nothing and ends Blocked with each such file named.
+    /// </summary>
     private static string LandResolverGoalText(LandResolverGoal goal, AgentTask conflicted, string branch, string target,
-        string files, string? landingRemoteBeforeSha, string? startRef, string? reviewedSha, string? targetSha)
+        string files, string? landingRemoteBeforeSha, string startRef, string? reviewedSha, string? targetSha)
     {
         var owner = DelegationReportFormatter.Short(conflicted.Id);
         var targetAt = targetSha is null ? target : $"{target} {targetSha}";
+        var abort = goal == LandResolverGoal.MergeReviewedTip ? "git merge --abort" : "git rebase --abort";
+        var stop = $"""
+            Mechanical conflicts are generated files, import/using order and adjacent independent hunks; resolve only
+            those. If any conflict is not mechanical, run {abort}, push nothing and end Blocked, naming each such file
+            and why it is not mechanical. Never guess a resolution. A failed warm build also pushes nothing and ends
+            Blocked with the error.
+            """;
         return goal == LandResolverGoal.MergeReviewedTip ? $"""
             Task {owner} carries merge commits on {branch}. The server's land rebases and flattens them, and that
             rebase onto {targetAt} stopped at conflicts in:
             {files}
 
             This is the Merge role (docs/release-gates.md, Merging the rc line into master). You are on a new
-            branch started at the {target} tip {startRef ?? target}. Do not rebase, cherry-pick or amend.
-            1. git merge {reviewedSha} -- resolve each conflict in the merge commit as the owner intended. The
-               reviewed commit {reviewedSha} must stay a parent unchanged (a fast-forward when it already
-               contains {target}).
-            2. git push origin HEAD:refs/heads/{target} -- a plain fast-forward push of {target}, never forced.
-               If it is refused because {target} moved, start a new branch at the new tip and repeat step 1.
+            branch started at the {target} tip {startRef}. Do not rebase, cherry-pick or amend.
+            1. git merge {reviewedSha} -- resolve each conflict as the owner intended and git add it. The reviewed
+               commit {reviewedSha} must stay the merge commit's second parent, unchanged (a fast-forward when it
+               already contains {target}).
+            2. Last, regenerate the derived impact index: {LandResolverRegenerateIndex}
+               If tests/derived-impact-index.json changed, git add it into the merge commit before git commit, or,
+               when the merge is already committed, commit it as one follow-up commit on this branch.
+            3. One warm build of the projects the resolved files belong to: {LandResolverWarmBuild} <project>
+            4. git push origin HEAD:refs/heads/{target} -- a plain fast-forward push of {target}, never forced.
+               If it is refused because {target} moved, start a new branch at the new tip and repeat from step 1.
+            {stop}
             Report the full pushed SHA and every resolution. The server supersedes the land request only when
             {target} contains {reviewedSha}.
             """ : $"""
@@ -4482,10 +4508,14 @@ public sealed class AgentTaskService
             at conflicts in:
             {files}
 
-            You are on a new branch started at the reviewed commit {startRef ?? branch}. Rebase it onto
-            {targetAt}, resolve each conflict as the owner intended, and continue until clean. Push ONLY the
-            owner branch {branch} with
-            git push --force-with-lease=refs/heads/{branch}:{landingRemoteBeforeSha} origin HEAD:refs/heads/{branch}
+            You are on a new branch started at the reviewed commit {startRef}.
+            1. Rebase it onto {targetAt}, resolve each conflict as the owner intended, and continue until clean.
+            2. Last, regenerate the derived impact index: {LandResolverRegenerateIndex}
+               If tests/derived-impact-index.json changed, commit it on this branch.
+            3. One warm build of the projects the resolved files belong to: {LandResolverWarmBuild} <project>
+            4. Push ONLY the owner branch {branch} with
+               git push --force-with-lease=refs/heads/{branch}:{landingRemoteBeforeSha} origin HEAD:refs/heads/{branch}
+            {stop}
             Report the full pushed SHA and every resolution. Do not push or fast-forward {target}. The rebased
             branch is a new SHA: the server lands it only after a new Review and an explicit land request.
             """;
