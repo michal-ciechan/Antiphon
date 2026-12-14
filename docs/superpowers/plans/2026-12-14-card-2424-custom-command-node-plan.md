@@ -4,6 +4,8 @@ Plan date: 2026-12-14. Card CARD-2424 (Antiphon board, Backlog, GitHub #81 point
 
 Assigned tip at write time: `33badc2a632eff4aebad2bef56a10ada3ea233de` on `feat/card-task-cf9f11e6` (investigation `docs/investigations/2026-12-14-card-2424-custom-command-node.md` on master `72e8c1a044f353f297c3390516a0cf0d9f23bfa1`). Line numbers below are that tip.
 
+TestDesign amendment (2026-12-14, task b2134331, base master `c9b55c8e394ab61b08e1f220089e7a944b7b42a2`): `## Verification design` and the `### Checkpoints` table below are amended in place and frozen for Code. The decisions, slices and fix design above are unchanged. The `getting-started.md` sentences cited as `:4756` and `:5054` are at `:4818` and `:5116` on that base; Code edits them by their text, not by line.
+
 `GET /api/runner-defaults` and `GET /api/session-runners` were not reachable from this runner (connection refused on `127.0.0.1:17202`). The checkpoints are portable Unit tests plus one in-process child. Omit `--runner` and `--platform`.
 
 No session waits for input, so the parking release question does not apply (CARD-1083).
@@ -149,6 +151,13 @@ CARD-2216 stays the runner label, toolchain, and any time budget above 30 second
 
 CARD-2225's script isolation work is already on this tip (`ScriptReviewExtensionBackend`, default isolation `none` for extensions). This plan does not change that default. Command nodes refuse `none` on their own path.
 
+TestDesign overlap check (base `c9b55c8e`):
+
+- **CARD-2154 has landed.** `ReviewThreadVerdictSteps.Step` is registered in `ReviewWorkflowSteps.Steps`. The command entry goes in `ControlSteps` and does not edit the thread-verdicts line.
+- **CARD-2418 now has a plan,** `docs/superpowers/plans/2026-12-14-card-2418-shipped-range-resolvers-plan.md`. Its S7 registers an image reader beside `AddHttpClient<GitHubCodeHost>` in `server/Composition/AntiphonComposition.cs` (about `:1843`). This plan's composition hunks are the `Review` section binding (S2) and the script backend and runner registrations near `:1601-1605` (S4). Those are different hunks, and a land rebase resolves them textually. CARD-2418 also edits `tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs`, which holds `ScriptedCodeHost`. V-4 and V-7 use `ScriptedCodeHost` as it is, and no slice here edits that file.
+- **The CARD-2452 repair branch** edits `server/Application/Review/ReviewFindingSync.cs` and `server/Application/Review/ReviewThreadVerdicts.cs`. No slice here touches those files, `ReviewThreadVerdictSteps.cs`, `IReviewFindingSyncStore.cs`, `ReviewFindingSyncStore.cs`, or their tests (`ReviewFindingSyncUnitTests`, `ReviewThreadVerdictTests`, `Phase9ReviewFindingSyncStoreTests`). If a Code diff touches any of them, that is scope drift and Review rejects it.
+- `tests/checkpoint-retired-selections.json` is shared with CARD-2338, 2188, 2418 and 2448. The CARD-2424 edits change only this plan's own entry and its own `note` clause. Each sits on its own line, apart from the shared `note` line, so a concurrent edit to another clause of `note` is a one-line merge.
+
 ## Existing tests affected
 
 CARD-1782 globs: `server/Domain/Enums/ReviewEngineEnums.cs` selects `persistence-model-checks` (`AppDbContextModelTests`, `SessionTranscriptSummaryMigrationInvariantTests`). `client/src/api/reviewEngine.ts` selects `contracts` (`ContractSnapshotTests`, category OptIn, shared app and Postgres). No migration glob, no route glob, no remote-script glob, and no statement-budget glob matches the other files. `server/Migrations` contains no `ReviewNodeKind` text. The enum is stored as its integer ordinal. Do not add a migration. If `Current_model_matches_migration_snapshot` reports a pending model change, stop and report it; a migration is not the fix this plan allows.
@@ -164,114 +173,222 @@ CARD-1782 globs: `server/Domain/Enums/ReviewEngineEnums.cs` selects `persistence
 
 ## Verification design
 
+TestDesign b2134331 froze this section. The V/R/G/PC/CP ids are the plan's, so the retirement ledger keys in `tests/checkpoint-retired-selections.json` (CP-1, CP-2, CP-7, CP-9) stay valid. New rows and ids are appended. No row was renumbered.
+
 ### Inspection
 
-| Bodies | Witness |
-|---|---|
-| `ReviewWorkflowYaml.ParseNode`, `TryParseKind`, `ReviewWorkflowValidator` command arm, `ReviewWorkflowPolicy.OnFailure`, `ReviewWorkflowOverlay` insert | V-1, V-2, R-1, R-2 |
-| `ReviewCommandSteps.RunAsync`, `ReviewCommandRunner`, fake `IReviewCheckout` and `IReviewCommandProcess` | V-3, V-4, V-5, V-7, R-3, R-4, R-5, R-7 |
-| `ReviewSarif.Parse` / `ToFindings`, the shared findings helper, `CollateAsync` | V-4, V-6, R-6, R-8 |
-| `ScriptReviewExtensionBackend.RunCommandAsync` and `InvokeAsync`, `ScriptFixture` | V-8, R-9, R-10 |
-| `getting-started.md:4756` and `:5054`, `api.md:41`, client `NodeKind` | V-9, R-11 |
-| `AppDbContext.HasPendingModelChanges` via the existing model test | R-12 |
+| Bodies read | Boundary | Witness or exclusion |
+|---|---|---|
+| `ReviewWorkflowYaml.ParseNode`, `TryParseKind`, `ReviewWorkflowValidator` (the `ContinuesOnFailure` fallback at `:379`, the failure-route rule at `:359`, the Prompt arm at `:118`), `ReviewWorkflowPolicy.OnFailure` (`:9-17`), the `ReviewWorkflowOverlay` insert | graph parse and validation, in process | V-1, V-2, R-1, R-2, R-14 |
+| `ReviewWorkflowSteps.ControlSteps` (`:58-66`), `ReviewExtensionSteps.RunAsync` and `Evidence` (`:98-104`), `ReviewExtensionTests.Extension_posts_named_inputs_and_review_context` (the in-process `ReviewWalk(services, null!, null!, ...)` pattern), `ReviewFileConventionsTests` (`CodeHostRouter([ScriptedCodeHost])` for the diff) | step execution over a fake runner and a scripted code host | V-3 to V-7 |
+| `ReviewSarif.ToFindings` (`:69`) and `AnalyseAsync` (`:118-160`) | SARIF to findings, `MaxFindings` 20, off-diff count | V-4, R-6 |
+| `ReviewReviewSteps.CollateAsync` (`:580-645`) | collate reads the context-read store, the diff, open findings and the policy. No test drives it in process; only `ReviewEndToEndApiTests` (shared app, PostgreSQL) reaches it | V-6 tests the selector collate iterates (below). The one-line call site is a residual (Out of scope) |
+| `IReviewCheckout` (`IClaudeCli.cs:157-177`), `GitReviewCheckout` | checkout port | V-7 over a fake checkout. The real `git worktree add` is excluded (CARD-2216 owns runner placement; the one-shot reviewer tests already exercise `GitReviewCheckout`) |
+| `ScriptReviewExtensionBackend` (all 192 lines), `ScriptReviewExtensionSettings`, `ScriptReviewExtensionBackendTests` and its `ScriptFixture` module initializer, `tests/expected-platform-skips.json` and `tests/test-execution-policy.json` rows for that class | child-process launcher, real child | V-8, R-4, R-9, R-10, R-17, R-19, R-20, R-21, CP-11 |
+| `PlanCheckpointClassSelectionGuardTests` and `PlanCheckpointClassAudit` (it reads the first table under the first `### Checkpoints` heading and checks every class operand against `tests/**/*.cs` or the ledger; an unused ledger entry fails) | retirement ledger | R-18, CP-12, CP-13 |
+| `getting-started.md:4818` and `:5116` (base `c9b55c8e`), `api.md:41`, `client/src/api/reviewEngine.ts:41`, `client/src/features/review/fake/validateWorkflow.ts:38-39` | docs and client types | V-9, R-11, CP-6 |
+| `AppDbContextModelTests`, `SessionTranscriptSummaryMigrationInvariantTests` | EF model | R-12 |
+
+### Delivery inventory
+
+None. The command node returns a `NodeResult` inside the walk. Its output is stored on the node's own `ReviewNodeExecution` row by the existing walk save, and collate reads it in the same iteration. No queue, event, outbox row, session input or acknowledgement is added or changed. No delivery or recovery guard is added, so there is no delivery positive control.
+
+### Reachability preconditions for Code
+
+A red row whose class does not compile is not red (`zero tests or build/fixture errors are not red`). So:
+
+- **S1** `ReviewCommandAdmissionTests` names no new symbol. It parses YAML strings, reads `node.Kind.ToString()` as a string (`"Command"`), and compares diagnostic codes and `OnFailure(...).Value` as strings. At S1 the kind is unknown, so all three methods fail on assertions, not on compilation.
+- **S2** adds the compile surface that S3 names, all refusing: `IReviewCommandRunner` with its request and result records (Core, D-11), a `ReviewCommandRunner` (Infrastructure) that returns `script-extensions-disabled` without a checkout, and `ReviewCommandSteps.Evidence(ReviewWalk)` (internal, the same shape as `ReviewExtensionSteps.Evidence`) that returns no groups. The plan already does this for `IReviewCommandProcess.RunCommandAsync`. `CollateAsync` iterates `ReviewCommandSteps.Evidence` in S4.
+- **S3** test classes construct only those types, fakes of `IReviewCheckout`, `IReviewCommandRunner` and `IReviewCommandProcess`, `ScriptedCodeHost`, and `ScriptReviewExtensionBackend`.
 
 ### Proves it works now
 
-| ID | Test | Recipe and oracle |
-|---|---|---|
-| V-1 | `ReviewCommandAdmissionTests.Command_kind_parses_and_omitted_onFailure_continues` (Unit, CP-1 red, CP-2 green) | A two-node YAML document, `command -> done`, no `onFailure`. After S2 the graph validates, `OnFailure` is `continue` / `StepDefault`, and an explicit `stop` is `stop`. An instance map entry `analyse: stop` wins. Before S2 the kind is unknown. |
-| V-2 | `ReviewCommandAdmissionTests.Shell_string_runner_label_and_bad_arguments_are_rejected` (Unit, CP-1, CP-2) | Separate documents: a `command:` string, a `shell:` string, `runner:`, `label:`, a relative executable, `output: xml`, `timeout: 31`, `timeout: 0`, an argument `{token}`, `onFailure: default`, and `run: AnalyseSarif`. Each diagnostic is the specific code in the table above, not `invalid-kind`. |
-| V-3 | `ReviewCommandNodeTests.Disabled_flags_start_no_process` (Unit, CP-7 red, CP-9 green) | Fake checkout and fake process. Flag off: zero `AddAsync`, zero `RunCommandAsync`, status `command-nodes-disabled`. Command flag on and no process registration: zero `AddAsync`, status `script-extensions-disabled`. |
-| V-4 | `ReviewCommandNodeTests.Sarif_findings_and_jsonl_stdout_become_findings` (Unit, CP-7, CP-9) | One method, three variants, one fake process. `sarif` with one result on a right-side diff line becomes one finding and an off-diff result is counted out. `findings` with one valid object becomes one finding. `jsonl` with one valid line becomes one finding. A 33rd finding, a bad line, and a non-JSON SARIF body are `invalid-output` and store no findings. |
-| V-5 | `ReviewCommandNodeTests.Rejected_exit_timeout_and_oversize_continue_without_findings` (Unit, CP-7, CP-9) | Exit 1 with `acceptExit` default `[0]` is `process-error` even when stdout is SARIF. Exit 1 with `acceptExit: [0, 1]` parses. Timeout and `response-too-large` store a null output. `OnFailure` for the node is `continue`. |
-| V-6 | `ReviewCommandNodeTests.Collate_joins_a_succeeded_command_node_only` (Unit, CP-7, CP-9) | A succeeded command output is added as `command:analyse`. A `FailedContinued` row with a stale body is not added. |
-| V-7 | `ReviewCommandNodeTests.Checkout_uses_the_pinned_head_and_a_fork_pull_ref` (Unit, CP-7, CP-9) | The fake `AddAsync` receives the mirror path, the PR number, and the pinned head. A thrown `ReviewAgentRunnerException` yields `checkout-failed`, zero process calls, and `RemoveAsync` if the directory was created. `RepoPath` null yields `checkout-unavailable` and zero `AddAsync`. The run request type has no credential property. |
-| V-8 | `ScriptReviewExtensionBackendTests.Command_checkout_is_read_only_and_has_no_credential_environment` (Unit, CP-8 red, CP-10 green) | Parent environment has `GH_TOKEN=canary`. Allowlist containing `GH_TOKEN` returns `invalid-configuration` and the child marker is absent. Isolation `none` with a checkout returns `isolation-unavailable` and the marker is absent. Isolation `sandbox` with the fixture wrapper as bubblewrap: recorded argv contains `--unshare-all`, `--ro-bind`, the worktree path, `/work/checkout`, and `--chdir` `/work/checkout`; argv does not bind the worktree's parent; the recorded environment has no `GH_TOKEN`; stdin length is 0. |
-| V-9 | `ReviewCommandAdmissionTests.Getting_started_names_the_command_node` (Unit, CP-1, CP-2) | `getting-started.md` contains the new `:5054` sentence and does not contain `custom command node is still not built`. |
+| ID | Test | Layer and row | Recipe, variants, oracle | Reachability and classification |
+|---|---|---|---|---|
+| V-1 | `ReviewCommandAdmissionTests.Command_kind_parses_and_omitted_onFailure_continues` | Unit, CP-1 red, CP-2 green | Two-node document `analyse (command) -> done`, no `onFailure`. Oracle: validation has no diagnostics; `OnFailure(new ReviewPolicySettings(), node)` is (`continue`, `StepDefault`). Variant: authored `onFailure: stop` gives (`stop`, `WorkflowRevision`). Variant: instance map `analyse: stop` over an omitted value gives (`stop`, `InstanceOverride`). | Pure parse and policy, 0 process starts. Red at S1: the kind is unknown. Safety: G-1, G-2. |
+| V-2 | `ReviewCommandAdmissionTests.Shell_string_runner_label_and_bad_arguments_are_rejected` | Unit, CP-1, CP-2 | One minimal document per case. Each asserts a diagnostic with the exact code on node `analyse` and no `invalid-kind`. `invalid-parameter`: `command: "x"`, `shell: "x"`, `runner: r`, `label: l`, `executable: bin/analyzer`, no `executable`, `output: xml`, no `output`, `timeout: 31`, `timeout: 0`, `timeout: "10"`, an argument `{token}`, 17 arguments, one 513-character argument, nine 512-character arguments (4,608 UTF-8 bytes), `acceptExit: [256]`, `acceptExit: [0, 0]`, `acceptExit: [0, 1, 2, 3, 4]`, `acceptExit: []`, unknown param `colour: red`. `kind-mismatch`: `run: AnalyseSarif`. `on-failure`: `onFailure: default`. `missing-failure-route`: a command node with no outgoing edge. Control case in the same method: the V-1 document has no diagnostic, so a validator that rejects every command node fails it. | 0 starts. Red at S1. Safety: G-3, G-4, G-16. Hygiene, asserted but not positively controlled: placeholder allowlist, argument count and size, `acceptExit` shape, unknown params, failure route (reason under Guard inventory). |
+| V-3 | `ReviewCommandNodeTests.Disabled_flags_start_no_process` | Unit, CP-7 red, CP-9 green | Arm A, command flag off: the step returns `Fail`, status `command-nodes-disabled`, zero fake-runner calls. Arm B, command flag on, real `ReviewCommandRunner` built with the fake checkout and no `IReviewCommandProcess`: status `script-extensions-disabled`, zero `AddAsync`. Arm C (reachability control), both flags on, fake process registered, isolation `sandbox`, executable allowlisted: exactly one `AddAsync` and one `RunCommandAsync`. | 0 starts. Arm C is red at S3 because the S2 step never calls the runner, so the method is red at S3 although arms A and B already pass. Safety: G-5, G-6. |
+| V-4 | `ReviewCommandNodeTests.Sarif_findings_and_jsonl_stdout_become_findings` | Unit, CP-7, CP-9 | Fake runner returns `ok` with stdout. A `ScriptedCodeHost` PR supplies a diff with right-side line `src/a.cs:3`. `sarif`: two results, one on `src/a.cs:3` and one on `src/a.cs:40` (unchanged), give one finding and summary off-diff count 1. `sarif` with 21 results on changed lines gives 20 findings and an over-cap count of 1. `findings`: one valid object gives one finding. `jsonl`: one valid line gives one finding. `findings` with 33 entries, `jsonl` with one valid line and one line `{"file":`, and `sarif` body `not json` each give `invalid-output`, a `Fail` result and a null output. Payloads are C# raw-string literals in the test. Review checks that each one reaches its stated branch. | 0 starts. Red at S3 (the S2 step refuses). Safety: G-8, G-9, G-26. |
+| V-5 | `ReviewCommandNodeTests.Rejected_exit_timeout_and_oversize_continue_without_findings` | Unit, CP-7, CP-9 | Fake runner statuses `process-error`, `timeout` and `response-too-large`: each node result is `Fail` with that status in the summary and a null output; `OnFailure` for the node is `continue`, so the executor's existing path ends it `FailedContinued`. | 0 starts. Status mapping only; the backend decides exit acceptance, the cap and the deadline, so R-4 and R-20 sit on V-8. Red at S3: the S2 step returns `script-extensions-disabled` for every status. |
+| V-6 | `ReviewCommandNodeTests.Collate_joins_a_succeeded_command_node_only` | Unit, CP-7, CP-9 | Run nodes: `analyse` latest row `Succeeded` with a `ReviewerOutput` holding one finding, and `lint` latest row `Failed` with a stale `ReviewerOutput` in `OutputJson`. `ReviewCommandSteps.Evidence(walk)` yields exactly (`command:analyse`, that output). | 0 starts. Red at S3 (the S2 selector is empty). Safety: G-11. |
+| V-7 | `ReviewCommandNodeTests.Checkout_uses_the_pinned_head_and_a_fork_pull_ref` | Unit, CP-7, CP-9 | Iteration `HeadSha` `aaaa...` differs from the run's live head `bbbb...`. The step's request carries `aaaa...`, and an argument `--sha={headSha}` arrives as `--sha=aaaa...`. The runner's fake `AddAsync` receives the mirror path, PR number 42 and `aaaa...`. A thrown `ReviewAgentRunnerException` gives `checkout-failed`, zero `RunCommandAsync`, and one `RemoveAsync` because the fake created the directory. `RepoPath` null gives `checkout-unavailable` and zero `AddAsync`. `Review:CommandIsolation` `none` gives `isolation-unavailable` and zero `AddAsync`. `Review:CommandTimeoutSeconds` 31 gives `invalid-configuration` and zero `AddAsync`. After `ok` and after `process-error`, `RemoveAsync` runs once. Reflection: the request type has no property whose name contains `Credential`, `Token`, `Remote` or `Environment`, and `ReviewCommandRunner` has no constructor parameter of type `IReviewGitCredentials`. | 0 starts. Red at S3 (the S2 runner refuses). Safety: G-10, G-17, G-27. Defence in depth, asserted but not positively controlled: the runner's own `none` refusal and `RemoveAsync`. Structural: request shape. |
+| V-8 | `ScriptReviewExtensionBackendTests.Command_checkout_is_read_only_and_has_no_credential_environment` | Unit, CP-8 red, CP-10 green, serial | Fixture: a temp root `r/` with worktree `r/wt/` holding `nonce.txt`; the parent process has `GH_TOKEN=canary` (set in the method, restored in `finally`); a marker path `r/started` that the fixture child writes when it starts. **Refusals, no start**: the allowlist names `GH_TOKEN` (`invalid-configuration`); isolation `none` with a checkout (`isolation-unavailable`); the executable is not in `ScriptAllowedExecutables` (`invalid-configuration`); on Linux, `sandbox` with no `ScriptBubblewrapExecutable` (`isolation-unavailable`). Each asserts the marker is absent. **Linux runs**: `ScriptBubblewrapExecutable` is a wrapper script under `r/` (`#!/bin/sh` then `exec <dotnet> <test dll> --antiphon-review-script-fixture=wrapper "$@"`, written, closed and chmodded before the first start). Wrapper mode records argv, whether `GH_TOKEN` is set, and the stdin length as JSON on stdout. Oracle: argv contains `--unshare-all`, the triple `--ro-bind <r/wt> /work/checkout`, and `--chdir /work/checkout`; no `--bind`; no argv element equals `r/` or another proper ancestor of `r/wt`; after `--`, the argument `{checkout}` arrives as `/work/checkout` and the argument `a b;echo x` arrives as one element; `GH_TOKEN` is unset; the stdin length is 0. **Windows runs**: isolation `sandbox` (low-integrity job), the child is the test host in command-child mode with working directory `r/wt`; it records that `nonce.txt` was readable, `GH_TOKEN` is unset and the stdin length is 0, and `{checkout}` arrives as the host path. **Both platforms**: a child argument `--fixture-exit=1` prints a SARIF-looking body and exits 1: `acceptExit` `[0]` gives `process-error` and null stdout, `[0, 1]` gives `ok` and that body. `--fixture-overflow` writes 17 KiB to stdout: `response-too-large`, null stdout. `--fixture-delay` sleeps 10 s with timeout 1: `timeout`. | 5 child starts per platform (the sh wrapper execs dotnet, so it is one process). The method never skips: the bind-set assertions exist only on Linux because Windows has no bind set (D-10 residual), so no `expected-platform-skips.json` entry and no NativeLinux row. Red at S3 (the S2 stub returns `invalid-configuration` for everything, so the `isolation-unavailable` variant fails). Safety: G-7, G-12, G-13, G-14, G-18 to G-25. |
+| V-9 | `ReviewCommandAdmissionTests.Getting_started_names_the_command_node` | Unit, CP-1, CP-2 | `getting-started.md` contains the new `:5116` sentence and does not contain `custom command node is still not built` or `A custom command node is not built yet`. | 1 file read, 0 starts. Red at S1. Docs, not a safety guard. |
 
 ### Guards the regression
 
 | ID | Decisive assertion |
 |---|---|
 | R-1 | V-1: omitted `onFailure` is `continue`; authored `stop` stays `stop`; the instance override `stop` wins. |
-| R-2 | V-2: a shell string, `runner`, and `label` are `invalid-parameter` after the kind exists. A relative executable never reaches the process. |
-| R-3 | V-3: both disabled paths perform zero checkouts and zero process starts. |
-| R-4 | V-5: a non-accepted exit discards SARIF-looking stdout. |
+| R-2 | V-2: a shell string, `command`, `runner` and `label` are `invalid-parameter` once the kind exists. A relative executable is `invalid-parameter`. |
+| R-3 | V-3: both disabled paths make zero checkouts and zero process calls, while arm C proves the enabled path does call them. |
+| R-4 | V-8: exit 1 with the default `acceptExit` is `process-error` and returns no stdout, even when stdout is SARIF; `[0, 1]` returns it. |
 | R-5 | V-4: the 33rd finding and one bad JSON line store nothing. |
-| R-6 | V-4: SARIF off the diff is not a finding. The 21st on-diff diagnostic follows `MaxFindings` 20 and is not a 21st finding. |
-| R-7 | V-7: the checkout arguments are the pinned head and the PR number. A failed checkout does not start a process. |
-| R-8 | V-6: collate's group is `command:<nodeId>` and a continued failure contributes none. |
-| R-9 | V-8: a denied environment name does not start the child. `none` does not start the child. |
-| R-10 | V-8: bubblewrap argv binds the worktree read-only at `/work/checkout`, unshares all, and does not bind the parent directory. |
-| R-11 | V-9 and CP-3: the old "not built" sentence is gone; the C2164 constructor pins still hold. |
-| R-12 | CP-4: `HasPendingModelChanges` is false. No migration file is added. |
-| R-13 | CP-11: the five existing extension rows still return `ok`, `invalid-output`, `response-too-large`, `timeout`, and `invalid-configuration`. |
+| R-6 | V-4: SARIF off the diff is not a finding. The 21st on-diff diagnostic is not a 21st finding (`MaxFindings` 20). |
+| R-7 | V-7: a failed checkout starts no process and removes the directory it created. |
+| R-8 | V-6: the group is `command:<nodeId>`, and a failed row with a stale body contributes nothing. |
+| R-9 | V-8: a denied environment name and isolation `none` each start nothing. |
+| R-10 | V-8: the worktree is bound read-only at `/work/checkout` and is the working directory. |
+| R-11 | V-9 and CP-3: the old sentence is gone; the C2164 constructor pins still hold. |
+| R-12 | CP-4 and CP-5: `HasPendingModelChanges` is false. No migration file is added. |
+| R-13 | CP-11: the five existing extension cases still return `ok`, `invalid-output`, `response-too-large`, `timeout` and `invalid-configuration`. |
+| R-14 | V-2: `timeout` 0, 31 and the string `"10"` are `invalid-parameter`. |
+| R-15 | V-7: `Review:CommandTimeoutSeconds` 31 is `invalid-configuration`. It is not clamped and nothing is checked out. |
+| R-16 | V-7: the checkout and `{headSha}` use the iteration's pinned head, not the run's live head. |
+| R-17 | V-8: an executable that is not allowlisted, and a `sandbox` that cannot start, each start nothing and do not fall back to `none`. |
+| R-18 | CP-12 and CP-13: `Plan_checkpoint_rows_select_declared_test_classes_or_are_retired` is green after S1 and after S3. The retirement ledger has no unused entry and no unresolved row. |
+| R-19 | V-8: the child does not see the parent's `GH_TOKEN`, and an argument with a space and `;` arrives as one argv element. |
+| R-20 | V-8: 17 KiB of stdout is `response-too-large`, and a 1-second deadline over a 10-second child is `timeout`. |
+| R-21 | V-8: the Linux argv has `--unshare-all` and binds nothing above the worktree. |
 
 ### Guard inventory
 
-| Guard | Invariant | Witness | Control |
+Every safety-critical guard is listed, each with exactly one positive control. There are 27 guards and 27 controls; none is missing and none is shared.
+
+| Guard | Plan ref and invariant | Witness | Control |
 |---|---|---|---|
-| G-1 | D-2 omitted command failure continues | V-1, R-1 | PC-1 |
-| G-2 | D-2 an authored stop is kept | V-1, R-1 | PC-2 |
-| G-3 | D-4 no shell string and no runner label | V-2, R-2 | PC-3 |
-| G-4 | D-4 executable is absolute and allowlisted | V-2, V-8 | PC-4 |
-| G-5 | D-3 command flag off starts nothing | V-3, R-3 | PC-5 |
-| G-6 | D-3 script flag off starts nothing | V-3, R-3 | PC-6 |
-| G-7 | D-6 rejected exit does not ingest stdout | V-5, R-4 | PC-7 |
-| G-8 | D-6 over-cap findings are not partial | V-4, R-5 | PC-8 |
-| G-9 | D-6 SARIF stays on the diff and under the cap | V-4, R-6 | PC-9 |
-| G-10 | D-7 checkout is the pinned head; failure starts no child | V-7, R-7 | PC-10 |
-| G-11 | D-6 collate ignores a continued failure | V-6, R-8 | PC-11 |
-| G-12 | D-9 denied environment names do not start | V-8, R-9 | PC-12 |
-| G-13 | D-8 `none` does not start a command child | V-8, R-9 | PC-13 |
-| G-14 | D-8 the worktree bind is read-only and unshared | V-8, R-10 | PC-14 |
-| G-15 | D-11 extension launch is unchanged | R-13 | PC-15 |
+| G-1 | D-2: an omitted command `onFailure` continues | V-1, R-1 | PC-1 |
+| G-2 | D-2: an authored `stop` is kept | V-1, R-1 | PC-2 |
+| G-3 | D-4: no `command` or `shell` string and no `runner` or `label` | V-2, R-2 | PC-3 |
+| G-4 | D-4: the executable is fully qualified at validation | V-2, R-2 | PC-4 |
+| G-5 | D-3: command flag off starts nothing | V-3, R-3 | PC-5 |
+| G-6 | D-3: no script backend means no checkout | V-3, R-3 | PC-6 |
+| G-7 | D-5 and D-6: an exit outside `acceptExit` discards stdout | V-8, R-4 | PC-7 |
+| G-8 | D-6: over-cap findings or a bad line are not partly stored | V-4, R-5 | PC-8 |
+| G-9 | D-6: command SARIF stays on the diff | V-4, R-6 | PC-9 |
+| G-10 | D-7: a failed checkout starts no child | V-7, R-7 | PC-10 |
+| G-11 | D-6: collate ignores a failed command row | V-6, R-8 | PC-11 |
+| G-12 | D-9: an allowlist that names a denied variable starts nothing | V-8, R-9 | PC-12 |
+| G-13 | D-8: isolation `none` does not start a command child in the backend | V-8, R-9 | PC-13 |
+| G-14 | D-8: the worktree bind is read-only | V-8, R-10 | PC-14 |
+| G-15 | D-11: an extension launch is unchanged (JSON on stdin) | R-13 | PC-15 |
+| G-16 | D-5: the node `timeout` is a whole number 1-30 at validation | V-2, R-14 | PC-16 |
+| G-17 | D-5: `Review:CommandTimeoutSeconds` outside 1-30 is refused at execution | V-7, R-15 | PC-17 |
+| G-18 | D-4: the executable must be allowlisted at execution | V-8, R-17 | PC-18 |
+| G-19 | D-9: the child environment is cleared before the allowlist fills it | V-8, R-19 | PC-19 |
+| G-20 | D-8: an isolation mode that cannot start does not fall back to `none` | V-8, R-17 | PC-20 |
+| G-21 | D-8: nothing above the worktree (its parent, the main git directory) is bound | V-8, R-21 | PC-21 |
+| G-22 | D-8: the command sandbox unshares the network (`--unshare-all`) | V-8, R-21 | PC-22 |
+| G-23 | D-4: arguments go through `ArgumentList`, never a shell line | V-8, R-19 | PC-23 |
+| G-24 | D-6: command stdout over 16 KiB is refused and not parsed | V-8, R-20 | PC-24 |
+| G-25 | D-5: the command deadline stops the child | V-8, R-20 | PC-25 |
+| G-26 | D-6: command SARIF keeps `MaxFindings` | V-4, R-6 | PC-26 |
+| G-27 | D-7: the checkout and `{headSha}` are the pinned iteration head | V-7, R-16 | PC-27 |
+
+Changed from the plan's list: G-7 is now witnessed in V-8, because S4 puts exit acceptance in `RunCommandAsync` and a fake process cannot show it. G-9, G-10 and G-14 are narrowed to one property each, and the other halves are G-26, G-27 and G-21/G-22. PC-15's plan mutation (the credential denylist inside `InvokeAsync`) could not go red, because CP-11's allowlist names no denied variable. PC-15 now mutates the extension's stdin, which is what a shared-path refactor would break.
+
+Asserted, not positively controlled (not safety-critical): the placeholder allowlist, the argument count and size bounds, the `acceptExit` shape and unknown params (input hygiene: an unknown placeholder stays literal and none of these reaches a shell); `missing-failure-route` (graph liveness, enforced by the existing route rule); the runner's own `none` refusal before checkout (defence in depth behind G-13); `RemoveAsync` after success (disk hygiene); the request and constructor reflection (structural, and G-12 and G-19 hold the behaviour); empty stdin and `{checkout}` / `{scratch}` expansion (function, not containment); extension `InvokeAsync` not applying the command denylist (compatibility).
 
 ### Positive controls
 
-Each control is one method filter `/*/*/Class/ExactMethod` on the bound pack, after land. A compile, fixture, or zero-test result is not red. Restore the source before the green run.
+Each control is one compiling defect, run after land on the bound pack with a method-scoped filter `/*/*/<Class>/<ExactMethod>`. A compile error, a fixture error or zero executed tests is not red. Restore the source and run the same methods green.
 
-| PC | Mutation | Red assertion |
+| PC | Break (file: method) | Expected red: method at assertion |
 |---|---|---|
-| PC-1 | `OnFailure` returns `stop` for a command node with no authored value. | V-1: the policy value is `continue`. |
-| PC-2 | An authored `stop` is rewritten to `continue`. | V-1: authored `stop` stays `stop`. |
-| PC-3 | Drop the `shell` / `runner` / `label` rejection. | V-2: those documents are `invalid-parameter`. |
-| PC-4 | Accept a relative executable. | V-2: the relative path is `invalid-parameter`. |
-| PC-5 | Ignore `CommandNodesEnabled` and call the runner. | V-3: zero `AddAsync` while the flag is off. |
-| PC-6 | Call `AddAsync` when the process port is missing. | V-3: zero `AddAsync` and status `script-extensions-disabled`. |
-| PC-7 | Parse stdout when the exit is not accepted. | V-5: exit 1 with default `acceptExit` stores no findings. |
-| PC-8 | Keep the first 32 findings when the 33rd is present. | V-4: status `invalid-output` and no stored findings. |
-| PC-9 | Skip the off-diff drop in the command SARIF path. | V-4: the off-diff diagnostic is not a finding. |
-| PC-10 | Start the process when `AddAsync` throws. | V-7: zero process calls. |
-| PC-11 | Collate a `FailedContinued` command row. | V-6: that group is absent. |
-| PC-12 | Start the child when the allowlist names `GH_TOKEN`. | V-8: status `invalid-configuration` and the marker is absent. |
-| PC-13 | Treat command isolation `none` as the script default and start. | V-8: status `isolation-unavailable` and the marker is absent. |
-| PC-14 | Omit `--ro-bind` of the worktree. | V-8: argv contains that bind at `/work/checkout`. |
-| PC-15 | Apply the credential denylist inside `InvokeAsync`. | CP-11 echo row: status stays `ok`. |
+| PC-1 | `ReviewWorkflowPolicy.OnFailure`: return `stop` for a command node with no authored value | `Command_kind_parses_and_omitted_onFailure_continues`: omitted value is `continue` |
+| PC-2 | `ReviewWorkflowPolicy.OnFailure`: rewrite an authored `stop` on a command node to `continue` | same method: authored `stop` stays `stop` |
+| PC-3 | `ReviewWorkflowValidator` command arm: drop the `command` / `shell` / `runner` / `label` rejection | `Shell_string_runner_label_and_bad_arguments_are_rejected`: `shell: "x"` is `invalid-parameter` |
+| PC-4 | `ReviewWorkflowValidator` command arm: accept an executable that is not fully qualified | same method: `bin/analyzer` is `invalid-parameter` |
+| PC-5 | `ReviewCommandSteps.RunAsync`: ignore `CommandNodesEnabled` | `Disabled_flags_start_no_process`: arm A has zero runner calls |
+| PC-6 | `ReviewCommandRunner`: call `AddAsync` before checking for the process port | same method: arm B has zero `AddAsync` |
+| PC-7 | `ScriptReviewExtensionBackend.RunCommandAsync`: accept any exit code | `Command_checkout_is_read_only_and_has_no_credential_environment`: `--fixture-exit=1` with `[0]` is `process-error` |
+| PC-8 | the shared findings helper (or the jsonl parser): keep the first 32 findings, or the valid lines, instead of failing | `Sarif_findings_and_jsonl_stdout_become_findings`: 33 findings is `invalid-output` with a null output |
+| PC-9 | `ReviewCommandSteps` SARIF path: build a finding from every parsed diagnostic instead of calling `ToFindings` (a null diff would drop every finding, so it is not this control) | same method, whose off-diff case runs first: the `src/a.cs:40` result is not a finding |
+| PC-10 | `ReviewCommandRunner`: start the process when `AddAsync` throws | `Checkout_uses_the_pinned_head_and_a_fork_pull_ref`: zero `RunCommandAsync` |
+| PC-11 | `ReviewCommandSteps.Evidence`: drop the `Succeeded` filter | `Collate_joins_a_succeeded_command_node_only`: `lint` is absent |
+| PC-12 | `RunCommandAsync`: skip the denied-name check | V-8 method: allowlist `GH_TOKEN` is `invalid-configuration` and the marker is absent |
+| PC-13 | `RunCommandAsync`: treat isolation `none` as allowed when a checkout is set | V-8 method: `none` is `isolation-unavailable` and the marker is absent |
+| PC-14 | `RunCommandAsync`: bind the worktree with `--bind` | V-8 method: the `--ro-bind <r/wt> /work/checkout` triple and no `--bind` |
+| PC-15 | `InvokeAsync`: write an empty stdin instead of the request JSON | `Enforces_the_child_process_contract(echo, ok, True)`: status `ok` |
+| PC-16 | `ReviewWorkflowValidator` command arm: accept `timeout` 31 | `Shell_string_runner_label_and_bad_arguments_are_rejected`: `timeout: 31` is `invalid-parameter` |
+| PC-17 | where S4 reads `ReviewCommandSettings.CommandTimeoutSeconds`: clamp 31 to 30 instead of refusing | `Checkout_uses_the_pinned_head_and_a_fork_pull_ref`: `invalid-configuration` and zero `AddAsync` |
+| PC-18 | `RunCommandAsync`: skip the `ScriptAllowedExecutables` check | V-8 method: not-allowlisted is `invalid-configuration` and the marker is absent |
+| PC-19 | `RunCommandAsync`: omit `start.Environment.Clear()` | V-8 method: the recorded `GH_TOKEN` is unset |
+| PC-20 | `RunCommandAsync`: fall back to an unwrapped start when the bubblewrap path is missing | V-8 method: `isolation-unavailable` and the marker is absent |
+| PC-21 | `RunCommandAsync`: add `--ro-bind <parent> <parent>` for the worktree's parent | V-8 method: no argv element is a proper ancestor of `r/wt` |
+| PC-22 | `RunCommandAsync`: drop `--unshare-all` from the command argv | V-8 method: argv contains `--unshare-all` |
+| PC-23 | `RunCommandAsync`: put the joined arguments in `start.Arguments` instead of `ArgumentList` | V-8 method: `a b;echo x` is one argv element |
+| PC-24 | `RunCommandAsync`: raise the command stdout cap to 32 KiB | V-8 method: `--fixture-overflow` is `response-too-large` |
+| PC-25 | `RunCommandAsync`: ignore the node timeout and use 30 s | V-8 method: `--fixture-delay` with timeout 1 is `timeout` |
+| PC-26 | `ReviewCommandSteps` SARIF path: pass `MaxFindings = int.MaxValue` | `Sarif_findings_and_jsonl_stdout_become_findings`: 21 on-diff results give 20 findings |
+| PC-27 | `ReviewCommandSteps`: build the request from the run's live head instead of the iteration head | `Checkout_uses_the_pinned_head_and_a_fork_pull_ref`: `AddAsync` receives `aaaa...` |
+
+Post-land Mutation: break, red, restore, green. Code runs only the V/R rows; Review judges the controls before land. Batches follow git-common: mutations batch only when they touch different files and methods and are witnessed by different test methods. Antiphon.Tests takes five batches: {PC-1, PC-3, PC-5, PC-8, PC-10}, {PC-2, PC-4, PC-6, PC-9}, {PC-16, PC-17, PC-26}, {PC-27}, {PC-11}. (PC-17 belongs to whichever file reads the setting; if that is `ReviewCommandSteps`, move it to its own batch.) The 13 script controls (PC-7, PC-12 to PC-15, PC-18 to PC-25) all edit `ScriptReviewExtensionBackend.cs`, and 12 of them share the V-8 method, so each is its own cycle.
+
+### Out of scope
+
+- The `CollateAsync` call site that iterates `ReviewCommandSteps.Evidence`. No in-process seam reaches collate, and the only driver is `ReviewEndToEndApiTests` (shared app and PostgreSQL), which ordinary scope does not run. V-6 proves the selection; Review reads the call site; rc qualification runs `ReviewEndToEndApiTests` through the derived impact index.
+- A real `git worktree add` from the command runner. `GitReviewCheckout` is unchanged and already used by the one-shot reviewers.
+- A kernel bubblewrap denial and a Windows filesystem or network denial (D-10).
+- The Windows arms of V-8 on this Linux runner. They run in the Windows rc qualification.
+- Client Vitest. `fakeReviewApi.test.ts` (Prompt graph) and `WorkflowTab.test.tsx` do not assert the kind set. CP-6 `tsc -b` proves the type closure of `NodeKind`, `NODE_KIND_META`, `KIND_ICON` and `KINDS`.
+- The 42 derived-impact classes `scripts/antiphon impacted-classes` lists for the touched paths (for example `ReviewWorkflowValidatorTests` and `ReviewEndToEndApiTests`). Under the 2026-11-30 rule these are rc-qualification scope, not Code scope.
+
+### Existing tests affected
+
+CARD-1782 kinds, from `scripts/antiphon impacted-classes --path <the S2/S4 file list> --json` on base `c9b55c8e`: `persistence-model-checks` (`AppDbContextModelTests`, `SessionTranscriptSummaryMigrationInvariantTests`: CP-4, CP-5) and `contracts` (`ContractSnapshotTests`, OptIn, not a row; see the plan's section above). There is no migration, no public DTO or route, no operation label, no remote script function and no statement budget. `ReviewEngineRouteDocumentationTests` reads `api.md` for routes only; the `NodeKind` line is not a route, so no change is expected and it is not a row. `ReviewWorkflowOverlayReMergeTests.C2164_...` changes (CP-3). `ScriptReviewExtensionBackendTests.Enforces_the_child_process_contract` keeps its five cases (CP-11). The retirement ledger loses its CARD-2424 entries (below).
+
+**Ledger edits, owned by Code, each in the same commit that adds the class:**
+
+- S1 red commit (adds `ReviewCommandAdmissionTests`): delete `"CP-1"` and `"CP-2"` from the `docs/superpowers/plans/2026-12-14-card-2424-custom-command-node-plan.md` entry of `tests/checkpoint-retired-selections.json`, and delete the clause `CARD-2424 S1 deletes CP-1 and CP-2 ReviewCommandAdmissionTests ... adds that class, and` from its `note` (keep the S3 clause). CP-12 proves it.
+- S3 red commit (adds `ReviewCommandNodeTests`): delete `"CP-7"` and `"CP-9"`, which empties the entry, so delete the plan key, and delete the remaining CARD-2424 sentence from `note`. CP-13 proves it.
+- No other row of this table names an undeclared class: CP-8, CP-10 and CP-11 name `ScriptReviewExtensionBackendTests`, and CP-3, CP-12 and CP-13 name existing classes. This TestDesign commit does not change the ledger.
+
+### Test timeouts
+
+Measured on base `c9b55c8e`, server2, load average 24 on 24 cores, n = 69 in-process review unit tests (`ReviewExtensionTests`, `ReviewSarifTests`, `ReviewFileConventionsTests` on one build): p50 0.12 s, p95 0.40 s, max 0.46 s. Script children (CP-11 TRX): 0.05 to 0.75 s per start, and the 1-second deadline case took 1.17 s. All are provisional under R5 and CARD-1563: the class sample is a proxy, the new methods do not exist yet, and the bounded collection plan is 20 comparable samples within 14 days.
+
+- `ReviewCommandAdmissionTests` and `ReviewCommandNodeTests`: class-level `[Timeout(5_000)]`. `ceil(2 * p95)` is 1 s, which sits inside the server2 scheduling stalls already seen to fail sub-second bounds (`TimeoutTests` 200 ms flake) and would make pass or fail depend on host speed (R10). 5 s is a recorded exception: measurement is this proxy sample, card CARD-1563.
+- `Command_checkout_is_read_only_and_has_no_credential_environment`: `[Timeout(20_000)]`. Estimated body 3 to 5 s (5 starts at up to 0.75 s, plus the 1 s deadline). The product timeout is 5 s for every variant except the 1-second deadline case, so one hung child is cut by its own deadline first. 20 s matches the sibling review classes' `20_000`, and is recorded as a provisional CARD-1563 exception until measured.
+- Every new method is `async Task`, so TUnit enforces `[Timeout]`. No existing timeout is widened.
 
 ### Checkpoints
 
-One isolated build and one filter per row. A reused build shares `After` with the row it names. `Min` is TUnit executed results. Red rows count failures as executed. No `[Arguments]` on the new methods, so each new method is one result. CP-11's existing method is five argument results.
+One isolated build and one filter per row. A reused build shares `After` with the row it names. `Min` is TUnit executed results; a red row counts its failures as executed. The new methods have no `[Arguments]`, so each is one result. CP-4's class is 11 methods and 22 results (one method has 12 argument cases). CP-11's method is 5 argument results. CP-12 and CP-13 run after their slice's red row on the same build; they are listed last so the ledger-keyed CP ids above them keep their numbers. EstimatedMinutes comes from the base measurement under Cost.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2424-s1/` | admit-red | `/*/*/ReviewCommandAdmissionTests/*` | V-1, V-2, V-9, R-1, R-2 | 3 executed, 3 failed | 3 | 12 | false |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2424-s2/` | admit-green | `/*/*/ReviewCommandAdmissionTests/*` | V-1, V-2, V-9, R-1, R-2 | 3 executed, 0 failed | 3 | 12 | false |
-| CP-3 | S2 | `CP-2` | doc-pin | `/*/*/ReviewWorkflowOverlayReMergeTests/C2164_ReviewService_trailing_parameters_and_getting_started_sentences` | R-11 | 1 executed, 0 failed | 1 | 3 | false |
-| CP-4 | S2 | `tests/Antiphon.Server.Persistence.Tests -> bin-c2424-model/` | model | `/*/*/AppDbContextModelTests/*` | R-12 | 11 executed, 0 failed | 11 | 10 | false |
-| CP-5 | S2 | `CP-4` | transcript-model | `/*/*/SessionTranscriptSummaryMigrationInvariantTests/*` | R-12 | 2 executed, 0 failed | 2 | 3 | false |
-| CP-6 | S2 | n/a | client-types | `pwsh -NoProfile -Command "Set-Location client; npx tsc -b --pretty false"` | V-9 | exit 0 | n/a | 4 | false |
-| CP-7 | S3 | `tests/Antiphon.Tests -> bin-c2424-s3/` | node-red | `/*/*/ReviewCommandNodeTests/*` | V-3, V-4, V-5, V-6, V-7, R-3, R-4, R-5, R-6, R-7, R-8 | 5 executed, 5 failed | 5 | 12 | false |
-| CP-8 | S3 | `tests/Antiphon.Review.Extensions.Scripts.Tests -> bin-c2424-script/` | script-red | `/*/*/ScriptReviewExtensionBackendTests/Command_checkout_is_read_only_and_has_no_credential_environment` | V-8, R-9, R-10 | 1 executed, 1 failed | 1 | 6 | true |
-| CP-9 | S4 | `tests/Antiphon.Tests -> bin-c2424-s4/` | node-green | `/*/*/ReviewCommandNodeTests/*` | V-3, V-4, V-5, V-6, V-7, R-3, R-4, R-5, R-6, R-7, R-8 | 5 executed, 0 failed | 5 | 12 | false |
-| CP-10 | S4 | `tests/Antiphon.Review.Extensions.Scripts.Tests -> bin-c2424-script2/` | script-green | `/*/*/ScriptReviewExtensionBackendTests/Command_checkout_is_read_only_and_has_no_credential_environment` | V-8, R-9, R-10 | 1 executed, 0 failed | 1 | 6 | true |
-| CP-11 | S4 | `CP-10` | script-extension | `/*/*/ScriptReviewExtensionBackendTests/Enforces_the_child_process_contract` | R-13 | 5 executed, 0 failed | 5 | 3 | true |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2424-s1/` | admit-red | `/*/*/ReviewCommandAdmissionTests/*` | V-1, V-2, V-9, R-1, R-2, R-14 | 3 executed, 3 failed | 3 | 15 | false |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2424-s2/` | admit-green | `/*/*/ReviewCommandAdmissionTests/*` | V-1, V-2, V-9, R-1, R-2, R-14 | 3 executed, 0 failed | 3 | 15 | false |
+| CP-3 | S2 | `CP-2` | doc-pin | `/*/*/ReviewWorkflowOverlayReMergeTests/C2164_ReviewService_trailing_parameters_and_getting_started_sentences` | R-11 | 1 executed, 0 failed | 1 | 5 | false |
+| CP-4 | S2 | `tests/Antiphon.Server.Persistence.Tests -> bin-c2424-model/` | model | `/*/*/AppDbContextModelTests/*` | R-12 | 22 executed, 0 failed | 22 | 5 | false |
+| CP-5 | S2 | `CP-4` | transcript-model | `/*/*/SessionTranscriptSummaryMigrationInvariantTests/*` | R-12 | 2 executed, 0 failed | 2 | 1 | false |
+| CP-6 | S2 | n/a | client-types | `pwsh -NoProfile -Command "Set-Location client; npx tsc -b --pretty false"` | V-9 | exit 0 | n/a | 3 | false |
+| CP-7 | S3 | `tests/Antiphon.Tests -> bin-c2424-s3/` | node-red | `/*/*/ReviewCommandNodeTests/*` | V-3, V-4, V-5, V-6, V-7, R-3, R-5, R-6, R-7, R-8, R-15, R-16 | 5 executed, 5 failed | 5 | 15 | false |
+| CP-8 | S3 | `tests/Antiphon.Review.Extensions.Scripts.Tests -> bin-c2424-script/` | script-red | `/*/*/ScriptReviewExtensionBackendTests/Command_checkout_is_read_only_and_has_no_credential_environment` | V-8, R-4, R-9, R-10, R-17, R-19, R-20, R-21 | 1 executed, 1 failed | 1 | 4 | true |
+| CP-9 | S4 | `tests/Antiphon.Tests -> bin-c2424-s4/` | node-green | `/*/*/ReviewCommandNodeTests/*` | V-3, V-4, V-5, V-6, V-7, R-3, R-5, R-6, R-7, R-8, R-15, R-16 | 5 executed, 0 failed | 5 | 15 | false |
+| CP-10 | S4 | `tests/Antiphon.Review.Extensions.Scripts.Tests -> bin-c2424-script2/` | script-green | `/*/*/ScriptReviewExtensionBackendTests/Command_checkout_is_read_only_and_has_no_credential_environment` | V-8, R-4, R-9, R-10, R-17, R-19, R-20, R-21 | 1 executed, 0 failed | 1 | 4 | true |
+| CP-11 | S4 | `CP-10` | script-extension | `/*/*/ScriptReviewExtensionBackendTests/Enforces_the_child_process_contract` | R-13 | 5 executed, 0 failed | 5 | 1 | true |
+| CP-12 | S1 | `CP-1` | ledger-s1 | `/*/*/PlanCheckpointClassSelectionGuardTests/Plan_checkpoint_rows_select_declared_test_classes_or_are_retired` | R-18 | 1 executed, 0 failed | 1 | 5 | false |
+| CP-13 | S3 | `CP-7` | ledger-s3 | `/*/*/PlanCheckpointClassSelectionGuardTests/Plan_checkpoint_rows_select_declared_test_classes_or_are_retired` | R-18 | 1 executed, 0 failed | 1 | 5 | false |
 
-Rows run through the checkpoint tool, which takes the build slot. CP-6 is the non-TUnit command in `Filter`. CP-8, CP-10, and CP-11 are serial because they spawn a child.
+Rows run through the checkpoint tool, which takes the build slot, one run per committed slice group: S1 = CP-1, CP-12; S2 = CP-2 to CP-6; S3 = CP-7, CP-8, CP-13; S4 = CP-9 to CP-11. CP-6 is the non-TUnit command in `Filter`. CP-8, CP-10 and CP-11 are serial because they start children. No `totalTimeoutMinutes` line is set, so each run's allowance is the derived `max(30, 2 * sum + 10)`: S1 50, S2 68, S3 58, S4 50, and 196 for the whole table.
 
 ### Cost
 
-No row was timed in Plan. The figures are provisional ceilings, not a measured p95. A fresh `Antiphon.Tests` or persistence build is the long phase. Discovery, the unit body, and teardown are each under 5 seconds per method. The script child is a fixture process that exits immediately; its production deadline in the test is 2 seconds. There is no container, no migration apply, no AppHost, and no live database (the model tests use `Host=127.0.0.1;Port=1` and do not open it). Slot wait is not part of the body budget. The longest row ceiling is 12 minutes. A row whose measured total exceeds 30 minutes is a Debug task with the TRX. TestDesign replaces these ceilings with a sample.
+Base measurement, all on `c9b55c8e`, server2, load average 24/24, slot wait 0 s, every row green:
+
+| Row (base equivalent) | Measured wall | Of which | EstimatedMinutes |
+|---|---:|---|---:|
+| CP-3 own build (`bin-c2424-td/`) | 634 s | MSBuild 6 m 48 s; test host 14 s; first-run checkpoint-tool bootstrap 112 s before it, not counted | (fresh Antiphon.Tests build row: CP-1, CP-2, CP-7, CP-9) 15 |
+| guard class, `--no-build` on that build | 249 s | 6 tests 121 s (`Plan_checkpoint_rows_...` 24.8 s, `C2082_Repository_readers_...` 112 s); reuse overhead about 128 s | (one method: CP-12, CP-13) 5 |
+| CP-3 reuse equivalent | about 142 s | 128 s overhead plus 14 s host | 5 |
+| CP-4 | 128 s | MSBuild 68 s; host 14.6 s; 22 results | 5 |
+| CP-5 `--no-build` | 23 s | 2 results | 1 |
+| CP-6 `tsc -b` | 70 s | exit 0 | 3 |
+| CP-11 own build | 99 s | MSBuild 66 s; host 5.3 s; 5 results | (CP-8, CP-10) 4 |
+| CP-11 reuse equivalent | about 20 s | host 5.3 s | 1 |
+| mutation rebuild, Antiphon.Tests (one body edit in `server/Application`) | 150 s | incremental, same output and properties | n/a |
+| mutation rebuild, script tests (one body edit in the script backend) | 24 s | MSBuild 7.5 s | n/a |
+
+EstimatedMinutes is about twice the measured wall, rounded up to whole minutes. One exception: the four fresh Antiphon.Tests build rows measured 10.6 min, so twice that is 21, which would make the derived row deadline `3 * 21 = 63` minutes, past the importer's 45-minute advisory. They carry 15, which gives a 45-minute deadline, 4.2 times the measured wall. This is a provisional single sample under load (R5).
+
+- **Ordinary V/R floor (Code)** = sum of EstimatedMinutes = 15+15+5+5+1+3+15+4+15+4+1+5+5 = **93 minutes** over 13 rows and 7 builds. The measured-basis expectation is about 58 minutes, plus a one-time 2-minute tool bootstrap in a fresh worktree.
+- **PC floor (Mutation)**, estimated from the measured rebuilds. One bound-pack build (Antiphon.Tests 10.6 min plus script tests 1.7 min) is about 12.5 min. Five Antiphon.Tests batches: red rebuild 2.5 plus methods 0.5, then restore, green rebuild 2.5 plus 0.5, is 6 min each, so 30 min. Thirteen script cycles: red 0.4 plus 0.3, then green 0.4 plus 0.3, is about 1.5 min each, so 20 min. PC floor is about **50 minutes** plus 12.5 setup, so **about 63 minutes**.
+- **Total** = Code about 93 (estimated floor; about 60 measured basis) plus Mutation about 63 = **about 156 minutes estimated**.
+- **Savings.** Batching and incremental rebuilds replace 27 fresh isolated builds (14 × 2 × 10.6 + 13 × 2 × 1.7, about 341 min) with about 63 min, saving about 278 min. Batching the 14 Antiphon.Tests controls into five saves 54 min over one cycle each (84 min). Running one guard method instead of the whole guard class saves 96 s per guard row (the C2082 method alone is 112 s). Proving the ledger with the existing build instead of a second Antiphon.Tests build saved one 10.6-minute build in this TestDesign.
+- **R10 process starts.** `ReviewCommandAdmissionTests`: 0 per test (one doc read in V-9). `ReviewCommandNodeTests`: 0 per test (fake checkout, runner and process; `ScriptedCodeHost` diff). V-8: 5 child starts per platform and 0 for the four refusal variants. Its setup is in process: temp directories, the nonce file, and the wrapper script written and chmodded once inside the `ProcessSpawnLimit` slot, so no concurrent fork holds its write handle (ETXTBSY). CP-11: 4 starts, unchanged. The only host-speed-sensitive case is V-8's 1-second deadline, and its oracle (`timeout`) holds however slow the start is. The other product deadlines are 5 s against sub-second children.
+- **Seam and budget gaps:** none that route back to Plan. The selector `ReviewCommandSteps.Evidence` and the S2 compile surface are test-reachability preconditions inside the plan's own D-11 seams. They do not change the fix design. Collate's missing in-process seam is a pre-existing gap, recorded under Out of scope.
 
 ## Performance budget
 
@@ -280,6 +397,8 @@ Selections are the eleven rows above, each its own checkpoint invocation. Projec
 Phases, provisional: build and slot wait reported on the CHECKPOINT line and not inside the body; no container start; no data seed; no host startup; no migration; model construction is in-memory; test body under 5 seconds for a unit method and under 5 seconds for the script child including process start; teardown under 2 seconds. The script fixture's module initializer is once per test process. Unit tests construct fakes per method and share nothing that needs a reset. The script test uses a unique temp checkout directory and deletes it.
 
 Recording is the row TRX. Membership is the method names in `Expect`. The only external-call bound is the script child's 2-second deadline, about twice a sub-second fixture exit. No TUnit timeout is widened. No row is expected over 30 minutes. The ceilings are unmeasured; the sample and the replacement p95 belong to TestDesign.
+
+TestDesign refinement (measured on base `c9b55c8e`; see `### Cost` and `### Test timeouts`): the table now has 13 rows. CP-12 and CP-13 are the guard rows, which add no build. The longest row is a fresh Antiphon.Tests build: 10.6 minutes measured, EstimatedMinutes 15. The test bodies are seconds: the in-process proxy p95 is 0.40 s, CP-4's host is 14.6 s, CP-11's host is 5.3 s, and the guard method is 24.8 s. V-8's product deadlines are 5 s per child, plus one deliberate 1-second deadline case; this replaces the plan's 2-second figure, so a loaded host cannot turn a sub-second child into a spurious `timeout`. New `[Timeout]` attributes are 5 s per in-process class and 20 s for V-8. Both are provisional CARD-1563 exceptions with their reasons recorded. No existing timeout is widened. No slice group's run exceeds 30 minutes at its measured basis (S1 13, S2 17, S3 15, S4 13 minutes).
 
 ## Out of scope
 
