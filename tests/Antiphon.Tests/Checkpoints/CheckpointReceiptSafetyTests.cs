@@ -159,22 +159,27 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         reused.StateUnchanged.ShouldBeTrue();
     }
 
+    // Group-110 round 12: the subject is fixture reuse (a restored receipt pair answers exactly like a fresh one), so
+    // the fresh, first-reuse and second-reuse legs all run the CLI dispatch in-process (Program.RunAsync, as
+    // RunReceiptCommandAsync). The out-of-process contract for each verb stays in
+    // malformed_state_shape_by_verb_table_matches_documented_exits (one native child per verb) and
+    // receipt_row_and_build_identities_refuse_blank_without_writing. This test used 21 dotnet children (18 s).
     [Test]
-    public async Task reused_state_fixture_matches_a_fresh_child_refusal()
+    public async Task reused_state_fixture_matches_a_fresh_fixture_refusal()
     {
-        await CompareChild("status", json => json["rows"] = null);
-        await CompareChild("wait", json => json["rows"] = null);
-        await CompareChild("validate", json => json["rows"] = null);
-        await CompareChild("clean", json => json["rows"]![0]!["id"] = " ");
-        await CompareChild("report", json => { });
-        await CompareChild("report-merge", json => { }, "report.json");
-        await CompareChild("status", json => json["rows"]![0]!["id"] = "", "report.json");
+        await CompareReuse("status", json => json["rows"] = null);
+        await CompareReuse("wait", json => json["rows"] = null);
+        await CompareReuse("validate", json => json["rows"] = null);
+        await CompareReuse("clean", json => json["rows"]![0]!["id"] = " ");
+        await CompareReuse("report", json => { });
+        await CompareReuse("report-merge", json => { }, "report.json");
+        await CompareReuse("status", json => json["rows"]![0]!["id"] = "", "report.json");
     }
 
-    private async Task CompareChild(string verb, Action<JsonObject> mutate, string file = "state.json")
+    private async Task CompareReuse(string verb, Action<JsonObject> mutate, string file = "state.json")
     {
         var (freshRoot, freshRun) = Fixture();
-        var fresh = await MutatedChild(freshRoot, freshRun, verb, mutate, file);
+        var fresh = await MutatedRun(freshRoot, freshRun, verb, mutate, file);
 
         var (reusedRoot, reusedRun) = Fixture();
         var snapshot = Snapshot(reusedRun);
@@ -185,9 +190,9 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         File.WriteAllText(Path.Combine(Path.Combine(reusedRun, "debris-dir"), "nested.txt"), "y");
         File.WriteAllText(Path.Combine(reusedRun, "state.json"), "{}");
         Restore(reusedRun, snapshot);
-        var first = await MutatedChild(reusedRoot, reusedRun, verb, mutate, file);
+        var first = await MutatedRun(reusedRoot, reusedRun, verb, mutate, file);
         Restore(reusedRun, snapshot);
-        var second = await MutatedChild(reusedRoot, reusedRun, verb, mutate, file);
+        var second = await MutatedRun(reusedRoot, reusedRun, verb, mutate, file);
 
         first.Exit.ShouldBe(fresh.Exit, verb);
         first.Output.ShouldBe(fresh.Output, verb);
@@ -197,14 +202,14 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         second.Unchanged.ShouldBe(fresh.Unchanged, verb + "-again");
     }
 
-    private async Task<(int Exit, string Output, bool Unchanged)> MutatedChild(string root, string run, string verb, Action<JsonObject> mutate, string file)
+    private static async Task<(int Exit, string Output, bool Unchanged)> MutatedRun(string root, string run, string verb, Action<JsonObject> mutate, string file)
     {
         var path = Path.Combine(run, file);
         var json = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
         mutate(json);
         File.WriteAllText(path, json.ToJsonString());
         var before = Directory.GetFiles(run).ToDictionary(file => file, File.ReadAllBytes);
-        var result = await Child(root, run, verb);
+        var result = await RunReceiptCommandAsync(root, run, verb);
         var unchanged = before.All(pair => File.Exists(pair.Key) && File.ReadAllBytes(pair.Key).SequenceEqual(pair.Value));
         return (result.Exit, result.Output.Replace(root, "<root>", StringComparison.Ordinal), unchanged);
     }
