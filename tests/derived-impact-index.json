@@ -253,9 +253,9 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 99,
+      "classes": 100,
       "reason": "cap",
-      "owed": 74,
+      "owed": 75,
       "first": [
         "LibGit2VsGitWorktreeListTests",
         "AdvisoryChangePolicyTests",
@@ -300,6 +300,7 @@
         "InProcessGitCommandsTests",
         "InProcessGitRepositoryContractTests",
         "InProcessObservationPinTests",
+        "LandConflictResolverSpawnTests",
         "LandGraphLandRefreshTests",
         "LandMergeBranchWitnessTests",
         "LandNonCodeSkipInvariantTests",
@@ -11164,9 +11165,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandRequest.cs",
-      "classes": 70,
+      "classes": 71,
       "reason": "cap",
-      "owed": 45,
+      "owed": 46,
       "first": [
         "AgentTaskLandQueueAgingTests",
         "AgentTaskLandRefusedRetryTests",
@@ -11197,6 +11198,7 @@
         "ExpectationObservationAdapterTests",
         "ExpectationSnapshotTests",
         "InterimVerificationLandGuardTests",
+        "LandConflictResolverSpawnTests",
         "LandNotificationDestinationUnitTests",
         "LandRefRetentionTests",
         "LandRequestWriteDiagnosticTests",
@@ -18632,9 +18634,9 @@
     },
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 78,
+      "classes": 79,
       "reason": "cap",
-      "owed": 53,
+      "owed": 54,
       "first": [
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
@@ -18642,8 +18644,8 @@
         "AgentTaskLandVerifierTests",
         "AgentTaskReplyIntegrationTests",
         "InProcessGitRepositoryContractTests",
-        "PhoneHomeTaskDispatchProjectionTests",
-        "RepairSourceDispatchTests"
+        "LandConflictResolverSpawnTests",
+        "PhoneHomeTaskDispatchProjectionTests"
       ],
       "owedClasses": [
         "AgentTaskDispatchBaseGuardTests",
@@ -18674,6 +18676,7 @@
         "InProcessGitRepositoryContractTests",
         "InProcessObservationPinTests",
         "InboxConversationMigrationTests",
+        "LandConflictResolverSpawnTests",
         "LandMergeBranchWitnessTests",
         "LandNonCodeSkipTests",
         "LandWorkspaceTests",
@@ -18703,16 +18706,18 @@
     },
     {
       "path": "server/Infrastructure/Git/RepositoryMutationLease.cs",
-      "classes": 27,
+      "classes": 28,
       "reason": "cap",
-      "owed": 2,
+      "owed": 3,
       "first": [
+        "TaskParkPublicationTests",
         "RepositoryMutationLeaseTests",
         "RepositoryLeaseWindowsBoundaryTests"
       ],
       "owedClasses": [
         "RepositoryLeaseWindowsBoundaryTests",
-        "RepositoryMutationLeaseTests"
+        "RepositoryMutationLeaseTests",
+        "TaskParkPublicationTests"
       ]
     },
     {
@@ -23750,12 +23755,12 @@
       "reason": "cap",
       "owed": 68,
       "first": [
+        "RepositoryChildRecoveryTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskServiceIntegrationTests",
         "CardFileGitFailureAcceptanceTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "GitTreeTemplateTests",
-        "LandConflictResolverSpawnTests",
         "RepositoryMutationLeaseOwnerTests",
         "WorktreeDefaultCallerTests"
       ],
@@ -23797,7 +23802,6 @@
         "InProcessGitCommandsTests",
         "InterimVerificationLandGitTests",
         "InterimVerificationPolicyTests",
-        "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "MatrixChildReceiptTests",
         "NightlyPrerequisiteTests",
@@ -23810,6 +23814,7 @@
         "RepairSourceSettlementTests",
         "ReportBudgetWorkspacePortabilityTests",
         "RepositoryChildRecoveryCommandTests",
+        "RepositoryChildRecoveryTests",
         "RepositoryFenceObserverTests",
         "RepositoryMutationLeaseDescribeTests",
         "RepositoryMutationLeaseOwnerTests",
@@ -37377,6 +37382,12 @@
       ]
     },
     {
+      "path": "server/Application/Services/MergeHelperContainment.cs",
+      "classes": [
+        "LandConflictResolverSpawnTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/MergeHelperOutcome.cs",
       "classes": [
         "AgentTaskLandRequestTests",
@@ -48082,6 +48093,7 @@
         "DispatchBaseNotificationTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "GatedCommitServiceTests",
+        "LandConflictResolverSpawnTests",
         "LandVerificationWindowNativeTests",
         "LandVerificationWindowTests",
         "LandWarmArtifactsTests",
@@ -48093,7 +48105,6 @@
         "ReviewEvidenceRebindingTests",
         "RunnerSettlementSyncTests",
         "StartRefAvailabilityTests",
-        "TaskParkPublicationTests",
         "TaskProgressGitTests",
         "WorktreeBaseSelectionTests"
       ]
@@ -62971,12 +62982,12 @@
         "DispatchBaseNotificationTests",
         "DispatchSiblingInspectionTests",
         "GitWorkspaceServiceIndexLockTests",
+        "LandConflictResolverSpawnTests",
         "LandMergeBranchWitnessTests",
         "LandVerificationLeaseWindowTests",
         "LandingGitTests",
         "RepairSourceDispatchTests",
         "RepositoryChildJournalInspectorTests",
-        "RepositoryChildRecoveryTests",
         "TaskProgressGitTests",
         "WorktreeBaseSelectionTests",
         "WorktreeResidueSweepTests"
@@ -63930,6 +63941,7 @@
         "ImpactedClassesCensusTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "IncrementalSelectionSoundnessTests",
+        "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "RcInputManifestTests",
         "RcInputOwnersMapTests",
