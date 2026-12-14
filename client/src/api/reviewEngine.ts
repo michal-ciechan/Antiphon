@@ -1747,6 +1747,7 @@ export interface TriggerRuleSettings {
   includeDrafts?: boolean | null
   baseBranches?: string[] | null
   skipLabels?: string[] | null
+  skipAuthors?: string[] | null
   optInLabel?: string | null
   includePaths?: string[] | null
   excludePaths?: string[] | null

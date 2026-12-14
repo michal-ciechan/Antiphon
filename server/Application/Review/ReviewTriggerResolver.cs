@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Settings;
 
@@ -9,7 +10,7 @@ public static class ReviewTriggerResolver
     private static readonly ReviewTriggerRuleSettings Defaults = new()
     {
         Start = ReviewStartMode.Auto, Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = 120,
-        IncludeDrafts = false, BaseBranches = [], SkipLabels = [ReviewPollingRepo.DefaultSkipLabel],
+        IncludeDrafts = false, BaseBranches = [], SkipLabels = [ReviewPollingRepo.DefaultSkipLabel], SkipAuthors = [],
         OptInLabel = "antiphon:review", IncludePaths = [], ExcludePaths = [], PathMatch = "any",
         BaseMoved = ReviewBaseMovedMode.Auto, AllowSkipLabel = true, CommandsOnUnenrolledRepos = true,
     };
@@ -18,6 +19,12 @@ public static class ReviewTriggerResolver
         first is IReadOnlyList<string> a && second is IReadOnlyList<string> b
             ? a.SequenceEqual(b, StringComparer.OrdinalIgnoreCase)
             : EqualityComparer<T>.Default.Equals(first, second);
+
+    // CARD-2484: a skipAuthors entry is a login, case-insensitive, where only * and ? are wildcards; "[bot]" is literal.
+    private static bool AuthorMatches(string pattern, string login) =>
+        !string.IsNullOrWhiteSpace(pattern) && Regex.IsMatch(login,
+            "^" + Regex.Escape(pattern.Trim()).Replace(@"\*", ".*").Replace(@"\?", ".") + "$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     private static bool Owns(ReviewTriggerRule rule, ReviewTriggerFileOwners? owners) => rule.Origin.Scope switch
     {
@@ -160,6 +167,7 @@ public static class ReviewTriggerResolver
                 IncludeDrafts = Pick(s.IncludeDrafts, effective.IncludeDrafts, "includeDrafts"),
                 BaseBranches = Pick(s.BaseBranches, effective.BaseBranches, "baseBranches"),
                 SkipLabels = Pick(s.SkipLabels, effective.SkipLabels, "skipLabels"),
+                SkipAuthors = Pick(s.SkipAuthors, effective.SkipAuthors, "skipAuthors"),
                 OptInLabel = Pick(alias ?? s.OptInLabel, effective.OptInLabel, "optInLabel"),
                 IncludePaths = Pick(s.IncludePaths, effective.IncludePaths, "includePaths"),
                 ExcludePaths = Pick(s.ExcludePaths, effective.ExcludePaths, "excludePaths"),
@@ -262,6 +270,8 @@ public static class ReviewTriggerResolver
             return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: PR is a draft", "includeDrafts");
         if (effective.BaseBranches!.Count > 0 && !effective.BaseBranches.Contains(facts.BaseRef, StringComparer.OrdinalIgnoreCase))
             return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: base branch is excluded", "baseBranches");
+        if (effective.SkipAuthors!.Any(pattern => AuthorMatches(pattern, facts.AuthorLogin)))
+            return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: author is excluded", "skipAuthors");
         if (facts.Labels.Intersect(effective.SkipLabels!, StringComparer.OrdinalIgnoreCase).Any(label =>
             effective.AllowSkipLabel != false || !label.Equals(ReviewPollingRepo.DefaultSkipLabel, StringComparison.OrdinalIgnoreCase)))
             return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: PR has a skip label", "skipLabels");

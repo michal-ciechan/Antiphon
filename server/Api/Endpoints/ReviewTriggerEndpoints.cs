@@ -292,6 +292,8 @@ public static class ReviewTriggerEndpoints
             || (settings.LockedFields is { Count: > 0 } locks && (scope == ReviewTriggerScope.User
                 || locks.Distinct(StringComparer.Ordinal).Count() != locks.Count
                 || locks.Any(field => !SetFields(scope, settings).Contains(field))))
+            || (settings.SkipAuthors is { } authors && (scope is not (ReviewTriggerScope.Org or ReviewTriggerScope.Team or ReviewTriggerScope.Repo)
+                || authors.Any(string.IsNullOrWhiteSpace)))
             || (settings.Reason is not null && scope != ReviewTriggerScope.User)
             || (settings.Start is { } start && !Enum.IsDefined(start))
             || (settings.Updates is { } updates && !Enum.IsDefined(updates))

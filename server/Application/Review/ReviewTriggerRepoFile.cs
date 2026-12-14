@@ -98,6 +98,7 @@ internal static class ReviewTriggerRepoFile
                     "updateDebounceSeconds" => settings with { UpdateDebounceSeconds = Nonnegative(value) },
                     "baseBranches" => settings with { BaseBranches = List(value) },
                     "skipLabels" => settings with { SkipLabels = List(value) },
+                    "skipAuthors" => settings with { SkipAuthors = List(value) },
                     "requireLabel" => settings with { RequireLabel = Scalar(value) },
                     "optInLabel" => settings with { OptInLabel = Scalar(value) },
                     "includePaths" => settings with { IncludePaths = List(value) },

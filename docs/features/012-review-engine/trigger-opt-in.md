@@ -48,6 +48,11 @@ The existing per-repo filters move into the same settings and stay as they are: 
 
 - `baseMoved`: `auto` (the current base-drift behaviour) or `off`.
 - `allowSkipLabel`: default `true`. When `false`, `antiphon:skip` cannot opt a PR out, for mandatory review.
+- `skipAuthors` (CARD-2484, GitHub #272): org, team and repo rules only. PR author logins that never start a
+  review on their own, for example `["dependency-bot", "*[bot]"]`. Matching ignores case and only `*` and `?` are
+  wildcards. The author comes from the webhook payload, so no extra code host call is made. The decision reads
+  "Not reviewed: author is excluded (team x)". A more specific rule's list replaces the inherited one, and a
+  `/antiphon review` command still starts a run.
 
 ## Scopes and precedence
 

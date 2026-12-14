@@ -31,6 +31,7 @@ const fields: RuleField[] = [
   { key: 'baseBranches', label: 'Base branches', type: 'list' },
   { key: 'allowSkipLabel', label: 'Allow skip label', type: 'boolean' },
   { key: 'skipLabels', label: 'Skip labels', type: 'list' },
+  { key: 'skipAuthors', label: 'Skip authors', type: 'list' },
   { key: 'optInLabel', label: 'Opt-in label' },
   { key: 'includePaths', label: 'Include paths', type: 'list' },
   { key: 'excludePaths', label: 'Exclude paths', type: 'list' },
