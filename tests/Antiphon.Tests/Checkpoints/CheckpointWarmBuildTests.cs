@@ -444,7 +444,11 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
         SchedulerResult refused;
         using (var cache = fixture.Open())
         {
-            refused = await fixture.RunAsync(cache, boundary == "graph-refused" ? new ProcessDriver(factory) : driver,
+            // The graph answer is scripted (group-110): Graph.props references the absent App/Absent.csproj while the
+            // toggle exists, which CheckpointScriptedBuildFidelityTests checks against msbuild. Missing is the tool's check.
+            refused = await fixture.RunAsync(cache, boundary == "graph-refused"
+                    ? new ProcessDriver(factory) { GraphEvaluator = ScriptedGraphs.SealToggle(fixture.Root, fixture.GraphToggle) }
+                    : driver,
                 slots: slots, clock: clock, cancellationToken: cancel.Token, ownerBound: boundary == "ended-owner",
                 beforeLaunch: token =>
                 {
@@ -537,7 +541,8 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
         var processSlots = new SealSlots();
         using (var cache = fixture.Open(processIo))
         {
-            var recovered = await fixture.RunAsync(cache, new ProcessDriver(factory), "bin-driver", slots: processSlots);
+            var recovered = await fixture.RunAsync(cache, new ProcessDriver(factory) { GraphEvaluator = ScriptedGraphs.SealToggle(fixture.Root, fixture.GraphToggle) },
+                "bin-driver", slots: processSlots);
             recovered.ExitCode.ShouldBe(ExitCodes.Green, Describe(recovered));
             recovered.Rows.Single().State.ShouldBe("green");
             recovered.Rows.Single().Source.BuildSource.ShouldBe("verified");

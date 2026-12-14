@@ -440,7 +440,8 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
     }
     private static BuildConfinement.Baseline Prepare(string root, BuildConfinement.Ledger ledger)
     {
-        var prepared = BuildConfinement.Prepare(root, BuildArgs(), null, CancellationToken.None, ledger);
+        // The graph answer is incidental here: scripted, no references (group-110).
+        var prepared = BuildConfinement.Prepare(root, BuildArgs(), null, CancellationToken.None, ledger, graphEvaluator: new ScriptedGraphEvaluator());
         prepared.Refusal.ShouldBeNull(prepared.Detail);
         return prepared.Baseline.ShouldNotBeNull();
     }
@@ -490,7 +491,8 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
             if (CheckpointFixtures.IsBuild(request))
             {
                 Builds++;
-                var prepared = BuildConfinement.Prepare(request.WorkingDirectory, request.Arguments, null, ct, (BuildConfinement.Ledger?)request.Ledger);
+                var prepared = BuildConfinement.Prepare(request.WorkingDirectory, request.Arguments, null, ct, (BuildConfinement.Ledger?)request.Ledger,
+                    graphEvaluator: new ScriptedGraphEvaluator());
                 if (prepared.Refusal is not null) return Task.FromResult(new DriverResult(2, prepared.Detail, ""));
                 var output = request.Arguments.Single(a => a.StartsWith("--property:OutputPath=", StringComparison.Ordinal)).Split('=', 2)[1];
                 var payload = Path.Combine(request.WorkingDirectory, "App", output, "large.dll");

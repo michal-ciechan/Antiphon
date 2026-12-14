@@ -624,7 +624,8 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
 
     private static BuildConfinement.Baseline Prepare(string root, BuildConfinement.Ledger? ledger, CancellationToken cancellationToken)
     {
-        var prepared = BuildConfinement.Prepare(root, Arguments, null, cancellationToken, ledger);
+        // The graph answer is incidental here: scripted, no references (group-110).
+        var prepared = BuildConfinement.Prepare(root, Arguments, null, cancellationToken, ledger, graphEvaluator: new ScriptedGraphEvaluator());
         prepared.Refusal.ShouldBeNull(prepared.Detail);
         return prepared.Baseline.ShouldNotBeNull();
     }
