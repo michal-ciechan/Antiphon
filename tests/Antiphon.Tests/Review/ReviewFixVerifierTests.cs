@@ -432,6 +432,154 @@ public class ReviewFixVerifierTests
         model.Requests.ShouldBeEmpty();
     }
 
+    private const string PolicyPath = ".antiphon/review/policy.yaml";
+
+    /// <summary>GitHub #266: the carve-out block a finding was raised on, as its stored hunk at the reviewed head.</summary>
+    private const string CarveOutHunk = """
+        @@ -0,0 +1,10 @@
+        +  - name: tooling-carveout
+        +    tier: standard
+        +    match:
+        +      - tools/foo/settings.ps1
+        +      - tools/foo/secrets.ps1
+        """;
+
+    private static string PolicyChange(string replacement) => $"""
+        diff --git a/{PolicyPath} b/{PolicyPath}
+        --- a/{PolicyPath}
+        +++ b/{PolicyPath}
+        @@ -1,10 +1,5 @@
+         rules:
+           - name: tooling
+        -    tier: low
+        +    tier: tooling
+             match:
+               - tools/**
+        -  - name: tooling-carveout
+        -    tier: standard
+        -    match:
+        -      - tools/foo/settings.ps1
+        -      - tools/foo/secrets.ps1{replacement}
+        """;
+
+    private static ReviewFinding CarveOutFinding()
+    {
+        var finding = Finding("F1", PolicyPath, "- tools/foo/settings.ps1", 9, "c1");
+        finding.Hunk = CarveOutHunk;
+        return finding;
+    }
+
+    [Test]
+    public async Task C266_a_finding_whose_code_the_author_deleted_is_outdated_with_no_model_call()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], PolicyChange(""));
+        var model = new ProviderDecisions();
+        var finding = CarveOutFinding();
+        var events = new List<ReviewFindingEvent>();
+
+        var result = await Verifier(model).VerifyAsync(host, Target, Scope(), [finding],
+            _ => Task.FromResult<string?>("rules:\n  - name: tooling\n    tier: tooling\n    match:\n      - tools/**\n"), (_, e) => events.Add(e), null,
+            CancellationToken.None);
+
+        var verdict = result.Report.Verdicts.ShouldHaveSingleItem();
+        (verdict.Verdict, verdict.Provider, verdict.Evidence!.Anchor.State).ShouldBe(("outdated", ReviewFixVerifier.RuleProvider, "gone"));
+        finding.Status.ShouldBe(ReviewFindingStatus.Outdated);
+        events.ShouldHaveSingleItem().Text.ShouldBe("Outdated at `2222222`: the author's change deletes the code it is about (all 5 lines of its "
+            + "original hunk), with nothing like it added back.");
+        model.Requests.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void C266_a_rewrite_kept_lines_or_a_change_that_adds_as_much_as_it_removes_is_left_to_the_model()
+    {
+        var finding = CarveOutFinding();
+        List<AuthorCommitChange> Change(string replacement) =>
+            [new(F, "Rework", false, new Dictionary<string, string> { [PolicyPath] = PolicyChange(replacement) })];
+
+        ReviewFixVerifier.RemovedCode(finding, Change("")).ShouldNotBeNull();
+        // A near copy of a deleted line (settings.ps1 -> settings.psm1): reworded, not removed.
+        ReviewFixVerifier.RemovedCode(finding, Change("\n+  - name: carveout\n+    tier: standard_high\n+    files:\n+      - tools/foo/settings.psm1"))
+            .ShouldBeNull();
+        // A deleted line added back unchanged elsewhere.
+        ReviewFixVerifier.RemovedCode(finding, Change("\n+    tier: standard")).ShouldBeNull();
+        // As many significant lines added as removed in the hunks that delete it.
+        ReviewFixVerifier.RemovedCode(finding, Change(string.Concat(Enumerable.Range(1, 6).Select(i => $"\n+  # unrelated note number {i}")))).ShouldBeNull();
+        // A finding with no stored hunk, or one with a single significant line, has nothing to measure.
+        ReviewFixVerifier.RemovedCode(Finding("F2", PolicyPath, "- tools/foo/settings.ps1", 9, null), Change("")).ShouldBeNull();
+        var single = CarveOutFinding();
+        single.Hunk = "@@ -0,0 +1,2 @@\n+  }\n+      - tools/foo/settings.ps1";
+        ReviewFixVerifier.RemovedCode(single, Change("")).ShouldBeNull();
+    }
+
+    [Test]
+    public void C266_a_long_hunk_keeps_the_part_around_the_finding_and_says_it_was_cut()
+    {
+        var rows = new List<string>();
+        for (var i = 1; i <= 40; i++)
+            rows.Add($" # context line number {i} of the policy file, kept as is");
+        rows.AddRange(["-  - name: tooling-carveout", "-    tier: standard", "-      - tools/foo/settings.ps1"]);
+        for (var i = 41; i <= 80; i++)
+            rows.Add($" # context line number {i} of the policy file, kept as is");
+        var hunk = new AuthorHunk(PolicyPath, 2, 83, 2, 80, "@@ -2,83 +2,80 @@\n" + string.Join('\n', rows));
+
+        var (text, clipped) = ReviewFixVerifier.Excerpt(hunk, 42, 44, ReviewAuthorChange.Squash("- tools/foo/settings.ps1"),
+            ReviewFixVerifier.FlaggedLines(CarveOutFinding()), 1500);
+
+        clipped.ShouldBeTrue();
+        text.Length.ShouldBeLessThanOrEqualTo(1500);
+        text.ShouldStartWith("@@ -2,83 +2,80 @@\n... (");
+        text.ShouldContain("-  - name: tooling-carveout\n-    tier: standard\n-      - tools/foo/settings.ps1");
+        text.ShouldEndWith(" lines of this hunk left out) ...");
+        text.ShouldNotContain("number 1 of");
+        ReviewFixVerifier.Excerpt(hunk with { Text = "@@ -1,1 +1,1 @@\n-a\n+b" }, 1, 1, "", new HashSet<string>(), 1500).Clipped.ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task C266_the_prompt_says_a_cut_hunk_was_cut_and_carries_the_body_ending_and_the_suggestion()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        var context = string.Concat(Enumerable.Range(1, 40).Select(i => $"\n # context line number {i} of the policy file, kept as is"));
+        pr.Ranges[(L, F)] = ([], $"diff --git a/{PolicyPath} b/{PolicyPath}\n--- a/{PolicyPath}\n+++ b/{PolicyPath}\n@@ -1,81 +1,81 @@{context}"
+            + $"\n-    tier: standard\n+    tier: low{context}\n");
+        var model = new ProviderDecisions();
+        var finding = Finding("F1", PolicyPath, "tier: standard", 41, "c1");
+        finding.Body = new string('b', 1500) + " RECOMMENDATION: list the secrets file too.";
+        finding.Suggestion = "      - tools/foo/secrets.ps1";
+
+        await Verifier(model, escalation: "decisions-missing").VerifyAsync(host, Target, Scope(), [finding], NoFiles, (_, _) => { }, null, CancellationToken.None);
+
+        var state = model.Requests[0].Request.State.ReplaceLineEndings("\n");
+        state.ShouldContain("lines of this hunk left out) ...");
+        state.ShouldContain("(more of the change was left out)");
+        state.ShouldContain("RECOMMENDATION: list the secrets file too.");
+        state.ShouldContain("characters left out ...]");
+        state.ShouldContain("Suggested fix when raised:\n```\n      - tools/foo/secrets.ps1\n```");
+    }
+
+    [Test]
+    public async Task C266_an_outdated_lean_on_a_gone_line_names_the_cited_line_and_does_not_say_the_code_moved_there()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var model = new ProviderDecisions()
+            .Answer("cheap", "fix_f1", "outdated", 0.4).Answer("strong", "fix_f1", "outdated", 0.55).Answer("strong", "fix_cite_f1", "src/Lease.cs:20", 0.9);
+        var f1 = Finding("F1", "src/Lease.cs", "_released = true;", 20, "c1");
+        var events = new List<ReviewFindingEvent>();
+
+        var result = await Verifier(model).VerifyAsync(host, Target, Scope(), [f1], p => Task.FromResult(LeaseAtHead[p]), (_, e) => events.Add(e), null,
+            CancellationToken.None);
+
+        var verdict = result.Report.Verdicts.ShouldHaveSingleItem();
+        (verdict.Verdict, verdict.Leaning, verdict.Evidence!.Anchor.State).ShouldBe(("unverified", "outdated", "gone"));
+        events.ShouldHaveSingleItem().Text.ShouldBe("Possibly outdated, not confirmed (p=0.55, below the 0.80 bar): the code it is about may be gone at "
+            + "`2222222` (the line it cited: `src/Lease.cs:20`); the finding stays open (Antiphon's fix check, strong-model).");
+        verdict.Detail.ShouldBe("possibly outdated, the code it is about may be gone at `2222222` (the line it cited: `src/Lease.cs:20`)");
+    }
+
     [Test]
     public async Task With_trust_author_on_a_persons_fixed_is_not_rechecked()
     {
@@ -481,8 +629,8 @@ public class ReviewFixVerifierTests
         (reply.Action, reply.SyncState).ShouldBe((ReviewFindingAction.Reply, ReviewSyncState.Pending), "posted on the thread");
         var link = $"[`src/Lease.cs:20`]({root}/blob/{F}/src/Lease.cs#L20)";
         reply.Text.ShouldBe("Looks addressed, not confirmed (p=0.60, below the 0.80 bar): changed in `2222222` at `src/Lease.cs:20`; the finding stays "
-            + "open, and a person may resolve this thread (Antiphon's fix check, strong-model). This thread's line has changed since it was posted; "
-            + $"the code is now at {link}.");
+            + "open, and a person may resolve this thread (Antiphon's fix check, strong-model). This thread's line is no longer in the file; "
+            + $"the line the check cited is {link}.");
         verdicts["F1"].Detail.ShouldBe($"looks addressed, changed in `2222222` at {link}");
 
         // The summary-only F2 has no thread: its event is a note, and its verdict line is carried into the round summary.

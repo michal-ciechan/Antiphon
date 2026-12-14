@@ -513,7 +513,15 @@ iteration after the first, so route counts findings only after it.
    (#107); that ranking is not used on this path. The range fallback stays limited to the findings'
    files. A file deleted at the head makes the finding `Outdated` with no model call; a finding
    whose files the author did not touch, and that has no such claim, is `untouched` and keeps its
-   status.
+   status. GitHub #266: so does a still-open finding whose flagged line is gone because the author
+   deleted the code it is about: every significant line of its original hunk (at least two) is
+   removed and not added back, no added line is a near copy of one (identifier overlap 0.5 or more,
+   so a reworded rewrite still goes to the model), and the hunks that delete it remove more than they
+   add. A hunk longer than 1,500 characters keeps the rows around the finding (its anchor, the
+   removed lines of its original hunk, its original range) with "... (N lines of this hunk left out)
+   ..." markers, not its first characters, and any cut adds "(more of the change was left out)" to
+   the prompt. The finding's body keeps its start and its last third, and its suggested fix is shown
+   on its own.
 3. **Cheap model first.** One batched call through `Review:Policy:FixVerify:Chain` (the node's
    `chain` param overrides it) asks, per finding, `fixed`, `partly`, `not-fixed` or `outdated`, and
    which listed line at the head shows it. At or above `Threshold` (0.8): `fixed` sets `Fixed` with a
@@ -526,7 +534,8 @@ iteration after the first, so route counts findings only after it.
    `file:line`; ... a person may resolve this thread", "Probably not fixed (p=0.45, ...)"), with the
    finding's state unchanged, while `ReplyOnUnverified` is on (the default); a lower answer is a note on
    the finding only. When the flagged line moved or was rewritten (an outdated thread), every reply ends
-   with the new location, linked at the head. A summary-only finding (no thread) gets the same verdict
+   with the new location, linked at the head; when it is gone, the reply names "the line the check
+   cited" instead, and an outdated lean puts that line in brackets (#266), never "the code is now at". A summary-only finding (no thread) gets the same verdict
    on its carried line in the round summary (#200). No answer at all is recorded on the node only.
 4. **Feed the re-review.** The packs carry a "Fix check" section (verified fixed, partly fixed, still
    present, not verified), and a reviewer may answer with an optional `outstanding` record in

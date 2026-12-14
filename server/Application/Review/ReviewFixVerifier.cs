@@ -174,8 +174,90 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         };
     }
 
+    /// <summary>GitHub #266: the fewest significant lines a finding's original hunk needs for <see cref="RemovedCode"/> to apply.</summary>
+    public const int MinRemovedLines = 2;
+
+    /// <summary>GitHub #266: an added line this close to a deleted one (identifier overlap, 0 to 1) reads as the code rewritten, not removed.</summary>
+    public const double RewriteSimilarity = 0.5;
+
+    /// <summary>
+    /// GitHub #266: the deterministic outdated for a still-open finding whose flagged line is gone at the head. It applies when the
+    /// author's change since the finding was raised deletes the code the finding is about: every significant line (four or more
+    /// characters ignoring spacing, with a letter or digit) of its original hunk at the reviewed head, at least
+    /// <see cref="MinRemovedLines"/> of them, is a removed line that is not added back; no added line is a near copy of one of them
+    /// (<see cref="RewriteSimilarity"/>, so a reworded or renamed rewrite still goes to the model, CARD-2221); and the hunks that
+    /// delete it remove more significant lines than they add. Returns the note and the last commit that deleted part of it, or null.
+    /// </summary>
+    internal static (string Note, string? Commit)? RemovedCode(ReviewFinding finding, IReadOnlyList<AuthorCommitChange> commits)
+    {
+        if (string.IsNullOrWhiteSpace(finding.Hunk) || finding.FilePath.Length == 0)
+            return null;
+        var flagged = finding.Hunk.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').Skip(1)
+            .Where(r => r.Length > 0 && r[0] is '+' or ' ').Select(r => r[1..]).Where(Significant).ToList();
+        if (flagged.Count < MinRemovedLines)
+            return null;
+        var wanted = flagged.Select(ReviewAuthorChange.Squash).ToHashSet(StringComparer.Ordinal);
+        var removed = new Dictionary<string, int>(StringComparer.Ordinal);
+        var added = new List<string>();
+        var (deleting, deletingAdds) = (0, 0);
+        string? commit = null;
+        foreach (var change in commits)
+        {
+            foreach (var hunk in change.Hunks(finding.FilePath))
+            {
+                var rows = hunk.Text.Split('\n').Skip(1).Where(r => r.Length > 0 && r[0] is '+' or '-').ToList();
+                var touches = false;
+                foreach (var row in rows)
+                {
+                    var squashed = ReviewAuthorChange.Squash(row[1..]);
+                    if (row[0] == '+')
+                    {
+                        added.Add(row[1..]);
+                        continue;
+                    }
+
+                    removed[squashed] = removed.GetValueOrDefault(squashed) + 1;
+                    if (wanted.Contains(squashed))
+                        touches = true;
+                }
+
+                if (!touches)
+                    continue;
+                commit = change.Sha;
+                deleting += rows.Count(r => r[0] == '-' && Significant(r[1..]));
+                deletingAdds += rows.Count(r => r[0] == '+' && Significant(r[1..]));
+            }
+        }
+
+        var addedSquashed = added.Select(ReviewAuthorChange.Squash).ToList();
+        foreach (var group in flagged.GroupBy(ReviewAuthorChange.Squash, StringComparer.Ordinal))
+        {
+            if (removed.GetValueOrDefault(group.Key) - addedSquashed.Count(a => a == group.Key) < group.Count())
+                return null;
+        }
+
+        if (deleting <= deletingAdds)
+            return null;
+        var addedWords = added.Select(Words).Where(w => w.Count >= 2).ToList();
+        if (flagged.Select(Words).Where(w => w.Count >= 2).Any(w => addedWords.Any(a => Overlap(w, a) >= RewriteSimilarity)))
+            return null;
+        return ($"the author's change deletes the code it is about (all {flagged.Count} lines of its original hunk), with nothing like it added back", commit);
+
+        static bool Significant(string line)
+        {
+            var squashed = ReviewAuthorChange.Squash(line);
+            return squashed.Length >= 4 && squashed.Any(char.IsLetterOrDigit);
+        }
+
+        static HashSet<string> Words(string line) => Ident().Matches(line).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
+
+        static double Overlap(HashSet<string> a, HashSet<string> b) => (double)a.Count(b.Contains) / a.Union(b).Count();
+    }
+
     public const int MaxCitations = 12;
     private const int MaxHunkChars = 1500;
+    private const int MaxBodyChars = 1400;
+    private const int MaxSuggestionChars = 1000;
     private const int MaxReplies = 5;
     private const int MaxSymbols = 24;
     private const int MaxSymbolTests = 8;
@@ -236,6 +318,13 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             {
                 verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Outdated, 1, null, null, false, commits.LastOrDefault(c => c.Deletes(finding.FilePath))?.Sha,
                     null, $"{finding.FilePath} is gone at {ReviewIntake.Short(scope.Head)}", evidence);
+                continue;
+            }
+
+            // GitHub #266: the flagged line is gone because the author deleted the code the finding is about: outdated, no model call.
+            if (!isClaim && change.Commits.Count > 0 && anchor.State == "gone" && RemovedCode(finding, commits) is { } removed)
+            {
+                verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Outdated, 1, RuleProvider, null, false, removed.Commit, null, removed.Note, evidence);
                 continue;
             }
 
@@ -411,7 +500,10 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             state.AppendLine().Append("### ").Append(finding.Key).Append(" [").Append(finding.Severity.ToString().ToLowerInvariant()).Append("] ")
                 .Append(finding.FilePath).Append(finding.LineStart is { } l ? $":{l}" : "").Append(": ").AppendLine(finding.Title)
                 .Append("Status: ").Append(finding.Status).Append("; raised in round ").Append(finding.RoundRaised).AppendLine(".")
-                .AppendLine(Clip(finding.Body.Trim(), 800));
+                .AppendLine(HeadAndTail(finding.Body.Trim(), MaxBodyChars));
+            // GitHub #266: the suggested fix in full (up to its own cap), so the model can tell whether the code it edits still exists.
+            if (!string.IsNullOrWhiteSpace(finding.Suggestion))
+                state.AppendLine("Suggested fix when raised:").AppendLine("```").AppendLine(HeadAndTail(finding.Suggestion.TrimEnd().TrimStart('\r', '\n'), MaxSuggestionChars)).AppendLine("```");
             if (finding.Anchor.Trim().Length > 0)
                 state.Append("Flagged line when raised: `").Append(finding.Anchor.Trim()).AppendLine("`");
             if (!string.IsNullOrWhiteSpace(finding.Hunk))
@@ -495,6 +587,10 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         var to = (finding.LineEnd ?? finding.LineStart ?? 0) + 15;
         var candidates = new List<(int Rank, int Order, FixEvidenceHunk Hunk)>();
         var order = 0;
+        // GitHub #266: a hunk longer than MaxHunkChars keeps the part around the finding (its anchor, the lines of its original hunk the
+        // change removes, its original range), not its first characters; any cut says so in the prompt (FixEvidence.Truncated).
+        var flagged = FlaggedLines(finding);
+        var clipped = false;
         foreach (var commit in commits)
         {
             foreach (var hunk in commit.Hunks(finding.FilePath))
@@ -502,20 +598,25 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 var tag = squashedAnchor.Length > 0 && hunk.CodeLines().Any(l => ReviewAuthorChange.Squash(l).Contains(squashedAnchor, StringComparison.Ordinal))
                     ? "anchor"
                     : finding.LineStart is not null && hunk.OldStart <= to && hunk.OldStart + hunk.OldCount >= from ? "original" : "file";
-                candidates.Add((tag switch { "anchor" => 0, "original" => 1, _ => 3 }, order++, new(commit.Sha, finding.FilePath, tag, Clip(hunk.Text, MaxHunkChars))));
+                var (text, cut) = Excerpt(hunk, finding.LineStart, finding.LineEnd, squashedAnchor, flagged, MaxHunkChars);
+                clipped |= cut;
+                candidates.Add((tag switch { "anchor" => 0, "original" => 1, _ => 3 }, order++, new(commit.Sha, finding.FilePath, tag, text)));
             }
 
             foreach (var path in related.Paths)
             {
                 var rank = related.SymbolTests.Contains(path) ? 2 : 4;
                 foreach (var hunk in commit.Hunks(path))
+                {
+                    clipped |= hunk.Text.Length > MaxHunkChars;
                     candidates.Add((rank, order++, new(commit.Sha, path, "related", Clip(hunk.Text, MaxHunkChars))));
+                }
             }
         }
 
         var budget = Math.Max(500, settings.EvidenceChars);
         var kept = new List<(int Order, FixEvidenceHunk Hunk)>();
-        var truncated = false;
+        var truncated = clipped;
         foreach (var candidate in candidates.OrderBy(c => c.Rank).ThenBy(c => c.Order))
         {
             if (candidate.Hunk.Text.Length > budget)
@@ -537,6 +638,79 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             .ToList();
         return new FixEvidence(commits.Where(c => used.Contains(c.Sha)).Select(c => new FixEvidenceCommit(c.Sha, c.Subject, c.Merge)).ToList(),
             hunks, anchor, related.Paths, replies, truncated || related.Truncated);
+    }
+
+    /// <summary>GitHub #266: the finding's original hunk at the reviewed head, its new-side code lines without spacing.</summary>
+    internal static IReadOnlySet<string> FlaggedLines(ReviewFinding finding) =>
+        string.IsNullOrWhiteSpace(finding.Hunk)
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : finding.Hunk.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').Skip(1)
+                .Where(r => r.Length > 1 && r[0] is '+' or ' ').Select(r => ReviewAuthorChange.Squash(r[1..])).Where(l => l.Length > 0)
+                .ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// GitHub #266: <paramref name="hunk"/> cut to <paramref name="max"/> characters around the finding: the rows with its anchor, the
+    /// removed rows that are lines of its original hunk (<paramref name="flagged"/>) and the rows of its original range on the old side,
+    /// widened both ways while it fits; rows left out are counted in a marker line. Returns the text and whether anything was cut.
+    /// A hunk with none of those rows keeps its start.
+    /// </summary>
+    internal static (string Text, bool Clipped) Excerpt(AuthorHunk hunk, int? lineStart, int? lineEnd, string squashedAnchor, IReadOnlySet<string> flagged, int max)
+    {
+        if (hunk.Text.Length <= max)
+            return (hunk.Text, false);
+        var all = hunk.Text.Split('\n');
+        var header = all[0];
+        var body = all[1..];
+        var focus = new List<int>();
+        var old = hunk.OldStart;
+        for (var i = 0; i < body.Length; i++)
+        {
+            var row = body[i];
+            var marker = row.Length == 0 ? ' ' : row[0];
+            var squashed = row.Length > 1 ? ReviewAuthorChange.Squash(row[1..]) : "";
+            var oldSide = marker is ' ' or '-';
+            if (marker is '+' or '-' or ' ' && squashed.Length > 0
+                && (squashedAnchor.Length > 0 && squashed.Contains(squashedAnchor, StringComparison.Ordinal)
+                    || marker == '-' && flagged.Contains(squashed)
+                    || oldSide && lineStart is { } start && old >= start && old <= (lineEnd ?? start)))
+                focus.Add(i);
+            if (oldSide)
+                old++;
+        }
+
+        var (from, to) = focus.Count > 0 ? (focus.Min(), focus.Max()) : (0, 0);
+        var budget = max - header.Length - 100;
+        var used = Enumerable.Range(from, to - from + 1).Sum(Cost);
+        if (used > budget)
+        {
+            // The focused rows alone are too long: keep their start.
+            (to, used) = (from, Cost(from));
+            while (to + 1 < body.Length && used + Cost(to + 1) <= budget)
+                used += Cost(++to);
+        }
+        else
+        {
+            for (var grew = true; grew;)
+            {
+                grew = false;
+                if (from > 0 && used + Cost(from - 1) <= budget)
+                    (used, grew) = (used + Cost(--from), true);
+                if (to + 1 < body.Length && used + Cost(to + 1) <= budget)
+                    (used, grew) = (used + Cost(++to), true);
+            }
+        }
+
+        var text = new StringBuilder(header);
+        if (from > 0)
+            text.Append('\n').Append("... (").Append(from).Append(" lines of this hunk left out) ...");
+        for (var i = from; i <= to; i++)
+            text.Append('\n').Append(body[i]);
+        if (to < body.Length - 1)
+            text.Append('\n').Append("... (").Append(body.Length - 1 - to).Append(" lines of this hunk left out) ...");
+        var result = text.ToString();
+        return (result.Length <= max ? result : Clip(result, max), true);
+
+        int Cost(int i) => body[i].Length + 1;
     }
 
     /// <summary>
@@ -835,7 +1009,11 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         var moved = Moved(finding, verdict, head);
         // The summary's line links the new location in place of the citation; a thread reply adds a sentence saying the line changed.
         var linkedAt = moved is { } newPlace ? $" at {newPlace.Shown}" : at;
-        var movedNote = moved is { } mv ? $" This thread's line has changed since it was posted; the code is now at {mv.Shown}." : "";
+        // GitHub #266: a gone line has no "now": the location is only the line the check cited.
+        var gone = verdict.Evidence?.Anchor.State == "gone";
+        var movedNote = moved is not { } mv ? ""
+            : gone ? $" This thread's line is no longer in the file; the line the check cited is {mv.Shown}."
+            : $" This thread's line has changed since it was posted; the code is now at {mv.Shown}.";
         string? detail = null;
         var disputed = finding.Status == ReviewFindingStatus.Disputed;
         // GitHub #254: a trusted person already agreed with the finding, or deferred it, and it is still open (a blocker, or the quiet
@@ -918,9 +1096,15 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 var rest = leaning == FixVerifyVerdicts.Partly ? $"; still open: {finding.Title}" : "";
                 var keep = claim ? $"{who}'s Fixed stays unconfirmed until a later check"
                     : leaning == FixVerifyVerdicts.Fixed ? "the finding stays open, and a person may resolve this thread" : "the finding stays open";
-                detail = $"{shortLead}, {what}{linkedAt}{rest}";
+                // GitHub #266: "may be gone at <head> at <line>" read as the code being at that line; an outdated lean names the cited line apart.
+                var outdatedLean = leaning is not (FixVerifyVerdicts.Fixed or FixVerifyVerdicts.Partly or FixVerifyVerdicts.NotFixed);
+                var cited = !outdatedLean ? null
+                    : moved is { } citedAt ? $" (the line it cited: {citedAt.Shown})"
+                    : verdict.Citation is { } citation ? $" (the line it cited: `{citation}`)" : "";
+                detail = $"{shortLead}, {what}{cited ?? linkedAt}{rest}";
                 Event(ReviewFindingAction.Reply,
-                    $"{lead} (p={leanedAt:0.00}, below the {settings.Threshold:0.00} bar): {what}{at}{rest}; {keep} (Antiphon's fix check{model}).{movedNote}",
+                    $"{lead} (p={leanedAt:0.00}, below the {settings.Threshold:0.00} bar): {what}{cited ?? at}{rest}; {keep} (Antiphon's fix check{model})."
+                    + (outdatedLean ? "" : movedNote),
                     reply: true);
                 break;
             }
@@ -984,4 +1168,14 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
     }
 
     private static string Clip(string text, int max) => text.Length <= max ? text : text[..max] + " [truncated]";
+
+    /// <summary>GitHub #266: <paramref name="text"/> within about <paramref name="max"/> characters, keeping its start and its last third (where a recommendation sits).</summary>
+    internal static string HeadAndTail(string text, int max)
+    {
+        if (text.Length <= max)
+            return text;
+        var tail = max / 3;
+        var head = max - tail;
+        return $"{text[..head]} [... {text.Length - head - tail} characters left out ...] {text[^tail..]}";
+    }
 }
