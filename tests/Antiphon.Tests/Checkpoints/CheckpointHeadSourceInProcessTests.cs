@@ -113,13 +113,41 @@ public sealed class CheckpointHeadSourceInProcessTests
         new("from-subdirectory", r => r.Write("nested/x.txt", "x\n"), Decline: "toplevel", Dirty: 0, From: r => r.Full("nested")),
     ];
 
-    public static IEnumerable<string> ScenarioNames() => Scenarios.Select(s => s.Name);
+    // Group-110 round 7: the scenarios run in a few groups, not one test each. One test per scenario queued 38
+    // waiters on the git lane, more than TUnit's worker pool has room for beside the checkpoint-tool lane, so that
+    // lane sat idle while they drained. Each group still runs every one of its scenarios, each on its own repository,
+    // and names every scenario that failed.
+    private const int ScenarioGroups = 6;
+
+    public static IEnumerable<int> ScenarioGroupIndexes() => Enumerable.Range(0, ScenarioGroups);
 
     [Test]
-    [MethodDataSource(nameof(ScenarioNames))]
-    public void in_process_head_reading_is_the_git_reading(string name)
+    public void scenario_groups_cover_every_scenario_once()
     {
-        var scenario = Scenarios.Single(s => s.Name == name);
+        Scenarios.Select(s => s.Name).Distinct().Count().ShouldBe(Scenarios.Length, "scenario names are unique");
+        ScenarioGroupIndexes().SelectMany(GroupScenarios).Select(s => s.Name).Order()
+            .ShouldBe(Scenarios.Select(s => s.Name).Order());
+    }
+
+    [Test]
+    [MethodDataSource(nameof(ScenarioGroupIndexes))]
+    public void in_process_head_reading_is_the_git_reading(int group)
+    {
+        var failures = new List<string>();
+        foreach (var scenario in GroupScenarios(group))
+        {
+            try { InProcessReadingIsTheGitReading(scenario); }
+            catch (Exception ex) { failures.Add(scenario.Name + ": " + ex.Message); }
+        }
+        failures.ShouldBeEmpty(string.Join(Environment.NewLine, failures));
+    }
+
+    private static IEnumerable<Scenario> GroupScenarios(int group) =>
+        Scenarios.Where((_, index) => index % ScenarioGroups == group);
+
+    private static void InProcessReadingIsTheGitReading(Scenario scenario)
+    {
+        var name = scenario.Name;
         // Executable bits and symlinks: the same early return as LibGit2VsGitWorkingTreeVerdictTests' platform cases
         // (no platform skip to roster; these arguments still run off Windows).
         if (scenario.UnixOnly && OperatingSystem.IsWindows()) return;
