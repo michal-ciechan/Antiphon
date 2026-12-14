@@ -175,7 +175,34 @@ public enum PhoneHomeOperation
 
     /// <summary>GitHub #257: how a started repo command is doing: running, or how it ended (<see cref="PhoneHomeRepoCommandStatus"/>).</summary>
     RepoCommandStatus = 55,
+
+    /// <summary>
+    /// GitHub #264: replace this runner's database setting overrides with <see cref="PhoneHomeApplySettingsRequest.Values"/> (the whole
+    /// set, not a change). The runner keeps them on its state volume, so a restart starts with them; it answers which keys applied, which
+    /// it refused and which wait for its restart. Only a runner that advertises <see cref="RunnerCapabilityFeatures.SettingOverridesV1"/>
+    /// knows it.
+    /// </summary>
+    ApplySettings = 56,
 }
+
+/// <summary>
+/// GitHub #264: a runner's whole set of setting overrides (configuration key to value) and the server's digest of it, which the runner
+/// echoes and keeps.
+/// </summary>
+public sealed record PhoneHomeApplySettingsRequest(IReadOnlyDictionary<string, string> Values, string Digest, int Version = 1);
+
+/// <summary>GitHub #264: a key a runner would not set, and why.</summary>
+public sealed record PhoneHomeRefusedSetting(string Key, string Refusal);
+
+/// <summary>
+/// GitHub #264: what a runner did with a settings push. <see cref="Applied"/> are the keys it now carries; <see cref="Refused"/> it
+/// dropped; <see cref="PendingRestart"/> are keys whose value differs from the one it started with and that it reads only at start.
+/// </summary>
+public sealed record PhoneHomeApplySettingsResult(
+    string Digest,
+    IReadOnlyList<string> Applied,
+    IReadOnlyList<PhoneHomeRefusedSetting> Refused,
+    IReadOnlyList<string> PendingRestart);
 
 /// <summary>
 /// GitHub #257: start the command <paramref name="Name"/> that <paramref name="Repo"/> declares in <c>.antiphon/commands.yaml</c> at

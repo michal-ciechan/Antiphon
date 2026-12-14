@@ -11,6 +11,8 @@ using var timingLogs = LoggerFactory.Create(logging => logging.AddConsole());
 using var liveTiming = new LiveTiming(timingLogs.CreateLogger<LiveTiming>());
 using var configurationTiming = liveTiming.BeginStartup(StartupOperation.ConfigLoad);
 var builder = WebApplication.CreateBuilder(args);
+// GitHub #264: the server's setting overrides for this runner, kept beside the store id; the last configuration source.
+builder.Services.AddSingleton(RunnerSettingOverridesSource.AddTo(builder.Configuration));
 builder.Services.AddSingleton(liveTiming);
 builder.Services.AddTransient<LiveTimingHttpHandler>();
 builder.Services.ConfigureHttpClientDefaults(http => http.AddHttpMessageHandler<LiveTimingHttpHandler>());
@@ -118,7 +120,8 @@ builder.Services.AddSingleton<PhoneHomeCommandDispatcher>(sp =>
         hostStatsOptions.Enabled && hostStatsOptions.HistoryEnabled ? sp.GetRequiredService<IHostLoadHistorySource>() : null,
         sp.GetRequiredService<RunnerRepositoryActivity>(),
         ICodexRunnerBackend.QuotaProbe(sp),
-        sp.GetRequiredService<RunnerRepoCommands>());
+        sp.GetRequiredService<RunnerRepoCommands>(),
+        sp.GetRequiredService<RunnerSettingOverridesSource>());
 });
 // GitHub #257: Command schedules' repo commands, off until SessionRunner:ScheduledCommands:Enabled. The tags a command's needs are
 // matched against are this runner's own capability features and session backends, read when a run starts.

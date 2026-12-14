@@ -10,6 +10,10 @@ public sealed class SettingOverrideStore(AppDbContext db) : ISettingOverrideStor
     public async Task<IReadOnlyList<SettingOverride>> ListAsync(string scope, CancellationToken ct) =>
         await db.SettingOverrides.AsNoTracking().Where(o => o.Scope == scope && !o.Deleted).OrderBy(o => o.Key).ToListAsync(ct);
 
+    public async Task<IReadOnlyList<SettingOverride>> ListScopesAsync(string scopePrefix, CancellationToken ct) =>
+        await db.SettingOverrides.AsNoTracking().Where(o => o.Scope.StartsWith(scopePrefix) && !o.Deleted)
+            .OrderBy(o => o.Scope).ThenBy(o => o.Key).ToListAsync(ct);
+
     public async Task<SettingOverride?> WriteAsync(string scope, string key, string? value, string actor, string? reason, DateTime now,
         CancellationToken ct)
     {

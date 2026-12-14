@@ -149,6 +149,9 @@ public static class RunnerCapabilityFeatures
     /// </summary>
     public const string ScheduledCommandsV1 = "scheduledCommandsV1";
 
+    /// <summary>GitHub #264: this runner takes database setting overrides over phone-home (<see cref="PhoneHomeOperation.ApplySettings"/>).</summary>
+    public const string SettingOverridesV1 = "settingOverridesV1";
+
     public const string DecisionPathInspectionV1 = "decisionPathInspectionV1";
     /// <summary>CARD-0667: fresh idle observation and generation-fenced terminal seat release.</summary>
     public const string TerminalSeatReleaseV1 = "terminalSeatReleaseV1";

@@ -16,6 +16,13 @@ public interface IPhoneHomeRunnerClient : ISessionRunnerClient
     Task<PhoneHomeRepoCommandStatus?> RepoCommandStatusAsync(PhoneHomeRepoCommandStatusRequest request, CancellationToken ct) =>
         Task.FromResult<PhoneHomeRepoCommandStatus?>(null);
 
+    /// <summary>
+    /// GitHub #264: replace this runner's setting overrides; null when it does not take them (no <c>settingOverridesV1</c>), is not
+    /// current, or did not answer.
+    /// </summary>
+    Task<PhoneHomeApplySettingsResult?> ApplySettingsAsync(PhoneHomeApplySettingsRequest request, CancellationToken ct) =>
+        Task.FromResult<PhoneHomeApplySettingsResult?>(null);
+
     Task<RunnerRetireResult> RetireAsync(bool force, string reason, CancellationToken ct);
 
     Task<PhoneHomeWorkspaceMirrorResponse> MirrorWorkspaceAsync(

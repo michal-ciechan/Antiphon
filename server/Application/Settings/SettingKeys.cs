@@ -1,3 +1,5 @@
+using Antiphon.SessionRunner.Contracts;
+
 namespace Antiphon.Server.Application.Settings;
 
 /// <summary>
@@ -15,14 +17,6 @@ public static class SettingKeys
     public const int DefaultPollSeconds = 5;
 
     /// <summary>
-    /// Segment endings that mark a secret (<c>GitHub:Token</c>, <c>Llm:ApiKey</c>, <c>WebPush:PrivateKey</c>, <c>GITHUB_TOKEN</c>), matched
-    /// on the end of a segment so <c>MaxTokens</c> or <c>TokenBudget</c> are not secrets. A secret is never stored as an override and
-    /// never shown: the catalog reports only that it is set and where from.
-    /// </summary>
-    private static readonly string[] SecretEndings =
-        ["password", "passphrase", "secret", "token", "apikey", "privatekey", "signingkey", "sharedkey", "credential", "connectionstring"];
-
-    /// <summary>
     /// Sections read before the database layer loads: the database connection itself and the override switch. An
     /// override of them could never apply, so it is refused.
     /// </summary>
@@ -34,21 +28,11 @@ public static class SettingKeys
     /// </summary>
     public static readonly IReadOnlyList<string> LiveSections = ["Resilience", "Review:Credentials"];
 
-    public static bool IsSecret(string key)
-    {
-        var segments = key.Split(':');
-        if (segments[0].Equals("ConnectionStrings", StringComparison.OrdinalIgnoreCase))
-            return true;
-        foreach (var segment in segments)
-        {
-            var bare = segment.Replace("_", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
-            if (SecretEndings.Any(ending => bare.EndsWith(ending, StringComparison.OrdinalIgnoreCase))
-                || bare.Equals("pat", StringComparison.OrdinalIgnoreCase) || bare.EndsWith("Pat", StringComparison.Ordinal))
-                return true;
-        }
-
-        return false;
-    }
+    /// <summary>
+    /// A secret (<see cref="SettingOverrideRules.IsSecret"/>): never stored as an override and never shown; the catalog reports only that
+    /// it is set and where from.
+    /// </summary>
+    public static bool IsSecret(string key) => SettingOverrideRules.IsSecret(key);
 
     public static bool IsBootstrap(string key) => BootstrapSections.Any(section => InSection(key, section));
 
@@ -56,7 +40,7 @@ public static class SettingKeys
 
     /// <summary>Why an override of <paramref name="key"/> cannot apply, or null when it can.</summary>
     public static string? Refusal(string key) =>
-        string.IsNullOrWhiteSpace(key) || key.Trim() != key || key.StartsWith(':') || key.EndsWith(':') || key.Contains("::", StringComparison.Ordinal)
+        SettingOverrideRules.IsMalformed(key)
             ? "not a configuration key"
             : IsSecret(key)
                 ? "a secret: secrets are never stored in the database"
@@ -64,7 +48,5 @@ public static class SettingKeys
                     ? "read before the database layer loads"
                     : null;
 
-    private static bool InSection(string key, string section) =>
-        key.Equals(section, StringComparison.OrdinalIgnoreCase)
-        || key.StartsWith(section + ":", StringComparison.OrdinalIgnoreCase);
+    private static bool InSection(string key, string section) => SettingOverrideRules.InSection(key, section);
 }

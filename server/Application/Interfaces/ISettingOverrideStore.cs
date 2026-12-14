@@ -11,6 +11,9 @@ public interface ISettingOverrideStore
     /// <summary>Every override of the scope that is not cleared, untracked.</summary>
     Task<IReadOnlyList<SettingOverride>> ListAsync(string scope, CancellationToken ct);
 
+    /// <summary>Every override not cleared whose scope starts with <paramref name="scopePrefix"/> (the runner scopes), untracked.</summary>
+    Task<IReadOnlyList<SettingOverride>> ListScopesAsync(string scopePrefix, CancellationToken ct);
+
     /// <summary>Sets <paramref name="key"/> to <paramref name="value"/>, or clears it when null; null when there was nothing to clear.</summary>
     Task<SettingOverride?> WriteAsync(string scope, string key, string? value, string actor, string? reason, DateTime now, CancellationToken ct);
 

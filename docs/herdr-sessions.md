@@ -442,7 +442,8 @@ checks a range rather than one exact protocol:
   - `false`: refused like an older herdr; the error names the flag.
 
 Both settings are read from the options monitor on every connect, so a configuration change applies
-without restarting the runner. Leftover-pane disposal keeps its own verified list
+without restarting the runner, including a database override pushed from the server (scope `runner:*` or
+`runner:<id>`, see [settings-overrides.md](settings-overrides.md)). Leftover-pane disposal keeps its own verified list
 (`HerdrProtocols.DisposalVerified`, 0.8.2 only) because it closes panes. `HerdrServerInfo` carries
 `Unverified` and herdr 0.9's `ping.capabilities` (null from 0.8.x). Upstream herdr changes are checked
 daily (GitHub #255).

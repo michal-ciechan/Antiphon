@@ -191,6 +191,27 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         }
     }
 
+    /// <summary>GitHub #264: one settings push; null when the runner does not take overrides, is not current, or did not answer.</summary>
+    public async Task<PhoneHomeApplySettingsResult?> ApplySettingsAsync(PhoneHomeApplySettingsRequest request, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (_isCurrent?.Invoke() == false
+            || _connection.Capabilities?.Features?.Contains(RunnerCapabilityFeatures.SettingOverridesV1, StringComparer.Ordinal) != true)
+            return null;
+        try
+        {
+            var frame = await _connection.RequestAsync(PhoneHomeOperation.ApplySettings, request, ct);
+            if (frame is not { Kind: PhoneHomeFrameKind.Result, Operation: PhoneHomeOperation.ApplySettings })
+                return null;
+            var result = Read<PhoneHomeApplySettingsResult>(frame);
+            return result?.Digest == request.Digest ? result : null;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is PhoneHomeTransportException or JsonException)
+        {
+            return null;
+        }
+    }
+
     public async Task<RunnerRetireResult> RetireAsync(bool force, string reason, CancellationToken ct)
     {
         var frame = await _connection.RequestAsync(PhoneHomeOperation.Retire,

@@ -145,6 +145,7 @@ public sealed class PhoneHomeCommandDispatcher
     private readonly RunnerWorkspaceActivity _workspaceActivity;
     private readonly RunnerRepositoryActivity? _repositoryActivity;
     private readonly RunnerRepoCommands? _repoCommands;
+    private readonly RunnerSettingOverridesSource? _settingOverrides;
 
     public PhoneHomeCommandDispatcher(
         IPhoneHomeRuntimeSurface runtime, PhoneHomeSettings settings, IProviderAuthProbe? authProbe = null,
@@ -152,9 +153,11 @@ public sealed class PhoneHomeCommandDispatcher
         IHostApplicationLifetime? lifetime = null, TimeProvider? time = null,
         PhoneHomeProcessIdentity? identity = null, RunnerCapacityState? capacity = null,
         IHostLoadHistorySource? hostLoad = null, RunnerRepositoryActivity? activity = null,
-        ICodexQuotaProbe? codexQuota = null, RunnerRepoCommands? repoCommands = null)
+        ICodexQuotaProbe? codexQuota = null, RunnerRepoCommands? repoCommands = null,
+        RunnerSettingOverridesSource? settingOverrides = null)
     {
         _repoCommands = repoCommands;
+        _settingOverrides = settingOverrides;
         _runtime = runtime;
         _settings = settings;
         _capacity = capacity ?? new RunnerCapacityState(settings);
@@ -183,6 +186,8 @@ public sealed class PhoneHomeCommandDispatcher
         if (_hostStats is not null && !features.Contains(RunnerCapabilityFeatures.HostStatsV1)) features.Add(RunnerCapabilityFeatures.HostStatsV1);
         if (_hostLoad is not null) features.Add(RunnerCapabilityFeatures.HostLoadHistoryV1);
         if (_codexQuota?.Enabled == true) features.Add(CodexQuotaReadRequest.Feature);
+        // GitHub #264: database setting overrides pushed by the server, unless Settings:DatabaseOverrides:Enabled is false.
+        if (_settingOverrides?.Enabled == true) features.Add(RunnerCapabilityFeatures.SettingOverridesV1);
         // GitHub #257: Command schedules' commands, only once this runner's operator opted in and listed repos.
         if (_repoCommands?.Enabled == true)
         {
@@ -441,6 +446,9 @@ public sealed class PhoneHomeCommandDispatcher
                 PhoneHomeOperation.RepoCommandStatus => Result(request, RepoCommands().Status(
                     (request.Payload?.Deserialize<PhoneHomeRepoCommandStatusRequest>(PhoneHomeFraming.Json)
                      ?? throw new ArgumentException("A repo command status request is required.")).RunId)),
+                PhoneHomeOperation.ApplySettings => Result(request, SettingOverrides().Apply(
+                    request.Payload?.Deserialize<PhoneHomeApplySettingsRequest>(PhoneHomeFraming.Json)
+                    ?? throw new ArgumentException("A settings request is required."))),
                 PhoneHomeOperation.Buffer => ConditionalFrame(request, _runtime.ReadBuffer(ReadSessionId(request), ReadIfNoneMatch(request)), RunnerReadJson.PhoneBuffer),
                 PhoneHomeOperation.Snapshot => ConditionalFrame(request, await _runtime.ReadSnapshotAsync(ReadSessionId(request), ReadIfNoneMatch(request), ct), RunnerReadJson.PhoneSnapshot),
                 PhoneHomeOperation.Transcript => Result(request, _runtime.GetTranscript(ReadSessionId(request),
@@ -869,6 +877,12 @@ public sealed class PhoneHomeCommandDispatcher
     private RunnerRepoCommands RepoCommands() =>
         _repoCommands is { Enabled: true } commands
             ? commands
+            : throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedOperation, "unsupported_operation", 501);
+
+    /// <summary>GitHub #264: the setting overrides, or unsupported when they are off on this runner.</summary>
+    private RunnerSettingOverridesProvider SettingOverrides() =>
+        _settingOverrides is { Enabled: true } overrides
+            ? overrides.Provider
             : throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedOperation, "unsupported_operation", 501);
 
     private async Task<CodexQuotaReadResult> ReadCodexQuotaAsync(PhoneHomeFrame frame, CancellationToken ct)

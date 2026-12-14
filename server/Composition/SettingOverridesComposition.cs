@@ -17,6 +17,9 @@ internal static class SettingOverridesComposition
         builder.Services.AddSingleton<SettingsCatalog>();
         builder.Services.AddSingleton<DatabaseSettingsReloadService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DatabaseSettingsReloadService>());
+        // Slice 3: runner-scope overrides pushed to connected phone-home runners (not started on a review-only host: no runners).
+        builder.Services.AddSingleton<RunnerSettingsPushService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<RunnerSettingsPushService>());
         builder.Services.AddScoped<ISettingOverrideStore>(sp =>
             sp.GetService<AppDbContext>() is { } db ? new SettingOverrideStore(db) : null!);
     }

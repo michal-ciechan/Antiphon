@@ -2,6 +2,7 @@ using Antiphon.Messaging.Client;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
+using Antiphon.Server.Infrastructure.Configuration;
 using Antiphon.Server.Infrastructure.HostLoad;
 using Antiphon.Server.Infrastructure.Messaging;
 using Antiphon.Server.Infrastructure.Notifications;
@@ -58,6 +59,8 @@ public static class ReviewOnlyComposition
         typeof(AgentTaskDispatcherHostedService),
         // Needs me push counts through Attention, which lists the runner's sessions (#235).
         typeof(NeedsMePushHostedService),
+        // GitHub #264: pushes runner-scope setting overrides to every connected runner each poll.
+        typeof(RunnerSettingsPushService),
     ];
 
     /// <summary>Hosted services that need the channel broker.</summary>

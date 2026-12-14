@@ -89,6 +89,48 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
         history.GetArrayLength().ShouldBe(0, "nothing was stored");
     }
 
+    /// <summary>
+    /// Slice 3: a runner-scope override is stored for that runner and listed by GET /api/settings/runners, checked against the runner rules
+    /// (a secret, or a key that would cut the runner off, is refused), and cleared by scope. The runner id is one no test connects, so
+    /// nothing is pushed anywhere.
+    /// </summary>
+    [Test]
+    public async Task An_operator_sets_and_clears_a_runner_override_checked_against_the_runner_rules()
+    {
+        using var client = factory.CreateClient();
+        const string scope = "runner:settings264-test";
+        const string key = "SessionRunner:Herdr:AllowUnverifiedProtocol";
+
+        var set = await client.PutAsJsonAsync("/api/settings/overrides", new { key, value = "false", reason = "pin herdr", scope });
+        set.StatusCode.ShouldBe(HttpStatusCode.OK, await set.Content.ReadAsStringAsync());
+        var mine = (await Json(set)).GetProperty("overrides").EnumerateArray().Single(o => Text(o, "scope") == scope);
+        (Text(mine, "key"), Text(mine, "value"), Text(mine, "reason")).ShouldBe((key, "false", "pin herdr"));
+        var view = await Json(await client.GetAsync("/api/settings/runners"));
+        view.GetProperty("overrides").EnumerateArray().ShouldContain(o => Text(o, "scope") == scope && Text(o, "key") == key);
+        view.GetProperty("runners").EnumerateArray().ShouldNotContain(r => Text(r, "runnerId") == "settings264-test", "no such runner is connected");
+
+        foreach (var (refusedKey, why) in new[] { ("PhoneHome:ServerUrl", "cut the runner off"), ("Grok:ApiKey", "secret") })
+        {
+            var refused = await client.PutAsJsonAsync("/api/settings/overrides", new { key = refusedKey, value = "x", scope });
+            refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await refused.Content.ReadAsStringAsync()).ShouldContain(why);
+        }
+
+        var badScope = await client.PutAsJsonAsync("/api/settings/overrides", new { key, value = "false", scope = "runner:" });
+        badScope.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await badScope.Content.ReadAsStringAsync()).ShouldContain("Unknown scope");
+
+        var history = (await Json(await client.GetAsync(
+            $"/api/settings/overrides/history?key={Uri.EscapeDataString(key)}&scope={Uri.EscapeDataString(scope)}"))).EnumerateArray().ToList();
+        (Text(history[0], "value"), Text(history[0], "reason")).ShouldBe(("false", "pin herdr"));
+
+        var url = $"/api/settings/overrides?key={Uri.EscapeDataString(key)}&scope={Uri.EscapeDataString(scope)}&reason=done";
+        var cleared = await client.DeleteAsync(url);
+        cleared.StatusCode.ShouldBe(HttpStatusCode.OK, await cleared.Content.ReadAsStringAsync());
+        (await Json(cleared)).GetProperty("overrides").EnumerateArray().ShouldNotContain(o => Text(o, "scope") == scope);
+        (await client.DeleteAsync(url)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
     private static async Task<JsonElement> Json(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
 

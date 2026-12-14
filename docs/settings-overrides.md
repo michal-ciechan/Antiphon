@@ -26,21 +26,42 @@ A key is **live** when every reader takes it per use from an options monitor; th
 applies at the next restart: the catalog marks it `pendingRestart` when its value now differs from the value the process
 started with (`runningValue`). Sections move to the live list as their readers are converted.
 
+## Runner overrides
+
+An override can be stored for the runners instead of the server: scope `runner:*` for every runner, or `runner:<runner id>`
+for one, which beats `runner:*` key by key. The server pushes each connected phone-home runner its whole set over the
+`ApplySettings` phone-home operation when it connects and whenever the set changes (checked every
+`Settings:DatabaseOverrides:PollSeconds` and right after a runner-scope write). The runner writes the set to
+`setting-overrides.json` beside `PhoneHome:StoreIdPath` before applying it, so after a restart it starts with the last set
+even before the server reconnects. The set is the runner's last configuration source.
+
+- **Live on a runner:** `SessionRunner:Herdr:AllowUnverifiedProtocol` and `SessionRunner:Herdr:MinProtocol`
+  (`SettingOverrideRules.RunnerLiveKeys`; the herdr client reads them from the options monitor on every connect). Every
+  other key applies at the runner's next restart, and the runner names those keys in `pendingRestart`.
+- **Refused on a runner:** secrets (the same rule as the server), and keys that are read before a push could apply or
+  that would cut the runner off from the server: `PhoneHome`, `Kestrel`, `Urls`, `ConnectionStrings`,
+  `Settings:DatabaseOverrides` and `SessionRunner:BuildSlotsOnly`. The API refuses them on write; the runner refuses them
+  again, and drops them from its stored file, if one gets there.
+- The server cannot see a runner's configuration, so a runner key is not checked for spelling or kind; GET
+  `/api/settings/runners` shows what each runner applied, refused and still needs a restart for.
+- A runner without the `settingOverridesV1` capability (older, or `Settings:DatabaseOverrides:Enabled=false` in its own
+  configuration) is listed as unsupported and asked again each pass.
+
 ## API (operators only)
 
 | Route | What it does |
 |---|---|
 | `GET /api/settings/catalog` | Every key any source sets: `value`, `runningValue`, `secret`, `source` (`database`, the appsettings file name, `environment`, `command line`, `memory`, `default`), `live`, `pendingRestart`, `override` and `refused`. |
-| `PUT /api/settings/overrides` | `{key, value, reason}`. Refused: a secret or bootstrap key, a spelling other than configuration's, a section, or a value of another kind than the current one (flag, whole number, number, time span). |
-| `DELETE /api/settings/overrides?key=&reason=` | Clears the override; 404 when there is none. |
-| `GET /api/settings/overrides/history?key=` | The key's revisions, newest first. |
+| `PUT /api/settings/overrides` | `{key, value, reason, scope}`; `scope` is `server` (the default), `runner:*` or `runner:<id>`. Server keys are refused when secret or bootstrap, spelled other than configuration spells them, a section, or a value of another kind than the current one (flag, whole number, number, time span); runner keys by the runner rules above. Answers the catalog entry (server) or the runner view (runner scopes, after pushing). |
+| `DELETE /api/settings/overrides?key=&scope=&reason=` | Clears the override; 404 when there is none. |
+| `GET /api/settings/overrides/history?key=&scope=` | The key's revisions, newest first. |
+| `GET /api/settings/runners` | The runner-scope overrides, and per runner pushed: `connected`, `supported`, `digest`, `count`, `pushedAt`, `applied`, `refused`, `pendingRestart`, `error`. |
 
 An operator has instance scope, is a workflow editor (or the list is empty) and is not using a repository-scoped BYOA key.
 
 ## Not yet
 
 - The Settings page in the client, and checking a value with the section's own options validation before it is saved.
-- Runner overrides pushed over phone-home (`SessionRunner:*`, for one runner or all).
 - Code defaults of keys no source sets: the catalog lists only keys some source sets, plus overrides.
 - Keys read while the server composes its services (before the database is read) take no override, and the catalog cannot
   tell them apart yet.
