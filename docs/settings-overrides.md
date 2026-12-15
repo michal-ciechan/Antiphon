@@ -73,7 +73,12 @@ that is still read once is listed in `SettingKeys.RestartKeys`:
 - `Delegation` and `Supervision` (CARD-2495 slice 2; the reader-by-reader audit is
   `docs/superpowers/plans/2026-12-15-card-2495-s2-delegation-supervision-live-plan.md`): the scoped services copy the value per
   scope, and the singletons, hosted loops and session adapters keep the options and read them per use (a guard test,
-  `C2495_no_long_lived_reader_keeps_a_copy_of_the_delegation_or_supervision_settings`, refuses a long-lived copy). Restart keys:
+  `C2495_no_long_lived_reader_keeps_a_copy_of_the_delegation_or_supervision_settings`, refuses a long-lived copy, a value the
+  sections compute such as `PtyDeliveryCeilings`, and a readonly `int`, `long`, `double`, `bool` or `TimeSpan` field unless it is
+  named with its reason; it cannot see a mutable scalar, a string, or a value folded into another object such as a timer period
+  or a channel capacity, so those stay a review item). The pty delivery ceilings (`Delegation:BriefInlineMaxBytes`,
+  `ReplyInlineMaxChars`, `PtySingleChunkBytes` and the `ModernPty*` and `UnixPty*` keys) apply at the next read on every backend:
+  `PtyDeliveryProfile` caches only the runner probe verdict and builds the ceilings from the live options each time. Restart keys:
   `Delegation:Enabled` (the dispatcher, check worker and land sweep loops return at startup while off; off still applies at
   once to every per-use reader), `Delegation:PollIntervalSeconds`, `Delegation:CheckEnabled`, `Delegation:CheckInterpreterEnabled`
   (the interpreter is provisioned once, at startup), `Delegation:LandSweepSeconds`, `Delegation:DiagnoseEnabled`,

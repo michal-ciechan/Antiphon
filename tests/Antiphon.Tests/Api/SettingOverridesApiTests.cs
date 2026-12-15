@@ -210,8 +210,8 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
     /// that <c>IOptions</c> in a field and holds no copy of the settings or of one of their sub-sections. The exemptions are restart keys.
     /// <para>Review 3924a055 D-1: a value DERIVED from the settings and cached beside the options is the same stale copy (the
     /// <c>PtyDeliveryProfile</c> ceilings were built once from <c>.Value</c> and never rebuilt on UnixPty). So the guard also flags
-    /// a field whose type is declared in the settings namespace (a record such as <c>PtyDeliveryCeilings</c>; enums excepted), and a
-    /// readonly <c>int</c>, <c>long</c>, <c>double</c>, <c>bool</c> or <c>TimeSpan</c> field, each unless named below with its reason.
+    /// a field whose type is a value one of the sections computes (the settings-namespace return type of a public member, such as
+    /// <c>CeilingsFor</c>'s <c>PtyDeliveryCeilings</c>; enums excepted), and a readonly <c>int</c>, <c>long</c>, <c>double</c>, <c>bool</c> or <c>TimeSpan</c> field, each unless named below with its reason.
     /// Limit: a mutable scalar field, a string, or a value wrapped in another type (a timer period, a channel capacity, a closure) is
     /// not detected; docs/settings-overrides.md says so.</para>
     /// </summary>
@@ -226,6 +226,8 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
         // Readonly scalar fields of a checked type that are not copied from these settings (Type.FullName + "." + field name).
         var scalarExempt = new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            [typeof(Antiphon.Server.Application.Services.PtyDeliveryProfile).FullName + "._localForwardsMarkers"] =
+                "from this process's pty backend and Windows build (PtyBackendPolicy), not from the settings",
         };
         var collection = factory.Collection.ShouldNotBeNull();
         Type? Implementation(ServiceDescriptor d) => Antiphon.Server.Composition.ReviewOnlyComposition.ImplementationTypeOf(d);
@@ -243,11 +245,16 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
         copies.ShouldContain(typeof(DeliveryVerificationSettings));
         copies.ShouldContain(typeof(StallDetectionSettings));
 
-        // A type declared beside the settings (a ceilings record, a sub-section) held in a field is a value derived from them.
+        // A value the sections compute (the return type of one of their own methods or properties, such as CeilingsFor's
+        // PtyDeliveryCeilings) held in a field is a copy taken at one moment. Scalars and strings are covered below or not at all.
         var settingsNamespace = typeof(DelegationSettings).Namespace;
-        bool DerivedSettingsType(Type t) =>
-            (Nullable.GetUnderlyingType(t) ?? t) is { IsEnum: false } u && u.Namespace == settingsNamespace && !u.IsInterface;
-        DerivedSettingsType(typeof(PtyDeliveryCeilings)).ShouldBeTrue();
+        var derived = sections
+            .SelectMany(s => s.GetMethods(BindingFlags.Instance | BindingFlags.Public).Select(m => m.ReturnType))
+            .Select(t => Nullable.GetUnderlyingType(t) ?? t)
+            .Where(t => t is { IsEnum: false, IsInterface: false } && t.Namespace == settingsNamespace && !copies.Contains(t))
+            .ToHashSet();
+        bool DerivedSettingsType(Type t) => derived.Contains(Nullable.GetUnderlyingType(t) ?? t);
+        DerivedSettingsType(typeof(PtyDeliveryCeilings)).ShouldBeTrue("DelegationSettings.CeilingsFor returns the ceilings");
         var scalars = new HashSet<Type> { typeof(int), typeof(long), typeof(double), typeof(bool), typeof(TimeSpan) };
 
         var checkedTypes = new List<string>();
