@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
@@ -148,6 +149,65 @@ public class ReviewCompactSummaryTests
             "an unusable template falls back to the default body, which is compact");
     }
 
+    /// <summary>
+    /// CARD-2487 review D-1: model-written text cannot end the compact block early. A summary-only major whose body has a
+    /// <c>&lt;/details&gt;</c> line, a summary-only minor whose body opens a fence it never closes, and a title carrying details tags
+    /// still give one block: the tags balance, nothing is left inside an open fence, and the outer <c>&lt;/details&gt;</c> is the last
+    /// element. Off, the same inputs give the body they always gave: the model's text as written, no fence added.
+    /// </summary>
+    [Test]
+    public void Compact_model_written_details_tags_and_an_unclosed_fence_cannot_end_the_block_early_and_off_is_unchanged()
+    {
+        var inline = new[] { Finding("F1", ReviewSeverity.Major, title: "Lease </details> <DETAILS open> leak") };
+        var summaryOnly = new[]
+        {
+            Finding("F2", ReviewSeverity.Major, title: "kept </Details >", body: "First line.\n</details>\nAfter the tag."),
+            Finding("F3", ReviewSeverity.Minor, body: "Run this:\n```csharp\nvar lease = Take();\n</details>"),
+        };
+
+        var compact = Render(Walk(new() { ShowCost = "footer", SummaryShape = "compact" }), inline, summaryOnly: summaryOnly);
+        ShouldBeOneFoldedBlock(compact);
+        compact.ShouldContain("Lease &lt;/details> &lt;DETAILS open> leak", Case.Sensitive, "the title's tags are inert");
+        compact.ShouldContain("kept &lt;/Details >", Case.Sensitive);
+        compact.ShouldContain("  &lt;/details>" + Environment.NewLine + "  After the tag.", Case.Sensitive, "the body line's tag is inert");
+        compact.ShouldContain("Cost and cache details", Case.Sensitive, "the cost details are still nested last");
+
+        foreach (var off in new ReviewPolicySettings[] { new() { ShowCost = "footer" }, new() { ShowCost = "footer", SummaryShape = "default" } })
+        {
+            var body = Render(Walk(off), inline, summaryOnly: summaryOnly);
+            body.ShouldStartWith("**Antiphon review**, round 2", Case.Sensitive);
+            body.ShouldNotContain("&lt;", Case.Sensitive, "off, the model's text is copied as written");
+            body.ShouldContain(": Lease </details> <DETAILS open> leak" + Environment.NewLine, Case.Sensitive);
+            body.ShouldContain("  </details>" + Environment.NewLine + "  After the tag.", Case.Sensitive);
+            body.Split("```").Length.ShouldBe(2, "off, no closing fence is added to the model's body");
+            Bytes(body).ShouldBe(Bytes(Render(Walk(new() { ShowCost = "footer" }), inline, summaryOnly: summaryOnly)));
+        }
+    }
+
+    /// <summary>
+    /// CARD-2487 review D-1 on the approval: an advice title or the recorded rationale carrying details tags cannot end the compact
+    /// block early. Off, the body is <see cref="ReviewDecideSteps.ApprovalBody"/> as it was, the text as written.
+    /// </summary>
+    [Test]
+    public void Compact_approval_advice_titles_and_rationale_cannot_end_the_block_early_and_off_is_unchanged()
+    {
+        var advice = new[] { Finding("F2", ReviewSeverity.Minor, title: "Rename </details> this", path: "src/<details>.cs") };
+        const string rationale = "Simple bump.\n</details>\n<details><summary>x</summary>";
+        var policy = new ReviewPolicySettings { ShowCost = "footer", SummaryShape = "compact" };
+        var walk = Walk(policy);
+
+        var compact = ReviewDecideSteps.ApprovalBodyFor(walk, policy, advice, rationale, null, null, null, false);
+        ShouldBeOneFoldedBlock(compact);
+        compact.ShouldContain("Rename &lt;/details> this", Case.Sensitive);
+        compact.ShouldContain("`src/&lt;details>.cs:3`", Case.Sensitive);
+
+        var plain = new ReviewPolicySettings { ShowCost = "footer" };
+        var off = ReviewDecideSteps.ApprovalBodyFor(Walk(plain), plain, advice, rationale, null, null, null, false);
+        Bytes(off).ShouldBe(Bytes(ReviewDecideSteps.ApprovalBody(2, advice, rationale, ReviewRunUsage.FooterFor(Walk(plain), plain, "approval"))));
+        off.ShouldContain("Rename </details> this", Case.Sensitive);
+        off.ShouldNotContain("&lt;", Case.Sensitive);
+    }
+
     [Test]
     public void The_setting_resolves_through_repo_entries_and_policy_layers_and_an_unknown_value_is_refused()
     {
@@ -187,14 +247,58 @@ public class ReviewCompactSummaryTests
 
     private static byte[] Bytes(string text) => Encoding.UTF8.GetBytes(text);
 
+    private static readonly Regex DetailsTag = new(@"</?details\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The body as Markdown reads it: outside fenced code, the details tags open and close in balance, never below zero, and the
+    /// depth reaches zero only at the outer <c>&lt;/details&gt;</c>, the body's last element. Every fence opened is closed.
+    /// </summary>
+    internal static void ShouldBeOneFoldedBlock(string body)
+    {
+        var lines = body.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
+        var depth = 0;
+        string? fence = null;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i].TrimStart(' ');
+            var run = line.Length >= 3 && line[0] is '`' or '~' ? new string(line[0], line.TakeWhile(c => c == line[0]).Count()) : null;
+            if (run is { Length: < 3 })
+                run = null;
+            if (fence is null && run is not null)
+            {
+                fence = run;
+                continue;
+            }
+            if (fence is not null)
+            {
+                if (run is not null && run[0] == fence[0] && run.Length >= fence.Length && line.TrimEnd().Length == run.Length)
+                    fence = null;
+                continue;
+            }
+
+            foreach (Match tag in DetailsTag.Matches(line))
+            {
+                depth += tag.Value.StartsWith("</", StringComparison.Ordinal) ? -1 : 1;
+                depth.ShouldBeGreaterThanOrEqualTo(0, $"line {i + 1}: {lines[i]}{Environment.NewLine}{body}");
+                if (depth == 0)
+                    (i == lines.Length - 1 && tag.Index + tag.Length == line.Length).ShouldBeTrue(
+                        $"the outer </details> closes only as the last element, not at line {i + 1}: {lines[i]}{Environment.NewLine}{body}");
+            }
+        }
+
+        fence.ShouldBeNull($"a fence is left open, so the rest of the body is code{Environment.NewLine}{body}");
+        depth.ShouldBe(0, body);
+        body.ShouldStartWith("<details><summary>", Case.Sensitive);
+    }
+
     private static void Is(string line, string start, string end, string? why = null)
     {
         line.ShouldStartWith(start, Case.Sensitive, why);
         line.ShouldEndWith(end, Case.Sensitive, why);
     }
 
-    private static ReviewFinding Finding(string key, ReviewSeverity severity) =>
-        new() { Key = key, Severity = severity, FilePath = "path", LineStart = 3, Title = "kept" };
+    private static ReviewFinding Finding(string key, ReviewSeverity severity, string title = "kept", string? body = null, string path = "path") =>
+        new() { Key = key, Severity = severity, FilePath = path, LineStart = 3, Title = title, Body = body };
 
     private static GateSummaryFacts Gate(ReviewGateKind kind = ReviewGateKind.ApprovalGate, IReadOnlyList<ReviewSeverity>? open = null,
         bool compact = false) =>
@@ -206,11 +310,11 @@ public class ReviewCompactSummaryTests
         };
 
     private static string Render(ReviewWalk walk, IReadOnlyList<ReviewFinding> inline, IReadOnlyList<ReviewCarriedFinding>? carried = null,
-        string? fixCheck = null)
+        string? fixCheck = null, IReadOnlyList<ReviewFinding>? summaryOnly = null)
     {
         var node = walk.Workflow.Node("publish")!;
         var carriedText = carried is null ? null : ReviewCarriedFindings.SummarySection(carried);
-        return ReviewSummaryRenderer.Render(walk, node, null, null, inline, [], 0, null, false, fixCheck: fixCheck, carried: carriedText,
+        return ReviewSummaryRenderer.Render(walk, node, null, null, inline, summaryOnly ?? [], 0, null, false, fixCheck: fixCheck, carried: carriedText,
             carriedFindings: carried).Body;
     }
 
