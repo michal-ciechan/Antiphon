@@ -2713,8 +2713,7 @@ text changed between the base and the head is a bump, whatever its position in t
 or removed entry, a key listed twice, a quoting-only change, a version that is not 1 to 128 letters,
 digits, `.`, `_`, `-` or `+`, and a key absent from `Repos` give none. Nothing in the file, a
 chart's `repository:` URL included, is requested; the bump resolves through the same compare. A key
-that contains `:` (a registry port) cannot be written as a configuration key. Not built yet:
-deployment-specific checks.
+that contains `:` (a registry port) cannot be written as a configuration key.
 
 When the tag is a build number rather than a ref, `Workflow` on a `ShippedSources` entry names the
 CI workflow that builds it, as its file name (`release.yml`) or numeric id:
@@ -2756,6 +2755,25 @@ are not compared instead. The registry written in the values file is never calle
 only to its own host; a `401` whose bearer realm is on that host is exchanged once for a pull token,
 and a realm elsewhere is a failure. A failure names its kind or HTTP status, never the token or the
 request. `Workflow` wins over the image when both are set.
+
+Each resolved range also carries deployment notes, after its range line (and commit subjects):
+
+- `Rollback: {path} is in the range; a rollback has to undo that migration.` for the first path
+  in the range with a `/migrations/` segment. Nothing parses the migration's `Down`.
+- `Config keys added: ...` and `Config keys removed: ...`: keys of the deployment file set on one
+  side only (at most 20 each). These are the deployment file's keys, not the source repo's.
+- `Same build {version} also changes ...`: the other bumps in the PR to the same version.
+- `Deployment: {key}={value}.` for each changed `**.strategy.type`, `**.maxUnavailable` or
+  `**.replicas` key of the deployment file (at most 5), or `Deployment strategy: not named in {file}.`
+- Soak, when `SoakEnvironment` on a `ShippedSources` entry names a lower GitHub deployment
+  environment (`"SoakEnvironment": "staging"`): one read of that environment's newest 20 deployments
+  on the source repo, with the code host's token and timeout, says whether the range's head commit
+  was deployed there successfully. A read that fails names its kind and HTTP status, not the request,
+  and keeps the range resolved. Empty (the default) requests nothing and says
+  `Soak: no lower environment is configured.`
+
+The notes are pack lines for the reviewers. They do not change which checks run, and they do not
+make a simple change take the normal review; only a migration or schema path does that.
 
 ### Dependency graph (GitHub #222)
 
