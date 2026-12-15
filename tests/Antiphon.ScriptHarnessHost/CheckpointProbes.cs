@@ -28,6 +28,17 @@ internal static class CheckpointProbes
         return Assembly.LoadFrom(toolDll);
     }
 
+    // The tool's git reads live in its git adapter (Antiphon.Checkpoints.Git, beside the tool since the round-14 git seam):
+    // ConfinementGitReads.Git is the old BuildConfinement.Git, and the confinement's readers take the adapter.
+    private static Assembly GitAdapter(Assembly tool) =>
+        Assembly.LoadFrom(Path.Combine(Path.GetDirectoryName(tool.Location)!, "Antiphon.Checkpoints.Git.dll"));
+
+    private static MethodInfo ConfinementGit(Assembly tool) =>
+        GitAdapter(tool).GetType("Antiphon.Checkpoints.ConfinementGitReads", throwOnError: true)!.GetMethod("Git", Private)!;
+
+    private static object RealGit(Assembly tool) =>
+        GitAdapter(tool).GetType("Antiphon.Checkpoints.CheckpointGitAdapter", throwOnError: true)!.GetProperty("Instance")!.GetValue(null)!;
+
     private static object? Field(object value, string name) => value.GetType().GetProperty(name)!.GetValue(value);
 
     // CARD-1199/CARD-1381 (CheckpointBoundedReaderTests; scripts/test-checkpoint-bounded-readers.mjs supervises, times and
@@ -70,7 +81,7 @@ internal static class CheckpointProbes
             }
             case "tool-git":
             {
-                var result = confinement.GetMethod("Git", Private)!.Invoke(null, [fixture, (IReadOnlyList<string>)["status"]])!;
+                var result = ConfinementGit(tool).Invoke(null, [fixture, (IReadOnlyList<string>)["status"]])!;
                 if (held ? (string?)Field(result, "Error") != "git-timeout"
                     : (int)Field(result, "Exit")! != 0 || Field(result, "Error") is not null || ((string)Field(result, "Stdout")!).Trim() != "ordinary-control")
                     throw new InvalidOperationException("git result mismatch: " + Field(result, "Error"));
@@ -119,7 +130,7 @@ internal static class CheckpointProbes
                 .CreateDelegate<Func<string, string>>();
             object Baseline()
             {
-                var captured = capture.Invoke(null, [root, null, stamp])!;
+                var captured = capture.Invoke(null, [RealGit(tool), root, null, stamp])!;
                 return Field(captured, "Value") ?? throw new InvalidOperationException("baseline " + Field(captured, "Error"));
             }
             void Tampered(string relative, string label)
@@ -146,10 +157,10 @@ internal static class CheckpointProbes
             return 0;
         }
         if (mode != "encoding") throw new ArgumentException("unknown mode " + mode);
-        var status = confinement.GetMethod("Git", Private)!.Invoke(null, [root, (IReadOnlyList<string>)["status"]])!;
+        var status = ConfinementGit(tool).Invoke(null, [root, (IReadOnlyList<string>)["status"]])!;
         if ((string?)Field(status, "Error") != "git-encoding" || ((string)Field(status, "Stdout")!).Length != 0)
             throw new InvalidOperationException("invalid UTF-8 accepted: " + Field(status, "Error"));
-        var listed = confinement.GetMethod("ListUntracked", Private)!.Invoke(null, [root])!;
+        var listed = confinement.GetMethod("ListUntracked", Private)!.Invoke(null, [RealGit(tool), root])!;
         const string expected = "git-ls-files git output is not valid UTF-8 (a non-UTF-8 file name?)";
         if ((string?)Field(listed, "Error") != expected) throw new InvalidOperationException("encoding refusal text: " + Field(listed, "Error"));
         Console.WriteLine("C1608 encoding PASS");
