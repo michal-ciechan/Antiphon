@@ -44,18 +44,18 @@ One isolated build per After group and one exact filter per row. `Min` is the TU
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-R1 | RED | `tests/Antiphon.Tests -> bin-c2512-red/` | red | `/*/*/(C2512ReviewChecksGateTests*)\|(GitHubCodeHostTests*)\|(ReviewPollingApiTests*)/C2512_*` | V-1..V-7 | red at S1 | 12 | 8 | false |
-| CP-R2 | RED | CP-R1 | red-graph | `/*/*/(ReviewWorkflowValidatorTests*)\|(ReviewWorkflowApiTests*)/(The_default_pr_review_workflow_loads_and_is_valid*)\|(C62S3_*)` | V-8 | red at S1 | 2 | 2 | false |
-| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2512-tests/` | gate | `/*/*/C2512ReviewChecksGateTests/*` | V-1, V-2, V-3, V-4 | 0 failed | 9 | 2 | false |
-| CP-2 | S2 | CP-1 | github | `/*/*/GitHubCodeHostTests/*` | V-5, R-1 | 0 failed | 30 | 2 | false |
-| CP-3 | S2 | CP-1 | polling | `/*/*/ReviewPollingApiTests/*` | V-6, V-7, R-2 | 0 failed | 40 | 15 | false |
-| CP-4 | S2 | CP-1 | e2e | `/*/*/ReviewEndToEndApiTests/*` | R-3 | 0 failed | 150 | 30 | false |
-| CP-5 | S2 | CP-1 | graph | `/*/*/(ReviewWorkflowValidatorTests*)\|(ReviewWorkflowApiTests*)\|(ReviewWorkflowOverlayTests*)\|(ReviewWorkflowOverlayReMergeTests*)/*` | V-8, R-4 | 0 failed | 81 | 3 | false |
-| CP-6 | S2 | CP-1 | consumers | `/*/*/(ReviewKafkaTriggerTests*)\|(ReviewPolicyLayeringTests*)\|(ReviewExecutorApiTests*)\|(ReviewEvalCaseFormatTests*)\|(C2272HistoricalLocalEvalTests*)/*` | R-5 | 0 failed | 40 | 10 | false |
-| CP-7 | S2 | CP-1 | guards | `/*/*/(C1729LayeringGuardTests*)\|(TaskPlatformGuidanceTests*)\|(TestLaneCategoryGuardTests*)/*` | R-6 | 0 failed | 3 | 4 | false |
-| CP-8 | S2 | CP-1 | budgets | `/*/*/DelegationDispatchRecoveryBoundaryTests/C1149_C1150_Statement_budgets` | R-6 | 0 failed | 1 | 3 | false |
-| CP-9 | S2 | CP-1 | invariants | `/*/*/*/*[Category=RepositoryInvariant]` | R-6 | 0 failed | 1 | 10 | false |
-| CP-10 | GI | `tests/Antiphon.Tests.Invariants -> bin-c2512-inv/` | invariants-inv | `/*/*/*/*[Category=RepositoryInvariant]` | R-6 | 0 failed | 1 | 5 | false |
+| CP-1 | RED | `tests/Antiphon.Tests -> bin-c2512-red/` | red | `/*/*/(C2512ReviewChecksGateTests*)\|(GitHubCodeHostTests*)\|(ReviewPollingApiTests*)/C2512_*` | V-1..V-7 | red at S1 | 12 | 8 | false |
+| CP-2 | RED | CP-1 | red-graph | `/*/*/(ReviewWorkflowValidatorTests*)\|(ReviewWorkflowApiTests*)/(The_default_pr_review_workflow_loads_and_is_valid*)\|(C62S3_*)` | V-8 | red at S1 | 2 | 2 | false |
+| CP-3 | S2 | `tests/Antiphon.Tests -> bin-c2512-tests/` | gate | `/*/*/C2512ReviewChecksGateTests/*` | V-1, V-2, V-3, V-4 | 0 failed | 9 | 2 | false |
+| CP-4 | S2 | CP-3 | github | `/*/*/GitHubCodeHostTests/*` | V-5, R-1 | 0 failed | 30 | 2 | false |
+| CP-5 | S2 | CP-3 | polling | `/*/*/ReviewPollingApiTests/*` | V-6, V-7, R-2 | 0 failed | 40 | 15 | false |
+| CP-6 | S2 | CP-3 | e2e | `/*/*/ReviewEndToEndApiTests/*` | R-3 | 0 failed | 150 | 30 | false |
+| CP-7 | S2 | CP-3 | graph | `/*/*/(ReviewWorkflowValidatorTests*)\|(ReviewWorkflowApiTests*)\|(ReviewWorkflowOverlayTests*)\|(ReviewWorkflowOverlayReMergeTests*)/*` | V-8, R-4 | 0 failed | 81 | 3 | false |
+| CP-8 | S2 | CP-3 | consumers | `/*/*/(ReviewKafkaTriggerTests*)\|(ReviewPolicyLayeringTests*)\|(ReviewExecutorApiTests*)\|(ReviewEvalCaseFormatTests*)\|(C2272HistoricalLocalEvalTests*)/*` | R-5 | 0 failed | 40 | 10 | false |
+| CP-9 | S2 | CP-3 | guards | `/*/*/(C1729LayeringGuardTests*)\|(TaskPlatformGuidanceTests*)\|(TestLaneCategoryGuardTests*)/*` | R-6 | 0 failed | 3 | 4 | false |
+| CP-10 | S2 | CP-3 | budgets | `/*/*/DelegationDispatchRecoveryBoundaryTests/C1149_C1150_Statement_budgets` | R-6 | 0 failed | 1 | 3 | false |
+| CP-11 | S2 | CP-3 | invariants | `/*/*/*/*[Category=RepositoryInvariant]` | R-6 | 0 failed | 1 | 10 | false |
+| CP-12 | GI | `tests/Antiphon.Tests.Invariants -> bin-c2512-inv/` | invariants-inv | `/*/*/*/*[Category=RepositoryInvariant]` | R-6 | 0 failed | 1 | 5 | false |
 
 - V-1: `C2512_a_running_required_build_is_pending_and_a_passed_one_is_green` (protection-required build pending, then green; a missing required check is pending).
 - V-2: `C2512_a_failed_required_check_blocks_and_names_the_check_with_its_link`, `C2512_off_and_unreadable_checks_pass_but_stay_not_checked` (validator refusals too).
