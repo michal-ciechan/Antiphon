@@ -31,7 +31,11 @@ Slice 4 converts a section without touching its readers when they already read `
 (`LiveOptions<T>`). A reload that fails the section's validation keeps the last valid value and logs the failure once; the
 API refuses such an override before storing it, so only a row written straight to the table or a hand-edited settings file
 meets this. Such a row never throws out of the reload (an options monitor rebuilds its value inside the reload callback):
-the rows stay applied, every listener runs, and the reload service logs the error (`DatabaseSettingsProvider.ListenerError`). A key inside a live section
+the rows stay applied, every listener runs, and the reload service logs the error (`DatabaseSettingsProvider.ListenerError`). A value that cannot bind at all
+(`Enabled=yes`, `PollSeconds=5s`; the API stores it when no other source sets the key, because only a validator or a typed
+source value catches it) is handled the same way (CARD-2493): the last valid value stays in use and the failure is logged once,
+and with no valid value yet (the first read after a start) the section's defaults apply, so a hosted loop that reads its
+settings every tick keeps running and takes the next valid value. A key inside a live section
 that is still read once is listed in `SettingKeys.RestartKeys`:
 
 - `Review:Policy`: every reader reads the policy per use (the run's stored layered policy still wins for a run that has one).
@@ -45,10 +49,21 @@ that is still read once is listed in `SettingKeys.RestartKeys`:
   is registered.
 - The command node's keys in the root `Review` section: `Review:CommandNodesEnabled`, `Review:CommandIsolation` and
   `Review:CommandTimeoutSeconds` (the step and the runner read them from the options monitor).
+- The review background services (CARD-2493): `Review:Executor` (`Enabled`, `PollSeconds` and `LeaseSeconds` every tick),
+  `Review:Polling` (`Enabled` and the interval every tick; while off the poller looks again every 30 seconds),
+  `Review:Triggers` (the Kafka consumer reads its settings before each connection and on every consume tick: on starts it
+  within 30 seconds, off stops it, and a change to the broker, topic, group, security or the SASL credentials behind their keys
+  reconnects it; the timing keys are read where they are used and never reconnect it) and `Review:Trace:Otlp` (`Enabled` and
+  `PollSeconds` every tick, the rest every scan). Each loop keeps running while its service is off. Restart keys:
+  `Review:Trace:Otlp:StartupLookbackMinutes` (read once, by the first scan) and `Review:Triggers:Defaults` (the trigger rule
+  defaults are still served from the plain options cache).
 - Restart-only, by design for now: the other root `Review` keys (sign-in, cookie, key ring, layers and sources are read when the
   server composes its services), `Review:Files` (the file classifier is built once), `Review:Artifacts` (the artifact store
-  keeps its path and limits), `Review:Executor`, `Review:Polling`, `Review:Triggers` and the trace export (their hosted
-  services read their intervals once), and every other section.
+  keeps its path and limits), and every other section.
+
+A guard test (CARD-2496, `SettingOverridesApiTests`) fails when a section registered with `AddLiveOptions` is missing from
+`SettingKeys.LiveSections`, or a listed section is served from the plain options cache; the listed sections whose readers take
+`IOptionsMonitor<T>` directly (`Resilience`, `Review:Credentials`, the command node keys) are named in the test with that reason.
 
 ## Runner overrides
 

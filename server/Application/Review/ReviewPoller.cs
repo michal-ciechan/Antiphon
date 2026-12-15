@@ -66,33 +66,42 @@ public sealed partial class ReviewPoller(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!options.Value.Enabled)
-        {
-            logger.LogInformation("Review polling is off (Review:Polling:Enabled); POST /api/review-polling/poll still runs a pass.");
-            return;
-        }
-
+        // CARD-2493: Review:Polling is live. Enabled is read every tick (the interval already was, CARD-2213), so turning polling on or
+        // off needs no restart; while it is off the loop looks again every IntervalRecheck and runs no timed pass.
         await Task.Yield();
+        bool? enabled = null;
         while (!stoppingToken.IsCancellationRequested)
         {
-            try
+            var on = options.Value.Enabled;
+            if (on != enabled && (enabled is not null || !on))
+                logger.LogInformation(on
+                    ? "Review polling is on (Review:Polling:Enabled)."
+                    : "Review polling is off (Review:Polling:Enabled); POST /api/review-polling/poll still runs a pass.");
+            enabled = on;
+            if (on)
             {
-                await PollOnceAsync("timer", stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "A review polling pass failed; the next interval retries.");
+                try
+                {
+                    await PollOnceAsync("timer", stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "A review polling pass failed; the next interval retries.");
+                }
             }
 
             try
             {
-                await WaitForNextPassAsync(stoppingToken);
+                if (on)
+                    await WaitForNextPassAsync(stoppingToken);
+                else
+                    await Task.Delay(IntervalRecheck, time, stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 return;
             }
