@@ -20,14 +20,18 @@ One isolated build and one exact filter per row. CP-2, CP-3 and CP-4 reuse CP-1:
 | CP-2 | S1 | CP-1 | renderer-adjacent | `/*/*/(ReviewSummaryDetailsTests*)\|(ReviewCompactSummaryWiringTests*)/*` | R-2 | 0 failed | 9 | 2 | false |
 | CP-3 | S1 | CP-1 | e2e-summary | `/*/*/ReviewEndToEndApiTests/(A_compact_round_summary*)\|(A_major_outside_the_diff*)\|(A_major_in_a_file*)\|(An_in_diff_minor*)\|(With_worth_demoted*)\|(C267_a_major*)` | R-2 | 0 failed | 6 | 5 | false |
 | CP-4 | S1 | CP-1 | lane-category | `/*/*/TestLaneCategoryGuardTests/*` | R-3 | 0 failed | 2 | 2 | false |
-| CP-5 | S1 | `tests/Antiphon.Tests.Invariants -> bin-c2508-inv/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-3 | 0 failed | 1 | 4 | false |
+| CP-5 | GR | `tests/Antiphon.Tests.Invariants -> bin-c2508-inv/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-3 | 1 inherited failure, below | 1 | 4 | false |
 
 - V-1 (A-4): `Compact_an_inert_details_tag_inside_a_fence_or_a_code_span_reads_as_written`; the D-1 witnesses `Compact_model_written_details_tags_and_an_unclosed_fence_cannot_end_the_block_early_and_off_is_unchanged` and `Compact_approval_advice_titles_and_rationale_cannot_end_the_block_early_and_off_is_unchanged` now assert `<` + U+200B and no `&lt;`.
 - V-2 (A-3): `Compact_a_fence_line_inside_a_raw_html_block_gets_no_closing_fence` (rendered body, an inert `<details>` line before an unclosed fence still gets its closing fence, and six direct `UnclosedFence` cases).
 - V-3 (A-5): `An_unclosed_comment_pre_or_textarea_opening_a_body_line_cannot_hide_the_rest_in_either_shape` (default and compact shapes).
 - R-1: the rest of `ReviewCompactSummaryTests` (the off byte-for-byte invariant, the line, verdict and cost rows) stays green.
 - R-2: the default-shape details renderer (`ReviewSummaryDetailsTests`), the compact wiring, and the end-to-end summary-details and compact methods stay green.
-- R-3: the `tests/impacted-classes.json` rows whose globs match this diff (`scripts/antiphon impacted-classes --range 4dd223ee14..HEAD`): `test-lane-category`, `test-fixture-cleanup`.
+- R-3: the `tests/impacted-classes.json` rows whose globs match this diff (`scripts/antiphon impacted-classes --range 4dd223ee14..HEAD`): `test-lane-category`, `test-fixture-cleanup`. CP-5 is alone in group GR because it carries an inherited red, and a red row makes the tool refuse to validate the whole run.
+
+Inherited red in CP-5: `Git_fixtures_use_read_only_safe_directory_cleanup` reports `tests/Antiphon.Agents.Codex.Tests/CodexContractTarget.cs:250 (root)`, a file this branch does not touch. The same class at base 4dd223ee141a75d88c7e7c282275e51ed0ac9411 (detached worktree, build-slot run) gave the same 1 of 1 failure. Master fixes it in 60a6fc69fc (CARD-2500), which is not in this branch; the land rebase picks it up.
+
+Code runs `dotnet run --project tools/Antiphon.Checkpoints -- run --plan docs/superpowers/plans/2026-12-15-card-2508-compact-summary-html-hazards-checkpoints.md --after S1 --expected-source-sha <HEAD>`, then the same with `--after GR`.
 
 Red before the fix: commit 04cf7ff6574f4dd16ad8403bb31211eb75e24cd8 (tests only). The inert-first case added to V-2 after the fix is green by design at the fix and is the PC-5 witness.
 
