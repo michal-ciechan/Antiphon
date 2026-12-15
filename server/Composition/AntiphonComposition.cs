@@ -326,7 +326,8 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewFileSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewFileSettings>, ReviewFileSettingsValidator>();
-        builder.Services.AddSingleton(sp => new ReviewFileClassifier(sp.GetRequiredService<IOptions<ReviewFileSettings>>().Value));
+        // CARD-2494: the classifier is rebuilt when Review:Files changes (a live section, SettingOverridesComposition).
+        ReviewFileClassifierSource.Register(builder.Services);
         builder.Services.AddSingleton<IReviewUnitSplitter, ReviewCSharpUnitSplitter>();
         builder.Services.AddSingleton<IReviewUnitSplitter, ReviewTextUnitSplitter>();
         if (builder.Configuration.GetValue<bool>($"{ReviewContextSelectionSettings.SectionName}:Splitters:{nameof(ReviewSplitterSettings.TreeSitterEnabled)}"))
@@ -1677,14 +1678,22 @@ internal static class AntiphonComposition
                 builder.Services.AddSingleton<IReviewArtifactStore, FileReviewArtifactStore>();
                 break;
             case "S3":
-                builder.Services.AddSingleton<IReviewArtifactStore>(services => S3ReviewArtifactStore.Create(
-                    services.GetRequiredService<IOptions<ReviewArtifactSettings>>().Value,
-                    services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<S3ReviewArtifactStore>>()));
+                // CARD-2494: the bucket and client are built once; the size and retention limits follow the live settings.
+                builder.Services.AddSingleton<IReviewArtifactStore>(services =>
+                {
+                    var artifacts = services.GetRequiredService<IOptions<ReviewArtifactSettings>>();
+                    return S3ReviewArtifactStore.Create(artifacts.Value, services.GetRequiredService<TimeProvider>(),
+                        services.GetRequiredService<ILogger<S3ReviewArtifactStore>>(), () => artifacts.Value);
+                });
                 break;
             case "POSTGRES":
-                builder.Services.AddSingleton<IReviewArtifactStore>(services => new PostgresReviewArtifactStore(
-                    applicationPostgres.CreateConnection, services.GetRequiredService<IOptions<ReviewArtifactSettings>>().Value,
-                    services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<PostgresReviewArtifactStore>>()));
+                builder.Services.AddSingleton<IReviewArtifactStore>(services =>
+                {
+                    var artifacts = services.GetRequiredService<IOptions<ReviewArtifactSettings>>();
+                    return new PostgresReviewArtifactStore(applicationPostgres.CreateConnection, artifacts.Value,
+                        services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<PostgresReviewArtifactStore>>(),
+                        () => artifacts.Value);
+                });
                 break;
             default:
                 throw new InvalidOperationException("Review:Artifacts:Store must be File, S3, or Postgres.");
