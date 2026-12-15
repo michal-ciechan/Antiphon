@@ -478,6 +478,16 @@ public sealed class CodexReadyWaitOptions
     public TimeSpan Settle { get; init; } = TimeSpan.FromSeconds(1);
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromMilliseconds(50);
     public TimeSpan BootStatusThreshold { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// CARD-2500: how long the trust dialog may stay on the current frame, accept still highlighted, after an Enter
+    /// before the gate presses Enter again. codex-cli 0.177.4 on Windows lost the one Enter in 2 of 12 real launches.
+    /// </summary>
+    public TimeSpan TrustEnterRetryInterval { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>CARD-2500: the most Enters the gate sends to the trust dialog in one wait, the first included.</summary>
+    public int MaxTrustEnters { get; init; } = 3;
+
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
     public Action<string>? OnDiagnostic { get; init; }
     public Action<int>? OnBootStatusThreshold { get; init; }
@@ -518,7 +528,8 @@ public static class CodexReadyWait
         var started = time.GetUtcNow();
         var deadline = started + options.MaxWait;
         var tracker = new CodexReadyTracker(options.Settle);
-        var acceptedTrust = false;
+        var trustEnters = 0;
+        var lastTrustEnterAt = DateTimeOffset.MinValue;
         var dismissedUpdate = false;
         var warnedBoot = false;
         CodexStartupSnapshot? lastSnapshot = null;
@@ -576,11 +587,15 @@ public static class CodexReadyWait
             else
             {
                 var screen = snapshot.RenderedScreen ?? "";
-                if (!acceptedTrust && CodexTrustPromptDetector.IsVisibleOnCurrentScreen(screen))
+                if (CodexTrustPromptDetector.IsVisibleOnCurrentScreen(screen)
+                    && trustEnters < Math.Max(1, options.MaxTrustEnters))
                 {
                     // CARD-0662: Enter takes the highlighted option; never send it while the
                     // highlight is off the accept option (0.156.1's other option is "Quit").
-                    if (writeAsync is null || !CodexTrustPromptDetector.IsAcceptSelectedOnCurrentScreen(screen))
+                    // CARD-2500: a lost Enter leaves the same dialog on screen; press again only
+                    // after the retry interval, and never more than MaxTrustEnters in all.
+                    if (writeAsync is null || !CodexTrustPromptDetector.IsAcceptSelectedOnCurrentScreen(screen)
+                        || (trustEnters > 0 && now - lastTrustEnterAt < options.TrustEnterRetryInterval))
                     {
                         tracker.Observe(
                             CodexStartupObservation.NotReady(CodexStartupReason.Trust),
@@ -605,7 +620,10 @@ public static class CodexReadyWait
                             return false;
                         }
 
-                        acceptedTrust = true;
+                        trustEnters++;
+                        lastTrustEnterAt = time.GetUtcNow();
+                        if (trustEnters > 1)
+                            options.OnDiagnostic?.Invoke($"codex-startup trust-enter-retry attempt={trustEnters}");
                         tracker.Reset();
                         continue;
                     }
