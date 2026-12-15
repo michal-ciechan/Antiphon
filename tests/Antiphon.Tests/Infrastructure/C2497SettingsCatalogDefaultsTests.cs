@@ -98,9 +98,9 @@ public sealed class C2497SettingsCatalogDefaultsTests
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Settings:DatabaseOverrides:Enabled"] = "false" });
         builder.AddAntiphonSettingOverrides();
         builder.Services.Configure<DefaultsProbe>(builder.Configuration.GetSection("Defaults"));
-        using var app = builder.Build();
+        using var services = builder.Services.BuildServiceProvider();
 
-        var entries = app.Services.GetRequiredService<SettingsCatalog>().Read([]).Entries.ToDictionary(e => e.Key);
+        var entries = services.GetRequiredService<SettingsCatalog>().Read([]).Entries.ToDictionary(e => e.Key);
 
         Shape(entries["Defaults:Count"]).ShouldBe(("3", "3", "default", false), "a section registered after the override layer is listed");
     }
