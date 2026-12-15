@@ -30,6 +30,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         if (options.ReplyIntent is { } replyIntent && (double.IsNaN(replyIntent.StandingThreshold) || replyIntent.StandingThreshold is < 0 or > 1))
             problems.Add($"{root}:ReplyIntent:StandingThreshold must be between 0 and 1.");
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout, options.CostTurnsWarnAt);
+        SummaryShape(problems, root, options.SummaryShape);
         RationaleDetail(problems, root, options.Approval);
         RoutedGrouping(problems, root, options.RoutedGrouping);
         BaseMovedScope(problems, root, options.BaseMovedScope);
@@ -79,6 +80,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
             VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow, entry.WorthAdviceBelow);
             CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout, entry.CostTurnsWarnAt);
+            SummaryShape(problems, $"{root}:Repos:{repo}", entry.SummaryShape);
             RationaleDetail(problems, $"{root}:Repos:{repo}", entry.Approval);
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);
             BaseMovedScope(problems, $"{root}:Repos:{repo}", entry.BaseMovedScope);
@@ -217,6 +219,13 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
     {
         if (value is not null && ReviewBaseMovedScope.Parse(value) is null)
             problems.Add($"{prefix}:BaseMovedScope '{value}' is not {string.Join(", ", ReviewBaseMovedScope.All)}.");
+    }
+
+    /// <summary>GitHub #278: SummaryShape is default or compact; null (unset, or a repo that leaves it unset) passes.</summary>
+    private static void SummaryShape(List<string> problems, string prefix, string? value)
+    {
+        if (value is not null && ReviewCompactSummary.ParseShape(value) is null)
+            problems.Add($"{prefix}:SummaryShape '{value}' is not {ReviewCompactSummary.Default} or {ReviewCompactSummary.Compact}.");
     }
 
     /// <summary>GitHub #114: ShowCost, CostCurrencySymbol and CostLayout; null (a repo that leaves one unset) passes.</summary>

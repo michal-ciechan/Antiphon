@@ -436,7 +436,11 @@ public static class ReviewDecideSteps
         string? policyPaths, string? detail, IReadOnlyDictionary<string, string>? adviceWhy, bool noBlock)
     {
         var footer = ReviewRunUsage.FooterFor(walk, policy, "approval");
-        return ApprovalBody(walk.Run.Round, advice, rationale, footer, policyPaths, detail, adviceWhy, noBlock);
+        if (!ReviewCompactSummary.IsOn(policy))
+            return ApprovalBody(walk.Run.Round, advice, rationale, footer, policyPaths, detail, adviceWhy, noBlock);
+        var line = ReviewCompactSummary.Line(("✅", "approved"), walk.Run.Round, ReviewCompactSummary.Counts.Of(advice.Select(f => f.Severity)),
+            ReviewRunUsage.From(walk).RunUrl, ReviewCompactSummary.Cost(walk, policy));
+        return ReviewCompactSummary.Wrap(line, ApprovalBody(walk.Run.Round, advice, rationale, null, policyPaths, detail, adviceWhy, noBlock), footer, "\n");
     }
 
     public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice, string? rationale = null, string? costFooter = null,
