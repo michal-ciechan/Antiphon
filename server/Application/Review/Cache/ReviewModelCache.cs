@@ -67,8 +67,8 @@ public sealed class ReviewModelCache(
         if (provider.Dialect.Equals(ReviewDecisionSettings.ClaudeCliDialect, StringComparison.OrdinalIgnoreCase)
             && (version = await VersionAsync(provider.CliProfile, ct)) is null)
             return null;
-        return Keyed(ReviewModelCacheKey.DecisionKind, ReviewModelCacheKey.WithConfig(
-            ReviewModelCacheKey.Decision(Epoch, options.ProviderId, provider, options.Model, version, request), ConfigHashes, ReviewModelCacheKey.PromptKinds));
+        return Keyed(ReviewModelCacheKey.DecisionKind, Scoped(
+            ReviewModelCacheKey.Decision(Epoch, options.ProviderId, provider, options.Model, version, request), ReviewModelCacheKey.PromptKinds));
     }
 
     /// <summary>
@@ -78,8 +78,13 @@ public sealed class ReviewModelCache(
     internal static ReviewModelCacheOrigin CallOrigin(ReviewModelCacheContext context) =>
         ReviewModelCallCapture.Current is { CallId: var id } && id != Guid.Empty ? context.Origin with { CallId = id } : context.Origin;
 
-    /// <summary>GitHub #177: the current step's per-kind layer hashes; null outside a step or for a run with no bundles.</summary>
-    private static IReadOnlyDictionary<string, string>? ConfigHashes => ReviewModelCacheScope.Current?.ConfigHashes;
+    /// <summary>
+    /// GitHub #177: <paramref name="material"/> with the current step's layer hashes of <paramref name="kinds"/>; GitHub #294: and its eval
+    /// repeat past the first. Outside a step, for a run with no bundles and for repeat 1 nothing is added.
+    /// </summary>
+    private static System.Text.Json.Nodes.JsonObject Scoped(System.Text.Json.Nodes.JsonObject material, IReadOnlyList<string> kinds) =>
+        ReviewModelCacheKey.WithEvalRepeat(ReviewModelCacheKey.WithConfig(material, ReviewModelCacheScope.Current?.ConfigHashes, kinds),
+            ReviewModelCacheScope.Current?.EvalRepeat);
 
     internal async Task<ReviewModelCacheKeyed?> CompletionKeyAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct)
     {
@@ -89,8 +94,8 @@ public sealed class ReviewModelCache(
         if (provider.Dialect.Equals(ReviewCompletionDialects.ClaudeCli, StringComparison.OrdinalIgnoreCase)
             && (version = await VersionAsync(provider.CliProfile, ct)) is null)
             return null;
-        return Keyed(ReviewModelCacheKey.CompletionKind, ReviewModelCacheKey.WithConfig(
-            ReviewModelCacheKey.Completion(Epoch, options.ProviderId, provider, options.Model, version, request), ConfigHashes, ReviewModelCacheKey.PromptKinds));
+        return Keyed(ReviewModelCacheKey.CompletionKind, Scoped(
+            ReviewModelCacheKey.Completion(Epoch, options.ProviderId, provider, options.Model, version, request), ReviewModelCacheKey.PromptKinds));
     }
 
     internal async Task<ReviewModelCacheKeyed?> ReviewerKeyAsync(ReviewAgentRequest request, CancellationToken ct)
@@ -133,8 +138,8 @@ public sealed class ReviewModelCache(
             agent = new ReviewerAgent(null, HasCheckout: true);
         }
 
-        return Keyed(ReviewModelCacheKey.ReviewerKind, ReviewModelCacheKey.WithConfig(
-            ReviewModelCacheKey.Reviewer(Epoch, options, request, agent), ConfigHashes, ReviewModelCacheKey.ReviewerKinds));
+        return Keyed(ReviewModelCacheKey.ReviewerKind, Scoped(
+            ReviewModelCacheKey.Reviewer(Epoch, options, request, agent), ReviewModelCacheKey.ReviewerKinds));
     }
 
     /// <summary>GitHub #136: the key of <paramref name="material"/> with its manifest.</summary>
