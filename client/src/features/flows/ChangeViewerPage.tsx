@@ -1,6 +1,7 @@
 import { Alert, Anchor, Badge, Button, Group, Loader, Paper, Select, Stack, Tabs, Text, Textarea, Title } from '@mantine/core'
+import { PrRef } from '../../shared/PrRef'
 import { useState } from 'react'
-import { TbAlertTriangle, TbExternalLink, TbFileText, TbLayoutList, TbPhoto } from 'react-icons/tb'
+import { TbAlertTriangle, TbFileText, TbLayoutList, TbPhoto } from 'react-icons/tb'
 import { Link, useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../api/client'
 import {
@@ -57,9 +58,7 @@ export function ChangeView({ data, now: nowProp, initialTab }: { data: ChangeVie
         <Title order={3}>{data.title}</Title>
         <Group gap="xs" wrap="wrap">
           {data.repo && data.prNumber && (
-            <Anchor href={data.url ?? undefined} target="_blank" rel="noreferrer" size="sm" ff="monospace">
-              {data.repo}#{data.prNumber} <TbExternalLink size={11} />
-            </Anchor>
+            <PrRef repo={data.repo} number={data.prNumber} url={data.url} full size="sm" dimmed={false} />
           )}
           {data.runId && (
             <Anchor component={Link} to={`/reviews/${data.runId}`} size="sm">

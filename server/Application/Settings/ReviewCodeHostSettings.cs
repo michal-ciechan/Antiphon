@@ -33,6 +33,21 @@ public sealed class ReviewCodeHostSettings
     public ReviewCodeHostRepo? FindRepo(string repo) =>
         Repos.FirstOrDefault(r => string.Equals(r.Repo.Trim(), repo, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// GitHub #286: a GitHub repo's web page (<c>https://github.com/owner/name</c>, or under its Enterprise host), where its pull requests
+    /// and compare views are; null for a repo on a local host or a repo without an owner.
+    /// </summary>
+    public string? RepoWebUrl(string repo)
+    {
+        var name = repo.Trim().Trim('/');
+        if (!name.Contains('/'))
+            return null;
+        var hostId = FindRepo(name)?.Host ?? DefaultGitHubHostId;
+        if (Hosts.TryGetValue(hostId, out var host) && host.Kind != ReviewHost.GitHub)
+            return null;
+        return new Uri(GitHubWebRoot(host?.BaseUrl), name).ToString();
+    }
+
     /// <summary>The web root of github.com: where people open pull requests, and where git fetches from.</summary>
     public static readonly Uri DefaultGitHubWebRoot = new("https://github.com/");
 

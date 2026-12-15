@@ -1,3 +1,4 @@
+import { EvalCasePull } from './EvalCasePull'
 import { useState } from 'react'
 import { Anchor, Badge, Button, Group, Paper, Skeleton, Stack, Switch, Text, TextInput, Title } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
@@ -31,6 +32,7 @@ export function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | und
         <Badge size="sm" color={score.state !== 'scored' ? 'gray' : score.passed ? 'green' : 'red'} variant="light">
           {score.state !== 'scored' ? score.state : score.passed ? 'passed' : 'failed'}
         </Badge>
+        <EvalCasePull pull={score.pull} runId={score.runId} />
         <Text size="xs" c="dimmed">
           recall {pct(score.recall)} · noise {score.noise} · {fmtCost(score.costUsd)}
           {score.placement ? ` · placed ${score.placement.correct}/${score.placement.expected} right` : ''}

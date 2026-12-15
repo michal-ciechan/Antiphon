@@ -11,7 +11,7 @@ public sealed record ReviewCostQuery(DateTime Since, DateTime Until, string? Rep
 
 /// <summary>A run of the report: its pull request, author, the subject's code-owner teams and its stored cost.</summary>
 public sealed record ReviewCostRunRow(Guid RunId, string Repo, int? PrNumber, string Title, string AuthorLogin,
-    IReadOnlyList<string> OwnerTeams, decimal CostUsd, DateTime StartedAt);
+    IReadOnlyList<string> OwnerTeams, decimal CostUsd, DateTime StartedAt, string? Url = null);
 
 /// <summary>One iteration (a round) of a run: what started it and when.</summary>
 public sealed record ReviewCostIterationRow(Guid RunId, int Iteration, int Round, string Trigger, DateTime StartedAt);

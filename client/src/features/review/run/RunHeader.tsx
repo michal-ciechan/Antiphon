@@ -9,6 +9,7 @@ import { OwnerChips } from '../components/OwnerChips'
 import { PersonChip } from '../components/PersonChip'
 import { ModelBadges, RunStatusBadge, StageText } from '../components/ReviewBadges'
 import { RoundPips } from '../components/RoundPips'
+import { RunPrRef } from '../components/RunPrRef'
 import { fmtAgo, fmtCost, runCostSplit, shortSha } from '../reviewFormat'
 import { displayedRunStatus, WAITING_ON_META } from '../reviewMeta'
 import { FINISHED_STATUSES } from '../runs/runFilters'
@@ -194,12 +195,10 @@ export function RunHeader({
       <Group justify="space-between" align="flex-start" wrap="wrap" gap="md">
         <Box style={{ minWidth: 0, flex: '1 1 420px' }}>
           <Group gap={8} wrap="wrap">
-            <Text size="xs" ff="monospace" c="dimmed">
-              {s.repo}
-              {s.prNumber !== null && `#${s.prNumber}`}
-            </Text>
+            {/* GitHub #286: the reference links to the pull request, with a hover card. */}
+            <RunPrRef run={run} full />
             {s.url && (
-              <Anchor href={s.url} target="_blank" rel="noreferrer" size="xs">
+              <Anchor href={s.url} target="_blank" rel="noreferrer" size="xs" c="dimmed">
                 <Group gap={2} wrap="nowrap">
                   {s.host} <TbExternalLink size={11} />
                 </Group>

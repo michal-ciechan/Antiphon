@@ -131,7 +131,7 @@ public sealed record EnvironmentHistoryDto(EnvironmentDto Environment, IReadOnly
 
 /// <summary>GitHub #239: a change a release shipped.</summary>
 public sealed record ReleaseChangeDto(string Repo, int PrNumber, string Title, string? Author, string MergeSha, DateTime? MergedAt, string State,
-    string Link, FlowStripDto? Strip);
+    string Link, FlowStripDto? Strip, string? Url = null);
 
 /// <summary>
 /// GitHub #239: <c>GET /api/releases/{deploymentId}</c>: a deployment as a release: the changes it shipped (those that first reached the

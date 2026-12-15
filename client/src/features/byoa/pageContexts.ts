@@ -1,4 +1,5 @@
 import type { AgentSummaryDto } from '../../api/agents'
+import { prMarkdown } from '../../shared/prLinks'
 import type { BoardDetailDto, CardDto } from '../../api/boards'
 import type { CardThreadDto } from '../../api/cardThread'
 import type {
@@ -33,6 +34,8 @@ function runFields(run: ReviewRunSummaryDto): ByoaItem['fields'] {
     repo: run.subject.repo,
     pr: run.subject.prNumber,
     title: run.subject.title,
+    // GitHub #286: the pull request's link next to the reference.
+    prUrl: run.subject.url ?? null,
     author: run.subject.authorLogin,
     status: run.status,
     stage: run.stage,
@@ -48,7 +51,7 @@ function runFields(run: ReviewRunSummaryDto): ByoaItem['fields'] {
 }
 
 function runItem(run: ReviewRunSummaryDto): ByoaItem {
-  return { kind: 'run', id: run.id, label: `${run.subject.repo}${run.subject.prNumber ? ` #${run.subject.prNumber}` : ''}: ${run.subject.title}`, fields: runFields(run), link: `/reviews/${run.id}` }
+  return { kind: 'run', id: run.id, label: `${prMarkdown(run.subject.repo, run.subject.prNumber, run.subject.url)}: ${run.subject.title}`, fields: runFields(run), link: `/reviews/${run.id}` }
 }
 
 function runRoutes(runId: string): ByoaApiRoute[] {
@@ -135,7 +138,7 @@ export function reviewRunContribution(run: ReviewRunDetailDto, findings: ReviewF
   for (const f of findings) counts[f.status] = (counts[f.status] ?? 0) + 1
   return {
     area: 'reviews',
-    title: `Review run: ${run.subject.repo}${run.subject.prNumber ? ` #${run.subject.prNumber}` : ''}`,
+    title: `Review run: ${prMarkdown(run.subject.repo, run.subject.prNumber, run.subject.url)}`,
     route: '/reviews/:runId',
     guide: 'reviews',
     tab,
@@ -546,7 +549,7 @@ export function reviewQueueContribution(input: {
     items: capped(input.rows, 'queue items', omitted).map((q) => ({
       kind: 'queue-item',
       id: q.gate.id,
-      label: `${q.gate.kind} on ${q.run.subject.repo}${q.run.subject.prNumber ? ` #${q.run.subject.prNumber}` : ''}`,
+      label: `${q.gate.kind} on ${prMarkdown(q.run.subject.repo, q.run.subject.prNumber, q.run.subject.url)}`,
       fields: {
         runId: q.run.id,
         gateKind: q.gate.kind,

@@ -165,6 +165,8 @@ export interface ReleaseChangeDto {
   state: string
   link: string
   strip: FlowStripDto | null
+  /** GitHub #286: the pull request on the code host */
+  url?: string | null
 }
 
 export interface ReleaseDto {

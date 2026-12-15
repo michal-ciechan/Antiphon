@@ -1063,7 +1063,8 @@ public sealed record ReviewDryRunPublishItemDto(
     int OpenFindings,
     IReadOnlyList<string> Writes,
     string? Result,
-    string? Detail);
+    string? Detail,
+    string? Url = null);
 
 /// <summary>GitHub #145 item 2: the per-run report of a bulk publish, newest dry run first, with counts per result.</summary>
 public sealed record ReviewDryRunBulkPublishDto(

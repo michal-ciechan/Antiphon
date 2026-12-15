@@ -1,4 +1,5 @@
 import { Alert, Anchor, Badge, Button, Checkbox, Group, Loader, Paper, SegmentedControl, Select, Skeleton, Stack, Text, TextInput, Tooltip } from '@mantine/core'
+import { PrRef } from '../../../shared/PrRef'
 import { useEffect, useRef, useState } from 'react'
 import { TbDownload, TbExternalLink, TbPresentation, TbRefresh, TbStack2 } from 'react-icons/tb'
 import { Link, useLocation, useSearchParams } from 'react-router'
@@ -344,7 +345,7 @@ export function DeckTab({ runId }: { runId: string }) {
           </Text>
           {chosen.members.map((m) => (
             <Badge key={`${m.repo}#${m.prNumber}`} size="sm" variant="light" color={m.moved ? 'orange' : 'gray'} tt="none" data-testid="deck-member">
-              {m.repo}#{m.prNumber} @ {m.headSha ? m.headSha.slice(0, 7) : 'no review run'}
+              <PrRef repo={m.repo} number={m.prNumber} url={m.url} full dimmed={false} /> @ {m.headSha ? m.headSha.slice(0, 7) : 'no review run'}
               {m.moved && m.currentHeadSha ? ` → ${m.currentHeadSha.slice(0, 7)}` : ''}
             </Badge>
           ))}

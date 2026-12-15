@@ -32,8 +32,19 @@ export interface ReviewGroupRecordDto {
   capped?: string | null
 }
 
+/** GitHub #286: the pull request (or commit pair) an eval case reviews; `url` is its page or, without a PR, the compare view. */
+export interface ReviewEvalCasePullDto {
+  repo: string
+  prNumber: number | null
+  baseSha: string | null
+  headSha: string | null
+  url: string | null
+}
+
 export interface ReviewEvalCaseScoreDto {
   case: string
+  /** GitHub #286: what the case reviews, with its link; absent when the case names no repo */
+  pull?: ReviewEvalCasePullDto | null
   runId: string | null
   /** `scored`, `pending` or `missing` */
   state: string
@@ -466,6 +477,8 @@ export interface ReviewEvalComparisonCellDto {
 
 export interface ReviewEvalComparisonCaseDto {
   case: string
+  /** GitHub #286: the pull request (or commit pair) the case reviews, with its link */
+  pull?: ReviewEvalCasePullDto | null
   cells: ReviewEvalComparisonCellDto[]
   expectations: { expectation: string; outcomes: ReviewEvalComparisonOutcomeDto[] }[]
 }

@@ -65,9 +65,10 @@ describe('ReviewCostsPage', () => {
     expect(keys()).toEqual(['dana', 'dependabot[bot]bot', 'ellis'])
 
     await user.click(within(table).getByRole('button', { name: 'dana' }))
-    expect(within(table).getByRole('link', { name: 'acme/widgets #7' })).toHaveAttribute('href', '/reviews/r1')
+    // GitHub #286: the reference links to the PR (when known); the icon beside it opens the run.
+    expect(within(table).getByRole('link', { name: 'Open the run for acme/widgets#7' })).toHaveAttribute('href', '/reviews/r1')
     await user.click(within(table).getByRole('button', { name: 'Show rounds' }))
-    const rounds = await screen.findByRole('table', { name: 'Rounds of acme/widgets #7' })
+    const rounds = await screen.findByRole('table', { name: 'Rounds of acme/widgets#7' })
     expect(within(rounds).getByText('push (push)')).toBeInTheDocument()
     expect(within(rounds).getByText('4 min')).toBeInTheDocument()
     expect(within(rounds).getByText('rapid push')).toBeInTheDocument()

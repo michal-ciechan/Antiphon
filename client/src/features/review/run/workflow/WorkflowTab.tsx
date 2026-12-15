@@ -1,4 +1,5 @@
 import { ActionIcon, Alert, Badge, Box, Button, Group, Modal, Paper, Popover, SegmentedControl, Skeleton, Stack, Text, Tooltip } from '@mantine/core'
+import { RunPrRef } from '../../components/RunPrRef'
 import { useMediaQuery } from '@mantine/hooks'
 import { Background, Controls, MarkerType, ReactFlow, type Edge, type EdgeTypes, type Node, type NodeTypes, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -513,7 +514,6 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
     </ReactFlow>
   )
 
-  const subjectLabel = `${run.subject.repo}${run.subject.prNumber ? `#${run.subject.prNumber}` : ''}`
 
   const controls = (
     <>
@@ -696,7 +696,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
           <Group justify="space-between" wrap="wrap" gap="xs" px="sm" py={6} style={{ borderBottom: '1px solid var(--mantine-color-dark-4)' }}>
             <Group gap="sm" wrap="wrap" style={{ minWidth: 0 }}>
               <Text size="sm" fw={600}>
-                {subjectLabel} · workflow
+                <RunPrRef run={run} full size="sm" dimmed={false} /> · workflow
               </Text>
               {controls}
             </Group>

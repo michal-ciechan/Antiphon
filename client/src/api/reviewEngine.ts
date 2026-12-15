@@ -280,6 +280,8 @@ export type DryRunBulkResult =
 
 export interface DryRunPublishItemDto {
   runId: string
+  /** GitHub #286: the pull request on the code host */
+  url?: string | null
   repo: string
   prNumber: number
   title: string

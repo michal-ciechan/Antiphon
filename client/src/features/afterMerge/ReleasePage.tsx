@@ -1,4 +1,5 @@
 import { Alert, Anchor, Badge, Button, Code, Group, Paper, Skeleton, Stack, Table, Text, Textarea } from '@mantine/core'
+import { PrRef } from '../../shared/PrRef'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { TbArrowBackUp, TbCheck, TbPresentation, TbX } from 'react-icons/tb'
@@ -280,8 +281,9 @@ export function ReleasePage() {
           {release.changes.map((c) => (
             <Stack key={`${c.repo}#${c.prNumber}`} gap={4}>
               <Group gap="xs">
+                <PrRef repo={c.repo} number={c.prNumber} url={c.url} full size="sm" dimmed={false} />
                 <Anchor component={Link} to={c.link} fw={600} size="sm">
-                  #{c.prNumber} {c.title}
+                  {c.title}
                 </Anchor>
                 {c.author && (
                   <Text size="xs" c="dimmed">

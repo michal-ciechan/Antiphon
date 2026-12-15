@@ -1731,7 +1731,7 @@ public sealed class ReviewService(
                 if (pending.Count == 0 || (outcome != "any" && outcome != kind) || (since is { } from && run.StartedAt < from))
                     continue;
                 var item = new ReviewDryRunPublishItemDto(run.Id, run.Subject.Repo, run.Subject.PrNumber!.Value, run.Subject.Title, sha, run.StartedAt,
-                    kind, findings, pending, null, null);
+                    kind, findings, pending, null, null, run.Subject.Url);
                 items.Add(run == latest ? item : item with { Result = BulkSkippedSuperseded, Detail = $"dry run {latest.Id} is newer on this PR" });
             }
         }

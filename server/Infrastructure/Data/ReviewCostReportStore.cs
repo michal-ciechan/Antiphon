@@ -30,7 +30,7 @@ public sealed class ReviewCostReportStore(AppDbContext db) : IReviewCostReportSt
 
         var rows = await runs.OrderByDescending(run => run.StartedAt).ThenBy(run => run.Id).Take(query.MaxRuns + 1)
             .Select(run => new ReviewCostRunRow(run.Id, run.Subject.Repo, run.Subject.PrNumber, run.Subject.Title, run.Subject.AuthorLogin,
-                run.Subject.OwnerTeams, run.CostUsd, run.StartedAt))
+                run.Subject.OwnerTeams, run.CostUsd, run.StartedAt, run.Subject.Url))
             .ToListAsync(ct);
         var truncated = rows.Count > query.MaxRuns;
         if (truncated)

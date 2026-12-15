@@ -247,7 +247,7 @@ test('lists team repositories and active and removed overrides', async () => {
   renderWithProviders(<Routes><Route path="/reviews/teams/:org/:team" element={<ReviewTeamPage />} /></Routes>)
   expect(await screen.findByRole('link', { name: repo.fullName })).toBeVisible()
   expect(screen.queryByRole('link', { name: 'acme/other' })).toBeNull()
-  expect(await screen.findByText('PR acme/widget #612')).toBeVisible()
+  expect(await screen.findByText('acme/widget#612')).toBeVisible()
   expect(screen.getByText('alice')).toBeVisible()
   expect(screen.getByText('Reviewed in pairing')).toBeVisible()
   expect(screen.getByText('User bob · acme/widget')).toBeVisible()

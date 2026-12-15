@@ -1,4 +1,5 @@
 import type { CodeOwnerDto, NodeExecutionDto, ReviewIterationTrigger, ReviewSubjectDto, SlaState } from '../../api/reviewEngine'
+import { prLabel } from '../../shared/prLinks'
 
 /**
  * The one cost formatter (design §15, D-20). Under $1: rounded cents ("5¢", "<1¢" for a non-zero
@@ -61,9 +62,9 @@ export function fmtDuration(startedAt: string | null, completedAt: string | null
 }
 
 /** "payments-api#612" — the repo without its owner, as the tables show it. */
+/** `name#12` as text; GitHub #286: on screen, a reference is the PrRef component (a link to the pull request). */
 export function prRef(subject: Pick<ReviewSubjectDto, 'repo' | 'prNumber'>): string {
-  const name = subject.repo.split('/').pop() ?? subject.repo
-  return subject.prNumber === null ? name : `${name}#${subject.prNumber}`
+  return prLabel(subject.repo, subject.prNumber)
 }
 
 export function shortSha(sha: string): string {

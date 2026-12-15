@@ -3,7 +3,7 @@ import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import type { CheckDetail } from '../../../api/reviewChecks'
 import { server } from '../../../test/mocks/server'
-import { renderWithProviders, screen, settleQueries, userEvent, waitFor } from '../../../test/utils'
+import { renderWithProviders, screen, settleQueries, userEvent, waitFor, within } from '../../../test/utils'
 import { forceReviewApiMode } from '../reviewApi'
 import { CheckLink, CheckReasonText } from './CheckLink'
 import { checkPagePath, splitCheckReason } from './checkPaths'
@@ -173,7 +173,8 @@ describe('check links and the check page (GitHub #202)', () => {
     expect(screen.getByTestId('check-recent-runs')).toHaveTextContent('no')
     expect(screen.getByTestId('check-page')).not.toHaveTextContent('Promote to active')
     expect(screen.getByTestId('check-page')).not.toHaveTextContent('selected30d')
-    expect(screen.getByTestId('check-recent-runs')).toHaveTextContent('acme/widgets #7')
+    expect(screen.getByTestId('check-recent-runs')).toHaveTextContent('acme/widgets#7')
+    expect(within(screen.getByTestId('check-recent-runs')).getByRole('link', { name: 'Open the run for acme/widgets#7' })).toHaveAttribute('href', `/reviews/${RUN}`)
     expect(screen.getByTestId('check-text')).toHaveTextContent('Look for migrations that drop data.')
     expect(screen.getByTestId('check-run-context')).toHaveTextContent('selected: glob matched db/m.sql')
     expect(screen.getByText(/F1 · Major · Open · Drops a column/)).toBeInTheDocument()

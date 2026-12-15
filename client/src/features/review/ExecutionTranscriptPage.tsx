@@ -1,4 +1,5 @@
 import { Alert, Anchor, Badge, Button, CopyButton, Group, SegmentedControl, Skeleton, Stack, Text, Title } from '@mantine/core'
+import { PrRef } from '../../shared/PrRef'
 import { useViewportSize } from '@mantine/hooks'
 import { useQuery } from '@tanstack/react-query'
 import { TbArrowLeft, TbCheck, TbLink } from 'react-icons/tb'
@@ -108,8 +109,7 @@ export function ExecutionTranscriptPage() {
       <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
         <Stack gap={2} miw={0}>
           <Text size="xs" c="dimmed">
-            {subject.repo}
-            {subject.prNumber ? ` #${subject.prNumber}` : ''}: {subject.title}
+            <PrRef repo={subject.repo} number={subject.prNumber} url={subject.url} full />: {subject.title}
           </Text>
           <Group gap="xs" wrap="wrap">
             <Title order={3}>

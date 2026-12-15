@@ -1,4 +1,6 @@
 import { Alert, Anchor, Badge, Button, Group, Loader, SegmentedControl, Stack, Switch, Table, Text, TextInput, Title, UnstyledButton } from '@mantine/core'
+import { PrRef } from '../../../shared/PrRef'
+import { prLabel } from '../../../shared/prLinks'
 import { useQuery } from '@tanstack/react-query'
 import { Fragment, useState } from 'react'
 import { Link } from 'react-router'
@@ -42,7 +44,7 @@ function RunRounds({ runId, teamBy }: { runId: string; teamBy: CostTeamBy }) {
   const data = detail.data
   if (!data) return null
   return (
-    <Table withTableBorder fz="xs" aria-label={`Rounds of ${data.run.repo}${data.run.prNumber != null ? ` #${data.run.prNumber}` : ''}`}>
+    <Table withTableBorder fz="xs" aria-label={`Rounds of ${prLabel(data.run.repo, data.run.prNumber, false)}`}>
       <Table.Thead>
         <Table.Tr>
           <Table.Th>Round</Table.Th><Table.Th>Trigger</Table.Th><Table.Th>Started</Table.Th><Table.Th>Since previous</Table.Th>
@@ -84,9 +86,7 @@ function RowRuns({ row, teamBy }: { row: CostRow; teamBy: CostTeamBy }) {
       {row.runs.map((run) => (
         <Stack key={run.runId} gap={2}>
           <Group gap="xs">
-            <Anchor component={Link} to={`/reviews/${run.runId}`} size="xs">
-              {run.repo}{run.prNumber != null ? ` #${run.prNumber}` : ''}
-            </Anchor>
+            <PrRef repo={run.repo} number={run.prNumber} url={run.url} runId={run.runId} full dimmed={false} />
             <Text size="xs">{run.title}</Text>
             <Text size="xs" c="dimmed">{run.author} · {run.team} · {day(run.startedAt)} · {run.rounds} rounds · {usd(run.costUsd)}</Text>
             <Button size="compact-xs" variant="subtle" onClick={() => setOpen(open === run.runId ? null : run.runId)}>

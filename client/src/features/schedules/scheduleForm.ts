@@ -1,3 +1,4 @@
+import { prLabel } from '../../shared/prLinks'
 import type {
   CreateScheduleRequest,
   PatchScheduleRequest,
@@ -240,7 +241,7 @@ export function targetText(row: ScheduleDto): string {
       return `${String(row.delegate?.role ?? 'task')} task`
     case 'ReviewRun': {
       const run = row.reviewRun ?? {}
-      return `review ${String(run.repo ?? '')}${run.prNumber ? `#${String(run.prNumber)}` : ''}`
+      return `review ${prLabel(String(run.repo ?? ''), run.prNumber ? Number(run.prNumber) : null, false)}`
     }
     case 'Command':
       return row.command ? `${row.command.command} (${row.command.repo}) on ${row.command.runner ?? 'server'}` : 'no command'

@@ -24,7 +24,7 @@ import { OwnerChips } from '../components/OwnerChips'
 import { GateKindBadge, RunStatusBadge } from '../components/ReviewBadges'
 import { invalidQueryMessage } from '../queue/queueFilters'
 import type { QueueSectionDto, SectionView } from '../queue/queueSections'
-import { prRef } from '../reviewFormat'
+import { RunPrRef } from '../components/RunPrRef'
 import { useAssignGate } from '../useReview'
 import { claimedBy, evalGroups, type RunSections, type TeamSection } from './runSectionModel'
 import { RunHealthBadge } from '../components/RunHealthBadge'
@@ -338,15 +338,14 @@ function SectionRows({
           return (
             <Table.Tr key={run.id} data-testid="review-run-section-row" data-run={run.id} style={claimer && pickUp ? { opacity: 0.7 } : undefined}>
               <Table.Td w={140}>
-                <Anchor component={Link} to={`/reviews/${encodeURIComponent(run.id)}`} size="sm" ff="monospace">
-                  {prRef(run.subject)}
-                </Anchor>
+                <RunPrRef run={run} size="sm" dimmed={false} />
               </Table.Td>
               <Table.Td>
                 <Group gap={6} wrap="nowrap">
-                  <Text size="sm" lineClamp={1}>
+                  {/* GitHub #286: the title opens the run; the PR reference beside it opens the pull request. */}
+                  <Anchor component={Link} to={`/reviews/${encodeURIComponent(run.id)}`} size="sm" c="gray.1" lineClamp={1}>
                     {run.subject.title}
-                  </Text>
+                  </Anchor>
                   <RunHealthBadge run={run} />
                 </Group>
               </Table.Td>
