@@ -18,6 +18,15 @@ public sealed record ShippedBump(string File, string Key, string From, string To
     /// commit it was built from; null resolves <see cref="FromRef"/>..<see cref="ToRef"/>.
     /// </summary>
     public string? Workflow { get; init; }
+
+    /// <summary>
+    /// CARD-2418 (D-7): the configured registry (<see cref="ReviewShippedSource.ImageRegistry"/>) whose image tags carry the commit each
+    /// version was built from; null, or with <see cref="Workflow"/> set, resolves <see cref="FromRef"/>..<see cref="ToRef"/>.
+    /// </summary>
+    public string? ImageRegistry { get; init; }
+
+    /// <summary>CARD-2418 (D-7): the image repository on <see cref="ImageRegistry"/> whose tags are the versions.</summary>
+    public string? ImageRepository { get; init; }
 }
 
 /// <summary>What the shipped-changes step read for one bump: the comparison and diff, or why the range was not resolved.</summary>
@@ -124,6 +133,10 @@ public static class ReviewShippedChanges
                         template.Replace("{version}", from, StringComparison.Ordinal), template.Replace("{version}", to, StringComparison.Ordinal))
                     {
                         Workflow = string.IsNullOrWhiteSpace(source.Workflow) ? null : source.Workflow.Trim(),
+                        ImageRegistry = string.IsNullOrWhiteSpace(source.ImageRegistry) || string.IsNullOrWhiteSpace(source.ImageRepository)
+                            ? null : source.ImageRegistry.Trim(),
+                        ImageRepository = string.IsNullOrWhiteSpace(source.ImageRegistry) || string.IsNullOrWhiteSpace(source.ImageRepository)
+                            ? null : source.ImageRepository.Trim(),
                     });
                 }
             }
@@ -281,7 +294,7 @@ public static class ReviewShippedChanges
     /// <see cref="MaxResolvedBumps"/> are not read: each comes back <see cref="ShippedRange.OverCap"/>.
     /// </summary>
     public static async Task<IReadOnlyList<ShippedRange>> ResolveAsync(CodeHostRouter router, ReviewHost hostKind,
-        IReadOnlyList<ShippedBump> bumps, CancellationToken ct)
+        IReadOnlyList<ShippedBump> bumps, CancellationToken ct, IImageRevisionReader? images = null)
     {
         var ranges = new List<ShippedRange>();
         foreach (var bump in bumps)

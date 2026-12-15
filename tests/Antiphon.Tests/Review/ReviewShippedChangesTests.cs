@@ -495,4 +495,110 @@ public class ReviewShippedChangesTests
         host.SourceReads.ShouldContain(("compare", "acme/orders", "v1.2.150", "v1.2.200"));
         host.WorkflowReads.Count.ShouldBe(lookups, "no workflow configured, no lookup");
     }
+
+    /// <summary>CARD-2418 (D-7): a scripted image revision reader, by (registry, repository, tag); every read is recorded in call order.</summary>
+    private sealed class ScriptedImageReader : IImageRevisionReader
+    {
+        public Dictionary<(string Registry, string Repository, string Tag), ImageRevision> Revisions { get; } = [];
+
+        public List<(string Registry, string Repository, string Tag)> Reads { get; } = [];
+
+        public Task<ImageRevision> ReadRevisionAsync(string registry, string repository, string tag, CancellationToken ct)
+        {
+            Reads.Add((registry, repository, tag));
+            return Task.FromResult(Revisions.TryGetValue((registry, repository, tag), out var revision) ? revision : ImageRevision.Missing);
+        }
+    }
+
+    [Test]
+    [Timeout(20_000)]
+    public async Task An_oci_label_compares_shas_and_a_failed_read_does_not(CancellationToken ct)
+    {
+        // CARD-2418 S7 (GitHub #95, D-7): with ImageRegistry and ImageRepository set, each version is read as a tag of that image and its
+        // org.opencontainers.image.revision label is the commit compared. A missing label falls back to the RefTemplate refs (the landed
+        // path); a failed read leaves the range unresolved and the template refs are not compared in its place.
+        const string registry = "https://registry.example", image = "acme/orders-image";
+        const string fromSha = "1010101010101010101010101010101010101010", toSha = "2020202020202020202020202020202020202020";
+        const string path = "tenants/orders/prod/values.yaml";
+        var source = new ReviewShippedSource
+        {
+            Files = ["tenants/**/values.yaml"], Keys = ["**.image.tag"], SourceRepo = "acme/orders", RefTemplate = "v{version}",
+            ImageRegistry = registry, ImageRepository = image,
+        };
+        var host = ReadingHost();
+        host.FileContents[(Base, path)] = "image:\n  repository: other.example/evil\n  tag: 1.2.100\n";
+        host.FileContents[(Head, path)] = "image:\n  repository: other.example/evil\n  tag: 1.2.150\n";
+        host.SourceComparisons[("acme/orders", fromSha, toSha)] =
+            new CodeHostComparison(fromSha, toSha, "", 3, 0, [new("src/Orders/Outbox.cs", CodeHostFileStatus.Modified, 4, 1)]);
+        foreach (var (from, to) in new[] { ("v1.2.100", "v1.2.150"), ("v1.2.150", "v1.2.200") })
+            host.SourceComparisons[("acme/orders", from, to)] = new CodeHostComparison(from, to, "", 9, 0, [new("src/Template.cs", CodeHostFileStatus.Modified, 1, 1)]);
+        var reader = new ScriptedImageReader();
+        reader.Revisions[(registry, image, "1.2.100")] = ImageRevision.Found(fromSha);
+        reader.Revisions[(registry, image, "1.2.150")] = ImageRevision.Found(toSha);
+
+        var bump = (await ReviewShippedChanges.DetectAsync(host, Deployments, new CodeHostRange(Base, Head),
+            [new(path, CodeHostFileStatus.Modified, 1, 1)], [source], ct)).ShouldHaveSingleItem();
+        var found = (await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub, [bump], ct, reader)).ShouldHaveSingleItem();
+
+        host.SourceReads.ShouldContain(("compare", "acme/orders", fromSha, toSha), "the two revision labels are the compared range");
+        found.Failure.ShouldBeNull();
+        host.SourceReads.ShouldNotContain(r => r.From.StartsWith('v') || r.To.StartsWith('v'), "a found pair does not compare the template refs");
+        reader.Reads.ShouldBe([(registry, image, "1.2.100"), (registry, image, "1.2.150")],
+            "the configured registry and image, never the repository written in the values file");
+        var foundSection = ReviewShippedChanges.Section([found], 24_000);
+        foundSection.ShouldContain($"acme/orders {fromSha}..{toSha}: 3 commits, 1 files.", Case.Sensitive);
+        foundSection.ShouldContain($"Image {image} revision labels: 1.2.100 at {fromSha}, 1.2.150 at {toSha}.", Case.Sensitive);
+        foundSection.ShouldNotContain("src/Template.cs", Case.Sensitive);
+
+        // The newer tag has no label: the landed RefTemplate compare.
+        reader.Revisions[(registry, image, "1.2.200")] = ImageRevision.Missing;
+        var missing = (await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub,
+            [Bump("1.2.150", "1.2.200", "v{version}") with { ImageRegistry = registry, ImageRepository = image }], ct, reader)).ShouldHaveSingleItem();
+        missing.Failure.ShouldBeNull();
+        missing.FromSha.ShouldBeNull();
+        host.SourceReads.ShouldContain(("compare", "acme/orders", "v1.2.150", "v1.2.200"), "a missing label falls back to the template refs");
+
+        // The newer tag's read fails: unresolved, and the template refs (scripted above) are not compared.
+        reader.Revisions[(registry, image, "1.2.200")] = ImageRevision.Failed("HTTP 500");
+        var reads = host.SourceReads.Count;
+        var failed = (await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub,
+            [Bump("1.2.150", "1.2.200", "v{version}") with { ImageRegistry = registry, ImageRepository = image }], ct, reader)).ShouldHaveSingleItem();
+        failed.Failure.ShouldNotBeNull().ShouldContain("1.2.200");
+        failed.Failure.ShouldContain("HTTP 500");
+        failed.Comparison.ShouldBeNull();
+        host.SourceReads.Count.ShouldBe(reads, "a failed read compares nothing, the template refs included");
+        ReviewShippedChanges.Section([failed], 24_000).ShouldContain("Source range not resolved: ", Case.Sensitive);
+
+        // A failed older read is not followed by a read of the newer tag.
+        reader.Revisions[(registry, image, "1.2.100")] = ImageRevision.Failed("no response within 10 s");
+        var readsBefore = reader.Reads.Count;
+        (await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub, [bump], ct, reader)).ShouldHaveSingleItem()
+            .Failure.ShouldNotBeNull().ShouldContain("no response within 10 s");
+        reader.Reads.Count.ShouldBe(readsBefore + 1);
+        host.SourceReads.Count.ShouldBe(reads);
+        reader.Revisions[(registry, image, "1.2.100")] = ImageRevision.Found(fromSha);
+
+        // A label the reader called found but that is not a full lowercase commit SHA is not compared.
+        reader.Revisions[(registry, image, "1.2.150")] = ImageRevision.Found(toSha.ToUpperInvariant().Replace('0', 'A'));
+        (await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub, [bump], ct, reader)).ShouldHaveSingleItem()
+            .Failure.ShouldNotBeNull();
+        host.SourceReads.Count.ShouldBe(reads);
+        reader.Revisions[(registry, image, "1.2.150")] = ImageRevision.Found(toSha);
+
+        // A registry that is not allowlisted, and a server with no reader, compare the template refs.
+        reader.Revisions[(registry, image, "1.2.100")] = ImageRevision.NotAllowed;
+        (await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub, [bump], ct, reader)).ShouldHaveSingleItem().Failure.ShouldBeNull();
+        host.SourceReads.ShouldContain(("compare", "acme/orders", "v1.2.100", "v1.2.150"));
+        reads = host.SourceReads.Count;
+        (await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub, [bump], ct)).ShouldHaveSingleItem().Failure.ShouldBeNull();
+        host.SourceReads.Count.ShouldBe(reads + 2, "the compare and diff of the template refs");
+
+        // A Workflow wins over the image, and a source without ImageRepository carries no image.
+        readsBefore = reader.Reads.Count;
+        await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub, [bump with { Workflow = "release.yml" }], ct, reader);
+        reader.Reads.Count.ShouldBe(readsBefore, "a workflow source is not read from the registry");
+        source.ImageRepository = " ";
+        (await ReviewShippedChanges.DetectAsync(host, Deployments, new CodeHostRange(Base, Head),
+            [new(path, CodeHostFileStatus.Modified, 1, 1)], [source], ct)).ShouldHaveSingleItem().ImageRegistry.ShouldBeNull();
+    }
 }
