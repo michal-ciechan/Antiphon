@@ -24,7 +24,8 @@ public sealed class ReviewWorkflowExecutorStore(AppDbContext db) : IReviewWorkfl
             .Where(r => r.Iterations.Any(i => i.HeadSha != null))
             // CARD-2524: live runs first, then eval and other dry runs; each oldest update first. A queued live run is never walked
             // after a queued eval run, nor left out of a pass that eval runs fill.
-            .OrderBy(r => r.UpdatedAt) // RED (CARD-2524 test-first): oldest update first, whatever the kind
+            .OrderBy(r => r.DryRun || r.EvalId != null)
+            .ThenBy(r => r.UpdatedAt)
             .Select(r => r.Id)
             .Take(IReviewWorkflowExecutorStore.MaxRunsPerPass)
             .ToListAsync(ct);

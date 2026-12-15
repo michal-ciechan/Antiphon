@@ -69,7 +69,7 @@ public sealed class ReviewReviewerSlots
         lock (_lock)
         {
             waiter = new Waiter(kind);
-            _background.AddLast(waiter.Entry); // RED (CARD-2524 test-first): one FIFO queue, as SemaphoreSlim was
+            (kind == ReviewReviewerSlotKind.Live ? _live : _background).AddLast(waiter.Entry);
             Grant();
         }
 
@@ -125,7 +125,8 @@ public sealed class ReviewReviewerSlots
     {
         for (var node = _background.First; node is not null; node = node.Next)
         {
-            return node; // RED (CARD-2524 test-first): no eval limit
+            if (node.Value.Kind != ReviewReviewerSlotKind.Eval || _evalInUse < EvalLimit)
+                return node;
         }
 
         return null;
