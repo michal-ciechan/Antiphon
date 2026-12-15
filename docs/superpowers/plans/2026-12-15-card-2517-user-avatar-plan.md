@@ -49,7 +49,7 @@ taken, the decisions, and the closed checkpoint list the task ran. Card platform
 
 - V-1 a person edits their own alias and display name; the list carries them; blank clears.
 - V-2 an edited display name survives the next sign-in; a cleared one follows the code host again.
-- V-3 an alias over 3 characters or with punctuation/space is refused (400).
+- V-3 an alias over 3 characters or with punctuation/space is refused (422 validation_failed, the field error names ShortAlias).
 - V-4 only the person, or an operator for a service account, may edit (403 otherwise); `canEdit` agrees.
 - V-5 an unknown person is 404.
 - V-6 alias initials, service flag and colours (two people with the same initials and the same hashed colour get different

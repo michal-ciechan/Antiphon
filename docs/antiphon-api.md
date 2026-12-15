@@ -281,7 +281,9 @@ POST   /api/needs-me/cards/{id}/decide       { answer, boardColumnId? } a NeedsD
 GET    /api/teams                            { teams[{ key, name, organization, parentKey, source, active, syncedAt, members[{ login, role, synced, override, overrideBy, overrideReason, effective }] }], organization, lastSyncAt, lastError, nextSyncAt }
 POST   /api/teams/sync                       (operator) run the GitHub org team sync now → { teams, membershipsAdded, membershipsRemoved, teamsDeactivated } (422 validation_failed when TeamHome:TeamSync:Organization is unset)
 PUT    /api/teams/{key}/members/{login}      (operator) { override: Include|Exclude|null, reason? } an Antiphon override on top of GitHub's membership (a manual team is made on first Include); null clears it → member
-GET    /api/people                           everyone Antiphon has seen (login, displayName, isOperator, identitySource, lastSeenAt)
+GET    /api/people                           everyone Antiphon has seen (login, displayName, isOperator, identitySource, lastSeenAt, shortAlias, isService)
+GET    /api/people/{login}                   GitHub #289: one person's profile (displayName, shortAlias, email unless unknown, isOperator, isAdmin, isService, identitySource, createdAt, lastSeenAt, teams, canEdit) → 404 when never seen
+PUT    /api/people/{login}/profile           GitHub #289: { displayName, shortAlias } (blank clears; alias 1-3 letters or digits, upper-cased → 422 otherwise); the person themselves, or an operator for a service account (403 otherwise) → profile
 PUT    /api/people/{login}/operator          (operator) { isOperator } 204; TeamHome:Operators always counts as operators
 GET    /api/push/config                      { enabled, publicKey } the VAPID public key for PushManager.subscribe
 POST   /api/push/subscriptions               { endpoint (https, ≤2000), p256dh, auth } this browser gets a payload-less Web Push when a new Needs me item appears; the service worker reads /api/needs-me/count

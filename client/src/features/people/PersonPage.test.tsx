@@ -55,7 +55,7 @@ describe('PersonPage', () => {
     server.use(
       http.get('/api/people/first-last', () => HttpResponse.json(base)),
       http.put('/api/people/first-last/profile', () =>
-        HttpResponse.json({ status: 400, title: 'Validation failed', errors: { ShortAlias: ['A short alias is letters and digits only.'] } }, { status: 400 })),
+        HttpResponse.json({ status: 422, title: 'One or more validation errors occurred.', errors: { ShortAlias: ['A short alias is letters and digits only.'] } }, { status: 422 })),
     )
     const user = userEvent.setup()
     renderAt('first-last')

@@ -92,7 +92,7 @@ public sealed class PeopleProfileApiTests(PeopleProfileApiTests.Factory factory)
         (await carol.GetFromJsonAsync<MeDto>("/api/me", Json))!.Login.ShouldBe("pp2517.carol");
 
         using var refused = await carol.PutAsJsonAsync("/api/people/pp2517.carol/profile", new UpdatePersonProfileRequest(null, alias), Json);
-        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await refused.Content.ReadAsStringAsync()).ShouldContain(message);
         (await carol.GetFromJsonAsync<PersonProfileDto>("/api/people/pp2517.carol", Json))!.ShortAlias.ShouldBeNull();
     }
