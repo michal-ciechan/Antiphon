@@ -56,7 +56,7 @@ public interface IReviewWorkflowExecutorStore
 
     /// <summary>
     /// Up to <see cref="MaxRunsPerPass"/> claimable runs (queued, or running with <c>UpdatedAt</c> before
-    /// <paramref name="staleBefore"/>) that pinned a head, oldest update first.
+    /// <paramref name="staleBefore"/>) that pinned a head: live runs first, then eval and other dry runs (CARD-2524), each oldest update first.
     /// </summary>
     Task<List<Guid>> ClaimableRunIdsAsync(DateTime staleBefore, CancellationToken ct);
 

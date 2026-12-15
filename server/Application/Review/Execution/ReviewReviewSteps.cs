@@ -475,6 +475,7 @@ public static class ReviewReviewSteps
                             group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches, coverage, runToolLoop)
                             {
                                 OriginalGroupKey = group.OriginalGroupKey,
+                                SlotKind = ReviewReviewerSlotKinds.Of(walk.Run),
                                 PackageCheckouts = packageCheckouts.Count == 0 ? null : packageCheckouts,
                                 // CARD-2522: a group on its own after an unusable session store sends no session (no persistence).
                                 Session = sessionUse is null || sessionUse.StoreUnusable == true

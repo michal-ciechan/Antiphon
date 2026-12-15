@@ -60,14 +60,15 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     private readonly bool _excludePullRequestText;
     private readonly IOptions<ReviewReviewerSettings>? _reviewers;
     private readonly ReviewPrefixWarmups _warmups;
-    private readonly SemaphoreSlim _slots;
+    private readonly ReviewReviewerSlots _slots;
     private readonly CancellationTokenSource _stopping = new();
     private readonly ConcurrentDictionary<string, Run> _runs = new(StringComparer.Ordinal);
     private readonly string _root;
 
     public ApiReviewAgentRunner(IEnumerable<IReviewApiModel> models, IReviewCheckout checkout, IOptions<ReviewAgentSettings> settings,
         TimeProvider time, ILogger<ApiReviewAgentRunner> logger, IReviewArtifactStore? artifacts = null,
-        IOptions<ReviewArtifactSettings>? artifactSettings = null, IOptions<ReviewReviewerSettings>? reviewers = null, string? workRoot = null)
+        IOptions<ReviewArtifactSettings>? artifactSettings = null, IOptions<ReviewReviewerSettings>? reviewers = null, string? workRoot = null,
+        IOptions<ReviewEvalBudgetSettings>? evals = null)
     {
         _models = models.ToList();
         _checkout = checkout;
@@ -78,7 +79,8 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         _excludePullRequestText = artifactSettings?.Value.ExcludePullRequestText == true;
         _reviewers = reviewers;
         _warmups = new ReviewPrefixWarmups(reviewers, time, logger);
-        _slots = new SemaphoreSlim(Math.Max(1, settings.Value.Api.MaxParallel));
+        // CARD-2524: live reviewers take a free slot first; eval reviewers hold at most Review:Evals:MaxParallel of them.
+        _slots = new ReviewReviewerSlots(settings.Value.Api.MaxParallel, (evals?.Value ?? new ReviewEvalBudgetSettings()).MaxParallel);
         _root = string.IsNullOrWhiteSpace(workRoot) ? Path.Combine(Path.GetTempPath(), "antiphon-review-api") : workRoot;
     }
 
@@ -281,7 +283,7 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         var options = _settings.Value;
         var call = $"{endpoint.Dialect} {endpoint.Model}";
         var timeout = TimeSpan.FromMinutes(Math.Max(1, options.TimeoutMinutes));
-        var acquired = false;
+        IDisposable? slot = null;
         string? directory = null;
         string? repoPath = null;
         IReadOnlyList<(string RepoPath, string Directory)> packages = [];
@@ -289,8 +291,7 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         {
             if (follow is not null)
                 await _warmups.FollowAsync(request, follow, stopping);
-            await _slots.WaitAsync(stopping);
-            acquired = true;
+            slot = await _slots.WaitAsync(request.SlotKind, stopping);
             lock (run)
                 run.StartedAt = _time.GetUtcNow().UtcDateTime;
 
@@ -394,8 +395,7 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         {
             // GitHub #162: a first reviewer that ends (or fails) before any answer lets the others start.
             run.Lead?.Open();
-            if (acquired)
-                _slots.Release();
+            slot?.Dispose();
             if (directory is not null && repoPath is not null)
             {
                 using var cleanup = new CancellationTokenSource(CleanupBudget);

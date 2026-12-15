@@ -89,6 +89,13 @@ public sealed record ReviewAgentRequest(
     /// <c>claude-code</c> CLI profile keeps a session; other transports ignore it.
     /// </summary>
     public ReviewAgentSession? Session { get; init; }
+
+    /// <summary>
+    /// CARD-2524: what the run is for (live, dry run or eval case), which orders the call in a one-shot transport's reviewer slot queue:
+    /// live first, and eval calls within <c>Review:Evals:MaxParallel</c>. Live when not set.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ReviewReviewerSlotKind SlotKind { get; init; }
 }
 
 /// <summary>
@@ -324,4 +331,17 @@ public sealed class ReviewAgentRunnerException(string message) : Exception(messa
     /// did not fail, so the fan-out starts it again once (same pack, same model-cache key) instead of failing the run.
     /// </summary>
     public bool Lost { get; init; }
+}
+
+/// <summary>CARD-2524: what a reviewer call is for, which decides its place in the reviewer slot queue.</summary>
+public enum ReviewReviewerSlotKind
+{
+    /// <summary>A review of a pull request that posts (<c>opened</c>, <c>push</c>, manual, polling): served first.</summary>
+    Live = 0,
+
+    /// <summary>A dry run that is not an eval case: served after every waiting live call.</summary>
+    DryRun = 1,
+
+    /// <summary>An eval case run: served after every waiting live call, and at most <c>Review:Evals:MaxParallel</c> at once.</summary>
+    Eval = 2,
 }

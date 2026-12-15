@@ -397,6 +397,55 @@ public class ClaudeCliTransportTests
     }
 
     [Test]
+    public async Task An_eval_reviewer_holds_at_most_the_eval_limit_and_a_live_reviewer_queued_after_a_second_eval_one_takes_the_free_slot()
+    {
+        // CARD-2524: Review:Agents:Cli:MaxParallel 2 with Review:Evals:MaxParallel 1. One eval call runs, a second waits, and a live
+        // call started after it takes the other slot at once.
+        var root = NewRoot();
+        using var started = new SemaphoreSlim(0);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cli = new FakeClaudeCli(async _ =>
+        {
+            started.Release();
+            await release.Task;
+            return new ClaudeCliResult(Findings, "claude-sonnet-5-5", 10, 5, 0.01m);
+        });
+        var settings = new ReviewAgentSettings();
+        settings.Cli.MaxParallel = 2;
+        using var runner = new CliReviewAgentRunner(cli, new FakeCheckout(), Options.Create(settings), TimeProvider.System,
+            NullLogger<CliReviewAgentRunner>.Instance, root, evals: Options.Create(new ReviewEvalBudgetSettings { MaxParallel = 1 }));
+        // A run each, so no call follows another's prefix warm-up.
+        ReviewAgentRequest For(ReviewReviewerSlotKind kind) => Request("## Diff\n+ x") with { RunId = Guid.NewGuid(), SlotKind = kind };
+        var handles = new List<string>();
+        try
+        {
+            var firstEval = (await runner.RunAsync(For(ReviewReviewerSlotKind.Eval), CancellationToken.None)).Handle!;
+            handles.Add(firstEval);
+            (await started.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBeTrue();
+            var secondEval = (await runner.RunAsync(For(ReviewReviewerSlotKind.Eval), CancellationToken.None)).Handle!;
+            handles.Add(secondEval);
+            var live = (await runner.RunAsync(For(ReviewReviewerSlotKind.Live), CancellationToken.None)).Handle!;
+            handles.Add(live);
+
+            (await started.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBeTrue("the live reviewer takes the second slot");
+            runner.GetActivity(live)!.StartedAt.ShouldNotBeNull();
+            runner.GetActivity(secondEval)!.StartedAt.ShouldBeNull("the second eval reviewer waits for the eval slot");
+            runner.GetActivity(secondEval)!.Status.ShouldBe(ReviewNodeStatus.Pending);
+            cli.Requests.Count.ShouldBe(2);
+        }
+        finally
+        {
+            release.TrySetResult();
+            foreach (var handle in handles)
+                await runner.Completion(handle)!.WaitAsync(TimeSpan.FromSeconds(10));
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+
+        cli.Requests.Count.ShouldBe(3, "the second eval reviewer runs once the first one ends");
+    }
+
+    [Test]
     public async Task A_mapped_repo_is_checked_out_at_the_head_and_removed_afterwards_and_a_failure_fails_the_poll()
     {
         var root = NewRoot();
