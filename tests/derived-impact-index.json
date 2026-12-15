@@ -2928,9 +2928,9 @@
     },
     {
       "path": "server/Application/Dtos/TaskProgressDtos.cs",
-      "classes": 36,
+      "classes": 37,
       "reason": "cap",
-      "owed": 11,
+      "owed": 12,
       "first": [
         "BlockedTaskParkDeliveryTests",
         "BlockedTaskSyncRecoveryTests",
@@ -2952,6 +2952,7 @@
         "DelegateBranchDeliveryTests",
         "RepairSourceRecoveryLandingTests",
         "ReviewEvidenceResettlementTests",
+        "TaskProgressGitFidelityTests",
         "WorktreeStartRefDispatchTests"
       ]
     },
@@ -23210,9 +23211,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 154,
+      "classes": 155,
       "reason": "cap",
-      "owed": 129,
+      "owed": 130,
       "first": [
         "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
@@ -23343,6 +23344,7 @@
         "SourceBundleManifestTests",
         "StartRefAvailabilityTests",
         "StartRefRepairAdoptionTests",
+        "TaskProgressGitFidelityTests",
         "TaskProgressGitTests",
         "TaskWorktreeRetirementTests",
         "VerificationRoundDispatchTests",
@@ -24807,9 +24809,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/ScratchGitRepo.cs",
-      "classes": 93,
+      "classes": 94,
       "reason": "cap",
-      "owed": 68,
+      "owed": 69,
       "first": [
         "RepositoryChildRecoveryTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -24818,7 +24820,7 @@
         "DispatcherSiblingInspectionSchedulingTests",
         "GitTreeTemplateTests",
         "RepositoryMutationLeaseOwnerTests",
-        "WorktreeDefaultCallerTests"
+        "TaskProgressGitFidelityTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -24882,6 +24884,7 @@
         "RunnerAlarmHostedServiceTests",
         "RunnerAlarmWiringTests",
         "StatusSnapshotScriptTests",
+        "TaskProgressGitFidelityTests",
         "TaskProgressPolicyFileArmTests",
         "WorkspaceInfoGitIntegrationTests",
         "WorktreeDefaultAdmissionTests",
@@ -49432,6 +49435,7 @@
         "ServerImagePushCredentialTests",
         "TaskCompletionProgressPolicyTests",
         "TaskParkPublicationTests",
+        "TaskProgressGitFidelityTests",
         "TaskProgressGitTests"
       ]
     },
@@ -62822,7 +62826,8 @@
         "PhoneHomeRollingRunnerTests",
         "ReviewEvidenceRecoveryUnitTests",
         "TaskCompletionContinuationTests",
-        "TaskCompletionProgressPolicyTests"
+        "TaskCompletionProgressPolicyTests",
+        "TaskProgressGitFidelityTests"
       ]
     },
     {
@@ -62978,6 +62983,12 @@
       "path": "tests/Antiphon.Tests/TestHelpers/IdentityProbeCounter.cs",
       "classes": [
         "AgentSessionRuntimeTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/InMemoryGitRepository.cs",
+      "classes": [
+        "TaskProgressGitFidelityTests"
       ]
     },
     {

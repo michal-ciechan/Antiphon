@@ -203,6 +203,7 @@
         "scripts/lib/CheckpointProcessRunner.cs",
         "scripts/lib/GitIndexFlags.cs",
         "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs",
+        "tests/Antiphon.Tests/TestHelpers/InMemoryGitRepository.cs",
         "tests/Antiphon.Tests/Checkpoints/CheckpointGitFidelityTests.cs",
         "tests/Antiphon.ScriptHarnessHost/CheckpointProbes.cs"
       ],
@@ -212,6 +213,23 @@
         "CheckpointSourceStateTests",
         "CheckpointHeadSourceInProcessTests",
         "CheckpointGitEncodingScriptTests"
+      ]
+    },
+    {
+      "id": "task-progress-git-model",
+      "globs": [
+        "tests/Antiphon.Tests/TestHelpers/InMemoryGitRepository.cs",
+        "tests/Antiphon.Tests/TestHelpers/FakeTaskProgressGit.cs",
+        "tests/Antiphon.Tests/Application/TaskProgressGitFidelityTests.cs"
+      ],
+      "classes": [
+        "TaskProgressGitFidelityTests",
+        "AgentTaskLandAdmissionControlledTests",
+        "DispatchBaseNotificationTests",
+        "PhoneHomeRollingRunnerTests",
+        "ReviewEvidenceRecoveryUnitTests",
+        "TaskCompletionContinuationTests",
+        "TaskCompletionProgressPolicyTests"
       ]
     },
     {

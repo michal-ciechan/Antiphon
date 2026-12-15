@@ -1,25 +1,24 @@
-using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
 using Antiphon.Checkpoints;
+using Antiphon.Tests.TestHelpers;
 
 namespace Antiphon.Tests.Checkpoints;
 
 /// <summary>
-/// An in-memory <see cref="ICheckpointGit"/> for checkpoint logic tests (group-110 round 14, the git seam). Only the
-/// <c>.git</c> answers are faked: HEAD (branch, detached or unborn) and its committed tree, the index with its
-/// assume-unchanged and skip-worktree flags, and the ignore rules. The work tree is the real disk under
+/// An in-memory <see cref="ICheckpointGit"/> for checkpoint logic tests (group-110 round 14, the git seam), now a thin
+/// adapter over the shared <see cref="InMemoryGitRepository"/> model (round 15): the model holds HEAD (branch, detached
+/// or unborn) and its committed tree, the index with its assume-unchanged and skip-worktree flags, the blobs and the
+/// ignore rules; this class maps ICheckpointGit's questions onto it. The work tree is the real disk under
 /// <see cref="Root"/>, so content stamps, the scripted build and disk shapes stay real; status is computed by hashing
 /// the disk files against the index with git's blob id (<c>blob &lt;length&gt;\0</c> SHA-1), so index ids match a
 /// real repository's. No <c>.git</c> directory is written (a test root holds none, so HostCleanup's write vetoes see
 /// no repository). Mutators stand in for the fixture's <c>git add / restore / update-index / commit</c> children.
 /// <para>
-/// Modelled: <c>.gitignore</c> files at any depth (blank and <c>#</c> lines, a trailing <c>/</c>, a leading or inner
-/// <c>/</c> anchoring, <c>*</c>, <c>?</c>, <c>**</c>, <c>[...]</c>; a <c>!</c> re-include throws), regular files, the executable bit off
-/// Windows (core.filemode), symbolic links (mode 120000). Not modelled, left to the contract tests
-/// (CheckpointGitFidelityTests) and the real-git classes: rename detection, submodules and gitlinks, CRLF, filters and
-/// attributes, racy-git stat rules (the fake always hashes), index versions, linked worktrees, the Windows case fold,
-/// merges and conflict stages, global and system excludes, and which reader (libgit2 or git) answered.
+/// Modelled: <c>.gitignore</c> files at any depth (see <see cref="InMemoryGitRepository.IgnoreRule"/>; a <c>!</c>
+/// re-include throws), regular files, the executable bit off Windows (core.filemode), symbolic links (mode 120000).
+/// Not modelled, left to the contract tests (CheckpointGitFidelityTests) and the real-git classes: see the model's
+/// list, plus linked worktrees for this adapter (one work tree, <see cref="Root"/>) and which reader (libgit2 or git)
+/// answered.
 /// </para>
 /// <para>
 /// Fault injection: <see cref="Fail"/> makes one operation refuse with a code (a <see cref="GitAnswer{T}"/> error, or
@@ -29,25 +28,25 @@ namespace Antiphon.Tests.Checkpoints;
 /// </summary>
 internal sealed class InMemoryCheckpointGit : ICheckpointGit
 {
-    public const string RegularMode = "100644";
-    public const string ExecutableMode = "100755";
-    public const string LinkMode = "120000";
+    public const string RegularMode = InMemoryGitRepository.RegularMode;
+    public const string ExecutableMode = InMemoryGitRepository.ExecutableMode;
+    public const string LinkMode = InMemoryGitRepository.LinkMode;
 
     private readonly object _gate = new();
-    private readonly Dictionary<string, IndexEntry> _index = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Dictionary<string, TreeEntry>> _commits = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, byte[]> _objects = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _failures = new(StringComparer.Ordinal);
-    private Dictionary<string, TreeEntry> _headTree = new(StringComparer.Ordinal);
-    private string? _head;
-    private string? _branch;
-    private int _commitCount;
 
-    public InMemoryCheckpointGit(string root, string branch = "main")
+    /// <param name="root">The work tree.</param>
+    /// <param name="branch">The branch HEAD names (unborn until the first <see cref="Commit"/>).</param>
+    /// <param name="repository">A model to share with another adapter; a new one by default.</param>
+    public InMemoryCheckpointGit(string root, string branch = "main", InMemoryGitRepository? repository = null)
     {
         Root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        _branch = branch;
+        Repository = repository ?? new InMemoryGitRepository();
+        Repository.Attach(Root, branch);
     }
+
+    /// <summary>The shared repository model this adapter answers from (its worktree is <see cref="Root"/>).</summary>
+    public InMemoryGitRepository Repository { get; }
 
     /// <summary>The work tree, as a full path with this platform's separators.</summary>
     public string Root { get; }
@@ -56,13 +55,17 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
     public string TopLevelText => Root.Replace('\\', '/');
 
     /// <summary>The HEAD commit id, or null while HEAD is unborn.</summary>
-    public string? HeadCommit { get { lock (_gate) return _head; } }
+    public string? HeadCommit { get { lock (_gate) return Repository.HeadCommit(Root); } }
 
     /// <summary>Runs before every answer with the operation name (a test's "change between reads").</summary>
     public Action<string>? BeforeRead { get; set; }
 
     /// <summary>Every answered operation, in order (tests assert what the code under test asked).</summary>
     public List<string> Reads { get; } = [];
+
+    private InMemoryGitRepository.GitIndex Index => Repository.IndexOf(Root);
+
+    private string? HeadId => Repository.HeadCommit(Root);
 
     // ---- Mutators (the fixture's git children) ----
 
@@ -78,11 +81,12 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
     {
         lock (_gate)
         {
+            var index = Index.Entries;
             var relative = Normalize(path);
             var full = Full(relative);
             if (relative.Length > 0 && Disk(relative) is { } file)
             {
-                if (!_index.ContainsKey(relative) && !force && IsIgnored(relative, isDirectory: false))
+                if (!index.ContainsKey(relative) && !force && IsIgnored(relative, isDirectory: false))
                     throw new InvalidOperationException("The following paths are ignored by one of your .gitignore files: " + relative);
                 Stage(relative, file);
                 return;
@@ -96,14 +100,14 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
                 if (force)
                     foreach (var candidate in walk.Ignored.Where(p => p.StartsWith(prefix, StringComparison.Ordinal)))
                         Stage(candidate, Disk(candidate)!.Value);
-                foreach (var tracked in _index.Keys.Where(p => p.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+                foreach (var tracked in index.Keys.Where(p => p.StartsWith(prefix, StringComparison.Ordinal)).ToList())
                 {
                     if (Disk(tracked) is { } current) Stage(tracked, current);
-                    else _index.Remove(tracked);
+                    else index.Remove(tracked);
                 }
                 return;
             }
-            if (!_index.Remove(relative))
+            if (!index.Remove(relative))
                 throw new InvalidOperationException("pathspec '" + relative + "' did not match any files");
         }
     }
@@ -113,14 +117,16 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
     {
         lock (_gate)
         {
+            var index = Index.Entries;
+            var headTree = Repository.HeadTree(Root);
             var relative = Normalize(path);
             var prefix = relative + "/";
-            var paths = _index.Keys.Concat(_headTree.Keys)
+            var paths = index.Keys.Concat(headTree.Keys)
                 .Where(p => p == relative || p.StartsWith(prefix, StringComparison.Ordinal)).Distinct().ToList();
             foreach (var candidate in paths)
             {
-                if (_headTree.TryGetValue(candidate, out var head)) _index[candidate] = new IndexEntry(head.Mode, head.Oid);
-                else _index.Remove(candidate);
+                if (headTree.TryGetValue(candidate, out var head)) index[candidate] = new InMemoryGitRepository.IndexEntry(head.Mode, head.Oid);
+                else index.Remove(candidate);
             }
         }
     }
@@ -129,7 +135,7 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
     public void RemoveCached(string path)
     {
         lock (_gate)
-            if (!_index.Remove(Normalize(path))) throw new InvalidOperationException("pathspec did not match");
+            if (!Index.Entries.Remove(Normalize(path))) throw new InvalidOperationException("pathspec did not match");
     }
 
     /// <summary><c>git update-index --[no-]assume-unchanged</c>.</summary>
@@ -144,28 +150,13 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
     /// </summary>
     public string Commit(string? id = null)
     {
-        lock (_gate)
-        {
-            var tree = _index.Where(pair => pair.Value.Stage == 0)
-                .ToDictionary(pair => pair.Key, pair => new TreeEntry(pair.Value.Mode, pair.Value.Oid), StringComparer.Ordinal);
-            if (id is null)
-            {
-                var text = new StringBuilder("commit ").Append(++_commitCount).Append('\n').Append(_head ?? "").Append('\n');
-                foreach (var pair in tree.OrderBy(pair => pair.Key, StringComparer.Ordinal))
-                    text.Append(pair.Value.Mode).Append(' ').Append(pair.Value.Oid).Append('\t').Append(pair.Key).Append('\n');
-                id = Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(text.ToString())));
-            }
-            _commits[id] = tree;
-            _headTree = new Dictionary<string, TreeEntry>(tree, StringComparer.Ordinal);
-            _head = id;
-            return id;
-        }
+        lock (_gate) return Repository.Commit(Root, id);
     }
 
     /// <summary><c>git checkout --detach</c>: HEAD stays at its commit, with no branch.</summary>
     public void Detach()
     {
-        lock (_gate) _branch = null;
+        lock (_gate) Repository.Detach(Root);
     }
 
     /// <summary>The next <paramref name="operation"/> (a method name such as "TopLevel" or "ReadSource") refuses with <paramref name="code"/>; null clears it.</summary>
@@ -181,20 +172,11 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
     /// <summary>The index as <c>git ls-files -s</c> prints it, one "mode oid stage\tpath" line per entry.</summary>
     public string IndexListing()
     {
-        lock (_gate)
-            return string.Concat(_index.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                .Select(pair => pair.Value.Mode + " " + pair.Value.Oid + " " + pair.Value.Stage + "\t" + pair.Key + "\n"));
+        lock (_gate) return Index.Listing();
     }
 
     /// <summary>git's blob id for <paramref name="bytes"/>: SHA-1 over <c>blob &lt;length&gt;\0</c> and the bytes.</summary>
-    public static string BlobOid(byte[] bytes)
-    {
-        var header = Encoding.ASCII.GetBytes("blob " + bytes.Length + "\0");
-        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
-        sha.AppendData(header);
-        sha.AppendData(bytes);
-        return Convert.ToHexStringLower(sha.GetHashAndReset());
-    }
+    public static string BlobOid(byte[] bytes) => InMemoryGitRepository.BlobId(bytes);
 
     // ---- ICheckpointGit ----
 
@@ -216,7 +198,7 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
         lock (_gate)
         {
             if (Begin(nameof(Head)) is { } failed) return GitAnswer<string>.Refused(failed);
-            return Inside(repository) && _head is not null ? GitAnswer<string>.Of(_head) : GitAnswer<string>.Refused("git-failed");
+            return Inside(repository) && HeadId is { } head ? GitAnswer<string>.Of(head) : GitAnswer<string>.Refused("git-failed");
         }
     }
 
@@ -226,7 +208,7 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
         {
             if (Begin(nameof(IndexEntries)) is { } failed) return GitAnswer<IReadOnlyDictionary<string, string>>.Refused(failed);
             if (!Inside(repository)) return GitAnswer<IReadOnlyDictionary<string, string>>.Refused("git-failed");
-            return GitAnswer<IReadOnlyDictionary<string, string>>.Of(_index.ToDictionary(
+            return GitAnswer<IReadOnlyDictionary<string, string>>.Of(Index.Entries.ToDictionary(
                 pair => pair.Key, pair => pair.Value.Mode + " " + pair.Value.Oid + " " + pair.Value.Stage, StringComparer.Ordinal));
         }
     }
@@ -258,14 +240,14 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
         {
             if (Begin(nameof(ReadSource)) is { } failed) throw new SourceReadException(failed);
             if (!Inside(repository)) throw new SourceReadException("root_invalid");
-            if (_head is null) throw new SourceReadException("head_invalid");
-            if (HiddenEntry()) throw new SourceReadException("indexed_path_hidden");
+            if (HeadId is not { } head) throw new SourceReadException("head_invalid");
+            if (Index.HasHiddenEntry) throw new SourceReadException("indexed_path_hidden");
             var entries = new List<SourceReadEntry>();
             foreach (var change in Changes())
                 entries.Add(new SourceReadEntry(change.Path, change.Head?.Mode, change.Head?.Oid, change.Index?.Mode, change.Index?.Oid));
             foreach (var untracked in Walk().Untracked)
                 entries.Add(new SourceReadEntry(untracked, null, null, null, null));
-            return new SourceRead(Root, _head, entries);
+            return new SourceRead(Root, head, entries);
         }
     }
 
@@ -282,7 +264,7 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
         lock (_gate)
         {
             if (Begin(nameof(DescribeHead)) is { } failed) return failed;
-            return Inside(worktree) && _head is not null ? _head : "git-failed 128";
+            return Inside(worktree) && HeadId is { } head ? head : "git-failed 128";
         }
     }
 
@@ -291,8 +273,8 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
         lock (_gate)
         {
             if (Begin(nameof(DescribeBranch)) is { } failed) return failed;
-            if (!Inside(worktree) || _head is null) return "git-failed 128";
-            return _branch ?? "HEAD";
+            if (!Inside(worktree) || HeadId is null) return "git-failed 128";
+            return Repository.BranchName(Root);
         }
     }
 
@@ -303,9 +285,9 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
             if (Begin(nameof(DiagnosticSnapshot)) is { } failed) return failed;
             // The real snapshot's lines (AppendLine); only HEAD= and branch= are modelled exactly.
             var text = new StringBuilder();
-            var known = Inside(worktree) && _head is not null;
-            text.AppendLine("HEAD=" + (known ? _head : "git-failed 128"));
-            text.AppendLine("branch=" + (known ? _branch ?? "HEAD" : "git-failed 128"));
+            var head = Inside(worktree) ? HeadId : null;
+            text.AppendLine("HEAD=" + (head ?? "git-failed 128"));
+            text.AppendLine("branch=" + (head is not null ? Repository.BranchName(Root) : "git-failed 128"));
             text.AppendLine("status:");
             if (Inside(worktree))
             {
@@ -314,7 +296,7 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
                     foreach (var untracked in Walk().Untracked) text.AppendLine("?? " + untracked);
             }
             text.AppendLine("log:");
-            text.AppendLine(known ? _head![..7] + " fixture" : "git-failed 128");
+            text.AppendLine(head is not null ? head[..7] + " fixture" : "git-failed 128");
             return text.ToString();
         }
     }
@@ -325,10 +307,8 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
         {
             var revision = commit + ":" + path;
             if (Begin(nameof(ReadCommittedFile)) is not null || !Inside(repository)) throw new IOException("git show " + revision + " failed");
-            var id = commit == "HEAD" ? _head : commit;
-            if (id is null || !_commits.TryGetValue(id, out var tree) || !tree.TryGetValue(path, out var entry))
-                throw new IOException("git show " + revision + " failed");
-            return _objects[entry.Oid].ToArray();
+            var id = commit == "HEAD" ? HeadId : commit;
+            return (id is null ? null : Repository.CommittedFile(id, path)) ?? throw new IOException("git show " + revision + " failed");
         }
     }
 
@@ -340,13 +320,13 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
         {
             if (Begin(nameof(ReadHeadTwice)) is { } failed) throw new SourceReadException(failed);
             if (!Inside(repository)) throw new SourceReadException("git_exit");
-            if (_head is null) throw new SourceReadException("git_exit");
-            if (HiddenEntry()) return HeadReading.Hidden(Root, _head, "indexed_path_hidden");
+            if (HeadId is not { } head) throw new SourceReadException("git_exit");
+            if (Index.HasHiddenEntry) return HeadReading.Hidden(Root, head, "indexed_path_hidden");
             var status = new List<byte>();
             foreach (var change in Changes())
                 status.AddRange(Encoding.UTF8.GetBytes(change.X + "" + change.Y + " " + change.Path + "\0"));
             // diff --quiet is not asked, as the in-process reader does not: an empty tracked status is its exit 0.
-            return new HeadReading(Root, _head, null, 0, status.ToArray());
+            return new HeadReading(Root, head, null, 0, status.ToArray());
         }
     }
 
@@ -357,76 +337,45 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
         return _failures.TryGetValue(operation, out var code) ? code : null;
     }
 
-    private bool HiddenEntry() => _index.Values.Any(entry => entry.AssumeUnchanged || entry.SkipWorktree);
-
-    private void Flag(string path, Func<IndexEntry, IndexEntry> change)
+    private void Flag(string path, Func<InMemoryGitRepository.IndexEntry, InMemoryGitRepository.IndexEntry> change)
     {
         lock (_gate)
         {
+            var index = Index.Entries;
             var relative = Normalize(path);
-            if (!_index.TryGetValue(relative, out var entry)) throw new InvalidOperationException("not in the index: " + relative);
-            _index[relative] = change(entry);
+            if (!index.TryGetValue(relative, out var entry)) throw new InvalidOperationException("not in the index: " + relative);
+            index[relative] = change(entry);
         }
     }
 
-    private void Stage(string relative, DiskEntry file)
+    private void Stage(string relative, InMemoryGitRepository.WorkFile file)
     {
-        _objects[file.Oid] = file.Bytes;
-        var flags = _index.TryGetValue(relative, out var old) ? old : null;
-        _index[relative] = new IndexEntry(file.Mode, file.Oid)
-        {
-            AssumeUnchanged = flags?.AssumeUnchanged ?? false,
-            SkipWorktree = flags?.SkipWorktree ?? false,
-        };
+        Repository.Blobs[file.Oid] = file.Bytes;
+        Index.Stage(relative, file.Mode, file.Oid);
     }
 
-    /// <summary>The tracked changes git status lists (no renames), with porcelain v1's X (index vs HEAD) and Y (work tree vs index).</summary>
-    private List<Change> Changes()
-    {
-        var changes = new List<Change>();
-        foreach (var path in _headTree.Keys.Union(_index.Keys, StringComparer.Ordinal).OrderBy(p => p, Utf8Order.Instance))
-        {
-            _headTree.TryGetValue(path, out var head);
-            _index.TryGetValue(path, out var index);
-            var x = head is null ? (index is null ? ' ' : 'A')
-                : index is null ? 'D'
-                : head.Mode == index.Mode && head.Oid == index.Oid ? ' '
-                : IsLink(head.Mode) != IsLink(index.Mode) ? 'T' : 'M';
-            var y = ' ';
-            if (index is not null && !index.AssumeUnchanged && !index.SkipWorktree)
-            {
-                var disk = Disk(path);
-                y = disk is not { } file ? 'D'
-                    : file.Oid == index.Oid && file.Mode == index.Mode ? ' '
-                    : IsLink(file.Mode) != IsLink(index.Mode) ? 'T' : 'M';
-            }
-            if (x != ' ' || y != ' ')
-                changes.Add(new Change(path, x, y, head, index is null ? null : new TreeEntry(index.Mode, index.Oid)));
-        }
-        return changes;
-    }
-
-    private static bool IsLink(string mode) => mode == LinkMode;
+    /// <summary>The model's tracked changes for <see cref="Root"/>, reading the work tree from disk.</summary>
+    private List<InMemoryGitRepository.Change> Changes() => Repository.TrackedChanges(Root, Disk);
 
     /// <summary>The untracked files (not in the index) under the root, split into listed and ignored, in git's byte order.</summary>
     private (List<string> Untracked, List<string> Ignored) Walk()
     {
         var untracked = new List<string>();
         var ignored = new List<string>();
-        WalkDirectory("", [], false, untracked, ignored);
-        untracked.Sort(Utf8Order.Instance);
-        ignored.Sort(Utf8Order.Instance);
+        WalkDirectory("", [], false, Index.Entries, untracked, ignored);
+        untracked.Sort(InMemoryGitRepository.PathOrder.Instance);
+        ignored.Sort(InMemoryGitRepository.PathOrder.Instance);
         return (untracked, ignored);
     }
 
-    private void WalkDirectory(string relativeDirectory, List<IgnoreRule> inherited, bool directoryIgnored,
-        List<string> untracked, List<string> ignored)
+    private void WalkDirectory(string relativeDirectory, List<InMemoryGitRepository.IgnoreRule> inherited, bool directoryIgnored,
+        Dictionary<string, InMemoryGitRepository.IndexEntry> index, List<string> untracked, List<string> ignored)
     {
         var full = Full(relativeDirectory);
         var rules = inherited;
         var ignoreFile = Path.Combine(full, ".gitignore");
         if (!directoryIgnored && File.Exists(ignoreFile) && new FileInfo(ignoreFile).LinkTarget is null)
-            rules = [.. inherited, .. IgnoreRule.Parse(File.ReadAllText(ignoreFile), relativeDirectory)];
+            rules = [.. inherited, .. InMemoryGitRepository.IgnoreRule.Parse(File.ReadAllText(ignoreFile), relativeDirectory)];
         foreach (var entry in new DirectoryInfo(full).EnumerateFileSystemInfos())
         {
             if (entry.Name == ".git") continue;
@@ -434,46 +383,38 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
             var link = entry.LinkTarget is not null || entry.Attributes.HasFlag(FileAttributes.ReparsePoint);
             if (!link && entry is DirectoryInfo)
             {
-                WalkDirectory(relative + "/", rules, directoryIgnored || IgnoreRule.Matches(rules, relative, isDirectory: true),
-                    untracked, ignored);
+                WalkDirectory(relative + "/", rules,
+                    directoryIgnored || InMemoryGitRepository.IgnoreRule.Matches(rules, relative, isDirectory: true),
+                    index, untracked, ignored);
                 continue;
             }
-            if (_index.ContainsKey(relative)) continue;
-            (directoryIgnored || IgnoreRule.Matches(rules, relative, isDirectory: false) ? ignored : untracked).Add(relative);
+            if (index.ContainsKey(relative)) continue;
+            (directoryIgnored || InMemoryGitRepository.IgnoreRule.Matches(rules, relative, isDirectory: false) ? ignored : untracked)
+                .Add(relative);
         }
     }
 
-    /// <summary>Whether <paramref name="relative"/> is ignored: an ignored parent directory, or its own last matching rule.</summary>
-    private bool IsIgnored(string relative, bool isDirectory)
-    {
-        var parts = relative.Split('/');
-        var rules = new List<IgnoreRule>();
-        var directory = "";
-        for (var i = 0; i < parts.Length; i++)
+    /// <summary>Whether <paramref name="relative"/> is ignored by the <c>.gitignore</c> files on disk.</summary>
+    private bool IsIgnored(string relative, bool isDirectory) =>
+        InMemoryGitRepository.IgnoreRule.IsIgnored(relative, isDirectory, directory =>
         {
             var ignoreFile = Path.Combine(Full(directory), ".gitignore");
-            if (File.Exists(ignoreFile)) rules.AddRange(IgnoreRule.Parse(File.ReadAllText(ignoreFile), directory));
-            var current = directory + parts[i];
-            var last = i == parts.Length - 1;
-            if (IgnoreRule.Matches(rules, current, isDirectory: !last || isDirectory)) return true;
-            directory = current + "/";
-        }
-        return false;
-    }
+            return File.Exists(ignoreFile) ? File.ReadAllText(ignoreFile) : null;
+        });
 
-    private DiskEntry? Disk(string relative)
+    private InMemoryGitRepository.WorkFile? Disk(string relative)
     {
         var full = Full(relative);
         var info = new FileInfo(full);
         if (info.LinkTarget is { } target)
         {
             var bytes = Encoding.UTF8.GetBytes(target);
-            return new DiskEntry(LinkMode, BlobOid(bytes), bytes);
+            return new InMemoryGitRepository.WorkFile(LinkMode, BlobOid(bytes), bytes);
         }
         if (Directory.Exists(full) || !info.Exists) return null;
         var content = File.ReadAllBytes(full);
         var mode = !OperatingSystem.IsWindows() && (info.UnixFileMode & UnixFileMode.UserExecute) != 0 ? ExecutableMode : RegularMode;
-        return new DiskEntry(mode, BlobOid(content), content);
+        return new InMemoryGitRepository.WorkFile(mode, BlobOid(content), content);
     }
 
     private static bool IsDirectory(string full) => Directory.Exists(full) && new DirectoryInfo(full).LinkTarget is null;
@@ -495,95 +436,9 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
         return string.Equals(full, Root, comparison) || full.StartsWith(Root + Path.DirectorySeparatorChar, comparison);
     }
 
-    private sealed record IndexEntry(string Mode, string Oid, int Stage = 0)
-    {
-        public bool AssumeUnchanged { get; init; }
-        public bool SkipWorktree { get; init; }
-    }
-
-    private sealed record TreeEntry(string Mode, string Oid);
-
-    private readonly record struct DiskEntry(string Mode, string Oid, byte[] Bytes);
-
-    private sealed record Change(string Path, char X, char Y, TreeEntry? Head, TreeEntry? Index);
-
     private sealed class NoBatch : IDisposable
     {
         public static readonly NoBatch Instance = new();
         public void Dispose() { }
-    }
-
-    /// <summary>git's path order: the UTF-8 bytes, compared unsigned.</summary>
-    private sealed class Utf8Order : IComparer<string>
-    {
-        public static readonly Utf8Order Instance = new();
-        public int Compare(string? left, string? right) =>
-            ((ReadOnlySpan<byte>)Encoding.UTF8.GetBytes(left ?? "")).SequenceCompareTo(Encoding.UTF8.GetBytes(right ?? ""));
-    }
-
-    /// <summary>One <c>.gitignore</c> line, relative to the directory holding the file.</summary>
-    private sealed record IgnoreRule(string BaseDirectory, Regex Pattern, bool DirectoryOnly, bool Negated, bool Anchored)
-    {
-        public static IEnumerable<IgnoreRule> Parse(string text, string baseDirectory)
-        {
-            foreach (var raw in text.Split('\n'))
-            {
-                var line = raw.TrimEnd('\r').TrimEnd(' ');
-                if (line.Length == 0 || line.StartsWith('#')) continue;
-                var negated = line.StartsWith('!');
-                // libgit2 (the adapter's in-process reader) and git disagreed on a nested re-include in the contract
-                // scenario, so the fake does not guess: a test that needs one uses real git.
-                if (negated) throw new NotSupportedException("InMemoryCheckpointGit does not model '!' re-includes: " + raw);
-                var directoryOnly = line.EndsWith('/');
-                line = line.TrimEnd('/');
-                var anchored = line.Contains('/');
-                line = line.TrimStart('/');
-                if (line.Length == 0) continue;
-                yield return new IgnoreRule(baseDirectory, new Regex("^" + Glob(line) + "$", RegexOptions.CultureInvariant),
-                    directoryOnly, negated, anchored);
-            }
-        }
-
-        /// <summary>The last rule matching <paramref name="relative"/> decides; a negated one re-includes.</summary>
-        public static bool Matches(IReadOnlyList<IgnoreRule> rules, string relative, bool isDirectory)
-        {
-            for (var i = rules.Count - 1; i >= 0; i--)
-                if (rules[i].Match(relative, isDirectory)) return !rules[i].Negated;
-            return false;
-        }
-
-        private bool Match(string relative, bool isDirectory)
-        {
-            if (DirectoryOnly && !isDirectory) return false;
-            if (!relative.StartsWith(BaseDirectory, StringComparison.Ordinal)) return false;
-            var within = relative[BaseDirectory.Length..];
-            return Pattern.IsMatch(Anchored ? within : within[(within.LastIndexOf('/') + 1)..]);
-        }
-
-        private static string Glob(string pattern)
-        {
-            var regex = new StringBuilder();
-            for (var i = 0; i < pattern.Length; i++)
-            {
-                var c = pattern[i];
-                if (c == '*' && i + 1 < pattern.Length && pattern[i + 1] == '*')
-                {
-                    var slash = i + 2 < pattern.Length && pattern[i + 2] == '/';
-                    regex.Append(slash ? "(?:.*/)?" : ".*");
-                    i += slash ? 2 : 1;
-                }
-                else if (c == '*') regex.Append("[^/]*");
-                else if (c == '?') regex.Append("[^/]");
-                else if (c == '[' && pattern.IndexOf(']', i + 1) is var close and > 0)
-                {
-                    var body = pattern[(i + 1)..close];
-                    regex.Append('[').Append(body.StartsWith('!') ? "^" + body[1..] : body).Append(']');
-                    i = close;
-                }
-                else if (c == '\\' && i + 1 < pattern.Length) regex.Append(Regex.Escape(pattern[++i].ToString()));
-                else regex.Append(Regex.Escape(c.ToString()));
-            }
-            return regex.ToString();
-        }
     }
 }
