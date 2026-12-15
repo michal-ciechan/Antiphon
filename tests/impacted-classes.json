@@ -865,7 +865,7 @@
       "globs": [
         "tools/Antiphon.Checkpoints/**",
         "tools/Antiphon.Checkpoints.Driver/**",
-        "tools/Antiphon.Checkpoints.Git/**",
+        "tools/Antiphon.Checkpoints.GitOperations/**",
         "scripts/lib/CheckpointProcessRunner.cs",
         "src/Antiphon.HostCleanup/Checkpoints/**",
         "tests/Antiphon.Checkpoints.LifecycleHost/**",
@@ -915,7 +915,7 @@
         "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
         "tools/Antiphon.Checkpoints/**",
         "tools/Antiphon.Checkpoints.Driver/**",
-        "tools/Antiphon.Checkpoints.Git/**",
+        "tools/Antiphon.Checkpoints.GitOperations/**",
         "scripts/lib/CheckpointProcessRunner.cs",
         "tests/Antiphon.Checkpoints.LifecycleHost/**",
         "tests/Antiphon.Checkpoints.FilterHost/**",
@@ -943,7 +943,7 @@
       "globs": [
         "tools/Antiphon.Checkpoints/**",
         "tools/Antiphon.Checkpoints.Driver/**",
-        "tools/Antiphon.Checkpoints.Git/**",
+        "tools/Antiphon.Checkpoints.GitOperations/**",
         "scripts/lib/CheckpointProcessRunner.cs",
         "src/Antiphon.HostCleanup/Checkpoints/**",
         "tests/Antiphon.Checkpoints.LifecycleHost/**",
