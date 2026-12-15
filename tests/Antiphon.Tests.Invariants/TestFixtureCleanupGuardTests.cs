@@ -23,6 +23,7 @@ public sealed class TestFixtureCleanupGuardTests
     // the same argument text from inheriting an existing exception.
     private const string Application = "tests/Antiphon.Tests/Application/";
     private const string Checkpoints = "tests/Antiphon.Tests/Checkpoints/";
+    private const string CheckpointContracts = "tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/";
     private const string Infrastructure = "tests/Antiphon.Tests/Infrastructure/";
     // CARD-1729 phase 7: Git-layer classes moved to Antiphon.Server.Git.Tests, folders unchanged.
     private const string GitInfrastructure = "tests/Antiphon.Server.Git.Tests/Infrastructure/";
@@ -80,8 +81,8 @@ public sealed class TestFixtureCleanupGuardTests
         [(Application + "WorktreeDefaultAdmissionTests.cs", "plain")] = (2, "Plain directories for the non-repository path."),
         [(Application + "WorktreeDefaultCallerTests.cs", "path")] = (1, "Plain caller, report and state paths; ScratchGitRepo disposes the actual repositories."),
         [(Application + "WorktreeRetirementRaceTests.cs", "root")] = (1, "Synthetic attribute witness explicitly resets its one read-only file before fallback cleanup."),
-        [(Checkpoints + "CheckpointOutputConfinementTests.cs", "path")] = (1, "Shim and results directories. Fixture Git root has separate attribute-aware teardown."),
-        [(Checkpoints + "CheckpointSourceStateTests.cs", "Path.Combine(repo.Root, \"folder\")")] = (1, "Ordinary tracked child changed from directory to file as the test stimulus."),
+        [(CheckpointContracts + "CheckpointOutputConfinementTests.cs", "path")] = (1, "Shim and results directories. Fixture Git root has separate attribute-aware teardown."),
+        [(CheckpointContracts + "CheckpointSourceStateTests.cs", "Path.Combine(repo.Root, \"folder\")")] = (1, "Ordinary tracked child changed from directory to file as the test stimulus."),
         [(Checkpoints + "CheckpointTrackedBaselineTests.cs", "built")] = (1, "Generated build output used for a baseline test."),
         [(Checkpoints + "OutputCleanupTests.cs", "outside")] = (3, "Outside sentinels and link-parent holders. Repository fixture teardown is separate."),
         [(Checkpoints + "OutputCleanupTests.cs", "linkRoot")] = (1, "Outside sentinels and link-parent holders. Repository fixture teardown is separate."),
