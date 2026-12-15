@@ -462,6 +462,10 @@ rest of the summary verbatim.
 ### 4.2 Delta (recheck)
 
 1. **Find the change.** The diff runs from the last reviewed head to the new head.
+   - The last reviewed head is that of the last iteration whose `publish` or `needs-human-approval`
+     (after a simple change) succeeded, not the last head intake pinned. A round still queued at
+     intake when the head moved again reviewed nothing; with no reviewed iteration the whole change
+     is reviewed, and delta says so (CARD-2523).
    - After a force-push or rebase the old head may no longer be reachable. Then compare the two
      trees and match commits by patch id (an interdiff).
    - A base-only update leaves the PR's own patch ids unchanged, and is marked as such. Whether
