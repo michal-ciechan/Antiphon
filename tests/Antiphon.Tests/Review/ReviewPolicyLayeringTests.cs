@@ -171,6 +171,29 @@ public sealed class ReviewPolicyLayeringTests
             [Layer("run", """{ "approval": { "blockAtLeast": "major" } }""", strict: true, mayLowerGates: true)]).Layered.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// GitHub #266 point 5 and #267: turning on <c>fixVerify.outdatedLeanAdvice</c>, or setting or raising <c>worthAdviceBelow</c>, makes
+    /// open majors stop blocking, so a layer without a review policy administrator cannot do it; turning the first off or lowering the
+    /// second can be done by anyone, and an administrator may loosen both.
+    /// </summary>
+    [Test]
+    public void C266_turning_on_outdated_lean_advice_or_raising_worth_advice_below_needs_a_policy_administrator()
+    {
+        Should.Throw<ForbiddenException>(() => Resolve(new(), Layer("run", """{ "fixVerify": { "outdatedLeanAdvice": true } }""", strict: true,
+            mayLowerGates: false))).Message.ShouldContain("lowering the gate fixVerify.outdatedLeanAdvice (");
+        Should.Throw<ForbiddenException>(() => Resolve(new(), Layer("run", """{ "worthAdviceBelow": 0.5 }""", strict: true, mayLowerGates: false)))
+            .Message.ShouldContain("lowering the gate worthAdviceBelow (");
+        Should.Throw<ForbiddenException>(() => Resolve(new() { WorthAdviceBelow = 0.3 }, Layer("run", """{ "worthAdviceBelow": 0.5 }""", strict: true,
+            mayLowerGates: false))).Message.ShouldContain("lowering the gate worthAdviceBelow (0.3 -> 0.5) needs a review policy administrator");
+
+        Resolve(new() { FixVerify = new() { OutdatedLeanAdvice = true } },
+            Layer("run", """{ "fixVerify": { "outdatedLeanAdvice": false } }""", strict: true, mayLowerGates: false)).Layered.ShouldBeTrue();
+        Resolve(new() { WorthAdviceBelow = 0.5 }, Layer("run", """{ "worthAdviceBelow": 0.3 }""", strict: true, mayLowerGates: false))
+            .Layered.ShouldBeTrue();
+        Resolve(new(), Layer("run", """{ "fixVerify": { "outdatedLeanAdvice": true }, "worthAdviceBelow": 0.5 }""", strict: true, mayLowerGates: true))
+            .Layered.ShouldBeTrue();
+    }
+
     [Test]
     public void Unknown_keys_bad_values_and_instance_only_keys_are_refused_with_the_path()
     {
