@@ -1,0 +1,151 @@
+using System.ComponentModel;
+using Antiphon.SessionRunner.Contracts;
+
+namespace Antiphon.SessionRunner;
+
+/// <summary>
+/// CARD-2505 nested repository custody for the Linux slot clean and scheduled disposal. Build and package output
+/// may use Git-looking names (refs, objects, packed-refs, *.Git); only a positive signature is a repository:
+/// a <c>.git</c> directory holding <c>HEAD</c>, a non-directory <c>.git</c> (gitdir: file or link), or a
+/// non-directory <c>HEAD</c> beside an <c>objects</c> directory (bare). A signature is deleted only when every
+/// ref is reachable from its own remote-tracking refs and a work tree's status is clean; anything else,
+/// including a repository Git cannot read, quarantines as class <c>custody</c>. No fetch and no ref delete:
+/// the clean never touches a remote.
+/// </summary>
+internal static class WorkspaceSlotNestedRepositories
+{
+    /// <summary>D-8: distinct nested repositories one clean or disposal may check before it quarantines.</summary>
+    internal const int Limit = 16;
+
+    internal const string Unpushed = "nested_unpushed";
+    internal const string Dirty = "nested_dirty";
+    internal const string Unknown = "nested_unknown";
+    internal const string OverLimit = "nested_limit";
+
+    internal enum Kind { WorkTree, Bare }
+
+    /// <summary>A repository signature; <see cref="Directory"/> is relative to the inventory root or absolute.</summary>
+    internal sealed record Signature(string Directory, Kind Kind);
+
+    internal delegate Task<(int ExitCode, string Stdout, string Stderr)> GitRunner(
+        string workingDirectory, CancellationToken ct, params string[] args);
+
+    /// <summary>
+    /// The repository signatures in a no-follow inventory, as directories relative to its root.
+    /// <paramref name="skipRoot"/> excludes the root itself (the slot's own repository, whose custody already ran).
+    /// </summary>
+    internal static IReadOnlyList<Signature> Signatures(IReadOnlyList<RunnerWorkspaceNoFollowDelete.Entry> entries,
+        bool skipRoot)
+    {
+        var byPath = new Dictionary<string, RunnerWorkspaceNoFollowDelete.Entry>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+            byPath[entry.Path] = entry;
+        var found = new List<Signature>();
+        foreach (var entry in entries)
+        {
+            var name = Path.GetFileName(entry.Path);
+            var directory = Path.GetDirectoryName(entry.Path) ?? "";
+            if (skipRoot && directory.Length == 0)
+                continue;
+            if (name == ".git" && (!entry.Directory || byPath.ContainsKey(Path.Combine(entry.Path, "HEAD"))))
+                found.Add(new(directory, Kind.WorkTree));
+            else if (name == "HEAD" && !entry.Directory && Path.GetFileName(directory) != ".git"
+                     && byPath.TryGetValue(Path.Combine(directory, "objects"), out var objects) && objects.Directory)
+                found.Add(new(directory, Kind.Bare));
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// Signatures on the directories strictly between <paramref name="slotRoot"/> and <paramref name="candidate"/>,
+    /// as absolute directories, read with no-follow leaf probes. The slot root itself is the slot's own repository.
+    /// </summary>
+    internal static IReadOnlyList<Signature> AncestorSignatures(string candidate, string slotRoot)
+    {
+        var found = new List<Signature>();
+        for (var parent = Path.GetDirectoryName(candidate);
+             parent is not null && parent.Length > slotRoot.Length && parent != slotRoot;
+             parent = Path.GetDirectoryName(parent))
+        {
+            var git = Path.Combine(parent, ".git");
+            if (LeafKind(git) is { } gitKind && (gitKind != DirectoryKind || LeafKind(Path.Combine(git, "HEAD")) is not null))
+                found.Add(new(parent, Kind.WorkTree));
+            else if (Path.GetFileName(parent) != ".git"
+                     && LeafKind(Path.Combine(parent, "HEAD")) is { } head && head != DirectoryKind
+                     && LeafKind(Path.Combine(parent, "objects")) == DirectoryKind)
+                found.Add(new(parent, Kind.Bare));
+        }
+        return found;
+
+        static int? LeafKind(string path) =>
+            RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(path) ? null : RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(path).Kind;
+    }
+
+    private const int DirectoryKind = 0x4000;
+
+    /// <summary>
+    /// Custody of each distinct repository (absolute directories). Returns the first refusal as
+    /// <c>&lt;reason&gt;: &lt;slot-relative dir&gt;[ commit &lt;sha&gt;|&lt;stderr&gt;]</c>, or null when every
+    /// repository is pushed and clean. More than <see cref="Limit"/> repositories refuse before any Git runs.
+    /// </summary>
+    internal static async Task<string?> CustodyAsync(GitRunner git, string slotRoot, IEnumerable<Signature> repositories,
+        CancellationToken ct)
+    {
+        var distinct = repositories.GroupBy(repository => repository.Directory, StringComparer.Ordinal)
+            .Select(group => group.OrderBy(repository => repository.Kind).First()).ToList();
+        if (distinct.Count > Limit)
+            return OverLimit + ": " + distinct.Count + " repositories (limit " + Limit + ")";
+        foreach (var repository in distinct)
+        {
+            if (await CustodyAsync(git, slotRoot, repository, ct) is { } refusal)
+                return refusal;
+        }
+        return null;
+    }
+
+    private static async Task<string?> CustodyAsync(GitRunner git, string slotRoot, Signature repository,
+        CancellationToken ct)
+    {
+        var relative = Path.GetRelativePath(slotRoot, repository.Directory);
+        // Explicit --git-dir: discovery (-C) would walk up to the slot repository when a bare signature lacks refs.
+        // The leading -c pair keeps the read in a git child, never an in-process answer about the working directory.
+        string[] location = repository.Kind == Kind.WorkTree
+            ? ["-c", "core.fsmonitor=false", "--git-dir", Path.Combine(repository.Directory, ".git"),
+                "--work-tree", repository.Directory]
+            : ["-c", "core.fsmonitor=false", "--git-dir", repository.Directory];
+        try
+        {
+            var history = await git(slotRoot, ct, [.. location, "rev-list", "--max-count=1", "--all", "--not", "--remotes"]);
+            if (history.ExitCode != 0)
+                return Unknown + ": " + relative + " " + Bound(history.Stderr);
+            if (history.Stdout.Trim() is { Length: > 0 } commit)
+                return Unpushed + ": " + relative + " commit " + Bound(commit);
+            if (repository.Kind == Kind.Bare)
+                return null;
+            var status = await git(slotRoot, ct, [.. location, "status", "--porcelain=v1", "-z", "--untracked-files=all",
+                "--ignore-submodules=none"]);
+            if (status.ExitCode != 0)
+                return Unknown + ": " + relative + " " + Bound(status.Stderr);
+            return status.Stdout.Length > 0 ? Dirty + ": " + relative : null;
+        }
+        catch (Exception ex) when (ex is PhoneHomeAdmissionException or IOException or Win32Exception
+                                       or InvalidOperationException)
+        {
+            return Unknown + ": " + relative + " " + Bound(ex.Message);
+        }
+    }
+
+    /// <summary>The quarantine reason of a custody refusal, or null for any other clean refusal.</summary>
+    internal static string? Reason(string refusal)
+    {
+        var colon = refusal.IndexOf(':');
+        var reason = colon < 0 ? refusal : refusal[..colon];
+        return reason is Unpushed or Dirty or Unknown or OverLimit ? reason : null;
+    }
+
+    private static string Bound(string text)
+    {
+        var trimmed = text.Replace("\r", "").Replace('\n', ' ').Trim();
+        return trimmed.Length > 300 ? trimmed[..300] : trimmed;
+    }
+}
