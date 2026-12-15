@@ -3729,10 +3729,10 @@
         "Card2180NodeVerdictProjectionTests",
         "NodeDecisionCallsTests",
         "ReviewLayerReviewerCountTests",
+        "ReviewPollingApiTests",
         "ReviewWorkflowApiTests",
         "ReviewCheckLinksTests",
-        "ReviewPromptInputTests",
-        "ReviewPublishSummaryTests"
+        "ReviewPromptInputTests"
       ],
       "owedClasses": [
         "ByoaKeyApiTests",
