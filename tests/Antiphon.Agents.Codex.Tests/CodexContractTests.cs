@@ -40,7 +40,8 @@ public class CodexContractTests
     /// Production reader: CodexStartupScreen.Classify and CodexTrustPromptDetector inside CodexReadyWait
     /// (RunnerCodexAdapter.WaitForReadyAsync), which answers the trust dialog with Enter. A fresh cwd must show the
     /// dialog (Reason Trust) before anything answers it, and the production ready gate must then reach the idle composer
-    /// (Reason Ready).
+    /// (Reason Ready). The cwd is a fresh git repository, like every production worktree: codex-cli 0.177.4 shows no
+    /// trust dialog for an empty folder with nothing to trust (CARD-2500, <see cref="CodexContractTarget.Cwd"/>).
     /// </summary>
     [Test]
     [Arguments("fake")]
@@ -87,6 +88,12 @@ public class CodexContractTests
     /// carries task_complete's turn id as ApiCallId, which the report gate needs) and the provider projection
     /// (<c>-c model_providers.*</c>, the env_key Bearer). The reply is the stub's, so the fake row is not pre-scripted
     /// with its answer: FakeCodex has to call the provider and write the rows itself.
+    /// <para>
+    /// CARD-2500: the final_answer attribution depends on the provider marking its answer
+    /// <c>phase:"final_answer"</c>, as the real service does; the real CLI copies that phase onto the AgentMessage
+    /// row and writes none when the provider sends none. The stub sends it
+    /// (<see cref="OpenAiResponsesSse.FinalAnswerPhase"/>).
+    /// </para>
     /// </summary>
     [Test]
     [Arguments("fake")]
@@ -130,8 +137,14 @@ public class CodexContractTests
             TimeSpan.FromSeconds(5));
         chat.ShouldNotBeNull($"[{target}] the turn must reach the provider with the prompt");
         chat!.Headers["Authorization"].ShouldBe([$"Bearer {codex.SyntheticKey}"]);
-        codex.Stub.Requests.All.ShouldContain(r => r.Method == "GET" && r.Path == "/v1/models",
-            $"[{target}] the provider's model list is read");
+        // CARD-2500: recorded, not required. codex-cli 0.177.4's interactive TUI read no provider model list on this
+        // stub (Windows, 2026-12-15, with and without a git cwd: the stub saw only POST /v1/responses on the provider
+        // path, plus /ps/plugins/installed and /api/codex/settings/user on chatgpt_base_url). FakeCodex still reads it
+        // at startup. Any read there is must carry the same synthetic Bearer as the turn.
+        var models = codex.Stub.Requests.All.Where(r => r.Method == "GET" && r.Path == "/v1/models").ToList();
+        Console.WriteLine($"[{target}] GET /v1/models seen {models.Count} time(s) (recorded, not asserted)");
+        models.ShouldAllBe(r => r.Headers["Authorization"].SequenceEqual(new[] { $"Bearer {codex.SyntheticKey}" }),
+            $"[{target}] a model-list read carries the synthetic Bearer");
         codex.Stub.Requests.All.ShouldAllBe(r => r.ListenPort == codex.Stub.ListenPort);
 
         (await codex.Adapter.KillAsync(TimeSpan.FromSeconds(10), cancellationToken)).ShouldBeTrue();

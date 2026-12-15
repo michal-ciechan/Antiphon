@@ -9,6 +9,16 @@ namespace Antiphon.FakeLlmApi;
 /// </summary>
 public static class OpenAiResponsesSse
 {
+    /// <summary>
+    /// CARD-2500: the real Responses service marks the turn's answer message <c>phase:"final_answer"</c>
+    /// (measured rollout Fixtures/codex-tui-turn.jsonl carries it on the assistant <c>response_item</c> and on the
+    /// TUI's <c>AgentMessage</c>), and codex-cli copies that phase onto the AgentMessage item it writes. Without it
+    /// the real CLI on this stub wrote a phase-less AgentMessage (codex-cli 0.177.4, Windows, 2026-12-15), so
+    /// CodexTranscriptNormalizer rightly left the answer unattributed and the contract round-trip row failed while
+    /// FakeCodex, which always writes the phase, passed.
+    /// </summary>
+    public const string FinalAnswerPhase = "final_answer";
+
     public static async Task WriteTextTurnAsync(HttpResponse response, string text, CancellationToken ct)
     {
         response.StatusCode = StatusCodes.Status200OK;
@@ -47,6 +57,7 @@ public static class OpenAiResponsesSse
                 status = "in_progress",
                 role = "assistant",
                 content = Array.Empty<object>(),
+                phase = FinalAnswerPhase,
             },
         }, ct);
 
@@ -100,6 +111,7 @@ public static class OpenAiResponsesSse
                 {
                     new { type = "output_text", text },
                 },
+                phase = FinalAnswerPhase,
             },
         }, ct);
 
@@ -125,6 +137,7 @@ public static class OpenAiResponsesSse
                         {
                             new { type = "output_text", text },
                         },
+                        phase = FinalAnswerPhase,
                     },
                 },
                 usage = new { input_tokens = 10, output_tokens = Math.Max(1, text.Length / 4), total_tokens = 10 + Math.Max(1, text.Length / 4) },
