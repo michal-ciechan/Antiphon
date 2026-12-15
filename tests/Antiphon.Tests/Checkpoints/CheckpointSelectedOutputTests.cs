@@ -212,6 +212,9 @@ public sealed class CheckpointSelectedOutputTests : CheckpointTestBase
         var runtime = new CheckpointApp.Runtime
         {
             Driver = driver, Slots = new FixedSlotClient("off"), EnvironmentLookup = _ => null,
+            // No host or git snapshot children: no assertion reads host.txt or git.txt (their capture is EvidenceFolderTests'
+            // and EvidenceFolderGitContractTests').
+            HostSnapshotText = "fixture", GitSnapshotText = "fixture",
         };
         var run = CheckpointApp.CreateRun(manifest, new RunRequest
         {
