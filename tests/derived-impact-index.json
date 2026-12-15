@@ -9400,23 +9400,24 @@
     },
     {
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
-      "classes": 69,
+      "classes": 70,
       "reason": "cap",
-      "owed": 44,
+      "owed": 45,
       "first": [
+        "ReviewCodeOwnersTests",
         "ReviewCommandNodeTests",
         "ReviewConfigBaselineTests",
         "ReviewContextPlanTests",
         "ReviewDeckTests",
         "ReviewEvalBudgetTests",
         "ReviewFileConventionsTests",
-        "ReviewFinalPromptCacheHitTests",
-        "ReviewFinalPromptServiceUnitTests"
+        "ReviewFinalPromptCacheHitTests"
       ],
       "owedClasses": [
         "AgentTaskAssignmentEndpointTests",
         "C2272HistoricalLocalEvalTests",
         "ReviewBotRoundLimitGateHoldTests",
+        "ReviewCodeOwnersTests",
         "ReviewCommandNodeTests",
         "ReviewConfigBaselineTests",
         "ReviewContextPlanTests",
@@ -9455,9 +9456,9 @@
         "ReviewTraceSessionSpansTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
-        "ReviewWorkflowExecutorUnitTests",
         "ReviewWorkflowSaveGuardApiTests",
-        "ReviewWorkflowScopedSaveApiTests"
+        "ReviewWorkflowScopedSaveApiTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -23324,9 +23325,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 795,
+      "classes": 796,
       "reason": "cap",
-      "owed": 770,
+      "owed": 771,
       "first": [
         "DelegationWorktreeTests",
         "PtyHostAdoptionTests",
@@ -23860,6 +23861,7 @@
         "RequiredSingleCandidateRefusalTests",
         "RetrySchedulerUnitTests",
         "ReviewArtifactPrunerTests",
+        "ReviewBackgroundLiveSettingsTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
@@ -33218,6 +33220,7 @@
         "C2272HistoricalLocalEvalTests",
         "ChangeApiTests",
         "ChangeUnitTests",
+        "ReviewBackgroundLiveSettingsTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewKafkaTriggerTests",
@@ -33550,6 +33553,7 @@
     {
       "path": "server/Application/Review/ReviewKafkaTriggerConsumer.cs",
       "classes": [
+        "ReviewBackgroundLiveSettingsTests",
         "ReviewKafkaTriggerTests"
       ]
     },
@@ -33691,6 +33695,7 @@
     {
       "path": "server/Application/Review/ReviewPoller.PolicyCommands.cs",
       "classes": [
+        "ReviewBackgroundLiveSettingsTests",
         "ReviewEvalsTests",
         "ReviewKafkaTriggerTests",
         "ReviewPollingApiTests",
@@ -33702,6 +33707,7 @@
     {
       "path": "server/Application/Review/ReviewPoller.TriggerEvents.cs",
       "classes": [
+        "ReviewBackgroundLiveSettingsTests",
         "ReviewEvalsTests",
         "ReviewKafkaTriggerTests",
         "ReviewPollingApiTests",
@@ -33715,6 +33721,7 @@
       "classes": [
         "FlowApiTests",
         "HostedPumpCancellationGuardTests",
+        "ReviewBackgroundLiveSettingsTests",
         "ReviewDisputesTests",
         "ReviewEvalsTests",
         "ReviewKafkaTriggerTests",
@@ -34209,6 +34216,7 @@
     {
       "path": "server/Application/Review/ReviewTriggerDispatcher.cs",
       "classes": [
+        "ReviewBackgroundLiveSettingsTests",
         "ReviewKafkaTriggerTests",
         "ReviewPollingApiTests",
         "ReviewTriggerPolicyApiTests"
@@ -34359,6 +34367,7 @@
     {
       "path": "server/Application/Review/ReviewWebhookEvents.cs",
       "classes": [
+        "ReviewBackgroundLiveSettingsTests",
         "ReviewKafkaTriggerTests",
         "ReviewPollingApiTests",
         "ReviewTriggerPolicyApiTests",
@@ -41815,7 +41824,6 @@
         "ReviewBaseMovedScopeTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
-        "ReviewCodeOwnersTests",
         "ReviewConversationRepliesTests",
         "ReviewFindingSyncUnitTests",
         "ReviewIntakeGitTests",
@@ -41831,7 +41839,8 @@
         "ReviewPromptNodeTests",
         "ReviewShippedChangesTests",
         "ReviewSourceConversionTests",
-        "ReviewSourceWatcherTests"
+        "ReviewSourceWatcherTests",
+        "ReviewWorkflowExecutorUnitTests"
       ]
     },
     {
@@ -42025,6 +42034,7 @@
       "classes": [
         "ChangeApiTests",
         "ChangeUnitTests",
+        "ReviewBackgroundLiveSettingsTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCodeOwnersTests",
         "ReviewConversationReplySyncTests",
@@ -42044,7 +42054,8 @@
         "ReviewTriggerResolverTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowSaveGuardApiTests",
-        "ReviewWorkflowScopedSaveApiTests"
+        "ReviewWorkflowScopedSaveApiTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -42091,7 +42102,8 @@
     {
       "path": "server/Application/Settings/ReviewTraceOtlpSettings.cs",
       "classes": [
-        "ReviewTraceOtlpExporterTests"
+        "ReviewTraceOtlpExporterTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -42110,11 +42122,13 @@
     {
       "path": "server/Application/Settings/ReviewTriggerSettings.cs",
       "classes": [
+        "ReviewBackgroundLiveSettingsTests",
         "ReviewGateAskIdentityDeliveryTests",
         "ReviewKafkaTriggerTests",
         "ReviewOidcSignInApiTests",
         "ReviewPollingApiTests",
-        "ReviewSignInApiTests"
+        "ReviewSignInApiTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -42185,6 +42199,7 @@
     {
       "path": "server/Application/Settings/SettingKeys.cs",
       "classes": [
+        "SettingOverridesApiTests",
         "SettingOverridesTests"
       ]
     },
