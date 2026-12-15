@@ -34,8 +34,8 @@ grepped across `tests/`, and `ReviewCompactSummaryTests` does not prefix `Review
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2501-s1/` | s1-red | `/*/Antiphon.Tests.Review/(ReviewSummaryTemplateFoldTests*)\|(ReviewCompactSummaryWiringTests*)/*` | V-1, V-2, V-3, V-4, V-5 | 10 executed; 6 failed (both fold renders, the refusal test's accepted inline-tag case, both human.reasons slot tests, the BotApprove wiring test); 4 passed | 10 | 14 | false |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2501-s2/` | s2-green | `/*/Antiphon.Tests.Review/(ReviewSummaryTemplateFoldTests*)\|(ReviewCompactSummaryWiringTests*)/*` | V-1, V-2, V-3, V-4, V-5 | 10 executed, 0 failed | 10 | 14 | false |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2501-s1/` | s1-red | `/*/Antiphon.Tests.Review/(ReviewSummaryTemplateFoldTests*)\|(ReviewCompactSummaryWiringTests*)/*` | V-1, V-2, V-3, V-4, V-5 | 9 executed; 6 failed (both fold renders, the refusal test's accepted inline-tag case, both human.reasons slot tests, the BotApprove wiring test); 3 passed | 9 | 14 | false |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2501-s2/` | s2-green | `/*/Antiphon.Tests.Review/(ReviewSummaryTemplateFoldTests*)\|(ReviewCompactSummaryWiringTests*)/*` | V-1, V-2, V-3, V-4, V-5 | 9 executed, 0 failed | 9 | 14 | false |
 | CP-3 | S2 | CP-2 | s2-green | `/*/Antiphon.Tests.Review/(ReviewPublishSummaryTests*)\|(ReviewGateSummaryTests*)\|(ReviewCostSummaryTests*)\|(ReviewCompactSummaryTests*)\|(ReviewSummaryDetailsTests*)\|(ReviewWorkflowValidatorTests*)/*` | R-1 | 0 failed | 70 | 5 | false |
 
 - V-1: a Publish fold parses and renders. The summary line is server-written and the model-written `</details>` and open fence stay

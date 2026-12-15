@@ -170,6 +170,8 @@ internal static partial class ReviewGateSummary
             "runUrl" => ReviewCompactSummary.AttributeUrl(url),
             "cost.footer" => cost?.Footer ?? "",
             "cost.details" => cost?.Details ?? "",
+            // CARD-2501: the reasons the iteration's needs-human question recorded, one literal list entry each; empty when none.
+            "human.reasons" => humanReasons is { Count: > 0 } reasons ? Reasons(reasons, checks) : "",
             _ => throw new InvalidOperationException("Unrecognised approval summary slot."),
         };
     }

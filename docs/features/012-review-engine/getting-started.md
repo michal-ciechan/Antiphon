@@ -5128,6 +5128,7 @@ for this iteration.
 | `{{counts.blocker}}`, `{{counts.major}}`, `{{counts.minor}}`, `{{counts.nit}}`, `{{counts.open}}` | GitHub #278. The open findings by severity: this round's posted ones and the ones still open from earlier rounds |
 | `{{runUrl}}` | GitHub #278. The run page's bare URL, escaped for an HTML attribute, for a linked line such as `<a href="{{runUrl}}">Antiphon review</a>` (a Markdown link does not render inside `<summary>`). Empty without a public URL |
 | `{{fixCheck}}`, `{{carried}}` | GitHub #278. Section slots: the fix check's verdicts (GitHub #115) and the findings still open from earlier rounds (GitHub #200), which before only `{{defaultBody}}` carried. Empty when there are none |
+| `{{human.reasons}}` | CARD-2501. Section slot, always empty on Publish: the human verdict never shows here, because the needs-human question runs after Publish. It is accepted so one template text can serve Publish and the bot approval |
 | `{{cost.footer}}`, `{{cost.details}}` | GitHub #278. Section slots: the `ShowCost` footer (its headline and the collapsed Cost and cache details, GitHub #233), or the collapsed block alone, for an authored body, which otherwise gets no footer. Need `ShowCost` `summary` or `footer` |
 | `{{reviewers.calls}}`, `{{reviewers.turns}}`, `{{reviewers.toolCalls}}`, `{{reviewers.activity}}` | GitHub #201. The reviewer calls that counted their agent turns and tool calls (one-shot `cli` and `api` reviewers), their turns and tool calls, and the footer's one-line summary (`3 calls, 41 turns (max 27: correctness), 38 tool calls (Read 22, Grep 14, Glob 2)`, or `none`). Needs `ShowCost` |
 | `{{reviewers.prefixHits}}` | GitHub #162 follow-up. Per reviewer call, the part of the shared prompt prefix its first turn read from the provider's cache and that turn's cache read and write (`security 0 of 14.5k tokens (first turn 0 read, 36.8k written); data-loss 14.5k of 14.5k tokens (...)`, or `none`). Needs `ShowCost` |
@@ -5156,6 +5157,32 @@ appended to each inline comment. A summary that renders empty (for example a tem
 `{{findings}}` on a round whose only news is the fix check) is never posted as an empty review:
 with inline comments the review gets the standard heading, and with none nothing is posted and the
 execution records a warning (GitHub #135).
+
+The coverage slot can sit inside one folded block (CARD-2501, GitHub #278). The opening line is exactly
+`<details><summary>LINE</summary>`, the closing line is exactly `</details>`, and each has a blank line after it.
+LINE holds only authored text, inline slots (all server-written) and inline formatting tags (`a`, `b`, `code`,
+`em`, `i`, `kbd`, `s`, `span`, `strong`, `sub`, `sup`), each closed on the line. No other `details` or
+`summary` tag may appear between the two lines. Without them, the coverage slot must meet the rule above. A Markdown link does
+not render inside `<summary>`, so link the run with `<a href="{{runUrl}}">`. Inside the block, a slot value's unbalanced
+details tag (a model-written `</details>` in a fix-check citation, a carried finding or an advice title) is made inert, and a
+fence the value leaves open is closed, so the block ends only at its own `</details>`. A server-written block such as
+`{{cost.details}}` is kept. Templates without such a block render as before, byte for byte. A gate template cannot fold its
+coverage slot.
+
+```yaml
+    summaryTemplate: |
+      <details><summary>{{verdict.emoji}} <a href="{{runUrl}}">Antiphon review</a> · round {{round}} · {{verdict}} · {{counts.open}} open</summary>
+
+      {{findings}}
+
+      {{fixCheck}}
+
+      {{carried}}
+
+      {{cost.details}}
+
+      </details>
+```
 
 #### Gate round summary and approval body (GitHub #135)
 
@@ -5226,7 +5253,10 @@ GitHub #198 structured rationale block unless `Approval:RationaleDetail` is `min
 advice list) and the section slot `{{approval.rationale}}` (empty when no rationale is configured),
 plus `{{run.title}}`, `{{run.subject}}`, `{{round}}`, `{{iteration}}` and `{{runLink}}`. GitHub #278 adds
 `{{verdict}}` (always `approved`), `{{verdict.emoji}}` (✅), `{{counts.open}}` (the advice it approved over), `{{runUrl}}`
-and the section slots `{{cost.footer}}` and `{{cost.details}}` (empty unless `ShowCost` is `summary` or `footer`). An authored
+and the section slots `{{cost.footer}}` and `{{cost.details}}` (empty unless `ShowCost` is `summary` or `footer`). CARD-2501 adds the
+section slot `{{human.reasons}}`: the reasons this iteration's needs-human question recorded, one literal list item each. It is empty
+when none were recorded, which is the case for every bot approval in the default workflow. The approval body may fold its
+`{{defaultBody}}` the way a Publish template folds its coverage slot. An authored
 approval body gets no `ShowCost` footer unless it places one of those. Workflow validation rejects an invalid gate or approval
 template (`invalid-summary-template`); at run time an invalid or empty one falls back to the
 default with a warning on the execution.
