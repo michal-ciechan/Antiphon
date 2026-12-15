@@ -609,10 +609,15 @@ public class ReviewShippedChangesTests
 
         public CodeHostException? DeploymentsFailure { get; set; }
 
+        /// <summary>Answers null, as a host with no deployments API does (the <see cref="ICodeHost"/> default).</summary>
+        public bool NoDeploymentsApi { get; set; }
+
         public Task<IReadOnlyList<CodeHostDeployment>?> ListDeploymentsAsync(CodeHostTarget target, string environment, int max, CancellationToken ct)
         {
             DeploymentLists++;
-            return DeploymentsFailure is { } failure ? throw failure : inner.ListDeploymentsAsync(target, environment, max, ct);
+            if (DeploymentsFailure is { } failure)
+                throw failure;
+            return NoDeploymentsApi ? Task.FromResult<IReadOnlyList<CodeHostDeployment>?>(null) : inner.ListDeploymentsAsync(target, environment, max, ct);
         }
 
         public bool Serves(ReviewHost kind) => inner.Serves(kind);
@@ -755,5 +760,15 @@ public class ReviewShippedChangesTests
         unreadSection.ShouldContain("Soak: staging was not read (Unavailable, HTTP 502).", Case.Sensitive);
         unreadSection.ShouldNotContain("api.github.com", Case.Sensitive, "the request is not named");
         counting.DeploymentLists.ShouldBe(3);
+
+        // A host with no deployments API (null) is not an empty list: the range stays resolved and the line says so.
+        counting.DeploymentsFailure = null;
+        counting.NoDeploymentsApi = true;
+        var noApi = (await ReviewShippedChanges.ResolveAsync(Router(counting), ReviewHost.GitHub, [detected], ct)).ShouldHaveSingleItem();
+        noApi.Failure.ShouldBeNull("a host with no deployments API leaves the range resolved");
+        var noApiSection = ReviewShippedChanges.Section([noApi], 24_000);
+        noApiSection.ShouldContain("Soak: staging was not read (the host has no deployments API).", Case.Sensitive);
+        noApiSection.ShouldNotContain("has no successful deployment", Case.Sensitive, "null is not an empty deployments list");
+        counting.DeploymentLists.ShouldBe(4);
     }
 }
