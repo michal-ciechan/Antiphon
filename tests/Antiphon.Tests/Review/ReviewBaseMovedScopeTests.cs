@@ -191,6 +191,8 @@ public class ReviewBaseMovedScopeTests
             {
                 Id = Guid.NewGuid(), Round = 2,
                 Iterations = [first, second],
+                // CARD-2523: round 1 published, so delta reads its head as the last reviewed one.
+                Nodes = [new ReviewNodeExecution { Id = Guid.NewGuid(), Iteration = 1, Sequence = 1, NodeId = "publish", Status = ReviewNodeStatus.Succeeded }],
                 Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1, BaseSha = MovedBase, HeadSha = Head },
             };
             return new ReviewWalk(_services, null!, null!, run, second, ReviewWorkflowYaml.LoadDefault(), TimeProvider.System);
