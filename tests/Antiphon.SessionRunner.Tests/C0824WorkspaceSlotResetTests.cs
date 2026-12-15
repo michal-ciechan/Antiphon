@@ -675,6 +675,106 @@ public sealed class C0824WorkspaceSlotResetTests
         pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("protected_repository");
     }
 
+    // CARD-2420 round 2. The shapes that quarantined server2 slots on 2026-12-15 (rc30 cold reset): npm ci writes
+    // client/node_modules/ajv/lib/refs, and PreserveCompilationContext writes bin/Debug/<tfm>/refs for projects that
+    // reference MVC.Testing. Both trees are gitignored keep-list paths, so only a cold clean reaches them.
+    private static readonly string[] PackageAndSdkRefs =
+    [
+        "client/node_modules/ajv/lib/refs/json-schema-draft-07.json",
+        "client/node_modules/ajv/lib/refs/data.json",
+        "tests/Antiphon.Tests/bin/Debug/net9.0/refs/Microsoft.AspNetCore.Mvc.Testing.dll",
+        "tests/Antiphon.DockerStack.Fixture/bin/Debug/net9.0/refs/System.Runtime.dll",
+    ];
+
+    private static readonly string[] PackageAndSdkRoots =
+        ["client/node_modules", "tests/Antiphon.Tests/bin", "tests/Antiphon.DockerStack.Fixture/bin"];
+
+    private static void PlantPackageAndSdkRefs(string slot)
+    {
+        foreach (var path in PackageAndSdkRefs)
+            Plant(slot, path, "native", OldMtime);
+        foreach (var root in PackageAndSdkRoots)
+            Git(slot, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! " + root + "/\0");
+    }
+
+    private static void PackageAndSdkRefsAbsent(string slot)
+    {
+        foreach (var root in PackageAndSdkRoots)
+            Path.Exists(Path.Combine(slot, root)).ShouldBeFalse(root + " is removed by the cold clean");
+    }
+
+    [Test]
+    public async Task C2420_DirectColdResetDeletesPackageAndSdkRefs(CancellationToken ct)
+    {
+        // The 03:18Z rows: a Free slot reset at once by the all-runner cold reset.
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        PlantPackageAndSdkRefs(lease.Path);
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("released", "a warm clean keeps the keep-list trees");
+        File.Exists(Path.Combine(lease.Path, PackageAndSdkRefs[0])).ShouldBeTrue();
+
+        var response = await pool.ColdResetAsync(new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(),
+            [lease.SlotId], false, "rc", "rc qualification"), ct);
+
+        response.Slots.ShouldHaveSingleItem().Outcome.ShouldBe("cold_reset", OpenRows(pool));
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        PackageAndSdkRefsAbsent(lease.Path);
+        pool.Ledger().Slot(lease.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Free);
+    }
+
+    [Test]
+    public async Task C2420_PendingColdResetReleaseDeletesPackageAndSdkRefs(CancellationToken ct)
+    {
+        // The 03:44-03:54Z rows: a Leased slot carries coldResetPending and goes cold at release.
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        (await pool.ColdResetAsync(new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(), [lease.SlotId], false,
+            "rc", "rc qualification"), ct)).Slots.ShouldHaveSingleItem().Outcome.ShouldBe("pending");
+        PlantPackageAndSdkRefs(lease.Path);
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        outcome.Outcome.ShouldBe("released", OpenRows(pool));
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        PackageAndSdkRefsAbsent(lease.Path);
+        (await pool.LeaseAsync(scratch.RequestB(), ct)).Path.ShouldBe(lease.Path, OpenRows(pool));
+    }
+
+    [Test]
+    public async Task C2420_SlotRootUnderBinClassifiesOnlySegmentsBelowIt(CancellationToken ct)
+    {
+        // Review 07e26040: only path segments below the slot root may mark refs as package or SDK output.
+        using var scratch = Create(parentSegment: "bin");
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        lease.Path.Split('/').ShouldContain("bin", "the slot root itself sits under a bin segment");
+        (await pool.ColdResetAsync(new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(), [lease.SlotId], false,
+            "rc", "rc qualification"), ct)).Slots.ShouldHaveSingleItem().Outcome.ShouldBe("pending");
+        PlantPackageAndSdkRefs(lease.Path);
+
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("released", OpenRows(pool));
+        PackageAndSdkRefsAbsent(lease.Path);
+
+        // The ancestor bin segment exempts nothing: a refs-only store below the root stays custody.
+        var again = await pool.LeaseAsync(scratch.RequestB(), ct);
+        again.Path.ShouldBe(lease.Path, OpenRows(pool));
+        var reference = Path.Combine(again.Path, "bin-c2368", "refs", "heads", "keep");
+        Plant(again.Path, "bin-c2368/refs/heads/keep", scratch.ShaA + "\n");
+        var referenceBytes = File.ReadAllBytes(reference);
+        Git(again.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! bin-c2368/\0");
+
+        var outcome = await Release(pool, again, TaskB);
+
+        File.ReadAllBytes(reference).ShouldBe(referenceBytes, "the refs-only store is preserved");
+        outcome.Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Reason.ShouldBe("reset");
+        entry.Error.ShouldBe("clean: protected_repository: .");
+        entry.Path.ShouldBe(again.Path);
+    }
+
     [Test]
     public async Task C2370_Lease_reuses_a_free_slot_whose_head_reflog_is_not_writable(CancellationToken ct)
     {
