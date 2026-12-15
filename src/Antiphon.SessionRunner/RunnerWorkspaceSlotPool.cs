@@ -1353,7 +1353,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             Head = head,
             TaskId = slot.TaskId,
             SettledLeaseGeneration = slot.SettledRelease
-                && ((cls == "custody" && reason == "lingering") || IsSettledScanIncompleteReset(cls, reason, storedError))
+                && ((cls == "custody" && reason == "lingering") || IsSettledRecheckableReset(cls, reason, storedError))
                 ? slot.LeaseGeneration : null,
             Bytes = bytes,
             Locked = locked.ExitCode == 0,
@@ -1514,17 +1514,33 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     // CARD-2403. A settled filesystem/reset row whose detail is an incomplete holder scan, and names no
     // process, can be proved the same way as a manual Pushed release once a later scan is complete and empty.
-    private static bool IsSettledScanIncompleteReset(string cls, string reason, string error) =>
+    // CARD-2440: so can a settled reset whose clean refused a path (the release proved custody before the clean).
+    private static bool IsSettledRecheckableReset(string cls, string reason, string error) =>
         cls == "filesystem" && reason == "reset"
-        && error.Contains("scan incomplete", StringComparison.Ordinal)
+        && (error.Contains("scan incomplete", StringComparison.Ordinal) || IsCleanRefusal(error))
         && !error.Contains("pid=", StringComparison.Ordinal);
+
+    // CARD-2440. `clean: <reason>: <path>` from CleanSlotAsync, naming no process.
+    private static bool IsCleanRefusal(string error) =>
+        error.StartsWith("clean: ", StringComparison.Ordinal) && !error.Contains("pid=", StringComparison.Ordinal);
+
+    // CARD-2440 (b). A cold reset quarantines a Free slot only after PreflightFreeAsync passed, so a clean refusal
+    // leaves ignored output and no task. The recheck proves custody again before any removal; the row grants nothing.
+    private static bool IsColdResetCleanRefusal(QuarantinedDirectoryRecord entry) =>
+        entry.Class == "filesystem" && entry.Reason == "cold-reset" && entry.SettledLeaseGeneration is null
+        && IsCleanRefusal(entry.Error);
+
+    // A Free slot's recorded branch may since be another slot's live branch, so an unsettled row checks no branch.
+    private static string? QuarantineBranch(QuarantinedDirectoryRecord entry) =>
+        entry.SettledLeaseGeneration is null ? null : entry.Branch;
 
     private async Task RecheckSettledQuarantinesAsync(CancellationToken ct)
     {
         var entries = _ledger.Read().QuarantinedDirectories
-            .Where(entry => entry.IsOpen && entry.SettledLeaseGeneration > 0 && entry.TaskId.HasValue
+            .Where(entry => entry.IsOpen && (entry.SettledLeaseGeneration > 0 && entry.TaskId.HasValue
                 && ((entry.Class == "custody" && entry.Reason == "lingering")
-                    || IsSettledScanIncompleteReset(entry.Class, entry.Reason, entry.Error)))
+                    || IsSettledRecheckableReset(entry.Class, entry.Reason, entry.Error))
+                || IsColdResetCleanRefusal(entry)))
             .OrderBy(entry => entry.LastAutoCheckAt).ThenBy(entry => entry.At)
             .Take(QuarantineChecksPerPass).ToList();
         foreach (var entry in entries)
@@ -1580,15 +1596,17 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (entry.AutoRemovalStarted)
             return await FinishInterruptedQuarantineAsync(entry, ct);
 
+        // CARD-2440: a cold-reset row has no lease; its ownership is the slot id and directory generation.
+        var settled = entry.SettledLeaseGeneration is not null;
         var lease = new WorkspaceSlotRecord
         {
             Id = entry.SlotId,
             Path = entry.Path,
             TaskId = entry.TaskId,
             DirectoryGeneration = entry.DirectoryGeneration,
-            LeaseGeneration = entry.SettledLeaseGeneration!.Value,
+            LeaseGeneration = entry.SettledLeaseGeneration ?? 0,
         };
-        if (ProveOwnership(lease, requireLease: true).Owned is not { } owned)
+        if (ProveOwnership(lease, requireLease: settled).Owned is not { } owned)
             return "identity";
         // A direct store also proves the quarantine's recorded directory identity before removal.
         if (_ledger.IsDirect)
@@ -1620,13 +1638,17 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return "origin_unavailable";
         }
 
-        if (entry.Head is null || string.IsNullOrEmpty(entry.Branch)
-            || await UnpushedAsync(entry.Path, entry.Branch, ct, fetch: false, quarantineHead: entry.Head) is not null)
+        if (entry.Head is null || settled && string.IsNullOrEmpty(entry.Branch)
+            || await UnpushedAsync(entry.Path, QuarantineBranch(entry), ct, fetch: false, quarantineHead: entry.Head) is not null)
             return "unpushed_or_history_unknown";
         if (MarkerIn(owned.AdminDir) is not null || await DirtAsync(entry.Path, ct, verifyTrackedIndex: true) is not null)
             return "dirty_or_status_unknown";
 
-        try { RetainEvidence(lease, entry.TaskId!.Value); }
+        try
+        {
+            if (entry.TaskId is { } task)
+                RetainEvidence(lease, task);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "evidence_retention_failed"; }
 
         if (await DisposeScheduledWorktreeAsync(lease, ct, entry) is { } held)
@@ -1715,7 +1737,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         using var activity = _activity?.EnterLease();
         try
         {
-            var requireLease = quarantine is not null;
+            // CARD-2440: an unsettled (cold-reset) quarantine has no lease stamp to prove.
+            var requireLease = quarantine?.SettledLeaseGeneration is not null;
             if (ProveOwnership(slot, requireLease).Owned is not { } owned)
                 return "identity";
             var treeLeaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(owned.Path);
@@ -1726,7 +1749,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             // and unlink must still pass the held identity and inventory checks.
             if (await DirtAsync(owned.Path, ct, verifyTrackedIndex: true) is not null)
                 return "dirty_or_status_unknown";
-            if (await UnpushedAsync(owned.Path, quarantine?.Branch, ct, fetch: false,
+            if (await UnpushedAsync(owned.Path, quarantine is null ? null : QuarantineBranch(quarantine), ct, fetch: false,
                     quarantineHead: quarantine?.Head) is not null)
                 return "unpushed_or_history_unknown";
             // CARD-2505: nested repositories inside the worktree (never its own root .git) need their own custody.
