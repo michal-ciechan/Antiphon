@@ -13,7 +13,8 @@ public sealed partial class ReviewPoller
     private readonly Dictionary<Guid, PendingRefresh> _pendingRefreshes = [];
     private readonly CancellationTokenSource _refreshLifetime = new();
 
-    private sealed record PendingRefresh(DateTimeOffset Due, string Head, Func<CancellationToken, Task> Refresh);
+    /// <summary>A debounced refresh. <paramref name="RepositoryKey"/> names the event gate its failure fallback takes (CARD-2479).</summary>
+    private sealed record PendingRefresh(DateTimeOffset Due, string Head, string? RepositoryKey, Func<CancellationToken, Task> Refresh);
 
     public override void Dispose()
     {
@@ -185,7 +186,7 @@ public sealed partial class ReviewPoller
                 return false;
 
             await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, head, trigger, outcome, ct);
-            QueueRefresh(tracked.RunId, head, seconds, fromEvent: true, async token =>
+            QueueRefresh(tracked.RunId, head, route.RepositoryId, seconds, fromEvent: true, async token =>
             {
                 var gate = state.GateForIdentity(route.RepositoryId);
                 await gate.WaitAsync(token);
@@ -311,7 +312,7 @@ public sealed partial class ReviewPoller
             {
                 if (!fromEvent)
                     ObserveChange(tally, number, pr);
-                QueueRefresh(id, pr.HeadSha, seconds, fromEvent, async token =>
+                QueueRefresh(id, pr.HeadSha, pr.Repository?.Key, seconds, fromEvent, async token =>
                 {
                     var repository = pr.Repository;
                     if (repository is null)
@@ -365,14 +366,14 @@ public sealed partial class ReviewPoller
         }
     }
 
-    private void QueueRefresh(Guid id, string head, int seconds, bool fromEvent, Func<CancellationToken, Task> refresh)
+    private void QueueRefresh(Guid id, string head, string? repositoryKey, int seconds, bool fromEvent, Func<CancellationToken, Task> refresh)
     {
         lock (_debounceGate)
         {
             var running = _pendingRefreshes.TryGetValue(id, out var previous);
             if (running && !fromEvent && SameHead(previous!.Head, head))
                 return;
-            _pendingRefreshes[id] = new(time.GetUtcNow().AddSeconds(seconds), head, refresh);
+            _pendingRefreshes[id] = new(time.GetUtcNow().AddSeconds(seconds), head, repositoryKey, refresh);
             if (!running)
                 _ = RunPendingRefreshAsync(id, _refreshLifetime.Token);
         }
@@ -380,6 +381,7 @@ public sealed partial class ReviewPoller
 
     private async Task RunPendingRefreshAsync(Guid id, CancellationToken ct)
     {
+        PendingRefresh? ran = null;
         try
         {
             while (!ct.IsCancellationRequested)
@@ -401,6 +403,7 @@ public sealed partial class ReviewPoller
                 }
 
                 ct.ThrowIfCancellationRequested();
+                ran = pending;
                 await pending.Refresh(ct);
                 return;
             }
@@ -408,7 +411,50 @@ public sealed partial class ReviewPoller
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Debounced refresh failed for review run {RunId}; reconciliation will retry", id);
+            logger.LogWarning(ex, "Debounced refresh failed for review run {RunId}; announcing its head as behind, and the next pass retries", id);
+            if (ran is not null)
+                await AnnounceMissedRoundAsync(id, ran, ct);
+        }
+    }
+
+    /// <summary>
+    /// CARD-2479 (Review D-1): the debounced round for <paramref name="missed"/>'s head failed (not stopped by shutdown). An
+    /// update-only refresh inside the debounce posted only a "round starts in" status for that head, so post the normal behind
+    /// announcement now: the recheck notice (once, on first falling behind) and the behind status. A newer debounced refresh
+    /// already queued for the run, or a round under way, keeps its own announcement. The poller's next pass retries the round.
+    /// Shutdown posts nothing; the restarted poller's first pass refreshes the moved head.
+    /// </summary>
+    private async Task AnnounceMissedRoundAsync(Guid id, PendingRefresh missed, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested || missed.Head.Length == 0)
+            return;
+        try
+        {
+            var gate = missed.RepositoryKey is { } key ? state.GateForIdentity(key) : null;
+            if (gate is not null)
+                await gate.WaitAsync(ct);
+            try
+            {
+                lock (_debounceGate)
+                {
+                    if (_pendingRefreshes.ContainsKey(id))
+                        return;
+                }
+                await WithServiceAsync(PollerActor, async service =>
+                {
+                    await service.AnnounceMissedRoundAsync(id, missed.Head, ct);
+                    return true;
+                });
+            }
+            finally
+            {
+                gate?.Release();
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not announce the missed debounced round for review run {RunId}", id);
         }
     }
 }

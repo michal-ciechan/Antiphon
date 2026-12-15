@@ -756,7 +756,7 @@ public sealed class ReviewService(
             }
 
             await DropRepeatedBotEventsAsync(ct);
-            var held = newlyBehind && await AppendBotRoundLimitReasonAsync(run, pr, now, ct);
+            var held = newlyBehind && await AppendBotRoundLimitReasonAsync(run, pr.HeadSha, now, ct);
             // CARD-2479 (GitHub #277): a round for the new head is already decided (the poller holds a debounced NewRound
             // refresh) or under way (the wait took the push, or the next intake has not read the head). The run is not behind:
             // the round reads the live head. Leaving BehindHeadSha alone lets a refresh that then starts no round announce it.
@@ -781,7 +781,7 @@ public sealed class ReviewService(
                 // CARD-2410: an open bot-round-limit gate keeps its own text. A recheck comment would be a lie,
                 // because POST /rounds stays review_run_at_gate.
                 if (held)
-                    await AnnounceBotRoundLimitHoldAsync(run, pr, comment: !wasBehind, ct);
+                    await AnnounceBotRoundLimitHoldAsync(run, pr.HeadSha, comment: !wasBehind, ct);
                 else if (roundComing)
                     await AnnounceRoundComingAsync(run, pr.HeadSha, roundStartsIn, ct);
                 else
@@ -899,6 +899,47 @@ public sealed class ReviewService(
             executor.Wake();
             await reviewTasks.ReconcileSupersededAsync(id, ct);
         }
+    }
+
+    /// <summary>
+    /// CARD-2479 (Review D-1): the poller's debounced round for <paramref name="head"/> did not run (its refresh failed), so an
+    /// update-only refresh inside the debounce left only a "round starts in" status. Announce the head as an update-only
+    /// refresh with no round coming would: record it as the behind head, set the behind status (or the open bot-round-limit
+    /// gate's own text) and post the comment when the run first falls behind. Nothing when the run has finished, already
+    /// reviews or announced this head, or a round for it is under way. Reads nothing from the code host, which may be what failed.
+    /// </summary>
+    internal async Task AnnounceMissedRoundAsync(Guid id, string head, CancellationToken ct)
+    {
+        var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct)
+            ?? throw reads.RunNotFound(id);
+        var current = run.Iterations.MaxBy(i => i.Iteration);
+        if (current is null || ReviewRunActivityRule.IsTerminal(run.Status) || run.Iterations.All(i => i.HeadSha is null))
+            return;
+        var previousHead = run.Subject.HeadSha.Length > 0 ? run.Subject.HeadSha : current.HeadSha ?? "";
+        if (string.Equals(head, previousHead, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(head, run.BehindHeadSha, StringComparison.OrdinalIgnoreCase) || RoundUnderway(run, current))
+            return;
+
+        var now = Now();
+        var wasBehind = run.BehindHeadSha is not null;
+        await using var claimed = await unit.BeginAsync(ct, joinExisting: false);
+        await work.LockRunWriteAsync(id, ct);
+        if (ReviewRunActivityRule.IsTerminal(await work.RunStatusAsync(id, ct)))
+        {
+            unit.Discard();
+            return;
+        }
+        var held = await AppendBotRoundLimitReasonAsync(run, head, now, ct);
+        run.BehindHeadSha = head;
+        run.BehindSince ??= now;
+        run.UpdatedAt = now;
+        await unit.SaveAsync(ct);
+        await claimed.CommitAsync(ct);
+        if (held)
+            await AnnounceBotRoundLimitHoldAsync(run, head, comment: !wasBehind, ct);
+        else
+            await AnnounceBehindAsync(run, head, comment: !wasBehind, ct);
+        await PublishAsync(id, ct);
     }
 
     /// <summary>
@@ -2196,7 +2237,7 @@ public sealed class ReviewService(
     /// Reasons are re-read from that locked row so an overlapping push cannot drop one. Returns false
     /// when this run has no such gate.
     /// </summary>
-    private async Task<bool> AppendBotRoundLimitReasonAsync(ReviewRun run, CodeHostPullRequest pr, DateTime now, CancellationToken ct)
+    private async Task<bool> AppendBotRoundLimitReasonAsync(ReviewRun run, string head, DateTime now, CancellationToken ct)
     {
         var open = await work.OpenGatesTrackedAsync(run.Id, ct);
         var gate = open.FirstOrDefault(candidate => IsBotRoundLimitHold(run, candidate));
@@ -2204,12 +2245,12 @@ public sealed class ReviewService(
             return false;
 
         var stored = await work.GateReasonsAsync(gate.Id, ct);
-        var reason = $"head now {ReviewIntake.Short(pr.HeadSha)}";
+        var reason = $"head now {ReviewIntake.Short(head)}";
         var merged = stored.ToList();
         if (!merged.Contains(reason))
             merged.Add(reason);
         gate.Reasons = merged;
-        run.BehindHeadSha = pr.HeadSha;
+        run.BehindHeadSha = head;
         run.BehindSince ??= now;
         run.UpdatedAt = now;
         return true;
@@ -2223,25 +2264,25 @@ public sealed class ReviewService(
     /// </summary>
     private async Task<bool> HoldBotRoundLimitHeadAsync(ReviewRun run, CodeHostPullRequest pr, DateTime now, bool comment, CancellationToken ct)
     {
-        if (!await AppendBotRoundLimitReasonAsync(run, pr, now, ct))
+        if (!await AppendBotRoundLimitReasonAsync(run, pr.HeadSha, now, ct))
             return false;
         if (BeforeHoldReasonSaveAsync is { } beforeHoldSave)
             await beforeHoldSave(run.Id, ct);
         await unit.SaveAsync(ct);
-        await AnnounceBotRoundLimitHoldAsync(run, pr, comment, ct);
+        await AnnounceBotRoundLimitHoldAsync(run, pr.HeadSha, comment, ct);
         return true;
     }
 
     /// <summary>Best-effort pending status and one comment for an open bot-round-limit hold (CARD-2410).</summary>
-    private async Task AnnounceBotRoundLimitHoldAsync(ReviewRun run, CodeHostPullRequest pr, bool comment, CancellationToken ct)
+    private async Task AnnounceBotRoundLimitHoldAsync(ReviewRun run, string head, bool comment, CancellationToken ct)
     {
-        var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, pr.HeadSha);
+        var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
         if (binding.Host.Capabilities.SupportsCommitStatuses)
         {
             try
             {
                 var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
-                await binding.Host.SetCommitStatusAsync(binding.Target, pr.HeadSha,
+                await binding.Host.SetCommitStatusAsync(binding.Target, head,
                     new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, BotRoundLimitHoldDescription, link), ct);
             }
             catch (CodeHostException ex)
