@@ -46,6 +46,14 @@ public sealed class ReviewReviewerSettings
     /// </summary>
     public bool FreshSessionForOwn { get; set; }
 
+    /// <summary>
+    /// CARD-2522 (GitHub #292): with <see cref="Session"/> <c>shared</c>, the Claude Code config directory (<c>CLAUDE_CONFIG_DIR</c>, where it
+    /// keeps the session a follow-up resumes) for the shared-session reviewer calls: an absolute path the server can write. Empty (the
+    /// default) keeps the CLI's own directory, unless the server sets no <c>CLAUDE_CONFIG_DIR</c>, <c>~/.claude</c> cannot be written and holds
+    /// no sign-in: then a private <c>claude-config</c> folder under the reviewers' work root. Credentials from the environment still apply.
+    /// </summary>
+    public string? SessionConfigDirectory { get; set; }
+
     /// <summary>GitHub #270: <c>per-group</c> or <c>shared</c> (no value is the default, <c>per-group</c>); null for an unknown value.</summary>
     public static string? ParseSession(string? value) => string.IsNullOrWhiteSpace(value)
         ? SessionPerGroup

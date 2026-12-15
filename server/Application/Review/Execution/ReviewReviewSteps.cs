@@ -77,6 +77,9 @@ public sealed record ReviewerSessionUse(string Id, bool Resumed, string? After =
 {
     public string? Note { get; init; }
 
+    /// <summary>CARD-2522 (GitHub #292): red scaffold; the fan-out does not set it yet.</summary>
+    public bool? StoreUnusable { get; init; }
+
     public static ReviewerSessionUse Start(string? note = null) => new(Guid.NewGuid().ToString(), Resumed: false) { Note = note };
 }
 
@@ -132,7 +135,14 @@ public sealed record ReviewGroupRecord(string Key, int Checks, IReadOnlyList<str
 }
 
 /// <summary>GitHub #153: the fan-out's output: one record per reviewer group, in group order.</summary>
-public sealed record FanOutOutput(IReadOnlyList<ReviewGroupRecord> Groups);
+public sealed record FanOutOutput(IReadOnlyList<ReviewGroupRecord> Groups)
+{
+    /// <summary>CARD-2522: red scaffold; not counted yet.</summary>
+    public int? SessionResumed { get; init; }
+
+    /// <summary>CARD-2522: red scaffold; not counted yet.</summary>
+    public int? SessionFallbacks { get; init; }
+}
 
 /// <summary>
 /// GitHub #143: a reviewer group's model as the fan-out resolved it. <see cref="Kind"/>, <see cref="Name"/> and

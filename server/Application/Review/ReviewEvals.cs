@@ -446,6 +446,12 @@ public sealed record ReviewEvalCaseScore(
     /// </summary>
     public IReadOnlyList<Execution.ReviewGroupRecord>? Groups { get; init; }
 
+    /// <summary>CARD-2522 (GitHub #292): how many of the run's groups resumed a shared reviewer session; null when none ran in one.</summary>
+    public int? SessionResumed { get; init; }
+
+    /// <summary>CARD-2522: how many groups meant to share a reviewer session ran without it; null when none ran in one.</summary>
+    public int? SessionFallbacks { get; init; }
+
     /// <summary>GitHub #155: the case's placement decisions scored against its expectations; null when it states none.</summary>
     public ReviewEvalPlacement? Placement { get; init; }
 

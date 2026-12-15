@@ -144,6 +144,72 @@ public class ReviewReviewerSessionTests
         }
     }
 
+    [Test]
+    public void C2522_a_resume_that_finds_no_conversation_keeps_that_public_reason()
+    {
+        var stdout = "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"total_cost_usd\":0}";
+        var failure = Should.Throw<ClaudeCliException>(() => ClaudeCliProcess.Parse(1, stdout, $"No conversation found with session ID: {SessionId}\n"));
+        failure.Message.ShouldContain(ReviewReviewerSessions.NoConversationDiagnostic);
+        failure.Message.ShouldNotContain(SessionId, Case.Sensitive, "the session id stays out of the public reason");
+        ReviewReviewerSessions.IsNoConversation(failure.Message).ShouldBeTrue();
+        ReviewReviewerSessions.IsNoConversation("claude -p reported an error (exit 1): CLI backend overloaded").ShouldBeFalse();
+        ReviewReviewerSessions.IsNoConversation(null).ShouldBeFalse();
+    }
+
+    [Test]
+    public void C2522_a_shared_session_moves_the_cli_config_directory_only_when_the_default_cannot_be_written()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "review-root");
+        var home = Path.Combine(Path.GetTempPath(), "review-home");
+        var claude = Path.Combine(home, ".claude");
+        var credentials = Path.Combine(claude, ".credentials.json");
+        string? Unset(string name) => null;
+        string? Set(string name) => name == ReviewReviewerSessions.ConfigDirectoryVariable ? "/srv/claude" : null;
+        var configured = Path.Combine(Path.GetTempPath(), "claude-sessions");
+
+        // A read-only home with no CLAUDE_CONFIG_DIR and no sign-in file: the private folder under the work root.
+        ReviewReviewerSessions.ConfigDirectory(null, root, home, Unset, _ => false, _ => false).ShouldBe(Path.Combine(root, "claude-config"));
+        ReviewReviewerSessions.ConfigDirectory("  ", root, home, Unset, _ => false, _ => false).ShouldBe(Path.Combine(root, "claude-config"));
+        // The setting always wins.
+        ReviewReviewerSessions.ConfigDirectory($" {configured} ", root, home, Set, _ => true, _ => true).ShouldBe(configured);
+        // A writable default, the server's own CLAUDE_CONFIG_DIR, or a sign-in a moved directory would lose: the CLI keeps its own.
+        ReviewReviewerSessions.ConfigDirectory(null, root, home, Unset, _ => true, _ => false).ShouldBeNull();
+        ReviewReviewerSessions.ConfigDirectory(null, root, home, Set, _ => false, _ => false).ShouldBeNull();
+        ReviewReviewerSessions.ConfigDirectory(null, root, home, Unset, _ => false, file => file == credentials).ShouldBeNull();
+        ReviewReviewerSessions.ConfigDirectory(null, root, "", Unset, _ => false, _ => false).ShouldBeNull();
+    }
+
+    [Test]
+    public async Task C2522_shared_session_calls_run_with_the_session_config_directory_and_other_calls_without_it()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "antiphon-review-cli-tests", Guid.NewGuid().ToString("N"));
+        var config = Path.Combine(root, "sessions-config");
+        var cli = new SessionCli();
+        using var runner = new CliReviewAgentRunner(cli, new NoCheckout(), Options.Create(new ReviewAgentSettings { Cli = { CostBasis = "actual" } }),
+            TimeProvider.System, NullLogger<CliReviewAgentRunner>.Instance, root,
+            reviewers: Options.Create(new ReviewReviewerSettings { PrefixWarmup = "off", SessionConfigDirectory = config }));
+        try
+        {
+            await RunToEndAsync(runner, Group("correctness", "SEED-0001") with { Session = new ReviewAgentSession(SessionId, Resume: false) });
+            await RunToEndAsync(runner, Group("seed-0002", "SEED-0002") with { Session = new ReviewAgentSession(SessionId, Resume: true) });
+            await RunToEndAsync(runner, Group("seed-0004", "SEED-0004"));
+
+            var (start, followUp, alone) = (cli.Calls[0].Request, cli.Calls[1].Request, cli.Calls[2].Request);
+            start.LaunchEnvironment.ShouldNotBeNull()[ReviewReviewerSessions.ConfigDirectoryVariable].ShouldBe(config);
+            followUp.LaunchEnvironment.ShouldNotBeNull()[ReviewReviewerSessions.ConfigDirectoryVariable]
+                .ShouldBe(config, "the follow-up resumes from the store the first call kept its session in");
+            Directory.Exists(config).ShouldBeTrue("the directory is made before the CLI starts");
+            (alone.LaunchEnvironment?.ContainsKey(ReviewReviewerSessions.ConfigDirectoryVariable) ?? false)
+                .ShouldBeFalse("a one-shot call keeps the CLI's own config directory");
+        }
+        finally
+        {
+            await runner.DisposeAsync();
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static async Task<ReviewAgentUsage> RunToEndAsync(CliReviewAgentRunner runner, ReviewAgentRequest request)
     {
         var started = await runner.RunAsync(request, CancellationToken.None);
