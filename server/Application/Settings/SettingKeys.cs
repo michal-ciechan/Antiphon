@@ -43,6 +43,8 @@ public static class SettingKeys
         "BlockedTaskParking", "WorkspaceAdmission", "Attention", "ExpectationWatchdog", "Watchdog", "Landing",
         // CARD-2494: the file classifier is rebuilt when its globs change; the artifact size and retention limits are read per use.
         "Review:Files", "Review:Artifacts",
+        // CARD-2495 slice 2: scoped readers copy the value per scope; the singletons, hosted loops and session adapters read it per use.
+        "Delegation", "Supervision",
     ];
 
     /// <summary>Keys inside a <see cref="LiveSections"/> section that are still read once at startup (a worker count).</summary>
@@ -57,8 +59,8 @@ public static class SettingKeys
         "Review:Triggers:Defaults",
         // CARD-2495: the occupancy loop returns at startup while the seat watch is off, and builds its timer once.
         "Attention:SeatWatchEnabled", "Attention:OccupancySampleIntervalSeconds",
-        // CARD-2495: the Hangfire job is registered at startup only while the watchdog is on; the timing singleton is built once.
-        "ExpectationWatchdog:Enabled", "ExpectationWatchdog:Timing",
+        // CARD-2495: the Hangfire job is registered at startup only while the watchdog is on (the timing is resolved per scope, slice 2).
+        "ExpectationWatchdog:Enabled",
         // CARD-2495: the scan loop returns at startup while the watchdog is off, and builds its timer once.
         "Watchdog:Enabled", "Watchdog:ScanIntervalMs",
         // CARD-2495: the branch deletion job is registered at startup only while deletion is on, under this id and schedule.
@@ -67,6 +69,20 @@ public static class SettingKeys
         // pruner run (and the pruner's interval), and the agent runners' copy of ExcludePullRequestText taken when they are built.
         "Review:Artifacts:Store", "Review:Artifacts:Path", "Review:Artifacts:S3", "Review:Artifacts:SweepEnabled", "Review:Artifacts:Prune",
         "Review:Artifacts:ExcludePullRequestText",
+        // CARD-2495 slice 2: the dispatcher, check worker and land sweep loops return at startup while delegation is off, and the dispatcher
+        // takes its interval once; the check worker provisions the interpreter once.
+        "Delegation:Enabled", "Delegation:PollIntervalSeconds", "Delegation:CheckEnabled", "Delegation:CheckInterpreterEnabled",
+        // CARD-2495 slice 2: the land sweep's and the diagnose sweep's timers are built once; the diagnose and distiller workers return at
+        // startup while off, and the distiller channel is bounded once.
+        "Delegation:LandSweepSeconds", "Delegation:DiagnoseEnabled", "Delegation:DiagnoseSweepEnabled", "Delegation:DiagnoseSweepMinutes",
+        "Delegation:OutputDistillerEnabled", "Delegation:OutputDistillerQueueCapacity",
+        // CARD-2495 slice 2: the supervisor and session health loops return at startup while supervision is off; the supervisor's timer is
+        // built once; the boot clock takes its catch-up window once.
+        "Supervision:Enabled", "Supervision:TickSeconds", "Supervision:ServerOutageCatchUpMinutes",
+        // CARD-2495 slice 2: the AppHost watchdog state loop and the session health loop return at startup while off and build their timers once.
+        "Supervision:AppHostWatchdogState:Enabled", "Supervision:AppHostWatchdogState:PollSeconds",
+        "Supervision:RcWatch:Enabled", "Supervision:RcWatch:ProbeIntervalSeconds",
+        "Supervision:RcModalWatch:Enabled", "Supervision:RcModalWatch:ProbeIntervalSeconds",
     ];
 
     /// <summary>

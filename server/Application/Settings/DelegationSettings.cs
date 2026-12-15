@@ -11,6 +11,8 @@ namespace Antiphon.Server.Application.Settings;
 /// </summary>
 public sealed class DelegationSettings
 {
+    public const string SectionName = "Delegation";
+
     /// <summary>Fresh unpinned tasks inherit this mode unless their project overrides it.</summary>
     public WorkspaceMode DefaultWorkerWorkspace { get; set; } = WorkspaceMode.Worktree;
     public bool Enabled { get; set; } = true;

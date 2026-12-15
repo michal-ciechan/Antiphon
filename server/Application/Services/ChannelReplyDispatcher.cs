@@ -153,7 +153,11 @@ public sealed class ChannelReplyDispatcher
     private readonly Settings.ChannelBridgeSettings _settings;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ChannelReplyDispatcher> _logger;
-    private readonly TimeSpan _correlationTolerance;
+    private readonly IOptions<Settings.SupervisionSettings>? _supervision;
+
+    /// <summary>CARD-2495: read per use, so a Supervision override applies at once.</summary>
+    private TimeSpan _correlationTolerance => TimeSpan.FromSeconds(Math.Max(0,
+        (_supervision?.Value ?? new Settings.SupervisionSettings()).DeliveryVerification.UnobservableBaselineConfirmClockToleranceSeconds));
 
     public ChannelReplyDispatcher(
         IServiceScopeFactory scopeFactory,
@@ -167,9 +171,7 @@ public sealed class ChannelReplyDispatcher
         _settings = settings.Value;
         _timeProvider = timeProvider;
         _logger = logger;
-        _correlationTolerance = TimeSpan.FromSeconds(Math.Max(0,
-            (supervision?.Value ?? new Settings.SupervisionSettings()).DeliveryVerification
-                .UnobservableBaselineConfirmClockToleranceSeconds));
+        _supervision = supervision;
     }
 
     /// <summary>

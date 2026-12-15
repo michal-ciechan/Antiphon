@@ -29,7 +29,8 @@ namespace Antiphon.Server.Application.Services;
 public sealed partial class AgentTaskReplyService
 {
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly DelegationSettings _settings;
+    private readonly IOptions<DelegationSettings> _settingsOptions;
+    private DelegationSettings _settings => _settingsOptions.Value;
     private readonly IEventBus _eventBus;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AgentTaskReplyService> _logger;
@@ -56,7 +57,7 @@ public sealed partial class AgentTaskReplyService
     {
         _ptyProfile = ptyProfile;
         _scopeFactory = scopeFactory;
-        _settings = settings.Value;
+        _settingsOptions = settings;
         _eventBus = eventBus;
         _timeProvider = timeProvider;
         _logger = logger;

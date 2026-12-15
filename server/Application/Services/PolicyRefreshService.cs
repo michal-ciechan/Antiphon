@@ -38,7 +38,8 @@ public sealed class PolicyRefreshService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly AgentSessionRuntime _runtime;
     private readonly ISessionRunnerClient _runner;
-    private readonly PolicyRefreshSettings _settings;
+    private readonly IOptions<SupervisionSettings> _supervision;
+    private PolicyRefreshSettings _settings => _supervision.Value.PolicyRefresh ?? new PolicyRefreshSettings();
     private readonly TimeProvider _time;
     private readonly ILogger<PolicyRefreshService> _logger;
 
@@ -53,7 +54,7 @@ public sealed class PolicyRefreshService
         _scopeFactory = scopeFactory;
         _runtime = runtime;
         _runner = runner;
-        _settings = settings.Value.PolicyRefresh ?? new PolicyRefreshSettings();
+        _supervision = settings;
         _time = time;
         _logger = logger;
     }

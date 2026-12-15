@@ -19,7 +19,8 @@ public sealed partial class CapacityRecoveryService
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly TimeProvider _time;
-    private readonly SupervisionSettings _supervision;
+    private readonly IOptions<SupervisionSettings> _supervisionOptions;
+    private SupervisionSettings _supervision => _supervisionOptions.Value;
     private readonly ILogger<CapacityRecoveryService> _logger;
     private readonly LandDeliveryBoundary? _landBoundary;
 
@@ -32,7 +33,7 @@ public sealed partial class CapacityRecoveryService
     {
         _scopeFactory = scopeFactory;
         _time = time;
-        _supervision = settings.Value;
+        _supervisionOptions = settings;
         _logger = logger;
         _landBoundary = landBoundary;
     }

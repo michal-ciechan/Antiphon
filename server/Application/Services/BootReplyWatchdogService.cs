@@ -42,7 +42,8 @@ namespace Antiphon.Server.Application.Services;
 public sealed class BootReplyWatchdogService
 {
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly DelegationSettings _delegation;
+    private readonly IOptions<DelegationSettings> _delegationOptions;
+    private DelegationSettings _delegation => _delegationOptions.Value;
     private readonly ContextWindowSettings _contextWindow;
     private readonly AgentSessionRuntime? _runtime;
     private readonly IEventBus? _events;
@@ -62,7 +63,7 @@ public sealed class BootReplyWatchdogService
         IEventBus? events = null)
     {
         _scopeFactory = scopeFactory;
-        _delegation = delegation.Value;
+        _delegationOptions = delegation;
         _contextWindow = contextWindow?.Value ?? new ContextWindowSettings();
         _time = time;
         _logger = logger;

@@ -24,7 +24,8 @@ public sealed class DelegationCostBackfillService : BackgroundService
     private const int LegacyPricingVersionCeiling = 2;
 
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly DelegationSettings _settings;
+    private readonly IOptions<DelegationSettings> _settingsOptions;
+    private DelegationSettings _settings => _settingsOptions.Value;
     private readonly ILogger<DelegationCostBackfillService> _logger;
 
     public DelegationCostBackfillService(
@@ -33,7 +34,7 @@ public sealed class DelegationCostBackfillService : BackgroundService
         ILogger<DelegationCostBackfillService> logger)
     {
         _scopeFactory = scopeFactory;
-        _settings = settings.Value;
+        _settingsOptions = settings;
         _logger = logger;
     }
 

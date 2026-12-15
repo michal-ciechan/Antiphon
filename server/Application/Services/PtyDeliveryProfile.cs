@@ -44,7 +44,8 @@ public sealed class PtyDeliveryProfile
     /// </summary>
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
 
-    private readonly DelegationSettings _settings;
+    private readonly IOptions<DelegationSettings> _settingsOptions;
+    private DelegationSettings _settings => _settingsOptions.Value;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<PtyDeliveryProfile> _logger;
     private readonly TimeProvider _time;
@@ -67,7 +68,7 @@ public sealed class PtyDeliveryProfile
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
-        _settings = settings?.Value ?? new DelegationSettings();
+        _settingsOptions = settings ?? Microsoft.Extensions.Options.Options.Create(new DelegationSettings());
         _time = timeProvider ?? TimeProvider.System;
         _local = PtyBackendPolicy.Resolve(backendOverride);
         _localForwardsMarkers = windowsBuild is { } build

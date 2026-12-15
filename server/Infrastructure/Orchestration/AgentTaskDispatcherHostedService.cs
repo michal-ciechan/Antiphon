@@ -13,7 +13,8 @@ namespace Antiphon.Server.Infrastructure.Orchestration;
 public sealed class AgentTaskDispatcherHostedService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly DelegationSettings _settings;
+    private readonly IOptions<DelegationSettings> _settingsOptions;
+    private DelegationSettings _settings => _settingsOptions.Value;
     private readonly ILogger<AgentTaskDispatcherHostedService> _logger;
     private readonly RepositoryLeaseWaiters? _waiters;
     private readonly TimeProvider _clock;
@@ -29,7 +30,7 @@ public sealed class AgentTaskDispatcherHostedService : BackgroundService
         TimeProvider? timeProvider = null, SweepInFlightState? sweepInFlight = null)
     {
         _scopeFactory = scopeFactory;
-        _settings = settings.Value;
+        _settingsOptions = settings;
         _logger = logger;
         _waiters = waiters;
         _clock = timeProvider ?? TimeProvider.System;

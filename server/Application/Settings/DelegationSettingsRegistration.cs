@@ -18,7 +18,7 @@ public static class DelegationSettingsRegistration
         services.AddSingleton<IValidateOptions<DelegationSettings>, DelegationSettingsValidator>();
         services.AddSingleton<IValidateOptions<DelegationSettings>>(new DelegationSettingsShapeValidator(configuration));
         services.AddOptions<DelegationSettings>()
-            .Bind(configuration.GetSection("Delegation"))
+            .Bind(configuration.GetSection(DelegationSettings.SectionName))
             .Validate(settings => !isWindows
                 || !WindowsPathSettingsValidation.HasForwardSlash(settings.CheckInterpreterWorkingDirectory),
                 "Delegation:CheckInterpreterWorkingDirectory must use backslashes on Windows.")
@@ -40,7 +40,7 @@ public sealed class DelegationSettingsShapeValidator(IConfiguration configuratio
 {
     public ValidateOptionsResult Validate(string? name, DelegationSettings options)
     {
-        var children = configuration.GetSection("Delegation").GetChildren().ToList();
+        var children = configuration.GetSection(DelegationSettings.SectionName).GetChildren().ToList();
         var errors = new List<string>();
         if (ScalarRefused(children, "WorkspaceSlotRoles"))
             errors.Add($"{WorkspaceSlotRoles.SettingName} must be a single string ('*', 'none' or 'Plan,Docs'), not an array or object.");

@@ -12,7 +12,8 @@ public sealed class SessionHealthHostedService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly SessionMessageQueueService _queue;
-    private readonly SupervisionSettings _settings;
+    private readonly IOptions<SupervisionSettings> _settingsOptions;
+    private SupervisionSettings _settings => _settingsOptions.Value;
     private readonly ILogger<SessionHealthHostedService> _logger;
 
     public SessionHealthHostedService(
@@ -23,7 +24,7 @@ public sealed class SessionHealthHostedService : BackgroundService
     {
         _scopeFactory = scopeFactory;
         _queue = queue;
-        _settings = settings.Value;
+        _settingsOptions = settings;
         _logger = logger;
     }
 

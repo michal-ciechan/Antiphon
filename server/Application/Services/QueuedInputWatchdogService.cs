@@ -40,7 +40,8 @@ namespace Antiphon.Server.Application.Services;
 public sealed class QueuedInputWatchdogService
 {
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly SupervisionSettings _settings;
+    private readonly IOptions<SupervisionSettings> _settingsOptions;
+    private SupervisionSettings _settings => _settingsOptions.Value;
     private readonly TimeProvider _time;
     private readonly ILogger<QueuedInputWatchdogService> _logger;
 
@@ -51,7 +52,7 @@ public sealed class QueuedInputWatchdogService
         ILogger<QueuedInputWatchdogService> logger)
     {
         _scopeFactory = scopeFactory;
-        _settings = settings.Value;
+        _settingsOptions = settings;
         _time = time;
         _logger = logger;
     }

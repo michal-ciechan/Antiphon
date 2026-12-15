@@ -8,6 +8,8 @@ namespace Antiphon.Server.Application.Settings;
 /// </summary>
 public sealed class SupervisionSettings
 {
+    public const string SectionName = "Supervision";
+
     public bool Enabled { get; set; } = true;
 
     public int TickSeconds { get; set; } = 10;

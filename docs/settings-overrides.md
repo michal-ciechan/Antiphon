@@ -22,7 +22,7 @@ environment variables.
 ## Live or restart
 
 A key is **live** when every reader takes it per use from an options monitor; the catalog lists these sections in
-`SettingKeys.LiveSections` (today `Resilience`, `Review:Credentials`, `Review:Policy`, `Schedules`, the review engine's knobs and six orchestration sections, each checked reader by
+`SettingKeys.LiveSections` (today `Resilience`, `Review:Credentials`, `Review:Policy`, `Schedules`, the review engine's knobs and eight orchestration sections, each checked reader by
 reader). Every other key applies at the next restart: the catalog marks it `pendingRestart` when its value now differs from
 the value the process started with (`runningValue`). Sections move to the live list as their readers are converted.
 
@@ -63,13 +63,26 @@ that is still read once is listed in `SettingKeys.RestartKeys`:
   per land; the branch deletion sweep reads its monitor per run). Restart keys: `Attention:SeatWatchEnabled` and
   `Attention:OccupancySampleIntervalSeconds` (the occupancy loop returns at startup while off and builds its timer once),
   `ExpectationWatchdog:Enabled` (the Hangfire job is registered at startup only while on; off still applies at once, because
-  the job checks it each run) and `ExpectationWatchdog:Timing` (a singleton built once), `Watchdog:Enabled` and
+  the job checks it each run), `Watchdog:Enabled` and
   `Watchdog:ScanIntervalMs` (the scan loop returns at startup while off and builds its timer once; off still applies at once,
   because each scan checks it), and `Landing:DeleteSourceBranchAfterPublication`, `Landing:SourceBranchDeletionJobId` and
   `Landing:SourceBranchDeletionCron` (the deletion job is registered at startup only while deletion is on; off still applies
   at once through the service's monitor read). `StaleWorkingTranscript` stays restart-only: its recovery singleton copies the
-  settings at construction and its loop reads them once. `Delegation` and `Supervision` are not audited yet (the card's
-  second task) and stay restart-only.
+  settings at construction and its loop reads them once. `ExpectationWatchdog:Timing` is live since slice 2: the timing service is
+  resolved per scope from the live options, as the job and the status service already read it.
+- `Delegation` and `Supervision` (CARD-2495 slice 2; the reader-by-reader audit is
+  `docs/superpowers/plans/2026-12-15-card-2495-s2-delegation-supervision-live-plan.md`): the scoped services copy the value per
+  scope, and the singletons, hosted loops and session adapters keep the options and read them per use (a guard test,
+  `C2495_no_long_lived_reader_keeps_a_copy_of_the_delegation_or_supervision_settings`, refuses a long-lived copy). Restart keys:
+  `Delegation:Enabled` (the dispatcher, check worker and land sweep loops return at startup while off; off still applies at
+  once to every per-use reader), `Delegation:PollIntervalSeconds`, `Delegation:CheckEnabled`, `Delegation:CheckInterpreterEnabled`
+  (the interpreter is provisioned once, at startup), `Delegation:LandSweepSeconds`, `Delegation:DiagnoseEnabled`,
+  `Delegation:DiagnoseSweepEnabled`, `Delegation:DiagnoseSweepMinutes`, `Delegation:OutputDistillerEnabled`,
+  `Delegation:OutputDistillerQueueCapacity` (the channel is bounded once), `Supervision:Enabled`, `Supervision:TickSeconds`,
+  `Supervision:ServerOutageCatchUpMinutes` (the boot clock), `Supervision:AppHostWatchdogState:Enabled` and `PollSeconds`, and
+  `Supervision:RcWatch` / `Supervision:RcModalWatch` `Enabled` and `ProbeIntervalSeconds` (the session health loop sizes its
+  timer from them once; each tick still checks the switches). `Delegation:MaxOpenTasks` and `Delegation:RolePolicy` also seed the
+  dispatch concurrency document once, when the database has none; that import is not repeated at a restart either.
 - `Review:Files` and the `Review:Artifacts` limits (CARD-2494): the file classifier the review steps resolve is rebuilt when
   `Review:Files` changes (a change that fails its validation keeps the last good classifier), and the file, S3 and Postgres
   artifact stores and the pruner read `MaxBytes`, `RetentionDays`, `MaxTotalBytes` and `LowSpaceFreeBytes` per use. Restart

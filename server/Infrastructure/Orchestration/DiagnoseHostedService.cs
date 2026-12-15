@@ -16,7 +16,8 @@ public sealed class DiagnoseHostedService : BackgroundService
 {
     private readonly DiagnoseQueue _queue;
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly DelegationSettings _settings;
+    private readonly IOptions<DelegationSettings> _settingsOptions;
+    private DelegationSettings _settings => _settingsOptions.Value;
     private readonly ILogger<DiagnoseHostedService> _logger;
 
     public DiagnoseHostedService(
@@ -27,7 +28,7 @@ public sealed class DiagnoseHostedService : BackgroundService
     {
         _queue = queue;
         _scopeFactory = scopeFactory;
-        _settings = settings.Value;
+        _settingsOptions = settings;
         _logger = logger;
     }
 
