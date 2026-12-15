@@ -44489,6 +44489,7 @@
     {
       "path": "server/Domain/Entities/SettingOverride.cs",
       "classes": [
+        "C2497SettingsCatalogDefaultsTests",
         "RunnerSettingsPushTests",
         "SettingOverridesTests"
       ]
@@ -45461,6 +45462,7 @@
     {
       "path": "server/Infrastructure/Configuration/DatabaseSettings.cs",
       "classes": [
+        "C2497SettingsCatalogDefaultsTests",
         "SettingOverridesTests"
       ]
     },
@@ -45474,6 +45476,7 @@
     {
       "path": "server/Infrastructure/Configuration/SettingsCatalog.cs",
       "classes": [
+        "C2497SettingsCatalogDefaultsTests",
         "SettingOverridesTests"
       ]
     },
