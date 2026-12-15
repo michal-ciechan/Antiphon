@@ -123,6 +123,7 @@ public sealed class C1722GitTimeoutBudgetTests
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_UnreadableNestedRepositoryQuarantines), 1.600)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_BuildAndPackageGitNamesAreDeleted), 1.600)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_NestedCustodyIgnoresRepositoryFsmonitor), 1.600)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_NestedCustodyNeverRunsRepositoryFilters), 1.600)]
     [Arguments(typeof(C0824WorkspaceSlotRehomeTests), nameof(C0824WorkspaceSlotRehomeTests.C2505_SettledQuarantineWithBuildGitNamesAutoReleases), 1.600)]
     // CARD-2403: five Linux samples per method at e16613617fb6c6cd9199de841fd898bc3c7a8f08.
     // /tmp/c9534242-p95 run1-run5. One-minute load at each start was 3.13-8.29, under the gate of 16.

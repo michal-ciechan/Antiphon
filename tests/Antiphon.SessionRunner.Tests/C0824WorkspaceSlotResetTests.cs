@@ -988,6 +988,71 @@ public sealed class C0824WorkspaceSlotResetTests
         File.Exists(marker).ShouldBeFalse("custody runs in the isolated inspection child, never the repository's fsmonitor");
     }
 
+    /// <summary>
+    /// D-1 (Review c19d28dd): a repository-defined clean filter is never run by custody. The nested repository
+    /// (or its submodule) maps every path to filter x through in-tree .gitattributes or info/attributes, its own
+    /// config defines filter.x.clean, and a tracked file's stat no longer matches the index, so any status there
+    /// would run the filter. Custody reads the filter drivers first and quarantines without running status.
+    /// </summary>
+    [Test]
+    [Arguments("gitattributes")]
+    [Arguments("info-attributes")]
+    [Arguments("submodule")]
+    public async Task C2505_NestedCustodyNeverRunsRepositoryFilters(string vector, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var (repo, origin, _) = PushedNestedRepository(scratch, lease.Path);
+        var filtered = repo;
+        if (vector == "gitattributes")
+        {
+            Plant(repo, ".gitattributes", "* filter=x\n");
+            NestedGit(repo, "add", ".gitattributes");
+            NestedGit(repo, "commit", "-q", "-m", "attributes");
+            Git(repo, "push", "-q", "origin", "main");
+        }
+        else if (vector == "info-attributes")
+        {
+            Plant(repo, ".git/info/attributes", "* filter=x\n");
+        }
+        else
+        {
+            var subOrigin = Path.Combine(scratch.Root, "sub-origin.git");
+            Git(scratch.Root, "init", "--bare", "-q", "--initial-branch=main", subOrigin);
+            var seed = Path.Combine(scratch.Root, "sub-seed");
+            Git(scratch.Root, "clone", "-q", subOrigin, seed);
+            Plant(seed, "data.txt", "sub");
+            Plant(seed, ".gitattributes", "* filter=x\n");
+            NestedGit(seed, "add", "data.txt", ".gitattributes");
+            NestedGit(seed, "commit", "-q", "-m", "sub");
+            Git(seed, "push", "-q", "origin", "HEAD:refs/heads/main");
+            NestedGit(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", subOrigin, "sub");
+            NestedGit(repo, "commit", "-q", "-m", "submodule");
+            Git(repo, "push", "-q", "origin", "main");
+            filtered = Path.Combine(repo, "sub");
+            File.Exists(Path.Combine(filtered, ".git")).ShouldBeTrue("the submodule's .git is a gitdir: file");
+        }
+        Git(repo, "status", "--porcelain").ShouldBeEmpty();
+        var pushed = Git(origin, "rev-parse", "refs/heads/main").Trim();
+        var marker = Path.Combine(scratch.Root, "filter-ran");
+        var filter = Path.Combine(scratch.Root, "filter.sh");
+        File.WriteAllText(filter, "#!/bin/sh\ntouch '" + marker + "'\ncat\n");
+        File.SetUnixFileMode(filter, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        // Last git call in the nested repositories: any later status there would run the clean filter.
+        Git(filtered, "config", "filter.x.clean", filter);
+        var tracked = Path.Combine(filtered, vector == "submodule" ? "data.txt" : "README.md");
+        File.SetLastWriteTimeUtc(tracked, File.GetLastWriteTimeUtc(tracked).AddMinutes(-7));
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        File.Exists(marker).ShouldBeFalse(vector + ": custody must never run a repository-defined filter");
+        outcome.Outcome.ShouldBe("quarantined", OpenRows(pool));
+        AssertNestedCustody(pool, "nested_unknown");
+        File.Exists(tracked).ShouldBeTrue();
+        Git(origin, "rev-parse", "refs/heads/main").Trim().ShouldBe(pushed, "the nested remote is never touched");
+    }
+
     [Test]
     public async Task C2370_Lease_reuses_a_free_slot_whose_head_reflog_is_not_writable(CancellationToken ct)
     {
