@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration.CommandLine;
 using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.Configuration.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Configuration;
@@ -32,24 +33,31 @@ public sealed record SettingCatalogEntry(
     SettingOverrideInfo? Override,
     string? Refused);
 
-/// <summary>CARD-2497: an options type bound to a configuration section (<c>Configure&lt;T&gt;(section)</c> or <c>AddOptions&lt;T&gt;().Bind(section)</c>).</summary>
+/// <summary>
+/// CARD-2497: an options type bound to a configuration section (<c>Configure&lt;T&gt;(section)</c> or <c>AddOptions&lt;T&gt;().Bind(section)</c>);
+/// CARD-2499: <see cref="Name"/> is the options name it is bound for.
+/// </summary>
 public sealed record BoundSettingsSection(string Path, Type OptionsType, string Name = "");
 
 public sealed record SettingsCatalogView(bool OverridesEnabled, DateTime? LoadedAt, string? Error, IReadOnlyList<SettingCatalogEntry> Entries);
-
 /// <summary>
 /// GitHub #264: every configuration key any source sets, with its effective value, the source it comes from, whether
 /// the server applies it live or at the next restart, and its database override. The process environment's own
 /// variables (top-level keys with no section, such as <c>PATH</c>) are not settings and are left out. CARD-2497: every key of
-/// a bound settings section is listed too; a key no source sets shows its code default (the value a fresh options instance
-/// holds) with the source <c>default</c>, and that default is also the value the process started with.
+/// a bound settings section is listed too; a key no source sets shows its code default with the source <c>default</c>, and that
+/// default is also the value the process started with. CARD-2499: the default is a fresh options instance after the options
+/// type's registered <c>PostConfigure</c> actions, read when the catalog is built (as the process starts).
 /// </summary>
 public sealed class SettingsCatalog
 {
     private readonly IConfigurationRoot root;
     private readonly DatabaseSettingsSource database;
     private readonly IReadOnlyDictionary<string, string> startup;
-    private readonly Lazy<IReadOnlyDictionary<string, string?>> defaults;
+    private readonly Func<IReadOnlyList<BoundSettingsSection>> bound;
+    private readonly IServiceCollection? services;
+    private readonly ILogger logger;
+    private IReadOnlyDictionary<string, string?>? defaults;
+    private int defaultsFailureLogged;
 
     /// <summary>How deep the walk of a bound section's nested settings goes.</summary>
     private const int MaxDefaultsDepth = 8;
@@ -61,52 +69,100 @@ public sealed class SettingsCatalog
 
     public SettingsCatalog(IConfiguration configuration, DatabaseSettingsSource database, Func<IReadOnlyList<BoundSettingsSection>> bound,
         ILogger? logger = null)
+        : this(configuration, database, bound, null, logger ?? NullLogger.Instance)
+    {
+    }
+
+    /// <summary>CARD-2499: the server's catalog reads the bound sections and their <c>PostConfigure</c> actions from its service collection.</summary>
+    public SettingsCatalog(IConfiguration configuration, DatabaseSettingsSource database, IServiceCollection services, ILogger<SettingsCatalog> logger)
+        : this(configuration, database, () => BoundSections(services, logger), services, logger)
+    {
+    }
+
+    private SettingsCatalog(IConfiguration configuration, DatabaseSettingsSource database, Func<IReadOnlyList<BoundSettingsSection>> bound,
+        IServiceCollection? services, ILogger logger)
     {
         root = configuration as IConfigurationRoot
             ?? throw new InvalidOperationException("The settings catalog needs the configuration root.");
         this.database = database;
+        this.bound = bound;
+        this.services = services;
+        this.logger = logger;
         startup = Effective();
-        defaults = new(() => Defaults(bound()));
+        // CARD-2499 (A-2): a PostConfigure action may read configuration, so the defaults are read with the configuration the process
+        // starts with. Only a failed read here is retried on a later read, with the configuration then.
+        DefaultValues();
     }
 
     /// <summary>
     /// CARD-2497: the sections a service collection binds options types to: each <c>Configure&lt;T&gt;(section)</c> and
-    /// <c>AddOptions&lt;T&gt;().Bind(section)</c> registers a <see cref="ConfigurationChangeTokenSource{TOptions}"/> holding its section.
-    /// An options type configured in code only binds none.
+    /// <c>AddOptions&lt;T&gt;().Bind(section)</c> registers a <see cref="ConfigurationChangeTokenSource{TOptions}"/> holding its section
+    /// beside the binder's <see cref="NamedConfigureFromConfigurationOptions{TOptions}"/> for the same name. An options type configured
+    /// in code only binds none. CARD-2499 (A-1): a change token source with no binder for its options name is not a bound section: the
+    /// framework watches <c>Logging</c> for <c>LoggerFilterOptions</c> and the root for <c>HostFilteringOptions</c>, which their own
+    /// configure actions fill, so a key the binder would read there is read by nothing.
     /// </summary>
-    public static IReadOnlyList<BoundSettingsSection> BoundSections(IServiceCollection collection) =>
-        collection
-            .Where(d => !d.IsKeyedService && d.ServiceType.IsGenericType
-                && d.ServiceType.GetGenericTypeDefinition() == typeof(IOptionsChangeTokenSource<>))
-            .Select(d => SectionPath(d.ImplementationInstance) is { } path
-                ? new BoundSettingsSection(path, d.ServiceType.GetGenericArguments()[0])
-                : null)
-            .OfType<BoundSettingsSection>()
-            .Distinct()
-            .ToList();
+    public static IReadOnlyList<BoundSettingsSection> BoundSections(IServiceCollection collection) => BoundSections(collection, NullLogger.Instance);
 
-    /// <summary>CARD-2499 red seam: the logger and the field lookup are not used yet.</summary>
-    public static IReadOnlyList<BoundSettingsSection> BoundSections(IServiceCollection collection, ILogger logger) => BoundSections(collection);
+    /// <inheritdoc cref="BoundSections(IServiceCollection)"/>
+    public static IReadOnlyList<BoundSettingsSection> BoundSections(IServiceCollection collection, ILogger logger) =>
+        BoundSections(collection, logger, ConfigurationField);
 
-    /// <summary>CARD-2499 red seam: the logger and the field lookup are not used yet.</summary>
-    internal static IReadOnlyList<BoundSettingsSection> BoundSections(IServiceCollection collection, ILogger logger, Func<Type, FieldInfo?> field) =>
-        BoundSections(collection);
+    /// <summary>
+    /// <paramref name="field"/> finds a change token source's configuration field. CARD-2499 (A-3): when it finds none (a framework
+    /// upgrade renamed or moved it), the source's section is left out and one warning names how many were.
+    /// </summary>
+    internal static IReadOnlyList<BoundSettingsSection> BoundSections(IServiceCollection collection, ILogger logger, Func<Type, FieldInfo?> field)
+    {
+        var binders = collection
+            .Where(d => !d.IsKeyedService && Constructed(d.ImplementationInstance, typeof(NamedConfigureFromConfigurationOptions<>)))
+            .Select(d => (Type: d.ImplementationInstance!.GetType().GetGenericArguments()[0], Name: OptionsName(d.ImplementationInstance)))
+            .ToHashSet();
+        var sections = new List<BoundSettingsSection>();
+        var missed = 0;
+        foreach (var descriptor in collection)
+        {
+            if (descriptor.IsKeyedService || !descriptor.ServiceType.IsGenericType
+                || descriptor.ServiceType.GetGenericTypeDefinition() != typeof(IOptionsChangeTokenSource<>)
+                || !Constructed(descriptor.ImplementationInstance, typeof(ConfigurationChangeTokenSource<>)))
+                continue;
+            var source = descriptor.ImplementationInstance!;
+            var type = descriptor.ServiceType.GetGenericArguments()[0];
+            var name = OptionsName(source);
+            if (!binders.Contains((type, name)))
+                continue;
+            if (field(source.GetType()) is not { } configuration)
+            {
+                missed++;
+                continue;
+            }
+
+            if (SectionPath(configuration.GetValue(source)) is { } path)
+                sections.Add(new BoundSettingsSection(path, type, name ?? Options.DefaultName));
+        }
+
+        if (missed > 0)
+            logger.LogWarning("The settings catalog found no configuration field on {Count} ConfigurationChangeTokenSource registrations "
+                + "(a framework change?); their sections' code defaults are not listed.", missed);
+        return sections.Distinct().ToList();
+    }
 
     public SettingsCatalogView Read(IReadOnlyList<SettingOverride> overrides)
     {
         var current = Effective();
         var byKey = overrides.ToDictionary(o => o.Key, StringComparer.OrdinalIgnoreCase);
         var refused = database.Provider.Refused.ToDictionary(r => r.Key, r => r.Refusal, StringComparer.OrdinalIgnoreCase);
-        var keys = current.Keys.Concat(byKey.Keys).Concat(startup.Keys).Concat(defaults.Value.Keys).Distinct(StringComparer.OrdinalIgnoreCase)
+        var codeDefaults = DefaultValues();
+        var keys = current.Keys.Concat(byKey.Keys).Concat(startup.Keys).Concat(codeDefaults.Keys).Distinct(StringComparer.OrdinalIgnoreCase)
             .Order(StringComparer.OrdinalIgnoreCase);
-        var entries = keys.Select(key => Entry(key, current, byKey, refused)).ToList();
+        var entries = keys.Select(key => Entry(key, current, byKey, refused, codeDefaults)).ToList();
         return new SettingsCatalogView(database.Enabled, database.Provider.LoadedAt, database.Provider.LastError, entries);
     }
 
     public SettingCatalogEntry Entry(string key, IReadOnlyList<SettingOverride> overrides)
     {
         var refused = database.Provider.Refused.ToDictionary(r => r.Key, r => r.Refusal, StringComparer.OrdinalIgnoreCase);
-        return Entry(key, Effective(), overrides.ToDictionary(o => o.Key, StringComparer.OrdinalIgnoreCase), refused);
+        return Entry(key, Effective(), overrides.ToDictionary(o => o.Key, StringComparer.OrdinalIgnoreCase), refused, DefaultValues());
     }
 
     /// <summary>
@@ -143,12 +199,13 @@ public sealed class SettingsCatalog
     }
 
     private SettingCatalogEntry Entry(string key, IReadOnlyDictionary<string, string> current,
-        IReadOnlyDictionary<string, SettingOverride> overrides, IReadOnlyDictionary<string, string> refused)
+        IReadOnlyDictionary<string, SettingOverride> overrides, IReadOnlyDictionary<string, string> refused,
+        IReadOnlyDictionary<string, string?> codeDefaults)
     {
         var secret = SettingKeys.IsSecret(key);
         var live = SettingKeys.IsLive(key);
-        var value = current.TryGetValue(key, out var set) ? set : defaults.Value.GetValueOrDefault(key);
-        var running = startup.TryGetValue(key, out var started) ? started : defaults.Value.GetValueOrDefault(key);
+        var value = current.TryGetValue(key, out var set) ? set : codeDefaults.GetValueOrDefault(key);
+        var running = startup.TryGetValue(key, out var started) ? started : codeDefaults.GetValueOrDefault(key);
         var pending = !live && !string.Equals(value, running, StringComparison.Ordinal);
         var info = overrides.TryGetValue(key, out var row) && !secret
             ? new SettingOverrideInfo(row.Value, row.Revision, row.UpdatedBy, row.UpdatedAt, row.Reason)
@@ -182,16 +239,67 @@ public sealed class SettingsCatalog
     }
 
     /// <summary>
-    /// CARD-2497: each bound key's code default, by the binder's rules: a public property with a public setter whose type converts from a
-    /// string is a key; a nested settings class (set, or get-only and not null) is walked; collections are left out.
+    /// The bound keys' code defaults, read once. CARD-2499 (A-3): a failed read logs one warning and is not kept, so the next read
+    /// tries again; until one succeeds the catalog lists only the keys a source sets.
     /// </summary>
-    internal static IReadOnlyDictionary<string, string?> Defaults(IEnumerable<BoundSettingsSection> sections)
+    private IReadOnlyDictionary<string, string?> DefaultValues()
+    {
+        if (Volatile.Read(ref defaults) is { } read)
+            return read;
+        try
+        {
+            var values = Defaults(bound(), PostConfigure);
+            return Interlocked.CompareExchange(ref defaults, values, null) ?? values;
+        }
+        catch (Exception exception)
+        {
+            if (Interlocked.Exchange(ref defaultsFailureLogged, 1) == 0)
+                logger.LogWarning(exception, "The settings catalog could not read the code defaults of the bound settings sections; it lists "
+                    + "only the keys a source sets until a later read succeeds.");
+            return new Dictionary<string, string?>();
+        }
+    }
+
+    /// <summary>
+    /// CARD-2499 (A-2): runs the options type's <c>PostConfigure</c> actions registered as instances (<c>PostConfigure</c>,
+    /// <c>PostConfigureAll</c>, <c>AddOptions&lt;T&gt;().PostConfigure</c>) for the section's options name on the fresh instance, in
+    /// registration order, as the options factory does after binding. One that throws is logged and the instance keeps what it has.
+    /// </summary>
+    private void PostConfigure(BoundSettingsSection section, object instance)
+    {
+        if (services is null)
+            return;
+        var service = typeof(IPostConfigureOptions<>).MakeGenericType(section.OptionsType);
+        var method = service.GetMethod(nameof(IPostConfigureOptions<object>.PostConfigure))!;
+        foreach (var action in services.Where(d => !d.IsKeyedService && d.ServiceType == service).Select(d => d.ImplementationInstance).OfType<object>().ToList())
+        {
+            try
+            {
+                method.Invoke(action, [section.Name, instance]);
+            }
+            catch (TargetInvocationException exception)
+            {
+                logger.LogWarning(exception.InnerException, "A PostConfigure action of {OptionsType} threw while the settings catalog read the "
+                    + "code defaults of {Section}; the defaults listed are those before it.", section.OptionsType.FullName, section.Path);
+            }
+        }
+    }
+
+    /// <summary>
+    /// CARD-2497: each bound key's code default, by the binder's rules: a public property with a public setter whose type converts from a
+    /// string is a key; a nested settings class (set, or get-only and not null) is walked; collections are left out. CARD-2499: after
+    /// <paramref name="postConfigure"/>; a secret key's default is not kept.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string?> Defaults(IEnumerable<BoundSettingsSection> sections,
+        Action<BoundSettingsSection, object>? postConfigure = null)
     {
         var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (var section in sections)
         {
-            if (NewInstance(section.OptionsType) is { } instance)
-                WalkDefaults(instance, section.Path, values, [section.OptionsType], 0);
+            if (NewInstance(section.OptionsType) is not { } instance)
+                continue;
+            postConfigure?.Invoke(section, instance);
+            WalkDefaults(instance, section.Path, values, [section.OptionsType], 0);
         }
 
         return values;
@@ -223,7 +331,7 @@ public sealed class SettingsCatalog
             if (converter.CanConvertFrom(typeof(string)))
             {
                 if (settable)
-                    values.TryAdd(key, value is null ? null : converter.ConvertToInvariantString(value));
+                    values.TryAdd(key, value is null || SettingKeys.IsSecret(key) ? null : converter.ConvertToInvariantString(value));
                 continue;
             }
 
@@ -249,21 +357,23 @@ public sealed class SettingsCatalog
         }
     }
 
-    /// <summary>The section a <see cref="ConfigurationChangeTokenSource{TOptions}"/> watches (its only configuration field); the root is <c>""</c>.</summary>
-    private static string? SectionPath(object? source)
+    /// <summary>The configuration a <see cref="ConfigurationChangeTokenSource{TOptions}"/> watches: its only configuration field.</summary>
+    private static FieldInfo? ConfigurationField(Type source) =>
+        source.GetFields(BindingFlags.Instance | BindingFlags.NonPublic).FirstOrDefault(f => typeof(IConfiguration).IsAssignableFrom(f.FieldType));
+
+    /// <summary>The path of a watched configuration; the root is <c>""</c>.</summary>
+    private static string? SectionPath(object? configuration) => configuration switch
     {
-        if (source is null || !source.GetType().IsGenericType
-            || source.GetType().GetGenericTypeDefinition() != typeof(ConfigurationChangeTokenSource<>))
-            return null;
-        var field = source.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
-            .FirstOrDefault(f => typeof(IConfiguration).IsAssignableFrom(f.FieldType));
-        return field?.GetValue(source) switch
-        {
-            IConfigurationSection section => section.Path,
-            IConfigurationRoot => "",
-            _ => null,
-        };
-    }
+        IConfigurationSection section => section.Path,
+        IConfigurationRoot => "",
+        _ => null,
+    };
+
+    private static bool Constructed(object? instance, Type definition) =>
+        instance is not null && instance.GetType().IsGenericType && instance.GetType().GetGenericTypeDefinition() == definition;
+
+    /// <summary>The options name a change token source watches or a binder fills (<c>Name</c> on both).</summary>
+    private static string? OptionsName(object instance) => instance.GetType().GetProperty("Name")?.GetValue(instance) as string;
 
     private IConfigurationProvider? Supplier(string key) => root.Providers.Reverse().FirstOrDefault(provider => provider.TryGet(key, out _));
 

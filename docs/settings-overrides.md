@@ -111,6 +111,25 @@ Collections and dictionaries have no default keys; a key with no default value i
 hidden like any other secret. A section read straight from configuration (`GetSection(...).Get<T>()`) is not bound and lists
 only the keys some source sets.
 
+CARD-2499:
+
+- **Only sections the binder fills.** A section counts only when the binder's configure action is registered for the same
+  options type and name as its change token source. The framework also watches `Logging` for `LoggerFilterOptions` and the
+  configuration root for `HostFilteringOptions`, but its own configure actions fill those, so keys such as `Logging:MinLevel` or
+  `AllowEmptyHosts` are not listed with the source `default` (nothing reads them). A section our own code fills by hand beside its
+  own change token source (`RefOnlyDesktop`, and `WorktreeLegacyRelease`, whose source watches the root) lists only the keys some
+  source sets.
+- **Defaults after PostConfigure.** The code default is the fresh instance after the options type's `PostConfigure` actions for
+  that options name (`PostConfigure`, `PostConfigureAll`, `AddOptions<T>().PostConfigure`), read once when the catalog is
+  built at startup, after the database overrides are read. So `Review:DemoSeedEnabled` and `Review:AllowViewerHeader`, which
+  follow the environment when no source sets them, show `True` in Development and `False` elsewhere, as the server runs, and an
+  override stored later is `pendingRestart` against that value. A `PostConfigure` registered as a type or factory, and a
+  `Configure` action in code, are not run: such a key still shows the plain code default. A `PostConfigure` that throws is
+  logged and its section keeps the defaults it had.
+- **Failures are logged.** When the change token source's configuration field cannot be found (a framework upgrade), or reading the
+  defaults throws, the server logs one warning and the catalog lists only the keys a source sets. A failed read is tried again on
+  the next catalog read.
+
 ## Not yet
 
 - Keys read while the server composes its services (before the database is read) take no override, and the catalog cannot
