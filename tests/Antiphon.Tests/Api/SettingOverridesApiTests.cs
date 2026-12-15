@@ -235,7 +235,23 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
 
         var checkedTypes = new List<string>();
         var offenders = new List<string>();
-        foreach (var type in typeof(DelegationSettings).Assembly.GetTypes().Where(t => t is { IsClass: true, IsAbstract: false }))
+        // The settings live in Antiphon.Server.Core; their readers in the server and its other Antiphon.Server.* assemblies.
+        var assemblies = new[]
+            {
+                typeof(DelegationSettings).Assembly, typeof(Antiphon.Server.Application.Services.AgentTaskReplyService).Assembly,
+                typeof(Antiphon.Server.Infrastructure.Supervision.AgentSupervisorHostedService).Assembly,
+                typeof(Antiphon.Server.Infrastructure.Agents.SessionRunner.RunnerClaudeAdapter).Assembly,
+            }
+            .Concat(AppDomain.CurrentDomain.GetAssemblies().Where(a => a.GetName().Name?.StartsWith("Antiphon.Server", StringComparison.Ordinal) == true))
+            .Distinct()
+            .ToList();
+        static IEnumerable<Type> TypesOf(Assembly assembly)
+        {
+            try { return assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException ex) { return ex.Types.OfType<Type>(); }
+        }
+
+        foreach (var type in assemblies.SelectMany(TypesOf).Where(t => t is { IsClass: true, IsAbstract: false }))
         {
             var taken = type.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                 .SelectMany(c => c.GetParameters()).Select(p => p.ParameterType)
