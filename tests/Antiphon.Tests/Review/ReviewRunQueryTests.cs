@@ -172,10 +172,10 @@ public sealed class ReviewRunQueryTests
         return dir?.FullName ?? throw new InvalidOperationException("The repository root was not found.");
     }
 
-    private static ReviewSubjectDto Subject(int number, string author, string repo, string title) =>
+    internal static ReviewSubjectDto Subject(int number, string author, string repo, string title) =>
         new(Guid.NewGuid(), ReviewHost.GitHub, repo, null, number, title, null, author, null, null, author, "main", $"fix/pr-{number}", "b", "h", []);
 
-    private static ReviewRunSummaryDto Run(ReviewSubjectDto subject, ReviewRunStatus status, int round = 1, int open = 0, int blockers = 0,
+    internal static ReviewRunSummaryDto Run(ReviewSubjectDto subject, ReviewRunStatus status, int round = 1, int open = 0, int blockers = 0,
         int majors = 0, int nits = 0, decimal cost = 0, ReviewWaitingOn? waiting = null, DateTime? started = null, ReviewOpenGateDto? gate = null,
         IReadOnlyList<string>? viewerTeams = null) => new()
     {

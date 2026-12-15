@@ -86,4 +86,7 @@ public interface IReviewUserPreferenceStore
 
     /// <summary>GitHub #280: the viewer's own saved queue filters and chip toggles (JSON); null clears them.</summary>
     Task<ReviewUserPreference> SetQueueFiltersAsync(string login, string? queueFilters, DateTime now, CancellationToken ct);
+
+    /// <summary>GitHub #281: the viewer's own queue sections and their collapsed and hidden state (JSON); null clears them.</summary>
+    Task<ReviewUserPreference> SetQueueSectionsAsync(string login, string? queueSections, DateTime now, CancellationToken ct);
 }

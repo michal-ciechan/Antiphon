@@ -786,7 +786,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 421,
+      "classes": 422,
       "reason": "allowlist"
     },
     {
@@ -3813,9 +3813,9 @@
     },
     {
       "path": "server/Application/Review/ReviewViewer.cs",
-      "classes": 41,
+      "classes": 42,
       "reason": "cap",
-      "owed": 16,
+      "owed": 17,
       "first": [
         "ReviewEndToEndApiTests",
         "ReviewOidcSignInApiTests",
@@ -3836,6 +3836,7 @@
         "ReviewOidcSignInApiTests",
         "ReviewPollingApiTests",
         "ReviewQueueFilterServiceTests",
+        "ReviewQueueSectionServiceTests",
         "ReviewStoredCredentialTests",
         "ReviewTraceExportTests",
         "ReviewTraceSessionSpansTests",
@@ -9632,18 +9633,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 73,
+      "classes": 74,
       "reason": "cap",
-      "owed": 48,
+      "owed": 49,
       "first": [
         "ReviewFactsBlockTests",
         "ReviewPolicyLayeringTests",
+        "ReviewQueueSectionServiceTests",
         "ReviewPackageSourcesTests",
         "ReviewPolicyBundleEditTests",
         "ReviewRepoPolicyTests",
         "ReviewReviewerActivityTests",
-        "ReviewApprovalDetailTests",
-        "ReviewCategoriseSamplingTests"
+        "ReviewApprovalDetailTests"
       ],
       "owedClasses": [
         "ConfigCheckTests",
@@ -9678,6 +9679,7 @@
         "ReviewPromptNodeTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewQueueFilterServiceTests",
+        "ReviewQueueSectionServiceTests",
         "ReviewReplyIntentsTests",
         "ReviewRepoPolicyTests",
         "ReviewReviewerActivityTests",
@@ -23446,9 +23448,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 805,
+      "classes": 806,
       "reason": "cap",
-      "owed": 780,
+      "owed": 781,
       "first": [
         "DelegationWorktreeTests",
         "PtyHostAdoptionTests",
@@ -24053,6 +24055,7 @@
         "ReviewPromptPatchTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewQueueFilterServiceTests",
+        "ReviewQueueSectionServiceTests",
         "ReviewReadScopeTests",
         "ReviewRegexCheckTests",
         "ReviewReplyDeferralTests",
@@ -30373,6 +30376,7 @@
         "ReviewPolicyBundleEditTests",
         "ReviewPolicyLayeringTests",
         "ReviewQueueFilterServiceTests",
+        "ReviewQueueSectionServiceTests",
         "ReviewSummaryLayoutTests",
         "ReviewViewerIdentityServiceTests",
         "RunnerStateServiceUnitTests"
@@ -33446,6 +33450,7 @@
         "ReviewKafkaTriggerTests",
         "ReviewOpenGateDtoTests",
         "ReviewPollingApiTests",
+        "ReviewQueueSectionServiceTests",
         "ReviewReviewerActivityTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunQueryTests",
@@ -33919,6 +33924,7 @@
         "ReviewFactsBlockTests",
         "ReviewFileConventionsTests",
         "ReviewFixVerifierTests",
+        "ReviewQueueSectionServiceTests",
         "ReviewReviewerActivityTests",
         "ReviewRiskTierTests",
         "ReviewRoundsPolicyTests",
@@ -34011,7 +34017,14 @@
     {
       "path": "server/Application/Review/ReviewQueueFilterService.cs",
       "classes": [
-        "ReviewQueueFilterServiceTests"
+        "ReviewQueueFilterServiceTests",
+        "ReviewQueueSectionServiceTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewQueueSectionService.cs",
+      "classes": [
+        "ReviewQueueSectionServiceTests"
       ]
     },
     {
@@ -44570,7 +44583,8 @@
         "ReviewActivationEvalTests",
         "ReviewPolicyBundleEditTests",
         "ReviewPolicyLayeringTests",
-        "ReviewQueueFilterServiceTests"
+        "ReviewQueueFilterServiceTests",
+        "ReviewQueueSectionServiceTests"
       ]
     },
     {
@@ -44608,6 +44622,7 @@
       "classes": [
         "ReviewDeckTests",
         "ReviewQueueFilterServiceTests",
+        "ReviewQueueSectionServiceTests",
         "ReviewSummaryLayoutTests"
       ]
     },
@@ -61071,6 +61086,12 @@
         "CheckpointRecoveryWindowsTests",
         "CheckpointTaskOwnershipTests",
         "CheckpointToolSourceTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Review/ReviewRunQueryTests.cs",
+      "classes": [
+        "ReviewQueueSectionServiceTests"
       ]
     },
     {

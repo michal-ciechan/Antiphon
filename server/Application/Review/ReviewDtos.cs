@@ -15,7 +15,22 @@ public sealed record ReviewListDto<T>(IReadOnlyList<T> Items, int Total);
 /// <see cref="FinishedHidden"/> is that count (otherwise 0). <see cref="FailedActiveDays"/> is the window in force.
 /// </summary>
 public sealed record ReviewRunListDto(
-    IReadOnlyList<ReviewRunSummaryDto> Items, int Total, bool ActiveOnly, int Finished, int FinishedHidden, int FailedActiveDays);
+    IReadOnlyList<ReviewRunSummaryDto> Items, int Total, bool ActiveOnly, int Finished, int FinishedHidden, int FailedActiveDays)
+{
+    /// <summary>
+    /// GitHub #281, with <c>groupBy=sections</c>: the listed runs placed in the viewer's sections, in order (configured and own sections,
+    /// then the built-in ones, one per team); null otherwise.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ReviewRunGroupDto>? Groups { get; init; }
+}
+
+/// <summary>
+/// GitHub #281: one section of the runs list with the runs placed in it. <c>Kind</c> is <c>section</c> (a configured or own section),
+/// <c>me</c>, <c>team</c> (one per team, with <c>Team</c>), <c>anyone</c> or <c>rest</c>. <c>Collapsed</c> and <c>Hidden</c> are the viewer's.
+/// </summary>
+public sealed record ReviewRunGroupDto(string Key, string Name, string Kind, string? Team, int Order, bool Collapsed, bool Hidden,
+    IReadOnlyList<Guid> RunIds);
 
 public sealed record ReviewItemsDto<T>(IReadOnlyList<T> Items);
 
@@ -115,6 +130,13 @@ public class ReviewRunSummaryDto
     /// a person, or the viewer's membership cannot be known (the page then shows every owner team).
     /// </summary>
     public IReadOnlyList<string>? ViewerTeams { get; set; }
+
+    /// <summary>
+    /// GitHub #281: the keys of the viewer's configured and own sections whose query the run matches, in section order; null when the
+    /// viewer has none. Where the run is placed (first match, or every <c>repeat</c> one) is the list's to decide.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Sections { get; set; }
 
     public IReadOnlyList<ReviewActiveExecutionDto> ActiveExecutions { get; init; } = [];
 

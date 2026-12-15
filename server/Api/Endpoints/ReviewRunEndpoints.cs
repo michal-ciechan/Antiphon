@@ -258,15 +258,25 @@ public static class ReviewRunEndpoints
         // GitHub #165: `eval`, `suite`, `case` and `variant` keep the list to eval case runs with those labels.
         // GitHub #236: `author` keeps PRs by that login; `author=me` is the viewer.
         // GitHub #280: `q` is a review list query (qualifiers, OR, parentheses, negation, free text); one that does not read is a 400.
+        // GitHub #281: each run lists the viewer's sections it matches; `groupBy=sections` also returns the runs placed in the sections.
         runs.MapGet("/", async (string[]? status, string? repo, string? stage, string? q, string? gate, string? active,
                 [Microsoft.AspNetCore.Mvc.FromQuery(Name = "eval")] string? evalId, string? suite,
-                [Microsoft.AspNetCore.Mvc.FromQuery(Name = "case")] string? evalCase, string? variant, string? author, ReviewService service,
-                ReviewRunQueryService queries, CancellationToken ct) =>
-            Results.Ok(await service.ListRunsAsync(ParseStatuses(status), repo, ParseEnum<ReviewStage>("stage", stage), null,
+                [Microsoft.AspNetCore.Mvc.FromQuery(Name = "case")] string? evalCase, string? variant, string? author, string? groupBy,
+                ReviewService service, ReviewRunQueryService queries, ReviewQueueSectionService sections, CancellationToken ct) =>
+        {
+            if (groupBy is not (null or "" or "sections"))
+                throw new BadRequestException($"groupBy '{groupBy}' is not sections.");
+            var list = await service.ListRunsAsync(ParseStatuses(status), repo, ParseEnum<ReviewStage>("stage", stage), null,
                 ParseEnum<ReviewGateKind>("gate", gate), ParseBool("active", active), ct,
                 new ReviewRunEvalFilter(evalId, suite, evalCase, variant) is { Any: true } eval ? eval : null, author,
-                await queries.MatcherAsync(q, ct))))
-            .AllowRepositoryReview();
+                await queries.MatcherAsync(q, ct));
+            if (groupBy == "sections")
+                return Results.Ok(list with { Groups = await sections.GroupAsync(list.Items, ct) });
+            if (await sections.TaggerAsync(ct) is { } tag)
+                foreach (var run in list.Items)
+                    tag(run);
+            return Results.Ok(list);
+        }).AllowRepositoryReview();
 
         runs.MapGet("/kpis", async (ReviewService service, CancellationToken ct) => Results.Ok(await service.GetKpisAsync(ct)))
             .AllowRepositoryReview();
@@ -644,10 +654,16 @@ public static class ReviewRunEndpoints
             .AllowRepositoryReview();
 
         // GitHub #280: `q` filters the queue with the review list query syntax, as on the runs list.
+        // GitHub #281: each item's run lists the viewer's sections it matches.
         review.MapGet("/api/review-queue", async (string? scope, string? login, string? q, ReviewService service, ReviewRunQueryService queries,
-                CancellationToken ct) =>
-            Results.Ok(await service.GetQueueAsync(scope, login, ct, await queries.MatcherAsync(q, ct))))
-            .AllowRepositoryReview();
+                ReviewQueueSectionService sections, CancellationToken ct) =>
+        {
+            var queue = await service.GetQueueAsync(scope, login, ct, await queries.MatcherAsync(q, ct));
+            if (await sections.TaggerAsync(ct) is { } tag)
+                foreach (var item in queue.Items)
+                    tag(item.Run);
+            return Results.Ok(queue);
+        }).AllowRepositoryReview();
 
         // GitHub #280: the named filter chips (instance, org and team layers), the viewer's own saved filters and toggles, and the
         // query syntax's qualifiers for the "?" help.
@@ -658,6 +674,17 @@ public static class ReviewRunEndpoints
         }).AllowRepositoryReview();
         review.MapPut("/api/review-queue-filters", async (ReviewQueueFilterPreferencesUpdate update, ReviewQueueFilterService filters,
                 CancellationToken ct) => Results.Ok(await filters.SetAsync(update, ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(64 * 1024)).AllowRepositoryReview();
+
+        // GitHub #281: the viewer's sections (built-in, configured at the instance, org and team layers, and their own) in order, and
+        // which they collapsed or hid; PUT saves their own sections and choices.
+        review.MapGet("/api/review-queue-sections", async (HttpContext http, ReviewQueueSectionService sections, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await sections.GetAsync(ct));
+        }).AllowRepositoryReview();
+        review.MapPut("/api/review-queue-sections", async (ReviewQueueSectionPreferencesUpdate update, ReviewQueueSectionService sections,
+                CancellationToken ct) => Results.Ok(await sections.SetAsync(update, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(64 * 1024)).AllowRepositoryReview();
 
         var gates = review.MapGroup("/api/review-gates/{id:guid}");

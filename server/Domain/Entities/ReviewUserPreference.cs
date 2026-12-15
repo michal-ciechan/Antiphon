@@ -21,5 +21,12 @@ public sealed class ReviewUserPreference
     /// (<c>{"saved":[{"name","query","default"}],"on":{"name":true}}</c>). Null: none saved, every chip at its default.
     /// </summary>
     public string? QueueFilters { get; set; }
+
+    /// <summary>
+    /// GitHub #281: this viewer's own queue sections and which sections they collapsed or hid, as JSON
+    /// (<c>{"personal":[{"name","query","order","repeat"}],"state":{"key":{"collapsed":true,"hidden":false}}}</c>). Null: no personal
+    /// section, every section at its configured default.
+    /// </summary>
+    public string? QueueSections { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

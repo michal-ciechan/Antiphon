@@ -118,5 +118,8 @@ public sealed class ReviewQueueFilterServiceTests
             Saved = queueFilters;
             return Task.FromResult(new ReviewUserPreference { Login = login, QueueFilters = queueFilters, UpdatedAt = now });
         }
+
+        public Task<ReviewUserPreference> SetQueueSectionsAsync(string login, string? queueSections, DateTime now, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 }

@@ -19,6 +19,8 @@ import { QueryErrorAlert } from './components/ReviewProblem'
 import { NotMeButton } from './queue/NotMeButton'
 import { QueueFilterBar } from './queue/QueueFilterBar'
 import { combineQueries, invalidQueryMessage, useQueueChips } from './queue/queueFilters'
+import { placeInSections, useSectionView } from './queue/queueSections'
+import { AddSectionButton, SectionBlocks, type SectionBlock } from './runs/RunSections'
 import { useSetUrlParam } from '../../shared/useUrlState'
 import { useReviewLiveUpdates } from './reviewApi'
 import { GATE_KIND_META, SLA_META } from './reviewMeta'
@@ -177,6 +179,64 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
   )
 }
 
+/** GitHub #281: the queue table, for the queue and for each of its sections. */
+function QueueTable({
+  items,
+  viewer,
+  now,
+  loading,
+  empty,
+}: {
+  items: QueueItemDto[]
+  viewer: ReviewViewerDto
+  now: number
+  loading: boolean
+  /** the line an empty table shows; null shows nothing */
+  empty: string | null
+}) {
+  return (
+      <Paper withBorder radius="md">
+        <Table.ScrollContainer minWidth={1180} type="native">
+          <Table verticalSpacing={6} fz="sm" highlightOnHover>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th w={140}>Kind</Table.Th>
+                <Table.Th>Item</Table.Th>
+                <Table.Th w={170}>Team · owners</Table.Th>
+                <Table.Th w={150}>Author</Table.Th>
+                <Table.Th w={150}>Assignee</Table.Th>
+                <Table.Th w={140}>Age / SLA</Table.Th>
+                <Table.Th w={330}>Actions</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {loading &&
+                [0, 1, 2].map((i) => (
+                  <Table.Tr key={i}>
+                    <Table.Td colSpan={7}>
+                      <Skeleton h={28} radius="sm" />
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              {items.map((item) => (
+                <QueueRow key={item.gate.id} item={item} viewer={viewer} now={now} />
+              ))}
+              {!loading && empty && items.length === 0 && (
+                <Table.Tr>
+                  <Table.Td colSpan={7}>
+                    <Text size="sm" c="dimmed" ta="center" py="md">
+                      {empty}
+                    </Text>
+                  </Table.Td>
+                </Table.Tr>
+              )}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      </Paper>
+  )
+}
+
 function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
   const now = useNow()
   const scope = useReviewUiStore((s) => s.queueScope)
@@ -203,6 +263,22 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
   const invalidQuery = invalidQueryMessage(current.error)
   const counts: Record<QueueScope, number | undefined> = { Mine: mine.data?.total, Teams: teams.data?.total, All: all.data?.total }
   const rows = useMemo(() => (current.data?.items ?? []).filter((i) => kinds.length === 0 || kinds.includes(i.gate.kind)), [current.data, kinds])
+  // GitHub #281: the configured and own sections take their items first (the first match, or every one that repeats), above or below the
+  // queue by their order against everything else's; the queue table keeps the items no section took.
+  const sectionView = useSectionView()
+  const placement = useMemo(() => placeInSections(rows, (item) => item.run, sectionView.custom), [rows, sectionView.custom])
+  const restOrder = sectionView.sections.find((s) => s.builtIn === 'rest')?.order ?? 100
+  const blocks: SectionBlock[] = sectionView.custom.map((section) => {
+    const items = placement.sections.get(section.key) ?? []
+    return {
+      key: section.key, title: section.name, count: items.length, color: 'blue', testId: 'review-queue-section', hint: section.query ?? undefined,
+      queryHint: true, own: section.source === 'mine' ? section : undefined,
+      body: <QueueTable items={items} viewer={viewer} now={now} loading={false} empty="No item matches this section." />,
+    }
+  })
+  const before = blocks.filter((_, i) => sectionView.custom[i].order < restOrder)
+  const after = blocks.filter((_, i) => sectionView.custom[i].order >= restOrder)
+  const sectionKeys = blocks.map((b) => b.key)
   // GitHub #113: the tab, the gate-kind filter and the visible queue, for the header's BYOA drawer.
   useByoaPageContext(
     reviewQueueContribution({
@@ -258,6 +334,9 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
         qualifiers={queueChips.qualifiers}
         invalid={invalidQuery}
       />
+      <Group justify="flex-end" mt={-4}>
+        <AddSectionButton view={sectionView} suggestedQuery={urlQ} />
+      </Group>
       <Tabs value={scope} onChange={(v) => v && setScope(v as QueueScope)}>
         <Tabs.List>
           {SCOPES.map((s) => (
@@ -268,45 +347,10 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
         </Tabs.List>
       </Tabs>
       {current.error && !invalidQuery && <QueryErrorAlert title="Could not load the queue" error={current.error} onRetry={() => void current.refetch()} retrying={current.isFetching} />}
-      <Paper withBorder radius="md">
-        <Table.ScrollContainer minWidth={1180} type="native">
-          <Table verticalSpacing={6} fz="sm" highlightOnHover>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th w={140}>Kind</Table.Th>
-                <Table.Th>Item</Table.Th>
-                <Table.Th w={170}>Team · owners</Table.Th>
-                <Table.Th w={150}>Author</Table.Th>
-                <Table.Th w={150}>Assignee</Table.Th>
-                <Table.Th w={140}>Age / SLA</Table.Th>
-                <Table.Th w={330}>Actions</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {current.isLoading &&
-                [0, 1, 2].map((i) => (
-                  <Table.Tr key={i}>
-                    <Table.Td colSpan={7}>
-                      <Skeleton h={28} radius="sm" />
-                    </Table.Td>
-                  </Table.Tr>
-                ))}
-              {rows.map((item) => (
-                <QueueRow key={item.gate.id} item={item} viewer={viewer} now={now} />
-              ))}
-              {!current.isLoading && !current.error && rows.length === 0 && (
-                <Table.Tr>
-                  <Table.Td colSpan={7}>
-                    <Text size="sm" c="dimmed" ta="center" py="md">
-                      {scope === 'Mine' ? 'Nothing waiting on you.' : 'Nothing in this queue.'}
-                    </Text>
-                  </Table.Td>
-                </Table.Tr>
-              )}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
-      </Paper>
+      <SectionBlocks blocks={before} view={sectionView} allKeys={sectionKeys} hiddenFrom={[]} />
+      <QueueTable items={placement.rest} viewer={viewer} now={now} loading={current.isLoading}
+        empty={current.error ? null : scope === 'Mine' ? 'Nothing waiting on you.' : 'Nothing in this queue.'} />
+      <SectionBlocks blocks={after} view={sectionView} allKeys={sectionKeys} hiddenFrom={blocks} />
       <Text size="xs" c="dimmed">
         "Mine" is what is assigned to you plus unassigned items from your teams that you haven't passed. "Take" is disabled on your own PRs. Passes and
         reassignments count as passes in stats, not as decisions.

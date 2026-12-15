@@ -162,6 +162,8 @@ export interface ReviewRunSummaryDto {
   openGate?: ReviewOpenGateDto | null
   /** GitHub #226: the run's owner teams the viewer belongs to; absent when unknown (every owner team is shown). */
   viewerTeams?: string[] | null
+  /** GitHub #281: the keys of the viewer's configured and own sections the run matches, in order; absent when the viewer has none. */
+  sections?: string[] | null
   /** GitHub #88: a dry run sends nothing to the code host */
   dryRun?: boolean
   behindHeadSha?: string | null

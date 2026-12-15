@@ -33,7 +33,7 @@ describe('GH226 run sections', () => {
     const sections = await screen.findByTestId('review-run-sections', {}, { timeout: 8000 })
     expect(within(sections).getByText('Waiting for me')).toBeInTheDocument()
     expect(within(sections).getByText('Waiting for anyone')).toBeInTheDocument()
-    expect(within(screen.getByTestId('review-run-section-rest')).getByRole('button', { name: /Everything else/ })).toHaveAttribute('aria-expanded', 'false')
+    expect(within(screen.getByTestId('review-run-section-rest')).getByRole('button', { name: /^Everything else/ })).toHaveAttribute('aria-expanded', 'false')
     expectCountsMatchRows()
 
     // The filters apply inside every section: counts still match the rows shown.

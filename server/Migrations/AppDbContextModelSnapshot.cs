@@ -12453,6 +12453,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("QueueFilters")
                         .HasColumnType("text");
 
+                    b.Property<string>("QueueSections")
+                        .HasColumnType("text");
+
                     b.Property<string>("SummaryLayout")
                         .HasMaxLength(8192)
                         .HasColumnType("character varying(8192)");
