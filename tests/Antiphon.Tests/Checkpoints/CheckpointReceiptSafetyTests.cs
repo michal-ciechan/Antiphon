@@ -51,7 +51,12 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             }
             try
             {
-                var result = await Child(root, run, verb);
+                // Group-110 round 13: a FIFO can block an open, so every FIFO case stays a killable native child. A
+                // symlink or directory cannot block: state.json keeps one native child per verb and the report.json /
+                // report.md cases run the same CLI dispatch in-process (six fewer dotnet children per kind).
+                var result = kind == "fifo" || name == "state.json"
+                    ? await Child(root, run, verb)
+                    : await RunReceiptCommandAsync(root, run, verb);
                 if (result.Exit != 2 || !result.Output.Contains("refused:", StringComparison.Ordinal))
                     failures.Add($"{kind}/{name}/{verb}: exit={result.Exit} {result.Output}");
                 if (kind == "symlink") File.ReadAllBytes(path + ".target").ShouldBe(original);

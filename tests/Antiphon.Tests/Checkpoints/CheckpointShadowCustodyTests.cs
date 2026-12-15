@@ -91,7 +91,11 @@ public sealed class CheckpointShadowCustodyTests : CheckpointTestBase
         var reportBytes = File.ReadAllBytes(Path.Combine(run, "report.json"));
         try
         {
-            var result = Wait(run);
+            // Group-110 round 13: the variant waits run the same `wait` verb in-process (Program.RunAsync, a fresh
+            // runtime). The separate-process path keeps its native proof in the accepted control above and in
+            // separate_wait_removes_only_the_sealed_tool_copy (four native waits); each variant was one more
+            // dotnet child (about 0.8 s CPU and 2 s on the tool lane).
+            var result = await WaitInProcess(run);
             result.Exit.ShouldBe(2, variant + ": " + result.Stdout + result.Stderr);
             Directory.Exists(tool).ShouldBeTrue(variant);
             File.ReadAllText(outside).ShouldBe("OUTSIDE");
@@ -146,6 +150,16 @@ public sealed class CheckpointShadowCustodyTests : CheckpointTestBase
         SafeWrite.Require(new RunStateStore().Write(Path.Combine(result.RunDirectory, "state.json"), new RunState
         { RunId = Path.GetFileName(result.RunDirectory), Source = receiptSource, Phase = "done", ExitCode = exit }));
         return result.RunDirectory;
+    }
+
+    private static async Task<CheckpointFixtureProcess.Output> WaitInProcess(string run)
+    {
+        using var output = new StringWriter();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var exit = await Antiphon.Checkpoints.Program.RunAsync(
+            ["wait", "--repo-root", Path.GetDirectoryName(run)!, "--run", run, "--max-wait", "1s"],
+            new CheckpointApp.Runtime { Output = output, CancellationToken = deadline.Token });
+        return new CheckpointFixtureProcess.Output(exit, output.ToString(), "");
     }
 
     private static CheckpointFixtureProcess.Output Wait(string run)
