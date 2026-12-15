@@ -2,7 +2,7 @@ namespace Antiphon.Checkpoints;
 
 /// <summary>
 /// Every git read the checkpoint tool makes, asked as an intent. The real adapter (CheckpointGitAdapter in
-/// tools/Antiphon.Checkpoints.Git) answers each in process with libgit2 where the layout allows it, else through a
+/// tools/Antiphon.Checkpoints.GitOperations) answers each in process with libgit2 where the layout allows it, else through a
 /// hardened git child, and never says which; tests answer from an in-memory fake (InMemoryCheckpointGit) over a real
 /// work tree on disk. Synchronous, as every call site is. The tool, not git, owns the work-tree bytes: content
 /// stamps and work-tree tokens stay in BuildConfinement and SourceSnapshot.

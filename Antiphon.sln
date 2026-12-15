@@ -63,7 +63,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Checkpoints", "too
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Checkpoints.Driver", "tools\Antiphon.Checkpoints.Driver\Antiphon.Checkpoints.Driver.csproj", "{6BCEE9AB-2597-4AD0-B21D-93590533B8F8}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Checkpoints.Git", "tools\Antiphon.Checkpoints.Git\Antiphon.Checkpoints.Git.csproj", "{F5A21B16-50F2-4293-B61E-7C76AA7E1709}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Checkpoints.GitOperations", "tools\Antiphon.Checkpoints.GitOperations\Antiphon.Checkpoints.GitOperations.csproj", "{F5A21B16-50F2-4293-B61E-7C76AA7E1709}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "regenerate-derived-impact-index", "regenerate-derived-impact-index", "{9ACA88C6-68C1-222B-09E8-371376530136}"
 EndProject
