@@ -212,7 +212,9 @@
         "CheckpointGitExecutableTests",
         "CheckpointSourceStateTests",
         "CheckpointHeadSourceInProcessTests",
-        "CheckpointGitEncodingScriptTests"
+        "CheckpointGitEncodingScriptTests",
+        "CheckpointLargeStampTests",
+        "CheckpointConfinementLedgerTests"
       ]
     },
     {
@@ -229,7 +231,9 @@
         "PhoneHomeRollingRunnerTests",
         "ReviewEvidenceRecoveryUnitTests",
         "TaskCompletionContinuationTests",
-        "TaskCompletionProgressPolicyTests"
+        "TaskCompletionProgressPolicyTests",
+        "BootStallDetectionTests",
+        "DelegationDispatchRecoveryBoundaryTests"
       ]
     },
     {
