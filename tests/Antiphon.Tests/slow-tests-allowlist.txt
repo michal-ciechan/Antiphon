@@ -459,3 +459,6 @@ Antiphon.Tests.Scripts.VolumeRetirementPublicationTests
 Antiphon.Tests.Invariants.VolumeRetirementPublicationInvariantTests
 # CARD-2488: first BridgeQueue harness starts/migrates PostgreSQL; seven real-timer delivery passes, class 37.8s on server2 at 425e72bd9.
 Antiphon.Tests.Application.SessionMessageQueueUnreadableDialogTests
+
+# CARD-2441: ReviewRecoveryWorld fixture with real Git refs and isolated PostgreSQL; Ready-debt rebind refusal matrix over lease-busy settlements.
+Antiphon.Tests.Application.C2441ReviewRebindAfterLeaseBusyTests

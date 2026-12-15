@@ -570,7 +570,7 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
                     var payload = Path.Combine(root, "payload.dat");
                     Require(Directory.Exists(directory), "fixture dir missing");
                     Require(File.Exists(payload), "payload.dat missing");
-                    Directory.Delete(directory, recursive: true);
+                    ReadOnlyDirectory.Delete(directory);
                     File.Move(payload, directory);
                     Require(!File.Exists(payload), "move left payload.dat");
                     Git("add", "-A", "--", "dir");
