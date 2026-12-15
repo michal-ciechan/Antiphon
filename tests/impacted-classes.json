@@ -843,7 +843,10 @@
         "tools/Antiphon.Checkpoints/ProjectWriteRoots.cs",
         "tools/Antiphon.Checkpoints/RepoPaths.cs",
         "tests/Antiphon.Tests/Checkpoints/ForwardingNativeIo.cs",
-        "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs"
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs"
       ],
       "classes": [
         "CheckpointLargeStampTests",
@@ -886,7 +889,9 @@
         "RerunFilterHostTests",
         "CheckpointFixtureGitEnvironmentTests",
         "CheckpointShadowCustodyTests",
-        "CheckpointRecoveryFixtureTests"
+        "CheckpointRecoveryFixtureTests",
+        "CheckpointStatePublicationTests",
+        "CheckpointLargeStampTests"
       ],
       "windows": "required"
     },
@@ -954,7 +959,8 @@
         "tests/Antiphon.Tests/Checkpoints/CheckpointTempRootSweep.cs",
         "tests/Antiphon.Tests/Checkpoints/CheckpointBoundedProbe.cs",
         "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
-        "tests/Antiphon.Tests/Checkpoints/CheckpointStepDeadline.cs"
+        "tests/Antiphon.Tests/Checkpoints/CheckpointStepDeadline.cs",
+        "scripts/lib/LeaseTempDirectory.cs"
       ],
       "classes": [
         "CheckpointTerminalReceiptTests",
