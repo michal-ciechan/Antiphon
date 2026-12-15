@@ -12201,6 +12201,7 @@
         "ReviewCommandNodeTests",
         "ReviewConfigBaselineTests",
         "ReviewContextLookupSchemaTests",
+        "ReviewContextMapTests",
         "ReviewContextReadSchemaTests",
         "ReviewConversationReplySyncTests",
         "ReviewCredentialFingerprintSchemaTests",
@@ -31504,7 +31505,8 @@
     {
       "path": "server/Application/Interfaces/IReviewContextReadStore.cs",
       "classes": [
-        "ReviewContextReadSchemaTests"
+        "ReviewContextMapTests",
+        "ReviewContextPlanTests"
       ]
     },
     {
@@ -33154,6 +33156,14 @@
       "path": "server/Application/Review/ReviewContextLookupQuery.cs",
       "classes": [
         "ReviewTranscriptLookupsTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewContextMap.cs",
+      "classes": [
+        "AgentTaskLandNotificationRescanTests",
+        "ReviewContextMapTests",
+        "ReviewContextPlanTests"
       ]
     },
     {
@@ -41898,6 +41908,13 @@
       ]
     },
     {
+      "path": "server/Application/Settings/ReviewContextMapSettings.cs",
+      "classes": [
+        "ReviewContextMapTests",
+        "ReviewContextPlanTests"
+      ]
+    },
+    {
       "path": "server/Application/Settings/ReviewContextPlanSettings.cs",
       "classes": [
         "ReviewContextPlanTests",
@@ -47784,7 +47801,6 @@
       "path": "server/Infrastructure/Data/ReviewContextReadStore.cs",
       "classes": [
         "ReviewContextLookupSchemaTests",
-        "ReviewContextPlanTests",
         "ReviewContextReadSchemaTests"
       ]
     },

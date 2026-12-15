@@ -48,9 +48,11 @@ public static class ReviewContextPlanSteps
         var sections = ReviewDiffAnchors.Sections(await walk.DiffAsync(scope, ct));
         var classifier = walk.Services.GetService<ReviewFileClassifier>() ?? ReviewFileClassifier.Default;
         var checks = await ReviewSelectionSteps.SelectedChecksAsync(walk, ct);
+        // GitHub #274: the repository's context map ranks the history (distinct pull requests, weighted by age; pins and excludes).
         var history = settings.HistoryMaxFiles > 0 && walk.Store is not null
-            ? await walk.Store.ContextReads
-                .MissedAsync(walk.Run.Subject.Repo, walk.Run.Id, walk.Iteration.Iteration, settings.HistoryMaxFiles, ct)
+            ? await ReviewContextMap.HistoryAsync(walk.Store.ContextReads,
+                walk.Services.GetService<IOptions<ReviewContextMapSettings>>()?.Value ?? new ReviewContextMapSettings(), walk.Run.Subject.Repo,
+                walk.Run.Subject.PrNumber, walk.Run.Id, walk.Iteration.Iteration, walk.Now(), settings.HistoryMaxFiles, ct)
             : [];
         ReviewContextPlanSearch? search = null;
         ReviewContextPlanProducers? producers = null;
@@ -76,7 +78,7 @@ public static class ReviewContextPlanSteps
             Chain = chain,
             ModelNote = note,
             ModelAdjusted = adjusted,
-            HistoryCandidates = candidates.Count(c => c.HistoryRuns > 0),
+            HistoryCandidates = candidates.Count(c => c.FromHistory),
             OverBudget = over,
             Budget = budget,
             Search = search,
@@ -360,7 +362,7 @@ public static class ReviewContextPlanSteps
         {
             if (byPath.TryGetValue(opened.Path, out var at))
             {
-                candidates[at] = candidates[at] with { HistoryRuns = opened.Runs };
+                candidates[at] = candidates[at] with { HistoryRuns = opened.Runs, HistoryHeldRuns = opened.HeldRuns, HistoryPinned = opened.Pinned };
                 continue;
             }
 
@@ -371,6 +373,8 @@ public static class ReviewContextPlanSteps
             Add(new ReviewContextPlanCandidate(opened.Path, classifier.Classify(opened.Path), ReviewContextPlanRoles.History, document.Text.Length)
             {
                 HistoryRuns = opened.Runs,
+                HistoryHeldRuns = opened.HeldRuns,
+                HistoryPinned = opened.Pinned,
                 Units = Matching(document, symbols),
                 Symbols = symbols.Where(document.Words.Contains).Order(StringComparer.Ordinal).Take(8).ToList(),
                 Signatures = Signatures(document),

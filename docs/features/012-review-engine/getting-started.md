@@ -4552,7 +4552,7 @@ Review:
     FullFileMaxChars: 60000    # a changed file larger than this holds its changed units instead
     SnippetMaxUnits: 4
     MaxRelatedFiles: 24        # tests, callers and consumers from the related-file discovery verify uses
-    HistoryMaxFiles: 20        # files reviewers opened in earlier runs while their pack did not hold them
+    HistoryMaxFiles: 20        # files from the repository's context map (GitHub #274): repo-wide, this PR's own, or pinned
     ProducerMaxFiles: 4        # GitHub #211: files writing a key a changed reader parses; 0 turns the search off
     ProducerScanFiles: 200     # GitHub #211: source files at the head the producer search reads, nearest to the readers first
     Chain: null                # the model mode's decision chain; null uses the node's (decisions-default)
@@ -4560,8 +4560,12 @@ Review:
 
 - **Candidates.** The changed files with their class (#161) and size; the tests, callers and consumers of the changed
   production files (the `ChangedAndRelated` discovery: imports, test pairs, symbol references); the selected checks'
-  `relatedFiles`; and the files reviewers of the repo opened (`Read` / `Grep` in their retained transcripts) in earlier runs
-  or rounds while their pack did not hold them.
+  `relatedFiles`; and the files of the repository's context map (GitHub #274, below): files reviewers opened (`Read` / `Grep`
+  in their retained transcripts) in earlier runs or rounds that are repo-wide (looked up in `MinPullRequests` pull requests)
+  or were looked up in this pull request's own earlier runs, held by their pack or not, plus every pinned file; excluded
+  files never. Ranked pinned first, then by the map's score. Before #274 the history was the newest 5,000 rows of files the
+  pack did not hold, by run count, so one pull request reviewed many times led the list and a file the plan held, which a
+  reviewer then opened, dropped out of it the next run.
 - **Producers of parsed data (GitHub #211).** A reader and the code that writes the data it parses often share no symbol,
   only a key as a string literal, so the discovery above never links them. For each changed production unit whose parse
   calls read a key (`TryGetProperty("key", ...)`, `GetProperty`, `GetValue<T>("key")`, through a same-file string constant
@@ -4612,6 +4616,32 @@ Review:
 - **Reads.** After the reviewers finish, collate reads each group's retained transcripts and stores every file it opened or
   searched (`ReviewContextReads`: run, iteration, group, path, reads, greps, whether the pack held it, the plan's decision).
   Without retained transcripts (`Review:Artifacts`) nothing is recorded.
+- **Context map (GitHub #274).** `GET /api/review-context/map?repo=owner/name[&kind=file|folder|pattern][&limit=]` ranks a
+  repository's files, folders (a read file's folder, or a searched directory) and search patterns (grep and glob) by the
+  distinct pull requests that looked them up, each weighted `0.5^(age / HalfLifeDays)` by its latest lookup, so a pull
+  request reviewed many times (or replayed by eval cases) counts once and old evidence fades. Files and folders come from
+  the reads above (`ReviewContextReads`, so the history recorded before #274 counts), patterns from the lookups below. Each
+  item has its pull requests, runs, calls, the runs that looked it up while their pack did not hold it, the runs whose pack
+  held it when a reviewer opened it (`heldShare`; a held file that was opened is `heldAndUsed`, not dropped), the groups,
+  first and last seen, `repoWide` (at least `MinPullRequests` pull requests) and the newest runs behind it. A repository
+  reviewed under another name shares the map through `Aliases` (an eval alias of the repository it replays): its pull
+  requests count as the target's. `PUT /api/review-context/map/pins` (`{ repo, kind, key, action: pin | exclude }`) and
+  `DELETE /api/review-context/map/pins?repo=&kind=&key=` pin or exclude an item: a pinned file is always a candidate of the
+  context plan's history, an excluded file or any file under an excluded folder never is (pattern pins only mark the map).
+  Reading needs instance scope or a grant on every repository name the map holds; a pin needs an operator or write access
+  to the repository. The repos page links each repository's **Context map** (`/reviews/context-map?repo=`).
+
+```yaml
+Review:
+  ContextMap:                  # live: a database override applies at once
+    HalfLifeDays: 14           # a pull request's evidence counts half after this many days
+    MinPullRequests: 2         # pull requests before an item is repo-wide (and a history candidate from another pull request)
+    MaxAgeDays: 120            # evidence older than this is not read
+    MaxRows: 50000             # the newest read rows (and search rows) the map reads; the response says when more were left out
+    Aliases:                   # repositories that share a map
+      - { Alias: acme/widgets-eval, Repo: acme/widgets }
+```
+
 - **Lookups (GitHub #274).** Collate also stores every call itself (`ReviewContextLookups`), in order per group: a Read with its
   line range when partial, a Grep with its pattern, file filter (`type:cs` for a type filter) and the files its result named (up
   to 20), a Glob with its pattern, searches of a directory or the whole repo included. Each call has its turn (one model message

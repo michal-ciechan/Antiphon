@@ -68,9 +68,13 @@ public sealed class ReviewContextReadSchemaTests
         stored.Select(r => (r.Path, r.Reads, r.Greps, r.InPack, r.PlanDecision)).ShouldBe(
             [("src/Billing/Tax.cs", 2, 1, true, "full"), ("src/Cache/Hydrator.cs", 2, 1, false, "skip")]);
 
-        var history = await store.MissedAsync("acme/widgets", next.Id, 1, 20, CancellationToken.None);
-        history.ShouldBe([new Antiphon.Server.Application.Interfaces.ReviewContextReadHistory("src/Cache/Hydrator.cs", 1, 3, "skip")]);
-        (await store.MissedAsync("other/repo", next.Id, 1, 20, CancellationToken.None)).ShouldBeEmpty();
+        // GitHub #274: the context map reads the rows of the named repositories (case-insensitive) with each run's pull request.
+        var (mapRows, truncated) = await store.MapReadsAsync(["acme/widgets"], now.AddDays(-1), 100, CancellationToken.None);
+        truncated.ShouldBeFalse();
+        mapRows.Select(r => (r.RunId, r.Path, r.InPack, r.PrNumber)).OrderBy(r => r.Path).ThenBy(r => r.RunId == next.Id)
+            .ShouldBe([(first.Id, "src/Billing/Tax.cs", true, (int?)null), (first.Id, "src/Cache/Hydrator.cs", false, null), (next.Id, "src/Other.cs", false, null)]);
+        (await store.MapReadsAsync(["acme/widgets"], now.AddDays(-1), 2, CancellationToken.None)).Truncated.ShouldBeTrue();
+        (await store.MapReadsAsync(["other/repo"], now.AddDays(-1), 100, CancellationToken.None)).Rows.ShouldBeEmpty();
         (await store.ForRunsAsync([first.Id, next.Id], CancellationToken.None)).Count.ShouldBe(3);
 
         db.ReviewRuns.Remove(await db.ReviewRuns.SingleAsync(r => r.Id == first.Id));

@@ -316,6 +316,11 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewContextPlanSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewContextPlanSettings>, ReviewContextPlanSettingsValidator>();
+        // GitHub #274: the per-repository context-miss map (half-life, minimum pull requests, aliases); a bad value stops startup with its key.
+        builder.Services.AddOptions<ReviewContextMapSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewContextMapSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewContextMapSettings>, ReviewContextMapSettingsValidator>();
         // GitHub #138: file classes for the decision diff window (and #137's size exclusions); a bad class name or glob stops startup.
         builder.Services.AddOptions<ReviewFileSettings>()
             .Bind(builder.Configuration.GetSection(ReviewFileSettings.SectionName))
@@ -1602,6 +1607,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewReadScope>();
         builder.Services.AddScoped<IReviewContextReadStore, ReviewContextReadStore>();
         builder.Services.AddScoped<ReviewContextLookupQuery>();
+        builder.Services.AddScoped<ReviewContextMapQuery>();
         builder.Services.AddHttpClient(ReviewIdentityMapper.ResolverClient);
         builder.Services.AddSingleton<IReviewExtensionRegistry, HttpReviewExtensionRegistry>();
         // CARD-2424: command nodes (Review:CommandNodesEnabled, CommandIsolation, CommandTimeoutSeconds); off by default.

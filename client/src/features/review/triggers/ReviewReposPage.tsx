@@ -233,6 +233,8 @@ function RepoRow({ repo, enrolled }: { repo: TriggerRepository; enrolled: boolea
         </div>
         <Group gap="xs">
           {enrolled && <Anchor size="sm" component={Link} to={triggerRuleLink('repo', repo.repositoryId)}>Repo rule</Anchor>}
+          {/* GitHub #274: what this repository's reviewers looked up beyond their packs */}
+          <Anchor size="sm" component={Link} to={`/reviews/context-map?repo=${encodeURIComponent(repo.fullName)}`}>Context map</Anchor>
           <Button variant="subtle" size="xs" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Decisions and explain</Button>
           {repo.source === 'configuration' ? <Text size="sm" c="dimmed">Read-only enrollment</Text> : (
             <Button variant="default" size="xs" disabled={!isLiveReview()} loading={enrollment.isPending}

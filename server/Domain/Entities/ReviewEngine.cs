@@ -536,6 +536,32 @@ public sealed class ReviewContextLookup
     public DateTime CreatedAt { get; set; }
 }
 
+/// <summary>
+/// GitHub #274: an item of a repository's context-miss map (a file, folder or search pattern) that someone pinned or excluded. A pinned
+/// file is always a candidate of the context plan's history; an excluded file, or any file under an excluded folder, never is.
+/// </summary>
+public sealed class ReviewContextMapPin
+{
+    public const string Pin = "pin";
+    public const string Exclude = "exclude";
+
+    public Guid Id { get; set; }
+
+    /// <summary>The map's repository, lower-case (an alias's target).</summary>
+    public string Repo { get; set; } = "";
+
+    /// <summary><c>file</c>, <c>folder</c> or <c>pattern</c>.</summary>
+    public string Kind { get; set; } = "";
+
+    public string Key { get; set; } = "";
+
+    /// <summary><see cref="Pin"/> or <see cref="Exclude"/>.</summary>
+    public string Action { get; set; } = "";
+
+    public string SetBy { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+}
+
 /// <summary>A finding raised by a reviewer (design 4.7, ABF review-findings/1).</summary>
 public sealed class ReviewFinding
 {

@@ -70,4 +70,65 @@ public partial class ReviewEndToEndApiTests
         using var missing = await client.GetAsync($"/api/review-runs/{Guid.NewGuid()}/context-reads");
         missing.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
+
+    /// <summary>
+    /// GitHub #274: a repository's context map ranks a file two pull requests opened outside their packs above one a single pull request
+    /// opened, keeps a held file a reviewer opened as held and used, lists search patterns, and takes a pin and its removal.
+    /// </summary>
+    [Test]
+    public async Task C274_the_repository_context_map_ranks_by_pull_requests_and_takes_pins()
+    {
+        const string repo = "acme/map-widgets";
+        var now = DateTime.UtcNow;
+        ReviewRun Run(int pr) => new()
+        {
+            Id = Guid.NewGuid(), Subject = new ReviewSubject { Id = Guid.NewGuid(), Repo = repo, PrNumber = pr, CreatedAt = now },
+            StartedAt = now, UpdatedAt = now,
+        };
+        var first = Run(31);
+        var second = Run(32);
+        ReviewContextRead Read(ReviewRun run, string path, bool inPack) => new()
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Repo = repo, GroupKey = "correctness", Path = path, Reads = 1, InPack = inPack, CreatedAt = now,
+        };
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.ReviewRuns.AddRange(first, second);
+            db.ReviewContextReads.AddRange(Read(first, "src/Retry.cs", false), Read(second, "src/Retry.cs", false), Read(second, "src/Clock.cs", false),
+                Read(first, "src/Lease.cs", true));
+            db.ReviewContextLookups.Add(new ReviewContextLookup
+            {
+                Id = Guid.NewGuid(), RunId = first.Id, Iteration = 1, Repo = repo, GroupKey = "correctness", Turn = 1, Sequence = 1, Tool = "grep",
+                Pattern = "ReleaseAsync", CreatedAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using var client = factory.CreateClient();
+        var map = await client.GetFromJsonAsync<JsonElement>($"/api/review-context/map?repo={repo}&kind=file");
+        map.GetProperty("repo").GetString().ShouldBe(repo);
+        var files = map.GetProperty("items").EnumerateArray().ToList();
+        files.Select(i => i.GetProperty("key").GetString()).ShouldBe(["src/Retry.cs", "src/Clock.cs", "src/Lease.cs"]);
+        (files[0].GetProperty("pullRequests").GetInt32(), files[0].GetProperty("repoWide").GetBoolean()).ShouldBe((2, true));
+        (files[2].GetProperty("heldAndUsed").GetBoolean(), files[2].GetProperty("heldShare").GetDouble()).ShouldBe((true, 1.0));
+        files[0].GetProperty("evidence").EnumerateArray().Select(e => e.GetProperty("prNumber").GetInt32()).Order().ShouldBe([31, 32]);
+        var patterns = await client.GetFromJsonAsync<JsonElement>($"/api/review-context/map?repo={repo}&kind=pattern");
+        patterns.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("key").GetString()).ShouldBe(["ReleaseAsync"]);
+
+        using var pinned = await client.PutAsJsonAsync("/api/review-context/map/pins", new { repo, kind = "file", key = "src/Lease.cs", action = "pin" });
+        pinned.StatusCode.ShouldBe(HttpStatusCode.OK, await pinned.Content.ReadAsStringAsync());
+        var after = await client.GetFromJsonAsync<JsonElement>($"/api/review-context/map?repo={repo}&kind=file");
+        var top = after.GetProperty("items").EnumerateArray().First();
+        (top.GetProperty("key").GetString(), top.GetProperty("pin").GetString()).ShouldBe(("src/Lease.cs", "pin"));
+
+        using var removed = await client.DeleteAsync($"/api/review-context/map/pins?repo={repo}&kind=file&key=src/Lease.cs");
+        removed.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        using var again = await client.DeleteAsync($"/api/review-context/map/pins?repo={repo}&kind=file&key=src/Lease.cs");
+        again.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        using var badKind = await client.GetAsync($"/api/review-context/map?repo={repo}&kind=symbol");
+        badKind.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        using var badRepo = await client.GetAsync("/api/review-context/map?repo=widgets");
+        badRepo.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
 }

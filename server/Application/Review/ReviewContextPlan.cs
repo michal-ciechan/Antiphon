@@ -73,8 +73,18 @@ public sealed record ReviewContextPlanCandidate(string Path, ReviewFileClass Cla
     /// <summary>The selected checks that declared the file (<c>relatedFiles</c>).</summary>
     public IReadOnlyList<string> Checks { get; init; } = [];
 
-    /// <summary>How many earlier runs' reviewers opened the file while their pack did not hold it.</summary>
+    /// <summary>How many earlier runs' reviewers opened the file (GitHub #274: held by their pack or not).</summary>
     public int HistoryRuns { get; init; }
+
+    /// <summary>GitHub #274: of <see cref="HistoryRuns"/>, the runs whose pack held the file when a reviewer opened it.</summary>
+    public int HistoryHeldRuns { get; init; }
+
+    /// <summary>GitHub #274: pinned in the repository's context map.</summary>
+    public bool HistoryPinned { get; init; }
+
+    /// <summary>GitHub #274: the file came from the history (opened in earlier runs, or pinned).</summary>
+    [JsonIgnore]
+    public bool FromHistory => HistoryRuns > 0 || HistoryPinned;
 
     /// <summary>GitHub #211: the keys a producer writes that a changed reader parses.</summary>
     public IReadOnlyList<string> Keys { get; init; } = [];
@@ -507,7 +517,7 @@ public static class ReviewContextPlanner
             return Entry(c, ReviewContextPlanDecision.Summary, $"{label}, changed (+{c.Added} -{c.Removed}); its diff is in the pack", RuleChangedOther);
 
         var names = c.Symbols.Count == 0 ? "" : $"; names {string.Join(", ", c.Symbols.Take(6))}";
-        var history = c.HistoryRuns > 0 ? $"; opened by reviewers in {c.HistoryRuns} earlier {(c.HistoryRuns == 1 ? "run" : "runs")} while not in their pack" : "";
+        var history = c.FromHistory ? "; " + Opened(c) : "";
         switch (c.Role)
         {
             case ReviewContextPlanRoles.Test:
@@ -540,7 +550,7 @@ public static class ReviewContextPlanner
                     ? Snippet(c, $"{declared}; over FullFileMaxChars, the units naming changed symbols", RuleDeclared, settings)
                     : Entry(c, ReviewContextPlanDecision.Summary, $"{declared}; over FullFileMaxChars", RuleDeclared);
             case ReviewContextPlanRoles.History:
-                var opened = $"opened by reviewers in {c.HistoryRuns} earlier {(c.HistoryRuns == 1 ? "run" : "runs")} while not in their pack{names}";
+                var opened = Opened(c) + names;
                 if (c.Units.Count > 0)
                     return Snippet(c, opened, RuleHistory, settings);
                 return c.Chars > 0 && c.Chars <= cap / 4
@@ -549,6 +559,21 @@ public static class ReviewContextPlanner
             default:
                 return Entry(c, ReviewContextPlanDecision.Skip, $"in a changed file's folder or imports; names no changed symbol{history}", RuleRelated);
         }
+    }
+
+    /// <summary>
+    /// The history's reason for a file: the earlier runs that opened it, how many of them had it in their pack (GitHub #274: a held file a
+    /// reviewer still opened stays in the history), and a pin in the repository's context map.
+    /// </summary>
+    private static string Opened(ReviewContextPlanCandidate c)
+    {
+        var runs = $"{c.HistoryRuns} earlier {(c.HistoryRuns == 1 ? "run" : "runs")}";
+        var opened = c.HistoryHeldRuns <= 0 ? $"opened by reviewers in {runs} while not in their pack"
+            : c.HistoryHeldRuns >= c.HistoryRuns ? $"opened by reviewers in {runs}, held by their pack each time"
+            : $"opened by reviewers in {runs}, {c.HistoryRuns - c.HistoryHeldRuns} of them while not in their pack";
+        if (!c.HistoryPinned)
+            return opened;
+        return c.HistoryRuns == 0 ? "pinned in the repository's context map" : $"pinned in the repository's context map; {opened}";
     }
 
     /// <summary>

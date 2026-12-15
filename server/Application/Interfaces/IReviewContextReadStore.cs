@@ -3,16 +3,30 @@ using Antiphon.Server.Domain.Entities;
 namespace Antiphon.Server.Application.Interfaces;
 
 /// <summary>
-/// GitHub #172: one file reviewers of a repo opened in earlier runs (or earlier iterations of this run) that their pack did not
-/// hold: how many runs opened it, how many reads and greps in all, and the context plan's last decision for it.
+/// GitHub #172: one file reviewers of a repo opened in earlier runs (or earlier iterations of this run): how many runs opened it, how
+/// many reads and greps in all, and the context plan's last decision for it. GitHub #274: the distinct pull requests, the runs whose
+/// pack held it when it was opened, and whether it is pinned in the repository's context map.
 /// </summary>
-public sealed record ReviewContextReadHistory(string Path, int Runs, int Reads, string? LastDecision);
+public sealed record ReviewContextReadHistory(string Path, int Runs, int Reads, string? LastDecision)
+{
+    public int PullRequests { get; init; }
+    public int HeldRuns { get; init; }
+    public bool Pinned { get; init; }
+}
 
 /// <summary>
 /// GitHub #172 follow-up: one stored reviewer output that recorded its first turn against the provider's prompt cache (its
 /// <c>prefixCache</c>, GitHub #162 follow-up): its run, iteration, execution order and the stored output.
 /// </summary>
 public sealed record ReviewPrefixCacheOutput(Guid RunId, int Iteration, int Sequence, string OutputJson);
+
+/// <summary>GitHub #274: one stored file read of a reviewer group (<see cref="ReviewContextRead"/>) with its run's pull request, for the map.</summary>
+public sealed record ReviewContextMapRead(Guid RunId, int Iteration, string GroupKey, string Repo, int? PrNumber, string Path, int Reads, int Greps,
+    bool InPack, string? PlanDecision, DateTime CreatedAt);
+
+/// <summary>GitHub #274: one stored search of a reviewer group (a <see cref="ReviewContextLookup"/> with a pattern), with its run's pull request.</summary>
+public sealed record ReviewContextMapSearch(Guid RunId, int Iteration, string GroupKey, string Repo, int? PrNumber, string Tool, string? SearchPath,
+    string Pattern, DateTime CreatedAt);
 
 /// <summary>GitHub #172: the files reviewers opened or searched, per run iteration and group (<see cref="ReviewContextRead"/>).</summary>
 public interface IReviewContextReadStore
@@ -24,11 +38,24 @@ public interface IReviewContextReadStore
     Task ReplaceAsync(Guid runId, int iteration, IReadOnlyList<ReviewContextRead> rows, CancellationToken ct);
 
     /// <summary>
-    /// The files reviewers of <paramref name="repo"/> opened that their pack did not hold, before this run iteration (earlier
-    /// runs, and earlier iterations of <paramref name="runId"/>): most runs first, then most reads, then path; at most
-    /// <paramref name="limit"/>.
+    /// GitHub #274: the read rows of the named repositories (lower-case names) since <paramref name="since"/>, with each run's pull
+    /// request: the newest <paramref name="max"/>, and whether more were left out.
     /// </summary>
-    Task<IReadOnlyList<ReviewContextReadHistory>> MissedAsync(string repo, Guid runId, int iteration, int limit, CancellationToken ct);
+    Task<(IReadOnlyList<ReviewContextMapRead> Rows, bool Truncated)> MapReadsAsync(IReadOnlyCollection<string> repos, DateTime since, int max,
+        CancellationToken ct);
+
+    /// <summary>GitHub #274: the lookups with a pattern (greps, globs) of the named repositories since <paramref name="since"/>, as <see cref="MapReadsAsync"/>.</summary>
+    Task<(IReadOnlyList<ReviewContextMapSearch> Rows, bool Truncated)> MapSearchesAsync(IReadOnlyCollection<string> repos, DateTime since,
+        int max, CancellationToken ct);
+
+    /// <summary>GitHub #274: the pins and excludes of a map's repository (lower-case).</summary>
+    Task<IReadOnlyList<ReviewContextMapPin>> PinsAsync(string repo, CancellationToken ct);
+
+    /// <summary>GitHub #274: sets one item's pin or exclude, replacing the one it had, and saves.</summary>
+    Task SetPinAsync(ReviewContextMapPin pin, CancellationToken ct);
+
+    /// <summary>GitHub #274: removes one item's pin or exclude; false when it had none.</summary>
+    Task<bool> RemovePinAsync(string repo, string kind, string key, CancellationToken ct);
 
     /// <summary>GitHub #274: replaces one run iteration's lookups, as <see cref="ReplaceAsync"/> does its reads.</summary>
     Task ReplaceLookupsAsync(Guid runId, int iteration, IReadOnlyList<ReviewContextLookup> rows, CancellationToken ct);

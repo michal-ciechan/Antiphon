@@ -57,4 +57,50 @@ public sealed class ReviewContextLookupSchemaTests
         await db.SaveChangesAsync();
         (await db.ReviewContextLookups.CountAsync(r => r.RunId == run.Id)).ShouldBe(0, "a run's lookups go with it");
     }
+
+    /// <summary>
+    /// GitHub #274: the context map reads a repository's searches with each run's pull request (alias names included, case ignored),
+    /// and keeps one pin or exclude per item, replaced when set again.
+    /// </summary>
+    [Test]
+    public async Task C274_map_searches_carry_the_pull_request_and_one_pin_is_kept_per_item()
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString));
+        (await db.Database.GetAppliedMigrationsAsync()).ShouldContain("20261215012247_AddReviewContextMapPins");
+        var now = DateTime.UtcNow;
+        ReviewRun Run(string repo, int pr) => new()
+        {
+            Id = Guid.NewGuid(), Subject = new ReviewSubject { Id = Guid.NewGuid(), Repo = repo, PrNumber = pr, CreatedAt = now },
+            StartedAt = now, UpdatedAt = now,
+        };
+        var live = Run("Acme/Widgets", 10);
+        var eval = Run("acme/widgets-eval", 10);
+        db.ReviewRuns.AddRange(live, eval);
+        ReviewContextLookup Search(ReviewRun run, string? pattern) => new()
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Repo = run.Subject.Repo, GroupKey = "deep", Turn = 1, Sequence = 1, Tool = "grep",
+            SearchPath = "src", Pattern = pattern, CreatedAt = now,
+        };
+        db.ReviewContextLookups.AddRange(Search(live, "RoundTax"), Search(eval, "Hydrate"), Search(live, null));
+        await db.SaveChangesAsync();
+        var store = new ReviewContextReadStore(db);
+
+        var (searches, truncated) = await store.MapSearchesAsync(["acme/widgets", "acme/widgets-eval"], now.AddDays(-1), 100, CancellationToken.None);
+        truncated.ShouldBeFalse();
+        searches.Select(s => (s.Pattern, s.PrNumber, s.SearchPath)).OrderBy(s => s.Pattern).ToList()
+            .ShouldBe([("Hydrate", (int?)10, "src"), ("RoundTax", 10, "src")], "a lookup with no pattern is not a search");
+
+        ReviewContextMapPin Pin(string action) => new()
+        {
+            Id = Guid.NewGuid(), Repo = "acme/widgets", Kind = "file", Key = "src/Cache/Hydrator.cs", Action = action, SetBy = "dana", CreatedAt = now,
+        };
+        await store.SetPinAsync(Pin("pin"), CancellationToken.None);
+        await store.SetPinAsync(Pin("exclude"), CancellationToken.None);
+        db.ChangeTracker.Clear();
+        (await store.PinsAsync("acme/widgets", CancellationToken.None)).Select(p => (p.Key, p.Action)).ShouldBe([("src/Cache/Hydrator.cs", "exclude")]);
+        (await store.RemovePinAsync("acme/widgets", "file", "src/Cache/Hydrator.cs", CancellationToken.None)).ShouldBeTrue();
+        (await store.RemovePinAsync("acme/widgets", "file", "src/Cache/Hydrator.cs", CancellationToken.None)).ShouldBeFalse();
+        (await store.PinsAsync("acme/widgets", CancellationToken.None)).ShouldBeEmpty();
+    }
 }

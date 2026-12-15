@@ -483,6 +483,9 @@ and the remaining routes.
 | GET | `/api/review-runs` | `{ items, total, finished, finishedHidden, ... }` of run summaries. Optional query filters are `status` (one or a comma-separated list), `active=true` (leave finished runs out), `repo`, `stage` and `q`. |
 | GET | `/api/review-runs/{id}/findings` | `{ items, total }` of findings with their response history. Optional query filter `status`. |
 | GET | `/api/review-runs/{id}/context-reads` | Every lookup the reviewers made (reads with line ranges, greps with patterns, globs) per iteration and group, with repeats across groups (GitHub #274). |
+| GET | `/api/review-context/map?repo=` | A repository's context-miss map: files, folders and search patterns ranked by distinct pull requests weighted by age, with the runs behind each (GitHub #274). |
+| PUT | `/api/review-context/map/pins` | Pins or excludes a map item; a pinned file is always a context-plan history candidate, an excluded one never (GitHub #274). |
+| DELETE | `/api/review-context/map/pins?repo=&kind=&key=` | Removes a map item's pin or exclude (GitHub #274). |
 | GET | `/api/review-runs/{id}/findings/dropped` | Candidates collate or the verifier dropped, and why, with the verifier probability (GitHub #79). |
 | GET | `/api/review-runs/{id}/findings/export` | Posted, not posted (below the bar) and dropped findings as one JSON document. |
 | GET | `/api/review-queue` | `{ items, total }` of open gates with their run and SLA. `scope` defaults to `All`. Use `Mine` for assignments to the viewer (or query `login`) and unassigned gates for the viewer's teams. Use `Teams` for the viewer's team gates, or all team-owned gates when the viewer has no configured teams. |

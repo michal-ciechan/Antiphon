@@ -33,6 +33,8 @@ public static class SettingKeys
         // GitHub #264 slice 5: the review engine's knobs.
         "Review:Agents", "Review:Reviewers", "Review:ContextSelection", "Review:ContextPlan", "Review:Decisions", "Review:Completions",
         "Review:ModelCache", "Review:Intake",
+        // GitHub #274: the context-miss map, read per request and per context plan.
+        "Review:ContextMap",
         // CARD-2424's command node keys sit in the root Review section, but the step and the runner read them from the options monitor.
         "Review:CommandNodesEnabled", "Review:CommandIsolation", "Review:CommandTimeoutSeconds",
     ];

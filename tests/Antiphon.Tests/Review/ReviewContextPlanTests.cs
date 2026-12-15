@@ -219,8 +219,17 @@ public class ReviewContextPlanTests
 
         rows.Select(r => (r.Path, r.Reads, r.InPack, r.PlanDecision)).OrderBy(r => r.Path, StringComparer.Ordinal).ShouldBe(
             [("src/Billing/Tax.cs", 1, true, "full"), (hydrator, 1, false, (string?)null)]);
-        var history = ReviewContextReadStore.Missed(rows, Guid.NewGuid(), 1, 20);
-        history.Select(h => (h.Path, h.Runs)).ShouldBe([(hydrator, 1)], "only the file the pack did not hold is a candidate");
+        // GitHub #274: the next run of the same pull request has both files; the held one stays in the history as held and used.
+        var reads = rows.Select(r => new ReviewContextMapRead(r.RunId, r.Iteration, r.GroupKey, r.Repo, 7, r.Path, r.Reads, r.Greps, r.InPack,
+            r.PlanDecision, r.CreatedAt)).ToList();
+        var map = new ReviewContextMapSettings();
+        var history = ReviewContextMap.History(reads, [], map, "acme/widgets", 7, Guid.NewGuid(), 1, DateTime.UtcNow, 20)
+            .Where(h => h.Path == hydrator).ToList();
+        history.Select(h => (h.Path, h.Runs, h.HeldRuns)).ShouldBe([(hydrator, 1, 0)]);
+        ReviewContextMap.History(reads, [], map, "acme/widgets", 7, Guid.NewGuid(), 1, DateTime.UtcNow, 20).Single(h => h.Path == "src/Billing/Tax.cs")
+            .HeldRuns.ShouldBe(1, "a file the pack held that a reviewer opened is kept as held and used");
+        ReviewContextMap.History(reads, [], map, "acme/widgets", 8, Guid.NewGuid(), 1, DateTime.UtcNow, 20)
+            .ShouldBeEmpty("one pull request's lookups are not repo-wide (MinPullRequests 2)");
 
         var walk = world.Walk();
         var scope = await walk.ScopeAsync(CancellationToken.None);

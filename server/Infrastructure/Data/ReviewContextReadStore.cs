@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,9 +8,6 @@ namespace Antiphon.Server.Infrastructure.Data;
 /// <summary>GitHub #172: <see cref="IReviewContextReadStore"/> over the caller's <see cref="AppDbContext"/>.</summary>
 public sealed class ReviewContextReadStore(AppDbContext db) : IReviewContextReadStore
 {
-    /// <summary>The most recent rows of a repo the history reads, so a busy repo's history stays a bounded query.</summary>
-    public const int MaxHistoryRows = 5_000;
-
     public async Task ReplaceAsync(Guid runId, int iteration, IReadOnlyList<ReviewContextRead> rows, CancellationToken ct)
     {
         await db.ReviewContextReads.Where(r => r.RunId == runId && r.Iteration == iteration).ExecuteDeleteAsync(ct);
@@ -26,29 +24,48 @@ public sealed class ReviewContextReadStore(AppDbContext db) : IReviewContextRead
         await db.ReviewContextLookups.AsNoTracking().Where(r => r.RunId == runId)
             .OrderBy(r => r.Iteration).ThenBy(r => r.GroupKey).ThenBy(r => r.Sequence).ToListAsync(ct);
 
-    public async Task<IReadOnlyList<ReviewContextReadHistory>> MissedAsync(string repo, Guid runId, int iteration, int limit,
-        CancellationToken ct)
+    public async Task<(IReadOnlyList<ReviewContextMapRead> Rows, bool Truncated)> MapReadsAsync(IReadOnlyCollection<string> repos, DateTime since,
+        int max, CancellationToken ct)
     {
-        if (limit <= 0)
-            return [];
-        var rows = await db.ReviewContextReads.AsNoTracking()
-            .Where(r => r.Repo == repo && !r.InPack && (r.RunId != runId || r.Iteration < iteration))
-            .OrderByDescending(r => r.CreatedAt).Take(MaxHistoryRows)
-            .ToListAsync(ct);
-        return Missed(rows, runId, iteration, limit);
+        var names = repos.ToList();
+        var rows = await (
+                from r in db.ReviewContextReads.AsNoTracking()
+                join run in db.ReviewRuns on r.RunId equals run.Id
+                where names.Contains(r.Repo.ToLower()) && r.CreatedAt >= since
+                orderby r.CreatedAt descending
+                select new ReviewContextMapRead(r.RunId, r.Iteration, r.GroupKey, r.Repo, run.Subject.PrNumber, r.Path, r.Reads, r.Greps, r.InPack,
+                    r.PlanDecision, r.CreatedAt))
+            .Take(max + 1).ToListAsync(ct);
+        return rows.Count > max ? (rows.Take(max).ToList(), true) : (rows, false);
     }
 
-    /// <summary>
-    /// The history <see cref="MissedAsync"/> returns, from rows already read: rows the pack did not hold, before this run
-    /// iteration, by path (most runs, then most reads, then path), at most <paramref name="limit"/>.
-    /// </summary>
-    public static IReadOnlyList<ReviewContextReadHistory> Missed(IEnumerable<ReviewContextRead> rows, Guid runId, int iteration, int limit) =>
-        rows.Where(r => !r.InPack && (r.RunId != runId || r.Iteration < iteration))
-            .GroupBy(r => r.Path, StringComparer.Ordinal)
-            .Select(g => new ReviewContextReadHistory(g.Key, g.Select(r => r.RunId).Distinct().Count(), g.Sum(r => r.Reads + r.Greps),
-                g.MaxBy(r => r.CreatedAt)!.PlanDecision))
-            .OrderByDescending(h => h.Runs).ThenByDescending(h => h.Reads).ThenBy(h => h.Path, StringComparer.Ordinal)
-            .Take(Math.Max(0, limit)).ToList();
+    public async Task<(IReadOnlyList<ReviewContextMapSearch> Rows, bool Truncated)> MapSearchesAsync(IReadOnlyCollection<string> repos,
+        DateTime since, int max, CancellationToken ct)
+    {
+        var names = repos.ToList();
+        var rows = await (
+                from l in db.ReviewContextLookups.AsNoTracking()
+                join run in db.ReviewRuns on l.RunId equals run.Id
+                where names.Contains(l.Repo.ToLower()) && l.CreatedAt >= since && l.Pattern != null && l.Pattern != ""
+                orderby l.CreatedAt descending
+                select new ReviewContextMapSearch(l.RunId, l.Iteration, l.GroupKey, l.Repo, run.Subject.PrNumber, l.Tool, l.SearchPath, l.Pattern!,
+                    l.CreatedAt))
+            .Take(max + 1).ToListAsync(ct);
+        return rows.Count > max ? (rows.Take(max).ToList(), true) : (rows, false);
+    }
+
+    public async Task<IReadOnlyList<ReviewContextMapPin>> PinsAsync(string repo, CancellationToken ct) =>
+        await db.ReviewContextMapPins.AsNoTracking().Where(p => p.Repo == repo).OrderBy(p => p.Kind).ThenBy(p => p.Key).ToListAsync(ct);
+
+    public async Task SetPinAsync(ReviewContextMapPin pin, CancellationToken ct)
+    {
+        await db.ReviewContextMapPins.Where(p => p.Repo == pin.Repo && p.Kind == pin.Kind && p.Key == pin.Key).ExecuteDeleteAsync(ct);
+        db.ReviewContextMapPins.Add(pin);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<bool> RemovePinAsync(string repo, string kind, string key, CancellationToken ct) =>
+        await db.ReviewContextMapPins.Where(p => p.Repo == repo && p.Kind == kind && p.Key == key).ExecuteDeleteAsync(ct) > 0;
 
     public async Task<IReadOnlyList<ReviewContextRead>> ForRunsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct) =>
         runIds.Count == 0 ? [] : await db.ReviewContextReads.AsNoTracking().Where(r => runIds.Contains(r.RunId)).ToListAsync(ct);
