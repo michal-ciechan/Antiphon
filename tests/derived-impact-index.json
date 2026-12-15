@@ -22435,7 +22435,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewFindingSyncUnitTests",
-        "ReviewPolicyBundleEditTests"
+        "ReviewImageRevisionReaderTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -41671,6 +41671,7 @@
     {
       "path": "server/Application/Settings/PostgresSettings.cs",
       "classes": [
+        "ReviewImageRevisionReaderTests",
         "ReviewOnlyStartupCompositionTests"
       ]
     },
@@ -52137,6 +52138,7 @@
         "MessagingPostgresPolicyTests",
         "PostgresIdleTransactionTests",
         "PostgresStartupSafetyTests",
+        "ReviewImageRevisionReaderTests",
         "ReviewOnlyStartupCompositionTests"
       ]
     },
