@@ -28,6 +28,9 @@ public sealed record SettingCatalogEntry(
     SettingOverrideInfo? Override,
     string? Refused);
 
+/// <summary>CARD-2497: an options type bound to a configuration section (<c>Configure&lt;T&gt;(section)</c> or <c>AddOptions&lt;T&gt;().Bind(section)</c>).</summary>
+public sealed record BoundSettingsSection(string Path, Type OptionsType);
+
 public sealed record SettingsCatalogView(bool OverridesEnabled, DateTime? LoadedAt, string? Error, IReadOnlyList<SettingCatalogEntry> Entries);
 
 /// <summary>
@@ -42,12 +45,20 @@ public sealed class SettingsCatalog
     private readonly IReadOnlyDictionary<string, string> startup;
 
     public SettingsCatalog(IConfiguration configuration, DatabaseSettingsSource database)
+        : this(configuration, database, static () => [])
+    {
+    }
+
+    public SettingsCatalog(IConfiguration configuration, DatabaseSettingsSource database, Func<IReadOnlyList<BoundSettingsSection>> bound)
     {
         root = configuration as IConfigurationRoot
             ?? throw new InvalidOperationException("The settings catalog needs the configuration root.");
         this.database = database;
         startup = Effective();
     }
+
+    /// <summary>CARD-2497: the sections a service collection binds options types to (red seam: none yet).</summary>
+    public static IReadOnlyList<BoundSettingsSection> BoundSections(IServiceCollection collection) => [];
 
     public SettingsCatalogView Read(IReadOnlyList<SettingOverride> overrides)
     {
