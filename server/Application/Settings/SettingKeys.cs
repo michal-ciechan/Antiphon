@@ -39,6 +39,8 @@ public static class SettingKeys
         "Review:CommandNodesEnabled", "Review:CommandIsolation", "Review:CommandTimeoutSeconds",
         // CARD-2493: the review background services read their settings every tick.
         "Review:Executor", "Review:Polling", "Review:Triggers", "Review:Trace:Otlp",
+        // CARD-2495: the orchestration sections whose readers take .Value per call, per scope or per job run.
+        "BlockedTaskParking", "WorkspaceAdmission", "Attention", "ExpectationWatchdog", "Watchdog", "Landing",
     ];
 
     /// <summary>Keys inside a <see cref="LiveSections"/> section that are still read once at startup (a worker count).</summary>
@@ -51,6 +53,14 @@ public static class SettingKeys
         "Review:Trace:Otlp:StartupLookbackMinutes",
         // CARD-2493: the trigger rule defaults (a separate options type) are still served from the plain options cache.
         "Review:Triggers:Defaults",
+        // CARD-2495: the occupancy loop returns at startup while the seat watch is off, and builds its timer once.
+        "Attention:SeatWatchEnabled", "Attention:OccupancySampleIntervalSeconds",
+        // CARD-2495: the Hangfire job is registered at startup only while the watchdog is on; the timing singleton is built once.
+        "ExpectationWatchdog:Enabled", "ExpectationWatchdog:Timing",
+        // CARD-2495: the scan loop returns at startup while the watchdog is off, and builds its timer once.
+        "Watchdog:Enabled", "Watchdog:ScanIntervalMs",
+        // CARD-2495: the branch deletion job is registered at startup only while deletion is on, under this id and schedule.
+        "Landing:DeleteSourceBranchAfterPublication", "Landing:SourceBranchDeletionJobId", "Landing:SourceBranchDeletionCron",
     ];
 
     /// <summary>

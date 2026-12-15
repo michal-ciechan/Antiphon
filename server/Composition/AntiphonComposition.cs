@@ -397,7 +397,7 @@ internal static class AntiphonComposition
                     Antiphon.Agents.Pty.PtyBackendPolicy.EnvVar, configuredBackend);
             }
         }
-        builder.Services.Configure<WatchdogSettings>(builder.Configuration.GetSection("Watchdog"));
+        builder.Services.Configure<WatchdogSettings>(builder.Configuration.GetSection(WatchdogSettings.SectionName));
         builder.Services.Configure<SessionReconciliationSettings>(builder.Configuration.GetSection("SessionReconciliation"));
         builder.Services.AddSingleton<IValidateOptions<HangfireSettings>, HangfireSettingsValidator>();
         builder.Services.AddOptions<HangfireSettings>()
@@ -843,7 +843,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IAgentTaskLandingProtocolStore, AgentTaskLandingProtocolStore>();
         builder.Services.AddScoped<ILandingProtocolAdmissionReader, LandingProtocolAdmissionReader>();
         // CARD-0589 S4: the land verifier holds a host build slot from the local session runner.
-        builder.Services.Configure<LandingSettings>(builder.Configuration.GetSection("Landing"));
+        builder.Services.Configure<LandingSettings>(builder.Configuration.GetSection(LandingSettings.SectionName));
         builder.Services.AddSingleton<IBuildSlotGate, SessionRunnerBuildSlotGate>();
         builder.Services.AddSingleton<ILandExecutionLease, LandExecutionLease>();
         builder.Services.AddSingleton<LandVerificationArtifacts>();

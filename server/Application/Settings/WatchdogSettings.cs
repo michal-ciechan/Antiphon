@@ -2,6 +2,7 @@ namespace Antiphon.Server.Application.Settings;
 
 public sealed class WatchdogSettings
 {
+    public const string SectionName = "Watchdog";
     public bool Enabled { get; set; } = true;
     public int ScanIntervalMs { get; set; } = 10_000;
     public int CooldownMs { get; set; } = 60_000;

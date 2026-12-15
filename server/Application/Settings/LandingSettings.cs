@@ -3,6 +3,8 @@ namespace Antiphon.Server.Application.Settings;
 /// <summary>CARD-0589 S4: <c>Landing</c> — how the land verifier waits for a host build slot.</summary>
 public sealed class LandingSettings
 {
+    public const string SectionName = "Landing";
+
     /// <summary>Disable pre-publication build skips. AlreadyPresent still performs no new publication.</summary>
     public bool ForceVerificationBuild { get; set; }
 

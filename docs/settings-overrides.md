@@ -22,7 +22,7 @@ environment variables.
 ## Live or restart
 
 A key is **live** when every reader takes it per use from an options monitor; the catalog lists these sections in
-`SettingKeys.LiveSections` (today `Resilience`, `Review:Credentials`, `Review:Policy`, `Schedules` and the review engine's knobs, each checked reader by
+`SettingKeys.LiveSections` (today `Resilience`, `Review:Credentials`, `Review:Policy`, `Schedules`, the review engine's knobs and six orchestration sections, each checked reader by
 reader). Every other key applies at the next restart: the catalog marks it `pendingRestart` when its value now differs from
 the value the process started with (`runningValue`). Sections move to the live list as their readers are converted.
 
@@ -57,6 +57,19 @@ that is still read once is listed in `SettingKeys.RestartKeys`:
   `PollSeconds` every tick, the rest every scan). Each loop keeps running while its service is off. Restart keys:
   `Review:Trace:Otlp:StartupLookbackMinutes` (read once, by the first scan) and `Review:Triggers:Defaults` (the trigger rule
   defaults are still served from the plain options cache).
+- The orchestration sections whose readers take `.Value` per call, per scope or per job run (CARD-2495):
+  `BlockedTaskParking`, `WorkspaceAdmission`, `Attention`, `ExpectationWatchdog` (the directives, read on each job run),
+  `Watchdog` (the rules and cooldown, read on each scan) and `Landing` (the verifier, build-slot gate and land protocol read
+  per land; the branch deletion sweep reads its monitor per run). Restart keys: `Attention:SeatWatchEnabled` and
+  `Attention:OccupancySampleIntervalSeconds` (the occupancy loop returns at startup while off and builds its timer once),
+  `ExpectationWatchdog:Enabled` (the Hangfire job is registered at startup only while on; off still applies at once, because
+  the job checks it each run) and `ExpectationWatchdog:Timing` (a singleton built once), `Watchdog:Enabled` and
+  `Watchdog:ScanIntervalMs` (the scan loop returns at startup while off and builds its timer once; off still applies at once,
+  because each scan checks it), and `Landing:DeleteSourceBranchAfterPublication`, `Landing:SourceBranchDeletionJobId` and
+  `Landing:SourceBranchDeletionCron` (the deletion job is registered at startup only while deletion is on; off still applies
+  at once through the service's monitor read). `StaleWorkingTranscript` stays restart-only: its recovery singleton copies the
+  settings at construction and its loop reads them once. `Delegation` and `Supervision` are not audited yet (the card's
+  second task) and stay restart-only.
 - Restart-only, by design for now: the other root `Review` keys (sign-in, cookie, key ring, layers and sources are read when the
   server composes its services), `Review:Files` (the file classifier is built once), `Review:Artifacts` (the artifact store
   keeps its path and limits), and every other section.

@@ -49,6 +49,15 @@ internal static class SettingOverridesComposition
         builder.Services.AddLiveOptions<ReviewPollingSettings>();
         builder.Services.AddLiveOptions<ReviewTriggerSettings>();
         builder.Services.AddLiveOptions<ReviewTraceOtlpSettings>();
+        // CARD-2495: the orchestration sections whose every reader takes .Value per call, per scope or per job run. The keys a hosted
+        // loop or a startup job registration reads once are SettingKeys.RestartKeys; StaleWorkingTranscript (its recovery singleton
+        // copies the value at construction), Delegation and Supervision stay restart-only.
+        builder.Services.AddLiveOptions<BlockedTaskParkingOptions>();
+        builder.Services.AddLiveOptions<WorkspaceAdmissionSettings>();
+        builder.Services.AddLiveOptions<AttentionSettings>();
+        builder.Services.AddLiveOptions<ExpectationWatchdogSettings>();
+        builder.Services.AddLiveOptions<WatchdogSettings>();
+        builder.Services.AddLiveOptions<LandingSettings>();
         builder.Services.AddScoped<ISettingOverrideStore>(sp =>
             sp.GetService<AppDbContext>() is { } db ? new SettingOverrideStore(db) : null!);
     }
