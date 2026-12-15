@@ -52,11 +52,11 @@ public sealed class ReviewService(
     Layers.ReviewLayerResolver? layerResolver = null,
     Decisions.CompletionChain? completions = null,
     IOptions<ReviewAgentSettings>? reviewAgents = null,
+    IReviewAgentRunner? reviewers = null,
     IReviewLayerMergeAgent? overlayMergeAgent = null,
     IOptions<ReviewLayerSettings>? overlayLayers = null,
     ReviewActivationEvalGate? activation = null,
-    ReviewActivationEvalContext? activationInputs = null,
-    IReviewAgentRunner? reviewers = null)
+    ReviewActivationEvalContext? activationInputs = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
