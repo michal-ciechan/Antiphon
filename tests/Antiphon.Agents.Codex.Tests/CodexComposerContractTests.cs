@@ -273,6 +273,24 @@ public class CodexComposerContractTests
     /// CodexStartupScreen's ruled-composer step and CodexPointerComposerEvidence. Asserted on the idle composer at the
     /// ready gate and on a wrapped typed body: the row over the composer's first row and the row under its last row are
     /// each a rule as wide as the 120-column grid, and the bottom rule sits directly over the footer.
+    /// <para>
+    /// CARD-2500, the real CLI on Windows: codex-cli 0.177.4 under modern ConPTY keeps the same geometry but leaves both
+    /// rule rows blank, because it draws the rules only when it detects colour support and on Windows it does not
+    /// detect any from TERM=xterm-256color (measured 2026-12-15: the raw stream carries no colour SGR at all, only bold
+    /// and dim; the idle grid reads tips, blank, blank, composer, blank, footer, shortcuts row). The rules came back
+    /// with FORCE_COLOR=3 in the child environment, not with COLORTERM=truecolor alone, and the warning-free launch
+    /// (child TMP outside the CODEX_HOME's temp root) drew no rules either. Antiphon sets neither variable on a Codex
+    /// launch, so a production Windows composer has blank rows where Linux draws rules, which the production
+    /// reader already takes (CodexStartupScreen skips one blank row over the footer). That row asserts the blank rows
+    /// in place of the rules, and no rule anywhere on the grid. FakeCodex draws the Linux layout on every platform.
+    /// </para>
+    /// <para>
+    /// The footer is the <c>GPT-&lt;model&gt; &lt;effort&gt; · &lt;cwd&gt;</c> row, read as the production readers read it
+    /// (<c>TryReadFooterOnlyModel</c>), not the 0.170+ row under it: the agents/shortcuts row on an idle composer, or the
+    /// lone <c>⚠ 1 warning · f2 to view</c> chip once text is typed. Both have a <c>·</c>-separated left half of two
+    /// or more words, so a bare <c>IsModelEffortCwdFooter</c> scan took them for the footer on every real 0.177 grid
+    /// (the measured Linux fixtures included).
+    /// </para>
     /// </summary>
     [Test]
     [Arguments("fake")]
@@ -286,7 +304,8 @@ public class CodexComposerContractTests
         (await codex.Adapter.WaitForReadyAsync(cancellationToken)).ShouldBeTrue($"[{target}] ready");
 
         var idle = (await codex.Client.GetSnapshotAsync(codex.SessionId, cancellationToken)).RenderedScreen;
-        AssertRuledComposer(target, "idle", idle, expectedComposerRows: 1);
+        var rulesDrawn = !(codex.IsReal && OperatingSystem.IsWindows());
+        AssertComposerChrome(target, "idle", idle, expectedComposerRows: 1, rulesDrawn);
 
         var body = "CX-RULED " + string.Concat(Enumerable.Repeat("wrapped composer text ", 8)).TrimEnd();
         await codex.WriteAsync(body, cancellationToken);
@@ -301,28 +320,41 @@ public class CodexComposerContractTests
         }
         CodexPointerComposerEvidence.IsComplete(typed, body)
             .ShouldBeTrue($"[{target}] the typed body must be whole in the ruled composer. Screen:\n{typed}");
-        AssertRuledComposer(target, "typed", typed, expectedComposerRows: 2);
+        AssertComposerChrome(target, "typed", typed, expectedComposerRows: 2, rulesDrawn);
     }
 
-    private static void AssertRuledComposer(string target, string phase, string screen, int expectedComposerRows)
+    private static void AssertComposerChrome(
+        string target, string phase, string screen, int expectedComposerRows, bool rulesDrawn)
     {
         const int gridColumns = 120;
         var lines = CodexStartupScreen.NormalizeLines(screen);
-        var footer = Array.FindLastIndex(lines, CodexStartupScreen.IsModelEffortCwdFooter);
+        var footer = Array.FindLastIndex(lines, line => CodexStartupScreen.IsModelEffortCwdFooter(line)
+            && CodexStartupScreen.TryReadFooterOnlyModel(line.Trim(), out _));
         footer.ShouldBeGreaterThan(2, $"[{target}] {phase}: a model footer. Screen:\n{screen}");
 
         var bottomRule = footer - 1;
-        IsFullWidthRule(lines[bottomRule], gridColumns)
-            .ShouldBeTrue($"[{target}] {phase}: the row directly over the footer must be a full-width rule. Screen:\n{screen}");
+        IsRuleRow(lines[bottomRule], gridColumns, rulesDrawn)
+            .ShouldBeTrue($"[{target}] {phase}: the row directly over the footer must be {RuleRowName(rulesDrawn)}. Screen:\n{screen}");
 
         var top = bottomRule - 1;
         while (top >= 0 && !CodexStartupScreen.TryParseComposer(lines[top], out _, out _))
             top--;
-        top.ShouldBeGreaterThan(0, $"[{target}] {phase}: a composer row under the bottom rule. Screen:\n{screen}");
+        top.ShouldBeGreaterThan(0, $"[{target}] {phase}: a composer row over the bottom rule row. Screen:\n{screen}");
         (bottomRule - top).ShouldBe(expectedComposerRows, $"[{target}] {phase}: composer rows. Screen:\n{screen}");
-        IsFullWidthRule(lines[top - 1], gridColumns)
-            .ShouldBeTrue($"[{target}] {phase}: the row over the composer must be a full-width rule. Screen:\n{screen}");
+        IsRuleRow(lines[top - 1], gridColumns, rulesDrawn)
+            .ShouldBeTrue($"[{target}] {phase}: the row over the composer must be {RuleRowName(rulesDrawn)}. Screen:\n{screen}");
+        if (!rulesDrawn)
+        {
+            lines.ShouldNotContain(line => CodexStartupScreen.IsComposerRuleRow(line),
+                $"[{target}] {phase}: Windows Codex without colour support draws no rule (FORCE_COLOR set?). Screen:\n{screen}");
+        }
     }
+
+    private static bool IsRuleRow(string line, int columns, bool rulesDrawn) =>
+        rulesDrawn ? IsFullWidthRule(line, columns) : line.Length == 0;
+
+    private static string RuleRowName(bool rulesDrawn) =>
+        rulesDrawn ? "a full-width rule" : "the blank row Windows Codex draws in place of a rule";
 
     private static bool IsFullWidthRule(string line, int columns) =>
         CodexStartupScreen.IsComposerRuleRow(line) && line.Trim().Length == columns;
