@@ -1873,6 +1873,11 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<CodeHostResponseCache>());
         builder.Services.AddSingleton<GitHubAppTokens>();
         builder.Services.AddHttpClient<GitHubCodeHost>();
+        // CARD-2418 (D-7, D-10): image revision labels, from allowlisted https registries only (Review:Oci). Redirects are not followed
+        // by the handler: the reader follows one on the registry host and fails any other.
+        builder.Services.AddOptions<ReviewOciSettings>().Bind(builder.Configuration.GetSection(ReviewOciSettings.SectionName));
+        builder.Services.AddHttpClient<IImageRevisionReader, OciImageRevisionReader>()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
         builder.Services.AddTransient<ICodeHost>(sp => sp.GetRequiredService<GitHubCodeHost>());
         builder.Services.AddSingleton<ICodeHost, LocalGitCodeHost>();
         builder.Services.AddScoped<CodeHostRouter>();

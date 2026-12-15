@@ -2714,7 +2714,7 @@ or removed entry, a key listed twice, a quoting-only change, a version that is n
 digits, `.`, `_`, `-` or `+`, and a key absent from `Repos` give none. Nothing in the file, a
 chart's `repository:` URL included, is requested; the bump resolves through the same compare. A key
 that contains `:` (a registry port) cannot be written as a configuration key. Not built yet:
-resolvers from OCI image labels, and deployment-specific checks.
+deployment-specific checks.
 
 When the tag is a build number rather than a ref, `Workflow` on a `ShippedSources` entry names the
 CI workflow that builds it, as its file name (`release.yml`) or numeric id:
@@ -2730,6 +2730,32 @@ SHAs, and the section names the workflow and both SHAs. A version with no such r
 fails, leaves the range unresolved (`no workflow run named 1.2.150 in release.yml`); the
 `RefTemplate` refs are not compared instead. No artifact or log is downloaded, and a host other than
 GitHub has no workflow runs, so every range of such an entry stays unresolved there.
+
+When the image carries the commit it was built from as its `org.opencontainers.image.revision`
+label, `ImageRegistry` and `ImageRepository` on a `ShippedSources` entry name where to read it:
+
+```json
+{ "Files": ["tenants/**/values.yaml"], "Keys": ["**.image.tag"], "SourceRepo": "owner/orders", "RefTemplate": "v{version}",
+  "ImageRegistry": "https://ghcr.io", "ImageRepository": "owner/orders" }
+```
+
+and the server allows that registry, with its pull token kept in user secrets or the environment:
+
+```json
+"Review": { "Oci": { "AllowHosts": ["ghcr.io"], "Registries": { "ghcr.io": { "Token": "<pull token>" } } } }
+```
+
+Each version is read as a tag of that image: the
+manifest, and its config blob when the manifest carries no revision annotation. No layer is read.
+Two labels that are full commit SHAs are the compared range, and the section names both. A tag
+with no such label falls back to the `RefTemplate` refs, and so does a registry that is not an
+`https` URI whose host is in `AllowHosts` (it is never requested). A read that fails (no answer
+within 10 seconds, a non-success status, a redirect off the registry host, a body over 1 MiB, a
+config blob that does not match its digest) leaves the range unresolved, and the `RefTemplate` refs
+are not compared instead. The registry written in the values file is never called. The token is sent
+only to its own host; a `401` whose bearer realm is on that host is exchanged once for a pull token,
+and a realm elsewhere is a failure. A failure names its kind or HTTP status, never the token or the
+request. `Workflow` wins over the image when both are set.
 
 ### Dependency graph (GitHub #222)
 
