@@ -460,6 +460,117 @@ public class ReviewModelCacheTests
         origin.ShouldBe(new ReviewModelCacheOrigin(request.RunId, request.NodeExecutionId, null, "correctness", 1));
     }
 
+    /// <summary>
+    /// GitHub #294 (CARD-2525): an eval repeat past the first is its own entry, like a decision sample. Under <c>use</c> the
+    /// first eval pays for each repeat once, repeat 1 keeps the key a run outside an eval has, and a later run of the same eval
+    /// replays every repeat from the cache.
+    /// </summary>
+    [Test]
+    public async Task Each_eval_repeat_past_the_first_is_its_own_entry_and_a_rerun_of_the_eval_replays_every_repeat()
+    {
+        var harness = new Harness(ReviewModelCacheModes.Eval);
+        var plain = await harness.StepAsync(dryRun: true);
+        plain!.Status.ShouldBe(ReviewModelCacheOutcome.Miss);
+
+        var first = new Dictionary<int, ReviewModelCacheOutcome>();
+        for (var repeat = 1; repeat <= 3; repeat++)
+            first[repeat] = (await harness.StepAsync(dryRun: true, evalRepeat: repeat))!;
+        first[1].Status.ShouldBe(ReviewModelCacheOutcome.Hit, "repeat 1 keeps the usual key");
+        first[1].Key.ShouldBe(plain.Key);
+        first[2].Status.ShouldBe(ReviewModelCacheOutcome.Miss, "repeat 2 is a real sample, not repeat 1's answer");
+        first[3].Status.ShouldBe(ReviewModelCacheOutcome.Miss, "repeat 3 is a real sample too");
+        new[] { first[1].Key, first[2].Key, first[3].Key }.Distinct().Count().ShouldBe(3);
+        harness.Decisions.Calls.ShouldBe(3);
+
+        for (var repeat = 1; repeat <= 3; repeat++)
+        {
+            var again = (await harness.StepAsync(dryRun: true, evalRepeat: repeat))!;
+            again.Status.ShouldBe(ReviewModelCacheOutcome.Hit, $"a rerun replays repeat {repeat}");
+            again.Key.ShouldBe(first[repeat].Key);
+        }
+
+        harness.Decisions.Calls.ShouldBe(3, "the rerun of the eval called no model");
+        (await harness.StepAsync(dryRun: true, ReviewModelCacheDirectives.Refresh, evalRepeat: 2))!.Key.ShouldBe(first[2].Key,
+            "refresh re-samples the same repeat's entry");
+    }
+
+    /// <summary>GitHub #294 (CARD-2525): the repeat keys every kind of call a step makes: the reviewer session and a completion as well as a decision.</summary>
+    [Test]
+    public async Task An_eval_repeat_keys_reviewer_sessions_and_completions_as_well_as_decisions()
+    {
+        var harness = new Harness(ReviewModelCacheModes.Always);
+        var inner = new ScriptedRunner();
+        var runner = harness.Cache.Wrap(inner);
+        var request = Reviewer();
+        async Task<ReviewAgentResult> ReviewAsync(int? repeat)
+        {
+            var context = new ReviewModelCacheContext(Guid.NewGuid(), false, null) { EvalRepeat = repeat };
+            ReviewAgentResult result;
+            using (ReviewModelCacheScope.Enter(context))
+            {
+                result = await runner.RunAsync(request, CancellationToken.None);
+                if (result.Status == ReviewAgentStatus.Pending)
+                    result = await runner.RunAsync(request with { Handle = result.Handle }, CancellationToken.None);
+            }
+
+            await harness.Cache.CommitAsync(context, CancellationToken.None);
+            return result;
+        }
+
+        var one = await ReviewAsync(1);
+        var two = await ReviewAsync(2);
+        one.CacheLookup!.Status.ShouldBe(ReviewModelCacheOutcome.Miss);
+        two.CacheLookup!.Status.ShouldBe(ReviewModelCacheOutcome.Miss, "repeat 2 runs its own reviewer session");
+        two.CacheLookup.Key.ShouldNotBe(one.CacheLookup.Key);
+        two.CacheLookup.Manifest.Single(c => c.Name == "evalRepeat").Label.ShouldBe("2");
+        (await ReviewAsync(2)).CacheLookup!.Status.ShouldBe(ReviewModelCacheOutcome.Hit);
+        (await ReviewAsync(null)).CacheLookup!.Key.ShouldBe(one.CacheLookup.Key, "repeat 1 keeps the usual key");
+        inner.Starts.ShouldBe(2);
+
+        var settings = new ReviewCompletionSettings
+        {
+            Providers = { ["scripted"] = new ReviewCompletionProvider { Dialect = "scripted", Model = "m1" } },
+            Chains = { ["c"] = [new ReviewDecisionChainEntry { Provider = "scripted" }] },
+        };
+        var model = new ScriptedCompletionModel { Text = "good" };
+        var cache = harness.CacheFor(completions: settings);
+        var chain = new CompletionChain([model], Options.Create(settings), NullLogger<CompletionChain>.Instance, cache);
+        var ask = new CompletionRequest("Answer.", [new CompletionInput("x", "y")], "text");
+        async Task<ReviewModelCacheOutcome> CompleteAsync(int? repeat)
+        {
+            var context = new ReviewModelCacheContext(Guid.NewGuid(), false, null) { EvalRepeat = repeat };
+            using (ReviewModelCacheScope.Enter(context))
+                await chain.CompleteAsync("c", ask, _ => true, CancellationToken.None);
+            await cache.CommitAsync(context, CancellationToken.None);
+            return context.Summary()!;
+        }
+
+        var c1 = await CompleteAsync(1);
+        var c2 = await CompleteAsync(2);
+        c2.Status.ShouldBe(ReviewModelCacheOutcome.Miss, "repeat 2 makes its own completion");
+        c2.Key.ShouldNotBe(c1.Key);
+        (await CompleteAsync(2)).Status.ShouldBe(ReviewModelCacheOutcome.Hit);
+        model.Calls.ShouldBe(2);
+    }
+
+    /// <summary>GitHub #294 (CARD-2525): a node step of an eval run carries the run's repeat into its cache context; a run outside an eval has none.</summary>
+    [Test]
+    public void A_node_step_carries_its_eval_runs_repeat_into_the_cache_context()
+    {
+        var run = new ReviewRun { Id = Guid.NewGuid(), DryRun = true, ModelCache = "use", EvalId = "abc123def456", EvalRepeat = 3 };
+        var execution = new ReviewNodeExecution { Id = Guid.NewGuid(), NodeId = "reviewer", ItemKey = "correctness", Iteration = 1 };
+        var hashes = new Dictionary<string, string> { ["checks"] = "c1" };
+
+        var context = ReviewModelCacheContext.ForStep(run, execution, hashes);
+        context.EvalRepeat.ShouldBe(3);
+        (context.RunId, context.DryRun, context.Directive, context.ConfigHashes).ShouldBe((run.Id, true, "use", (IReadOnlyDictionary<string, string>)hashes));
+        context.Origin.ShouldBe(new ReviewModelCacheOrigin(run.Id, execution.Id, "reviewer", "correctness", 1));
+
+        run.EvalId = null;
+        run.EvalRepeat = null;
+        ReviewModelCacheContext.ForStep(run, execution, null).EvalRepeat.ShouldBeNull();
+    }
+
     private static ReviewAgentRequest Reviewer() => new(Guid.NewGuid(), 1, 1, "correctness", "# pack\nthe diff", "abc123", ["SEED-0001"],
         "acme/widgets", 41, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 1, Tier: "standard", NodeExecutionId: Guid.NewGuid());
 
@@ -494,9 +605,9 @@ public class ReviewModelCacheTests
             LastResult = await Cache.Wrap(Decisions).DecideAsync(new DecisionRequest("state", [DecisionQuestion.Noul(Decisions.Question, "?")]),
                 new DecisionOptions("scripted", "m1"), CancellationToken.None);
 
-        public async Task<ReviewModelCacheOutcome?> StepAsync(bool dryRun, string? directive = null)
+        public async Task<ReviewModelCacheOutcome?> StepAsync(bool dryRun, string? directive = null, int? evalRepeat = null)
         {
-            var context = new ReviewModelCacheContext(Guid.NewGuid(), dryRun, directive);
+            var context = new ReviewModelCacheContext(Guid.NewGuid(), dryRun, directive) { EvalRepeat = evalRepeat };
             using (ReviewModelCacheScope.Enter(context))
                 await DecideAsync();
             await Cache.CommitAsync(context, CancellationToken.None);

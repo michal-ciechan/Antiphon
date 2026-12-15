@@ -32,6 +32,23 @@ public sealed class ReviewModelCacheContext(Guid runId, bool dryRun, string? dir
     /// </summary>
     public IReadOnlyDictionary<string, string>? ConfigHashes { get; init; }
 
+    /// <summary>
+    /// GitHub #294: the eval repeat (1..n) of the run this step belongs to; null outside an eval. Each repeat past the first is
+    /// its own cache entry, as a decision sample is, so repeats under <c>use</c> are real samples and a later run of the same eval
+    /// replays every repeat.
+    /// </summary>
+    public int? EvalRepeat { get; init; }
+
+    /// <summary>
+    /// GitHub #118/#294: the cache context of one node step of <paramref name="run"/>: its dry-run flag and directive, the
+    /// execution as the origin, the run's layer hashes and its eval repeat.
+    /// </summary>
+    public static ReviewModelCacheContext ForStep(ReviewRun run, ReviewNodeExecution execution, IReadOnlyDictionary<string, string>? configHashes) =>
+        new(run.Id, run.DryRun, run.ModelCache, execution.Id, execution.NodeId, execution.ItemKey, execution.Iteration)
+        {
+            ConfigHashes = configHashes,
+        };
+
     /// <summary>GitHub #136: where an answer stored in this step was made (the run, and the step's execution when known).</summary>
     public ReviewModelCacheOrigin Origin { get; } = new(runId, executionId, nodeId, itemKey, iteration);
 
