@@ -373,8 +373,19 @@ public class SessionRunnerEventPumpTests
                 || Interlocked.CompareExchange(ref _armed, 2, 1) != 1)
                 return result;
             CommandId = eventData.CommandId;
-            Baseline = Convert.ToInt64(command.Parameters.Cast<DbParameter>()
-                .Single(p => p.ParameterName.Contains("baselineSequence", StringComparison.Ordinal)).Value);
+            // The confirm read's only Int64 parameter is the baseline sequence; select it by
+            // type, not by the C# variable name EF derives the parameter name from (the
+            // CARD-1729 store port renamed it baselineSequence -> afterSequence), and surface
+            // a mismatch on Entered instead of a silent wait timeout.
+            var sequences = command.Parameters.Cast<DbParameter>().Where(p => p.Value is long).ToList();
+            if (sequences.Count != 1)
+            {
+                Entered.TrySetException(new InvalidOperationException(
+                    $"Confirm read carried {sequences.Count} Int64 parameters; expected the baseline sequence only: "
+                    + string.Join(", ", command.Parameters.Cast<DbParameter>().Select(p => p.ParameterName))));
+                return result;
+            }
+            Baseline = (long)sequences[0].Value!;
             Interlocked.Increment(ref _hits);
             Entered.TrySetResult();
             await Release.Task.WaitAsync(cancellationToken);
