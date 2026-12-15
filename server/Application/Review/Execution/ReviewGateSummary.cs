@@ -296,13 +296,15 @@ internal static partial class ReviewGateSummary
             .Select(v => new GateFixedFinding(v.Key, v.Commit)).ToList() ?? [];
         var url = ReviewRunUrl.Create(walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, run.Id);
         var subject = run.Subject.PrNumber is { } number ? $"{run.Subject.Repo} #{number}" : run.Subject.Repo;
+        var compact = ReviewCompactSummary.IsOn(policy);
         return new GateSummaryFacts(run.Round, walk.Iteration.Iteration, kind, reasons, team, url, open, fixedFindings, run.Subject.Title, subject)
         {
             Carried = ReviewCarriedFindings.Of(findings, run.Round, policy, report),
             Checks = walk.CheckLinks(),
-            Compact = ReviewCompactSummary.IsOn(policy),
+            Compact = compact,
             OpenSeverities = blocking.Select(f => f.Severity).ToList(),
-            Cost = ReviewCompactSummary.Cost(walk, policy),
+            // The cost is only read for the compact line.
+            Cost = compact ? ReviewCompactSummary.Cost(walk, policy) : null,
         };
     }
 

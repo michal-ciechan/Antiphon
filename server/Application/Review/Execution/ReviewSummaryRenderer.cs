@@ -94,9 +94,13 @@ internal static class ReviewSummaryRenderer
         // GitHub #278: SummaryShape compact folds the default body into one <details> block, the cost footer nested last; an authored
         // template keeps its own shape. Off (the default) adds nothing, so the default body is the legacy body byte for byte.
         Func<string, string> shape = body => body;
-        if (ReviewCompactSummary.IsOn(policy))
+        var compact = ReviewCompactSummary.IsOn(policy);
+        if (compact)
         {
-            closing = footer;
+            // CARD-2487 review D-1: no model-written details tag (the deck card preview on the run link, a fix-check citation, a carried
+            // finding's detail) may close the block early; the header and footer are server-written apart from such text.
+            standardHeader = ReviewCompactSummary.Inert(standardHeader);
+            closing = ReviewCompactSummary.Inert(footer);
             var counts = ReviewCompactSummary.Counts.Of(inline.Concat(summaryOnly).Select(f => f.Severity)
                 .Concat((carriedFindings ?? []).Select(c => c.Severity)));
             var line = ReviewCompactSummary.Line(ReviewCompactSummary.Verdict(counts, null, "no open findings"), walk.Run.Round, counts,
@@ -112,7 +116,8 @@ internal static class ReviewSummaryRenderer
         var overviewPlaced = false;
         if (!authored)
         {
-            var legacy = shape(standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline, details: details, notInline: notInline).Body + closing);
+            var legacy = shape(standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline, details: details, notInline: notInline,
+                inert: compact).Body + closing);
             if (legacy.Length <= MaxLegacyBodyCharacters)
                 return new(legacy, summaryOnly.Count);
             walk.Warnings.Add("Oversized Publish summary; used the bounded default summary.");
@@ -267,7 +272,7 @@ internal static class ReviewSummaryRenderer
 
     private static (string Body, int SummaryOnlyCount, bool Truncated) Findings(IReadOnlyList<ReviewFinding> inline,
         IReadOnlyList<ReviewFinding> summaryOnly, bool literal, string newline, int? budget = null, bool details = false,
-        Func<ReviewFinding, string, string>? notInline = null)
+        Func<ReviewFinding, string, string>? notInline = null, bool inert = false)
     {
         var text = new StringBuilder();
         var inlineCount = AppendGroup(inline, $"Findings:{newline}", includeLine: false);
@@ -284,7 +289,7 @@ internal static class ReviewSummaryRenderer
                 var key = Display(finding.Key);
                 var severity = finding.Severity.ToString().ToLowerInvariant();
                 var path = includeLine ? $"{finding.FilePath}:{finding.LineStart}" : finding.FilePath;
-                var location = literal ? Literal(path) : "\x60" + path + "\x60";
+                var location = literal ? Literal(path) : "\x60" + (inert ? ReviewCompactSummary.Inert(path) : path) + "\x60";
                 var prefix = includeLine ? $"- {key}" : $"- **{key}**";
                 var record = $"{(count == 0 ? label : "")}{prefix} {severity} · {location}: {Display(finding.Title)}{newline}"
                     + (includeLine && details ? Details(finding, location) : "");
@@ -302,7 +307,8 @@ internal static class ReviewSummaryRenderer
             return count;
         }
 
-        string Display(string value) => literal ? Literal(value) : value;
+        // CARD-2487 review D-1: in compact mode a model-written details tag is inert, so it cannot close the folded block early.
+        string Display(string value) => literal ? Literal(value) : inert ? ReviewCompactSummary.Inert(value) : value;
 
         // GitHub #92: a summary-only finding at minor or above is posted in full, not as its title alone: the reason it is not
         // inline, its body and its suggested change, folded so the summary stays short. First-round nits keep one line.
@@ -315,8 +321,13 @@ internal static class ReviewSummaryRenderer
             var block = new StringBuilder()
                 .Append("  <details><summary>Not inline: ").Append(reason).Append("</summary>")
                 .Append(newline).Append(newline);
-            foreach (var line in (finding.Body ?? "").Trim().ReplaceLineEndings("\n").Split('\n'))
+            var lines = (finding.Body ?? "").Trim().ReplaceLineEndings("\n").Split('\n');
+            foreach (var line in lines)
                 block.Append("  ").Append(Display(line)).Append(newline);
+            // CARD-2487 review D-1: in compact mode a fence the body never closes is closed here, before the suggestion and the
+            // block's own </details>, so the rest of the summary is not read as code.
+            if (inert && ReviewCompactSummary.UnclosedFence(lines) is { } unclosed)
+                block.Append("  ").Append(unclosed).Append(newline);
             if (!string.IsNullOrWhiteSpace(finding.Suggestion))
             {
                 // The suggestion is code, shown as written, in both modes: its fence is longer than any backtick run in it, so a
