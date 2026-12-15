@@ -230,6 +230,115 @@ public sealed class C0824WorkspaceSlotRehomeTests
         Directory.Exists(lease.Path).ShouldBeFalse("the settled quarantine's worktree is disposed");
     }
 
+    // CARD-2440. A clean refusal (the 2026-12-13 `clean: protected_repository` rows) is planted as a FIFO under build
+    // output: the clean refuses it as unproven_content, and deleting it stands in for the cause going away.
+    private static void MakeFifo(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var mkfifo = Process.Start(new ProcessStartInfo("mkfifo", [path]) { UseShellExecute = false })!;
+        mkfifo.WaitForExit();
+        mkfifo.ExitCode.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task C2440_ColdResetCleanRefusalQuarantineAutoReleases(CancellationToken ct)
+    {
+        // CARD-2440 (b): a cold reset's own clean-refusal quarantine no longer holds the pool once the cause is gone.
+        using var scratch = Create();
+        var pool = scratch.Pool(Settings(settings =>
+        {
+            settings.ScheduledExecute = true;
+            settings.MaxQuarantinedDirectories = 0;
+        }));
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("released");
+        var fifo = Path.Combine(lease.Path, "bin", "Debug", "pipe");
+        MakeFifo(fifo);
+
+        var reset = await pool.ColdResetAsync(new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(),
+            [lease.SlotId], false, "rc", "rc qualification"), ct);
+
+        reset.Slots.ShouldHaveSingleItem().Outcome.ShouldBe("quarantined");
+        var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        (row.Class, row.Reason).ShouldBe(("filesystem", "cold-reset"));
+        row.Error.ShouldStartWith("clean: unproven_content");
+        row.TaskId.ShouldBeNull("a cold reset runs on a Free slot");
+        (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(scratch.RequestB(), ct)))
+            .Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
+
+        await pool.MaintainAsync(ct);
+        File.Exists(Path.Combine(lease.Path, "bin", "Debug", "pipe")).ShouldBeTrue();
+        pool.Ledger().QuarantinedDirectories.Single().Outcome.ShouldBe("automatic: unproven_content",
+            "the recheck runs and holds while the refused entry remains");
+
+        File.Delete(fifo);
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+
+        var closed = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        closed.IsOpen.ShouldBeFalse(closed.Outcome);
+        closed.Disposition.ShouldBe("Pushed");
+        Directory.Exists(lease.Path).ShouldBeFalse("the quarantined cold-reset directory is disposed");
+        Git(scratch.Clone, "worktree", "list", "--porcelain").ShouldNotContain("worktree " + lease.Path + "\n");
+        pool.Ledger().Attention.ShouldContain(entry => entry.Key == WorkspaceSlotCodes.QuarantineAutoReleased
+            && entry.Detail == closed.DirId);
+        (await pool.LeaseAsync(scratch.RequestB(), ct)).SlotId.ShouldBe(lease.SlotId, "the pool is no longer degraded");
+    }
+
+    [Test]
+    public async Task C2440_ColdResetQuarantineHoldsLaterWork(CancellationToken ct)
+    {
+        // CARD-2440 (b) guard: the automatic recheck re-proves custody; a cold-reset row carries no authority of its own.
+        using var scratch = Create();
+        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("released");
+        MakeFifo(Path.Combine(lease.Path, "bin", "pipe"));
+        (await pool.ColdResetAsync(new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(),
+            [lease.SlotId], false, "rc", "rc qualification"), ct)).Slots.ShouldHaveSingleItem().Outcome.ShouldBe("quarantined");
+        File.Delete(Path.Combine(lease.Path, "bin", "pipe"));
+
+        Plant(lease.Path, "untracked.txt", "only copy");
+        await pool.MaintainAsync(ct);
+        File.ReadAllText(Path.Combine(lease.Path, "untracked.txt")).ShouldBe("only copy");
+        pool.Ledger().QuarantinedDirectories.Single().Outcome.ShouldBe("automatic: dirty_or_status_unknown");
+
+        ScratchGit.CommitPath(lease.Path, "untracked.txt", "only copy", "c2440");
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+        File.ReadAllText(Path.Combine(lease.Path, "untracked.txt")).ShouldBe("only copy");
+        var held = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        held.Outcome.ShouldBe("automatic: unpushed_or_history_unknown");
+        held.IsOpen.ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task C2440_SettledReleaseCleanRefusalAutoReleases(CancellationToken ct)
+    {
+        // CARD-2440: the ordinary settled releases of 2026-12-13 (filesystem/reset `clean: ...`) recheck too.
+        using var scratch = Create();
+        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var fifo = Path.Combine(lease.Path, "bin-c2440", "pipe");
+        MakeFifo(fifo);
+        (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct))
+            .Outcome.ShouldBe("quarantined");
+        var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        (row.Class, row.Reason).ShouldBe(("filesystem", "reset"));
+        row.Error.ShouldStartWith("clean: unproven_content");
+        row.SettledLeaseGeneration.ShouldBe(lease.Generation);
+
+        await pool.MaintainAsync(ct);
+        pool.Ledger().QuarantinedDirectories.Single().Outcome.ShouldBe("automatic: unproven_content");
+        File.Delete(fifo);
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+
+        var closed = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        closed.IsOpen.ShouldBeFalse(closed.Outcome);
+        Directory.Exists(lease.Path).ShouldBeFalse();
+    }
+
 
     [Test]
     [Arguments(false)]
