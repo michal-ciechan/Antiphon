@@ -33720,7 +33720,6 @@
       "path": "server/Application/Review/ReviewPoller.cs",
       "classes": [
         "FlowApiTests",
-        "HostedPumpCancellationGuardTests",
         "ReviewBackgroundLiveSettingsTests",
         "ReviewDisputesTests",
         "ReviewEvalsTests",
@@ -45469,6 +45468,7 @@
     {
       "path": "server/Infrastructure/Configuration/DatabaseSettings.cs",
       "classes": [
+        "ReviewBackgroundLiveSettingsTests",
         "SettingOverridesTests"
       ]
     },
