@@ -98,13 +98,13 @@ internal static partial class ReviewGateSummary
     {
         var body = DefaultBody(facts);
         if (template is null)
-            return body;
+            return Compact(facts, body);
         if (ReviewSummaryTemplate.TryParse(template, null, out var parsed, ReviewSummaryTemplateKind.Gate)
             && parsed!.TryRender(Slot, ReviewSummaryRenderer.MaxCustomBodyBytes, out var rendered)
             && !string.IsNullOrWhiteSpace(rendered))
             return rendered;
         warnings.Add("Invalid, oversized or empty gate summary template; posted the default round summary.");
-        return body;
+        return Compact(facts, body);
 
         string Slot(string name) => name switch
         {
@@ -121,6 +121,20 @@ internal static partial class ReviewGateSummary
             "defaultBody" => body.TrimEnd(),
             _ => throw new InvalidOperationException("Unrecognised gate summary slot."),
         };
+    }
+
+    /// <summary>
+    /// GitHub #278: with <see cref="GateSummaryFacts.Compact"/> the default round summary is one <c>&lt;details&gt;</c> block: a 👤 line (❌
+    /// when a blocker is open) with the run link, round, verdict, open counts and cost, the reasons and the rest of the body inside.
+    /// </summary>
+    private static string Compact(GateSummaryFacts facts, string body)
+    {
+        if (!facts.Compact)
+            return body;
+        var counts = ReviewCompactSummary.Counts.Of(facts.OpenSeverities);
+        var human = facts.Kind == ReviewGateKind.ApprovalGate ? "human approval required" : "human review required";
+        var line = ReviewCompactSummary.Line(ReviewCompactSummary.Verdict(counts, human, "approved"), facts.Round, counts, facts.Url, facts.Cost);
+        return ReviewCompactSummary.Wrap(line, body, null, "\n");
     }
 
     /// <summary>
@@ -275,7 +289,8 @@ internal static partial class ReviewGateSummary
         var run = walk.Run;
         var policy = walk.Policy.ForRepo(run.Subject.Repo).Policy;
         var findings = await walk.Store.TrackedFindingsAsync(run, ct);
-        var open = findings.Where(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)).OrderBy(f => f.CreatedAt).Select(f => f.Key).ToList();
+        var blocking = findings.Where(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)).OrderBy(f => f.CreatedAt).ToList();
+        var open = blocking.Select(f => f.Key).ToList();
         var report = ReviewFixVerifySteps.Report(walk);
         var fixedFindings = report?.Verdicts.Where(v => v.Verdict == FixVerifyVerdicts.Fixed)
             .Select(v => new GateFixedFinding(v.Key, v.Commit)).ToList() ?? [];
@@ -285,6 +300,9 @@ internal static partial class ReviewGateSummary
         {
             Carried = ReviewCarriedFindings.Of(findings, run.Round, policy, report),
             Checks = walk.CheckLinks(),
+            Compact = ReviewCompactSummary.IsOn(policy),
+            OpenSeverities = blocking.Select(f => f.Severity).ToList(),
+            Cost = ReviewCompactSummary.Cost(walk, policy),
         };
     }
 

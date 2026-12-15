@@ -88,10 +88,21 @@ internal static class ReviewSummaryRenderer
         // legacy body byte for byte; footer adds one line after the default body's own footer, never to an authored template.
         var display = policy is null ? ReviewCostDisplay.Hidden : ReviewCostDisplay.For(policy);
         ReviewRunUsage? usage = null;
-        var costFooter = policy is not null && ReviewRunUsage.FooterFor(walk, policy, "publish", newline) is { } costLine
-            ? $"{newline}{costLine}{newline}"
-            : "";
+        var costLine = policy is null ? null : ReviewRunUsage.FooterFor(walk, policy, "publish", newline);
+        var costFooter = costLine is not null ? $"{newline}{costLine}{newline}" : "";
         var closing = footer + costFooter;
+        // GitHub #278: SummaryShape compact folds the default body into one <details> block, the cost footer nested last; an authored
+        // template keeps its own shape. Off (the default) adds nothing, so the default body is the legacy body byte for byte.
+        Func<string, string> shape = body => body;
+        if (ReviewCompactSummary.IsOn(policy))
+        {
+            closing = footer;
+            var counts = ReviewCompactSummary.Counts.Of(inline.Concat(summaryOnly).Select(f => f.Severity)
+                .Concat((carriedFindings ?? []).Select(c => c.Severity)));
+            var line = ReviewCompactSummary.Line(ReviewCompactSummary.Verdict(counts, null, "no open findings"), walk.Run.Round, counts,
+                ReviewRunUsage.From(walk).RunUrl, ReviewCompactSummary.Cost(walk, policy!));
+            shape = body => ReviewCompactSummary.Wrap(line, body, costLine, newline);
+        }
         var runLinkPlaced = false;
         var usageHidden = false;
         // The composed overview is emitted once: at its slot, else after the header. Without a usable Prompt
@@ -101,7 +112,7 @@ internal static class ReviewSummaryRenderer
         var overviewPlaced = false;
         if (!authored)
         {
-            var legacy = standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline, details: details, notInline: notInline).Body + closing;
+            var legacy = shape(standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline, details: details, notInline: notInline).Body + closing);
             if (legacy.Length <= MaxLegacyBodyCharacters)
                 return new(legacy, summaryOnly.Count);
             walk.Warnings.Add("Oversized Publish summary; used the bounded default summary.");
@@ -139,15 +150,15 @@ internal static class ReviewSummaryRenderer
 
         // Reserve whole Markdown blocks before accepting any finding records.
         var notice = $"{newline}{TruncationNotice}{newline}";
-        var budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(standardHeader + overviewBlock + closing + notice);
+        var budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(shape(standardHeader + overviewBlock + closing + notice));
         if (budget < 0)
         {
             standardHeader = heading;
-            budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(standardHeader + overviewBlock + closing + notice);
+            budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(shape(standardHeader + overviewBlock + closing + notice));
         }
 
         var fallback = Findings(inline, summaryOnly, literal: true, newline, budget, details, notInline);
-        return new(standardHeader + overviewBlock + fallback.Body + closing + (fallback.Truncated ? notice : ""), fallback.SummaryOnlyCount);
+        return new(shape(standardHeader + overviewBlock + fallback.Body + closing + (fallback.Truncated ? notice : "")), fallback.SummaryOnlyCount);
 
         string Section(string name) => name switch
         {
