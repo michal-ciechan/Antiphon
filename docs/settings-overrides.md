@@ -57,9 +57,14 @@ that is still read once is listed in `SettingKeys.RestartKeys`:
   `PollSeconds` every tick, the rest every scan). Each loop keeps running while its service is off. Restart keys:
   `Review:Trace:Otlp:StartupLookbackMinutes` (read once, by the first scan) and `Review:Triggers:Defaults` (the trigger rule
   defaults are still served from the plain options cache).
+- `Review:Files` and the `Review:Artifacts` limits (CARD-2494): the file classifier the review steps resolve is rebuilt when
+  `Review:Files` changes (a change that fails its validation keeps the last good classifier), and the file, S3 and Postgres
+  artifact stores and the pruner read `MaxBytes`, `RetentionDays`, `MaxTotalBytes` and `LowSpaceFreeBytes` per use. Restart
+  keys: `Review:Artifacts:Store`, `Path` and `S3` (the store and its client are composed once), `SweepEnabled` and `Prune`
+  (whether the sweeper and the pruner run, and the pruner's interval, are decided at startup) and `ExcludePullRequestText`
+  (the agent runners take their copy when they are built).
 - Restart-only, by design for now: the other root `Review` keys (sign-in, cookie, key ring, layers and sources are read when the
-  server composes its services), `Review:Files` (the file classifier is built once), `Review:Artifacts` (the artifact store
-  keeps its path and limits), and every other section.
+  server composes its services), and every other section.
 
 A guard test (CARD-2496, `SettingOverridesApiTests`) fails when a section registered with `AddLiveOptions` is missing from
 `SettingKeys.LiveSections`, or a listed section is served from the plain options cache; the listed sections whose readers take

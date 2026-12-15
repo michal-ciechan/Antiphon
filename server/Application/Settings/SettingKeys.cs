@@ -39,6 +39,8 @@ public static class SettingKeys
         "Review:CommandNodesEnabled", "Review:CommandIsolation", "Review:CommandTimeoutSeconds",
         // CARD-2493: the review background services read their settings every tick.
         "Review:Executor", "Review:Polling", "Review:Triggers", "Review:Trace:Otlp",
+        // CARD-2494: the file classifier is rebuilt when its globs change; the artifact size and retention limits are read per use.
+        "Review:Files", "Review:Artifacts",
     ];
 
     /// <summary>Keys inside a <see cref="LiveSections"/> section that are still read once at startup (a worker count).</summary>
@@ -51,6 +53,10 @@ public static class SettingKeys
         "Review:Trace:Otlp:StartupLookbackMinutes",
         // CARD-2493: the trigger rule defaults (a separate options type) are still served from the plain options cache.
         "Review:Triggers:Defaults",
+        // CARD-2494: the artifact storage is composed once: which store, its path or bucket and client, whether the sweeper and the
+        // pruner run (and the pruner's interval), and the agent runners' copy of ExcludePullRequestText taken when they are built.
+        "Review:Artifacts:Store", "Review:Artifacts:Path", "Review:Artifacts:S3", "Review:Artifacts:SweepEnabled", "Review:Artifacts:Prune",
+        "Review:Artifacts:ExcludePullRequestText",
     ];
 
     /// <summary>

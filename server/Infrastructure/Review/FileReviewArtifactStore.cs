@@ -11,11 +11,12 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
     : IReviewArtifactStore
 {
     private readonly string? _root = settings.Value.Path;
-    private readonly int _maxBytes = settings.Value.EffectiveMaxBytes;
-    private readonly int _retentionDays = settings.Value.EffectiveRetentionDays;
+    // CARD-2494: the path and SweepEnabled (whether the sweeper runs, decided at startup) are read once; the size and retention
+    // limits per use, so a Review:Artifacts override of them applies at once.
+    private readonly bool _sweep = settings.Value.SweepEnabled;
 
     public bool Enabled => !string.IsNullOrWhiteSpace(_root);
-    public int MaxBytes => _maxBytes;
+    public int MaxBytes => settings.Value.EffectiveMaxBytes;
 
     public async Task WriteAsync(ReviewArtifactLocation location, int attempt, string part, string text, CancellationToken ct)
     {
@@ -27,8 +28,8 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
         {
             Directory.CreateDirectory(directory);
             await using (var file = File.Create(temporary))
-                await WriteGzipAsync(file, text, _maxBytes, ct);
-            using var lease = settings.Value.SweepEnabled ? await LockDirectoryAsync(directory, ct) : null;
+                await WriteGzipAsync(file, text, MaxBytes, ct);
+            using var lease = _sweep ? await LockDirectoryAsync(directory, ct) : null;
             File.SetLastWriteTimeUtc(temporary, time.GetUtcNow().UtcDateTime);
             File.Move(temporary, path, overwrite: true);
         }
@@ -72,7 +73,7 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
         return null;
     }
 
-    private DateTime Cutoff => time.GetUtcNow().UtcDateTime.AddDays(-_retentionDays);
+    private DateTime Cutoff => time.GetUtcNow().UtcDateTime.AddDays(-settings.Value.EffectiveRetentionDays);
 
     private static IReadOnlyList<ReviewArtifactPart> List(string directory, DateTime cutoff)
     {
