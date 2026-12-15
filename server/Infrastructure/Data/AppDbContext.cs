@@ -761,6 +761,8 @@ public partial class AppDbContext : DbContext
             entity.Property(u => u.Email).IsRequired().HasMaxLength(256);
             entity.Property(u => u.IsAdmin).IsRequired();
             entity.Property(u => u.DisplayName).HasMaxLength(200);
+            entity.Property(u => u.DisplayNameEdited).IsRequired();
+            entity.Property(u => u.ShortAlias).HasMaxLength(User.ShortAliasMaxLength);
             entity.Property(u => u.IdentitySource).HasMaxLength(64);
             entity.Property(u => u.CreatedAt).IsRequired();
 

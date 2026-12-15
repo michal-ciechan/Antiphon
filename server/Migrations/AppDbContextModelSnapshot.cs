@@ -15815,6 +15815,9 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<bool>("DisplayNameEdited")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -15832,6 +15835,10 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<DateTime?>("LastSeenAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ShortAlias")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
 
                     b.Property<string>("UserName")
                         .IsRequired()
@@ -15853,6 +15860,7 @@ namespace Antiphon.Server.Migrations
                         {
                             Id = new Guid("a0000000-0000-0000-0000-000000000001"),
                             CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            DisplayNameEdited = false,
                             Email = "admin@antiphon.local",
                             IsAdmin = true,
                             IsOperator = true,

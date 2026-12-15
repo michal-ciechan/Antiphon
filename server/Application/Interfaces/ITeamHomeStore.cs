@@ -37,6 +37,12 @@ public interface ITeamHomeStore
     /// <summary>False when no such person exists.</summary>
     Task<bool> SetOperatorAsync(string login, bool isOperator, CancellationToken ct);
 
+    /// <summary>
+    /// GitHub #289 (CARD-2517): sets the person's display name and short alias (already normalised). A non-null display name is
+    /// kept across sign-ins; null lets the next sign-in fill it again. Null when no such person exists.
+    /// </summary>
+    Task<User?> UpdateProfileAsync(string login, string? displayName, string? shortAlias, CancellationToken ct);
+
     Task<IReadOnlyList<Team>> ListTeamsAsync(CancellationToken ct);
 
     Task<IReadOnlyList<TeamMembership>> ListMembershipsAsync(string? teamKey, string? login, CancellationToken ct);

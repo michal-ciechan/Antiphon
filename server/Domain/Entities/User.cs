@@ -6,6 +6,9 @@ namespace Antiphon.Server.Domain.Entities;
 /// </summary>
 public class User
 {
+    /// <summary>GitHub #289 (CARD-2517): the longest short alias.</summary>
+    public const int ShortAliasMaxLength = 3;
+
     public Guid Id { get; set; }
 
     /// <summary>The code-host login (unique). For the seeded admin, "admin".</summary>
@@ -20,6 +23,18 @@ public class User
     public bool IsOperator { get; set; }
 
     public string? DisplayName { get; set; }
+
+    /// <summary>
+    /// GitHub #289 (CARD-2517): the person's own display name is kept. True once the person (or an operator, for a service
+    /// account) set <see cref="DisplayName"/> by hand; a sign-in then no longer overwrites it with the code host's name.
+    /// </summary>
+    public bool DisplayNameEdited { get; set; }
+
+    /// <summary>
+    /// GitHub #289 (CARD-2517): the up-to-3-character alias the avatar shows (for example "MC" or "JPL"). Null means the
+    /// avatar derives initials from the display name or login.
+    /// </summary>
+    public string? ShortAlias { get; set; }
 
     /// <summary>How the person was last recognised: code-host sign-in, proxy header, BYOA, default.</summary>
     public string? IdentitySource { get; set; }

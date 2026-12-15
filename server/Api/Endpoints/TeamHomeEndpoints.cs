@@ -78,7 +78,28 @@ public static class TeamHomeEndpoints
         var people = app.MapGroup("/api/people").WithTags("Team home");
         people.MapGet("/", async (ITeamHomeStore store, PersonDirectory directory, CancellationToken ct) =>
             Results.Ok((await store.ListUsersAsync(ct)).Select(u => new PersonDto(u.UserName, u.DisplayName,
-                u.IsOperator || directory.IsConfiguredOperator(u.UserName), u.IdentitySource, u.LastSeenAt)).ToList()));
+                u.IsOperator || directory.IsConfiguredOperator(u.UserName), u.IdentitySource, u.LastSeenAt, u.ShortAlias,
+                PersonProfiles.IsServiceAccount(u.UserName))).ToList()));
+        // GitHub #289 (CARD-2517): one person's profile (the avatar hover card and /people/{login}), and the alias and display
+        // name editor: a person edits their own, an operator a service account's.
+        people.MapGet("/{login}", async (string login, ICurrentUser user, ITeamHomeStore store, PersonDirectory directory,
+            CancellationToken ct) =>
+        {
+            var row = await store.FindUserAsync(login.Trim().TrimStart('@'), ct) ?? throw new NotFoundException("Person", login);
+            return Results.Ok(await ProfileAsync(row, user, directory, ct));
+        });
+        people.MapPut("/{login}/profile", async (string login, UpdatePersonProfileRequest request, ICurrentUser user,
+            ITeamHomeStore store, PersonDirectory directory, CancellationToken ct) =>
+        {
+            var target = login.Trim().TrimStart('@');
+            if (!PersonProfiles.CanEdit(user.UserName, user.IsOperator, target))
+                throw new ForbiddenException("Only the person themselves, or an operator for a service account, can change this profile.");
+            var displayName = PersonProfiles.NormaliseDisplayName(request.DisplayName);
+            var alias = PersonProfiles.NormaliseAlias(request.ShortAlias);
+            var row = await store.UpdateProfileAsync(target, displayName, alias, ct) ?? throw new NotFoundException("Person", login);
+            directory.Invalidate();
+            return Results.Ok(await ProfileAsync(row, user, directory, ct));
+        });
         people.MapPut("/{login}/operator", async (string login, SetOperatorRequest request, ICurrentUser user, ITeamHomeStore store,
             PersonDirectory directory, CancellationToken ct) =>
         {
@@ -115,6 +136,13 @@ public static class TeamHomeEndpoints
             return Results.NoContent();
         });
     }
+
+    private static async Task<PersonProfileDto> ProfileAsync(User row, ICurrentUser viewer, PersonDirectory directory,
+        CancellationToken ct) =>
+        new(row.UserName, row.DisplayName, row.ShortAlias, PersonProfiles.VisibleEmail(row),
+            row.IsOperator || directory.IsConfiguredOperator(row.UserName), row.IsAdmin, PersonProfiles.IsServiceAccount(row.UserName),
+            row.IdentitySource, row.CreatedAt, row.LastSeenAt, await directory.TeamsOfAsync(row.UserName, ct),
+            PersonProfiles.CanEdit(viewer.UserName, viewer.IsOperator, row.UserName));
 
     private static void RequireOperator(ICurrentUser user)
     {

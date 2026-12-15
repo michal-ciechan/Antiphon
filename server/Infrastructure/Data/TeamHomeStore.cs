@@ -48,7 +48,7 @@ public sealed class TeamHomeStore(AppDbContext db) : ITeamHomeStore
         }
 
         user.LastSeenAt = seen.Now;
-        if (!string.IsNullOrWhiteSpace(seen.DisplayName))
+        if (!user.DisplayNameEdited && !string.IsNullOrWhiteSpace(seen.DisplayName))
             user.DisplayName = seen.DisplayName;
         user.IdentitySource = seen.Source;
         await db.SaveChangesAsync(ct);
@@ -67,6 +67,19 @@ public sealed class TeamHomeStore(AppDbContext db) : ITeamHomeStore
         user.IsOperator = isOperator;
         await db.SaveChangesAsync(ct);
         return true;
+    }
+
+    public async Task<User?> UpdateProfileAsync(string login, string? displayName, string? shortAlias, CancellationToken ct)
+    {
+        var lowered = login.ToLowerInvariant();
+        var user = await db.Users.FirstOrDefaultAsync(u => u.UserName.ToLower() == lowered, ct);
+        if (user is null)
+            return null;
+        user.DisplayName = displayName;
+        user.DisplayNameEdited = displayName is not null;
+        user.ShortAlias = shortAlias;
+        await db.SaveChangesAsync(ct);
+        return user;
     }
 
     public async Task<IReadOnlyList<Team>> ListTeamsAsync(CancellationToken ct) =>
