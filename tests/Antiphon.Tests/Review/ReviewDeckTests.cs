@@ -292,5 +292,8 @@ public sealed class ReviewDeckTests
 
         public Task<ReviewUserPreference> SetDeckGenerationAsync(string login, string? deckGeneration, DateTime now, CancellationToken ct) =>
             Task.FromResult(new ReviewUserPreference { Login = login, DeckGeneration = deckGeneration, UpdatedAt = now });
+
+        public Task<ReviewUserPreference> SetSummaryLayoutAsync(string login, string? summaryLayout, DateTime now, CancellationToken ct) =>
+            Task.FromResult(new ReviewUserPreference { Login = login, SummaryLayout = summaryLayout, UpdatedAt = now });
     }
 }

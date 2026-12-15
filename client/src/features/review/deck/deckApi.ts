@@ -320,6 +320,8 @@ export interface ReviewPreferences {
   login: string
   deckGeneration?: 'never' | 'lazy' | null
   updatedAt?: string | null
+  /** GitHub #278 follow-up: this viewer's own summary layout (YAML or JSON), used only by the run page's Summary preview. */
+  summaryLayout?: string | null
 }
 
 const enc = encodeURIComponent

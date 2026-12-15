@@ -439,38 +439,41 @@ public class ReviewCostSummaryTests
     public void The_verdict_count_run_url_and_cost_slots_render_in_an_authored_summary_and_approval()
     {
         const string template = """
-            {{verdict.emoji}} {{verdict}} · {{counts.blocker}}/{{counts.major}}/{{counts.minor}}/{{counts.nit}} ({{counts.open}} open) · <a href="{{runUrl}}">run</a>
+            {{verdict.emoji}} {{verdict.label}} · {{counts.blocker}}/{{counts.major}}/{{counts.minor}}/{{counts.nit}} ({{counts.open}} open) · <a href="{{run.url}}">run</a>
 
             {{findings}}
 
             {{fixCheck}}
 
-            {{carried}}
+            {{stillOpen}}
 
-            {{cost.details}}
+            {{costDetails}}
             """;
         ReviewSummaryTemplate.TryParse(template, null, out _).ShouldBeTrue();
         var walk = Walk(new() { ShowCost = "summary" });
         var body = Render(walk, template);
-        body.ShouldStartWith($"⚠️ majors · 0/1/0/0 (1 open) · <a href=\"{PublicBaseUrl}/reviews/{walk.Run.Id}\">run</a>\n\nFindings:\n- **F1** major");
+        body.ShouldStartWith($"⚠️ MAJOR · 0/1/0/0 (1 open) · <a href=\"{PublicBaseUrl}/reviews/{walk.Run.Id}\">run</a>\n\nFindings:\n- **F1** major");
         body.ShouldContain("<details><summary>Cost and cache details</summary>");
-        body.ShouldNotContain("Cost up to publish", Case.Sensitive, "cost.details is the collapsed block alone");
+        body.ShouldNotContain("Cost up to publish", Case.Sensitive, "costDetails is the collapsed block alone");
         walk.Warnings.ShouldBeEmpty();
 
         var hidden = Walk(new());
         Render(hidden, template).ShouldNotContain("Cost and cache details");
         hidden.Warnings.ShouldContain(w => w.Contains("ShowCost is off"));
 
-        const string approval = "{{verdict.emoji}} <a href=\"{{runUrl}}\">Antiphon review</a> · {{verdict}} · {{counts.open}} open\n\n{{defaultBody}}\n\n{{cost.details}}\n";
+        const string approval = "{{verdict.emoji}} <a href=\"{{run.url}}\">Antiphon review</a> · {{verdict.label}} · {{counts.open}} open\n\n{{defaultBody}}\n\n{{costDetails}}\n";
         var warnings = new List<string>();
-        ReviewGateSummary.RenderApproval(approval, 2, 3, "Lease fix", "acme/widgets #7", "https://a.test/reviews/1?x=1&y=2", "Approved by Antiphon.", null,
-                warnings, 1, ("Cost: x\n\n<details>d</details>", "<details>d</details>"))
-            .ShouldBe("✅ <a href=\"https://a.test/reviews/1?x=1&amp;y=2\">Antiphon review</a> · approved · 1 open\n\nApproved by Antiphon.\n\n<details>d</details>\n");
+        ReviewGateSummary.RenderApproval(approval, Facts("https://a.test/reviews/1?x=1&y=2", 1), "Approved by Antiphon.", null,
+                warnings, ("Cost: x\n\n<details>d</details>", "<details>d</details>"))
+            .ShouldBe("✅ <a href=\"https://a.test/reviews/1?x=1&amp;y=2\">Antiphon review</a> · APPROVED · 1 open\n\nApproved by Antiphon.\n\n<details>d</details>\n");
         warnings.ShouldBeEmpty();
-        var off = ReviewGateSummary.RenderApproval("{{defaultBody}}\n\n{{cost.footer}}\n", 2, 3, "t", "s", null, "Approved.", null, warnings)
+        var off = ReviewGateSummary.RenderApproval("{{defaultBody}}\n\n{{cost.footer}}\n", Facts(null, 0), "Approved.", null, warnings)
             .ShouldNotBeNull();
         off.ShouldStartWith("Approved.");
         off.ShouldNotContain("Cost", Case.Sensitive, "ShowCost off: the cost slots are empty");
+
+        static ApprovalSummaryFacts Facts(string? url, int open) => new(2, 3, "Lease fix", "acme/widgets #7", "acme/widgets", 7, url,
+            new ReviewCompactSummary.Counts(0, 0, open, 0), 0, null, null);
     }
 
     /// <summary>

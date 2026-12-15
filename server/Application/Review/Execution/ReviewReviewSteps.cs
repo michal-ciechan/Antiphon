@@ -1691,7 +1691,8 @@ public static class ReviewReviewSteps
 
             var rendered = ReviewSummaryRenderer.Render(walk, node, configuration, inputs, inline.Select(i => i.Finding).ToList(),
                 summaryOnly, belowBar.Count, verification, verify?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued, runLink, summaryTemplate,
-                fixCheck, verificationByFinding: verificationByFinding, carried: carried, carriedFindings: carriedFindings);
+                fixCheck, verificationByFinding: verificationByFinding, carried: carried, carriedFindings: carriedFindings,
+                belowBarFindings: belowBar);
             var body = rendered.Body;
             summaryOnly.RemoveRange(rendered.SummaryOnlyCount, summaryOnly.Count - rendered.SummaryOnlyCount);
             var blobRoot = ReviewProxyAnchor.BlobRoot(run.Subject.Url);

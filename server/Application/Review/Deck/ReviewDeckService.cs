@@ -807,10 +807,13 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
 }
 
 /// <summary>GitHub #218: a review viewer's own preferences: <see cref="DeckGeneration"/> is <c>never</c>, <c>lazy</c> or null (follow the policy).</summary>
-public sealed record ReviewPreferencesDto(string Login, string? DeckGeneration, DateTime? UpdatedAt);
+public sealed record ReviewPreferencesDto(string Login, string? DeckGeneration, DateTime? UpdatedAt, string? SummaryLayout = null);
 
 /// <summary>GitHub #218: the body of <c>PUT /api/review-preferences</c>.</summary>
 public sealed record ReviewPreferencesUpdate(string? DeckGeneration);
+
+/// <summary>GitHub #278 follow-up: <c>PUT /api/review-preferences/summary-layout</c>; a null or blank layout clears it.</summary>
+public sealed record ReviewSummaryLayoutPreferenceUpdate(string? SummaryLayout);
 
 /// <summary>
 /// GitHub #218: the signed-in review viewer's own preferences. A deck preference may only lower the policy's setting: <c>never</c> hides
@@ -822,7 +825,31 @@ public sealed class ReviewPreferenceService(ReviewViewer viewer, IReviewUserPref
     public async Task<ReviewPreferencesDto> GetAsync(CancellationToken ct)
     {
         var row = await preferences.FindAsync(Login(), ct);
-        return new(Login(), row?.DeckGeneration, row?.UpdatedAt);
+        return new(Login(), row?.DeckGeneration, row?.UpdatedAt, row?.SummaryLayout);
+    }
+
+    /// <summary>
+    /// GitHub #278 follow-up: saves the viewer's own summary layout, refused (400) when it would not parse as a layout; it only changes what
+    /// the Antiphon UI previews, never what is posted.
+    /// </summary>
+    public async Task<ReviewPreferencesDto> SetSummaryLayoutAsync(ReviewSummaryLayoutPreferenceUpdate update, CancellationToken ct)
+    {
+        var text = string.IsNullOrWhiteSpace(update.SummaryLayout) ? null : update.SummaryLayout.ReplaceLineEndings("\n").Trim();
+        if (text is not null)
+        {
+            if (text.Length > 8192)
+                throw new BadRequestException("A summary layout is at most 8192 characters.");
+            try
+            {
+                Execution.ReviewSummaryLayout.Parse(text);
+            }
+            catch (FormatException ex)
+            {
+                throw new BadRequestException(ex.Message, "invalid_summary_layout");
+            }
+        }
+        var row = await preferences.SetSummaryLayoutAsync(Login(), text, time.GetUtcNow().UtcDateTime, ct);
+        return new(row.Login, row.DeckGeneration, row.UpdatedAt, row.SummaryLayout);
     }
 
     public async Task<ReviewPreferencesDto> SetAsync(ReviewPreferencesUpdate update, CancellationToken ct)
@@ -837,7 +864,7 @@ public sealed class ReviewPreferenceService(ReviewViewer viewer, IReviewUserPref
         }
 
         var row = await preferences.SetDeckGenerationAsync(Login(), value, time.GetUtcNow().UtcDateTime, ct);
-        return new(row.Login, row.DeckGeneration, row.UpdatedAt);
+        return new(row.Login, row.DeckGeneration, row.UpdatedAt, row.SummaryLayout);
     }
 
     private string Login() => string.IsNullOrWhiteSpace(viewer.Login)

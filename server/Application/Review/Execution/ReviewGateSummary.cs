@@ -32,9 +32,26 @@ public sealed record GateSummaryFacts(int Round, int Iteration, ReviewGateKind K
     /// <summary>GitHub #278: the severities of <see cref="OpenKeys"/>, for the compact line's counts.</summary>
     public IReadOnlyList<ReviewSeverity> OpenSeverities { get; init; } = [];
 
-    /// <summary>GitHub #278: the run's cost for the compact line; null while ShowCost is off.</summary>
+    /// <summary>GitHub #278: the run's cost for the compact line, a layout title and the <c>cost.total</c> slot; null while ShowCost is off.</summary>
     public string? Cost { get; init; }
+
+    /// <summary>GitHub #278 follow-up: the effective policy's <c>SummaryShape</c> is <c>layout</c>; this is its <c>SummaryLayout</c> (may be null).</summary>
+    public bool Layout { get; init; }
+
+    public ReviewSummaryLayoutSettings? LayoutSettings { get; init; }
+
+    /// <summary>GitHub #278: the PR's repo and number, for the <c>repo</c> and <c>pr.number</c> slots.</summary>
+    public string Repo { get; init; } = "";
+
+    public int? PrNumber { get; init; }
 }
+
+/// <summary>
+/// GitHub #278: what the bot approval's template slots and layout title read: the run, the advice it approved over (as open counts), the
+/// findings the fix check closed, the run's cost (null while ShowCost is off) and the layout's emoji.
+/// </summary>
+internal sealed record ApprovalSummaryFacts(int Round, int Iteration, string Title, string Subject, string Repo, int? PrNumber, string? Url,
+    ReviewCompactSummary.Counts Counts, int Fixed, string? Cost, ReviewSummaryLayoutEmoji? Emoji);
 
 /// <summary>
 /// GitHub #135: the PR side of a gate that waits for a person. When the gate opens, a round summary is posted as a PR
@@ -98,29 +115,65 @@ internal static partial class ReviewGateSummary
     {
         var body = DefaultBody(facts);
         if (template is null)
-            return Compact(facts, body);
+            return Layout(facts, warnings) ?? Compact(facts, body);
         if (ReviewSummaryTemplate.TryParse(template, null, out var parsed, ReviewSummaryTemplateKind.Gate)
-            && parsed!.TryRender(Slot, ReviewSummaryRenderer.MaxCustomBodyBytes, out var rendered)
+            && parsed!.TryRender(name => name == "defaultBody" ? body.TrimEnd() : Slot(name, facts), ReviewSummaryRenderer.MaxCustomBodyBytes, out var rendered)
             && !string.IsNullOrWhiteSpace(rendered))
             return rendered;
         warnings.Add("Invalid, oversized or empty gate summary template; posted the default round summary.");
-        return Compact(facts, body);
+        return Layout(facts, warnings) ?? Compact(facts, body);
+    }
 
-        string Slot(string name) => name switch
+    /// <summary>A gate summary slot (<see cref="ReviewSummaryTemplateKind.Gate"/>) other than <c>defaultBody</c>.</summary>
+    private static string Slot(string name, GateSummaryFacts facts) => name switch
+    {
+        "run.title" => ReviewSummaryRenderer.Literal(facts.Title),
+        "run.subject" => ReviewSummaryRenderer.Literal(facts.Subject),
+        "round" => facts.Round.ToString(CultureInfo.InvariantCulture),
+        "iteration" => facts.Iteration.ToString(CultureInfo.InvariantCulture),
+        "runLink" => RunLink(facts.Url),
+        "round.outcome" => Outcome(facts),
+        "gate.kind" => KindLabel(facts.Kind),
+        "gate.team" => TeamMention(facts.Team) ?? "",
+        "gate.link" => GateLink(facts.Url),
+        "gate.reasons" => Reasons(facts.Reasons, facts.Checks),
+        "cost.total" => facts.Cost ?? "",
+        // GitHub #278: a gate waits for a person, so its verdict is human required unless a blocker is open.
+        _ => ReviewCompactSummary.SharedSlot(name, ReviewCompactSummary.Counts.Of(facts.OpenSeverities),
+                 ReviewCompactSummary.LabelOf(ReviewCompactSummary.Counts.Of(facts.OpenSeverities), humanRequired: true),
+                 facts.LayoutSettings?.Emoji, () => facts.Fixed.Count, () => facts.Url, facts.PrNumber, facts.Repo, ShortReasons(facts.Reasons))
+             ?? throw new InvalidOperationException("Unrecognised gate summary slot."),
+    };
+
+    /// <summary>GitHub #278: the <c>human.reasons</c> slot: each reason in a few words (<see cref="ShortReason"/>), joined with <c>; </c>.</summary>
+    public static string ShortReasons(IReadOnlyList<string> reasons) =>
+        string.Join("; ", reasons.Select(ShortReason).Where(r => r.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(ReviewSummaryRenderer.Literal));
+
+    /// <summary>
+    /// GitHub #278 follow-up: with <see cref="GateSummaryFacts.Layout"/> the default round summary in the policy's SummaryLayout (its Gate
+    /// title and sections: <c>outcome</c>, <c>humanReasons</c>, <c>waiting</c>); null without it, or (with a warning) when its title cannot render.
+    /// </summary>
+    private static string? Layout(GateSummaryFacts facts, ICollection<string> warnings)
+    {
+        if (!facts.Layout)
+            return null;
+        var layout = ReviewSummaryLayout.For(facts.LayoutSettings, ReviewSummaryTemplateKind.Gate);
+        if (ReviewSummaryLayout.TitleProblem(layout.Title, ReviewSummaryTemplateKind.Gate) is { } problem)
         {
-            "run.title" => ReviewSummaryRenderer.Literal(facts.Title),
-            "run.subject" => ReviewSummaryRenderer.Literal(facts.Subject),
-            "round" => facts.Round.ToString(CultureInfo.InvariantCulture),
-            "iteration" => facts.Iteration.ToString(CultureInfo.InvariantCulture),
-            "runLink" => RunLink(facts.Url),
-            "round.outcome" => Outcome(facts),
-            "gate.kind" => KindLabel(facts.Kind),
-            "gate.team" => TeamMention(facts.Team) ?? "",
-            "gate.link" => GateLink(facts.Url),
-            "gate.reasons" => Reasons(facts.Reasons, facts.Checks),
-            "defaultBody" => body.TrimEnd(),
-            _ => throw new InvalidOperationException("Unrecognised gate summary slot."),
-        };
+            warnings.Add($"Review:Policy:SummaryLayout:Gate:Title {problem} Posted the default round summary.");
+            return null;
+        }
+        var title = ReviewSummaryLayout.RenderTitle(layout.Title, name => Slot(name, facts));
+        return ReviewSummaryLayout.Compose(layout, title, layout.Sections.Select(name => name switch
+        {
+            "outcome" => $"Round {facts.Round.ToString(CultureInfo.InvariantCulture)} (iteration {facts.Iteration.ToString(CultureInfo.InvariantCulture)}): {Outcome(facts)}.",
+            "humanReasons" => (facts.Kind == ReviewGateKind.ApprovalGate ? "A human approval is still required because:" : "A human review is needed because:")
+                + "\n" + Reasons(facts.Reasons, facts.Checks),
+            "waiting" => $"Waiting on {TeamMention(facts.Team) ?? "a person from the owning team"}."
+                + (GateLink(facts.Url) is { Length: > 0 } link ? $" {link}" : ""),
+            _ => null,
+        }), "\n");
     }
 
     /// <summary>
@@ -142,9 +195,9 @@ internal static partial class ReviewGateSummary
     /// and any advice list, <c>{{approval.rationale}}</c> the GitHub #117 rationale (empty when none is configured). Null when
     /// the template does not parse or renders empty; the caller then uses the default body.
     /// </summary>
-    public static string? RenderApproval(object? template, int round, int iteration, string title, string subject, string? url,
-        string defaultBody, string? rationale, ICollection<string> warnings, int open = 0, (string Footer, string Details)? cost = null,
-        IReadOnlyList<string>? humanReasons = null, ReviewCheckLinks? checks = null)
+    public static string? RenderApproval(object? template, ApprovalSummaryFacts facts, string defaultBody, string? rationale,
+        ICollection<string> warnings, (string Footer, string Details)? cost = null, IReadOnlyList<string>? humanReasons = null,
+        ReviewCheckLinks? checks = null)
     {
         if (ReviewSummaryTemplate.TryParse(template, null, out var parsed, ReviewSummaryTemplateKind.Approval)
             && parsed!.TryRender(Slot, ReviewSummaryRenderer.MaxCustomBodyBytes, out var rendered)
@@ -155,26 +208,33 @@ internal static partial class ReviewGateSummary
 
         string Slot(string name) => name switch
         {
-            "run.title" => ReviewSummaryRenderer.Literal(title),
-            "run.subject" => ReviewSummaryRenderer.Literal(subject),
-            "round" => round.ToString(CultureInfo.InvariantCulture),
-            "iteration" => iteration.ToString(CultureInfo.InvariantCulture),
-            "runLink" => RunLink(url),
             "defaultBody" => defaultBody.TrimEnd(),
             "approval.rationale" => rationale?.Trim() ?? "",
-            // GitHub #278 point 5: an approval's verdict is always approved; the open count is the advice it approved over; the cost
-            // slots are the ShowCost footer whole or its collapsed block alone (empty with ShowCost off).
-            "verdict" => "approved",
-            "verdict.emoji" => "✅",
-            "counts.open" => open.ToString(CultureInfo.InvariantCulture),
-            "runUrl" => ReviewCompactSummary.AttributeUrl(url),
+            // GitHub #278 point 5: the ShowCost footer whole or its collapsed block alone (empty with ShowCost off).
             "cost.footer" => cost?.Footer ?? "",
-            "cost.details" => cost?.Details ?? "",
+            "costDetails" => cost?.Details ?? "",
             // CARD-2501: the reasons the iteration's needs-human question recorded, one literal list entry each; empty when none.
             "human.reasons" => humanReasons is { Count: > 0 } reasons ? Reasons(reasons, checks) : "",
-            _ => throw new InvalidOperationException("Unrecognised approval summary slot."),
+            _ => ApprovalSlot(name, facts),
         };
     }
+
+    /// <summary>
+    /// GitHub #278: an approval's inline slot, for its template and its layout title. Its verdict is always <c>APPROVED</c>; the open counts
+    /// are the advice it approved over.
+    /// </summary>
+    public static string ApprovalSlot(string name, ApprovalSummaryFacts facts) => name switch
+    {
+        "run.title" => ReviewSummaryRenderer.Literal(facts.Title),
+        "run.subject" => ReviewSummaryRenderer.Literal(facts.Subject),
+        "round" => facts.Round.ToString(CultureInfo.InvariantCulture),
+        "iteration" => facts.Iteration.ToString(CultureInfo.InvariantCulture),
+        "runLink" => RunLink(facts.Url),
+        "cost.total" => facts.Cost ?? "",
+        _ => ReviewCompactSummary.SharedSlot(name, facts.Counts, ReviewCompactSummary.LabelOf(facts.Counts, humanRequired: false, approval: true),
+                 facts.Emoji, () => facts.Fixed, () => facts.Url, facts.PrNumber, facts.Repo, "")
+             ?? throw new InvalidOperationException("Unrecognised approval summary slot."),
+    };
 
     /// <summary>
     /// The posted decision: who approved, who asked for another round and with which steer, or who closed the review.
@@ -314,8 +374,12 @@ internal static partial class ReviewGateSummary
             Checks = walk.CheckLinks(),
             Compact = compact,
             OpenSeverities = blocking.Select(f => f.Severity).ToList(),
-            // The cost is only read for the compact line.
-            Cost = compact ? ReviewCompactSummary.Cost(walk, policy) : null,
+            // Null while ShowCost is off (no usage is read then).
+            Cost = ReviewCompactSummary.Cost(walk, policy),
+            Layout = ReviewSummaryLayout.IsOn(policy),
+            LayoutSettings = policy.SummaryLayout,
+            Repo = run.Subject.Repo,
+            PrNumber = run.Subject.PrNumber,
         };
     }
 

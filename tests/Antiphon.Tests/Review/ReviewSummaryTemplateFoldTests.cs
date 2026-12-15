@@ -26,25 +26,28 @@ public class ReviewSummaryTemplateFoldTests
     private static readonly Guid RunId = Guid.Parse("00000000-0000-0000-0000-000000002501");
     private static readonly string RunUrl = $"https://antiphon.test/reviews/{RunId:D}";
 
+    /// <summary>CARD-2508: an inert details tag is the <c>&lt;</c> followed by a zero-width space.</summary>
+    private const string Zw = "\u200B";
+
     private const string PublishFold = """
-        <details><summary>{{verdict.emoji}} <a href="{{runUrl}}">Antiphon review</a> · round {{round}} · {{verdict}} · {{counts.open}} open</summary>
+        <details><summary>{{verdict.emoji}} <a href="{{run.url}}">Antiphon review</a> · round {{round}} · {{verdict.label}} · {{counts.open}} open</summary>
 
         {{findings}}
 
         {{fixCheck}}
 
-        {{carried}}
+        {{stillOpen}}
 
         </details>
 
         """;
 
     private const string ApprovalFold = """
-        <details><summary>{{verdict.emoji}} <a href="{{runUrl}}">Antiphon review</a> · {{verdict}}</summary>
+        <details><summary>{{verdict.emoji}} <a href="{{run.url}}">Antiphon review</a> · {{verdict.label}}</summary>
 
         {{defaultBody}}
 
-        {{cost.details}}
+        {{costDetails}}
 
         </details>
 
@@ -63,13 +66,13 @@ public class ReviewSummaryTemplateFoldTests
         var body = Render(walk, PublishFold, FixCheck, Carried);
 
         body.ShouldBe($"""
-            <details><summary>⚠️ <a href="{RunUrl}">Antiphon review</a> · round 2 · majors · 1 open</summary>
+            <details><summary>⚠️ <a href="{RunUrl}">Antiphon review</a> · round 2 · MAJOR · 1 open</summary>
 
             Findings:
             - **F1** major · path: kept
 
             **Fix check**
-            - F2 fixed at `a &lt;/details> b`
+            - F2 fixed at `a <{Zw}/details> b`
 
             **Still open from earlier rounds** · F3 minor, not fixed: see
             ```
@@ -92,17 +95,17 @@ public class ReviewSummaryTemplateFoldTests
 
         const string details = "<details><summary>Cost and cache details</summary>\n\n- round 2\n\n</details>";
         var warnings = new List<string>();
-        var body = ReviewGateSummary.RenderApproval(ApprovalFold, 2, 3, "Lease fix", "acme/widgets #7", RunUrl,
+        var body = ReviewGateSummary.RenderApproval(ApprovalFold, Facts(RunUrl, 1),
             "Approved by Antiphon: round 2 is clean and no rule needs a human.\n\nApproved over these open findings (advice):\n- F4 minor · `src/A.cs:3`: Rename </details> this",
-            null, warnings, 1, ("Cost up to approval: x\n\n" + details, details)).ShouldNotBeNull();
+            null, warnings, ("Cost up to approval: x\n\n" + details, details)).ShouldNotBeNull();
 
         body.ShouldBe($"""
-            <details><summary>✅ <a href="{RunUrl}">Antiphon review</a> · approved</summary>
+            <details><summary>✅ <a href="{RunUrl}">Antiphon review</a> · APPROVED</summary>
 
             Approved by Antiphon: round 2 is clean and no rule needs a human.
 
             Approved over these open findings (advice):
-            - F4 minor · `src/A.cs:3`: Rename &lt;/details> this
+            - F4 minor · `src/A.cs:3`: Rename <{Zw}/details> this
 
             <details><summary>Cost and cache details</summary>
 
@@ -123,7 +126,7 @@ public class ReviewSummaryTemplateFoldTests
         string[] refused =
         [
             // A section slot on the summary line.
-            "<details><summary>{{carried}}</summary>\n\n{{findings}}\n\n</details>\n",
+            "<details><summary>{{stillOpen}}</summary>\n\n{{findings}}\n\n</details>\n",
             // A tag that is not inline text on the summary line, a comment, a nested summary or details.
             "<details><summary><img src=\"x\"> review</summary>\n\n{{findings}}\n\n</details>\n",
             "<details><summary>review <!-- x --></summary>\n\n{{findings}}\n\n</details>\n",
@@ -161,7 +164,7 @@ public class ReviewSummaryTemplateFoldTests
     [Test]
     public void A_template_without_a_coverage_fold_renders_its_sections_as_written()
     {
-        const string template = "{{findings}}\n\n<details><summary>More</summary>\n\n{{fixCheck}}\n\n{{carried}}\n\n</details>\n";
+        const string template = "{{findings}}\n\n<details><summary>More</summary>\n\n{{fixCheck}}\n\n{{stillOpen}}\n\n</details>\n";
         ReviewSummaryTemplate.TryParse(template, null, out _).ShouldBeTrue();
 
         var body = Render(Walk(new()), template, FixCheck, Carried);
@@ -198,13 +201,17 @@ public class ReviewSummaryTemplateFoldTests
         ReviewSummaryTemplate.TryParse(template, null, out _, ReviewSummaryTemplateKind.Approval).ShouldBeTrue();
 
         var warnings = new List<string>();
-        ReviewGateSummary.RenderApproval(template, 2, 3, "t", "s", null, "Approved.", null, warnings,
+        ReviewGateSummary.RenderApproval(template, Facts(null, 0), "Approved.", null, warnings,
                 humanReasons: ["the PR is large (size L, LargeSizes)", "check sql-safety requires a human"])
             .ShouldBe("Approved.\n\n- the PR is large &#40;size L&#44; LargeSizes&#41;\n- check sql&#45;safety requires a human\n");
-        ReviewGateSummary.RenderApproval(template, 2, 3, "t", "s", null, "Approved.", null, warnings)
+        ReviewGateSummary.RenderApproval(template, Facts(null, 0), "Approved.", null, warnings)
             .ShouldBe("Approved.\n\n\n", "absent-safe: no recorded reasons leave the slot empty");
         warnings.ShouldBeEmpty();
     }
+
+    /// <summary>GitHub #278: the approval's facts (round 2 at iteration 3 of acme/widgets #7, approved over <paramref name="open"/> minors).</summary>
+    private static ApprovalSummaryFacts Facts(string? url, int open) => new(2, 3, "Lease fix", "acme/widgets #7", "acme/widgets", 7, url,
+        new ReviewCompactSummary.Counts(0, 0, open, 0), 0, null, null);
 
     private static string Render(ReviewWalk walk, string template, string? fixCheck = null, string? carried = null)
     {

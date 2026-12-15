@@ -258,4 +258,19 @@ public sealed class ReviewUserPreferenceStore(AppDbContext db) : IReviewUserPref
         await db.SaveChangesAsync(ct);
         return row;
     }
+
+    public async Task<ReviewUserPreference> SetSummaryLayoutAsync(string login, string? summaryLayout, DateTime now, CancellationToken ct)
+    {
+        var row = await db.ReviewUserPreferences.FirstOrDefaultAsync(p => p.Login == login, ct);
+        if (row is null)
+        {
+            row = new ReviewUserPreference { Login = login };
+            db.ReviewUserPreferences.Add(row);
+        }
+
+        row.SummaryLayout = summaryLayout;
+        row.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        return row;
+    }
 }

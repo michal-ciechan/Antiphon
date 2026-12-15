@@ -384,8 +384,8 @@ public class ReviewCompactSummaryTests
                 Repos = new(StringComparer.OrdinalIgnoreCase) { ["acme/x"] = new() { SummaryShape = "tiny" } },
             })
             .ShouldBe([
-                "Review:Policy:SummaryShape 'folded' is not default or compact.",
-                "Review:Policy:Repos:acme/x:SummaryShape 'tiny' is not default or compact.",
+                "Review:Policy:SummaryShape 'folded' is not default, compact or layout.",
+                "Review:Policy:Repos:acme/x:SummaryShape 'tiny' is not default, compact or layout.",
             ]);
         var bad = ReviewPolicyLayering.Resolve(new ReviewPolicySettings(), "acme/widgets",
             [new ReviewPolicyLayerInput(ReviewPolicyLayering.OrgLayer, "acme", JsonNode.Parse("""{ "summaryShape": "folded" }""")!.AsObject(), Detail: "org acme")]);

@@ -135,7 +135,8 @@ public class ReviewGateSummaryTests
         ReviewSummaryTemplate.TryParse("{{gate.reasons}}", null, out _, ReviewSummaryTemplateKind.Gate).ShouldBeTrue();
         ReviewSummaryTemplate.TryParse("{{gate.reasons}}", null, out _).ShouldBeFalse("gate slots are not Publish slots");
         ReviewSummaryTemplate.TryParse("{{findings}}", null, out _, ReviewSummaryTemplateKind.Gate).ShouldBeFalse("findings are Publish's");
-        ReviewSummaryTemplate.TryParse("{{defaultBody}}\n{{cost.total}}", null, out _, ReviewSummaryTemplateKind.Gate).ShouldBeFalse();
+        ReviewSummaryTemplate.TryParse("{{defaultBody}}\n{{cost.total}}", null, out _, ReviewSummaryTemplateKind.Gate).ShouldBeTrue("the run's total is shared (#278)");
+        ReviewSummaryTemplate.TryParse("{{defaultBody}}\n{{cost.round}}", null, out _, ReviewSummaryTemplateKind.Gate).ShouldBeFalse();
         ReviewSummaryTemplate.TryParse("{{defaultBody}}\nTeam: {{gate.reasons}}", null, out _, ReviewSummaryTemplateKind.Gate)
             .ShouldBeFalse("the reasons are a section slot");
         ReviewSummaryTemplate.TryParse("{{defaultBody}}\n\n{{approval.rationale}}", null, out _, ReviewSummaryTemplateKind.Approval).ShouldBeTrue();
@@ -169,14 +170,15 @@ public class ReviewGateSummaryTests
     public void The_approval_template_places_the_rationale_and_an_invalid_one_returns_null()
     {
         var warnings = new List<string>();
-        var body = ReviewGateSummary.RenderApproval("{{defaultBody}}\n\n**Why no person:**\n\n{{approval.rationale}}\n\n{{runLink}}", 1, 1,
-            "Bump", "acme/widgets #7", Url, ReviewDecideSteps.ApprovalBody(1, []), "Image bump of a C app (POL-7).", warnings);
+        var facts = new ApprovalSummaryFacts(1, 1, "Bump", "acme/widgets #7", "acme/widgets", 7, Url, new ReviewCompactSummary.Counts(0, 0, 0, 0), 0, null, null);
+        var body = ReviewGateSummary.RenderApproval("{{defaultBody}}\n\n**Why no person:**\n\n{{approval.rationale}}\n\n{{runLink}}", facts,
+            ReviewDecideSteps.ApprovalBody(1, []), "Image bump of a C app (POL-7).", warnings);
 
         body.ShouldBe("Approved by Antiphon: round 1 is clean and no rule needs a human.\n\n**Why no person:**\n\nImage bump of a C app (POL-7).\n\n"
             + $"[View this review in Antiphon](<{Url}>)");
         warnings.ShouldBeEmpty();
 
-        ReviewGateSummary.RenderApproval("{{findings}}", 1, 1, "Bump", "acme/widgets #7", Url, "x", null, warnings).ShouldBeNull();
+        ReviewGateSummary.RenderApproval("{{findings}}", facts, "x", null, warnings).ShouldBeNull();
         warnings.ShouldHaveSingleItem().ShouldContain("approval summary template");
     }
 

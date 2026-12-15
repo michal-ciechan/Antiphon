@@ -322,6 +322,7 @@ public partial class AppDbContext
             e.HasKey(p => p.Login);
             e.Property(p => p.Login).HasMaxLength(200);
             e.Property(p => p.DeckGeneration).HasMaxLength(16);
+            e.Property(p => p.SummaryLayout).HasMaxLength(8192);
         });
 
         model.Entity<ReviewViewerIdentity>(e =>

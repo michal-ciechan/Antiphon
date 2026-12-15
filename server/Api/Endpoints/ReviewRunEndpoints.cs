@@ -27,7 +27,8 @@ public static class ReviewRunEndpoints
             throw new ForbiddenException($"{resource} need instance-wide review access.", "review_instance_scope_required");
     }
 
-    internal sealed record TemplatePreviewRequest(string Template, string Text, int? Iteration);
+    /// <summary>GitHub #278 follow-up: <c>summary-layout</c> renders <see cref="Text"/> (a layout, YAML or JSON) as <see cref="Comment"/>: publish (the default), approval or gate.</summary>
+    internal sealed record TemplatePreviewRequest(string Template, string Text, int? Iteration, string? Comment = null);
 
     public static void MapReviewRunEndpoints(this WebApplication app)
     {
@@ -367,7 +368,8 @@ public static class ReviewRunEndpoints
         {
             RequireInstance(reads, viewer, "Review template previews");
             http.Response.Headers.CacheControl = "no-store";
-            if (request.Template is not ("categorise" or "select" or "packs" or "verify" or "publish") || string.IsNullOrWhiteSpace(request.Text))
+            if (request.Template is not ("categorise" or "select" or "packs" or "verify" or "publish" or "summary-layout")
+                || string.IsNullOrWhiteSpace(request.Text) || request.Comment is not (null or "publish" or "approval" or "gate"))
                 return Results.BadRequest();
             var run = await store.FindRunAsync(ReviewRunScope.Instance, id, ReviewRunGraph.Walk, tracked: false, ct)
                 ?? throw reads.RunNotFound(id);
@@ -384,9 +386,18 @@ public static class ReviewRunEndpoints
             {
                 void Inspect(IReadOnlyDictionary<string, int> sizes, IReadOnlyList<string> dropped) =>
                     (sectionCharacters, truncated) = (sizes, dropped);
-                var rendered = request.Template == "publish"
-                    ? await ReviewSummaryRenderer.PreviewAsync(walk, request.Text, Inspect, ct)
-                    : await ReviewStateTemplate.TryBuildAsync(walk, request.Template, ct, preview: request.Text, inspect: Inspect);
+                var rendered = request.Template switch
+                {
+                    "publish" => await ReviewSummaryRenderer.PreviewAsync(walk, request.Text, Inspect, ct),
+                    // GitHub #278 follow-up: a summary layout against the stored run, as the summary, the approval or the gate comment.
+                    "summary-layout" => request.Comment switch
+                    {
+                        "approval" => await ReviewDecideSteps.PreviewApprovalAsync(walk, ReviewSummaryLayout.Parse(request.Text), ct),
+                        "gate" => await ReviewDecideSteps.PreviewGateAsync(walk, ReviewSummaryLayout.Parse(request.Text), ct),
+                        _ => await ReviewSummaryRenderer.PreviewLayoutAsync(walk, ReviewSummaryLayout.Parse(request.Text), ct),
+                    },
+                    _ => await ReviewStateTemplate.TryBuildAsync(walk, request.Template, ct, preview: request.Text, inspect: Inspect),
+                };
                 return Results.Ok(new { rendered, sectionCharacters, truncated });
             }
             catch (FormatException ex)
@@ -669,6 +680,10 @@ public static class ReviewRunEndpoints
         review.MapPut("/api/review-preferences", async (ReviewPreferencesUpdate update, ReviewPreferenceService preferences, CancellationToken ct) =>
             Results.Ok(await preferences.SetAsync(update, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4 * 1024)).AllowRepositoryReview();
+        // GitHub #278 follow-up: the viewer's own summary layout, for the UI's summary preview only.
+        review.MapPut("/api/review-preferences/summary-layout", async (ReviewSummaryLayoutPreferenceUpdate update, ReviewPreferenceService preferences,
+            CancellationToken ct) => Results.Ok(await preferences.SetSummaryLayoutAsync(update, ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024)).AllowRepositoryReview();
 
         var workflows = review.MapGroup("/api/review-workflows");
         workflows.MapGet("/default", (ReviewWorkflowService service) => Results.Ok(service.GetDefault()))
