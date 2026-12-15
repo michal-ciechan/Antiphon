@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Review.Execution;
 using Markdig;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
@@ -30,12 +31,27 @@ internal sealed partial class ReviewSummaryTemplate
     private readonly string _text;
     private readonly IReadOnlyList<Match> _slots;
     private readonly Match _coverage;
+    private readonly Fold? _fold;
 
-    private ReviewSummaryTemplate(string text, IReadOnlyList<Match> slots, Match coverage)
+    private ReviewSummaryTemplate(string text, IReadOnlyList<Match> slots, Match coverage, Fold? fold)
     {
         _text = text;
         _slots = slots;
         _coverage = coverage;
+        _fold = fold;
+    }
+
+    /// <summary>
+    /// CARD-2501: the one <c>&lt;details&gt;</c> block an authored Publish or approval template may fold its coverage slot into. Its opening
+    /// line (<see cref="OpenStart"/> to <see cref="InsideStart"/>) is <c>&lt;details&gt;&lt;summary&gt;LINE&lt;/summary&gt;</c>, LINE only authored
+    /// text, inline formatting tags and server-written inline slots; its closing line (<see cref="InsideEnd"/> to <see cref="CloseEnd"/>) is
+    /// <c>&lt;/details&gt;</c>. <see cref="Probe"/> is the template with both lines blanked, the text the coverage checks read.
+    /// </summary>
+    private sealed record Fold(int OpenStart, int InsideStart, int InsideEnd, int CloseEnd, string Probe)
+    {
+        public bool Blanked(int index) => (index >= OpenStart && index < InsideStart) || (index >= InsideEnd && index < CloseEnd);
+
+        public bool Inside(int index) => index >= InsideStart && index < InsideEnd;
     }
 
     public static bool TryParse(object? value, ReviewPublishConfiguration? configuration, out ReviewSummaryTemplate? template,
@@ -70,59 +86,153 @@ internal sealed partial class ReviewSummaryTemplate
             }
         }
 
-        if (coverage is null || HasDelimiters(text.AsSpan(position)) || !InVisibleParagraph(text, coverage.Index, coverage.Value))
+        if (coverage is null || HasDelimiters(text.AsSpan(position)))
             return false;
+        Fold? fold = null;
+        if (!InVisibleParagraph(text, coverage.Index, coverage.Value))
+        {
+            // CARD-2501 (GitHub #278 point 5): a Publish or approval template may fold its coverage slot into one details block whose
+            // summary line is server-written; without the block's two lines the slot must stand in visible text as before. A template the
+            // old rule accepts never takes this path, so its body is byte for byte what it was.
+            fold = kind is ReviewSummaryTemplateKind.Gate ? null : CoverageFold(text, coverage);
+            if (fold is null || !InVisibleParagraph(fold.Probe, coverage.Index, coverage.Value))
+                return false;
+        }
 
-        template = new(text, slots, coverage);
+        template = new(text, slots, coverage, fold);
         return true;
+    }
+
+    private static Fold? CoverageFold(string text, Match coverage)
+    {
+        var open = text.LastIndexOf("<details", coverage.Index, StringComparison.OrdinalIgnoreCase);
+        if (open < 0 || (open > 0 && text[open - 1] != '\n'))
+            return null;
+        var insideStart = text.IndexOf('\n', open) + 1;
+        if (insideStart <= 0 || insideStart > coverage.Index
+            || FoldOpening().Match(text, open, insideStart - 1 - open) is not { Success: true } opening
+            || !InlineSummary(opening.Groups["line"].Value))
+            return null;
+        var close = text.IndexOf("</details", coverage.Index + coverage.Length, StringComparison.OrdinalIgnoreCase);
+        if (close < 0 || text[close - 1] != '\n')
+            return null;
+        var closeEnd = text.IndexOf('\n', close) is var end and >= 0 ? end : text.Length;
+        if (!text.AsSpan(close, closeEnd - close).TrimEnd().SequenceEqual("</details>")
+            || FoldTag().IsMatch(text.Substring(insideStart, close - insideStart)))
+            return null;
+
+        // Both lines must be top-level HTML blocks of one line: not code, not a list item, not run on into the text after them.
+        var blocks = Markdown.Parse(text, Pipeline).OfType<HtmlBlock>().ToList();
+        if (!blocks.Any(b => b.Span.Start == open && b.Lines.Count == 1) || !blocks.Any(b => b.Span.Start == close && b.Lines.Count == 1))
+            return null;
+
+        var probe = new StringBuilder(text);
+        for (var i = open; i < insideStart - 1; i++)
+            probe[i] = ' ';
+        for (var i = close; i < closeEnd; i++)
+            probe[i] = ' ';
+        return new(open, insideStart, close, closeEnd, probe.ToString());
+    }
+
+    /// <summary>The summary line's markup: only inline formatting and links, each closed on the line; no comment, no other element.</summary>
+    private static bool InlineSummary(string line)
+    {
+        var openTags = new Stack<string>();
+        var position = 0;
+        while ((position = line.IndexOf('<', position)) >= 0)
+        {
+            var token = HtmlToken().Match(line, position);
+            if (!token.Success)
+                return false;
+            position += token.Length;
+            var tag = token.Groups["tag"].Value.ToLowerInvariant();
+            if (tag is not ("a" or "b" or "code" or "em" or "i" or "kbd" or "s" or "span" or "strong" or "sub" or "sup")
+                || token.Value.EndsWith("/>", StringComparison.Ordinal))
+                return false;
+            if (!token.Groups["close"].Success)
+                openTags.Push(tag);
+            else if (!openTags.TryPop(out var opening) || opening != tag)
+                return false;
+        }
+        return openTags.Count == 0;
+    }
+
+    /// <summary>
+    /// CARD-2501: a section's value inside the coverage fold, made safe for it as CARD-2487's compact shape does: unbalanced details tags
+    /// (a model-written <c>&lt;/details&gt;</c>) are made inert, and a fence the value opens and never closes is closed. A server-written
+    /// balanced block (the cost details, a finding's folded detail) is kept.
+    /// </summary>
+    private static string FoldSafe(string value)
+    {
+        var depth = 0;
+        var balanced = true;
+        foreach (Match tag in FoldTag().Matches(value))
+        {
+            if (!tag.Value.EndsWith("details", StringComparison.OrdinalIgnoreCase))
+                continue;
+            depth += tag.Value.StartsWith("</", StringComparison.Ordinal) ? -1 : 1;
+            if (depth < 0)
+                balanced = false;
+        }
+        var safe = balanced && depth == 0 ? value : ReviewCompactSummary.Inert(value);
+        return ReviewCompactSummary.UnclosedFence(safe.Split('\n')) is { } fence ? $"{safe}\n{fence}" : safe;
     }
 
     public bool TryRender(Func<string, string> resolve, int maxBytes, out string body)
     {
-        var result = new StringBuilder();
+        var values = new string[_slots.Count];
         var position = 0;
         var bytes = 0;
-        var coverageStart = 0;
-        var coverageLength = 0;
-        foreach (var slot in _slots)
+        for (var i = 0; i < _slots.Count; i++)
         {
-            var literal = _text.AsSpan(position, slot.Index - position);
+            var slot = _slots[i];
             var value = resolve(slot.Groups["name"].Value);
-            bytes += Encoding.UTF8.GetByteCount(literal) + Encoding.UTF8.GetByteCount(value);
+            if (_fold is not null && _fold.Inside(slot.Index))
+                value = FoldSafe(value);
+            bytes += Encoding.UTF8.GetByteCount(_text.AsSpan(position, slot.Index - position)) + Encoding.UTF8.GetByteCount(value);
             if (bytes > maxBytes)
             {
                 body = "";
                 return false;
             }
-            result.Append(literal);
-            if (slot == _coverage)
-            {
-                coverageStart = result.Length;
-                coverageLength = value.Length;
-            }
-            result.Append(value);
+            values[i] = value;
             position = slot.Index + slot.Length;
         }
 
-        var tail = _text.AsSpan(position);
-        if (bytes + Encoding.UTF8.GetByteCount(tail) > maxBytes)
+        if (bytes + Encoding.UTF8.GetByteCount(_text.AsSpan(position)) > maxBytes)
         {
             body = "";
             return false;
         }
-        body = result.Append(tail).ToString();
-        var prefix = body.AsSpan(0, coverageStart);
-        if (prefix.Contains('<'))
+        body = Assemble(_text, values, out _);
+
+        // Substitutions can complete authored markup, even when values are escaped. The probe puts the coverage slot back; with a fold it
+        // reads the template without the fold's two lines (and their summary slots), as the parse did.
+        var probeValues = values.Select((value, i) => _slots[i] == _coverage ? _coverage.Value
+            : _fold is not null && _fold.Blanked(_slots[i].Index) ? "" : value).ToArray();
+        var probe = Assemble(_fold?.Probe ?? _text, probeValues, out var coverageStart);
+        if (probe.AsSpan(0, coverageStart).Contains('<') && !InVisibleParagraph(probe, coverageStart, _coverage.Value))
         {
-            // Substitutions can complete authored markup, even when values are escaped.
-            var probe = string.Concat(prefix, _coverage.Value, body.AsSpan(coverageStart + coverageLength));
-            if (!InVisibleParagraph(probe, coverageStart, _coverage.Value))
-            {
-                body = "";
-                return false;
-            }
+            body = "";
+            return false;
         }
         return true;
+    }
+
+    private string Assemble(string source, string[] values, out int coverageStart)
+    {
+        var result = new StringBuilder();
+        var position = 0;
+        coverageStart = 0;
+        for (var i = 0; i < _slots.Count; i++)
+        {
+            result.Append(source.AsSpan(position, _slots[i].Index - position));
+            if (_slots[i] == _coverage)
+                coverageStart = result.Length;
+            result.Append(values[i]);
+            position = _slots[i].Index + _slots[i].Length;
+        }
+        return result.Append(source.AsSpan(position)).ToString();
     }
 
     private static bool HasDelimiters(ReadOnlySpan<char> segment) =>
@@ -167,7 +277,8 @@ internal sealed partial class ReviewSummaryTemplate
     private static bool IsSection(string name, ReviewPublishConfiguration? configuration, ReviewSummaryTemplateKind kind) => kind switch
     {
         ReviewSummaryTemplateKind.Gate => name is "defaultBody" or "gate.reasons",
-        ReviewSummaryTemplateKind.Approval => name is "defaultBody" or "approval.rationale" or "cost.footer" or "cost.details",
+        // CARD-2501: the reasons a person must approve, as the needs-human question recorded them this iteration.
+        ReviewSummaryTemplateKind.Approval => name is "defaultBody" or "approval.rationale" or "cost.footer" or "cost.details" or "human.reasons",
         _ => IsPublishSection(name, configuration),
     };
 
@@ -180,6 +291,8 @@ internal sealed partial class ReviewSummaryTemplate
         "reviewers.callouts" => true,
         // GitHub #278: the fix check, the findings carried from earlier rounds, and the ShowCost footer whole or its collapsed block alone.
         "fixCheck" or "carried" or "cost.footer" or "cost.details" => true,
+        // CARD-2501: accepted so one template text serves Publish and approval; always empty here (the question runs after Publish).
+        "human.reasons" => true,
         "categorisation" => configuration?.Categorise is not null,
         "selectedChecks" => configuration?.Select is not null,
         "composedText" => configuration?.Prompt is not null,
@@ -256,6 +369,14 @@ internal sealed partial class ReviewSummaryTemplate
         """,
         RegexOptions.IgnorePatternWhitespace | RegexOptions.CultureInvariant)]
     private static partial Regex HtmlToken();
+
+    /// <summary>CARD-2501: the fold's opening line, <c>&lt;details&gt;&lt;summary&gt;LINE&lt;/summary&gt;</c> and nothing else.</summary>
+    [GeneratedRegex(@"\G<details><summary>(?<line>.*)</summary>[\t ]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex FoldOpening();
+
+    /// <summary>CARD-2501: a details or summary tag, opening or closing, in any case.</summary>
+    [GeneratedRegex("</?(?:details|summary)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FoldTag();
 
     [GeneratedRegex(@"\{\{(?<name>[A-Za-z.]+)\}\}", RegexOptions.CultureInvariant)]
     private static partial Regex Slot();

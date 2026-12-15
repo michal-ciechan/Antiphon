@@ -345,7 +345,8 @@ public static class ReviewDecideSteps
                 body = ReviewGateSummary.RenderApproval(template, run.Round, walk.Iteration.Iteration, run.Subject.Title, subject, url,
                     ApprovalBody(run.Round, advice, policyPaths: policyPaths, detail: detail, adviceWhy: adviceWhy, noBlock: noBlock), rationale,
                     walk.Warnings, ReviewCompactSummary.Counts.Of(advice.Select(f => f.Severity)).Open,
-                    ReviewRunUsage.FooterSlots(walk, policy, "approval")) ?? body;
+                    ReviewRunUsage.FooterSlots(walk, policy, "approval"),
+                    ReviewWalk.Output<ApprovalVerdict>(walk.LatestOf("NeedsHumanApproval"))?.Reasons, walk.CheckLinks()) ?? body;
             }
 
             await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha, body, ct);

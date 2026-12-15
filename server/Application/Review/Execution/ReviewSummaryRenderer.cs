@@ -200,6 +200,8 @@ internal static class ReviewSummaryRenderer
                 => Hidden(),
             "cost.footer" => costSlots!.Value.Footer,
             "cost.details" => costSlots!.Value.Details,
+            // CARD-2501: the human verdict never shows on Publish: the needs-human question runs after it, so the slot is always empty.
+            "human.reasons" => "",
             // GitHub #132: decisions.escalations is a usage slot, filled from the stored GitHub #104 answer traces.
             _ when ReviewRunUsage.IsUsageSlot(name) && !display.ShowsSlots => Hidden(),
             _ when (usage ??= ReviewRunUsage.From(walk)).Slot(name, display) is { } value => value,
