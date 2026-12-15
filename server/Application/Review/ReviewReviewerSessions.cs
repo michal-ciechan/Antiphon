@@ -61,6 +61,39 @@ public static class ReviewReviewerSessions
         return profile.Name == ReviewCliProfiles.ClaudeCodeName ? $"{profile.Name} {settings.CliModelFor(profile, group.Tier).Value}" : null;
     }
 
+    /// <summary>
+    /// CARD-2522 (GitHub #292): the public reason a <c>claude -p --resume</c> failure carries when Claude Code found no conversation with the
+    /// session id (<c>No conversation found with session ID</c>): it kept no session store, so no later group can resume either.
+    /// </summary>
+    public const string NoConversationDiagnostic = "CLI found no conversation to resume";
+
+    /// <summary>CARD-2522: whether a reviewer failure says the CLI found no conversation to resume (<see cref="NoConversationDiagnostic"/>).</summary>
+    public static bool IsNoConversation(string? failure) =>
+        failure?.Contains(NoConversationDiagnostic, StringComparison.Ordinal) == true;
+
+    /// <summary>The variable that moves Claude Code's config directory (its session store under <c>projects/</c>).</summary>
+    public const string ConfigDirectoryVariable = "CLAUDE_CONFIG_DIR";
+
+    /// <summary>
+    /// CARD-2522: the Claude Code config directory a shared-session reviewer call runs with, or null to leave the CLI's own.
+    /// <paramref name="configured"/> (<c>Review:Reviewers:SessionConfigDirectory</c>) wins when set. Otherwise the private
+    /// <c>claude-config</c> folder under <paramref name="root"/> (the reviewers' work root), but only when the server sets no
+    /// <c>CLAUDE_CONFIG_DIR</c> of its own, the default directory (<c>~/.claude</c>, else the home folder it would be made in) cannot be
+    /// written, and it holds no <c>.credentials.json</c> sign-in a moved directory would lose. Credentials from the environment are unaffected.
+    /// </summary>
+    public static string? ConfigDirectory(string? configured, string root, string home, Func<string, string?> environment,
+        Func<string, bool> writable, Func<string, bool> fileExists) => null; // CARD-2522 red scaffold: the CLI always keeps its own.
+
+    /// <summary>
+    /// CARD-2522: how many groups resumed a shared session and how many were meant to share one but ran without it (a session started
+    /// again, or the group ran on its own); null when no group ran in a shared session.
+    /// </summary>
+    public static (int Resumed, int Fallbacks)? Counts(IEnumerable<Execution.ReviewerSessionUse?>? sessions)
+    {
+        var used = (sessions ?? []).OfType<Execution.ReviewerSessionUse>().ToList();
+        return used.Count == 0 ? null : (used.Count(s => s.Resumed), used.Count(s => s.Note is not null));
+    }
+
     /// <summary>What a follow-up prompt says before the group's own part of the pack.</summary>
     public const string FollowUpPreface =
         "This is a follow-up prompt in the same review session. The brief and the context pack you were given at the start still apply, " +
