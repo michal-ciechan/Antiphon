@@ -8,6 +8,9 @@ internal interface IPhaseClock
 {
     /// <summary>Runs <paramref name="work"/>. Returns false when the budget elapses first.</summary>
     bool TryComplete(TimeSpan budget, Action work);
+
+    /// <summary>This clock's own reading. A phase's elapsed time is the difference across its wait.</summary>
+    TimeSpan Elapsed { get; }
 }
 
 internal static class PhaseClock
