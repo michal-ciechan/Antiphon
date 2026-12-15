@@ -133,12 +133,18 @@ public sealed class C0824WorkspaceSlotOverflowTests
         var nested = Directory.CreateDirectory(Path.Combine(lease.Path, "src/P/bin/nested")).FullName;
         Git(nested, "init", "--bare", "-q");
         Plant(nested, "unpublished.txt", "only copy");
+        // CARD-2505 D-9: a bare repository with no refs is pushed and clean (deletable); an unpushed ref is custody.
+        var tree = Git(nested, "hash-object", "-t", "tree", "-w", "/dev/null").Trim();
+        var commit = Git(nested, "-c", "user.name=c2505", "-c", "user.email=c2505@localhost",
+            "commit-tree", tree, "-m", "unpushed").Trim();
+        Git(nested, "update-ref", "refs/heads/main", commit);
 
         scratch.Clock.Advance(TimeSpan.FromHours(72) + TimeSpan.FromSeconds(1));
         await pool.MaintainAsync(ct);
 
         File.Exists(Path.Combine(nested, "unpublished.txt")).ShouldBeTrue("idle retirement must preserve nested Git data");
         File.ReadAllText(Path.Combine(nested, "unpublished.txt")).ShouldBe("only copy");
+        Git(nested, "rev-parse", "refs/heads/main").Trim().ShouldBe(commit);
         pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Path.ShouldBe(lease.Path);
     }
 
