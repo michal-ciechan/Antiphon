@@ -1,0 +1,132 @@
+# CARD-2495 slice 2: Delegation and Supervision live
+
+Second task of CARD-2495 (slice 1: `99a2fbd47`, plan `2026-12-15-card-2495-orchestration-sections-live-plan.md`). Built on
+CARD-2494 (`36531fc2c`), which touched the same registration files. A section moves to live with `AddLiveOptions<T>()` and a
+`SettingKeys.LiveSections` entry once every reader takes `.Value` per use, per scope or per job run; a key read once stays in
+`SettingKeys.RestartKeys`. This slice also settles the slice-1 Review advisory (Review 841e5401 A-1) on `ExpectationWatchdog:Timing`.
+
+## Reader audit
+
+Readers were enumerated by `grep -rlE 'DelegationSettings\b|SupervisionSettings\b' server src` (108 and 45 files; no reader
+outside `server/`), the sub-section types (`DeliveryVerificationSettings`, `PolicyRefreshSettings`, `ApiErrorRecoverySettings`, ...)
+and direct configuration reads (`"Delegation:` / `"Supervision:`: only the binding and the deprecated
+`Supervision:FreshAfterResumeFailures` startup warning). Lifetimes come from the registrations in `server/Composition`.
+
+### Per scope or per request (live once the options are live, no change)
+
+Every scoped service copies `.Value` in its constructor, once per scope: `AgentControlService`, `AgentService`,
+`AgentSessionLaunchComposer`, `AgentSessionService`, `AgentSupervisorService`, `AgentTaskCheckService`, `AgentTaskDispatcher`,
+`AgentTaskLandMonitorService`, `AgentTaskLandNotificationService`, `AgentTaskLandService`, `AgentTaskPipelineStatusService`,
+`AgentTaskService`, `AppHostWatchdogStateAttentionService`, `AttentionService`, `AwayDigestProjection`, `CardDiagnosisSweep`,
+`CardService`, `CheckCompactionContinuationService`, `CheckInterpreterProvisioner`, `ComplexityChainService`,
+`ComplexityRoutingService`, `DelegateCheckProbe`, `DelegationOpenGate`, `DelegationWorktreeService` (also a monitor),
+`DiagnoseProvisioner`, `DiagnoseService`, `DispatchConcurrencySettingsService`, `HerdrLane`/`HerdrSupervisionStateService`,
+`HostBudgetService`, `LegacyCheckNotePublicationService`, `ModelAvailability`, `OrchestratorInstructionsSnapshotBuilder`,
+`OrchestratorService`, `OutputDistillationService`, `OutputDistillerProvisioner`, `ParkedMessageSweepService`, `ProjectService`,
+`ProjectSetupService`, `RefOnlyDesktopProvisioner`, `RemoteControlModalWatchService`, `RemoteControlRecoveryService`,
+`RemoteWorkspaceService` (also a monitor), `RolePolicyReadService`, `RunnerDefaultSettingsService`, `SessionHealthService`,
+`SettlementSyncRecoveryService`, `SpecialistExecutionEvidenceReader`, `SpecialistRequestService`, `StandingSpecialistHealthService`,
+`StandingSpecialistRoutingService`, `StandingSpecialistSeatService`, `WorkspaceSlotReleaseService`, `WorktreeHealthService`, and
+the scoped `ExpectationWatchdogService` factory (which builds `ExpectationSnapshotReader` per scope). The endpoints
+(`CardEndpoints`, `OrchestratorInstructionsEndpoints`, `SessionRunnerEndpoints`, `AgentTaskEndpoints`) read per request. The static
+helpers (`BlockedNote`, `CeilingHoldFacts`, `CheckSchedule`, `DelegationReportFormatter`, `TaskDeadlinePolicy`, ...) take the value
+their caller passes. `DispatchConcurrencyPolicy.ImportSeed` imports `MaxOpenTasks`/`RolePolicy` into the database once, when no
+document exists; a restart does not re-import either, and the per-scope readers (`DelegationOpenGate`, the pipeline status) read them
+live.
+
+### Singletons and hosted services that already read per use (no change)
+
+`RepositoryLeaseWaiters`, `GrokRulesRefreshService`, `OrchestratorInstructionsService`, `ProviderWaitWarningWriter`,
+`AgentReportStore`, `WorkspaceSlotRoleGate` (monitor), `AgentTaskLandMonitorHostedService` (per loop), `CompletionNoteWorkHostedService`,
+`OrchestratorInstructionsHostedService` (per sweep), `WorkspaceSlotReleaseHostedService` (per pass),
+`AgentTaskLandNotificationHostedService`, `AgentTaskReplyService`'s `GetService` reads, `AgentProtocolAdapterFactory` (passes the
+`IOptions` on).
+
+### Singletons and long-lived objects that copied the value (converted to read per use)
+
+| Reader | Lifetime | Copied | Change |
+|---|---|---|---|
+| `AgentTaskReplyService` | singleton | `DelegationSettings` | keeps the `IOptions`, reads `.Value` per use |
+| `AreaMapLoader` | singleton | `DelegationSettings` (`AreasFileName`) | same; the cache is keyed by the resolved file path |
+| `BootReplyWatchdogService` | singleton | `DelegationSettings` | same |
+| `PtyDeliveryProfile` | singleton | `DelegationSettings` (ceilings) | same; the cached ceilings are recomputed at each re-probe (`ProbeTtl`) |
+| `RemoteWorkspacePreparer` | singleton | `DelegationSettings` (backoff) | same |
+| `SessionDeliveryProfile` | singleton | `DelegationSettings` (ceilings) | same |
+| `SessionMessageQueueService` | singleton | `DelegationSettings`, `DeliveryVerification`, `ApiErrorRecovery` | same |
+| `ChannelReplyDispatcher` | singleton | `DeliveryVerification` clock tolerance | same |
+| `ApiErrorRecoveryService` | singleton | `SupervisionSettings`, `ApiErrorRecovery` | same |
+| `CapacityRecoveryService` | singleton | `SupervisionSettings` | same |
+| `HerdrStatusCorroborationService` | singleton | `HerdrCorroboration` | same |
+| `OrchestratorInvestigationSweepService` | singleton | `SupervisionSettings` | same |
+| `PolicyRefreshService` | singleton | `PolicyRefresh` | same |
+| `QueuedInputWatchdogService` | singleton | `SupervisionSettings` | same |
+| `RunnerClaudeAdapter`, `RunnerGrokAdapter` | per session (built by `AgentProtocolAdapterFactory`) | `DeliveryVerification` | same |
+| `DelegationCostBackfillService` | hosted | `DelegationSettings` (`Pricing`) | same |
+| `HostStatsPollService` | hosted | `MaxConcurrentTasks` (desktop capacity) | same |
+| `AgentTaskDispatcherHostedService` | hosted | `DelegationSettings` (`StallDetection` per pass) | same; startup keys below |
+| `AgentSupervisorHostedService` | hosted | `SupervisionSettings` (per-tick switches and sweep periods) | same; startup keys below |
+| `SessionHealthHostedService` | hosted | `SupervisionSettings` (per-tick switches) | same; startup keys below |
+| `AgentTaskCheckHostedService`, `AgentTaskLandSweepHostedService`, `DiagnoseHostedService`, `DiagnoseSweepHostedService`, `OutputDistillationHostedService`, `AppHostWatchdogStateHostedService` | hosted | startup switches and intervals only | keep the `IOptions`; their keys are restart keys |
+
+### Restart keys (read once)
+
+| Key | Reader and reason |
+|---|---|
+| `Delegation:Enabled` | the dispatcher, check worker and land sweep loops return at startup while it is off (off still applies at once to every per-use reader) |
+| `Delegation:PollIntervalSeconds` | the dispatcher's admission and maintenance loops take their interval once |
+| `Delegation:CheckEnabled` | the check worker returns at startup while it is off |
+| `Delegation:CheckInterpreterEnabled` | the check worker provisions the interpreter once, at startup |
+| `Delegation:LandSweepSeconds` | the land sweep's `PeriodicTimer` is built once |
+| `Delegation:DiagnoseEnabled`, `Delegation:DiagnoseSweepEnabled`, `Delegation:DiagnoseSweepMinutes` | the diagnose worker and sweep return at startup while off; the sweep timer is built once |
+| `Delegation:OutputDistillerEnabled`, `Delegation:OutputDistillerQueueCapacity` | the distiller worker completes its queue at startup while off; the channel is bounded once |
+| `Supervision:Enabled`, `Supervision:TickSeconds` | the supervisor and session health loops return at startup while off; the supervisor timer is built once |
+| `Supervision:ServerOutageCatchUpMinutes` | the `ServerBootClock` singleton takes it once |
+| `Supervision:AppHostWatchdogState:Enabled`, `Supervision:AppHostWatchdogState:PollSeconds` | the AppHost watchdog state loop returns at startup while off; its timer is built once |
+| `Supervision:RcWatch:Enabled`, `Supervision:RcModalWatch:Enabled`, `Supervision:RcWatch:ProbeIntervalSeconds`, `Supervision:RcModalWatch:ProbeIntervalSeconds` | the session health loop returns at startup while both are off and sizes its timer from them once (each tick still checks the switches) |
+
+`StaleWorkingTranscript` stays restart-only (slice 1).
+
+### `ExpectationWatchdog:Timing` (Review 841e5401 A-1)
+
+Slice 1 left it a restart key because `AddSingleton(sp => IOptions<ExpectationWatchdogSettings>.Value.Timing)` built one copy,
+while the job and the status service read `.Value.Timing` live: after an override the status digest moved and the watchdog, nudge,
+response and operator delivery services kept the startup timing. Every consumer of the `ExpectationTimingSettings` service is
+scoped (`ExpectationWatchdogService` factory, `ExpectationNudgeDeliveryService`, `ExpectationResponseService`,
+`ExpectationOperatorDeliveryService`), so it is now registered scoped from the live options and the key is live. It leaves
+`RestartKeys`.
+
+## Slices
+
+- S1 (red): `SettingOverridesTests.C2495_delegation_supervision_and_expectation_timing_are_live_and_their_startup_keys_need_a_restart`,
+  `SettingOverridesApiTests.C2495_delegation_and_supervision_are_served_live_and_expectation_timing_is_resolved_per_scope` and the
+  guard `SettingOverridesApiTests.C2495_no_long_lived_reader_keeps_a_copy_of_the_delegation_or_supervision_settings`; the slice-1 key
+  test drops its `Delegation:WorkspaceSlotRoles` and `ExpectationWatchdog:Timing:QueuedMinutes` rows (now live by design).
+- S2: `SectionName` on both settings types, `AddLiveOptions<DelegationSettings>()` and `AddLiveOptions<SupervisionSettings>()`,
+  `LiveSections`/`RestartKeys`, the scoped timing registration, the reader conversions above, docs/settings-overrides.md.
+
+### Checkpoints
+
+One isolated build per After group. Class operands are unique prefixes (both class names grepped across `tests/`).
+`SettingOverridesTests` has 14 methods, two with `[Arguments]` (8 + 5 cases): 25 cases; `SettingOverridesApiTests` has 11.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
+|---|---|---|---|---|---|---|---:|---:|---|
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2495b-s1/` | s1-red | `/*/*/(SettingOverridesTests*)\|(SettingOverridesApiTests*)/(C2495_*)\|(C2496_*)` | V-1, V-2, V-3, R-1 | 6 executed; 3 failed (the three new C2495 methods); slice-1 C2495 and C2496 pass | 6 | 14 | false |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2495b-s2/` | s2-green | `/*/*/(SettingOverridesTests*)\|(SettingOverridesApiTests*)/*` | V-1, V-2, V-3, R-1 | 36 executed, 0 failed | 36 | 14 | false |
+
+- V-1: Delegation, Supervision and `ExpectationWatchdog:Timing` keys are live; the startup keys above are not (`SettingKeys.IsLive`).
+- V-2: the server serves `IOptions<DelegationSettings>` and `IOptions<SupervisionSettings>` as `LiveOptions<T>`;
+  `ExpectationTimingSettings` is registered scoped and is the live options' `Timing`.
+- V-3: no singleton, hosted service or hand-built long-lived reader that takes these options keeps a copy of them or of a
+  sub-section (exemption: `OutputDistillationQueue`, a restart key).
+- R-1: the CARD-2496 guard holds (`SectionName` on both types, listed in `LiveSections`).
+- R-2: the `scripts/antiphon impacted-classes` selection for the diff stays green (rows added after S2, from the tool's output).
+
+PCs (pending for method-scoped SourceLanding Mutation):
+
+- PC-1: drop `AddLiveOptions<SupervisionSettings>()` -> `C2495_delegation_and_supervision_are_served_live...` and the C2496 guard red.
+- PC-2: restore `_settings = settings.Value` in `AgentTaskReplyService` (or `_verification = ...DeliveryVerification` in
+  `RunnerClaudeAdapter`) -> `C2495_no_long_lived_reader_keeps_a_copy...` red.
+- PC-3: drop the `Supervision:TickSeconds` `RestartKeys` entry -> `C2495_delegation_supervision_and_expectation_timing...` red.
+- PC-4: register `ExpectationTimingSettings` as a singleton again -> `C2495_delegation_and_supervision_are_served_live...` red.
+- PC-5: keep only `_desktopCapacity` (no `IOptions<DelegationSettings>` field) in `HostStatsPollService` -> the guard red.
