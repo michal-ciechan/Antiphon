@@ -98,6 +98,44 @@ public sealed class CheckpointToolProjectContractTests
             .ShouldContain("tools\\Antiphon.Checkpoints\\Antiphon.Checkpoints.csproj");
     }
 
+    [Test]
+    public void no_project_name_or_directory_ends_in_dot_git()
+    {
+        // CARD-2506 (after CARD-2368): the Linux workspace slot clean refuses any directory whose name ends in .git,
+        // and a build writes obj/<ProjectName> and checkpoint-obj/<ProjectName> directories. A project named or
+        // placed under *.Git quarantines every slot its output lands in, so no project may carry that suffix.
+        var offenders = ProjectFiles(DockerStackDocuments.RepoRoot, depth: 0)
+            .Where(path => DotGitSuffix(Path.GetFileNameWithoutExtension(path))
+                || DotGitSuffix(Path.GetFileName(Path.GetDirectoryName(path)!)))
+            .Select(path => Path.GetRelativePath(DockerStackDocuments.RepoRoot, path).Replace('\\', '/'))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        offenders.ShouldBeEmpty("projects whose name or directory ends in .git (the slot clean refuses such directories)");
+    }
+
+    private static bool DotGitSuffix(string name) => name.EndsWith(".git", StringComparison.OrdinalIgnoreCase);
+
+    // Tracked projects sit at most four directories below the root; build output, packages and dot directories are
+    // skipped so the walk stays cheap and reads only source projects.
+    private static IEnumerable<string> ProjectFiles(string directory, int depth)
+    {
+        foreach (var file in Directory.EnumerateFiles(directory, "*.csproj"))
+            yield return file;
+        if (depth == 4)
+            yield break;
+        foreach (var child in Directory.EnumerateDirectories(directory))
+        {
+            var name = Path.GetFileName(child);
+            if (name.StartsWith('.') || name.StartsWith("bin", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("obj", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("node_modules", StringComparison.OrdinalIgnoreCase)
+                || new DirectoryInfo(child).LinkTarget is not null)
+                continue;
+            foreach (var file in ProjectFiles(child, depth + 1))
+                yield return file;
+        }
+    }
+
     private static string?[] References(string project, string itemName) =>
         XDocument.Parse(DockerStackDocuments.Read(project))
             .Descendants()
