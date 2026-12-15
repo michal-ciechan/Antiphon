@@ -782,11 +782,15 @@ public static class ReviewPolicyLayering
         ("approval.blockMinConfidence", Loosen.Up),
         ("verifyDropBelow", Loosen.Up),
         ("factsDropBelow", Loosen.Up),
+        // GitHub #267: a major the verifier rates below this is advice that does not block.
+        ("worthAdviceBelow", Loosen.Up),
         ("simpleChange", Loosen.AnyChange),
         ("gatesOff", Loosen.AnyChange),
         ("authorMayDecideRepos", Loosen.ListAdd),
         ("noHuman", Loosen.AnyChange),
         ("fixVerify.trustAuthorFixed", Loosen.TurnOn),
+        // GitHub #266 point 5: an outdated lean below the bar on a gone line is advice that does not block.
+        ("fixVerify.outdatedLeanAdvice", Loosen.TurnOn),
         ("disputes.authorAcceptsRisk", Loosen.AnyChange),
         // GitHub #254: accept settles an agreed non-blocker without a fix.
         ("disputes.acceptedReply", Loosen.AnyChange),
