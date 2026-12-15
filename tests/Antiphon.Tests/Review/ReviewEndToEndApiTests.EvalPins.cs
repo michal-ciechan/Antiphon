@@ -13,7 +13,9 @@ public partial class ReviewEndToEndApiTests
     /// <summary>
     /// GitHub #212: a GitHub case that pins baseSha/headSha reviews that range after the author pushed a fix and the PR merged: the intake
     /// says it was pinned and names the PR's head, the reviewers get the pinned head's diff, and the score shows the reviewed head, the PR's
-    /// head and that it moved. A case without a pin still reads the PR as it is now (merged, so its run ends at intake).
+    /// head and that it moved. A case without a pin still reads the PR as it is now (merged, so its run ends at intake). GitHub #259: the fake
+    /// answers whole-PR reads for the PR's current head unless the target is pinned, as GitHub's pull request endpoints do, so the pinned
+    /// pack holds the pinned head's diff only when the run reads its range as pinned.
     /// </summary>
     [Test]
     public async Task A_github_eval_case_pinned_to_a_head_reviews_that_head_after_the_author_pushes_and_the_score_shows_the_move()

@@ -535,6 +535,39 @@ public class GitHubCodeHostTests
     }
 
     [Test]
+    public async Task C259_a_pinned_range_on_a_pr_lists_files_and_diffs_by_compare_not_from_the_prs_current_head()
+    {
+        // GitHub #259: an eval case pinned to an older head of a merged PR; pulls/42 answers for the PR's final head, so a pinned range compares.
+        var paths = new List<string>();
+        var handler = new FakeHandler(r =>
+        {
+            paths.Add(r.RequestUri!.AbsolutePath);
+            var diff = r.Headers.Accept.Single().MediaType == GitHubCodeHost.DiffMediaType;
+            return r.RequestUri.AbsolutePath switch
+            {
+                "/api/v3/repos/acme/widgets/compare/base...first" => Json(HttpStatusCode.OK, diff
+                    ? "diff --git a/src/First.cs b/src/First.cs\n"
+                    : """{ "files": [ { "filename": "src/First.cs", "status": "modified", "additions": 1, "deletions": 0 } ] }"""),
+                "/api/v3/repos/acme/widgets/pulls/42" => Json(HttpStatusCode.OK, "diff --git a/src/Final.cs b/src/Final.cs\n"),
+                "/api/v3/repos/acme/widgets/pulls/42/files" => Json(HttpStatusCode.OK,
+                    """[ { "filename": "src/Final.cs", "status": "modified", "additions": 3, "deletions": 1 } ]"""),
+                _ => Json(HttpStatusCode.NotFound, """{"message":"Not Found"}"""),
+            };
+        });
+        var host = Host(handler);
+        var range = new CodeHostRange("base", "first");
+        var pinned = Target with { PinnedRange = true };
+
+        (await host.ListChangedFilesAsync(pinned, range, CancellationToken.None)).ShouldHaveSingleItem().Path.ShouldBe("src/First.cs");
+        (await host.GetDiffAsync(pinned, range, CancellationToken.None)).ShouldStartWith("diff --git a/src/First.cs");
+        paths.Distinct().ShouldHaveSingleItem().ShouldBe("/api/v3/repos/acme/widgets/compare/base...first");
+
+        // Not pinned, the whole PR still reads its own endpoints (they page past compare's 300-file cap).
+        (await host.ListChangedFilesAsync(Target, range, CancellationToken.None)).ShouldHaveSingleItem().Path.ShouldBe("src/Final.cs");
+        (await host.GetDiffAsync(Target, range, CancellationToken.None)).ShouldStartWith("diff --git a/src/Final.cs");
+    }
+
+    [Test]
     [Timeout(20_000)]
     public Task ParseFile_reads_subproject_commit_lines(CancellationToken ct)
     {

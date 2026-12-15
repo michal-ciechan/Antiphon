@@ -252,6 +252,10 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     {
         var router = Services.GetRequiredService<CodeHostRouter>();
         var binding = router.Resolve(Run.Subject);
+        // GitHub #259: a run pinned by an eval case (GitHub #212) reads its range's files and diffs for the pinned SHAs, so the pack matches
+        // the worktree even after the PR moved on or merged.
+        if (ReviewIntake.Pin(Run.Nodes) is not null)
+            binding = binding with { Target = binding.Target with { PinnedRange = true } };
         return Run.DryRun ? DryRunAware(binding) : router.AuditWrites(binding, Run.Id, HeadSha);
     }
 

@@ -257,11 +257,11 @@ public sealed class GitHubCodeHost(
 
     /// <summary>
     /// The whole PR reads <c>pulls/{n}/files</c> page by page (it reflects the PR's current head); a
-    /// recheck, or a target with no PR, reads <c>compare/{from}...{head}</c>, which lists at most 300 files.
+    /// recheck, a pinned range (GitHub #259) or a target with no PR reads <c>compare/{from}...{head}</c>, which lists at most 300 files.
     /// </summary>
     public async Task<IReadOnlyList<CodeHostChangedFile>> ListChangedFilesAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct)
     {
-        if (!range.IsIncremental && target.PrNumber is { } number)
+        if (!range.IsIncremental && !target.PinnedRange && target.PrNumber is { } number)
         {
             var files = new List<CodeHostChangedFile>();
             for (var page = 1; page <= MaxPages; page++)
@@ -289,8 +289,9 @@ public sealed class GitHubCodeHost(
             : [];
     }
 
+    /// <summary>The whole PR's diff from <c>pulls/{n}</c> (its current head); a recheck, a pinned range (GitHub #259) or no PR: the compare's.</summary>
     public Task<string> GetDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct) =>
-        !range.IsIncremental && target.PrNumber is { } number
+        !range.IsIncremental && !target.PinnedRange && target.PrNumber is { } number
             ? GetAsync(target, $"{RepoPath(target)}/pulls/{number}", DiffMediaType, ct)
             : GetAsync(target, ComparePath(target, range), DiffMediaType, ct);
 

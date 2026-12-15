@@ -155,6 +155,9 @@ public partial class ReviewEndToEndApiTests
             using var client = factory.CreateClient();
             async Task MoveHeadAsync(string sha)
             {
+                // The run's head follows the PR's (GitHub #259: the PR's own diff is always its current head's).
+                lock (pr)
+                    pr.HeadSha = sha;
                 await using var scope = factory.Services.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewIterations.Where(i => i.RunId == id)
                     .ExecuteUpdateAsync(s => s.SetProperty(i => i.HeadSha, sha));

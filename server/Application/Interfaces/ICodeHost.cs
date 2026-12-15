@@ -254,6 +254,11 @@ public sealed record CodeHostOpenedPullRequest(int Number, string? Url, string B
 /// number (GitHub) or a local path with the two refs to compare (local git). It holds no credential:
 /// an adapter reads its host's token from settings by <see cref="HostId"/>.
 /// </summary>
+/// <param name="PinnedRange">
+/// GitHub #259: the reads review a pinned range (an eval case's <c>baseSha</c>/<c>headSha</c>, GitHub #212), not the pull request's current
+/// one. A host whose pull request endpoints answer for the PR's current head (GitHub's <c>pulls/{n}/files</c> and its diff) reads a
+/// pinned range's changed files and diff by comparing the range's SHAs instead.
+/// </param>
 public sealed record CodeHostTarget(
     string HostId,
     ReviewHost Kind,
@@ -262,7 +267,8 @@ public sealed record CodeHostTarget(
     string? LocalPath = null,
     string? BaseRef = null,
     string? HeadRef = null,
-    CodeHostRepositoryIdentity? Repository = null);
+    CodeHostRepositoryIdentity? Repository = null,
+    bool PinnedRange = false);
 
 public sealed record CodeHostWriteIntent(Guid IdempotencyKey, Guid OutcomeId, string Operation, string? Sha,
     string HostId, ReviewHost Host, string Repo, int? Pr, string? RepositoryKey, string? ResourceId, string? Value, CodeHostFindingWrite? Finding = null)

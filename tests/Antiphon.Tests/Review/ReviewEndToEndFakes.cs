@@ -180,6 +180,12 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
+    /// <summary>
+    /// GitHub #259: the head a whole-PR read answers for. Like GitHub's <c>pulls/{n}/files</c> and diff, it is the PR's current head, whatever
+    /// head the range names, unless the target reads a pinned range (an eval case's), which is read for its own head.
+    /// </summary>
+    private static string WholeHead(ScriptedPr pr, CodeHostTarget target, CodeHostRange range) => target.PinnedRange ? range.HeadSha : pr.HeadSha;
+
     /// <summary>How many times each PR's changed files were listed.</summary>
     public ConcurrentDictionary<int, int> ChangedFileListings { get; } = new();
 
@@ -196,7 +202,7 @@ public sealed class ScriptedCodeHost : ICodeHost
         {
             if (range.SinceSha is { } from && pr.Ranges.TryGetValue((from, range.HeadSha), out var scripted))
                 return Task.FromResult(scripted.Files);
-            if (range.SinceSha is null && pr.Heads.TryGetValue(range.HeadSha, out var atHead))
+            if (range.SinceSha is null && pr.Heads.TryGetValue(WholeHead(pr, target, range), out var atHead))
                 return Task.FromResult(atHead.Files);
             return Task.FromResult(range.SinceSha is { } since && pr.Increments.TryGetValue(since, out var step) ? step.Files : pr.Files);
         }
@@ -285,7 +291,7 @@ public sealed class ScriptedCodeHost : ICodeHost
         {
             if (range.SinceSha is { } from && pr.Ranges.TryGetValue((from, range.HeadSha), out var scripted))
                 return Task.FromResult(scripted.Diff);
-            if (range.SinceSha is null && pr.Heads.TryGetValue(range.HeadSha, out var atHead))
+            if (range.SinceSha is null && pr.Heads.TryGetValue(WholeHead(pr, target, range), out var atHead))
                 return Task.FromResult(atHead.Diff);
             return Task.FromResult(range.SinceSha is { } since && pr.Increments.TryGetValue(since, out var step) ? step.Diff : pr.Diff);
         }

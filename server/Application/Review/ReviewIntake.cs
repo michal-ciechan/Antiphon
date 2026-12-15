@@ -84,7 +84,10 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
         var live = fresh ?? await binding.Host.GetPullRequestAsync(binding.Target, ct);
         if (binding.Target.Repository is { } expected && live.Repository != expected)
             throw new CodeHostException(CodeHostFailureKind.NotFound, "The pull request belongs to a different repository identity.");
-        // GitHub #212: a pinned range is reviewed as pinned, whatever the PR's head is now.
+        // GitHub #212: a pinned range is reviewed as pinned, whatever the PR's head is now. GitHub #259: its files are listed for the pinned
+        // SHAs, not from the PR's own endpoints (which answer for the PR's current head).
+        if (pin is not null)
+            binding = binding with { Target = binding.Target with { PinnedRange = true } };
         var pr = pin is null ? live : live with
         {
             BaseSha = string.IsNullOrWhiteSpace(pin.BaseSha) ? live.BaseSha : pin.BaseSha.Trim(),
