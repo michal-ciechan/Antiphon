@@ -152,4 +152,12 @@ public interface ICheckpointCleanupIo
     // Security: a true answer skips every link refusal for that entry. Only an implementation backed by a real,
     // direct, no-follow read of the file system may ever return true; fakes and wrappers must keep the default.
     bool PlainlyNotReparsePoint(string path) => false;
+    // WriteBytes, then the identity FilesystemIdentityReader.Read gives for the path. An implementation may instead
+    // answer from the handle it wrote through, but only when that handle provably names the entry at the path (it
+    // created a new entry there, which no link can redirect); anything else must take this default.
+    FilesystemIdentity WriteBytesAndIdentity(string path, ReadOnlySpan<byte> bytes)
+    {
+        WriteBytes(path, bytes);
+        return FilesystemIdentityReader.Read(this, path);
+    }
 }

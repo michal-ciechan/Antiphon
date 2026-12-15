@@ -85,15 +85,30 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
     public const string Marker = "antiphon-checkpoints";
 
     // The context owns append-only creation records; disk ledgers never populate them.
+    // The first content record and the first bound identity win (CheckpointCreationRegistry), so a path that already
+    // holds them (a rewritten state file, an appended journal) is not read or hashed again for records it cannot change.
     private void RecordContent(string path)
     {
-        context.Registry.RecordContent(path, Describe(path));
-        context.Registry.RecordIdentity(path, FilesystemIdentityReader.Read(Io, path));
+        if (context.Registry.Content(path) is null)
+            context.Registry.RecordContent(path, Describe(path));
+        RecordIdentity(path);
     }
     private void Remember(string path)
     {
         context.Registry.RecordCreated(path);
-        context.Registry.RecordIdentity(path, FilesystemIdentityReader.Read(Io, path));
+        RecordIdentity(path);
+    }
+    private void RecordIdentity(string path)
+    {
+        if (context.Registry.Identity(path) is null)
+            context.Registry.RecordIdentity(path, FilesystemIdentityReader.Read(Io, path));
+    }
+    // A fresh temporary: created, with the identity of the entry the write itself made (WriteBytesAndIdentity).
+    private void WriteTemporary(string path, byte[] payload)
+    {
+        var identity = Io.WriteBytesAndIdentity(path, payload);
+        context.Registry.RecordCreated(path);
+        context.Registry.RecordIdentity(path, identity);
     }
     internal string Describe(string path)
     {
@@ -202,8 +217,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var armed = false;
         try
         {
-            Io.WriteBytes(temporary, payload);
-            Remember(temporary);
+            WriteTemporary(temporary, payload);
             reason = Refusal(full, ownership);
             if (reason is not null)
                 return reason;
@@ -242,8 +256,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var armed = false;
         try
         {
-            Io.WriteBytes(temporary, payload);
-            Remember(temporary);
+            WriteTemporary(temporary, payload);
             reason = Refusal(full, ownership);
             if (reason is not null)
                 return reason;

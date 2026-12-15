@@ -74,6 +74,74 @@ public sealed class CheckpointHeldHandleTests : CheckpointTestBase
         }
     }
 
+    // The native bound write (group-110 round 24): the identity it answers from the handle it wrote through is the one a
+    // custody read of the path gives afterwards, for a new entry and for the fallback over an existing one.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void native_write_answers_the_identity_a_custody_read_gives(bool existing)
+    {
+        var root = TempDir();
+        var path = Path.Combine(root, "state.json.tmp");
+        if (existing)
+            File.WriteAllBytes(path, [9, 9, 9, 9]);
+        var io = new CheckpointNativeIo();
+
+        var identity = io.WriteBytesAndIdentity(path, [1, 2, 3]);
+
+        identity.IsBound.ShouldBeTrue();
+        identity.ShouldBe(FilesystemIdentityReader.Read(io, path));
+        File.ReadAllBytes(path).ShouldBe(new byte[] { 1, 2, 3 });
+    }
+
+    // First record wins (CheckpointCreationRegistry): a rewrite keeps the first identity and content record, so the
+    // write path reads the destination's identity once and hashes it once, not on every rewrite (group-110 round 24).
+    [Test]
+    public void rewrites_read_a_recorded_destination_once()
+    {
+        var root = TempDir();
+        var path = Path.Combine(root, "state.json");
+        var io = new CustodyCountingIo(path);
+        var context = new CheckpointCleanupContext(io, CheckpointCleanupDefaults.Context.Git);
+        var write = new CheckpointWrite(context);
+
+        write.Text(path, "first", write.Under(root)).ShouldBeNull();
+        var identity = context.Registry.Identity(path).ShouldNotBeNull();
+        var content = write.CreationRecord(path).ShouldNotBeNull();
+        io.PathProbes.ShouldBe(1);
+        var reads = io.PathReads; // the publication's verification read and the content record's hash
+
+        write.Text(path, "second", write.Under(root)).ShouldBeNull();
+        write.Append(path, " third", write.Under(root)).ShouldBeNull();
+
+        io.PathProbes.ShouldBe(1, "a recorded identity is not read again");
+        io.PathReads.ShouldBe(reads + 1, "only the second publication's verification reads it; a recorded content is not hashed again");
+        context.Registry.Identity(path).ShouldBe(identity);
+        write.CreationRecord(path).ShouldBe(content);
+        File.ReadAllText(path).ShouldBe("second third");
+    }
+
+    private sealed class CustodyCountingIo(string path) : ForwardingNativeIo, ICheckpointCleanupIo
+    {
+        internal int PathProbes { get; private set; }
+        internal int PathReads { get; private set; }
+        CheckpointStat ICheckpointCleanupIo.CustodyStat(string target)
+        {
+            if (target == path) PathProbes++;
+            return base.CustodyStat(target);
+        }
+        CheckpointStat ICheckpointCleanupIo.Stat(string target, bool portable)
+        {
+            if (target == path && !OperatingSystem.IsWindows()) PathProbes++;
+            return base.Stat(target, portable);
+        }
+        public override ICheckpointReadHandle OpenRead(string target, CheckpointReadOpen request)
+        {
+            if (target == path) PathReads++;
+            return base.OpenRead(target, request);
+        }
+    }
+
     private sealed class ThrowingHandleIo(string path) : ForwardingNativeIo
     {
         internal IOException Fault { get; } = new("injected handle inspection failure");

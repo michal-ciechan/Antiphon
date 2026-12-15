@@ -125,6 +125,34 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
     public void CreateDirectory(string path) => Directory.CreateDirectory(path);
     public Stream Open(string path, FileMode mode, FileAccess access, FileShare share) => new FileStream(path, mode, access, share);
     public void WriteBytes(string path, ReadOnlySpan<byte> bytes) => File.WriteAllBytes(path, bytes.ToArray());
+
+    // Windows: create the entry (CreateNew never follows or replaces an existing name, link or not) and read its custody
+    // from the handle that wrote it, before closing; FileShare.Read keeps the name from being renamed or deleted
+    // meanwhile. The separate custody open after the write was the first read of new content and cost ~15 ms per
+    // temporary under real-time scanning (measured, group-110 round 24). Any failure to create a new entry takes the
+    // interface default (WriteBytes, then a read of the path), as before.
+    public FilesystemIdentity WriteBytesAndIdentity(string path, ReadOnlySpan<byte> bytes)
+    {
+        FileStream? stream = null;
+        if (OperatingSystem.IsWindows())
+        {
+            try { stream = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        if (stream is null)
+        {
+            WriteBytes(path, bytes);
+            return FilesystemIdentityReader.Read(this, path);
+        }
+
+        using (stream)
+        {
+            stream.Write(bytes);
+            stream.Flush();
+            var stat = WindowsCustodyOf(stream.SafeFileHandle);
+            return stat.Kind == "file" && stat.Inode != 0 ? new FilesystemIdentity(stat.Device, stat.Inode, stat.Created) : default;
+        }
+    }
     public void AppendText(string path, string text) => File.AppendAllText(path, text);
     public void Copy(string source, string destination, bool overwrite) => File.Copy(source, destination, overwrite);
     public void Move(string source, string destination, bool overwrite)
@@ -361,28 +389,39 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
             }
 
             using (handle)
-            {
-                if (!GetFileInformationByHandle(handle, out var info))
-                    return new("unknown", 0, 0, 0, 0, 0);
-                if (!GetFileInformationByHandleEx(handle, FileBasicInformation, out var basic, (uint)Marshal.SizeOf<FileBasicInfo>()))
-                    return new("unknown", 0, 0, 0, 0, 0);
-                var reparse = (info.Attributes & 0x400u) != 0;
-                var directory = (info.Attributes & 0x10u) != 0;
-                var (kind, mode) = reparse ? ("symlink", (ushort)0xA000)
-                    : directory ? ("directory", (ushort)0x4000)
-                    : GetFileType(handle) == 1 ? ("file", (ushort)0x8000)
-                    : ("other", (ushort)0);
-                var inode = ((ulong)info.IndexHigh << 32) | info.IndexLow;
-                // NTFS change time moves when creation or last-write is stamped back. CopyFile keeps it.
-                var changed = FileTimeToUnixNs(basic.ChangeTime);
-                if (inode == 0 || changed == 0 || !TryWindowsOwner(handle, out var owner, out var ownerOnly))
-                    return new("unknown", 0, 0, 0, 0, 0);
-                if (!ownerOnly)
-                    mode = (ushort)(mode | 0x3F);
-                var size = (long)(((ulong)info.SizeHigh << 32) | info.SizeLow);
-                return new(kind, info.Volume, inode, kind == "file" ? size : 0, FileTimeToUnixNs(info.Write), changed, mode, info.Links, owner,
-                    FileTimeToUnixNs(basic.CreationTime));
-            }
+                return WindowsCustodyOf(handle);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new("unknown", 0, 0, 0, 0, 0);
+        }
+    }
+
+    // The custody of an open handle: what ReadWindowsCustody answers for the entry that handle names.
+    private static CheckpointStat WindowsCustodyOf(SafeFileHandle handle)
+    {
+        try
+        {
+            if (!GetFileInformationByHandle(handle, out var info))
+                return new("unknown", 0, 0, 0, 0, 0);
+            if (!GetFileInformationByHandleEx(handle, FileBasicInformation, out var basic, (uint)Marshal.SizeOf<FileBasicInfo>()))
+                return new("unknown", 0, 0, 0, 0, 0);
+            var reparse = (info.Attributes & 0x400u) != 0;
+            var directory = (info.Attributes & 0x10u) != 0;
+            var (kind, mode) = reparse ? ("symlink", (ushort)0xA000)
+                : directory ? ("directory", (ushort)0x4000)
+                : GetFileType(handle) == 1 ? ("file", (ushort)0x8000)
+                : ("other", (ushort)0);
+            var inode = ((ulong)info.IndexHigh << 32) | info.IndexLow;
+            // NTFS change time moves when creation or last-write is stamped back. CopyFile keeps it.
+            var changed = FileTimeToUnixNs(basic.ChangeTime);
+            if (inode == 0 || changed == 0 || !TryWindowsOwner(handle, out var owner, out var ownerOnly))
+                return new("unknown", 0, 0, 0, 0, 0);
+            if (!ownerOnly)
+                mode = (ushort)(mode | 0x3F);
+            var size = (long)(((ulong)info.SizeHigh << 32) | info.SizeLow);
+            return new(kind, info.Volume, inode, kind == "file" ? size : 0, FileTimeToUnixNs(info.Write), changed, mode, info.Links, owner,
+                FileTimeToUnixNs(basic.CreationTime));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
