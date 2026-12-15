@@ -4499,7 +4499,8 @@ softExpect:                  # any expectation, all soft (for fields with no ite
 - `POST /api/review-evals/runs { suite, modelCache? }` starts one dry run (#88) per case (`modelCache`: see the model-call cache below) and returns the eval id and the run ids. Nothing
   is sent to the code host. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved.
   `cases: [names]` (GitHub #207) runs only those cases, and `caseRepeats: { name: n }` repeats one case more than the others.
-  Each repeat past the first is its own model-call cache entry (GitHub #294), so repeats under the default `use` are real samples.
+  Each repeat past the first is its own model-call cache entry (GitHub #294), so repeats under the default `use` are real samples
+  and a re-run of the eval replays them; shared-session reviewer calls are never cached and run again each time.
 - A soft expectation (GitHub #207: `soft: true` on a `mustFind`, `mustNotPost`, `mustNotSuggest` or `verify` item, or any
   field under `softExpect`) is scored and listed with its check labelled `soft: `, but it does not fail the case and does
   not count in recall, placement accuracy or the learn and layer-candidate A/B gates; each case counts `softFailed`.
@@ -4827,9 +4828,15 @@ Review:
   content. Timeouts, prices, confidence thresholds, run ids and timestamps do not enter the key, and neither does any
   credential: an API key is never hashed or stored. An eval run's repeat past the first (GitHub #294, CARD-2525) is in the
   key as `evalRepeat`, the way a decision sample carries its index: repeat 1 keeps the usual key, so under `use` an eval
-  with `repeats: n` pays for n real samples of each call once, and a later run of the same eval replays all n. A variant
-  that changes one check misses only the calls whose input changed (that reviewer group, the verify of its findings, the
-  select questions that name it); the other nodes hit. A/B evals therefore no longer need `refresh`, which re-calls every node.
+  with `repeats: n` pays for n real samples of each cached call once, and a later run of the same eval replays all n.
+  Reviewer calls in a shared session (`reviewerSession: shared`, GitHub #270) are the exception: they are never read from
+  or written to the cache, so every repeat and every re-run calls them again. A variant hits only where its change leaves
+  a key alone. Every reviewer key carries `config.checks`, one hash over every check file of every bundle, so a variant
+  that edits any check file (a `files` or bundle override, such as a lowered threshold) misses every reviewer group, not
+  only the group that runs that check; decision and completion keys carry only `config.prompts`, so they miss only where
+  their own input changed (the verify of findings that differ, a select question that names the check). A variant that
+  changes no bundle file (a check set, chain routing) misses only the calls whose input changed, such as the reviewer
+  groups whose checks it adds or drops.
 - **Correctness.** Only good answers are stored. A provider failure, timeout, rate limit, truncation (`max_tokens`,
   `finish_reason: length`) or refusal is never cached, and neither is a decision with any refused answer, a completion the
   chain rejects as the wrong shape, or a reviewer answer that does not parse (a cached answer that is rejected is deleted
