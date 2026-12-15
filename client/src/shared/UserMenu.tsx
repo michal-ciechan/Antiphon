@@ -1,17 +1,20 @@
-import { Avatar, Button, Menu, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
+import { Button, Menu, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
-import { TbBrandGithub, TbKey, TbLogout } from 'react-icons/tb'
+import { TbBrandGithub, TbKey, TbLogout, TbUserCircle } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { reviewEngineKeys, type ReviewViewerDto } from '../api/reviewEngine'
 import { getReviewAuthStatus, reviewAuthKeys, signOut } from '../api/reviewAuth'
 import { ByoaIcon } from '../features/byoa/ByoaIcon'
 import { reviewApi } from '../features/review/reviewApi'
 import { useReviewMe } from '../features/review/useReview'
+import { AvatarMark } from './people/UserAvatar'
+import { useResolvedPerson } from './people/useResolvedPerson'
 
-function initials(name: string): string {
-  const parts = name.trim().split(/[\s._-]+/).filter(Boolean)
-  return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?'
+/** GitHub #289 (CARD-2517): the signed-in person's own avatar (alias and colour as everywhere else). */
+function HeaderAvatar({ login, displayName }: { login: string; displayName: string | null }) {
+  const person = useResolvedPerson(login, displayName)
+  return <AvatarMark person={person} size="md" />
 }
 
 /** GitHub #113: the user menu's BYOA keys entry, in either mode. */
@@ -124,9 +127,7 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
     <Menu position="bottom-end" withArrow>
       <Menu.Target>
         <UnstyledButton aria-label={`Signed in as ${data.login}`} data-testid="user-menu">
-          <Avatar radius="xl" size="sm" color="active">
-            {initials(name)}
-          </Avatar>
+          <HeaderAvatar login={data.login} displayName={data.displayName} />
         </UnstyledButton>
       </Menu.Target>
       <Menu.Dropdown>
@@ -145,6 +146,10 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
               @{data.login}
             </Text>
           )}
+        </Menu.Item>
+        <Menu.Item component={Link} to={`/people/${encodeURIComponent(data.login)}`} leftSection={<TbUserCircle size={14} />}
+          data-testid="user-menu-profile">
+          Your profile
         </Menu.Item>
         <Menu.Divider />
         <ByoaKeysItem />

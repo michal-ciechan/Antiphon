@@ -141,6 +141,7 @@ const ByoaGuidePage = lazy(() =>
 )
 const GuidesPage = lazy(() => import('./features/guides/GuidesPage').then((m) => ({ default: m.GuidesPage })))
 const GuidePage = lazy(() => import('./features/guides/GuidePage').then((m) => ({ default: m.GuidePage })))
+const PersonPage = lazy(() => import('./features/people/PersonPage').then((m) => ({ default: m.PersonPage })))
 
 const queryClient = new QueryClient()
 
@@ -554,6 +555,17 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Guide error">
                       <SuspenseBoundary variant="page">
                         <GuidePage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                {/* GitHub #289 (CARD-2517): a person's profile, where every avatar links. */}
+                <Route
+                  path="people/:login"
+                  element={
+                    <ErrorBoundary fallbackTitle="Profile error">
+                      <SuspenseBoundary variant="page">
+                        <PersonPage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }

@@ -1,6 +1,7 @@
 import { Badge, Group, Paper, Table, Text } from '@mantine/core'
 import { ByoaIcon } from './ByoaIcon'
 import { useByoaRunActivity } from './useByoa'
+import { UserAvatar } from '../../shared/people/UserAvatar'
 
 /**
  * GitHub #113: what agents did on this review run with BYOA keys, newest first: who (the key's owner), which key, the
@@ -28,7 +29,7 @@ export function ByoaRunActivity({ runId, enabled }: { runId: string; enabled: bo
             <Table.Tr key={r.id}>
               <Table.Td>{new Date(r.at).toLocaleString()}</Table.Td>
               <Table.Td>
-                @{r.ownerLogin}{' '}
+                <UserAvatar login={r.ownerLogin} size="sm" />{' '}
                 <Badge size="xs" variant="light" color="grape" radius="sm" tt="none">
                   via BYOA · {r.keyName}
                 </Badge>

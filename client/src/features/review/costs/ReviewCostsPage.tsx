@@ -4,6 +4,7 @@ import { Fragment, useState } from 'react'
 import { Link } from 'react-router'
 import { getApiErrorMessage } from '../../../api/client'
 import { reviewCostsApi, type CostFilter, type CostRow, type CostTeamBy, type CostView } from '../../../api/reviewCosts'
+import { UserAvatar } from '../../../shared/people/UserAvatar'
 
 const usd = (value: number) => `$${value.toFixed(value >= 10 ? 2 : 4)}`
 const day = (iso: string) => iso.slice(0, 10)
@@ -88,7 +89,8 @@ function RowRuns({ row, teamBy }: { row: CostRow; teamBy: CostTeamBy }) {
               {run.repo}{run.prNumber != null ? ` #${run.prNumber}` : ''}
             </Anchor>
             <Text size="xs">{run.title}</Text>
-            <Text size="xs" c="dimmed">{run.author} · {run.team} · {day(run.startedAt)} · {run.rounds} rounds · {usd(run.costUsd)}</Text>
+            <UserAvatar login={run.author} size="sm" />
+            <Text size="xs" c="dimmed">{run.team} · {day(run.startedAt)} · {run.rounds} rounds · {usd(run.costUsd)}</Text>
             <Button size="compact-xs" variant="subtle" onClick={() => setOpen(open === run.runId ? null : run.runId)}>
               {open === run.runId ? 'Hide rounds' : 'Show rounds'}
             </Button>

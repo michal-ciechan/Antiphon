@@ -26,6 +26,7 @@ import { fmtWorkingMinutes, personLabel, prRef, slaPressure } from './reviewForm
 import { useNow } from './useNow'
 import { useAssignGate, usePassGate, useReviewMe, useReviewQueue } from './useReview'
 import { useReviewUiStore } from './useReviewUiStore'
+import { UserAvatar } from '../../shared/people/UserAvatar'
 
 const SCOPES: { value: QueueScope; label: string }[] = [
   { value: 'Mine', label: 'Mine' },
@@ -101,7 +102,13 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
             label={`${run.subject.openedByLogin !== run.subject.authorLogin ? `Opened by @${run.subject.openedByLogin}. ` : ''}Author resolved via ${run.subject.authorResolvedBy ?? 'an unknown rule'}.`}
           >
             <Text size="10px" c="grape.4">
-              {run.subject.openedByLogin !== run.subject.authorLogin ? `opened by @${run.subject.openedByLogin}` : 'resolved author'}
+              {run.subject.openedByLogin !== run.subject.authorLogin ? (
+                <>
+                  opened by <UserAvatar login={run.subject.openedByLogin} size="sm" link={false} hoverCard={false} />
+                </>
+              ) : (
+                'resolved author'
+              )}
             </Text>
           </Tooltip>
         )}

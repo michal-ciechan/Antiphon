@@ -16,6 +16,7 @@ import {
 } from '../../api/afterMerge'
 import { deckApi } from '../review/deck/deckApi'
 import { StageStrip } from '../flows/StageStrip'
+import { UserAvatar } from '../../shared/people/UserAvatar'
 
 const STATUS_COLOR: Record<string, string> = {
   succeeded: 'success',
@@ -283,11 +284,7 @@ export function ReleasePage() {
                 <Anchor component={Link} to={c.link} fw={600} size="sm">
                   #{c.prNumber} {c.title}
                 </Anchor>
-                {c.author && (
-                  <Text size="xs" c="dimmed">
-                    {c.author}
-                  </Text>
-                )}
+                {c.author && <UserAvatar login={c.author} size="sm" />}
                 <StatusBadge status={c.state} />
               </Group>
               {c.strip && <StageStrip strip={c.strip} compact />}

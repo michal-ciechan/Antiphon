@@ -15,6 +15,7 @@ import { formatRelativeAgo } from '../home/tasks/homeTasksModel'
 import { StageStrip } from './StageStrip'
 import { ScreensPanel } from './ScreensPanel'
 import { FLOW_SOURCE_LABEL, stageStateMeta } from './stageVisuals'
+import { UserAvatar } from '../../shared/people/UserAvatar'
 
 const CLASSIFIER = '__classifier__'
 
@@ -79,11 +80,7 @@ export function ChangeView({ data, now: nowProp, initialTab }: { data: ChangeVie
               </Group>
             </Anchor>
           )}
-          {data.ownerLogin && (
-            <Text size="sm" c="dimmed">
-              @{data.ownerLogin}
-            </Text>
-          )}
+          {data.ownerLogin && <UserAvatar login={data.ownerLogin} size="md" />}
         </Group>
       </Stack>
       {data.strip ? (

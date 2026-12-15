@@ -34,6 +34,7 @@ import { canPromoteDryRun } from './dryRunPromote'
 import { GateReason } from '../checks/GateReasons'
 import { gateReasonsOf } from '../checks/gateReasonsOf'
 import { PromoteDryRunModal } from './PromoteDryRunModal'
+import { UserAvatar } from '../../../shared/people/UserAvatar'
 
 /** GitHub #145 item 3: "Promote to live" on a dry run that stopped at a gate, a wait or branch maintenance. */
 function PromoteDryRunButton({ run }: { run: ReviewRunDetailDto }) {
@@ -262,7 +263,7 @@ export function RunHeader({
             <PersonChip login={s.authorLogin} displayName={s.authorDisplayName} size="xs" />
             {openedByOther ? (
               <Text size="xs" c="grape.3">
-                opened by @{s.openedByLogin}
+                opened by <UserAvatar login={s.openedByLogin} size="sm" />
                 {s.authorResolvedBy ? `, author resolved via ${s.authorResolvedBy}` : ', author resolved'}
               </Text>
             ) : (
