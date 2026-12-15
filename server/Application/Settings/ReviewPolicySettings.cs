@@ -246,6 +246,16 @@ public sealed class ReviewPolicySettings
     public bool SummaryOnlyDetails { get; set; } = true;
 
     /// <summary>
+    /// GitHub #278: the shape of the review summary, the bot approval and the gate round summary. Null or <c>default</c> (the default)
+    /// posts every body exactly as before. <c>compact</c> folds each default body into one <c>&lt;details&gt;</c> block whose summary line is
+    /// a verdict emoji, a link to the run, the round, the verdict, the open counts and (when ShowCost shows figures) the cost, with the
+    /// GitHub #233 cost details nested last. An authored template keeps its own shape. Overridable per repo (<c>Repos</c>) and in a
+    /// policy layer (<c>summaryShape</c>). Unset, it is left out of the policy tree, so no policy hash moves.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SummaryShape { get; set; }
+
+    /// <summary>
     /// GitHub #91: the approval bar, separate from the posting bar. Null (the default) keeps the legacy rule: every open
     /// finding above the round's posting bar blocks bot approval. With <c>BlockAtLeast</c> set, an open finding below it
     /// (or below <c>BlockMinConfidence</c>) is posted as advice and does not block; blockers and bypass findings always block.
@@ -471,6 +481,7 @@ public sealed class ReviewPolicySettings
         policy.ProxyAnchorPicker = entry.ProxyAnchorPicker ?? ProxyAnchorPicker;
         policy.ExternalTwin = entry.ExternalTwin ?? ExternalTwin;
         policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
+        policy.SummaryShape = entry.SummaryShape ?? SummaryShape;
         policy.Approval = entry.Approval ?? Approval;
         policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
         policy.CrossCheckDedupeWideLines = entry.CrossCheckDedupeWideLines ?? CrossCheckDedupeWideLines;
@@ -593,6 +604,9 @@ public sealed class ReviewRepoPolicySettings
     public string? ExternalTwin { get; set; }
 
     public bool? SummaryOnlyDetails { get; set; }
+
+    /// <summary>GitHub #278: this repo's <see cref="ReviewPolicySettings.SummaryShape"/>.</summary>
+    public string? SummaryShape { get; set; }
 
     public ReviewApprovalSettings? Approval { get; set; }
 

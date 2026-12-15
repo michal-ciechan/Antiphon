@@ -25,6 +25,15 @@ public sealed record GateSummaryFacts(int Round, int Iteration, ReviewGateKind K
 
     /// <summary>GitHub #202: links the check ids the reasons name to their detail pages; null (plain text) without a public base URL.</summary>
     public ReviewCheckLinks? Checks { get; init; }
+
+    /// <summary>GitHub #278: the effective policy's <c>SummaryShape</c> is <c>compact</c>, so the default round summary is one folded block.</summary>
+    public bool Compact { get; init; }
+
+    /// <summary>GitHub #278: the severities of <see cref="OpenKeys"/>, for the compact line's counts.</summary>
+    public IReadOnlyList<ReviewSeverity> OpenSeverities { get; init; } = [];
+
+    /// <summary>GitHub #278: the run's cost for the compact line; null while ShowCost is off.</summary>
+    public string? Cost { get; init; }
 }
 
 /// <summary>

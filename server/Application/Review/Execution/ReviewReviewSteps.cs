@@ -1665,7 +1665,8 @@ public static class ReviewReviewSteps
         var fixDecided = fixReport?.Verdicts.Any(v => v.Decisive
             || findings.Any(f => f.Key == v.Key && ReviewCarriedFindings.SummaryDetail(f, v) is not null)) == true;
         // GitHub #200: the round's summary lists every still-open finding from earlier rounds with its fix verdict.
-        var carried = ReviewCarriedFindings.SummarySection(ReviewCarriedFindings.Of(findings, run.Round, policy, fixReport));
+        var carriedFindings = ReviewCarriedFindings.Of(findings, run.Round, policy, fixReport);
+        var carried = ReviewCarriedFindings.SummarySection(carriedFindings);
         var emptySkipped = false;
         if (canPost && (inline.Count > 0 || summaryOnly.Count > 0 || fixDecided))
         {
@@ -1690,7 +1691,7 @@ public static class ReviewReviewSteps
 
             var rendered = ReviewSummaryRenderer.Render(walk, node, configuration, inputs, inline.Select(i => i.Finding).ToList(),
                 summaryOnly, belowBar.Count, verification, verify?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued, runLink, summaryTemplate,
-                fixCheck, verificationByFinding: verificationByFinding, carried: carried);
+                fixCheck, verificationByFinding: verificationByFinding, carried: carried, carriedFindings: carriedFindings);
             var body = rendered.Body;
             summaryOnly.RemoveRange(rendered.SummaryOnlyCount, summaryOnly.Count - rendered.SummaryOnlyCount);
             var blobRoot = ReviewProxyAnchor.BlobRoot(run.Subject.Url);

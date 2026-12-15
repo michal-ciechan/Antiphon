@@ -40,16 +40,17 @@ internal static class ReviewSummaryRenderer
         var report = ReviewFixVerifySteps.Report(walk);
         // GitHub #200: the carried findings, as publish lists them (none before round 2).
         string? carried = null;
+        IReadOnlyList<ReviewCarriedFinding>? carriedFindings = null;
         if (walk.Run.Round > 1 && walk.Services is not null && walk.Store is not null)
         {
             var earlier = await walk.Store.EarlierRoundFindingsAsync(walk.Key, ct);
-            carried = ReviewCarriedFindings.SummarySection(
-                ReviewCarriedFindings.Of(earlier, walk.Run.Round, walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy, report));
+            carriedFindings = ReviewCarriedFindings.Of(earlier, walk.Run.Round, walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy, report);
+            carried = ReviewCarriedFindings.SummarySection(carriedFindings);
         }
         return Render(walk, node, configuration, inputs, Select(published?.Inline), Select(published?.SummaryOnly),
             published?.BelowBar.Count ?? 0, verify, verifyRow?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued,
             walk.PublicRunLink, (template, "preview"), ReviewFixVerifySteps.SummarySection(report), inspect,
-            published?.VerificationByFinding, carried).Body;
+            published?.VerificationByFinding, carried, carriedFindings).Body;
 
         List<ReviewFinding> Select(IReadOnlyList<string>? group) =>
             (group ?? []).Select(key => findings.GetValueOrDefault(key)).OfType<ReviewFinding>().ToList();
@@ -59,7 +60,8 @@ internal static class ReviewSummaryRenderer
         IReadOnlyList<ReviewFinding> inline, IReadOnlyList<ReviewFinding> summaryOnly, int belowBar, VerifyOutput? verify, bool verifySkipped,
         string? runLink = null, (string? Text, string Source) templateOverride = default, string? fixCheck = null,
         Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null,
-        IReadOnlyDictionary<string, ReviewVerification>? verificationByFinding = null, string? carried = null)
+        IReadOnlyDictionary<string, ReviewVerification>? verificationByFinding = null, string? carried = null,
+        IReadOnlyList<ReviewCarriedFinding>? carriedFindings = null)
     {
         var authored = node.Params.TryGetValue(ReviewPublishConfiguration.TemplateField, out var raw);
         if (templateOverride.Text is { } overrideText)
