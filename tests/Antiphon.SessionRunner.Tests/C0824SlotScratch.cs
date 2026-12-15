@@ -38,8 +38,11 @@ internal sealed class C0824SlotScratch : IDisposable
         scratch-ro/
         """;
 
-    private C0824SlotScratch(string root)
+    private readonly string _owned;
+
+    private C0824SlotScratch(string root, string owned)
     {
+        _owned = owned;
         Root = root;
         Origin = Path.Combine(root, "origin");
         Clone = Path.Combine(root, "repo");
@@ -62,9 +65,12 @@ internal sealed class C0824SlotScratch : IDisposable
     public FakeProcesses Processes { get; } = new();
     public FakeFileSystem FileSystem { get; } = new();
 
-    public static C0824SlotScratch Create()
+    /// <param name="parentSegment">CARD-2420: put the whole scratch, and so every slot root, under a directory with
+    /// this exact name, such as <c>bin</c>. Dispose removes that directory too.</param>
+    public static C0824SlotScratch Create(string? parentSegment = null)
     {
-        var scratch = new C0824SlotScratch(Path.Combine(Path.GetTempPath(), "c0824-ws-" + Guid.NewGuid().ToString("N")));
+        var owned = Path.Combine(Path.GetTempPath(), "c0824-ws-" + Guid.NewGuid().ToString("N"));
+        var scratch = new C0824SlotScratch(parentSegment is null ? owned : Path.Combine(owned, parentSegment, "scratch"), owned);
         scratch.Build();
         return scratch;
     }
@@ -292,11 +298,11 @@ internal sealed class C0824SlotScratch : IDisposable
     {
         try
         {
-            foreach (var directory in Directory.EnumerateDirectories(Root, "*", SearchOption.AllDirectories))
+            foreach (var directory in Directory.EnumerateDirectories(_owned, "*", SearchOption.AllDirectories))
                 File.SetAttributes(directory, FileAttributes.Directory);
-            foreach (var file in Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories))
+            foreach (var file in Directory.EnumerateFiles(_owned, "*", SearchOption.AllDirectories))
                 File.SetAttributes(file, FileAttributes.Normal);
-            Directory.Delete(Root, recursive: true);
+            Directory.Delete(_owned, recursive: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
