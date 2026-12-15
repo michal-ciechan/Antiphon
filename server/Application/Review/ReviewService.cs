@@ -978,12 +978,20 @@ public sealed class ReviewService(
         }
     }
 
-    /// <summary>GitHub #279: a stopped call's tokens with no price, priced at a recent priced call's rate (<see cref="ReviewModelPricing.EstimateCost"/>).</summary>
+    /// <summary>
+    /// GitHub #279: a stopped call's tokens with no price, priced at a recent priced call's rate, else at
+    /// <c>Review:Agents:EstimatePricePerMillionUsd</c> (<see cref="ReviewModelPricing.EstimateCost(ReviewPricedCallSample, ReviewAgentUsage)"/>),
+    /// and flagged as an estimate: tokens spent never record $0.
+    /// </summary>
     private async Task<ReviewAgentUsage> PricedAsync(Guid runId, ReviewAgentUsage usage, CancellationToken ct)
     {
-        if (usage.CostUsd > 0 || usage.Model is not { Length: > 0 } model)
+        if (usage.CostUsd > 0 || (usage.InputTokens <= 0 && usage.OutputTokens <= 0))
             return usage;
-        var cost = await work.LatestPricedCallAsync(runId, model, ct) is { } sample ? ReviewModelPricing.EstimateCost(sample, usage) : 0m;
+        var cost = usage.Model is { Length: > 0 } model && await work.LatestPricedCallAsync(runId, model, ct) is { } sample
+            ? ReviewModelPricing.EstimateCost(sample, usage)
+            : 0m;
+        if (cost <= 0)
+            cost = ReviewModelPricing.EstimateCost((reviewAgents?.Value ?? new ReviewAgentSettings()).EstimatePricePerMillionUsd, usage);
         return cost > 0 ? usage with { CostUsd = cost, CostSource = ReviewModelPricing.Estimate, CostTable = null } : usage;
     }
 

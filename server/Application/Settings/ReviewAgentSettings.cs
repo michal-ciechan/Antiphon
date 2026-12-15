@@ -64,6 +64,9 @@ public sealed class ReviewAgentSettings
     public IReadOnlyList<string> TransportProblems()
     {
         var problems = new List<string>();
+        if (EstimatePricePerMillionUsd <= 0m)
+            problems.Add($"{SectionName}:EstimatePricePerMillionUsd {EstimatePricePerMillionUsd} must be above 0 (GitHub #279: a stopped call is " +
+                "priced at it when nothing else prices it).");
         void Check(string where, string? value)
         {
             if (!string.IsNullOrWhiteSpace(value) && !ReviewAgentTransports.IsKnown(value))
@@ -184,6 +187,14 @@ public sealed class ReviewAgentSettings
     /// fetched with the code host's credential. Absent, such a reviewer runs with the pack alone.
     /// </summary>
     public string? MirrorRoot { get; set; }
+
+    /// <summary>
+    /// GitHub #279: the rate, in USD per million fresh input tokens, that prices a stopped reviewer call's tokens when nothing else
+    /// does: no price table priced them and no earlier priced call of the same model gives a rate. Cache writes cost 1.25 times it,
+    /// cache reads a tenth, output five times (the weights of <c>ReviewModelPricing.EstimateCost</c>). The cost is flagged
+    /// <c>estimate</c>, so a stopped call that spent tokens never records $0. Must be above 0.
+    /// </summary>
+    public decimal EstimatePricePerMillionUsd { get; set; } = 3m;
 
     public ReviewAgentRepo? FindRepo(string repo) =>
         Repos.FirstOrDefault(r => string.Equals(r.Repo.Trim(), repo, StringComparison.OrdinalIgnoreCase));

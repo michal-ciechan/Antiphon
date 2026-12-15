@@ -286,6 +286,21 @@ this browser.
 | `Cli:Profile` (`claude-code`), `Cli:GroupProfiles:<group>`, `Repos:<n>:CliProfile`, `Cli:Profiles:<name>:Command`, `Cli:Profiles:<name>:Models:<tier>`, `Cli:Profiles:<name>:DefaultModel` | GitHub #120: which agent CLI the `cli` transport runs (section 5.1, [CLI profiles](#cli-profiles)). An unknown profile, or one that cannot stay read-only, stops the server at startup. |
 | `Kind` (ClaudeCode), `Levels`, `Runner`, `ExpectedMinutes` (20) | The `delegation` transport |
 | `TimeoutMinutes` (90), `InlinePackMaxChars` (16000) | Both transports |
+| `EstimatePricePerMillionUsd` (3) | GitHub #279: the rate that prices a stopped reviewer call's tokens when nothing else does. That means no price table priced them and no earlier priced call of the same model gives a rate. The rate is per million fresh input tokens. Cache writes cost 1.25 times it, cache reads a tenth of it, and output five times it. The cost is flagged `estimate`. It must be above 0, or the server stops at startup. |
+
+**Superseded spend** (GitHub #279). A push (or a close) can supersede a round while its reviewer calls are still running. Each of those calls is stopped, and what it spent so far goes on its retired execution, into the run's `costUsd` and into `costSupersededUsd`.
+
+- `cli`: the usage the stream reported.
+- `api`: the turns the provider answered.
+- `delegation`: what the retired task recorded.
+
+When part of a call's usage is unknown, it is estimated and the call's `costSource` is `estimate`:
+
+- No usage was reported yet. The prompt's length is used, at about four characters a token.
+- A request was in flight. For `cli`, Claude Code had sent tool results back. For `api`, a turn was awaiting its answer. The previous turn's input counts as read again from the cache, and the new part (its output and the tool results) counts as fresh input.
+- Tokens have no price. They take the rate of a recent priced call of the same model, else `EstimatePricePerMillionUsd`.
+
+A call that never reached its model call spent nothing.
 
 **`Review:Reviewers`** (GitHub #143: per-folder and per-category reviewer models, section 5.1)
 

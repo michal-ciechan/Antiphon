@@ -73,6 +73,47 @@ public partial class ReviewEndToEndApiTests
         }
     }
 
+    /// <summary>
+    /// GitHub #279 follow-up, point 2: a stopped call whose tokens nothing priced (no price table, no earlier priced call of its model)
+    /// records them at <c>Review:Agents:EstimatePricePerMillionUsd</c> ($3 a million by default), flagged as an estimate, never $0.
+    /// </summary>
+    [Test]
+    public async Task C279_a_stopped_call_nothing_priced_records_the_estimate_rate_not_zero()
+    {
+        const int number = 2792;
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.2);
+        Applies(seed0001: 0.9, seed0002: 0.6, seed0004: 0.8, seed0006: 0.7);
+        factory.Reviewer.Respond = request => request.PrNumber == number && request.HeadSha == HeadSha
+            ? ReviewAgentResult.Pending(request.Handle ?? $"cli:held-{request.GroupKey}")
+            : null;
+        factory.Reviewer.Stop = handle => handle.StartsWith("cli:held-", StringComparison.Ordinal)
+            ? new ReviewAgentUsage("claude-cli", "claude-never-priced-2792", ReviewTransport.OneShot, 12_000, 800, 0m, "actual")
+                { CacheReadTokens = 10_000, CacheWriteTokens = 0, UncachedInputTokens = 2_000 }
+            : null;
+        using var client = factory.CreateClient();
+        try
+        {
+            using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
+            created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+            var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            var runId = Guid.Parse(id);
+            var held = await HeldReviewersAsync(runId);
+
+            pr.Push(FixedHeadSha, [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 1)], FixDiff);
+            (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+
+            // 2,000 fresh + 0.1 x 10,000 read + 5 x 800 output = 7,000 units at $3 a million.
+            (await RecordedSupersededAsync(runId, held.Count)).ShouldAllBe(n => n.CostUsd == 0.021m && n.CostSource == ReviewModelPricing.Estimate);
+            await WaitForNodeAsync(client, id, 2, "publish");
+        }
+        finally
+        {
+            factory.Reviewer.Respond = null;
+            factory.Reviewer.Stop = null;
+        }
+    }
+
     /// <summary>Round 1's reviewer items once every started call is parked under its handle.</summary>
     private async Task<List<ReviewNodeExecution>> HeldReviewersAsync(Guid runId)
     {

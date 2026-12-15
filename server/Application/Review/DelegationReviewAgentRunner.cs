@@ -213,6 +213,26 @@ public sealed class DelegationReviewAgentRunner(
         return ReviewAgentResult.Pending(handle);
     }
 
+    /// <summary>
+    /// GitHub #279: a push superseded the round, and the review engine has already retired the delegate task (cancelled it and
+    /// stopped its session). What the task recorded is its usage; a task a session took that recorded nothing is estimated from its
+    /// prompt's length, flagged <c>estimate</c>, since the prompt was sent. Null for an unknown handle or a task no session took.
+    /// </summary>
+    public async Task<ReviewAgentUsage?> StopAsync(string handle, CancellationToken ct)
+    {
+        if (!Guid.TryParse(handle, out var taskId) || await tasks.ReadAsync(taskId, ct) is not { } task)
+            return null;
+        if (task.InputTokens > 0 || task.OutputTokens > 0 || task.CostUsd > 0)
+            return Usage(task);
+        if (task.DispatchedAt is null || task.PromptChars <= 0)
+            return null;
+        return Usage(task) with
+        {
+            InputTokens = CliReviewAgentRunner.EstimatedTokens(task.PromptChars),
+            CostSource = ReviewModelPricing.Estimate,
+        };
+    }
+
     /// <summary>A seat's cost is api-equivalent (D-20).</summary>
     private static ReviewAgentUsage Usage(ReviewTaskState task) => new(
         $"delegate-{task.Kind}".ToLowerInvariant(),

@@ -376,7 +376,10 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     lock (run)
                     {
                         capLimit = run.CapLimit ?? ReviewCallLimits.Minutes;
-                        answer = run.LiveUsage.Snapshot(model) with { CliName = profile.Name };
+                        // GitHub #279: a superseded call also counts the request it had in flight, estimated.
+                        var inFlight = capLimit == ReviewCallLimits.Superseded && run.LiveUsage.InFlight is not null;
+                        answer = run.LiveUsage.Snapshot(model, withInFlight: inFlight) with { CliName = profile.Name };
+                        estimated = inFlight;
                     }
 
                     // GitHub #279: stopped before the stream reported a turn, the prompt was still sent: estimate it from its length.

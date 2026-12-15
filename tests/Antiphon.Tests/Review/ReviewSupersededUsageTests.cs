@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -146,6 +147,121 @@ public class ReviewSupersededUsageTests
         ReviewModelPricing.Describe([new(ReviewModelPricing.Estimate, null, 2, 0.1m), new(ReviewModelPricing.Cli, null, 1, 0.2m)], n => n.ToString())
             .ShouldBe("1 CLI, 2 estimated");
         new ReviewCallLimits(null, null, null, null).Reached(ReviewCallLimits.Superseded).ShouldBe("superseded by a push");
+    }
+
+    /// <summary>
+    /// GitHub #279 follow-up, point 3: Claude Code had sent the tool results of its latest turn back, so a request was in flight when the
+    /// push stopped it. That turn is counted too: the latest turn's input read again from the cache, plus its output and the tool
+    /// results as fresh input; the usage is then flagged as an estimate.
+    /// </summary>
+    [Test]
+    public async Task A_call_stopped_with_a_request_in_flight_also_counts_an_estimate_of_that_turn()
+    {
+        var root = NewRoot();
+        var streamed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var results = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"__RESULT__"}]}]}}"""
+            .Replace("__RESULT__", new string('x', 400), StringComparison.Ordinal);
+        var cli = new FakeCli(async request =>
+        {
+            await request.CaptureEventLineAsync!(Usage1);
+            await request.CaptureEventLineAsync(Usage2);
+            await request.CaptureEventLineAsync(results);
+            streamed.SetResult();
+            return await StoppedAsync(request);
+        });
+        await using var runner = Runner(cli, root, PriceTable());
+        try
+        {
+            var started = await runner.RunAsync(Group("security"), CancellationToken.None);
+            await streamed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+            var usage = (await runner.StopAsync(started.Handle!, CancellationToken.None)).ShouldNotBeNull();
+
+            // Measured: 1,200 in (1,000 cache read), 40 out. In flight: m2's 600 input read again, its 20 output + 100 for 400 characters fresh.
+            usage.InputTokens.ShouldBe(1_920);
+            usage.CacheReadTokens.ShouldBe(1_600);
+            usage.UncachedInputTokens.ShouldBe(320);
+            usage.OutputTokens.ShouldBe(40, "the turn in flight wrote nothing yet");
+            usage.CostSource.ShouldBe(ReviewModelPricing.Estimate, "part of it is estimated");
+            usage.CostTable.ShouldBeNull();
+            usage.CostUsd.ShouldBeGreaterThan(0m);
+        }
+        finally
+        {
+            Delete(root);
+        }
+
+        var live = new ReviewCliLiveUsage();
+        live.Capture(Usage1);
+        live.InFlight.ShouldBeNull("no tool results were sent back");
+        live.Capture(results);
+        live.InFlight.ShouldBe((600L, 120L));
+        live.Capture(Usage2);
+        live.InFlight.ShouldBeNull("the next assistant message answered the request");
+    }
+
+    /// <summary>
+    /// GitHub #279 follow-up, point 2: tokens with no price table and no earlier priced call of the model are priced at
+    /// <c>Review:Agents:EstimatePricePerMillionUsd</c>, weighed like the sample rate; a rate of 0 or less is refused at startup.
+    /// </summary>
+    [Test]
+    public void Tokens_nothing_prices_take_the_configured_estimate_rate_which_must_be_above_zero()
+    {
+        var stopped = new ReviewAgentUsage("claude-cli", "never-priced", ReviewTransport.OneShot, 2_200, 100, 0m, "actual")
+        {
+            CacheReadTokens = 2_000, CacheWriteTokens = 0, UncachedInputTokens = 200,
+        };
+        ReviewModelPricing.EstimateCost(3m, stopped).ShouldBe(0.0027m, "200 + 0.1 x 2,000 + 5 x 100 = 900 units at $3 a million");
+        ReviewModelPricing.EstimateCost(0m, stopped).ShouldBe(0m);
+        new ReviewAgentSettings().EstimatePricePerMillionUsd.ShouldBe(3m);
+        new ReviewAgentSettings().TransportProblems().ShouldBeEmpty();
+        new ReviewAgentSettings { EstimatePricePerMillionUsd = 0m }.TransportProblems()
+            .ShouldContain(p => p.StartsWith("Review:Agents:EstimatePricePerMillionUsd 0 must be above 0", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// GitHub #279 follow-up, point 1: a delegated reviewer's stop reads what its retired task recorded; a task a session took that
+    /// recorded nothing is estimated from its prompt's length and flagged; one no session took, or an unknown handle, spent nothing.
+    /// </summary>
+    [Test]
+    public async Task A_stopped_delegated_reviewer_returns_what_its_task_recorded_or_an_estimate_of_the_prompt_it_was_sent()
+    {
+        var gateway = new Tasks();
+        var runner = new DelegationReviewAgentRunner(null!, gateway, Options.Create(new ReviewAgentSettings()), TimeProvider.System,
+            NullLogger<DelegationReviewAgentRunner>.Instance);
+        var now = DateTime.UtcNow;
+        ReviewTaskState Task(long input, long output, decimal cost, DateTime? dispatched, int chars) => new(Guid.NewGuid(), AgentTaskStatus.Canceled,
+            null, null, null, AgentKind.ClaudeCode, AgentModelLevel.High, "opus", input, output, cost, now, now, dispatched, chars);
+
+        var spent = gateway.Add(Task(9_000, 700, 0.31m, now, 4_000));
+        var usage = (await runner.StopAsync(spent.Id.ToString("D"), CancellationToken.None)).ShouldNotBeNull();
+        (usage.InputTokens, usage.OutputTokens, usage.CostUsd, usage.CostSource, usage.Model, usage.Transport)
+            .ShouldBe((9_000L, 700L, 0.31m, (string?)null, (string?)"opus", ReviewTransport.Seat));
+
+        var silent = gateway.Add(Task(0, 0, 0m, now, 4_000));
+        usage = (await runner.StopAsync(silent.Id.ToString("D"), CancellationToken.None)).ShouldNotBeNull();
+        (usage.InputTokens, usage.OutputTokens, usage.CostUsd, usage.CostSource).ShouldBe((1_000L, 0L, 0m, (string?)ReviewModelPricing.Estimate),
+            "the prompt was sent: about four characters a token; the service prices it");
+
+        (await runner.StopAsync(gateway.Add(Task(0, 0, 0m, null, 4_000)).Id.ToString("D"), CancellationToken.None)).ShouldBeNull("no session took it");
+        (await runner.StopAsync(Guid.NewGuid().ToString("D"), CancellationToken.None)).ShouldBeNull("unknown");
+        (await runner.StopAsync("not-a-task", CancellationToken.None)).ShouldBeNull();
+    }
+
+    private sealed class Tasks : IReviewTaskGateway
+    {
+        private readonly Dictionary<Guid, ReviewTaskState> _states = [];
+
+        public ReviewTaskState Add(ReviewTaskState state) => _states[state.Id] = state;
+
+        public Task EnsureHeadAsync(string repoPath, ReviewHost host, int? prNumber, string headSha, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<Guid> CreateAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<ReviewTaskState?> ReadAsync(Guid taskId, CancellationToken ct) => Task.FromResult(_states.GetValueOrDefault(taskId));
+
+        public Task CancelAsync(Guid taskId, string reason, CancellationToken ct) => Task.CompletedTask;
     }
 
     private static IOptions<ReviewSettings> PriceTable()
