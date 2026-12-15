@@ -41366,6 +41366,7 @@
         "SeatOccupancyProjectionTests",
         "SeatOccupancySamplerPostgresTests",
         "SeatOccupancySamplerTests",
+        "SettingOverridesApiTests",
         "TaskSupervisionVisibilityTests"
       ]
     },
@@ -41407,7 +41408,8 @@
         "BlockedTaskParkReclaimTests",
         "BlockedTaskParkingUnitTests",
         "BlockedTaskSyncRecoveryTests",
-        "SessionRuntimeActionRoutingTests"
+        "SessionRuntimeActionRoutingTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -41684,7 +41686,8 @@
         "HangfireStorageSelectionTests",
         "Phase9ExpectationWatchdogStatusStoreTests",
         "Phase9StageOutcomeAndNudgeStoreTests",
-        "Phase9StandingSeatAndOperatorDeliveryStoreTests"
+        "Phase9StandingSeatAndOperatorDeliveryStoreTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -41807,7 +41810,8 @@
         "C0824PublishedBranchDeletionTests",
         "LandNonCodeSkipTests",
         "LandVerificationBuildSlotTests",
-        "LandWarmArtifactsTests"
+        "LandWarmArtifactsTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -42446,6 +42450,7 @@
     {
       "path": "server/Application/Settings/StaleWorkingTranscriptSettings.cs",
       "classes": [
+        "SettingOverridesApiTests",
         "StaleWorkingTranscriptRecoveryUnitTests",
         "StaleWorkingTranscriptWatchdogTests"
       ]
@@ -42542,6 +42547,7 @@
         "AgentSessionRuntimeBoundedReadTests",
         "Card1761RunnerReadPollTests",
         "ClaudeDialogDeliveryTests",
+        "SettingOverridesApiTests",
         "WatchdogServiceTests",
         "WatchdogServiceUnitTests"
       ]
@@ -42555,6 +42561,7 @@
         "AgentTaskLandBoundaryControlledTests",
         "BlockedTaskParkDeliveryTests",
         "ChannelOutboundRecoveryTests",
+        "SettingOverridesApiTests",
         "WorkspaceAdmissionContentionTests",
         "WorktreeRetirementRaceTests"
       ]
