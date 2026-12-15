@@ -31,7 +31,7 @@ public partial class ReviewPollingApiTests
             factory.Host.BeforeGetPullRequest = (target, _) => target.PrNumber == number
                 ? throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub is down for this read")
                 : Task.CompletedTask;
-            world.Clock.Advance(TimeSpan.FromSeconds(90));
+            world.Clock.Advance(TimeSpan.FromSeconds(120));
             await UntilAsync(() => world.BehindNotices() > 0, "the recheck notice after the failed debounced refresh");
             factory.Host.BeforeGetPullRequest = null;
 
@@ -59,7 +59,7 @@ public partial class ReviewPollingApiTests
         await RoundComingAsync(number, "card-2479-shutdown", async world =>
         {
             world.Poller.Dispose();
-            world.Clock.Advance(TimeSpan.FromSeconds(90));
+            world.Clock.Advance(TimeSpan.FromSeconds(120));
             await Task.Delay(TimeSpan.FromMilliseconds(500));
             world.BehindNotices().ShouldBe(0);
             (await world.IterationsAsync()).ShouldBe(1);
@@ -93,7 +93,7 @@ public partial class ReviewPollingApiTests
                     "Updates paused by PR command", "dana", world.Clock.GetUtcNow()), "dana", world.Clock.GetUtcNow(), default);
             try
             {
-                world.Clock.Advance(TimeSpan.FromSeconds(90));
+                world.Clock.Advance(TimeSpan.FromSeconds(120));
                 await UntilAsync(() => world.BehindNotices() > 0, "the recheck notice after the refused debounced round");
 
                 world.BehindNotices().ShouldBe(1);
