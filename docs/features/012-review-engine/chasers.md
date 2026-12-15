@@ -1,0 +1,110 @@
+# Review chasers (GitHub #284)
+
+PRs stall in two places: clean ones wait for a person to approve or merge, and ones with open findings wait for their author. A
+**review chaser** is a short scheduled message that lists them, so nobody has to open the queue to see them.
+
+- The **team digest** goes to each owning team's chat channel. It lists the team's clean PRs (no open finding above the bar, every
+  required check passed; GitHub #282, #283) that wait at an approval, human-review or merge gate, or for the merge. The oldest wait
+  comes first.
+- The **personal digest** goes to each author's linked chat accounts as a direct message. It lists their PRs whose next step is theirs:
+  open findings to fix or answer, a disputed finding, a question addressed to them, a failed required check, a merge gate they can
+  merge, or a PR that moved on past the reviewed head (push or recheck).
+
+Each digest is a review list query ([queue-filters.md](queue-filters.md)). The message links to the runs list filtered by that query,
+so the page shows the same list as the message:
+
+| Digest | Query |
+| --- | --- |
+| Team | `owner:@org/team clean:true (gate:approval,human-review,merge OR status:awaiting-merge)` |
+| Personal | `author:@me (waiting:me OR checks:failed OR gate:merge OR behind:true)` (the link opens it as the author, so `@me` is them) |
+
+Excluded authors and repositories are added as `-author:` and `-repo:` terms. PRs that have waited less than `MinWaitHours` are listed
+on the page but left out of the message.
+
+```
+**Review chaser for acme/payments: 3 PRs ready, waiting for an approval or a merge** (oldest first)
+- acme/api#41 · Add the ledger · waiting 2d · needs @acme/payments approval (touches the payments API) · [run](https://antiphon.example/reviews/…)
+- acme/api#57 · Bump the client · waiting 1d · approved, waiting for the merge · [run](…)
++1 more
+All of them: https://antiphon.example/reviews?q=owner%3A%40acme%2Fpayments%20clean%3Atrue%20…
+
+**Your review actions: 2 PRs**
+My actions: https://antiphon.example/reviews?q=author%3A%40me%20%28waiting%3Ame%20…
+- acme/api#62 · Fix the retry · 1 blocker, 1 major open · [open](…)
+- acme/web#9 · Red CI · CI failed: lint · [open](…)
+```
+
+## Turning them on
+
+Chasers are off until `Review:Policy:Chasers` is set. An empty `Chasers: {}` turns both digests on with their defaults. An org or team
+policy layer that sets `chasers` turns on the team digest for its own teams only. Every key is optional:
+
+```yaml
+Review:
+  Policy:
+    Chasers:
+      Team:
+        Times: ["09:30"]            # local times (HH:mm); two or more for twice daily
+        Days: Mon-Fri               # Mon-Fri, Daily, Weekends, or names and ranges such as Mon,Wed,Fri
+        TimeZone: Europe/London     # IANA or Windows name; UTC by default
+        Channel: slack:C0123ABC     # provider:conversationId, for every team
+        Channels:                   # or per team
+          acme/payments: teams:19:abc@thread
+        MinWaitHours: 4
+        ExcludeAuthors: ["svc-dependency-bot", "*[bot]"]
+        ExcludeRepos: ["acme/sandbox-*"]
+        QuietWhenEmpty: true
+        MaxLines: 10                # then "+N more"
+        MentionOwners: false        # add "cc @owner" for the code owners who could approve
+        RepeatAfterHours: 20        # the same list is not sent again sooner
+      Personal:
+        Times: ["09:30", "15:30"]
+        Days: Mon-Fri
+        MinWaitHours: 2
+```
+
+A team layer (`PUT /api/review-policy/layers/team/acme%2Fpayments`, or the layer editor) sets its own team digest key by key, for
+example `{ "chasers": { "team": { "channel": "slack:CPAY", "timeZone": "America/New_York" } } }`. A `channel` set in the team layer
+wins over the instance's `Channels` entry. `{ "chasers": { "team": { "off": true } } }` in an org or team layer opts that org or team out.
+
+Schedules are typed (times on days in a time zone), as every schedule in Antiphon is (CARD-0057 D2: no cron).
+
+## Opt-outs
+
+- **A person:** *Inbox > preferences*, "Send me a review chaser" (`PUT /api/asks/preferences { "chasers": false }`). Their own
+  time zone there (the quiet hours' zone) also times their digest.
+- **An author's PRs:** `ExcludeAuthors` (for example a dependency bot), in either digest.
+- **A repository:** `ExcludeRepos`.
+- **A team:** `off: true` in its org or team layer, or `Enabled: false` under `Team`.
+
+## When it goes out
+
+A pass runs every minute. For each team and author it takes the latest scheduled time. When that time is newer than the last one the
+chaser considered, the digest goes out, but only within 90 minutes of that time: a server that was down at 09:30 does not send the
+morning digest at noon, and records the slot as missed. Each scheduled time is considered once. Nothing is sent when:
+
+- the list is empty and `QuietWhenEmpty` is on (the default);
+- the list (the same PRs with the same actions) was already sent within `RepeatAfterHours` (20 by default). This way a twice-daily
+  chaser does not repeat an unchanged morning list in the afternoon, but chases it again the next morning.
+
+A team without a channel, or an author without a linked chat account, gets no chat message. Their digest still goes out as the
+`review.digest.ready` event (on the review event stream, when `Review:Events:Kafka` is on), so an external notifier can render it:
+
+```json
+{ "kind": "team", "target": "acme/payments", "at": "…", "total": 3, "query": "owner:@acme/payments …", "link": "https://…/reviews?q=…",
+  "items": [{ "runId": "…", "repo": "acme/api", "prNumber": 41, "title": "Add the ledger", "author": "dana", "since": "…",
+              "waitingHours": 49.5, "action": "needs @acme/payments approval (touches the payments API)", "link": "https://…/reviews/…" }],
+  "text": "**Review chaser for acme/payments: …", "sentTo": ["slack:C0123ABC"] }
+```
+
+## Preview
+
+`GET /api/review-chasers/preview?team=org/team` or `?login=dana` (no argument: your own digest) returns the digest as it would go out
+now, without sending it:
+
+- the exact `text`, its `items`, `total`, `query` and `link`;
+- `sendsTo` (the channel, or the linked chat accounts);
+- `wouldSend`, and `reason` when it would not be sent: off, opted out, nothing to list, or the same list sent recently;
+- `nextAt`, the next scheduled time, and `lastSentAt`.
+
+A team you are not in, or another person's digest, needs instance-wide review access.

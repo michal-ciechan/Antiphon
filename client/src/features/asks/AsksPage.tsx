@@ -115,6 +115,14 @@ function FindingAsksPreference() {
           key={`${preferences.data.findingDelivery ?? 'each'}|${preferences.data.ownFindingMaxPerRound ?? ''}|${preferences.data.ownFindingMinSeverity ?? ''}`}
           initial={preferences.data} save={save.mutate} saving={save.isPending} />
       )}
+      {/* GitHub #284: the personal review chaser, in the same time zone as the quiet hours. */}
+      <Checkbox
+        label="Send me a review chaser: a scheduled list of my pull requests that wait on me (fixes, replies, failed checks, merges)"
+        checked={preferences.data.chasers ?? true}
+        disabled={save.isPending}
+        onChange={(e) => save.mutate({ chasers: e.currentTarget.checked })}
+        data-testid="ask-preferences-chasers"
+      />
       <QuietHoursPreference key={`${preferences.data.quietHours ?? ''}|${preferences.data.timeZone ?? ''}|${preferences.data.digestMinutes ?? 0}`}
         initial={preferences.data} save={save.mutate} saving={save.isPending} />
       {save.isError && <Alert color="red" variant="light">{getApiErrorMessage(save.error, 'Could not save the preference')}</Alert>}

@@ -1809,6 +1809,11 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnService>();
         builder.Services.AddScoped<IReviewLearnAgent, Antiphon.Server.Application.Review.Learn.CompletionReviewLearnAgent>();
         builder.Services.AddHostedService<Antiphon.Server.Application.Review.Learn.ReviewLearnScheduler>();
+        // GitHub #284: the review chasers (a team digest of clean PRs waiting for an approval or a merge, a personal digest of the PRs each
+        // author must act on), on once Review:Policy:Chasers (or a layer's chasers) is set; a pass every minute.
+        builder.Services.AddScoped<IReviewChaserStore, ReviewChaserStore>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Review.Chasers.ReviewChaserService>();
+        builder.Services.AddHostedService<Antiphon.Server.Application.Review.Chasers.ReviewChaserScheduler>();
         // GitHub #192: the A/B eval gate on learn proposals (Review:Learn:Eval, on by default since GitHub #204) and the learn cases it replays.
         builder.Services.AddScoped<IReviewLearnCaseReadStore, ReviewLearnCaseReadStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnCaseStore>();

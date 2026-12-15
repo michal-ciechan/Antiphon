@@ -536,6 +536,9 @@ public sealed class AskService(
         var stored = await store.FindPreferenceAsync(login, ct) ?? new AskPreference { Login = login };
         if (request.FindingAsks is { } findingAsks)
             stored.FindingAsks = findingAsks;
+        // GitHub #284: opt out of (or back into) the personal review chaser.
+        if (request.Chasers is { } chasers)
+            stored.Chasers = chasers;
         // The grill's Q5: how the person receives findings, their own per-round cap and their own minimum severity.
         if (request.FindingDelivery is { } delivery)
         {
@@ -609,6 +612,7 @@ public sealed class AskService(
             OwnFindingMaxPerRound = stored?.FindingMaxPerRound,
             DefaultFindingMinSeverity = settings.Value.Findings.MinSeverity,
             DefaultFindingMaxPerRound = settings.Value.Findings.MaxPerPullRequestRound,
+            Chasers = stored?.Chasers ?? true,
         };
 
     // ---- applying an answer to its subject ----

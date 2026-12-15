@@ -307,6 +307,14 @@ public sealed class ReviewPolicySettings
     public List<ReviewQueueSectionSettings>? QueueSections { get; set; }
 
     /// <summary>
+    /// GitHub #284: the review chasers: a scheduled team digest of clean PRs waiting for an approval or a merge, and a personal digest to
+    /// each author of the PRs they must act on. An org or team layer's <c>chasers</c> sets its own team digest key by key (channel, times,
+    /// time zone, <c>off</c>). Unset, the defaults apply (see <see cref="ReviewChaserSettings"/>) and it is left out of the policy tree.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewChasersSettings? Chasers { get; set; }
+
+    /// <summary>
     /// GitHub #91: the approval bar, separate from the posting bar. Null (the default) keeps the legacy rule: every open
     /// finding above the round's posting bar blocks bot approval. With <c>BlockAtLeast</c> set, an open finding below it
     /// (or below <c>BlockMinConfidence</c>) is posted as advice and does not block; blockers and bypass findings always block.
@@ -1915,4 +1923,63 @@ public static class ReviewOthersReplyAudience
     public const string All = "all";
 
     public static readonly IReadOnlyList<string> Values = [Off, Bots, All];
+}
+
+/// <summary>GitHub #284: <c>Review:Policy:Chasers</c>: the team digest and the personal digest.</summary>
+public sealed class ReviewChasersSettings
+{
+    /// <summary>Clean PRs waiting for an approval, a human review or a merge, one message per owning team.</summary>
+    public ReviewChaserSettings? Team { get; set; }
+
+    /// <summary>The PRs each author must act on, as a direct message to their linked chat accounts.</summary>
+    public ReviewChaserSettings? Personal { get; set; }
+}
+
+/// <summary>
+/// GitHub #284: one chaser. Every key is optional; unset keys take the defaults in brackets. Schedules are typed, as schedules are
+/// everywhere in Antiphon (CARD-0057 D2: no cron): <see cref="Times"/> on <see cref="Days"/> in <see cref="TimeZone"/>.
+/// </summary>
+public sealed class ReviewChaserSettings
+{
+    /// <summary>[true] false turns this chaser off (a team layer sets it for its team only).</summary>
+    public bool? Enabled { get; set; }
+
+    /// <summary>[09:30] Local times, <c>HH:mm</c>, it goes out at; two or more for twice daily.</summary>
+    public List<string>? Times { get; set; }
+
+    /// <summary>[Mon-Fri] Days it goes out on: <c>Mon-Fri</c>, <c>Daily</c>, or names such as <c>Mon,Wed,Fri</c>.</summary>
+    public string? Days { get; set; }
+
+    /// <summary>[UTC] IANA (or Windows) time zone of <see cref="Times"/>. A person's own (Inbox preferences) wins for their digest.</summary>
+    public string? TimeZone { get; set; }
+
+    /// <summary>
+    /// Team digest only: where it is posted, <c>provider:conversationId</c> (for example <c>slack:C0123ABC</c> or <c>teams:19:abc@thread</c>).
+    /// Unset: no chat message (the <c>review.digest.ready</c> event still carries it).
+    /// </summary>
+    public string? Channel { get; set; }
+
+    /// <summary>Team digest only: a channel per team (<c>org/team</c> to <c>provider:conversationId</c>), over <see cref="Channel"/>.</summary>
+    public Dictionary<string, string>? Channels { get; set; }
+
+    /// <summary>[4 for teams, 2 for authors] Only PRs waiting at least this many hours.</summary>
+    public double? MinWaitHours { get; set; }
+
+    /// <summary>[none] Authors (<c>*</c> wildcards) whose PRs are never chased, for example a dependency bot.</summary>
+    public List<string>? ExcludeAuthors { get; set; }
+
+    /// <summary>[none] Repositories (<c>owner/name</c>, <c>*</c> wildcards) that opt out.</summary>
+    public List<string>? ExcludeRepos { get; set; }
+
+    /// <summary>[true] Nothing is sent when there is nothing to list.</summary>
+    public bool? QuietWhenEmpty { get; set; }
+
+    /// <summary>[10] Lines listed before "+N more" (1 to 50).</summary>
+    public int? MaxLines { get; set; }
+
+    /// <summary>[false] Team digest only: name the code owners who could approve on each line.</summary>
+    public bool? MentionOwners { get; set; }
+
+    /// <summary>[20] An identical list (the same PRs and actions) is not sent again within this many hours.</summary>
+    public double? RepeatAfterHours { get; set; }
 }

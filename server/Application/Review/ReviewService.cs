@@ -3880,6 +3880,8 @@ public sealed class ReviewService(
             BehindHeadSha = summary.BehindHeadSha,
             BehindSince = summary.BehindSince,
             TriggerPolicyReason = summary.TriggerPolicyReason,
+            // GitHub #283 (found by #284's test): the run page reads the checks too.
+            Checks = summary.Checks,
             CacheSavedUsd = run.Nodes.Sum(n => n.CacheSavedUsd),
             ConfigBundles = Layers.ReviewConfigBundleStamp.Read(run.ConfigBundles),
             WorkflowHash = run.WorkflowHash,

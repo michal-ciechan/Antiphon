@@ -142,6 +142,9 @@ public sealed class AskPreference
     /// <summary>Since when asks have been held for the person (quiet hours, a digest interval); cleared by the digest that releases them.</summary>
     public DateTime? HeldSince { get; set; }
 
+    /// <summary>GitHub #284: the person gets the personal review chaser (the PRs they must act on); false opts out.</summary>
+    public bool Chasers { get; set; } = true;
+
     public DateTime UpdatedAt { get; set; }
 }
 

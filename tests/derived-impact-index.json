@@ -786,7 +786,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 423,
+      "classes": 424,
       "reason": "allowlist"
     },
     {
@@ -9639,18 +9639,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 77,
+      "classes": 78,
       "reason": "cap",
-      "owed": 52,
+      "owed": 53,
       "first": [
+        "ReviewCredentialProfileTests",
         "ReviewFactsBlockTests",
         "ReviewPolicyLayeringTests",
         "ReviewQueueSectionServiceTests",
         "ReviewPackageSourcesTests",
         "ReviewPolicyBundleEditTests",
         "ReviewRepoPolicyTests",
-        "ReviewReviewerActivityTests",
-        "ReviewApprovalDetailTests"
+        "ReviewReviewerActivityTests"
       ],
       "owedClasses": [
         "ConfigCheckTests",
@@ -9666,6 +9666,7 @@
         "ReviewCompactSummaryWiringTests",
         "ReviewConfigBaselineTests",
         "ReviewContextPlanTests",
+        "ReviewCredentialProfileTests",
         "ReviewDeckTests",
         "ReviewDeltaReviewedHeadTests",
         "ReviewDisputesTests",
@@ -32271,6 +32272,19 @@
       ]
     },
     {
+      "path": "server/Application/Review/Chasers/ReviewChaserService.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Chasers/ReviewChasers.cs",
+      "classes": [
+        "ReviewChasersTests",
+        "ReviewEndToEndApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Checks/ReviewCheck.cs",
       "classes": [
         "ReviewCheckLayersTests",
@@ -33471,6 +33485,7 @@
         "ChangeApiTests",
         "ChangeUnitTests",
         "ReviewBackgroundLiveSettingsTests",
+        "ReviewChasersTests",
         "ReviewChecksWaitTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
@@ -33727,6 +33742,7 @@
     {
       "path": "server/Application/Review/ReviewGateReasons.cs",
       "classes": [
+        "ReviewChasersTests",
         "ReviewDisputesTests",
         "ReviewGateReasonsTests"
       ]
@@ -34169,6 +34185,7 @@
       "classes": [
         "DelegateBranchNameTests",
         "ImpactedClassesSelectorTests",
+        "ReviewChasersTests",
         "ReviewChecksWaitTests",
         "ReviewEndToEndApiTests",
         "ReviewQueueFilterServiceTests",
@@ -39889,6 +39906,7 @@
     {
       "path": "server/Application/Services/ScheduleRecurrence.cs",
       "classes": [
+        "ReviewChasersTests",
         "ScheduleCardActionTests",
         "ScheduleRecurrenceTests",
         "ScheduleSweepTests"
@@ -42284,6 +42302,7 @@
       "path": "server/Application/Settings/ReviewKafkaEventSettings.cs",
       "classes": [
         "AskTopicPublisherTests",
+        "ReviewEndToEndApiTests",
         "ReviewEventWireTests",
         "ReviewGateAskIdentityDeliveryTests",
         "ReviewOidcSignInApiTests",
@@ -42353,11 +42372,11 @@
         "ReviewApprovalRationaleTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCarryForwardTests",
+        "ReviewChasersTests",
         "ReviewCompactSummaryTests",
         "ReviewConversationRepliesTests",
         "ReviewCostFooterTests",
         "ReviewCostSummaryTests",
-        "ReviewCredentialProfileTests",
         "ReviewDeckGenerationTests",
         "ReviewDeckKindsTests",
         "ReviewEndToEndApiTests",
@@ -61120,6 +61139,7 @@
     {
       "path": "tests/Antiphon.Tests/Review/ReviewRunQueryTests.cs",
       "classes": [
+        "ReviewChasersTests",
         "ReviewChecksWaitTests",
         "ReviewQueueSectionServiceTests"
       ]
