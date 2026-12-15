@@ -13,12 +13,14 @@ The helpers are in `client/src/shared/useUrlState.ts`: `useUrlFlag` (written `1`
 | Route | Parameter | Meaning |
 |---|---|---|
 | `/reviews/{id}` (run) | `tab` | `findings` (default), `trace`, `config`, ... |
-| | `finding` | the selected finding |
+| | `finding` | the selected finding; selecting one writes its key (an item is written by identity, even when it is the first) |
 | | `sessions=1` | Trace: Include sessions |
 | | `content=1` | Trace: Show content |
 | | `view=waterfall` | Trace: the waterfall instead of the tree |
 | | `waits=hide` | Trace: Hide waits (#215) |
 | | `layout=cost` | Trace: the cost layout (#216) |
+| | `search` | Trace tree: the span search text |
+| | `errors=1` | Trace tree: Errors only |
 | `/reviews/{id}/deck` | `#/N` | the deck slide (#221) |
 | `/reviews/{id}/executions/{e}/transcript` | `attempt`, `content=true` | the attempt and its content (#199) |
 | `/reviews` (runs list) | `status` | status chips, comma-separated |
@@ -40,4 +42,5 @@ changes from outside (a link, back or forward) fills the store, and a filter cha
 
 - Expanded and collapsed sections (board columns and bands, the runs list's section collapse, workflow sections) stay in
   the page or this browser.
+- The trace tree's selected span and collapsed spans, and the waterfall's collapsed spans, stay in the page.
 - Pages not listed here keep only the parameters they had before #265.

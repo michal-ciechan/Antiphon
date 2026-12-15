@@ -3,6 +3,7 @@ import { useMediaQuery } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReviewFindingDto, ReviewRunDetailDto, ReviewViewerDto } from '../../../../api/reviewEngine'
+import { useSetUrlParam } from '../../../../shared/useUrlState'
 import { useByoaSelection } from '../../../byoa/byoaContext'
 import { findingSelection } from '../../../byoa/pageContexts'
 import { BlastPanel } from '../../components/Blast'
@@ -24,7 +25,8 @@ import { SubmitBar } from './SubmitBar'
  * and a rail with the gate panel (the open gate, else the last decided one) and blast radius.
  * Drafts collect across findings and post together. The viewer comes from `GET /api/review-me`.
  * `initialFindingKey` (the page's `?finding=`) selects that finding and scrolls it into view once; an unknown key
- * keeps the default selection.
+ * keeps the default selection. GitHub #265: selecting a finding writes its key back to `?finding=` (replacing the history
+ * entry), so a reload or a copied link shows the same finding; it never scrolls again.
  */
 export function FindingsTab({
   run,
@@ -40,15 +42,25 @@ export function FindingsTab({
   initialFindingKey?: string | null
 }) {
   const [drafts, setDrafts] = useState<Drafts>({})
-  const [linkedId] = useState(() => findings.find((f) => f.key === initialFindingKey)?.id ?? null)
-  const [selectedId, setSelectedId] = useState<string | null>(linkedId)
+  // the finding the address linked when the tab opened: scrolled to once, not again when a selection rewrites `?finding=`
+  const [linked] = useState(() => findings.find((f) => f.key === initialFindingKey) ?? null)
+  const [selectedId, setSelectedId] = useState<string | null>(linked?.id ?? null)
   const listRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!linkedId || !initialFindingKey) return
-    const testId = `review-finding-${initialFindingKey}`
+    if (!linked) return
+    const testId = `review-finding-${linked.key}`
     const items = listRef.current?.querySelectorAll<HTMLElement>('[data-testid^="review-finding-"]') ?? []
     Array.from(items).find((el) => el.dataset.testid === testId)?.scrollIntoView({ block: 'center' })
-  }, [linkedId, initialFindingKey])
+  }, [linked])
+  const setUrlParam = useSetUrlParam()
+  const select = useCallback(
+    (id: string) => {
+      setSelectedId(id)
+      const key = findings.find((f) => f.id === id)?.key
+      if (key) setUrlParam('finding', key)
+    },
+    [findings, setUrlParam],
+  )
   const wide = useMediaQuery('(min-width: 1200px)', true)
   const respond = useRespondToFindings(run.id)
   const refresh = useRefreshReviewRun(run.id)
@@ -92,7 +104,7 @@ export function FindingsTab({
         }}
       >
         <Box ref={listRef}>
-          <FindingList groups={groups} selectedId={selected?.id ?? null} drafts={drafts} onSelect={setSelectedId} />
+          <FindingList groups={groups} selectedId={selected?.id ?? null} drafts={drafts} onSelect={select} />
         </Box>
         <Paper withBorder radius="md" p="sm">
           {selected ? (

@@ -2,7 +2,7 @@ import { Alert, Anchor, Group, SegmentedControl, Skeleton, Stack, Switch, Text }
 import { useMemo } from 'react'
 import { TbDownload } from 'react-icons/tb'
 import { useSearchParams } from 'react-router'
-import { useUrlEnum, useUrlFlag } from '../../../../shared/useUrlState'
+import { useUrlEnum, useUrlFlag, useUrlText } from '../../../../shared/useUrlState'
 import type { ReviewRunDetailDto } from '../../../../api/reviewEngine'
 import { reviewRunTraceUrl } from '../../../../api/reviewTrace'
 import type { TraceLayout } from '../../../trace-viewer/traceCost'
@@ -43,6 +43,9 @@ export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
   const [sessions, setSessions] = useUrlFlag('sessions')
   const [view, setView] = useUrlEnum<TraceView>('view', TRACE_VIEWS, 'tree')
   const [content, setContent] = useUrlFlag('content')
+  // GitHub #265: the tree's span search (`search=`) and "Errors only" (`errors=1`) too
+  const [search, setSearch] = useUrlText('search')
+  const [errorsOnly, setErrorsOnly] = useUrlFlag('errors')
   // GitHub #215: "Hide waits" lives in the URL (`waits=hide`), so a shared link opens the same view; both views read it
   const [params, setParams] = useSearchParams()
   const hideWaits = params.get(WAITS_PARAM) === 'hide'
@@ -158,6 +161,7 @@ export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
           toolbar={toolbar}
           hideWaits={hideWaits}
           layout={layout}
+          filters={{ search, onSearchChange: setSearch, errorsOnly, onErrorsOnlyChange: setErrorsOnly }}
           treeHeight={560}
           spanExtras={(span, ancestors) => {
             // GitHub #169: a model call's retained request and response (or error body), from the attempt its span links to.
