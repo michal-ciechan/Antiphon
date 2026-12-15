@@ -3,6 +3,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Npgsql;
 using TUnit.Core;
 
@@ -29,6 +30,56 @@ internal static class MigrationDatabase
             .UseNpgsql(connectionString, options => options.SetPostgresVersion(16, 0))
             .AddInterceptors(interceptors)
             .Options);
+
+    // Seeds rows with plain INSERTs that name only the columns the database has now. A predecessor
+    // schema lacks the columns that later migrations add, so seeding it through the current model
+    // breaks as soon as one of its tables grows. Generated values left unset (keys, defaults) are the
+    // database's, as SaveChanges would leave them. Rows go in the order given.
+    internal static async Task InsertAsync(AppDbContext db, CancellationToken ct, params object[] rows)
+    {
+        await db.Database.OpenConnectionAsync(ct);
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        var present = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            var table = (db.Model.FindEntityType(row.GetType())
+                ?? throw new ArgumentException($"{row.GetType().Name} is not in the model.", nameof(rows)))
+                .GetTableMappings().Single();
+            if (!present.TryGetValue(table.Table.Name, out var columns))
+                present[table.Table.Name] = columns = await ColumnsAsync(connection, table.Table.Name, ct);
+            await using var insert = connection.CreateCommand();
+            List<string> names = [], values = [];
+            foreach (var mapping in table.ColumnMappings)
+            {
+                var property = mapping.Property;
+                if (property.IsShadowProperty() || !columns.Contains(mapping.Column.Name))
+                    continue;
+                var value = property.PropertyInfo is { } info ? info.GetValue(row) : property.FieldInfo!.GetValue(row);
+                if (property.ValueGenerated != ValueGenerated.Never && Equals(value, property.Sentinel))
+                    continue;
+                var parameter = $"p{names.Count}";
+                insert.Parameters.Add(new NpgsqlParameter(parameter,
+                    (mapping.TypeMapping.Converter is { } converter ? converter.ConvertToProvider(value) : value) ?? DBNull.Value));
+                names.Add($"\"{mapping.Column.Name}\"");
+                values.Add($"CAST(@{parameter} AS {mapping.Column.StoreType})");
+            }
+            insert.CommandText = $"INSERT INTO \"{table.Table.Name}\" ({string.Join(", ", names)}) VALUES ({string.Join(", ", values)})";
+            await insert.ExecuteNonQueryAsync(ct);
+        }
+    }
+
+    private static async Task<HashSet<string>> ColumnsAsync(NpgsqlConnection connection, string table, CancellationToken ct)
+    {
+        await using var query = new NpgsqlCommand(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = @table",
+            connection);
+        query.Parameters.AddWithValue("table", table);
+        var columns = new HashSet<string>(StringComparer.Ordinal);
+        await using var reader = await query.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            columns.Add(reader.GetString(0));
+        return columns.Count > 0 ? columns : throw new InvalidOperationException($"Table {table} does not exist yet.");
+    }
 
     internal static async Task<IsolatedTestSchema> ClonePredecessorAsync(string target, CancellationToken ct)
     {
