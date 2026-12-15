@@ -47,6 +47,7 @@ public sealed class ReviewModelCacheContext(Guid runId, bool dryRun, string? dir
         new(run.Id, run.DryRun, run.ModelCache, execution.Id, execution.NodeId, execution.ItemKey, execution.Iteration)
         {
             ConfigHashes = configHashes,
+            EvalRepeat = run.EvalRepeat,
         };
 
     /// <summary>GitHub #136: where an answer stored in this step was made (the run, and the step's execution when known).</summary>

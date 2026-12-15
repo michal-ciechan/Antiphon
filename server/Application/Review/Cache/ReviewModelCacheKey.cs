@@ -207,6 +207,18 @@ public static class ReviewModelCacheKey
         return material;
     }
 
+    /// <summary>
+    /// GitHub #294 (CARD-2525): <paramref name="material"/> with <c>evalRepeat</c> for an eval repeat past the first, so each repeat is
+    /// its own entry the way a decision sample is (<see cref="DecisionRequest.Sample"/>). Repeat 1 and a run outside an eval keep the key
+    /// they always had: under <c>use</c> an eval pays for each repeat once and a later run of the same eval replays every repeat.
+    /// </summary>
+    public static JsonObject WithEvalRepeat(JsonObject material, int? repeat)
+    {
+        if (repeat > 1)
+            material["evalRepeat"] = repeat.Value;
+        return material;
+    }
+
     /// <summary>The request with its run identity blanked: the brief names the run, but the answer does not depend on it.</summary>
     public static ReviewAgentRequest Neutral(ReviewAgentRequest request) => request with
     {

@@ -4499,6 +4499,7 @@ softExpect:                  # any expectation, all soft (for fields with no ite
 - `POST /api/review-evals/runs { suite, modelCache? }` starts one dry run (#88) per case (`modelCache`: see the model-call cache below) and returns the eval id and the run ids. Nothing
   is sent to the code host. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved.
   `cases: [names]` (GitHub #207) runs only those cases, and `caseRepeats: { name: n }` repeats one case more than the others.
+  Each repeat past the first is its own model-call cache entry (GitHub #294), so repeats under the default `use` are real samples.
 - A soft expectation (GitHub #207: `soft: true` on a `mustFind`, `mustNotPost`, `mustNotSuggest` or `verify` item, or any
   field under `softExpect`) is scored and listed with its check labelled `soft: `, but it does not fail the case and does
   not count in recall, placement accuracy or the learn and layer-candidate A/B gates; each case counts `softFailed`.
@@ -4824,7 +4825,11 @@ Review:
   model, or the delegate's kind, level, role and runner), host, repo, PR number, head commit, and whether the reviewer has
   a checkout. A reviewer reads a clean detached checkout of the head commit, so the commit stands for the worktree
   content. Timeouts, prices, confidence thresholds, run ids and timestamps do not enter the key, and neither does any
-  credential: an API key is never hashed or stored.
+  credential: an API key is never hashed or stored. An eval run's repeat past the first (GitHub #294, CARD-2525) is in the
+  key as `evalRepeat`, the way a decision sample carries its index: repeat 1 keeps the usual key, so under `use` an eval
+  with `repeats: n` pays for n real samples of each call once, and a later run of the same eval replays all n. A variant
+  that changes one check misses only the calls whose input changed (that reviewer group, the verify of its findings, the
+  select questions that name it); the other nodes hit. A/B evals therefore no longer need `refresh`, which re-calls every node.
 - **Correctness.** Only good answers are stored. A provider failure, timeout, rate limit, truncation (`max_tokens`,
   `finish_reason: length`) or refusal is never cached, and neither is a decision with any refused answer, a completion the
   chain rejects as the wrong shape, or a reviewer answer that does not parse (a cached answer that is rejected is deleted
