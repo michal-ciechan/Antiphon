@@ -9,7 +9,9 @@ namespace Antiphon.Tests.Checkpoints;
 // Group-110 round 14 (the git seam): checkpoint logic tests answer git from InMemoryCheckpointGit, so only these
 // contracts run the real adapter (CheckpointGitAdapter: libgit2 first, hardened git otherwise). Each scenario drives a
 // real repository (isolated git config) and the fake over the same work tree in lockstep, then asks both every
-// ICheckpointGit question and requires the same answer, the fake's commit pinned to the real id. They run when the
+// ICheckpointGit question and requires the same answer, the fake's commit pinned to the real id. Every scenario runs on
+// both of the adapter's routes (Route): libgit2 in process and the hardened git child, so git's own output parsers
+// (porcelain v2 status, ls-files -z -s / --others) and the direct git.exe launch are held to the fake as well. They run when the
 // adapter, the seam or the fake changes; a drift here means the fake no longer stands in for git.
 // Git lane: git children on repositories the class owns, no build and no tool process.
 [Category("Unit")]
@@ -19,9 +21,11 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
     private const string Ignore = "bin-*/\nobj/\n*.dat\n.antiphon/\nnode_modules/\n";
 
     [Test]
-    public void clean_checkout_answers_alike()
+    [Arguments(Route.LibGit2)]
+    [Arguments(Route.GitChild)]
+    public void clean_checkout_answers_alike(Route route)
     {
-        using var twin = Twin.Create(TempDir());
+        using var twin = Twin.Create(TempDir(), route);
         twin.Write(".gitignore", Ignore);
         twin.Write("App/App.csproj", "<Project />\n");
         twin.Write("App/Marker.cs", "namespace App;\n");
@@ -44,9 +48,11 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
     }
 
     [Test]
-    public void dirty_checkout_answers_alike()
+    [Arguments(Route.LibGit2)]
+    [Arguments(Route.GitChild)]
+    public void dirty_checkout_answers_alike(Route route)
     {
-        using var twin = Twin.Create(TempDir());
+        using var twin = Twin.Create(TempDir(), route);
         twin.Write(".gitignore", Ignore);
         twin.Write("App/App.csproj", "<Project />\n");
         twin.Write("App/Marker.cs", "namespace App;\n");
@@ -73,11 +79,13 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
     }
 
     [Test]
-    [Arguments("assume-unchanged")]
-    [Arguments("skip-worktree")]
-    public void hidden_index_flag_answers_alike(string flag)
+    [Arguments("assume-unchanged", Route.LibGit2)]
+    [Arguments("assume-unchanged", Route.GitChild)]
+    [Arguments("skip-worktree", Route.LibGit2)]
+    [Arguments("skip-worktree", Route.GitChild)]
+    public void hidden_index_flag_answers_alike(string flag, Route route)
     {
-        using var twin = Twin.Create(TempDir());
+        using var twin = Twin.Create(TempDir(), route);
         twin.Write(".gitignore", Ignore);
         twin.Write("App/Marker.cs", "namespace App;\n");
         twin.Write("App/Other.cs", "other\n");
@@ -90,9 +98,11 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
     }
 
     [Test]
-    public void detached_head_answers_alike()
+    [Arguments(Route.LibGit2)]
+    [Arguments(Route.GitChild)]
+    public void detached_head_answers_alike(Route route)
     {
-        using var twin = Twin.Create(TempDir());
+        using var twin = Twin.Create(TempDir(), route);
         twin.Write(".gitignore", Ignore);
         twin.Write("App/Marker.cs", "namespace App;\n");
         twin.AddAll();
@@ -106,9 +116,11 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
     }
 
     [Test]
-    public void unborn_head_answers_alike()
+    [Arguments(Route.LibGit2)]
+    [Arguments(Route.GitChild)]
+    public void unborn_head_answers_alike(Route route)
     {
-        using var twin = Twin.Create(TempDir());
+        using var twin = Twin.Create(TempDir(), route);
         twin.Write(".gitignore", Ignore);
         twin.Write("App/Marker.cs", "namespace App;\n");
         twin.AddAll();
@@ -117,14 +129,37 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
     }
 
     [Test]
-    public void directory_outside_any_repository_answers_alike()
+    [Arguments(Route.LibGit2)]
+    [Arguments(Route.GitChild)]
+    public void directory_outside_any_repository_answers_alike(Route route)
     {
         var outside = Path.Combine(TempDir(), "plain");
         Directory.CreateDirectory(outside);
         File.WriteAllText(Path.Combine(outside, "file.txt"), "no repository here\n");
         var fake = new InMemoryCheckpointGit(Path.Combine(TempDir(), "elsewhere"));
 
-        Answers(fake, outside, null).ShouldBe(Answers(CheckpointGitAdapter.Instance, outside, null));
+        var expected = Answers(fake, outside, null);
+        // The one answer that depends on the route (pre-existing, both refusals): outside any repository the git reading's
+        // rev-parse exits 128 (git_exit) where libgit2 finds no root (root_invalid). The fake answers as libgit2 does.
+        if (route == Route.GitChild)
+            expected = expected.Replace("ReadSource: throws root_invalid\n", "ReadSource: throws git_exit\n", StringComparison.Ordinal);
+        Real(route, outside, null).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// The real adapter's two routes: libgit2 in process (what a test host and the tool use where it loads), and the
+    /// hardened git child (a host without libgit2, and every read libgit2 declines), which parses git's porcelain and
+    /// ls-files output and starts git through CheckpointGitExecutable.
+    /// </summary>
+    public enum Route { LibGit2, GitChild }
+
+    // The real adapter's answers on one route. On the git-child route libgit2 must really be off for the flow.
+    private static string Real(Route route, string root, string? committed)
+    {
+        if (route == Route.LibGit2) return Answers(CheckpointGitAdapter.Instance, root, committed);
+        using var gitChild = ToolLibGit2.ForceGitChild();
+        ToolLibGit2.Available.ShouldBeFalse("the git-child route must not read through libgit2");
+        return Answers(CheckpointGitAdapter.Instance, root, committed);
     }
 
     // Every ICheckpointGit answer for the checkout at root, one line each, so a mismatch names the question.
@@ -192,10 +227,13 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
     {
         private readonly CheckpointFixtureGitEnvironment _git;
 
-        private Twin(string root, CheckpointFixtureGitEnvironment git)
+        private readonly Route _route;
+
+        private Twin(string root, CheckpointFixtureGitEnvironment git, Route route)
         {
             Root = root;
             _git = git;
+            _route = route;
             Fake = new InMemoryCheckpointGit(root, "fixture");
         }
 
@@ -203,13 +241,19 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
 
         public InMemoryCheckpointGit Fake { get; }
 
-        public static Twin Create(string scope)
+        public static Twin Create(string scope, Route route)
         {
             var root = Path.Combine(scope, "repo");
             Directory.CreateDirectory(root);
             var git = CheckpointFixtureGitEnvironment.Create(Path.Combine(scope, "git-isolation"));
             git.Git(root, "init", "-b", "fixture");
-            return new Twin(root, git);
+            // The adapter's git child runs in this test host's environment and, with global config off, still reads the
+            // user's default ignore file (~/.config/git/ignore), which the fake does not model. An empty excludes file in
+            // the repository's own config replaces it for git and libgit2 alike, so the answers do not depend on the host.
+            var excludes = Path.Combine(scope, "no-user-ignore");
+            File.WriteAllText(excludes, "");
+            git.Git(root, "config", "core.excludesFile", excludes.Replace('\\', '/'));
+            return new Twin(root, git, route);
         }
 
         public void Write(string relative, string content)
@@ -259,7 +303,7 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
 
         public void AssertSame(string? committed)
         {
-            var real = Answers(CheckpointGitAdapter.Instance, Root, committed);
+            var real = Real(_route, Root, committed);
             var fake = Answers(Fake, Root, committed);
             fake.ShouldBe(real, "the in-memory fake must answer as the real adapter does");
         }

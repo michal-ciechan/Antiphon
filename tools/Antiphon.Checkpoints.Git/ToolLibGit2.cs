@@ -42,8 +42,33 @@ internal static class ToolLibGit2
         }
     });
 
+    // Tests only (CheckpointGitFidelityTests): this flow reads through the hardened git child, as a host without
+    // libgit2 does. Never set by the tool.
+    private static readonly AsyncLocal<bool> GitChildOnly = new();
+
     /// <summary>libgit2 loaded and is isolated from user config; false means read through git.</summary>
-    public static bool Available => Isolated.Value;
+    public static bool Available => !GitChildOnly.Value && Isolated.Value;
+
+    /// <summary>
+    /// Tests only: until disposed, this flow's reads take the git-child route (<see cref="Available"/> is false and the
+    /// head reader's in-process switch is off), so the contract tests compare the git output parsers with the fake too.
+    /// </summary>
+    internal static IDisposable ForceGitChild()
+    {
+        var prior = (GitChildOnly.Value, Antiphon.GitInProcess.WorkTreeHeadState.SwitchedOff.Value);
+        GitChildOnly.Value = true;
+        Antiphon.GitInProcess.WorkTreeHeadState.SwitchedOff.Value = true;
+        return new Restore(() =>
+        {
+            GitChildOnly.Value = prior.Item1;
+            Antiphon.GitInProcess.WorkTreeHeadState.SwitchedOff.Value = prior.Item2;
+        });
+    }
+
+    private sealed class Restore(Action undo) : IDisposable
+    {
+        public void Dispose() => undo();
+    }
 
     /// <summary>libgit2's native library cannot be used in this process (not a refusal or a read error).</summary>
     public static bool IsNativeUnavailable(Exception ex) =>
