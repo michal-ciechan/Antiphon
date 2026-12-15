@@ -157,8 +157,10 @@ public class CodexReadyWaitTests
     /// <summary>
     /// CARD-2500: codex-cli 0.177.4 on Windows lost the gate's one trust Enter in 2 of 12 real contract launches; the
     /// dialog was drawn once, never cleared, and the gate waited out its 60 s with the accept option still highlighted.
-    /// While that same frame stays on screen the gate presses Enter again after the retry interval, never sooner and
-    /// never more than three times in all.
+    /// While the dialog stays on screen with accept highlighted the gate presses Enter again after the retry interval,
+    /// never sooner and never more than three times in all. The deadline phase steps the fake clock 250 ms at a time
+    /// (one poll per step): the 6 s left after the third Enter is room for two more retries if the cap were missing,
+    /// in about 24 real-time steps rather than 120 (Review 925f943b: 50 ms steps used ~3.8 s of the 5 s phase budget).
     /// </summary>
     [Test]
     public async Task Trust_still_on_screen_after_Enter_is_pressed_again_after_the_retry_interval_at_most_three_times()
@@ -186,7 +188,8 @@ public class CodexReadyWaitTests
         await WaitUntilAsync(() => Count() == 1, "first trust Enter");
         await AdvanceUntilAsync(time, () => Count() == 2, 60, "second trust Enter");
         await AdvanceUntilAsync(time, () => Count() == 3, 60, "third trust Enter");
-        await AdvanceUntilAsync(time, () => gate.IsCompleted, 200, "deadline with the dialog still on screen");
+        await AdvanceUntilAsync(time, () => gate.IsCompleted, 40, "deadline with the dialog still on screen",
+            TimeSpan.FromMilliseconds(250));
         (await gate.WaitAsync(RealTimeout)).ShouldBeFalse("a dialog that never clears is never ready");
         writes.Select(w => w.Input).ShouldBe(["\r", "\r", "\r"], "three Enters in all, each only while accept is highlighted");
         (writes[1].At - writes[0].At).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(2), "retry interval");
@@ -702,17 +705,18 @@ public class CodexReadyWaitTests
     }
 
     private static async Task AdvanceUntilAsync(
-        FakeTimeProvider time, Func<bool> predicate, int maxSteps, string phase)
+        FakeTimeProvider time, Func<bool> predicate, int maxSteps, string phase, TimeSpan? step = null)
     {
         var watch = Stopwatch.StartNew();
         var virtualStart = time.GetUtcNow();
-        for (var step = 0; step < maxSteps; step++)
+        var stepSize = step ?? PollStep;
+        for (var i = 0; i < maxSteps; i++)
         {
             if (predicate())
                 return;
 
-            time.Advance(PollStep);
-            await DelayWithinPhaseAsync(watch, phase, step + 1, time.GetUtcNow() - virtualStart, 25);
+            time.Advance(stepSize);
+            await DelayWithinPhaseAsync(watch, phase, i + 1, time.GetUtcNow() - virtualStart, 25);
             if (predicate())
                 return;
         }
