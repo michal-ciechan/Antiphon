@@ -102,6 +102,68 @@ describe('GH286 PrRef link', () => {
   })
 })
 
+// CARD-2520 Review 5f88ef92 D-1: the stored subject URL is a link only when it is https and names this repo and pull request.
+const GITHUB_612 = 'https://github.com/lumen/payments-api/pull/612'
+const COMPARE = `compare/${'a'.repeat(40)}...${'b'.repeat(40)}`
+
+describe('GH286 stored URL check', () => {
+  it('GH286_D1_http_url_is_rebuilt_on_github', () => {
+    const pr = { ...PR, url: 'http://ghe.example.com/lumen/payments-api/pull/612' }
+    expect(prUrlOf(pr)).toBe(GITHUB_612)
+    renderWithProviders(<PrRef pr={pr} />)
+    expect(screen.getByRole('link', { name: 'payments-api#612' })).toHaveAttribute('href', GITHUB_612)
+  })
+
+  it('GH286_D1_javascript_url_is_rebuilt_on_github', () => {
+    const pr = { ...PR, url: 'javascript:alert(1)//lumen/payments-api/pull/612' }
+    expect(prUrlOf(pr)).toBe(GITHUB_612)
+    expect(prRefPlain(pr)).toBe(`payments-api#612 (${GITHUB_612})`)
+    renderWithProviders(<PrRef pr={pr} />)
+    expect(screen.getByRole('link', { name: 'payments-api#612' })).toHaveAttribute('href', GITHUB_612)
+  })
+
+  it('GH286_D1_url_whose_path_is_not_this_repo_and_number_is_rebuilt', () => {
+    expect(prUrlOf({ ...PR, url: 'https://evil.example/x' })).toBe(GITHUB_612)
+    expect(prUrlOf({ ...PR, url: 'https://ghe.example.com/lumen/other-api/pull/612' })).toBe(GITHUB_612)
+    expect(prUrlOf({ ...PR, url: 'https://ghe.example.com/lumen/payments-api/pull/613' })).toBe(GITHUB_612)
+    expect(prUrlOf({ ...PR, url: 'https://ghe.example.com/x/lumen/payments-api/pull/612' })).toBe(GITHUB_612)
+    expect(prUrlOf({ ...PR, url: 'not a url' })).toBe(GITHUB_612)
+    expect(prUrlOf({ repo: 'payments-api', prNumber: 612, url: 'https://evil.example/x' })).toBeNull()
+  })
+
+  it('GH286_D1_matching_enterprise_url_is_kept_case_insensitively', () => {
+    expect(prUrlOf({ ...PR, url: 'https://GHE.example.com/Lumen/Payments-API/pull/612' })).toBe('https://ghe.example.com/Lumen/Payments-API/pull/612')
+    expect(prUrlOf({ ...PR, url: 'https://ghe.example.com/lumen/payments-api/pull/612/' })).toBe('https://ghe.example.com/lumen/payments-api/pull/612')
+  })
+
+  it('GH286_D1_compare_root_takes_only_a_checked_url', () => {
+    const pinned: PrRefTarget = { repo: 'lumen/payments-api', prNumber: null, host: 'GitHub', baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40) }
+    expect(prUrlOf({ ...pinned, url: `https://ghe.example.com/lumen/payments-api/${COMPARE}` })).toBe(`https://ghe.example.com/lumen/payments-api/${COMPARE}`)
+    expect(prUrlOf({ ...pinned, url: 'http://evil.example/lumen/payments-api' })).toBe(`https://github.com/lumen/payments-api/${COMPARE}`)
+    expect(prUrlOf({ ...pinned, url: 'javascript:alert(1)' })).toBe(`https://github.com/lumen/payments-api/${COMPARE}`)
+    expect(prUrlOf({ ...pinned, url: `https://evil.example/other/repo/${COMPARE}` })).toBe(`https://github.com/lumen/payments-api/${COMPARE}`)
+  })
+})
+
+// CARD-2520 Review 5f88ef92 D-3 (PC-8): a click on the hover card's run link never reaches the row the reference sits in.
+describe('GH286 hover card click isolation', () => {
+  it('GH286_hover_card_run_link_click_does_not_trigger_the_row_click', async () => {
+    const rowClick = vi.fn()
+    const user = userEvent.setup()
+    renderWithProviders(
+      <div onClick={rowClick}>
+        <PrRef pr={PR} runId="run-612" />
+      </div>,
+    )
+    await user.hover(screen.getByRole('link', { name: 'payments-api#612' }))
+    const card = await screen.findByTestId('pr-ref-card')
+    const runLink = within(card).getByRole('link', { name: 'Open the review run' })
+    runLink.addEventListener('click', (e) => e.preventDefault())
+    await user.click(runLink)
+    expect(rowClick).not.toHaveBeenCalled()
+  })
+})
+
 // GitHub #286 acceptance: a grep-style check that the converted surfaces render no plain `repo#number` text.
 const SURFACES = [
   'ReviewQueuePage.tsx',

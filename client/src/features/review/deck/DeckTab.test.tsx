@@ -166,6 +166,33 @@ describe('the Deck tab (GitHub #218)', () => {
     await waitFor(() => expect(opened).toBe('?kind=release'))
   })
 
+  test('GH286_D2_enterprise_deck_members_link_to_the_deck_host', async () => {
+    const linkedId = '66666666-6666-6666-6666-666666666666'
+    const ghe = (repo: string, number: number) =>
+      ({ host: 'GitHub', repo, number, title: repo, baseSha: 'a', headSha: 'b', chips: [], url: `https://ghe.example.com/${repo}/pull/${number}` })
+    const linked = { ...summary, id: linkedId, kind: 'linked', kindLabel: 'Linked change',
+      members: [
+        { repo: 'acme/web', prNumber: 34, title: 'w', runId: 'run-34', headSha: 'e'.repeat(40), moved: false },
+        { repo: 'acme/api', prNumber: 12, title: 'a', headSha: 'c'.repeat(40), moved: false },
+      ] }
+    const linkedDetail = { ...detail, deck: linked,
+      story: { ...detail.story, kind: 'linked', pr: ghe('acme/widgets', 7), prs: [ghe('acme/widgets', 7), ghe('acme/web', 34)] } }
+    server.use(
+      http.get('/api/review-preferences', () => HttpResponse.json({ login: 'dana', deckGeneration: null })),
+      http.get('/api/review-runs/:id/decks', () =>
+        HttpResponse.json({ runId, deckNode: null, decks: [linked], generation, state: 'ready', currentDeckId: linkedId })),
+      http.get('/api/review-runs/:id/decks/:deckId', () => HttpResponse.json(linkedDetail)),
+    )
+    window.history.replaceState(null, '', `/reviews/${runId}?tab=deck&deck=${linkedId}`)
+    const { queryClient } = renderWithProviders(<DeckTab runId={runId} />)
+    await settleQueries(queryClient)
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'acme/web#34' })).toHaveAttribute('href', 'https://ghe.example.com/acme/web/pull/34'),
+    )
+    // A member the deck story carries no PR row for still takes the deck's host.
+    expect(screen.getByRole('link', { name: 'acme/api#12' })).toHaveAttribute('href', 'https://ghe.example.com/acme/api/pull/12')
+  })
+
   test('a picked version replaces only its slide', () => {
     const d = { ...detail, slideVersions: [{ slide: 0, version: 1, content: card('The change', 'Old') }] } as unknown as DeckDetail
     const story = storyAtVersions(d, { 0: 1 })

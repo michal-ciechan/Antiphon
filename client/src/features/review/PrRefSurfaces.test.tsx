@@ -90,4 +90,13 @@ describe('GH286 PR references on the review surfaces', () => {
     expect(card).toHaveTextContent(`@${detail.subject.authorLogin}`)
     expect(card).toHaveTextContent(`${detail.subject.baseRef} ← ${detail.subject.headRef}`)
   })
+
+  it('GH286_D1_run_header_host_link_takes_only_a_checked_url', async () => {
+    const run = { ...(await fake.getRun(runIdFor(612))) }
+    const detail = { ...run, subject: { ...run.subject, url: 'http://evil.example/x' } }
+    renderWithProviders(<RunHeader run={detail} now={now} onRefresh={() => {}} refreshing={false} />)
+    const header = screen.getByTestId('review-run-header')
+    expect(within(header).getByRole('link', { name: 'lumen/payments-api#612' })).toHaveAttribute('href', PR_URL)
+    expect(within(header).getByRole('link', { name: detail.subject.host })).toHaveAttribute('href', PR_URL)
+  })
 })
