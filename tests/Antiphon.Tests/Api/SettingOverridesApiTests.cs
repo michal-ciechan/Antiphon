@@ -208,6 +208,12 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
     /// whose constructor takes <c>IOptions&lt;DelegationSettings&gt;</c> or <c>IOptions&lt;SupervisionSettings&gt;</c> and that is not
     /// registered only as scoped or transient (a singleton, a hosted service, or a type built by hand such as the session adapters) keeps
     /// that <c>IOptions</c> in a field and holds no copy of the settings or of one of their sub-sections. The exemptions are restart keys.
+    /// <para>Review 3924a055 D-1: a value DERIVED from the settings and cached beside the options is the same stale copy (the
+    /// <c>PtyDeliveryProfile</c> ceilings were built once from <c>.Value</c> and never rebuilt on UnixPty). So the guard also flags
+    /// a field whose type is declared in the settings namespace (a record such as <c>PtyDeliveryCeilings</c>; enums excepted), and a
+    /// readonly <c>int</c>, <c>long</c>, <c>double</c>, <c>bool</c> or <c>TimeSpan</c> field, each unless named below with its reason.
+    /// Limit: a mutable scalar field, a string, or a value wrapped in another type (a timer period, a channel capacity, a closure) is
+    /// not detected; docs/settings-overrides.md says so.</para>
     /// </summary>
     [Test]
     public void C2495_no_long_lived_reader_keeps_a_copy_of_the_delegation_or_supervision_settings()
@@ -216,6 +222,10 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
         {
             [typeof(Antiphon.Server.Application.Services.OutputDistillationQueue)] =
                 "Delegation:OutputDistillerQueueCapacity is a restart key: the channel is built once",
+        };
+        // Readonly scalar fields of a checked type that are not copied from these settings (Type.FullName + "." + field name).
+        var scalarExempt = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
         };
         var collection = factory.Collection.ShouldNotBeNull();
         Type? Implementation(ServiceDescriptor d) => Antiphon.Server.Composition.ReviewOnlyComposition.ImplementationTypeOf(d);
@@ -232,6 +242,13 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
             .ToHashSet();
         copies.ShouldContain(typeof(DeliveryVerificationSettings));
         copies.ShouldContain(typeof(StallDetectionSettings));
+
+        // A type declared beside the settings (a ceilings record, a sub-section) held in a field is a value derived from them.
+        var settingsNamespace = typeof(DelegationSettings).Namespace;
+        bool DerivedSettingsType(Type t) =>
+            (Nullable.GetUnderlyingType(t) ?? t) is { IsEnum: false } u && u.Namespace == settingsNamespace && !u.IsInterface;
+        DerivedSettingsType(typeof(PtyDeliveryCeilings)).ShouldBeTrue();
+        var scalars = new HashSet<Type> { typeof(int), typeof(long), typeof(double), typeof(bool), typeof(TimeSpan) };
 
         var checkedTypes = new List<string>();
         var offenders = new List<string>();
@@ -271,11 +288,20 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
             }
             foreach (var field in fields.Where(f => copies.Contains(f.FieldType)))
                 offenders.Add($"{type.FullName}.{field.Name} keeps a {field.FieldType.Name} copy");
+            foreach (var field in fields.Where(f => !copies.Contains(f.FieldType) && DerivedSettingsType(f.FieldType)))
+                offenders.Add($"{type.FullName}.{field.Name} keeps a {field.FieldType.Name} derived from the settings; build it per read");
+            foreach (var field in fields.Where(f => f.IsInitOnly && scalars.Contains(f.FieldType)
+                && !scalarExempt.ContainsKey($"{f.DeclaringType!.FullName}.{f.Name}")))
+                offenders.Add($"{type.FullName}.{field.Name} keeps a readonly {field.FieldType.Name}; read the settings per use or name it in scalarExempt with its reason");
         }
+
+        foreach (var (name, reason) in scalarExempt)
+            reason.ShouldNotBeNullOrWhiteSpace($"{name} needs a reason");
 
         checkedTypes.ShouldContain(nameof(Antiphon.Server.Application.Services.AgentTaskReplyService));
         checkedTypes.ShouldContain(nameof(Antiphon.Server.Infrastructure.Supervision.AgentSupervisorHostedService));
         checkedTypes.ShouldContain(nameof(Antiphon.Server.Infrastructure.Agents.SessionRunner.RunnerClaudeAdapter));
+        checkedTypes.ShouldContain(nameof(Antiphon.Server.Application.Services.PtyDeliveryProfile));
         offenders.ShouldBeEmpty(string.Join(Environment.NewLine, offenders));
     }
 
