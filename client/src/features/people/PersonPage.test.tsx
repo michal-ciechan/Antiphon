@@ -1,11 +1,12 @@
 import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router'
 import { describe, expect, it } from 'vitest'
+import type { PersonProfileDto } from '../../api/people'
 import { server } from '../../test/mocks/server'
 import { renderWithProviders, screen, userEvent, waitFor } from '../../test/utils'
 import { PersonPage } from './PersonPage'
 
-const base = {
+const base: PersonProfileDto = {
   login: 'first-last', displayName: 'First Last', shortAlias: null, email: null, isOperator: false, isAdmin: false, isService: false,
   identitySource: 'proxy header', createdAt: '2026-12-01T00:00:00Z', lastSeenAt: null, teams: ['payments-core'], canEdit: true,
 }
