@@ -45,7 +45,6 @@ public sealed class PtyDeliveryProfile
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
 
     private readonly IOptions<DelegationSettings> _settingsOptions;
-    private DelegationSettings _settings => _settingsOptions.Value;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<PtyDeliveryProfile> _logger;
     private readonly TimeProvider _time;
@@ -53,7 +52,12 @@ public sealed class PtyDeliveryProfile
     private readonly bool _localForwardsMarkers;
     private readonly object _gate = new();
 
-    private PtyDeliveryCeilings _ceilings;
+    /// <summary>
+    /// The cached probe verdict: which backend carries the body, whether its ptys forward the paste markers, and why. Only
+    /// the verdict is cached; the numbers are built from the live <see cref="DelegationSettings"/> at every read, so an
+    /// operator override of a ceiling key applies at once on every backend (CARD-2495 slice 2, Review 3924a055 D-1).
+    /// </summary>
+    private Verdict _verdict;
     private DateTimeOffset _probedAt = DateTimeOffset.MinValue;
     private Task? _probe;
     private string? _lastLogged;
@@ -74,29 +78,30 @@ public sealed class PtyDeliveryProfile
         _localForwardsMarkers = windowsBuild is { } build
             ? PtyBackendPolicy.ForwardsPasteMarkers(_local.Backend, build)
             : PtyBackendPolicy.ForwardsPasteMarkers(_local.Backend);
-        _ceilings = CeilingsFor(_local.Backend, _localForwardsMarkers, _local.Reason);
+        _verdict = new Verdict(_local.Backend, _localForwardsMarkers, _local.Reason);
+        var ceilings = CeilingsFor(_verdict);
 
         // Said once, at startup, because a "modern" request that fell back is invisible from
         // everywhere else and silently re-arms the 1 KB clipping the old ceilings exist for.
         if (_local.RequiresWarning)
-            _logger.LogWarning("PTY delivery ceilings: {Ceilings}", _ceilings);
+            _logger.LogWarning("PTY delivery ceilings: {Ceilings}", ceilings);
         else
-            _logger.LogInformation("PTY delivery ceilings: {Ceilings}", _ceilings);
+            _logger.LogInformation("PTY delivery ceilings: {Ceilings}", ceilings);
     }
 
     /// <summary>This process's own resolution of the backend flag, before the runner is consulted.</summary>
     public PtyBackendDecision Local => _local;
 
     /// <summary>
-    /// The ceilings in force. Cheap and non-blocking: returns the current verdict and kicks off a
-    /// background re-probe when it is stale, so a delivery never waits on the runner's HTTP.
+    /// The ceilings in force. Cheap and non-blocking: builds them from the current verdict and the live settings, and
+    /// kicks off a background re-probe when the verdict is stale, so a delivery never waits on the runner's HTTP.
     /// </summary>
     public PtyDeliveryCeilings Ceilings
     {
         get
         {
             EnsureFresh();
-            lock (_gate) return _ceilings;
+            return CeilingsFor(CurrentVerdict());
         }
     }
 
@@ -104,7 +109,7 @@ public sealed class PtyDeliveryProfile
     public async Task<PtyDeliveryCeilings> RefreshAsync(CancellationToken ct)
     {
         await ProbeAsync(ct);
-        lock (_gate) return _ceilings;
+        return CeilingsFor(CurrentVerdict());
     }
 
     private void EnsureFresh()
@@ -176,12 +181,13 @@ public sealed class PtyDeliveryProfile
             _logger.LogDebug(ex, "PTY backend probe against the session runner failed");
         }
 
-        var resolved = CeilingsFor(backend, forwards, reason);
+        var verdict = new Verdict(backend, forwards, reason);
         lock (_gate)
         {
-            _ceilings = resolved;
+            _verdict = verdict;
             _probedAt = _time.GetUtcNow();
         }
+        var resolved = CeilingsFor(verdict);
 
         // Log a CHANGE of verdict, not every probe: a five-minute heartbeat saying the same thing
         // is how a warning that matters gets ignored.
@@ -194,10 +200,22 @@ public sealed class PtyDeliveryProfile
             _logger.LogInformation("PTY delivery ceilings confirmed: {Ceilings}", resolved);
     }
 
-    private PtyDeliveryCeilings CeilingsFor(PtyBackend backend, bool forwardsMarkers, string reason) =>
-        backend == PtyBackend.InboxConhost && forwardsMarkers
-            ? _settings.InboxForwardingMarkersCeilings(reason)
-            : _settings.CeilingsFor(backend, reason);
+    private Verdict CurrentVerdict()
+    {
+        lock (_gate) return _verdict;
+    }
+
+    /// <summary>The ceilings for a verdict, from the settings in force now (never a copy taken at startup or at a probe).</summary>
+    private PtyDeliveryCeilings CeilingsFor(Verdict verdict)
+    {
+        var settings = _settingsOptions.Value;
+        return verdict.Backend == PtyBackend.InboxConhost && verdict.ForwardsMarkers
+            ? settings.InboxForwardingMarkersCeilings(verdict.Reason)
+            : settings.CeilingsFor(verdict.Backend, verdict.Reason);
+    }
+
+    /// <summary>A probe verdict: the backend that carries the body, whether it forwards the paste markers, and why.</summary>
+    private readonly record struct Verdict(PtyBackend Backend, bool ForwardsMarkers, string Reason);
 
     private static bool IsBackend(string reported, PtyBackend expected) =>
         string.Equals(reported, expected.ToString(), StringComparison.OrdinalIgnoreCase);
