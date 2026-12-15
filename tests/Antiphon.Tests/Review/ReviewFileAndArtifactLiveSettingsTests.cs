@@ -2,6 +2,7 @@ using Antiphon.Review.Artifacts.Postgres;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Configuration;
 using Antiphon.Server.Infrastructure.Review;
 using Microsoft.Extensions.Configuration;
@@ -25,7 +26,9 @@ public sealed class ReviewFileAndArtifactLiveSettingsTests
     [Test]
     public void A_review_files_change_rebuilds_the_classifier_and_a_change_that_fails_validation_keeps_the_last_good_one()
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        // The database override layer, as the server adds it: a reload that fails validation is caught there, never thrown.
+        var overrides = new DatabaseSettingsSource(enabled: false);
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection().Add(overrides).Build();
         var services = new ServiceCollection().AddLogging();
         services.AddOptions<ReviewFileSettings>().Bind(configuration.GetSection(ReviewFileSettings.SectionName));
         services.AddSingleton<IValidateOptions<ReviewFileSettings>, ReviewFileSettingsValidator>();
@@ -36,22 +39,22 @@ public sealed class ReviewFileAndArtifactLiveSettingsTests
 
         provider.GetRequiredService<ReviewFileClassifier>().Classify(path).ShouldBe(ReviewFileClass.Production, "no glob matches it yet");
 
-        configuration["Review:Files:Classes:Generated:ExtraGlobs:0"] = "tools/gen/**";
-        configuration.Reload();
+        const string first = "Review:Files:Classes:Generated:ExtraGlobs:0";
+        const string second = "Review:Files:Classes:Generated:ExtraGlobs:1";
+        overrides.Provider.Apply([new SettingOverrideRow(first, "tools/gen/**")]).ShouldBeTrue();
         provider.GetRequiredService<ReviewFileClassifier>().Classify(path).ShouldBe(ReviewFileClass.Generated,
             "the classifier is rebuilt from the changed Review:Files");
         using (var scope = provider.CreateScope())
             scope.ServiceProvider.GetRequiredService<ReviewFileClassifier>().Classify(path).ShouldBe(ReviewFileClass.Generated,
                 "a walk's scope resolves the same current classifier");
 
-        configuration["Review:Files:Classes:Generated:ExtraGlobs:1"] = "/abs/**";
-        configuration.Reload();
+        overrides.Provider.Apply([new SettingOverrideRow(first, "tools/gen/**"), new SettingOverrideRow(second, "/abs/**")]).ShouldBeTrue();
+        overrides.Provider.ListenerError.ShouldNotBeNull().ShouldContain("starts with '/'");
         var kept = provider.GetRequiredService<ReviewFileClassifier>();
         kept.Classify(path).ShouldBe(ReviewFileClass.Generated, "a change that fails its validation keeps the last good classifier");
         kept.GlobsFor(ReviewFileClass.Generated).ShouldNotContain("/abs/**");
 
-        configuration["Review:Files:Classes:Generated:ExtraGlobs:1"] = "abs/**";
-        configuration.Reload();
+        overrides.Provider.Apply([new SettingOverrideRow(first, "tools/gen/**"), new SettingOverrideRow(second, "abs/**")]).ShouldBeTrue();
         provider.GetRequiredService<ReviewFileClassifier>().Classify("abs/x.cs").ShouldBe(ReviewFileClass.Generated,
             "the fixed change applies");
     }
