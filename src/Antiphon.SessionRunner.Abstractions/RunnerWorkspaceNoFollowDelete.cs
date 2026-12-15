@@ -184,19 +184,17 @@ internal static class RunnerWorkspaceNoFollowDelete
         return store;
     }
 
-    // Git can borrow objects from a directory with no repository marker. Keep
-    // objects/refs names outright so cleanup does not need to interpret their layout.
-    internal static void RequireNoLinuxRepositoryAncestors(string path, string worktreeRoot)
+    // CARD-2505: containment only. Build and package output reuses Git names (refs, objects, *.Git), so a
+    // non-registration walk no longer refuses names; nested repositories are proven by signature and custody
+    // (WorkspaceSlotNestedRepositories) before any delete. The parent chain must still stay under the root.
+    internal static void RequireInsideWorktree(string path, string worktreeRoot)
     {
         if (path == worktreeRoot)
             return;
-        RequireNoLinuxGitEntry(path);
         for (var parent = Path.GetDirectoryName(path); ; parent = Path.GetDirectoryName(parent))
         {
             if (parent is null || parent.Length < worktreeRoot.Length)
                 throw new Refusal("unproven_content", path);
-            using var handle = OpenLinuxPath(parent);
-            RequireNoLinuxGitMetadata(handle.DangerousGetHandle().ToInt32(), parent, allowRepositoryRoot: parent == worktreeRoot);
             if (parent == worktreeRoot)
                 return;
         }
@@ -260,7 +258,7 @@ internal static class RunnerWorkspaceNoFollowDelete
                 var mountReader = readMount ?? TempSweepNative.MountId;
                 var full = Path.GetFullPath(root);
                 if (protectRepositoriesUnder is not null)
-                    RequireNoLinuxRepositoryAncestors(full, protectRepositoriesUnder);
+                    RequireInsideWorktree(full, protectRepositoriesUnder);
                 var name = Path.GetFileName(full);
                 using var parent = OpenLinuxPath(Path.GetDirectoryName(full)!);
                 var parentFd = parent.DangerousGetHandle().ToInt32();
@@ -275,7 +273,7 @@ internal static class RunnerWorkspaceNoFollowDelete
                     || mountReader(fd, "") != mount)
                     Changed(root);
                 await WalkLinuxAsync(fd, "", entries, budget, deadline.Token, allowLinks, metadataOnly,
-                    device, mount, mountReader, refuseEntry, protectRepositoriesUnder is not null,
+                    device, mount, mountReader, refuseEntry, protectRepositoriesUnder is not null && registration,
                     allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration);
             }
             return entries.OrderBy(e => e.Path, StringComparer.Ordinal).ToArray();
@@ -421,7 +419,7 @@ internal static class RunnerWorkspaceNoFollowDelete
             void CheckRootParent()
             {
                 if (protectRepositoriesUnder is not null)
-                    RequireNoLinuxRepositoryAncestors(full, protectRepositoriesUnder);
+                    RequireInsideWorktree(full, protectRepositoriesUnder);
                 using var namedParent = OpenLinuxPath(Path.GetDirectoryName(full)!);
                 var namedFd = namedParent.DangerousGetHandle().ToInt32();
                 if (LinuxMetadata(namedFd).Identity != parentIdentity.Identity || mountReader(namedFd, "") != mount)
@@ -429,7 +427,7 @@ internal static class RunnerWorkspaceNoFollowDelete
             }
             await DeleteLinuxAsync(fd, name, "", root, allowed, beforeEntry, identity, ct, metadataOnly,
                 parentIdentity.Device, mount, mountReader, CheckRootParent, authorizeUnlink, confirmBeforeUnlink,
-                strictLinks: expectedLeaf is not null, protectRepositories: protectRepositoriesUnder is not null,
+                strictLinks: expectedLeaf is not null, protectRepositories: protectRepositoriesUnder is not null && registration,
                 allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration);
         }
     }
