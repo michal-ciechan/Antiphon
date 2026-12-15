@@ -187,6 +187,83 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
     }
 
     /// <summary>
+    /// CARD-2495 slice 2: Delegation and Supervision are served live, and ExpectationWatchdog:Timing is resolved per scope from the
+    /// live ExpectationWatchdog options (Review 841e5401 A-1: the job and status read it live, so a singleton copy left the watchdog,
+    /// nudge, response and operator services on the startup value).
+    /// </summary>
+    [Test]
+    public void C2495_delegation_and_supervision_are_served_live_and_expectation_timing_is_resolved_per_scope()
+    {
+        factory.Services.GetRequiredService<IOptions<DelegationSettings>>().ShouldBeOfType<LiveOptions<DelegationSettings>>();
+        factory.Services.GetRequiredService<IOptions<SupervisionSettings>>().ShouldBeOfType<LiveOptions<SupervisionSettings>>();
+        var timing = factory.Collection.ShouldNotBeNull().Where(d => d.ServiceType == typeof(ExpectationTimingSettings)).ToList();
+        timing.ShouldHaveSingleItem().Lifetime.ShouldBe(ServiceLifetime.Scoped, "the timing is taken from the live options per scope");
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ExpectationTimingSettings>()
+            .ShouldBeSameAs(factory.Services.GetRequiredService<IOptions<ExpectationWatchdogSettings>>().Value.Timing);
+    }
+
+    /// <summary>
+    /// CARD-2495 slice 2: a long-lived reader of a live section must keep the options and read <c>.Value</c> per use. Every server type
+    /// whose constructor takes <c>IOptions&lt;DelegationSettings&gt;</c> or <c>IOptions&lt;SupervisionSettings&gt;</c> and that is not
+    /// registered only as scoped or transient (a singleton, a hosted service, or a type built by hand such as the session adapters) keeps
+    /// that <c>IOptions</c> in a field and holds no copy of the settings or of one of their sub-sections. The exemptions are restart keys.
+    /// </summary>
+    [Test]
+    public void C2495_no_long_lived_reader_keeps_a_copy_of_the_delegation_or_supervision_settings()
+    {
+        var exempt = new Dictionary<Type, string>
+        {
+            [typeof(Antiphon.Server.Application.Services.OutputDistillationQueue)] =
+                "Delegation:OutputDistillerQueueCapacity is a restart key: the channel is built once",
+        };
+        var collection = factory.Collection.ShouldNotBeNull();
+        Type? Implementation(ServiceDescriptor d) => Antiphon.Server.Composition.ReviewOnlyComposition.ImplementationTypeOf(d);
+        bool ScopedOnly(Type type)
+        {
+            var lifetimes = collection.Where(d => Implementation(d) == type || d.ServiceType == type).Select(d => d.Lifetime).Distinct().ToList();
+            return lifetimes.Count > 0 && !lifetimes.Contains(ServiceLifetime.Singleton);
+        }
+
+        var sections = new[] { typeof(DelegationSettings), typeof(SupervisionSettings) };
+        var copies = sections
+            .Concat(sections.SelectMany(s => s.GetProperties()).Select(p => p.PropertyType)
+                .Where(t => t.IsClass && t != typeof(string) && t.Namespace == typeof(DelegationSettings).Namespace))
+            .ToHashSet();
+        copies.ShouldContain(typeof(DeliveryVerificationSettings));
+        copies.ShouldContain(typeof(StallDetectionSettings));
+
+        var checkedTypes = new List<string>();
+        var offenders = new List<string>();
+        foreach (var type in typeof(DelegationSettings).Assembly.GetTypes().Where(t => t is { IsClass: true, IsAbstract: false }))
+        {
+            var taken = type.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .SelectMany(c => c.GetParameters()).Select(p => p.ParameterType)
+                .Where(t => sections.Any(s => t == typeof(IOptions<>).MakeGenericType(s))).Distinct().ToList();
+            if (taken.Count == 0 || ScopedOnly(type) || exempt.ContainsKey(type))
+                continue;
+
+            checkedTypes.Add(type.Name);
+            var fields = new List<FieldInfo>();
+            for (var t = type; t is not null && t.Assembly == type.Assembly; t = t.BaseType)
+                fields.AddRange(t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly));
+            foreach (var options in taken)
+            {
+                var monitor = typeof(IOptionsMonitor<>).MakeGenericType(options.GetGenericArguments()[0]);
+                if (!fields.Any(f => f.FieldType == options || f.FieldType == monitor))
+                    offenders.Add($"{type.FullName} takes {options.GetGenericArguments()[0].Name} options but keeps no IOptions/IOptionsMonitor of it");
+            }
+            foreach (var field in fields.Where(f => copies.Contains(f.FieldType)))
+                offenders.Add($"{type.FullName}.{field.Name} keeps a {field.FieldType.Name} copy");
+        }
+
+        checkedTypes.ShouldContain(nameof(Antiphon.Server.Application.Services.AgentTaskReplyService));
+        checkedTypes.ShouldContain(nameof(Antiphon.Server.Infrastructure.Supervision.AgentSupervisorHostedService));
+        checkedTypes.ShouldContain(nameof(Antiphon.Server.Infrastructure.Agents.SessionRunner.RunnerClaudeAdapter));
+        offenders.ShouldBeEmpty(string.Join(Environment.NewLine, offenders));
+    }
+
+    /// <summary>
     /// CARD-2496: the sections registered with <c>AddLiveOptions</c> and <see cref="SettingKeys.LiveSections"/> cannot drift apart. A
     /// section served live but not listed would show "needs a restart" in the catalog while it applies at once; a listed section that is
     /// served from the plain options cache would claim to apply at once while its readers keep the startup value. Listed sections whose
