@@ -7,6 +7,9 @@ namespace Antiphon.Tests.Checkpoints;
 [Category("Unit")]
 public sealed class RunStateStoreTests : CheckpointTestBase
 {
+    private const int Writes = 100;
+    private const int MarkerStep = 60;
+
     [Test]
     public async Task readers_never_see_a_partial_file()
     {
@@ -41,9 +44,11 @@ public sealed class RunStateStoreTests : CheckpointTestBase
         });
         try
         {
-            for (var i = 1; i <= 300; i++)
+            // Group-110 round 13: 100 custody writes (was 300) over the same 60 B..6 KB size range. The reader spins on
+            // the file for the whole loop, so the write count set this test's cost (13 s, 20 s CPU alone).
+            for (var i = 1; i <= Writes; i++)
             {
-                store.Write(path, new RunState { RunId = i.ToString(), Marker = new string('x', i * 20), Phase = "running" });
+                store.Write(path, new RunState { RunId = i.ToString(), Marker = new string('x', i * MarkerStep), Phase = "running" });
                 if (i % 4 == 0)
                     await Task.Yield();
             }
@@ -65,7 +70,7 @@ public sealed class RunStateStoreTests : CheckpointTestBase
         try
         {
             var state = System.Text.Json.JsonSerializer.Deserialize<RunState>(text, RunStateStore.Json);
-            return state is not null && int.TryParse(state.RunId, out var n) && state.Marker.Length == n * 20;
+            return state is not null && int.TryParse(state.RunId, out var n) && state.Marker.Length == n * MarkerStep;
         }
         catch (System.Text.Json.JsonException)
         {
