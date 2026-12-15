@@ -91,6 +91,48 @@ public sealed class SettingOverridesTests
         SettingKeys.IsLive("Review:Trace:ViewerUrl").ShouldBeFalse("the viewer section is not converted");
     }
 
+    /// <summary>
+    /// CARD-2495: the orchestration sections whose readers take <c>.Value</c> per use (or per scope, or per job run) are live:
+    /// BlockedTaskParking, WorkspaceAdmission, Attention, ExpectationWatchdog, Watchdog and Landing. The keys a hosted loop or a
+    /// startup job registration reads once stay flagged for a restart, and the sections whose readers copy the value at startup
+    /// (StaleWorkingTranscript) or are not audited yet (Delegation, Supervision) stay restart-only.
+    /// </summary>
+    [Test]
+    public void C2495_the_orchestration_sections_read_per_use_are_live_and_their_startup_keys_need_a_restart()
+    {
+        foreach (var key in new[]
+        {
+            "BlockedTaskParking:Enabled", "BlockedTaskParking:ReclaimExisting", "BlockedTaskParking:ReclaimIntervalSeconds",
+            "BlockedTaskParking:ReclaimHeldBackoffSeconds",
+            "WorkspaceAdmission:LockTimeoutMilliseconds",
+            "Attention:SeatIdleWarningMinutes", "Attention:SeatIdleErrorMinutes", "Attention:BlockedSeatEscalationHours",
+            "Attention:OccupancySampleRetentionDays", "Attention:InventoryTimeoutMs",
+            "ExpectationWatchdog:Directives:0:Enabled", "ExpectationWatchdog:Directives:0:AgentId",
+            "Watchdog:CooldownMs", "Watchdog:Rules:0:Pattern",
+            "Landing:ForceVerificationBuild", "Landing:BuildSlotWaitMinutes", "Landing:RefuseKnownBrokenTarget",
+            "Landing:SourceBranchDeleteDelayMinutes", "Landing:SourceBranchDeletionDryRun", "Landing:SourceBranchDeletionRunnerIds:0",
+        })
+            SettingKeys.IsLive(key).ShouldBeTrue(key);
+
+        foreach (var (key, reason) in new[]
+        {
+            ("Attention:SeatWatchEnabled", "the occupancy loop returns at startup when it is off"),
+            ("Attention:OccupancySampleIntervalSeconds", "the occupancy loop's timer is built once"),
+            ("ExpectationWatchdog:Enabled", "the Hangfire job is registered at startup only while it is on"),
+            ("ExpectationWatchdog:Timing:QueuedMinutes", "the timing singleton is built once"),
+            ("Watchdog:Enabled", "the scan loop returns at startup when it is off"),
+            ("Watchdog:ScanIntervalMs", "the scan loop's timer is built once"),
+            ("Landing:DeleteSourceBranchAfterPublication", "the deletion job is registered at startup only while it is on"),
+            ("Landing:SourceBranchDeletionCron", "the deletion job is registered at startup"),
+            ("Landing:SourceBranchDeletionJobId", "the deletion job is registered at startup"),
+            ("StaleWorkingTranscript:PollSeconds", "the recovery singleton copies its settings at construction"),
+            ("Delegation:WorkspaceSlotRoles", "not audited yet"),
+            ("Supervision:ServerOutageCatchUpMinutes", "the boot clock singleton reads it once"),
+            ("WatchdogX:Enabled", "a section prefix is matched on a whole segment"),
+        })
+            SettingKeys.IsLive(key).ShouldBeFalse($"{key}: {reason}");
+    }
+
     [Test]
     public void The_database_layer_beats_earlier_sources_and_an_options_monitor_sees_a_change_at_once()
     {
