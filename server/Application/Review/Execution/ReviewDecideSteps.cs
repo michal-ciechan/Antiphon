@@ -337,8 +337,7 @@ public static class ReviewDecideSteps
             var detail = ReviewApprovalDetail.Render(ReviewApprovalDetail.Gather(walk, verdict, advice, adviceWhy),
                 ReviewApprovalDetail.Parse(policy.Approval?.RationaleDetail), walk.CheckLinks());
             var noBlock = ReviewRoundsPolicy.NoFindingBlocks(policy);
-            var body = ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval"), policyPaths, detail, adviceWhy,
-                noBlock);
+            var body = ApprovalBodyFor(walk, policy, advice, rationale, policyPaths, detail, adviceWhy, noBlock);
             if (node.Params.TryGetValue(ReviewGateSummary.TemplateField, out var template))
             {
                 var subject = run.Subject.PrNumber is { } number ? $"{run.Subject.Repo} #{number}" : run.Subject.Repo;
@@ -429,6 +428,17 @@ public static class ReviewDecideSteps
     /// minimal) the body is unchanged. GitHub #249: with <paramref name="noBlock"/> (<c>approval.blockAtLeast: none</c>) the open findings
     /// it approved over are listed under a line saying no finding blocks approval here.
     /// </summary>
+    /// <summary>
+    /// The default bot approval body for the walk's run: <see cref="ApprovalBody"/> with the ShowCost footer. GitHub #278: with
+    /// <c>SummaryShape</c> <c>compact</c> it is one <c>&lt;details&gt;</c> block (a ✅ line, the body inside, the cost details nested last).
+    /// </summary>
+    public static string ApprovalBodyFor(ReviewWalk walk, ReviewPolicySettings policy, IReadOnlyList<ReviewFinding> advice, string? rationale,
+        string? policyPaths, string? detail, IReadOnlyDictionary<string, string>? adviceWhy, bool noBlock)
+    {
+        var footer = ReviewRunUsage.FooterFor(walk, policy, "approval");
+        return ApprovalBody(walk.Run.Round, advice, rationale, footer, policyPaths, detail, adviceWhy, noBlock);
+    }
+
     public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice, string? rationale = null, string? costFooter = null,
         string? policyPaths = null, string? detail = null, IReadOnlyDictionary<string, string>? adviceWhy = null, bool noBlock = false)
     {
