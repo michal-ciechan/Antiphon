@@ -55325,6 +55325,7 @@
     {
       "path": "tests/Antiphon.Agents.Codex.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs",
       "classes": [
+        "CodexCommandLengthSessionTests",
         "CodexProcessSpawnLimitTests"
       ]
     },
