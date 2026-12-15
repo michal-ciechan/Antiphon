@@ -1,6 +1,8 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -119,6 +121,40 @@ public sealed class DelegationTestServicesTests
             .ShouldBeOfType<Antiphon.Server.Infrastructure.Git.WorktreeManager>();
         scope.ServiceProvider.GetRequiredService<IGitService>()
             .ShouldBeOfType<Antiphon.Server.Infrastructure.Git.GitService>();
+    }
+
+    /// <summary>
+    /// CARD-1729 Phase 9 follow-up (rc/2026-12-07.30 groups 42, 102, 104): every dispatcher harness comes
+    /// through this helper (DelegationHarnessCensusTests RuleB), so the helper owns the Phase 9 stores the
+    /// dispatcher graph needs. Without them a harness that forgot one failed to activate the dispatcher, or
+    /// lost a write when RemoteWarnAsync resolved the store from a fresh scope inside a logged catch.
+    /// </summary>
+    [Test]
+    public async Task C1729_helper_registers_the_phase9_stores_a_fresh_dispatcher_scope_resolves()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
+        services.AddScoped(_ => new AppDbContext(
+            new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql("Host=unused").EnableServiceProviderCaching(false).Options));
+        services.AddDelegationWorktreeGraph();
+        services.AddDelegationWorktreeGraph();
+
+        foreach (var type in new[]
+                 {
+                     typeof(IAgentTaskDispatcherStore), typeof(IAgentTaskDispatcherPartialsStore),
+                     typeof(IAgentTaskStore), typeof(IAgentSessionRuntimeStore), typeof(ISessionMessageQueueStore),
+                 })
+            services.Count(d => d.ServiceType == type).ShouldBe(1, type.Name + " registered once, TryAdd");
+
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<IAgentTaskDispatcherStore>().ShouldNotBeNull();
+        scope.ServiceProvider.GetRequiredService<IAgentTaskDispatcherPartialsStore>().ShouldNotBeNull();
+        scope.ServiceProvider.GetRequiredService<IAgentTaskStore>().ShouldNotBeNull();
+        scope.ServiceProvider.GetRequiredService<IAgentSessionRuntimeStore>().ShouldNotBeNull();
+        scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>().ShouldNotBeNull();
     }
 
     [Test]
