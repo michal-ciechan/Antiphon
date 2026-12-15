@@ -362,9 +362,11 @@ public sealed record CodeHostCheck(string Name, CodeHostCheckState State, string
 
 /// <summary>
 /// GitHub #282: the checks on a commit, newest per name, and the names the base branch requires. <see cref="Required"/> is null when the
-/// host could not read the branch's protection (no permission), empty when nothing is required.
+/// host could read neither the branch's protection nor its rulesets, empty when nothing is required. CARD-2534:
+/// <see cref="RequiredIncomplete"/> says why the list may leave out required checks (the protection could not be read, or a 404 did not
+/// prove the branch unprotected); null when the list is complete.
 /// </summary>
-public sealed record CodeHostChecks(IReadOnlyList<CodeHostCheck> Checks, IReadOnlyList<string>? Required);
+public sealed record CodeHostChecks(IReadOnlyList<CodeHostCheck> Checks, IReadOnlyList<string>? Required, string? RequiredIncomplete = null);
 
 public sealed record CodeHostPullRequestSignals(IReadOnlyList<CodeHostCheckRun> CheckRuns, IReadOnlyList<CodeHostReviewState> Reviews);
 
