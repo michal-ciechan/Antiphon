@@ -663,7 +663,7 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
             return _templateBumpRanges;
         var bumps = await TemplateBumpsAsync(ct);
         return _templateBumpRanges = bumps.Count == 0 ? [] : await ReviewShippedChanges.ResolveAsync(
-            Services.GetRequiredService<CodeHostRouter>(), Run.Subject.Host, bumps, ct);
+            Services.GetRequiredService<CodeHostRouter>(), Run.Subject.Host, bumps, ct, Services.GetService<IImageRevisionReader>());
     }
 
     internal async Task<string?> TemplatePostingLoginAsync(CancellationToken ct)
