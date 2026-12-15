@@ -1,8 +1,7 @@
 import { Avatar, Group, Text } from '@mantine/core'
 import type { ReactNode } from 'react'
 import { TbRobot } from 'react-icons/tb'
-
-const isService = (login: string) => login.endsWith('[bot]') || login.includes('delegate') || login === 'release-train'
+import { isServiceLogin as isService } from '../reviewFormat'
 
 /** Avatar initials plus a name. Logins without a display name show as "@login". */
 export function PersonChip({ login, displayName, size = 'sm', note }: { login: string | null; displayName?: string | null; size?: 'xs' | 'sm'; note?: ReactNode }) {

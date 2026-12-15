@@ -38,23 +38,23 @@ function SlaCell({ item }: { item: QueueItemDto }) {
   const { ratio, state } = slaPressure(item.ageWorkingMinutes, item.slaWorkingMinutes, item.slaState)
   const m = SLA_META[state]
   const of = item.slaWorkingMinutes > 0 ? ` of ${fmtWorkingMinutes(item.slaWorkingMinutes)} SLA (${Math.round((ratio ?? 0) * 100)}%)` : ''
+  // GitHub #287: one line; the pressure bar sits where the dot was instead of on a second line.
   return (
     <Tooltip label={`${fmtWorkingMinutes(item.ageWorkingMinutes)} in working time${of} · ${m.label}. Weekends and out-of-hours don't count.`}>
-      <Box>
-        <Group gap={6} wrap="nowrap">
-          <Box w={8} h={8} style={{ borderRadius: 4, background: `var(--mantine-color-${m.color}-6)` }} />
-          <Text size="xs" ff="monospace" c={state === 'Ok' ? 'dimmed' : `${m.color}.4`} style={{ whiteSpace: 'nowrap' }}>
-            {fmtWorkingMinutes(item.ageWorkingMinutes)}
-            {item.slaWorkingMinutes > 0 && ` / ${fmtWorkingMinutes(item.slaWorkingMinutes)}`}
-            {state === 'Breached' ? ' · breached' : state === 'Warn' ? ' · near' : ''}
-          </Text>
-        </Group>
-        {ratio !== null && (
-          <Box mt={3} h={3} w={96} style={{ borderRadius: 2, background: 'var(--mantine-color-dark-4)', overflow: 'hidden' }}>
+      <Group gap={6} wrap="nowrap" data-testid="review-queue-sla">
+        {ratio !== null ? (
+          <Box data-testid="review-queue-sla-bar" h={6} w={24} style={{ flexShrink: 0, borderRadius: 3, background: 'var(--mantine-color-dark-4)', overflow: 'hidden' }}>
             <Box h="100%" w={`${Math.min(100, ratio * 100)}%`} style={{ background: `var(--mantine-color-${m.color}-6)` }} />
           </Box>
+        ) : (
+          <Box w={8} h={8} style={{ flexShrink: 0, borderRadius: 4, background: `var(--mantine-color-${m.color}-6)` }} />
         )}
-      </Box>
+        <Text size="xs" ff="monospace" c={state === 'Ok' ? 'dimmed' : `${m.color}.4`} style={{ whiteSpace: 'nowrap' }}>
+          {fmtWorkingMinutes(item.ageWorkingMinutes)}
+          {item.slaWorkingMinutes > 0 && ` / ${fmtWorkingMinutes(item.slaWorkingMinutes)}`}
+          {state === 'Breached' ? ' · breached' : state === 'Warn' ? ' · near' : ''}
+        </Text>
+      </Group>
     </Tooltip>
   )
 }
@@ -86,11 +86,14 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
         {gate.reasons.length > 0 && <GateReasonList reasons={gateReasonsOf(gate.reasons, gate.reasonDetails)} runId={run.id} color="pink.4" />}
         <GatePasses passes={gate.passes} now={now} note={false} />
       </Table.Td>
-      <Table.Td>
-        <Text size="xs" fw={600}>
-          {gate.teamKey ?? '—'}
-        </Text>
-        <OwnerChips owners={run.subject.owners} max={3} />
+      <Table.Td data-testid="review-queue-owners">
+        {/* GitHub #287: the gate team is one highlighted chip, not text plus a duplicate owner chip. */}
+        {gate.teamKey === null && (
+          <Text size="xs" fw={600}>
+            —
+          </Text>
+        )}
+        <OwnerChips owners={run.subject.owners} max={3} gateTeam={gate.teamKey} />
       </Table.Td>
       <Table.Td>
         <PersonChip login={run.subject.authorLogin} displayName={run.subject.authorDisplayName} size="xs" />
@@ -108,7 +111,8 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
       </Table.Td>
       <Table.Td>
         <PersonChip login={gate.assigneeLogin} displayName={gate.assigneeDisplayName} size="xs" />
-        <QueueStatusBadge status={gate.status} />
+        {/* GitHub #287: an unassigned gate already reads "Unassigned"; the status badge would say it again. */}
+        {!(gate.assigneeLogin === null && gate.status === 'Unassigned') && <QueueStatusBadge status={gate.status} />}
       </Table.Td>
       <Table.Td>
         <SlaCell item={item} />
@@ -278,7 +282,7 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
                 <Table.Th w={170}>Team · owners</Table.Th>
                 <Table.Th w={150}>Author</Table.Th>
                 <Table.Th w={150}>Assignee</Table.Th>
-                <Table.Th w={140}>Age / SLA</Table.Th>
+                <Table.Th w={170}>Age / SLA</Table.Th>
                 <Table.Th w={330}>Actions</Table.Th>
               </Table.Tr>
             </Table.Thead>

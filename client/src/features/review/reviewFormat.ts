@@ -102,6 +102,21 @@ export function personLabel(login: string | null, displayName?: string | null): 
   return displayName ?? `@${login}`
 }
 
+/**
+ * A bot or service account: a GitHub App login ("x[bot]"), a login with a "bot" word ("bot-account", "ci-bot"),
+ * a delegate, or the release train. Such a code owner can't approve for a team (GitHub #287).
+ */
+export function isServiceLogin(login: string): boolean {
+  const l = login.toLowerCase()
+  return l.endsWith('[bot]') || /(^|[-_.])bot($|[-_.])/.test(l) || l.includes('delegate') || l === 'release-train'
+}
+
+/** A team key or owner label compared case-insensitively, without a leading "@" (GitHub #287). */
+export function sameOwnerKey(a: string, b: string): boolean {
+  const norm = (s: string) => s.replace(/^@/, '').toLowerCase()
+  return norm(a) === norm(b)
+}
+
 /** A code owner as CODEOWNERS writes it: a team by name, a user as "@login". */
 export function ownerLabel(owner: CodeOwnerDto): string {
   return owner.kind === 'User' ? `@${owner.name}` : owner.name
