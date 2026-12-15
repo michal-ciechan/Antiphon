@@ -229,6 +229,8 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
             [typeof(Antiphon.Server.Application.Services.PtyDeliveryProfile).FullName + "._localForwardsMarkers"] =
                 "from this process's pty backend and Windows build (PtyBackendPolicy), not from the settings",
         };
+        // The collection is captured when the host is built; a method-scoped run (a Mutation PC) reaches here first.
+        factory.Services.ShouldNotBeNull();
         var collection = factory.Collection.ShouldNotBeNull();
         Type? Implementation(ServiceDescriptor d) => Antiphon.Server.Composition.ReviewOnlyComposition.ImplementationTypeOf(d);
         bool ScopedOnly(Type type)
