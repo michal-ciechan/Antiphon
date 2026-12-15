@@ -14,12 +14,11 @@ namespace Antiphon.Tests.Checkpoints;
 // (a real referenced-project OutputPath escape) keep real builds as the MSBuild contracts, in
 // CheckpointTrackedBaselineBuildContractTests (the checkpoint contracts suite, group-110 round 16).
 [Category("Unit")]
-[Category("Slow")]
 [ParallelLimiter<CheckpointToolSpawnLimit>]
 public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFixture
 {
     [Test]
-    [Timeout(300_000)]
+    [Timeout(60_000)]
     public async Task local_output_property_tampering_is_reported(CancellationToken cancellationToken)
     {
         var root = BeginRepo();
@@ -39,7 +38,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
     }
 
     [Test]
-    [Timeout(300_000)]
+    [Timeout(60_000)]
     public async Task intermediate_output_path_tampering_is_reported(CancellationToken cancellationToken)
     {
         var root = BeginRepo();
@@ -66,7 +65,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
     }
 
     [Test]
-    [Timeout(300_000)]
+    [Timeout(60_000)]
     public async Task generated_target_file_tampering_is_reported(CancellationToken cancellationToken)
     {
         var root = BeginRepo();
@@ -92,7 +91,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
     }
 
     [Test]
-    [Timeout(300_000)]
+    [Timeout(60_000)]
     public async Task imported_props_reference_tampering_is_reported(CancellationToken cancellationToken)
     {
         var root = BeginRepo();
@@ -131,7 +130,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
     }
 
     [Test]
-    [Timeout(180_000)]
+    [Timeout(60_000)]
     public async Task dirty_tracked_tree_is_refused_and_unmodified(CancellationToken cancellationToken)
     {
         var root = BeginRepo();
@@ -160,7 +159,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
     }
 
     [Test]
-    [Timeout(300_000)]
+    [Timeout(60_000)]
     public async Task clean_untracked_output_build_exits_zero(CancellationToken cancellationToken)
     {
         var root = BeginRepo();
@@ -193,7 +192,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
 
     // The confined build's baseline is the whole tracked set, not the project's folder (BuildConfinement.Prepare).
     [Test]
-    [Timeout(120_000)]
+    [Timeout(60_000)]
     public void tracked_snapshot_contains_committed_files(CancellationToken cancellationToken)
     {
         var root = BeginRepo();
@@ -213,7 +212,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
     }
 
     [Test]
-    [Timeout(420_000)]
+    [Timeout(60_000)]
     public async Task staged_untracked_file_is_kept_and_indexed(CancellationToken cancellationToken)
     {
         // case: the build runs git add on user-keep.txt, which is absent from HEAD.
@@ -226,7 +225,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
     }
 
     [Test]
-    [Timeout(420_000)]
+    [Timeout(60_000)]
     public async Task staged_ignored_file_is_kept_and_indexed(CancellationToken cancellationToken)
     {
         // case: the build runs git add -f on user-ignored.dat, an ignored path absent from HEAD.
@@ -240,7 +239,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
     }
 
     [Test]
-    [Timeout(420_000)]
+    [Timeout(60_000)]
     public async Task index_added_file_is_kept_and_indexed(CancellationToken cancellationToken)
     {
         // case: the build runs git update-index --add on fresh-user.txt, a path absent from HEAD.
@@ -254,7 +253,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
 
     // The sampled staged-user fixture project texts omit the SDK import.
     [Test]
-    [Timeout(120_000)]
+    [Timeout(60_000)]
     public void baseline_staged_fixture_sdk_project_text_count()
     {
         var untracked = BeginRepo();
@@ -358,7 +357,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
     // mutation: log receipt failure but preserve exit 0; red: missing receipt reports green.
     // The name is the CARD-1199 roster's (C1323 c1199-roster-37, CP-10/CP-20 filters); the row verb is the script's body.
     [Test]
-    [Timeout(420_000)]
+    [Timeout(60_000)]
     public async Task passing_script_requires_writable_source_receipt(CancellationToken cancellationToken)
     {
         var root = BeginRepo();

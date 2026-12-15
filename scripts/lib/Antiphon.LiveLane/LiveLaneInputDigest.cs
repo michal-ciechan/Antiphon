@@ -176,8 +176,11 @@ namespace Antiphon.LiveLane
         /// CARD-2436 S2 moved it from aff77e74 to 500408de: the VolumeRetirementApplyGateTests Windows row names the two new
         /// native-Linux methods (Protected_targets_refuse_postgres_volumes, Accept_listed_loss_still_refuses_an_unknown_audit),
         /// and the policy hash was resealed.
+        /// Group-110 round 16 moved it from 500408de to cb9676af: the new checkpoint-contracts suite (rc required suites,
+        /// project, suite, watchdog and disposition rows, and the helper-host consumers) and its review fix to the
+        /// disposition reason; the catalog hash and the policy hash were resealed.
         /// </summary>
-        public const string Pinned = "ad0d62830ff68abbfe576536962642738c44f561af64ee48e06978edfb334428";
+        public const string Pinned = "cb9676aff5bfb78e509348352c9fd409b6a69e7adbf205c3747736e8b339429e";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

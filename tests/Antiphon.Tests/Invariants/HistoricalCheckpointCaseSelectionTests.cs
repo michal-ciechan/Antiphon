@@ -88,6 +88,15 @@ internal static partial class PlanCheckpointClassAudit
     private sealed record Baseline(string BaselineSource, string[] ImportablePlans, RequiredRow[] Rows);
     private sealed record RequiredRow(string Plan, string Row, string Project, string[] Uids);
 
+    // Group-110 round 16: contracts-project split class -> the Checkpoints class the historical rows recorded.
+    private static readonly IReadOnlyDictionary<string, string> SplitClasses = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["CheckpointAdmissionGitContractTests"] = "CheckpointAdmissionContractTests",
+        ["CheckpointTrackedBaselineBuildContractTests"] = "CheckpointTrackedBaselineTests",
+        ["CheckpointCleanSourceBuildContractTests"] = "CheckpointCleanSourceTests",
+        ["CheckpointWarmBuildContractTests"] = "CheckpointWarmBuildTests",
+    };
+
     internal static IReadOnlyList<string> CheckHistoricalCases(string root, IReadOnlyList<LiveLaneNode> discovered)
     {
         var baseline = JsonSerializer.Deserialize<Baseline>(File.ReadAllText(Path.Combine(root, BaselinePath)), Json)
@@ -105,9 +114,20 @@ internal static partial class PlanCheckpointClassAudit
             CheckpointCensusAssembly.ContractsProject => CheckpointCensusAssembly.Project,
             _ => node.Project,
         };
+        // Group-110 round 16 split these classes: their real-git and real-build halves compile in the contracts project
+        // under a new class name, method names kept. A historical row recorded them under the original class, so a
+        // contracts-project case of a split class answers under that class name (path and UID alike).
+        string Class(LiveLaneNode node) =>
+            node.Project == CheckpointCensusAssembly.ContractsProject && SplitClasses.TryGetValue(node.TypeOrClass, out var original)
+                ? original
+                : node.TypeOrClass;
+        string Uid(LiveLaneNode node) =>
+            Class(node) == node.TypeOrClass
+                ? node.Uid
+                : node.Uid.Replace(node.Namespace + "." + node.TypeOrClass + ".", node.Namespace + "." + Class(node) + ".", StringComparison.Ordinal);
         var cases = discovered.Select(node => (
-            Project: Owner(node), node.Uid,
-            Path: "/" + string.Join('/', new[] { Owner(node), node.Namespace, node.TypeOrClass, node.Method }.Select(Uri.EscapeDataString)),
+            Project: Owner(node), Uid: Uid(node),
+            Path: "/" + string.Join('/', new[] { Owner(node), node.Namespace, Class(node), node.Method }.Select(Uri.EscapeDataString)),
             Properties: new PropertyBag(node.Categories.Select(category => new TestMetadataProperty("Category", Uri.EscapeDataString(category))))))
             .ToArray();
         var failures = new List<string>();

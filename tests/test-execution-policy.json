@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "43cb4a78d6d590d5be2f0815c2fb7a5dd594a4ef8e138d8c262052c65a7d6eed",
+  "policyHash": "9123a2ff31c118c10d5370958958e3ec457aaa7c467ac0cfa655e069b10bda54",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -2443,7 +2443,7 @@
       "role": "primary",
       "consumers": [],
       "project": "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj",
-      "reason": "Group-110 round 16: the checkpoint tool's real-git and real-build contract classes (the git adapter and the build driver against real git and a real SDK). Namespaces stay Antiphon.Tests.Checkpoints and the shared fixtures compile in place from tests/Antiphon.Tests/Checkpoints. Its suite checkpoint-contracts is required by rc Full (a host git or SDK upgrade changes behaviour with no repository diff) and left out of the master nightly profile; Merge and rc Impact select its classes by change (impacted-classes row checkpoint-contracts)."
+      "reason": "Group-110 round 16: the checkpoint tool's real-git and real-build contract classes (the git adapter and the build driver against real git and a real SDK). Namespaces stay Antiphon.Tests.Checkpoints and the shared fixtures compile in place from tests/Antiphon.Tests/Checkpoints. Its suite checkpoint-contracts is required by rc Full (a host git or SDK upgrade changes behaviour with no repository diff) and left out of the master nightly profile; Merge and rc Impact select its classes by change (impacted-classes rows checkpoint-git-contracts and checkpoint-build-contracts)."
     },
     {
       "role": "primary",

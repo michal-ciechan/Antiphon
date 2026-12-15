@@ -205,9 +205,11 @@
         "src/Antiphon.GitInProcess/**",
         "src/Antiphon.HostCleanup/Checkpoints/SafeDelete.cs",
         "src/Antiphon.HostCleanup/Checkpoints/CheckpointCleanupContext.cs",
+        "src/Antiphon.HostCleanup/Checkpoints/CheckpointNativeIo*.cs",
+        "tools/Antiphon.Checkpoints/Evidence/SourceSnapshot.cs",
+        "tools/Antiphon.Checkpoints/Evidence/SourceRunGuard.cs",
         "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs",
         "tests/Antiphon.Tests/TestHelpers/InMemoryGitRepository.cs",
-        "tests/Antiphon.Tests.Checkpoints.Contracts/**",
         "tests/Antiphon.ScriptHarnessHost/CheckpointProbes.cs"
       ],
       "classes": [
@@ -227,11 +229,16 @@
         "tools/Antiphon.Checkpoints/Execution/ProcessDriver.cs",
         "tools/Antiphon.Checkpoints/Execution/BuildStep.cs",
         "tools/Antiphon.Checkpoints/BuildConfinement.cs",
+        "tools/Antiphon.Checkpoints/ProjectWriteRoots.cs",
+        "tools/Antiphon.Checkpoints/Execution/CheckpointIntermediateCache.cs",
+        "tools/Antiphon.Checkpoints/Execution/RowCommand.cs",
+        "tools/Antiphon.Checkpoints/Report/ReportValidator.cs",
         "scripts/lib/CheckpointProcessRunner.cs",
         "tests/Antiphon.Tests/Checkpoints/ScriptedBuildProcessFactory.cs",
         "tests/Antiphon.Tests/Checkpoints/ScriptedGraphs.cs",
         "tests/Antiphon.Tests/Checkpoints/CheckpointWarmCompiler.cs",
-        "tests/Antiphon.Tests.Checkpoints.Contracts/**"
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTrackedBaselineFixture.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointCleanSourceFixture.cs"
       ],
       "classes": [
         "CheckpointScriptedBuildFidelityTests",
@@ -240,7 +247,8 @@
         "CheckpointRepeatBuildIsolationTests",
         "CheckpointTrackedBaselineBuildContractTests",
         "CheckpointCleanSourceBuildContractTests",
-        "CheckpointWarmBuildContractTests"
+        "CheckpointWarmBuildContractTests",
+        "CheckpointColdBuildTests"
       ]
     },
     {

@@ -7,3 +7,5 @@ Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests
 Antiphon.Tests.Checkpoints.CheckpointCrossShaParityTests
 # Group-110 2026-12-14: real Git fixture repos, one real SDK build and real msbuild evaluations keep the scripted build equal to MSBuild (300 s timeout).
 Antiphon.Tests.Checkpoints.CheckpointScriptedBuildFidelityTests
+# CARD-1734: cold native builds execute the shipped child-build target through both checkpoint entry points.
+Antiphon.Tests.Checkpoints.CheckpointColdBuildTests

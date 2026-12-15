@@ -14,7 +14,3 @@ Antiphon.Tests.Checkpoints.CheckpointSelectedOutputTests
 Antiphon.Tests.Checkpoints.CheckpointStatePublicationTests
 # CARD-1233 S2: real Git source capture controls and a 30 s inherited-pipe deadline.
 Antiphon.Tests.Checkpoints.CheckpointSourceGitBoundsTests
-# CARD-2006: staged-user and generated-target fixtures build a classic project; assembly-output cases stay SDK. Linux f64e04774 14 tests 2m 43s; 4285cbfd3 14 tests 2m 06s. No numeric budget.
-Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests
-# CARD-1734: cold native builds execute the shipped child-build target through both checkpoint entry points.
-Antiphon.Tests.Checkpoints.CheckpointColdBuildTests

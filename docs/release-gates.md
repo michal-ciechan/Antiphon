@@ -903,7 +903,8 @@ coverage stays owned by CARD-0590 / CARD-0605.
 
 The CARD-2378 cross-SHA warm parity witness is a test only for now:
 `CheckpointCrossShaParityTests.C2378_Warm_candidate_agrees_with_the_fresh_oracle` in
-`tests/Antiphon.Tests.Checkpoints`. No CI job runs it as an rc companion and no CI parity status
+`tests/Antiphon.Tests.Checkpoints.Contracts` (the `checkpoint-contracts` suite, which rc Full runs). No CI job
+runs it as an rc companion and no CI parity status
 is published. It is not a release prerequisite and does not change Windows Full coverage or
 publication authority, and no lane earns warm-adoption credit from it yet. The publication gate
 is deferred to a follow-up card (follow-up: bind producer-side TRX and report.json digests in the
