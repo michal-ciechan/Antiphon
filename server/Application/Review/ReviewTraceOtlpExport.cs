@@ -329,36 +329,54 @@ public sealed class ReviewTraceOtlpExporter(
         base.Dispose();
     }
 
+    /// <summary>
+    /// CARD-2493: Review:Trace:Otlp is live. Enabled and PollSeconds are read every tick (a wait, not a fixed timer), and each scan reads
+    /// the rest, so turning the exporter on or off, or changing its cadence or limits, needs no restart. StartupLookbackMinutes is read
+    /// once, by the first scan.
+    /// </summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var options = settings.Value;
-        if (!options.Enabled)
-        {
-            logger.LogInformation("The review OTLP trace exporter is off ({Section}:Enabled).", ReviewTraceOtlpSettings.SectionName);
-            return;
-        }
-
         await Task.Yield();
-        logger.LogInformation("The review OTLP trace exporter is on ({Protocol}, content {IncludeContent}, sessions {IncludeSessions}).",
-            options.NormalizedProtocol, options.IncludeContent, options.IncludeSessions);
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(1, options.PollSeconds)), time);
-        do
+        bool? enabled = null;
+        while (!stoppingToken.IsCancellationRequested)
         {
+            var options = settings.Value;
+            if (options.Enabled != enabled)
+            {
+                if (options.Enabled)
+                    logger.LogInformation("The review OTLP trace exporter is on ({Protocol}, content {IncludeContent}, sessions {IncludeSessions}).",
+                        options.NormalizedProtocol, options.IncludeContent, options.IncludeSessions);
+                else
+                    logger.LogInformation("The review OTLP trace exporter is off ({Section}:Enabled).", ReviewTraceOtlpSettings.SectionName);
+            }
+            enabled = options.Enabled;
+            if (options.Enabled)
+            {
+                try
+                {
+                    await PassAsync(stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    // A failed scan (the database, say) keeps its position, so the next scan retries the same completions.
+                    _failures?.Add(1, new KeyValuePair<string, object?>("reason", "pass"));
+                    logger.LogWarning("A review trace export scan failed ({ErrorType}); the next scan retries.", ex.GetType().Name);
+                }
+            }
+
             try
             {
-                await PassAsync(stoppingToken);
+                await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, settings.Value.PollSeconds)), time, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 return;
             }
-            catch (Exception ex)
-            {
-                // A failed scan (the database, say) keeps its position, so the next scan retries the same completions.
-                _failures?.Add(1, new KeyValuePair<string, object?>("reason", "pass"));
-                logger.LogWarning("A review trace export scan failed ({ErrorType}); the next scan retries.", ex.GetType().Name);
-            }
-        } while (await timer.WaitForNextTickAsync(stoppingToken));
+        }
     }
 
     /// <summary>One scan. Off, it reads nothing and sends nothing.</summary>

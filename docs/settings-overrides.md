@@ -45,10 +45,21 @@ that is still read once is listed in `SettingKeys.RestartKeys`:
   is registered.
 - The command node's keys in the root `Review` section: `Review:CommandNodesEnabled`, `Review:CommandIsolation` and
   `Review:CommandTimeoutSeconds` (the step and the runner read them from the options monitor).
+- The review background services (CARD-2493): `Review:Executor` (`Enabled`, `PollSeconds` and `LeaseSeconds` every tick),
+  `Review:Polling` (`Enabled` and the interval every tick; while off the poller looks again every 30 seconds),
+  `Review:Triggers` (the Kafka consumer reads its settings before each connection and on every consume tick: on starts it
+  within 30 seconds, off stops it, and a change to the broker, topic, group, security or the SASL credentials behind their keys
+  reconnects it; the timing keys are read where they are used and never reconnect it) and `Review:Trace:Otlp` (`Enabled` and
+  `PollSeconds` every tick, the rest every scan). Each loop keeps running while its service is off. Restart keys:
+  `Review:Trace:Otlp:StartupLookbackMinutes` (read once, by the first scan) and `Review:Triggers:Defaults` (the trigger rule
+  defaults are still served from the plain options cache).
 - Restart-only, by design for now: the other root `Review` keys (sign-in, cookie, key ring, layers and sources are read when the
   server composes its services), `Review:Files` (the file classifier is built once), `Review:Artifacts` (the artifact store
-  keeps its path and limits), `Review:Executor`, `Review:Polling`, `Review:Triggers` and the trace export (their hosted
-  services read their intervals once), and every other section.
+  keeps its path and limits), and every other section.
+
+A guard test (CARD-2496, `SettingOverridesApiTests`) fails when a section registered with `AddLiveOptions` is missing from
+`SettingKeys.LiveSections`, or a listed section is served from the plain options cache; the listed sections whose readers take
+`IOptionsMonitor<T>` directly (`Resilience`, `Review:Credentials`, the command node keys) are named in the test with that reason.
 
 ## Runner overrides
 

@@ -40,6 +40,12 @@ internal static class SettingOverridesComposition
         builder.Services.AddLiveOptions<ReviewCompletionSettings>();
         builder.Services.AddLiveOptions<ReviewModelCacheSettings>();
         builder.Services.AddLiveOptions<ReviewIntakeSettings>();
+        // CARD-2493: the review background services (executor, polling, Kafka triggers, OTLP trace export) read these every tick; the
+        // Kafka consumer reconnects when its connection settings change.
+        builder.Services.AddLiveOptions<ReviewExecutorSettings>();
+        builder.Services.AddLiveOptions<ReviewPollingSettings>();
+        builder.Services.AddLiveOptions<ReviewTriggerSettings>();
+        builder.Services.AddLiveOptions<ReviewTraceOtlpSettings>();
         builder.Services.AddScoped<ISettingOverrideStore>(sp =>
             sp.GetService<AppDbContext>() is { } db ? new SettingOverrideStore(db) : null!);
     }

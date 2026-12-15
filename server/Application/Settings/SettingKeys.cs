@@ -37,6 +37,8 @@ public static class SettingKeys
         "Review:ContextMap",
         // CARD-2424's command node keys sit in the root Review section, but the step and the runner read them from the options monitor.
         "Review:CommandNodesEnabled", "Review:CommandIsolation", "Review:CommandTimeoutSeconds",
+        // CARD-2493: the review background services read their settings every tick.
+        "Review:Executor", "Review:Polling", "Review:Triggers", "Review:Trace:Otlp",
     ];
 
     /// <summary>Keys inside a <see cref="LiveSections"/> section that are still read once at startup (a worker count).</summary>
@@ -45,6 +47,10 @@ public static class SettingKeys
         "Schedules:CommandWorkers",
         // Decides at startup whether the tree-sitter splitter is registered at all.
         "Review:ContextSelection:Splitters:TreeSitterEnabled",
+        // CARD-2493: read once, by the exporter's first scan after startup.
+        "Review:Trace:Otlp:StartupLookbackMinutes",
+        // CARD-2493: the trigger rule defaults (a separate options type) are still served from the plain options cache.
+        "Review:Triggers:Defaults",
     ];
 
     /// <summary>
