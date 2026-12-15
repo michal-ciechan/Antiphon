@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Text.Json;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Configuration;
@@ -140,6 +141,54 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
     }
 
     /// <summary>
+    /// CARD-2496: the sections registered with <c>AddLiveOptions</c> and <see cref="SettingKeys.LiveSections"/> cannot drift apart. A
+    /// section served live but not listed would show "needs a restart" in the catalog while it applies at once; a listed section that is
+    /// served from the plain options cache would claim to apply at once while its readers keep the startup value. Listed sections whose
+    /// readers take <c>IOptionsMonitor&lt;T&gt;</c> directly, never through <c>LiveOptions</c>, are named here with that reason.
+    /// </summary>
+    [Test]
+    public void C2496_every_live_options_registration_is_a_listed_live_section_and_every_listed_section_is_served_live()
+    {
+        var monitorRead = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Resilience"] = "the resilience pipelines read IOptionsMonitor<T> per call",
+            ["Review:Credentials"] = "ReviewCredentialKeys, ReviewCredentialResolver and the services read IOptionsMonitor<ReviewCredentialSettings>",
+            ["Review:CommandNodesEnabled"] = "the command step and runner read IOptionsMonitor<ReviewSettings>",
+            ["Review:CommandIsolation"] = "the command step and runner read IOptionsMonitor<ReviewSettings>",
+            ["Review:CommandTimeoutSeconds"] = "the command step and runner read IOptionsMonitor<ReviewSettings>",
+        };
+        factory.Services.ShouldNotBeNull();
+        var registered = factory.Collection.ShouldNotBeNull().Select(d => d.ServiceType)
+            .Where(t => t.IsGenericType && t.GetGenericTypeDefinition() == typeof(LiveOptions<>))
+            .Select(t => t.GetGenericArguments()[0])
+            .Distinct()
+            .ToList();
+        registered.ShouldNotBeEmpty("the server registers live options sections");
+
+        var sections = new Dictionary<string, Type>(StringComparer.Ordinal);
+        foreach (var type in registered)
+        {
+            var section = type.GetField("SectionName", BindingFlags.Public | BindingFlags.Static)?.GetRawConstantValue() as string;
+            section.ShouldNotBeNullOrWhiteSpace($"{type.Name} is registered with AddLiveOptions but declares no SectionName const");
+            sections[section] = type;
+            SettingKeys.LiveSections.ShouldContain(section,
+                $"{type.Name} is registered with AddLiveOptions, but its section {section} is missing from SettingKeys.LiveSections");
+        }
+
+        foreach (var listed in SettingKeys.LiveSections)
+        {
+            if (monitorRead.TryGetValue(listed, out var reason))
+            {
+                sections.ShouldNotContainKey(listed, $"{listed} is registered with AddLiveOptions now; drop its monitor-read exemption ({reason})");
+                continue;
+            }
+
+            sections.ShouldContainKey(listed,
+                $"SettingKeys.LiveSections lists {listed}, but no options type with that SectionName is registered with AddLiveOptions");
+        }
+    }
+
+    /// <summary>
     /// Slice 3: a runner-scope override is stored for that runner and listed by GET /api/settings/runners, checked against the runner rules
     /// (a secret, or a key that would cut the runner off, is refused), and cleared by scope. The runner id is one no test connects, so
     /// nothing is pushed anywhere.
@@ -194,9 +243,13 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
 
     public sealed class Factory : AntiphonWebAppFactory
     {
+        /// <summary>CARD-2496: the server's service collection, read after the host is built.</summary>
+        public IServiceCollection? Collection { get; private set; }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             base.ConfigureWebHost(builder);
+            builder.ConfigureServices(services => Collection = services);
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 [Section + ":Enabled"] = "true",
