@@ -70,6 +70,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     private readonly IOptions<ReviewReviewerSettings>? _reviewers;
     private readonly Dictionary<string, SharedFolder> _folders = new(StringComparer.OrdinalIgnoreCase);
     private readonly ReviewPrefixWarmups _warmups;
+    private readonly Lazy<string?> _defaultConfigDirectory;
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
     /// <param name="propagation">GitHub #129: <c>Review:Trace:Propagation</c>; null (or off) launches without trace variables.</param>
@@ -93,6 +94,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         _slots = new SemaphoreSlim(Math.Max(1, settings.Value.Cli.MaxParallel));
         _root = string.IsNullOrWhiteSpace(workRoot) ? Path.Combine(Path.GetTempPath(), "antiphon-review-cli") : workRoot;
         _warmups = new ReviewPrefixWarmups(reviewers, time, logger);
+        _defaultConfigDirectory = new Lazy<string?>(DefaultConfigDirectory);
     }
 
     public Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
@@ -330,6 +332,12 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 // GitHub #129: TRACEPARENT (and Claude Code's own trace export) only with Review:Trace:Propagation on.
                 var environment = ReviewTracePropagation.ForReviewer(_propagation?.Value, request.RunId, request.NodeExecutionId,
                     claudeCode: profile.Name == ReviewCliProfiles.ClaudeCodeName);
+                // CARD-2522 (GitHub #292): a shared session needs a config directory Claude Code can keep the session in.
+                if (session is not null && SessionConfigDirectory() is { } configDirectory)
+                    environment = new Dictionary<string, string?>(environment ?? new Dictionary<string, string?>(), StringComparer.Ordinal)
+                    {
+                        [ReviewReviewerSessions.ConfigDirectoryVariable] = configDirectory,
+                    };
                 // GitHub #164: the per-call caps. The CLI's own flags where it has them, else the running totals of the stream
                 // (CheckCaps) and a wall-clock timer stop the call through ClaudeCliRequest.Stop, as cleanly as the timeout does.
                 var caps = LimitsFor(request, model);
@@ -505,6 +513,55 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         answer.Models is { Count: > 0 } models
             ? (models.Sum(m => m.CacheReadTokens), models.Sum(m => m.CacheWriteTokens), models.Sum(m => m.InputTokens))
             : null;
+
+    /// <summary>
+    /// CARD-2522: the Claude Code config directory for a shared-session call (<see cref="ReviewReviewerSessions.ConfigDirectory"/>), made
+    /// if missing; null keeps the CLI's own. The default directory's check runs once per runner; a directory that cannot be made is
+    /// logged and left out, so the call runs as before (and a failed resume falls back as before).
+    /// </summary>
+    internal string? SessionConfigDirectory()
+    {
+        var configured = _reviewers?.Value.SessionConfigDirectory;
+        var directory = string.IsNullOrWhiteSpace(configured) ? _defaultConfigDirectory.Value : configured.Trim();
+        if (directory is null)
+            return null;
+        try
+        {
+            Directory.CreateDirectory(directory);
+            return directory;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            _logger.LogWarning("Shared reviewer session: the Claude Code config directory {Directory} could not be made ({Reason}); the CLI keeps its own",
+                directory, ex.Message);
+            return null;
+        }
+    }
+
+    private string? DefaultConfigDirectory()
+    {
+        var directory = ReviewReviewerSessions.ConfigDirectory(null, _root, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            Environment.GetEnvironmentVariable, CanWrite, File.Exists);
+        if (directory is not null)
+            _logger.LogInformation("Shared reviewer session: the Claude Code config directory cannot be written, so shared-session calls keep their session in {Directory}",
+                directory);
+        return directory;
+    }
+
+    /// <summary>CARD-2522: whether a file can be made in <paramref name="directory"/> (a probe file, removed at once).</summary>
+    internal static bool CanWrite(string directory)
+    {
+        try
+        {
+            using var probe = new FileStream(Path.Combine(directory, $".antiphon-write-probe-{Guid.NewGuid():N}"), FileMode.CreateNew, FileAccess.Write,
+                FileShare.None, 1, FileOptions.DeleteOnClose);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>GitHub #162: the working folder every reviewer of the request's run iteration shares.</summary>
     internal string FolderFor(ReviewAgentRequest request) => Path.Combine(_root, $"{request.RunId:N}-{request.Iteration}");

@@ -309,6 +309,9 @@ public sealed class ReviewReviewerSettingsValidator(IOptions<ReviewAgentSettings
         if (ReviewReviewerSettings.ParseSession(options.Session) is null)
             problems.Add($"{ReviewReviewerSettings.SectionName}:Session '{options.Session!.Trim()}' is not known; use " +
                 $"'{ReviewReviewerSettings.SessionPerGroup}' (the default) or '{ReviewReviewerSettings.SessionShared}'.");
+        // CARD-2522: the shared session's Claude Code config directory is an absolute path.
+        if (!string.IsNullOrWhiteSpace(options.SessionConfigDirectory) && !Path.IsPathFullyQualified(options.SessionConfigDirectory.Trim()))
+            problems.Add($"{ReviewReviewerSettings.SectionName}:SessionConfigDirectory '{options.SessionConfigDirectory.Trim()}' is not an absolute path.");
         // GitHub #164: no negative per-call cap.
         if (options.Limits is { } limits)
             problems.AddRange(limits.Problems(ReviewReviewerSettings.SectionName));
